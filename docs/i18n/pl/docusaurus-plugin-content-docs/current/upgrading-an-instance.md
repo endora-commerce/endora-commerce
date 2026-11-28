@@ -6127,17 +6127,39 @@ manifestu `fieldSets`, `adminForms`, `formOverrides` i `inputControls`; `ctx.fie
 `endora generate`; oraz zapisy z hookami dla kont klientów, szans sprzedaży CRM i produktów katalogu.
 Admin-kit potrafi wyrenderować zadeklarowany formularz: `useDeclaredForm`, `DeclaredFormProvider` i
 `DeclaredFormSection`, kontrolki platformy oraz `EffectiveFormsProvider`, który admin-shell montuje raz
-dla wszystkich ekranów. To zmiany wyłącznie dodające. **W 0.113.0 żaden formularz panelu w rdzeniu nie deklaruje swoich pól ani nie renderuje
-zadeklarowanego formularza**, więc wdrożenie nie może jeszcze dodać pola do formularza rdzenia ani go
-dostosować i na ekranach nie ma czego szukać. Polecenie, które ustawia `buyerSelfService: true`, co
+dla wszystkich ekranów. To zmiany wyłącznie dodające. **Formularze organizacji jako pierwsze formularze rdzenia deklarują swoje pola** (#2037):
+*New organization* i strona organizacji renderują się przez zadeklarowany formularz, więc wdrożenie
+może dodać pole slotu w zadeklarowanym punkcie zaczepienia i dostosować zadeklarowane pole w sposób,
+na który to pole pozwala. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
+wydaniu, więc na razie nie ma tam czego szukać. Polecenie, które ustawia `buyerSelfService: true`, co
 pomija kontrolę reguł pól dla własnego zapisu kupującego, musi mieć swoją akcję wymienioną w
 `buyerSelfServiceActions` w manifeście swojego modułu; każde inne szyna odrzuca błędem
 `UndeclaredBuyerSelfServiceActionError`, zanim cokolwiek zostanie zapisane.
-<!-- TODO(release): #2037 (WP-E1, organizations as the first adopter) is open at drafting time. If
-it merges before the release, correct the sentence about core forms above and add its breaking change:
-the `PersonalOrganizationService` provisioning port becomes `{ em, run }` and `provisionFor` is removed
-(D-300.34). Also add `FieldDeclaration.systemValues` with the `rule-excludes-system-value` refusal,
-and the 422/403 that `organization.merge.start` can now answer. -->
+Co wdrożenie w organizacjach zmienia dla własnego kodu (`.changeset/193-e1-*.md`):
+
+- **Zmiana łamiąca dla wywołującego `@endora-commerce/mod-organizations/ports`:**
+  `PersonalOrganizationProvisionApi.provisionFor(em, input)` to teraz `provisionFor({ em, run }, input)`,
+  z `em` i `run` z `CommandContext` twojego polecenia, więc tworzenie organizacji działa jako jego
+  polecenie potomne, w jego transakcji. `PersonalOrganizationService.provisionFor(em, input)`, które
+  zapisywało z pominięciem szyny, bez kontroli reguł i bez audytu, zostało usunięte (D-300.34);
+  jedyną drogą jest `provisionCommand`.
+- `POST /api/v1/admin/organizations` i `PATCH /api/v1/admin/organizations/:id` przyjmują opcjonalne
+  pole `extensions`, kluczowane identyfikatorem modułu, które polecenie hosta przekazuje do hooka tego
+  modułu.
+- `organization.merge.start` podlega zestawowi pól organizacji: wybrana wartość łamiąca zaostrzoną
+  regułę wdrożenia jest odrzucana z `422 FIELD_RULE_VIOLATION`, a zmienione pole, którego
+  administrator nie może zapisać, z `403 FIELD_WRITE_FORBIDDEN`. W obu przypadkach nic nie jest
+  zapisywane.
+- `FieldDeclaration.systemValues` wymienia wartości, które właściciel pola zapisuje sam (`vat_exempt` w
+  `vatStatus` dla organizacji osobistej). Zaostrzenie wdrożenia, które odrzuciłoby taką wartość, jest
+  odrzucane przy starcie z kodem `rule-excludes-system-value`.
+- `customerAccountCommandPort.createStandalone` przyjmuje w opcjach `buyerSelfService: true`, tak jak
+  przekazuje je rejestracja w storefroncie, więc zaostrzona reguła wdrożenia nie odrzuca odwiedzającego.
+- `OrganizationConvertToCompanyHookData` zyskuje `organization`, a `OrganizationMergeStartHookData`
+  zyskuje `survivor`. Obie zmiany są wyłącznie dodające.
+- W admin-kit `DeclaredFormProvider` wymaga `form`, czyli deklaracji, którą renderuje. `overrideControl`
+  renderera `field` jest teraz funkcją, `(control) => ReactNode`, albo `null`. `Combobox` i
+  `OrganizationPicker` przyjmują `ariaRequired`.
 
 **Konstytucja 4.3.0 → 4.6.0.** Zasada XV mówi teraz, że moduł nakładkowy jest pełnym modułem — encje,
 migracje, porty i warstwa panelu — pod tymi samymi zabezpieczeniami co pakiet: jego migracje

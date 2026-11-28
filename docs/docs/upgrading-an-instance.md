@@ -5872,17 +5872,35 @@ field-rule check (`422 FIELD_RULE_VIOLATION`, `403 FIELD_WRITE_FORBIDDEN`);
 on customer accounts, CRM opportunities and catalog products. The admin kit can render a declared
 form: `useDeclaredForm`, `DeclaredFormProvider` and `DeclaredFormSection`, the platform's input
 controls, and the `EffectiveFormsProvider` that admin-shell mounts once for every screen. These are
-additive. **No core admin form declares its fields
-or renders a declared form in 0.113.0**, so a deployment cannot yet add a field to a core form or adjust
-one, and there is nothing to look for on the screens. A Command that sets `buyerSelfService: true`,
+additive. **The organization forms are the first core forms to declare their fields** (#2037):
+*New organization* and the Organization page render through the declared form, so a deployment may
+add a slot field at a declared anchor and adjust a declared field in the ways it accepts. Every other
+core form adopts in a later release, so look for nothing there yet. A Command that sets `buyerSelfService: true`,
 which skips the field-rule check for a buyer's own write, must have its action listed in its module's
 manifest `buyerSelfServiceActions`; the bus refuses any other with
 `UndeclaredBuyerSelfServiceActionError` before anything is written.
-<!-- TODO(release): #2037 (WP-E1, organizations as the first adopter) is open at drafting time. If
-it merges before the release, correct "No core admin form" above and add its breaking change: the
-`PersonalOrganizationService` provisioning port becomes `{ em, run }` and `provisionFor` is removed
-(D-300.34). Also add `FieldDeclaration.systemValues` with the `rule-excludes-system-value` refusal,
-and the 422/403 that `organization.merge.start` can now answer. -->
+What the organization adoption changes for code of your own (`.changeset/193-e1-*.md`):
+
+- **Breaking, for a caller of `@endora-commerce/mod-organizations/ports`:**
+  `PersonalOrganizationProvisionApi.provisionFor(em, input)` is now `provisionFor({ em, run }, input)`,
+  with the `em` and `run` of your Command's `CommandContext`, so the provisioning runs as its child on
+  its transaction. `PersonalOrganizationService.provisionFor(em, input)`, which wrote off the bus with
+  no rule check and no audit, is removed (D-300.34); `provisionCommand` is the one way in.
+- `POST /api/v1/admin/organizations` and `PATCH /api/v1/admin/organizations/:id` accept an optional
+  `extensions` member, per module id, which the host Command forwards to that module's hook.
+- `organization.merge.start` is held to the organization field set: a chosen value that breaks a
+  deployment's tightened rule is refused with `422 FIELD_RULE_VIOLATION`, and a changed field the admin
+  may not write with `403 FIELD_WRITE_FORBIDDEN`. Nothing is recorded in either case.
+- `FieldDeclaration.systemValues` lists the values a field's owner writes itself (`vat_exempt` on
+  `vatStatus` for a personal organization). A deployment tightening that would reject one is refused at
+  boot with `rule-excludes-system-value`.
+- `customerAccountCommandPort.createStandalone` takes `buyerSelfService: true` in its options, as the
+  storefront registration passes it, so a deployment's tightened rule does not refuse a visitor.
+- `OrganizationConvertToCompanyHookData` gains `organization`, and `OrganizationMergeStartHookData`
+  gains `survivor`. Both are additive.
+- In the admin kit, `DeclaredFormProvider` requires `form`, the declaration it renders. A `field`
+  renderer's `overrideControl` is now a function, `(control) => ReactNode`, or `null`. `Combobox` and
+  `OrganizationPicker` take `ariaRequired`.
 
 **Constitution 4.3.0 → 4.6.0.** Principle XV now says an overlay module is a full module — entities,
 migrations, ports and an admin layer — under the same guards as a package: its migrations pass the
