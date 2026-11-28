@@ -5,9 +5,9 @@
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-27); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 5 rulings D-300.17 to
-D-300.41 (2026-11-28) are architect rulings too, recorded below. No question is open. The
-constitution amendment this feature drafted (XV, 4.6.0) was approved by the owner on 2026-11-27 and
-merged in #2007 (Governance step 4).
+D-300.41, D-300.49 and D-300.50 (2026-11-28) are architect rulings too, recorded below. No
+question is open. The constitution amendment this feature drafted (XV, 4.6.0) was approved by the
+owner on 2026-11-27 and merged in #2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
 replacement". The owner approved its direction, and the issue compares the approach with Magento 2,
 Sylius and Medusa v2.
@@ -285,56 +285,100 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
   The tests that used it run `provisionCommand(input, { child: true }).run({ em })` through a
   module-local helper beside them that the package does not export. This goes into WP-E1 (R-26.8).
 
-### Phase 5 architect rulings *(D-300.35 to D-300.41, 2026-11-28, raised by WP-P1)*
+### Phase 5 architect rulings *(D-300.35 to D-300.41, D-300.49, D-300.50; 2026-11-28; WP-P1)*
 
-None of these changes an owner answer, so none needs one. The reasoning and the rejected
-alternatives are in R-27.
+None of these changes an owner answer, so none needs one. D-300.42 to D-300.48 are WP-L1's
+(`spec/193-l1-rulings`), so the two rulings this phase's review added are D-300.49 and D-300.50.
+The reasoning and the rejected alternatives are in R-27.
 
-- **D-300.35** *(architect ruling, raised by WP-P1)*: A product field widens past presentation in
-  the section work package that adopts it, and that package registers every remaining bus writer of
-  the field as a rule-check-only writer (D-300.27) in the same merge request.
-  - WP-P2 (Content) registers `product.duplicate` (a `create` writer projecting every field it
-    copies) and `product.scoped_values.copy_to_channels` and `product.url_keys.update` (scoped
-    writers). `name`, `description` and `urlKey` then accept `validation` and `writePermission`,
-    which is what US10 scenario 3 needs.
+- **D-300.35** *(architect ruling, raised by WP-P1; amended after review)*: A product field widens
+  past presentation in the section work package that adopts it. That package registers every
+  remaining bus writer of the field (D-300.27) in the same merge request, and the derived writer
+  test of D-300.49 must pass.
+  - WP-P2 (Content):
+    - `product.duplicate` becomes a **scoped** rule-check-only `create` writer, with one
+      projection per scope it copies (Global, each Channel, each Channel × language). A scoped
+      `create` writer is admitted: every written key is held at every scope, and `required` binds
+      the Global entry only (FR-124). A copied override is part of the create, so it is held to
+      validation at its own scope.
+    - `product.scoped_values.copy_to_channels` and `product.url_keys.update` become scoped
+      rule-check-only writers.
+    - `product.create` and `product.duplicate` list and project `urlKey`, the slug they derive.
+      The derived slug is held to validation and kept out of `changed`, as provisioning's fixed
+      values are (D-300.31), so it never meets `writePermission`.
+    - `name`, `description` and `urlKey` then accept `validation` and `writePermission`, which is
+      what US10 scenario 3 needs.
   - WP-P3 (Availability) registers `product.scopes.update` (scoped), and `status` then accepts
     `validation` and `writePermission`.
   - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only. So
-    `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` stay unregistered,
-    as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay presentation only until a
-    case asks.
-  - WP-P7 (attributes) adds `changedAttributeKeys: readonly string[]` to `ProductUpdateHookData`
-    (additive), filled by `product.update` and `product.bulk_update.item`. Every writer then
-    projects the family's members, and `attributeValues.*` accepts `validation`.
+    `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` are ledgered as
+    unregistered, as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay presentation
+    only until a case asks.
+  - WP-P7 (attributes):
+    - `ProductUpdateHookData` gains `changedAttributeKeys: readonly string[]` (additive), filled by
+      `product.update` and `product.bulk_update.item`.
+    - `catalogAttributeValueKeyPort.renameValueKey` runs its writes as a `catalog` child Command,
+      `product.attribute_values.rename_key`, registered as a rule-check-only writer.
+    - A language-scoped member (`{ "<lang>": value }`) is projected as the array of its values, so
+      the check's element-wise length and pattern rules reach every language.
+    - `attributeValues.*` then accepts `validation`.
+  - `product.content.update` (Page Builder content attributes, feature 172) is not a writer. Content
+    attributes are stored in their own table and are no member of `attributeValues.*`.
 
-  WP-P1 needs no change (R-27.1).
+  WP-P1 lists `urlKey` in `CREATE_WRITES` and projects it, and ledgers `product.duplicate` and
+  `product.content.update` with their reasons (R-27.1).
 - **D-300.36** *(architect ruling, raised by WP-P1)*: `product.scopes.update` writes the
-  channel-scoped `status`, `audience` and `window` of the product field set. `hookable-writers.md`
-  §3.1 is corrected: it is not hookable, and it is a rule-check-only writer from WP-P3 (R-27.2).
+  Channel and Channel × language `status`, and the channel `audience` and `window` of the product
+  field set. `hookable-writers.md` §3.1 is corrected: it is not hookable, and it is a
+  rule-check-only writer from WP-P3 (R-27.2).
 - **D-300.37** *(architect ruling, raised by WP-P1)*: `product.edit` is listed in `catalog`'s
   `adminForms` by WP-P2, the first merge request in which a host renders it, because
   `check:admin-forms` refuses a listed form that nothing renders (`unrendered-form`). R-23's MR 1 is
   amended (R-27.3).
-- **D-300.38** *(architect ruling, raised by WP-P1)*: WP-P1's declarations are ratified, and
-  `product-editor-adoption.md` §1 is aligned.
+- **D-300.38** *(architect ruling, raised by WP-P1; amended after review)*: WP-P1's declarations
+  are ratified, with one change, and `product-editor-adoption.md` §1 is aligned.
   - `attributeSetId` and `status` are not required, because create defaults them.
   - `urlKey`'s `maxLength` is 160.
   - `attributeValues.*` is declared `string` with `maxLength` 4000, the text attribute's cap. On a
-    member, length bounds and `pattern` bind string values only, `options` binds any scalar, and
-    `min`/`max` are not admitted (R-27.4).
-- **D-300.39** *(architect ruling, raised by WP-P1)*: `check-paid-admin-layers.sh`'s treatment is
-  accepted: `job: 'none'`, `READ_SIZE_DEFERRED`, and absence of `../paid-modules` as a notice with
-  exit 0, while a checkout that is present but short stays exit 2. `product-editor-adoption.md` P-3
-  is the contract that grants it. `specs/conventions/check-estate.md` gains one paragraph stating
-  when a check may answer an absent population with exit 0 (R-27.5).
+    member, length bounds and `pattern` bind string values, including each language's value once
+    WP-P7 projects a language map as an array. `options` binds string and number values, and
+    `min`/`max` are not admitted.
+  - **Changed:** `attributeValues.*` accepts `label`, `help` and `position` only, with no `hidden`
+    and no `readOnly`. A member may be required by its attribute definition, which is data that
+    composition cannot see, and core refuses an update that leaves a required attribute empty.
+    Hiding a member, or making it read-only, could make a product uneditable, and XV forbids hiding
+    a field core requires (R-27.4).
+- **D-300.39** *(architect ruling, raised by WP-P1; amended after review)*: The treatment of
+  `check-paid-admin-layers.sh` is accepted. It is in no CI job (`job: 'none'`), its read size is
+  `READ_SIZE_DEFERRED`, an absent `../paid-modules` is a notice with exit 0, and a checkout that is
+  present but short stays exit 2.
+  - The rule has one home, `specs/conventions/check-estate.md`.
+  - The inventory states it as data: a new field, `absentPopulation: 'notice'`, which a test holds
+    to `job: 'none'`, `readSize: 'deferred'` and a `READ_SIZE_DEFERRED` entry. The check keeps
+    `vacuousGuard: 'exit-2'` for a present but short population.
+  - P-3 says "in no CI job", not "CI-optional" (R-27.5).
 - **D-300.40** *(architect ruling, raised by WP-P1)*: `expectFieldSetMatchesSchemas`' reading is
   confirmed. "Required on create" means the create must carry a value. A nullable key, an array
-  with no minimum length, and a family member are not required. `form-field-declaration.md` §1 now
-  says so (R-27.6).
+  with no minimum length, a key the create defaults, and a family member are not required.
+  `form-field-declaration.md` §1 now says so (R-27.6).
 - **D-300.41** *(architect ruling, amending D-300.29, owed from the #2037 review)*: A
-  `DeclaredFormProvider` whose `form` and `declared` disagree throws in development and in tests.
-  In production it calls `console.error` naming both form ids and renders with `declared`'s form.
-  WP-E1 (#2037) already implements this (R-27.7).
+  `DeclaredFormProvider` whose `form` and `declared` disagree throws when `import.meta.env.DEV` is
+  true, which covers development and the test runner. In production it calls `console.error` naming
+  both form ids and renders with `declared`'s form. #2037 (WP-E1) implements it, and it must also
+  test the production branch (R-27.7).
+- **D-300.49** *(architect ruling, raised by the review of WP-P1)*: Writer completeness has an
+  instrument. `accepts-unenforceable` refuses a server-enforced kind only when **no** registered
+  writer lists the key (`seal.ts`). It cannot see a Command that was never registered, so the seal
+  is not changed. Each field-set owner keeps a **derived** test instead. It enumerates every
+  Command of the entity in the owner's sources (`objectType: '<entity>'`) and fails on one that is
+  neither a registered writer nor ledgered with a reason. Writes that run in another module's
+  Command are ledgered by hand. WP-P1 adds it for `product`, and WP-E1 for `organization`.
+  `form-field-declaration.md` §3 now states what the seal checks and what the test checks (R-27.8).
+- **D-300.50** *(architect ruling, raised by the review of WP-P1)*: The review's questions.
+  - A tightened `urlKey` rule binds the slug derived on create and on duplicate (D-300.35).
+  - A channel override copied by the duplicate is a create for FR-045, held to validation at its
+    scope (D-300.35).
+  - A required attribute's member may not be hidden or made read-only (D-300.38) (R-27.9).
 
 ## User Scenarios & Testing *(mandatory)*
 

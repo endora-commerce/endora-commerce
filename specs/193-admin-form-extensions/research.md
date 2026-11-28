@@ -709,10 +709,10 @@ restore being declared hookable in the future.
 **Strategy: a strangler, section by section.**
 
 1. **Declare first, change nothing (MR 1).** Add `PRODUCT_FIELD_SET` and `product.edit` to
-   contracts, the manifest (amended by D-300.37: the form is listed in WP-P2) and
-   `ctx.fieldSets`, covering the writers and the scoped projection. No
-   render change yet. Its tests are `expectFieldSetMatchesSchemas` and `expectFieldSetWriters`, plus
-   the pre-adoption accessible-structure snapshots at three scopes (FR-125), which are recorded now.
+   contracts, the manifest (amended by D-300.37: the form is listed in WP-P2) and `ctx.fieldSets`,
+   covering the writers and the scoped projection. No render change yet. Its tests are
+   `expectFieldSetMatchesSchemas` and `expectFieldSetWriters`, plus the pre-adoption
+   accessible-structure snapshots at three scopes (FR-125), which are recorded now.
 2. **Wrap, don't replace (MR 2 to MR 6, one per section).** Adopt in this order: *Content* (`name`,
    `urlKey`, `description`), *Availability*, *Identity*, *Categories*, *Media* (`gallery`,
    `attachments`). Each `DeclaredFormSection` renderer returns the existing `EditorField` unchanged,
@@ -1642,7 +1642,7 @@ tightening. They move to WP-G, whose `form_extension_fixture` composes a real ti
 organization set (T109). Test (a) changes the rule between start and finalize by switching that
 fixture module off and on, which is the presence path a deployment has.
 
-## R-27: Phase 5 rulings (D-300.35 to D-300.41, architect rulings, 2026-11-28)
+## R-27: Phase 5 rulings (D-300.35 to D-300.41, D-300.49, D-300.50; architect rulings, 2026-11-28)
 
 WP-P1 (the product editor, declare first; branch `feat/193-p1`, head `7701389ce`) raised six
 points, and the #2037 review owed one amendment to D-300.29. The code cited is
@@ -1657,9 +1657,19 @@ field has a bus writer that is not registered:
 - `product.duplicate` copies every field;
 - `product.scoped_values.copy_to_channels` copies scoped values;
 - `product.scopes.update` writes channel `status`, `audience` and `window`;
-- `product.url_keys.update` writes `urlKey`;
+- `product.url_keys.update` writes `urlKey`, and so do `product.create` and `product.duplicate`,
+  which allocate the slug (`catalog-admin.service.ts`, named as key writers in
+  `url-key.service.ts`) while WP-P1's `CREATE_WRITES` does not list it;
 - `product.media.update` and `gallery.create` write `gallery`;
-- `catalog.product.merge_reassign` writes `audience`.
+- `catalog.product.merge_reassign` writes `audience`;
+- `catalogAttributeValueKeyPort.renameValueKey` moves member values inside a paid module's Command;
+- `product.content.update` writes a Page Builder content attribute (feature 172), which is stored in
+  its own table and is no member of `attributeValues.*`.
+
+The duplicate copies Global, Channel and Channel × language values, overrides of `name` and
+`description` included. `product.create`'s projection is Global only, so reusing it would leave the
+copied overrides unchecked. FR-045, FR-124 and US10 scenario 3 require a writer to be held at every
+scope.
 
 `ProductUpdateHookData.changedFields` names `attributeValues` alone, so neither `product.update`
 nor the bulk item can project a member's change. US10 scenario 3 (a tightened `maxLength` on `name`
@@ -1668,8 +1678,18 @@ binds every writer) therefore cannot be met by WP-P1.
 **Decision.** A field widens in the section work package that adopts it, and that merge request
 registers its remaining writers.
 - **WP-P2, Content.**
-  - `product.duplicate` becomes a rule-check-only `create` writer. Its Command supplies
-    `ProductCreateHookData` for the new product, and its projection is `product.create`'s.
+  - `product.duplicate` becomes a **scoped** rule-check-only `create` writer. Its Command supplies
+    module-local hook data `{ product, categoryIds, scopes }`, where `scopes` is the copied scoped
+    values in `ProductScopedValuesHookScope` shape. It is projected once per copied scope: Global
+    carries the identity fields too. A scoped `create` writer is admitted, because
+    `field-rule-check.ts` holds every written key on a create (`touched = isCreate`) and binds
+    `required` to the Global entry only (`scope === null`), and the seal does not refuse the
+    combination. A copied override is part of the create, so it is held at its own scope.
+  - `product.create` and `product.duplicate` list `urlKey` in their `writes` and project the slug
+    they derive. The slug is held to validation (XV binds every bus write) and kept out of
+    `changed`, as D-300.31 keeps provisioning's fixed values out, so it never meets
+    `writePermission`. A refusal on it surfaces as a form-level error on the create, because the
+    create form does not show `urlKey`, and the remedy is a different name.
   - `product.scoped_values.copy_to_channels` and `product.url_keys.update` become scoped
     rule-check-only writers, projected like the scoped save: one entry per target scope.
   - `name`, `description` and `urlKey` then accept `validation` and `writePermission`.
@@ -1678,17 +1698,34 @@ registers its remaining writers.
   `status` accepts `validation` (`options`) and `writePermission`.
 - **Composites stay presentation only.** These are `audience`, `window`, `gallery` and
   `attachments`. A composite admits no tightening, and no case asks for a `writePermission` on one,
-  so `merge_reassign`, `media.update` and `gallery.create` need no registration
-  (`field-rules.md` §2: only bus writes of a field that accepts a server-enforced kind must be
-  writers). `attributeSetId`
-  and `categories` likewise stay presentation only until a case asks.
-- **WP-P7, attributes.** `ProductUpdateHookData` gains `changedAttributeKeys: readonly string[]`.
-  This is additive hook data, and it is filled by `product.update` and the bulk item. Their
-  projections then return the changed members, the duplicate and the copy project every member,
-  and `attributeValues.*` accepts `validation`. The diff is needed. Without it an update cannot say
-  which member it changed, and D-300.11 holds only changed fields.
-- **The ledger.** `product-field-set.test.ts`'s list of unregistered bus writes shrinks in each of
-  these merge requests. A field may not widen while the list still names one of its writers.
+  so `merge_reassign`, `media.update` and `gallery.create` need no registration (`field-rules.md`
+  §2: only bus writes of a field that accepts a server-enforced kind must be writers). They stay
+  in the ledger with that reason. `attributeSetId` and `categories` likewise stay presentation only
+  until a case asks.
+- **WP-P7, attributes.**
+  - `ProductUpdateHookData` gains `changedAttributeKeys: readonly string[]`. This is additive hook
+    data, filled by `product.update` and the bulk item. Their projections then return the changed
+    members. The diff is needed: without it an update cannot say which member it changed, and
+    D-300.11 holds only changed fields.
+  - `catalogAttributeValueKeyPort.renameValueKey` runs its writes as a `catalog` child Command,
+    `product.attribute_values.rename_key`, through the caller's `run`, as D-300.31 does for
+    provisioning. It is registered as a rule-check-only writer projecting each touched product's
+    renamed members. A rename that a deployment's rule refuses is refused with the paid module's
+    Command.
+  - A language-scoped member's value is `{ "<lang>": value }` (`attribute-commands.ts`), and
+    `violationsOf` checks strings element by element (`rules.ts`). Every projection therefore
+    returns such a member as the array of its language values, which reaches every language with
+    no platform change. An empty map projects as `[]`, which is empty for `required`.
+  - The duplicate and the copy project every member, and `attributeValues.*` then accepts
+    `validation`.
+- **`product.content.update` is not a writer.** It writes a content attribute's envelope in its own
+  table, the product form never writes it, and no member key names it. It is ledgered with that
+  reason.
+- **WP-P1 now.**
+  - `CREATE_WRITES` gains `urlKey`, projected from the created record.
+  - The ledger gains `product.duplicate` (until WP-P2), `product.content.update` (not a field
+    writer) and `renameValueKey` (until WP-P7), each with its reason.
+  - The derived writer test of D-300.49 lands with the ledger.
 
 **Rationale.** Widening and registration answer to the same reviewer, in the same merge request,
 next to the section whose screen shows the rule. One big registration in WP-P1 would widen nothing
@@ -1704,6 +1741,9 @@ contract is "change nothing".
   and without the diff every member would be held on every update. That is the retroactivity
   D-300.11 excludes.
 
+**Rejected, added after review.** *Reuse `product.create`'s projection for the duplicate.* It is
+Global only, so the copied overrides would escape the scope rule.
+
 **A note on the bulk undo.** `product.bulk_update.undo` restores columns and scope rows from
 `revertState`, and FR-113 says an undo is not a writer, so a rule added after a bulk edit cannot
 block undoing it (R-22). That is a bus write of the entity, and XV says "every write the Command
@@ -1714,7 +1754,8 @@ XV clarification #2039 asks for, the same sentence should cover undo.
 ### R-27.2: `product.scopes.update` (D-300.36)
 
 **Decision.** `hookable-writers.md` §3.1 said it is "not in the product field set". It writes the
-editor's channel-scoped `status`, `audience` and `window`, so it is a writer of those keys. It is
+editor's Channel and Channel × language `status` (`product-scopes.service.ts`) and the channel
+`audience` and `window`, so it is a writer of those keys. It is
 not hookable, because the bulk edit's queued path is reversible (D-300.8). It becomes a
 rule-check-only scoped writer in WP-P3, where `status` widens. The table now has a row of its own.
 
@@ -1740,10 +1781,20 @@ whose only user would be gone one merge request later.
   member's real type is its attribute definition's, which is data, and composition cannot read
   data. The check applies a length bound or a pattern only to a string value (`violationsOf` tests
   each element's type), and `options` to any string or number. `min` and `max` are refused at
-  composition on a `string` field. So on a member, length and pattern rules bind text values,
-  `options` binds a select's codes or a number's values, and a numeric range cannot be declared.
-  That is conservative and true, and WP-P7 does not need a per-member type to widen the family. A
-  numeric range on an attribute is a later, typed member declaration.
+  composition on a `string` field. So on a member, length and pattern rules bind string values (a
+  language-scoped member's every language once WP-P7 projects the map as an array), `options`
+  binds string and number values, and a numeric range cannot be declared. That is conservative and
+  true, and WP-P7 does not need a per-member type to widen the family. A numeric range on an
+  attribute is a later, typed member declaration.
+- **Changed after review: no `hidden` and no `readOnly` on the family.** The family is
+  `required: false` and accepted `hidden`, but a member is required whenever its attribute
+  definition says so. That is data, and core refuses an update that leaves a required attribute
+  empty (`catalog-admin.service.ts`). A hidden or read-only member could therefore not be filled,
+  and a product whose required attribute is empty would become uneditable from the form. XV
+  forbids hiding a field core requires, and composition cannot tell which members core requires,
+  so the family accepts `label`, `help` and `position` only. WP-P1 narrows the family's `accepts`.
+  A per-attribute presentation setting belongs on the attribute definition, which already carries
+  its own admin access.
 
 **Rejected.** *Resolve a member's type per attribute at composition.* Attribute definitions are
 operator data, so the composition would depend on the database.
@@ -1754,21 +1805,20 @@ operator data, so the composition would depend on the database.
 entry. When `../paid-modules` is absent it prints a notice and exits 0. When the checkout is present
 but lacks a PIM layer, or a dependency this checkout has not built, it exits 2.
 
-**Decision.** Accepted, as written in `product-editor-adoption.md` P-3, which is the contract that
-grants it.
-- The exit-2 discipline is about a population that came back empty or short *while it should have
-  been there*. A private sibling checkout that no runner of this repository has is a precondition
-  that is absent, not a walk that came back short. A notice says so, and the merge request records
-  the local run (T064).
-- `specs/conventions/check-estate.md` gains one paragraph so that the next check cannot borrow the
-  treatment loosely. A check may answer an absent population with a notice and exit 0 only when all
-  of these hold:
-  - its population is outside the repository;
-  - its contract says so;
-  - it is in no CI job (`job: 'none'`, with the reason);
-  - its read size is `deferred` with what it would take.
-
-  A present but short population stays exit 2.
+**Decision.** Accepted, as `product-editor-adoption.md` P-3 grants it. The rule has one home:
+`specs/conventions/check-estate.md`, in the paragraph on an absent population outside the
+repository. This section does not restate it.
+- **The inventory states it as data.** A new `CheckEntry` field, `absentPopulation: 'notice'`, is
+  set on this entry only. `check-inventory.test.ts` holds that an entry with it also has
+  `job: 'none'`, `readSize: 'deferred'` and a `READ_SIZE_DEFERRED` entry, and that no other entry
+  exits 0 on an absent population. `vacuousGuard: 'exit-2'` stays, because a present but short
+  population is still exit 2.
+- **Why the read-size record is not bent.** A `deferred` check calls no read-size reporter
+  (`scripts/lib/read-size.sh`), so `check-read-sizes.ts` has no entry to hold it to. Its notice is
+  its whole output on absence, which is exactly why the four conditions are required together.
+- **P-3's wording.** "CI-optional" contradicted `job: 'none'`. It now reads "in no CI job".
+- **Timing.** The paragraph names a script that exists only on `feat/193-p1`, so this ruling says
+  "added by WP-P1", and the paragraph is true once WP-P1 merges.
 
 **Rejected.** *Exit 2 when the sibling is absent.* Every contributor without the private checkout
 would see a red local run for a precondition they cannot meet, and nothing could ever put it in a
@@ -1786,7 +1836,52 @@ comment now says it.
 ### R-27.7: The provider mismatch in production (D-300.41)
 
 **Decision.** A `DeclaredFormProvider` whose `form` and `declared.formId` disagree throws when
-`import.meta.env.DEV` is true or under test. In production it calls `console.error` with both ids
-and renders with `declared`'s form. The disagreement is a developer error that the first render in
-any test reports, so a production throw would only turn a mislabelled check reading into a broken
-admin screen. The check still reads `form`, so the mismatch can also show as a check finding.
+`import.meta.env.DEV` is true, which covers development and the test runner. In production it calls
+`console.error` with both ids and renders with `declared`'s form. The disagreement is a developer
+error that the first render in any test reports, so a production throw would only turn a
+mislabelled check reading into a broken admin screen. #2037 (WP-E1, still open) implements it and
+tests the throw. It must also test the production branch, with `import.meta.env.DEV` stubbed to
+false. `check:admin-forms` reads the `form` attribute only and does not compare it with the
+controller, so the mismatch is not a check finding.
+
+### R-27.8: How writer completeness is held (D-300.49)
+
+**Measured.** `accepts-unenforceable` (`packages/platform/src/kernel/forms/seal.ts`) refuses a
+server-enforced kind only when no registered writer lists the key. It cannot see a Command that was
+never registered. `form-field-declaration.md` §3 said the refusal covers "a field some declared
+writer does not project", which claims more than the seal does. On `feat/193-p1` the only guard
+for completeness is a hand-kept ledger, `UNREGISTERED_WRITERS`, and it already missed
+`product.create`'s and `product.duplicate`'s `urlKey` and `product.content.update`.
+
+**Decision.** No seal change: the platform cannot enumerate a module's Commands. Each field-set
+owner keeps a **derived** test beside its field-set registration.
+- It walks the owner's backend sources for Command literals with `objectType: '<entity>'`, and
+  collects their `action` strings, the literals and the named constants they resolve to.
+- It fails on one that is neither a registered writer's `on.action` nor a ledger entry with a
+  reason.
+- It also fails on a ledger entry whose action no longer exists. That is the two-way residue rule
+  of `specs/conventions/check-estate.md`.
+- Writes that run inside another module's Command (`renameValueKey`) are ledgered by hand, under a
+  `foreign` heading.
+- WP-P1 adds it for `product`, and WP-E1 (#2037) for `organization`.
+
+`form-field-declaration.md` §3 now says what the seal checks (some registered writer lists the key)
+and what the owner's test checks (every Command of the entity is a writer or ledgered).
+
+**Rejected.**
+- *A seal change.* The seal sees registrations, not sources.
+- *A `check-*` script.* Each owner's test runs with its module's own suite and names that module's
+  Commands, and a repository-wide check would have to know every entity's `objectType`.
+
+### R-27.9: The review's three questions (D-300.50)
+
+- **(a) Does a tightened `urlKey` rule bind the slug derived on create and duplicate?** Yes. Both
+  are bus writes of the field, and XV binds every one. The slug is held to validation and kept out
+  of `changed`, so it never meets `writePermission` (R-27.1, after D-300.31).
+- **(b) Is a channel override copied by the duplicate a create for FR-045?** Yes. The duplicate
+  creates a product, and every value it writes, at every scope, is a value of that new record. A
+  create holds every key it writes, at each scope, and `required` binds the Global entry only
+  (FR-124).
+- **(c) May a required attribute's member be hidden?** No. XV forbids hiding a field core
+  requires, and a member's required-ness is data that composition cannot see. The family therefore
+  accepts no `hidden` and no `readOnly` (R-27.4).
