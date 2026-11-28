@@ -3,11 +3,11 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-27); the
-phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 5 rulings D-300.17 to
-D-300.41, D-300.49 and D-300.50 (2026-11-28) are architect rulings too, recorded below. No
-question is open. The constitution amendment this feature drafted (XV, 4.6.0) was approved by the
-owner on 2026-11-27 and merged in #2007 (Governance step 4).
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-28); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 6 rulings D-300.17 to D-300.52
+(2026-11-28) are architect rulings too, recorded below. No question is open. The constitution
+amendment this feature drafted (XV, 4.6.0) was approved by the owner on 2026-11-27 and merged in
+#2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
 replacement". The owner approved its direction, and the issue compares the approach with Magento 2,
 Sylius and Medusa v2.
@@ -288,7 +288,7 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
 ### Phase 5 architect rulings *(D-300.35 to D-300.41, D-300.49, D-300.50; 2026-11-28; WP-P1)*
 
 None of these changes an owner answer, so none needs one. D-300.42 to D-300.48 are WP-L1's
-(`spec/193-l1-rulings`), so the two rulings this phase's review added are D-300.49 and D-300.50.
+(Phase 6, below), so the two rulings this phase's review added are D-300.49 and D-300.50.
 The reasoning and the rejected alternatives are in R-27.
 
 - **D-300.35** *(architect ruling, raised by WP-P1; amended after review)*: A product field widens
@@ -400,9 +400,77 @@ The reasoning and the rejected alternatives are in R-27.
   - No attribute member may be hidden or made read-only, required or not (D-300.38; compare
     D-300.51 for the operator layer).
   - `renameValueKey` cannot be refused. It re-keys stored values without changing them, outside
-    the bus, as 134 D12 records, so XV, which binds the writes the Command Bus runs, does not
-    reach it.
+    the bus, as `specs/134-paid-module-extraction/` D12 records, so XV, which binds the writes the
+    Command Bus runs, does not reach it. No recognised `command-coverage-ignore` category quite
+    fits it. The closest, "idempotent boot reconcilers/seeds (system-invariant repairs)", covers
+    boot-time reconcilers, not a connector's runtime repair. So it is treated as the erasure is:
+    tracked on #2039.
   - The duplicate's `changed` holds only the keys its request supplies (R-27.9).
+
+### Phase 6 architect rulings *(D-300.42 to D-300.48, D-300.51, D-300.52; 2026-11-28; WP-L1)*
+
+None of these changes an owner answer, so none needs one. D-300.49 and D-300.50 are WP-P1's
+(Phase 5, above), so the two rulings this phase's review added are D-300.51 and D-300.52.
+The reasoning and the rejected alternatives are in R-28.
+
+- **D-300.42** *(architect ruling, raised by WP-L1; amended after review)*: The operator layer's
+  audit entries record values, as R-21 and `operator-form-layout.md` §5 say. The layer carries no
+  tenant data. That is the argument of `specs/conventions/audit-state.md` §5 and owner ruling O-2,
+  and `@GlobalEntity` alone would not be. WP-L1's names-only state is replaced by each changed
+  row's `fieldKey`, `labels`, `helps`, `placeholders`, `section`, `before`, `after`, `hidden`,
+  `readOnly` and `version`, before and after (R-28.1).
+- **D-300.43** *(architect ruling, raised by WP-L1; amended after review)*: Revert state lives in
+  an operation row of `custom_fields`' own, `custom_field_form_layout_operations`, written in the
+  same Command, as `catalog_bulk_operations` holds the bulk edit's. Nothing is reverted from the
+  audit log, and nothing from a client.
+  - The row's `version` is drawn from a sequence and is never reused. A revert record is keyed by
+    the row's `id`, and compares `fieldKey`, `version` and content. So a recreated row, a rekeyed
+    row and a row edited since are each a conflict, never overwritten or miscounted.
+  - Restored content is re-validated, and a row that would now fail is a conflict
+    (`no-longer-valid`).
+  - `set` and `reset` answer and audit an `operationId`.
+  - The entry point is `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo`,
+    gated by `custom_fields:forms`, which runs `custom_fields.form_layout.undo`.
+    - An unknown operation answers `404`.
+    - A `partially_reverted` operation may be undone again.
+    - A `reverted` one answers `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`.
+  - `undo` is a fourth action, listed in §5. It is not reversible.
+  - The operation row also holds `requested_by_admin_user_id` and `undo_operation_id`. It is kept
+    with no time limit.
+
+  There is no generic audit-log undo (R-28.2).
+- **D-300.44** *(architect ruling, raised by WP-L1)*: `set`'s semantics are confirmed. An entry is
+  the row's whole operator state: an omitted kind is cleared, an empty entry deletes the row, and
+  `version` 0 means no row. An unchanged row keeps its version and is not audited, and a `set` that
+  changes nothing records nothing (R-28.3).
+- **D-300.45** *(architect ruling, raised by WP-L1; restated after review)*: The precedence is
+  WP-L1's: `hidden-required-field` first, then `override-not-accepted`, then
+  `required-not-fillable`, with one code per path. A kind the field does not accept is refused as
+  such, whatever the field's required-ness (R-28.3).
+- **D-300.46** *(architect ruling, raised by WP-L1)*: Undeclared forms are confirmed. An undeclared
+  form answers `404` on the detail and `422 unknown-form` on `set`. `reset` is allowed while rows
+  remain, so that an operator can clear what a removed module left, and it answers
+  `422 unknown-form` once there are none (R-28.3).
+- **D-300.47** *(architect ruling, raised by WP-L1)*: When the live key already has a row, `rekey`
+  leaves the alias row alone. The live row wins, the alias row is not applied, and the detail lists
+  it as `orphaned` from then on, deletable through `reset` (R-28.3).
+- **D-300.48** *(architect ruling, raised by WP-L1)*: The detail shape is confirmed.
+  - `code` is an array with one entry per overriding module. `core` is `{ section, required }`, or
+    `null` for a key the form does not declare.
+  - A slot-shaped key of a module that is not composed is listed among the fields as `orphaned`.
+    `orphaned` for a slot row of a composed module stays the screen's (D-300.17).
+
+  `operator-form-layout.md` §2 is aligned (R-28.3).
+- **D-300.51** *(architect ruling, raised by the review of WP-L1)*: No operator row can make a
+  required field unfillable, whenever the field became required. `rowInForce` does not apply an
+  operator `hidden` or `readOnly` on a field that is effectively required on a create form, and
+  the detail lists such a row as `no-longer-accepted`. `set` refuses it (`required-not-fillable`),
+  and `undo` re-validates (D-300.43). `operator-form-layout.md` §3 says "effectively required", as
+  FR-091 does (R-28.4).
+- **D-300.52** *(architect ruling, raised by the review of WP-L1)*: The `custom_fields` cache owns
+  the 60-second TTL. `FormRegistry`'s effective-forms memo is keyed on the identity of the array
+  `listAll()` returns, so SC-008's freshness is bounded by one TTL, not by the TTL plus the memo's
+  age (R-28.5).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -956,7 +1024,9 @@ they are, with the same props. The four PIM modules render their protection togg
   value, or to core. It never falls back to another language.
 - **FR-093**: Writes MUST be Commands: `custom_fields.form_layout.set` (one form, a batch of fields)
   and `custom_fields.form_layout.reset` (one form, some or all fields). Both MUST be reversible
-  (pre-state captured per row, undo with a conflict report) and audited with before and after.
+  (pre-state captured per row in an operation row, undo with a conflict report through
+  `custom_fields.form_layout.undo` and its route) and audited with before and after, values
+  included (D-300.42, D-300.43).
 - **FR-094**: Precedence, per field and kind, MUST be core < deployment code (and granted packages)
   < operator, for `label`, `help`, `placeholder` and `position`. `hidden` and `readOnly` MUST only
   add: an operator cannot unhide or make writable what code hid or made read-only. Reset MUST remove

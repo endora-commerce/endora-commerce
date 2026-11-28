@@ -5,7 +5,9 @@ import {
   fieldValueText,
   incompleteModules,
   isCancellable,
+  mergeFieldRefusals,
   noticeMessage,
+  permissionLabel,
   participantLabel,
   phasesOf,
   progressOf,
@@ -194,5 +196,68 @@ describe('which participants the preview lists', () => {
     expect(shownInPreview({ ...row, counts: { 'Order.organizationId': 2 }, deletedCounts: { 'Order.organizationId': 2 } })).toBe(true);
     expect(shownInPreview({ ...row, warnings: [{ code: 'W' }] })).toBe(true);
     expect(shownInPreview({ ...row, conflicts: [{ code: 'C', resolution: 'survivor' }] })).toBe(true);
+  });
+});
+
+describe('mergeFieldRefusals (193 D-300.28)', () => {
+  it('maps a rule refusal onto its row, the warehouse order onto the fulfilment row, and the union apart', () => {
+    expect(
+      mergeFieldRefusals(
+        {
+          code: 'FIELD_RULE_VIOLATION',
+          details: [
+            { path: 'name', code: 'too_long', message: 'Too long.' },
+            { path: 'fulfilmentStrategyWarehouseOrder', code: 'required', message: 'Pick one.' },
+            { path: 'orderConfirmationEmails', code: 'pattern', message: 'Use the company domain.' },
+          ],
+        },
+        'Forbidden.',
+      ),
+    ).toEqual({
+      fields: { name: 'Too long.', fulfilmentStrategy: 'Pick one.' },
+      union: { message: 'Use the company domain.', permission: null },
+    });
+  });
+
+  it('says a forbidden field in the screen’s own words, and names the permission a union needs', () => {
+    expect(
+      mergeFieldRefusals(
+        {
+          code: 'FIELD_WRITE_FORBIDDEN',
+          details: [
+            { path: 'vatStatus', permission: 'a:b', message: 'raw' },
+            { path: 'orderConfirmationEmails', permission: 'acme:recipients', message: 'raw' },
+          ],
+        },
+        'You may not change this.',
+      ),
+    ).toEqual({ fields: { vatStatus: 'You may not change this.' }, union: { message: 'You may not change this.', permission: 'acme:recipients' } });
+  });
+
+  it('is no field refusal when no path names a row the screen shows, so the start error says it instead', () => {
+    const offered = new Set(['taxId']);
+    expect(
+      mergeFieldRefusals({ code: 'FIELD_RULE_VIOLATION', details: [{ path: 'name', message: 'Too long.' }] }, 'x', offered),
+    ).toBeNull();
+    expect(
+      mergeFieldRefusals({ code: 'FIELD_RULE_VIOLATION', details: [{ path: 'extensions.acme.tier', message: 'No.' }] }, 'x', offered),
+    ).toBeNull();
+    // The union is always shown: it is not a choice, so it has its own row.
+    expect(
+      mergeFieldRefusals({ code: 'FIELD_RULE_VIOLATION', details: [{ path: 'orderConfirmationEmails', message: 'Use ours.' }] }, 'x', offered),
+    ).toEqual({ fields: {}, union: { message: 'Use ours.', permission: null } });
+  });
+
+  it('is not a field refusal for any other error', () => {
+    expect(mergeFieldRefusals({ code: 'ORGANIZATION_MERGED', details: [] }, 'x')).toBeNull();
+    expect(mergeFieldRefusals({ code: 'FIELD_RULE_VIOLATION' }, 'x')).toBeNull();
+  });
+});
+
+describe('permissionLabel (193 #2037 review)', () => {
+  const t: Translate = (scope, key) => (scope === 'acme' && key === 'adminRoles.permission.acme:recipients' ? 'Change order recipients' : `${scope}.${key}`);
+  it('says the label the owning module gives the permission, and the code when none does', () => {
+    expect(permissionLabel(t, 'acme:recipients')).toBe('Change order recipients');
+    expect(permissionLabel(t, 'beta:other')).toBe('beta:other');
   });
 });
