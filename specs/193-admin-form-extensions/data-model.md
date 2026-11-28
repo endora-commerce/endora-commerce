@@ -60,13 +60,14 @@ FormLayoutOverride   (table custom_field_form_layout_overrides; custom_fields)  
  ├─ formId, fieldKey                          unique together
  ├─ labels / helps / placeholders             { en, pl } — every supported admin language
  ├─ section, before | after, hidden, readOnly
- └─ version, updatedAt
+ └─ version (from a sequence, never reused), updatedAt
    ↳ written only by custom_fields.form_layout.{set,reset,rekey,undo}; read through FormLayoutOverrideSource
 
 FormLayoutOperation  (table custom_field_form_layout_operations; custom_fields)   1 per changing set/reset (D-300.43)
- ├─ formId, action (set | reset)
- ├─ revertState                               RevertRecord[]: recordId = field key, before/after = { version, content }
- └─ undoStatus (none | reverted | partially_reverted), undoneAt, createdAt
+ ├─ formId, action (set | reset), requestedByAdminUserId
+ ├─ revertState     RevertRecord[]: recordId = row id; before/after = { fieldKey, version, content } | null
+ ├─ undoStatus (none | reverted | partially_reverted), undoneAt, undoOperationId
+ └─ createdAt       kept with no time limit
 ```
 
 ## 2. Derived, per process
@@ -116,9 +117,11 @@ touched, errors }`; layout per field-slots §5; submission splits into `{ core, 
   N+1: alias removed; anything still naming it is refused.
 - **Owner narrows `accepts`**: deprecation release first (stable, write); an override relying on the
   removed kind is warned in N, refused in N+1.
-- **Operator layout set / reset**: a reversible Command. The pre-state of each row is captured, and
-  undo restores it, all-or-nothing per row, with a conflict report on `version`. After commit, the
-  write announces `b2b:form-layout:changed`, and every process bumps its generation.
+- **Operator layout set / reset**: a reversible Command. The pre-state of each row is captured in
+  an operation row, and undo restores it by row id, all-or-nothing per row, re-validated, with a
+  conflict report on `fieldKey`, `version` and content. After commit, every write, `undo`
+  included, announces `b2b:form-layout:changed`, and every process drops its cache, whose reload
+  recomputes the memo.
 - **Key rename with operator rows**: in the deprecation release, the boot hook runs the `rekey`
   system Command and rewrites alias rows to the live key. In the release that removes the alias, a
   remaining row on the removed key is `orphaned`: it is ignored, listed and deletable.

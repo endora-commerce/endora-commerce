@@ -1656,12 +1656,16 @@ two points and asked for five of its decisions to be confirmed. The code cited i
 `operator-form-layout.md` §5 and R-21 say "rows before and after", with label text.
 `specs/conventions/audit-state.md` §5 puts platform-global records outside the names-only rule.
 
-**Decision.** Values, as R-21 decided. `custom_field_form_layout_overrides` is `@GlobalEntity`
-configuration with no tenant column, so it is a platform-global record, and §5 applies. The
-operator's text is configuration content, not a tenant's value and not personal data. WP-L1's
-before and after builders record, per changed row, `labels`, `helps`, `placeholders`, `position`,
-`hidden`, `readOnly` and `version`. The same holds for `reset` (after `null`) and for `undo`.
-`rekey` stays keys only, because it moves a row and changes none of its content.
+**Decision.** Values, as R-21 decided. The argument is that the layer carries no tenant data:
+no organisation, customer or tenant-scoped record, only a deployment's form configuration. That
+puts it under `audit-state.md` §5, read with owner ruling O-2, which keeps names-only for the
+Organization *because* its values are a tenant's although it is `@GlobalEntity`. So `@GlobalEntity`
+alone is not the reason. The operator's text is configuration content, not a tenant's value and not
+personal data. WP-L1's before and after builders, and `FORM_LAYOUT_AUDIT_KEYS`
+(`form-layout-commands.ts`) with its test, record per changed row `fieldKey`, `labels`, `helps`,
+`placeholders`, `section`, `before`, `after`, `hidden`, `readOnly` and `version`. The same holds for
+`reset` (after `null`) and for `undo`. `rekey` stays keys only, because it moves a row and changes
+none of its content.
 
 **Rationale.** The value of an audit entry for this table is "who changed this label from what to
 what". A names-only entry answers only "someone changed it". The names-only rule exists so that
@@ -1678,13 +1682,19 @@ WP-L1 added `custom_fields.form_layout.undo`, which takes the revert records as 
 `applyUndo`, and it has no route. `audit-state.md` §4 says a reversible Command keeps its
 pre-state in its own operation row, never in the audit entry. The only undo affordance in the tree
 is the bulk edit's (`catalog_bulk_operations`,
-`POST /admin/catalog/bulk-operations/:id/undo`, `docs/docs/architecture/command-bus.md`
-§ *Reversibility & undo*). There is no generic audit-log undo.
+`POST /api/v1/admin/catalog/bulk-operations/:id/undo`; `docs/docs/architecture/command-bus.md`
+§ *Reversibility & undo* drops the `/api/v1` prefix, which WP-DOC corrects). There is no generic
+audit-log undo.
 
 **Decision.**
 - **Storage.** A `custom_fields` table, `custom_field_form_layout_operations` (`@GlobalEntity`),
-  is written in the same Command as the change. It holds `revert_state` (`RevertRecord[]`, one per
-  changed row), `undo_status`, `undone_at` and `created_at` (`operator-form-layout.md` §1). Its
+  is written in the same Command as the change (`operator-form-layout.md` §1). It holds:
+  - `revert_state` (`RevertRecord[]`, one per changed row);
+  - `requested_by_admin_user_id`;
+  - `undo_status`, `undone_at` and `undo_operation_id`, as `catalog_bulk_operations` has them;
+  - `created_at`.
+
+  It is kept with no time limit, because a save of a configuration screen is a few kilobytes. Its
   migration is scaffolded with `migration:new` in WP-L1. Since WP-L1's migration has not merged,
   it may be the same file.
 - **Results.** `set` and `reset` answer `operationId` instead of `revert`, and their audit entries
@@ -1692,15 +1702,32 @@ is the bulk edit's (`catalog_bulk_operations`,
 - **Entry point.** `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo`, gated by
   `custom_fields:forms`, runs `custom_fields.form_layout.undo(operationId)`. The Command:
   - loads the operation row under a lock and runs `applyUndo` over its stored revert state;
-  - refuses a row whose `version` moved, with `changed_since_operation`, all-or-nothing per row;
-  - sets `undo_status` and `undone_at`;
-  - answers `{ operationId, status, reverted, conflicts }`.
+  - reads each row **by its id** and compares `fieldKey`, `version` and content with `after`;
+  - re-validates the content it would restore with `set`'s validation, and reports a row that
+    would fail as `no-longer-valid` rather than restoring it;
+  - sets `undo_status`, `undone_at` and `undo_operation_id`;
+  - answers `{ operationId, undoStatus, reverted, conflicts }`.
 
-  A second run on a reverted operation answers its status and records nothing. The undo announces
-  `b2b:form-layout:changed` like the other writes.
+  A `partially_reverted` operation may be undone again, retrying only its conflicted rows. A
+  `reverted` one answers `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED` and records nothing, as the
+  bulk edit's `BULK_OPERATION_ALREADY_REVERTED` does. An unknown id answers `404`. An undo is
+  allowed while the form is undeclared or its owner absent, because those rows are ignored anyway.
+  The undo announces `b2b:form-layout:changed` like the other writes.
+- **Why the version never repeats.** WP-L1's version restarted at 1 for a recreated row, and its
+  revert records were keyed by field key. That fails three ways:
+  - an undo deletes a newer row that happens to sit at v1 again;
+  - a `set` from a screen holding v1 of the deleted row overwrites the new one (a lost update);
+  - after a `rekey`, the key reads as `{0, null}`, which `applyUndo`'s `matchesBefore` counts as
+    reverted while the row lives on under the new key.
+
+  So `version` is drawn from the sequence `custom_field_form_layout_version_seq` on every write
+  and is never reused. That fixes the lost update, because a stale version can never match again.
+  The revert record is keyed by the row's `id`, which survives `rekey` and is new for a recreated
+  row, and that fixes the undo cases. Both are needed: the id alone cannot stop the lost update on
+  `set`, whose entries name a key, and the sequence alone cannot see a row that moved.
 - **The action list.** §5 lists `undo` as the fourth action: not reversible, audited with values.
-  The route goes into `check:action-route-permissions` and the permission inventory with the other
-  four.
+  `check:action-route-permissions` covers palette actions only, so the route is held instead by the
+  route contract test (T058, now five routes) and the permission-inventory test.
 - **The screen (WP-L2).** After a save or a reset, the screen offers *Undo* for that operation, and
   shows the conflict report when the undo is partial.
 
@@ -1725,19 +1752,56 @@ guarantee means, and the bulk edit is the precedent to copy.
   `version` 0 as "no row" keeps creation under the same optimistic check as an update. An unchanged
   row keeps its version, so a re-save of an unchanged form neither audits nor bumps versions that a
   second operator's open screen holds.
-- **Precedence** (D-300.45). A field that is required and does not accept `hidden` would otherwise
-  get `override-not-accepted`, which tells the operator nothing. `hidden-required-field` says why.
-  One code per path keeps `details[]` mappable onto a single control.
+- **Precedence** (D-300.45, restated after review). The first text said "a required-ness refusal
+  wins", but WP-L1's code (`operator-layout.ts`) runs `hidden-required-field`, then
+  `override-not-accepted`, then the required-ness loop, which skips kinds already refused. The
+  code's order is the ruling. `hidden-required-field` says why a core-required field cannot be
+  hidden. After that, a kind the field does not accept is refused as `override-not-accepted`
+  whatever its required-ness, because removing that kind is the first remedy. Only an accepted
+  `hidden` or `readOnly` meets `required-not-fillable`. One code per path keeps `details[]`
+  mappable onto a single control. No code change.
 - **Undeclared forms** (D-300.46). The detail of an undeclared form has nothing to describe, so
   `404`. `set` on it is a write to nothing, so `422 unknown-form`. `reset` stays open while rows
   remain, because a removed module's rows would otherwise be undeletable.
 - **A shadowed alias row** (D-300.47). When the live key already has a row, rewriting the alias row
   onto it would merge two operator states, and the live row is the newer intent. The alias row is
   therefore not applied, and the detail lists it as `orphaned` at once, not only after the alias is
-  removed, so that the operator sees and deletes it. If WP-L1 applies an alias row through the
-  alias while the live row exists, that changes. Otherwise there is no change.
+  removed, so that the operator sees and deletes it. WP-L1's comment in `operator-layout.ts`
+  ("becomes `orphaned` once the alias is removed") is corrected under T118.
 - **The detail shape** (D-300.48). `code` is an array because two modules may set different kinds
   on one field (`override-conflict` is per kind). `core` is `{ section, required }`, or `null` for
   an orphaned key. A slot-shaped key whose module is not composed is a fact the server knows, so
   the server lists it as `orphaned` among the fields. That refines D-300.17, under which only the
   screen can call a slot row of a *composed* module orphaned.
+
+### R-28.4: No row makes a required field unfillable (D-300.51)
+
+**Measured.** `set` refuses an operator `hidden` or `readOnly` on an effectively required field.
+A row can still become unfillable later: `readOnly` on a field that a module's tightened
+`required` makes required once it is switched on, or a row restored by `undo`.
+`operator-form-layout.md` §3 said "core-required never", which is narrower than FR-091's
+"effectively required".
+
+**Decision.**
+- `rowInForce` does not apply an operator `hidden` or `readOnly` on a field that is effectively
+  required on a create form, computed from the current composition and presence. The detail lists
+  such a row as `no-longer-accepted`, deletable through `reset`.
+- `undo` re-validates (R-28.2).
+- §3 says "effectively required".
+
+This is the approach WP-L1 is already implementing on #2044.
+
+**Rejected.** *Delete such rows when a tightening module comes on.* A module switched off and on
+again would destroy operator data, which XVII forbids.
+
+### R-28.5: Freshness of the effective forms (D-300.52)
+
+**Measured.** The `custom_fields` cache has a 60-second TTL, and `FormRegistry`'s memo also aged
+out after 60 seconds measured from its compute time (`registry.ts`). A row could therefore reach
+the response up to about 120 seconds late when a subscription was lost.
+
+**Decision.** The cache owns the TTL. The memo is keyed on the identity of the array `listAll()`
+returns, so it recomputes exactly when the cache reloads. Freshness on a lost subscription is then
+bounded by one TTL, 60 seconds, as SC-008 means. This is WP-L1's approach on #2044.
+
+**Rejected.** *Two TTLs, each halved.* That gives the same bound with two numbers to keep in step.

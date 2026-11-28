@@ -17,7 +17,7 @@ scaffolded with `pnpm --filter backend run migration:new`, and has no number her
 | `labels`, `helps`, `placeholders` | jsonb null | `{ "en": "…", "pl": "…" }`: every supported admin language, each at most 200 characters (`helps` at most 280) |
 | `section`, `before`, `after` | text null | `position`; at most one of `before` and `after` |
 | `hidden`, `read_only` | boolean not null default false | |
-| `version` | integer not null default 0 | optimistic concurrency |
+| `version` | bigint not null | optimistic concurrency. Drawn from the sequence `custom_field_form_layout_version_seq` on every write, so a value is **never reused**, not even by a row that was deleted and created again on the same (`form_id`, `field_key`) (D-300.43). No row reads as version `0` |
 | `updated_at` | timestamptz not null | |
 
 The unique key is (`form_id`, `field_key`). A row with nothing set is deleted rather than kept.
@@ -31,14 +31,36 @@ migration scaffolded with `migration:new`). This follows `catalog_bulk_operation
 | `id` | uuid PK | the `operationId` the Command answers and its audit entry names |
 | `form_id` | text not null | |
 | `action` | text not null | `set` or `reset` |
-| `revert_state` | jsonb not null | `RevertRecord[]`, one per changed row: `recordId` is the field key, `before`/`after` are `{ version, content }` |
+| `revert_state` | jsonb not null | `RevertRecord[]`, one per changed row: `recordId` is the row's `id` (stable across `rekey`); `before` and `after` are `{ fieldKey, version, content }`, or `null` where the row did not exist |
+| `requested_by_admin_user_id` | uuid null | the admin who ran the `set` or `reset`; `null` for a system actor |
 | `undo_status` | text not null default `'none'` | `none`, `reverted` or `partially_reverted` |
 | `undone_at` | timestamptz null | |
+| `undo_operation_id` | uuid null | links the undo's own audited action, as `catalog_bulk_operations` does |
 | `created_at` | timestamptz not null | |
 
 Nothing reverts from `audit_log_entries` (`specs/conventions/audit-state.md` §4).
 
-## §2 HTTP API (`custom_fields`, `routes.admin.ts`)
+**Undo semantics (D-300.43).**
+- A row is restored only when its current state, read **by row id**, still equals the
+  operation's `after`: the same `fieldKey`, the same `version` and the same content. A row that
+  was deleted, recreated (new id), moved by `rekey` (new key and version) or edited since is a
+  conflict (`changed_since_operation` or `missing`), never overwritten.
+- Restoring a row the operation deleted re-inserts it with its `id` only while no other row holds
+  its (`form_id`, `field_key`). Otherwise it is a conflict.
+- Restored content is re-validated with `set`'s validation against the form as it is now. A row
+  that would fail, for example `hidden` on a field that has since become effectively required, is
+  not restored and is reported with reason `no-longer-valid`. That reason is `custom_fields`' own,
+  in its answer, beside the platform's `RevertConflictReason`s.
+- A `partially_reverted` operation may be undone again: only the rows still in conflict are
+  retried. A `reverted` operation answers `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED` and records
+  nothing, as `BULK_OPERATION_ALREADY_REVERTED` does. An unknown `operationId` answers `404`.
+- An undo is allowed while the operation's form is undeclared or its owner absent. Its rows are
+  then ignored by the effective forms (`orphaned` or `owner-absent`), so restoring them changes
+  nothing in force. Validation runs again when the form is back (`rowInForce`, §3).
+- **Retention.** Operation rows are kept with no time limit and no sweep. They are a few
+  kilobytes per save of a configuration screen. A later retention policy is additive.
+
+## §2 HTTP API (`custom_fields`, `routes.admin.form-layout.ts`)
 
 | Route | Gate | Body / response |
 | --- | --- | --- |
@@ -46,17 +68,21 @@ Nothing reverts from `audit_log_entries` (`specs/conventions/audit-state.md` §4
 | `GET /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:read` | `FormLayoutDetailSchema`: per field, `core` (`{ section, required }`, or `null` for a key the form does not declare), `code` (an array, one `{ module, origin, kinds, values }` per module that overrides the field) and `operator` (row or `null`); `accepts ∩ OPERATOR_KINDS`; `locks: [{ kind, reason: 'not-accepted' \| 'required' \| 'code-hidden' \| 'code-read-only' \| 'not-fillable' }]`; `status: 'active' \| 'owner-absent' \| 'orphaned' \| 'no-longer-accepted'`. An undeclared form answers `404` (D-300.46) |
 | `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | `{ fields: [{ key, version, labels?, helps?, placeholders?, position?, hidden?, readOnly? }] }` (at most 200) → `custom_fields.form_layout.set`. Each entry is the row's **whole** operator state (D-300.44) |
 | `POST /api/v1/admin/custom-fields/forms/:formId/reset` | `custom_fields:forms` | `{ keys?: string[] }` (absent means all) → `custom_fields.form_layout.reset` |
-| `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` | `custom_fields:forms` | no body → `custom_fields.form_layout.undo`; answers `{ operationId, status: UndoStatus, reverted, conflicts }` (D-300.43) |
+| `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` | `custom_fields:forms` | no body → `custom_fields.form_layout.undo`; answers `{ operationId, undoStatus, reverted, conflicts: [{ recordId, fieldKey, reason }] }`; `404` for an unknown operation, `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED` for a reverted one (D-300.43) |
 
 **`set` semantics (D-300.44).** An entry states the row's whole operator state. A kind the entry
 omits is cleared. An entry that sets nothing deletes the row. `version` is the row's current
-version, and `0` means "no row yet". A stale version answers `409`. A row whose content the entry
+version, and `0` means "no row yet" (no stored row is ever version `0`). A stale version answers
+`409`. Because versions are never reused, a client holding the version of a row that was deleted
+and recreated is refused, not allowed to overwrite. A row whose content the entry
 leaves unchanged keeps its version and is not in the audit entry or the operation's revert state. A
 `set` that changes no row records no audit entry and no operation.
 
-**Refusal precedence (D-300.45).** One code per `fields.<i>.<kind>` path. Where several apply, the
-more specific code wins: `hidden-required-field` before `required-not-fillable` before
-`override-not-accepted`.
+**Refusal precedence (D-300.45, restated).** One code per `fields.<i>.<kind>` path, in WP-L1's
+order: `hidden-required-field` first, then `override-not-accepted`, then `required-not-fillable`
+for a kind neither refused. So a `readOnly` the field does not accept, on an effectively required
+field, answers `override-not-accepted`: the kind is refused whatever the field's required-ness,
+and that is the remedy the operator needs first.
 
 **Undeclared forms (D-300.46).** A form that no composed module declares answers `404` on the
 detail and `422 unknown-form` on `set`. `reset` is allowed while the form still has rows, so that
@@ -120,8 +146,13 @@ For each form, field and kind, the effective value is:
 | Kind | Rule |
 | --- | --- |
 | `label`, `help`, `placeholder`, `position` | the operator's value if set; else deployment code (or a granted package); else core |
-| `hidden` | core-required never; else true if code **or** the operator sets it (the operator cannot clear code's) |
-| `readOnly` | true if code **or** the operator sets it |
+| `hidden` | never on a field that is effectively required (core, a tightened `required`, or on a create form where the field is required, FR-091); else true if code **or** the operator sets it (the operator cannot clear code's) |
+| `readOnly` | never from the operator on a field that is effectively required on a create form; else true if code **or** the operator sets it |
+
+A row whose `hidden` or `readOnly` the field can no longer take, because it has since become
+effectively required (a module that tightens `required` was switched on, say), is not applied
+(`rowInForce`). The detail lists it as `no-longer-accepted`, and it is deletable through `reset`
+(D-300.51).
 | everything else | not settable by the operator |
 
 - **Reset** deletes operator kinds only, so the field returns to the code value.
@@ -129,11 +160,11 @@ For each form, field and kind, the effective value is:
   code or core position, and the detail response reports `position-fallback`.
 - **Renamed keys** (FR-099). `custom_fields`' boot hook runs `custom_fields.form_layout.rekey`
   (system actor, one Command per affected form, idempotent) to rewrite rows that name a live alias.
-  A row that names a removed key is `orphaned`. A row holding a kind that the field no longer
-  accepts is `no-longer-accepted`. Both are ignored by the effective forms and can be deleted
-  through `reset`. When the live key already has a row, the alias row is left alone: the live
-  row wins, the alias row is not applied, and the detail lists it as `orphaned` from then on
-  (D-300.47).
+  A row that names a removed key, or an alias whose live key has its own row, is `orphaned`. A row
+  holding a kind that the field no longer accepts is `no-longer-accepted`. Both are ignored by the
+  effective forms and can be deleted through `reset`. When the live key already has a row, the alias
+  row is left alone: the live row wins, the alias row is not applied, and the detail lists it as
+  `orphaned` from then on (D-300.47).
 - **Off-state** (FR-098). Unless the owner of the form's field set and the module that renders the
   form are effectively present, the row is ignored and its status is `owner-absent`. For a slot
   row the slot's module must be effectively present too. The row itself is kept.
@@ -150,13 +181,16 @@ export interface FormLayoutOverrideSource {
 export const FORM_LAYOUT_CHANGED_CHANNEL = 'b2b:form-layout:changed';
 ```
 
-- **Cache.** `custom_fields` keeps an in-process cache of `listAll()` with a 60-second TTL.
-- **Invalidation.** After each committed `set`, `reset` or `rekey`, the Command's caller awaits the
-  invalidation. It drops the local cache, then publishes `{ formId }` on
+- **Cache.** `custom_fields` keeps an in-process cache of `listAll()` with a 60-second TTL. The
+  cache owns the TTL. `FormRegistry`'s effective-forms memo is keyed on the identity of the array
+  `listAll()` returned, so it recomputes exactly when the cache reloads, and freshness is bounded by
+  the one TTL (60 s), never by the TTL plus a memo age (D-300.52).
+- **Invalidation.** After each committed `set`, `reset`, `undo` or `rekey`, the Command's caller
+  awaits the invalidation. It drops the local cache, then publishes `{ formId }` on
   `FORM_LAYOUT_CHANGED_CHANNEL`. Each process, the publisher included, drops its cache, and
   `FormRegistry` bumps the generation for its effective-forms memo. This is the write-then-announce
-  shape of `SalesChannelAccessCache` (D-93). A lost subscription leaves a presentation lag of at most
-  the TTL.
+  shape of `SalesChannelAccessCache` (D-93). A lost subscription leaves a presentation lag of at
+  most the TTL.
 
 ## §5 Commands
 
@@ -164,14 +198,15 @@ export const FORM_LAYOUT_CHANGED_CHANNEL = 'b2b:form-layout:changed';
 | --- | --- | --- | --- |
 | `custom_fields.form_layout.set` | yes, per row, through its operation row | the changed rows before and after, values included, and `operationId` | runs §2's validation inside the Command |
 | `custom_fields.form_layout.reset` | yes, likewise | the reset rows before and `null`, values included, and `operationId` | |
-| `custom_fields.form_layout.undo` | no | the restored rows before and after, values included, the `operationId` and the conflicts | refuses a row whose `version` moved (`changed_since_operation`), all-or-nothing per row; a second run of a reverted operation answers its status and records nothing (D-300.43) |
+| `custom_fields.form_layout.undo` | no | the restored rows before and after, values included, the `operationId` and the conflicts | per §1's undo semantics: by row id, all-or-nothing per row, re-validated; a `partially_reverted` operation may be retried; a `reverted` one is `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED` with nothing recorded (D-300.43) |
 | `custom_fields.form_layout.rekey` | no | `{ from, to }` keys only | system actor, run at boot |
 
-**Audit values (D-300.42).** The layer is a platform-global configuration record
-(`@GlobalEntity`, no tenant data), so `specs/conventions/audit-state.md` §5 applies, and the
-entries record values: `labels`, `helps`, `placeholders`, `position`, `hidden`, `readOnly` and
-`version` per row. The operator's text is configuration content, not a tenant's value or personal
-data. The global audit screen therefore shows what a label was before and after.
+**Audit values (D-300.42).** The layer carries no tenant data, which is what puts it under
+`specs/conventions/audit-state.md` §5 and owner ruling O-2 (`@GlobalEntity` alone would not). The
+entries therefore record values, per changed row: `fieldKey`, `labels`, `helps`, `placeholders`,
+`section`, `before`, `after`, `hidden`, `readOnly` and `version`. The operator's text is
+configuration content, not a tenant's value or personal data. The global audit screen therefore
+shows what a label was before and after.
 
 No Command is hookable, because these Commands change configuration and do not write a domain
 record.
