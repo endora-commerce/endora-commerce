@@ -5856,19 +5856,25 @@ merge: {
 also sets a reference in SQL or a native ORM call declares `freeze: 'guarded'` and calls
 `assertMergeWritable` before each such write.
 
-**Admin form extensions: the contracts and the server half only** (`specs/193-admin-form-extensions/`).
+**Admin form extensions: the contracts, the server half and the admin kit** (`specs/193-admin-form-extensions/`).
 In this release: `defineFieldSet` and `defineAdminForm` and the manifest's `fieldSets`, `adminForms`,
 `formOverrides` and `inputControls`; `ctx.fieldSets(…)` and `ctx.fieldFormats(…)`; the Command Bus's
 field-rule check (`422 FIELD_RULE_VIOLATION`, `403 FIELD_WRITE_FORBIDDEN`);
 `GET /api/v1/admin/effective-forms`; `endora generate`'s admin-forms analysis; and the hookable writes
-on customer accounts, CRM opportunities and catalog products. **No core admin form declares its fields
+on customer accounts, CRM opportunities and catalog products. The admin kit can render a declared
+form: `useDeclaredForm`, `DeclaredFormProvider` and `DeclaredFormSection`, the platform's input
+controls, and the `EffectiveFormsProvider` that admin-shell mounts once for every screen. These are
+additive. **No core admin form declares its fields
 or renders a declared form in 0.113.0**, so a deployment cannot yet add a field to a core form or adjust
 one, and there is nothing to look for on the screens. A Command that sets `buyerSelfService: true`,
 which skips the field-rule check for a buyer's own write, must have its action listed in its module's
 manifest `buyerSelfServiceActions`; the bus refuses any other with
 `UndeclaredBuyerSelfServiceActionError` before anything is written.
-<!-- TODO(release): #2032 (admin-kit declared forms) is open at drafting time. If it merges before
-the release, describe what the admin kit renders and correct "No core admin form" above. -->
+<!-- TODO(release): #2037 (WP-E1, organizations as the first adopter) is open at drafting time. If
+it merges before the release, correct "No core admin form" above and add its breaking change: the
+`PersonalOrganizationService` provisioning port becomes `{ em, run }` and `provisionFor` is removed
+(D-300.34). Also add `FieldDeclaration.systemValues` with the `rule-excludes-system-value` refusal,
+and the 422/403 that `organization.merge.start` can now answer. -->
 
 **Constitution 4.3.0 → 4.6.0.** Principle XV now says an overlay module is a full module — entities,
 migrations, ports and an admin layer — under the same guards as a package: its migrations pass the

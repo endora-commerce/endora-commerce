@@ -6110,20 +6110,25 @@ merge: {
 ustawia odwołanie także w SQL lub w natywnym wywołaniu ORM, deklaruje `freeze: 'guarded'` i przed
 każdym takim zapisem wywołuje `assertMergeWritable`.
 
-**Rozszerzenia formularzy panelu: tylko kontrakty i część serwerowa**
+**Rozszerzenia formularzy panelu: kontrakty, część serwerowa i admin-kit**
 (`specs/193-admin-form-extensions/`). W tym wydaniu: `defineFieldSet` i `defineAdminForm` oraz pola
 manifestu `fieldSets`, `adminForms`, `formOverrides` i `inputControls`; `ctx.fieldSets(…)` i
 `ctx.fieldFormats(…)`; kontrola reguł pól w Command Bus (`422 FIELD_RULE_VIOLATION`,
 `403 FIELD_WRITE_FORBIDDEN`); `GET /api/v1/admin/effective-forms`; analiza formularzy panelu w
 `endora generate`; oraz zapisy z hookami dla kont klientów, szans sprzedaży CRM i produktów katalogu.
-**W 0.113.0 żaden formularz panelu w rdzeniu nie deklaruje swoich pól ani nie renderuje
+Admin-kit potrafi wyrenderować zadeklarowany formularz: `useDeclaredForm`, `DeclaredFormProvider` i
+`DeclaredFormSection`, kontrolki platformy oraz `EffectiveFormsProvider`, który admin-shell montuje raz
+dla wszystkich ekranów. To zmiany wyłącznie dodające. **W 0.113.0 żaden formularz panelu w rdzeniu nie deklaruje swoich pól ani nie renderuje
 zadeklarowanego formularza**, więc wdrożenie nie może jeszcze dodać pola do formularza rdzenia ani go
 dostosować i na ekranach nie ma czego szukać. Polecenie, które ustawia `buyerSelfService: true`, co
 pomija kontrolę reguł pól dla własnego zapisu kupującego, musi mieć swoją akcję wymienioną w
 `buyerSelfServiceActions` w manifeście swojego modułu; każde inne szyna odrzuca błędem
 `UndeclaredBuyerSelfServiceActionError`, zanim cokolwiek zostanie zapisane.
-<!-- TODO(release): #2032 (admin-kit declared forms) is open at drafting time. If it merges before
-the release, describe what the admin kit renders and correct "No core admin form" above. -->
+<!-- TODO(release): #2037 (WP-E1, organizations as the first adopter) is open at drafting time. If
+it merges before the release, correct the sentence about core forms above and add its breaking change:
+the `PersonalOrganizationService` provisioning port becomes `{ em, run }` and `provisionFor` is removed
+(D-300.34). Also add `FieldDeclaration.systemValues` with the `rule-excludes-system-value` refusal,
+and the 422/403 that `organization.merge.start` can now answer. -->
 
 **Konstytucja 4.3.0 → 4.6.0.** Zasada XV mówi teraz, że moduł nakładkowy jest pełnym modułem — encje,
 migracje, porty i warstwa panelu — pod tymi samymi zabezpieczeniami co pakiet: jego migracje
