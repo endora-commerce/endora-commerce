@@ -23,6 +23,8 @@ import {
 } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
 import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
+// `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
+import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import {
@@ -54,6 +56,8 @@ import { AUDIT_ERASED_MARKER } from '@endora-commerce/contracts';
 import { CustomerAddress, EmailDelivery } from '../../helpers/package-entities.js';
 import { ANONYMIZED_EMAIL_RECIPIENT } from '@endora-commerce/contracts';
 import { EmailDeliveryAnonymizationService } from '../../../../packages/modules/email/src/backend/services/email-delivery-anonymization-service.js';
+import { EventBus } from '@endora-commerce/platform/events';
+import { transactionBoundCommandBus } from '../../helpers/sales-channels-service.js';
 
 /** Step 3 (issue #844) as a no-op, for the cases about the other steps. */
 const NO_HISTORY: AnonymizedHistoryDeps = {
@@ -166,10 +170,13 @@ describe('CustomerDeletionService', () => {
     sessions = new SessionService(() => em, redis);
     audit = new AuditLogService(() => em);
     addresses = createAddressServicePort(() => new AddressService(() => em, undefined, audit));
+    // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
     personalOrgs = new PersonalOrganizationService(
       () => em,
       customerAccountPortsFor(() => em),
       audit,
+      undefined,
+      transactionBoundCommandBus(() => em, audit, new EventBus()),
     );
     organizationRoles = { predefinedRoleId: (organizationId: string, kind: 'administrator' | 'member') => predefinedRoleIdOf(em, organizationId, kind) };
     accounts = new CustomerAccountReadService(() => em, twoFactorEnrolmentsFor(() => em, 'customer'), organizationRoles);
@@ -253,7 +260,7 @@ describe('CustomerDeletionService', () => {
   async function makePersonalCustomer(): Promise<CustomerAccount> {
     const id = randomUUID();
     const email = `personal-${Date.now()}-${Math.floor(performance.now())}@example.test`;
-    const org = await personalOrgs.provisionFor(em, {
+    const org = await provisionOnEm(personalOrgs, em, {
       customerAccountId: id,
       email,
       firstName: 'Solo',

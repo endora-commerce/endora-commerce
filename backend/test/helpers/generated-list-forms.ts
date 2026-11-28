@@ -4,7 +4,7 @@ import { DISCOVERED_MANIFESTS } from '../../src/manifest-index.generated.js';
 /**
  * The form registry and its sealing data for a test root that composes modules of the generated
  * list — what `composeApp` builds for the two real roots (`specs/193-admin-form-extensions/`
- * WP-B). A module of that list registers the writers of its field set (`catalog`, WP-P1),
+ * WP-B). A module of that list registers the writers of its field set (`organizations`, WP-E1; `catalog`, WP-P1),
  * and `ctx.fieldSets` refuses a root that mounts no registry; `test/contract/kernel/harness-parity.test.ts`
  * names every root that forgets it.
  *

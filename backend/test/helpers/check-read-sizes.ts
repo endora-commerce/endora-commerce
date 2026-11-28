@@ -6949,18 +6949,9 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // `deployment-admin` counts the overlay layers the generated deployment
     // registries import, and is omitted rather than printed `0/0` when no
     // deployment ships one.
-    // **`specs/193-admin-form-extensions/` WP-P1 (`feat/193-p1`): sites 0 -> 1,
-    // files 894 -> 913.** `catalog` declares the product field set — one
-    // declaration judged — and lists no form until a host renders one (WP-P2).
-    // `files` had drifted inside the band since T033 recorded it; this branch
-    // adds one host source to the walk (`catalog`'s `admin/lib/product-form-fields.ts`),
-    // and the value is recorded because this entry is re-recorded, not because
-    // it left the band. Measured in a fresh detached `git worktree` of the
-    // branch commit after `scripts/setup-worktree.sh` and `build:packages`,
-    // nothing in the walked roots but the commit's files and the ignored
-    // `dist` / `node_modules` every build leaves.
+    // `specs/193-admin-form-extensions/` WP-E1: the first adopter's field set and two forms (re-recorded on a fresh worktree).
     files: 913,
-    sites: 1,
+    sites: 5,
     sources: ['manifest-index', 'module-admin'],
     conditionalSources: ['deployment-admin'],
   },

@@ -200,7 +200,7 @@ function withDecoratedName(entry: ModuleEntry, extra: Partial<ModuleEntry> = {})
 function compose(entries: readonly ModuleEntry[]): { cradle: Record<string, unknown> } {
   const container = createRootContainer();
   const hooks = generatedListCommandHooks();
-  // `specs/193-admin-form-extensions/` WP-P1 — a module of the list registers its field set's writers.
+  // `specs/193-admin-form-extensions/` WP-E1 — a module of the list registers its field set's writers.
   const forms = generatedListForms(entries.map((entry) => entry.id));
   composeModules(entries, {
     container,

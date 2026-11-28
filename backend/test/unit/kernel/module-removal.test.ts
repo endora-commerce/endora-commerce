@@ -1021,7 +1021,7 @@ describe('T055 — the remaining module set still composes', () => {
     });
     const hooks = generatedListCommandHooks();
     const surviving = MODULES.filter((entry) => entry.id !== removed);
-    // `specs/193-admin-form-extensions/` WP-P1 — a module of the list registers its field set's writers.
+    // `specs/193-admin-form-extensions/` WP-E1 — `organizations` registers its field set's writers.
     const forms = generatedListForms(surviving.map((entry) => entry.id));
     return composeModules(
       surviving,
