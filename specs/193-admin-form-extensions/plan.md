@@ -43,7 +43,8 @@ its existing scope-aware `EditorField`.
 - **Primary Dependencies**: existing only. These are Zod, Fastify, MikroORM 7, ioredis pub/sub, and
   the platform's command hooks (176), entity-extension loaders (187) and `ModuleOrigin` (189).
   **No new runtime dependency.**
-- **Storage**: one new table, `custom_field_form_layout_overrides` (owned by `custom_fields`).
+- **Storage**: two new tables, both owned by `custom_fields`: `custom_field_form_layout_overrides`
+  and its operation rows, `custom_field_form_layout_operations` (D-300.43).
   Slot data lives in contributors' side tables and D2 columns. The example fixture overlay has one
   side table.
 - **Testing**: Vitest unit tests for contracts, the platform, admin-kit and the CLI. Backend contract
