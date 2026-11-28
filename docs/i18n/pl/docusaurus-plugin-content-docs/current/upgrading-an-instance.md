@@ -5916,7 +5916,11 @@ administratorowi z uprawnieniem `custom_fields:read`.
 **Notatki szans sprzedaży i projektów mają pola niestandardowe** (zgłoszenie #2005). Ekran **Custom
 fields** oferuje dwa nowe typy rekordów, *Opportunity note* i *Project note*; zakładka *Notes* szansy
 sprzedaży lub projektu pokazuje pola przy pisaniu i edycji notatki oraz wartości każdej notatki. Pole
-oznaczone tam jako wymagane jest wymagane w każdej nowej notatce, także przez API.
+oznaczone tam jako wymagane jest wymagane w każdej nowej notatce, także przez API. Na przykład, aby
+klasyfikować notatki według typu, dodaj do typu rekordu *Opportunity note* pole *Select*, np. *Typ
+notatki*, z jego opcjami: od razu pojawi się w formularzu notatki, bez kodu i bez wdrożenia. Pola
+widzą administratorzy, których rola ma uprawnienie `custom_fields:read`, bo formularz odczytuje ich
+definicje; nadaj je każdej roli, która pisze notatki.
 
 **PDF zapytania ofertowego** drukuje nazwy produktów w języku układu, odczytywane z katalogu w chwili
 tworzenia PDF-a, a kolumna tabeli pozycji może **Print as a link** do strony produktu w storefroncie

@@ -5668,7 +5668,11 @@ filters* to an administrator holding `custom_fields:read`.
 **Opportunity and Project notes carry custom fields** (issue #2005). The **Custom fields** screen
 offers two new record types, *Opportunity note* and *Project note*; the *Notes* tab of an Opportunity
 or a Project offers the fields when writing or editing a note and shows each note's values. A field
-marked required there is required on every new note, from the API too.
+marked required there is required on every new note, from the API too. For example, to classify
+notes by type, add a *Select* field such as *Note type*, with its options, to the *Opportunity note*
+record type: it appears in the note form at once, with no code and no deployment. The fields are
+shown to admins whose role grants `custom_fields:read`, because the form reads their definitions;
+give it to every role that writes notes.
 
 **The quote request PDF** prints product names in the layout's language, read from the catalogue
 when the PDF is produced, and a Line items table column can **Print as a link** to the product's
