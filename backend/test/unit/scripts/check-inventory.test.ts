@@ -11720,6 +11720,41 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    // `specs/193-admin-form-extensions/` FR-126, P-3 — the four paid PIM
+    // modules' admin layers type-check and build against this checkout's built
+    // packages, read-only. **In no job, and that is the rule's own statement**:
+    // its population is a private sibling checkout (`../paid-modules`) that no
+    // runner of this repository has, so the contract makes its absence a notice
+    // and exit 0, and each catalog merge request of the product editor's
+    // adoption records a local run in its description (T064). A checkout that
+    // is there and lacks a PIM layer, or a dependency this checkout has not
+    // built, is a run that could not see its population: exit 2.
+    script: 'scripts/check-paid-admin-layers.sh',
+    npmScript: null,
+    job: 'none',
+    companionTest: 'backend/test/unit/scripts/shell-checks.test.ts',
+    vacuousGuard: 'exit-2',
+    residueGuard: 'not-a-module-walk',
+    readSize: 'deferred',
+    red: {
+      'layer-does-not-type-check': top(() => {
+        const fixture = createShellCheckFixture();
+        try {
+          const clean = { admin: 'export const answer: number = 42;\n' };
+          const env = fixture.installPaidModules({
+            pim_akeneo: clean,
+            pim_ergonode: clean,
+            pim_pimcore: { admin: "export const answer: number = 'forty-two';\n" },
+            pim_unopim: clean,
+          });
+          return fixture.run('check-paid-admin-layers.sh', [], env).status === 1 ? 1 : 0;
+        } finally {
+          fixture.cleanup();
+        }
+      }),
+    },
+  },
+  {
     // Feature 080 (T043). The gate it guards — `release:changeset` — is the
     // changesets CLI's own command, which is why AGENTS.md records that it is
     // deliberately not a `check-*` script. That stays true of the *question*
@@ -12988,6 +13023,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // the two refusals, the moved tree, and the nested checkout.
       'scripts/check-language.sh': 7,
       'scripts/check-pdfmake-footprint.sh': 2,
+      // One shape: a layer that does not compile. Absence (a notice), a
+      // missing layer and an unbuilt dependency (exit 2) are its companion's.
+      'scripts/check-paid-admin-layers.sh': 1,
     });
   });
 });
@@ -13213,13 +13251,22 @@ describe('a check whose population is the module tree proves it read the tree', 
 /**
  * Checks that do not yet print what they read, with what it would take.
  *
- * **Two-way**, and empty: every check in `CHECKS` prints a read line today. An
- * entry
+ * **Two-way**, and empty but for one check that runs in no job: every check a
+ * CI job runs prints a read line today. An entry
  * here is a check whose green still cannot be told from a check that read
  * nothing, which is the family issue #244 closes — so an entry is a statement
  * that one member of the family is still live, not a to-do.
  */
-const READ_SIZE_DEFERRED: Readonly<Record<string, string>> = {};
+const READ_SIZE_DEFERRED: Readonly<Record<string, string>> = {
+  // Not a member of #244's family by omission but by subject: its population is
+  // a private sibling checkout no CI runner has, which the contract (193 P-3)
+  // makes a notice and exit 0 when absent, so no spawn in this suite could
+  // record a size to hold it to. What it would take: a runner with the
+  // paid-modules checkout, where its per-module emitted-file counts are the
+  // read line. Locally it prints, per layer, how many files it emitted.
+  'scripts/check-paid-admin-layers.sh':
+    'its population is ../paid-modules, a private checkout no runner has (193 P-3: absent = notice, exit 0); a runner with that checkout is what it would take',
+};
 
 describe('every check says how much it read (issue #244)', () => {
   // The other half of "a green means something". The rest of this file proves
