@@ -5562,8 +5562,9 @@ ones for the parts of the platform you use.
 
 Before the upgrade:
 
-1. **Move the instance's own MikroORM packages to 7.** In `backend/package.json`, set
-   `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` to `^7.2.11`, add
+1. **Move the instance's own MikroORM packages to 7.** In the instance's **root** `package.json`,
+   under `devDependencies` (where `create-endora-commerce` put them; `backend/package.json` declares
+   none), set `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` to `^7.2.11`, add
    `@mikro-orm/decorators` at `^7.2.11` and `reflect-metadata` at `^0.2.2`, and remove
    `@mikro-orm/cli` if the instance added it. `pnpm run upgrade` does not touch these ranges
    ([MikroORM 7](#mikro-orm-7)).
@@ -5586,8 +5587,11 @@ The upgrade itself:
    both. The first run's `setup` still runs on the `0.112.0` wiring, whose `backend/src/migrate.ts`
    imports `refuseOverlaySchema`: this release keeps it as a deprecated function that does nothing, so
    that file still loads. The second run deletes the import and the call from an unedited file; if you
-   edited it, delete them yourself before `0.114.0`, which removes the function.
-   <!-- TODO(release): run the 0.112.0 → 0.113.0 upgrade end to end on the release branch once. -->
+   edited it, delete them yourself before `0.114.0`, which removes the function. If a run stops in
+   `setup` once the packages are at `0.113.0`, correct the cause, then run `pnpm install` and
+   `pnpm run setup`: running `pnpm run upgrade` again finds the instance at `0.113.0` and does not
+   install again.
+   <!-- TODO(release): repeat the 0.112.0 → 0.113.0 run of 2026-11-28 on the release branch before the tag. -->
    `setup` applies the migrations module by module, in the order of the modules' dependencies, and
    each module's own in the order of their stamps:
 
@@ -5595,9 +5599,9 @@ The upgrade itself:
    | --- | --- | --- |
    | `Migration20261125T082017CoreRecordMerges` | `core` | Tables `record_merges`, `record_merge_steps` and `record_merge_locks`, empty, and a partial index on `audit_log_entries ((state_after ->> 'mergeId'))` — see step 3 |
    | `Migration20261125T082019OrganizationsMergePointer` | `organizations` | Nullable `merged_into_organization_id`, `merged_at` and `merge_id`; a merged row must be archived; the company tax-ID presence check is relaxed for merged rows only |
+   | `Migration20261127T091624CrmOpportunityCommentCustomFieldValues` | `crm` | `crm_opportunity_comments.custom_field_values`, `jsonb not null default '{}'` |
    | `Migration20261125T124200ProjectsMergePointer` | `projects` | Nullable `merged_into_project_id`, `merged_at` and `merge_id` |
    | `Migration20261127T091628ProjectsCommentCustomFieldValues` | `projects` | `project_comments.custom_field_values`, `jsonb not null default '{}'` |
-   | `Migration20261127T091624CrmOpportunityCommentCustomFieldValues` | `crm` | `crm_opportunity_comments.custom_field_values`, `jsonb not null default '{}'` |
 
 5. **Re-apply your edits to the wiring files the second run reports.** A wiring file is rewritten only
    while it is exactly what `0.112.0` wrote; one you edited is named and left alone. Re-apply the edit
@@ -6014,8 +6018,11 @@ left column. See [The contract surface](./architecture/contract-surface.md).
 This section was written on 2026-11-28 against `master` at `cd124eff0`, before the release branch was
 cut, read from the changesets of the release against its migrations, manifests and code; the entries
 *The MikroORM CLI is not supported* and *MikroORM 7* were written earlier, by the pull requests that
-made each change. No instance had been upgraded with `pnpm run upgrade 0.113.0` when it was written;
-the order of the steps, the two runs from `0.112.0` included, is untried.
+made each change. On 2026-11-28 one instance created from `create-endora-commerce@0.112.0` was
+upgraded with these steps to a 0.113.0 candidate packed from `master` and served from a local
+registry. Both runs exited 0, the five migrations applied, and the API, the worker and the admin
+preview started. Edited wiring files, overlay modules, the storefront and the admin image were not
+part of that run.
 
 #### The MikroORM CLI is not supported {#mikro-orm-cli-removed}
 
@@ -6044,7 +6051,10 @@ move by hand, and code of the instance's own that uses MikroORM — an overlay m
 migration, a script — has to follow the major. Nothing changes in the database: no migration comes
 with the switch, and the migration history table is read as before.
 
-**Before running `pnpm run upgrade`**, in `backend/package.json`:
+**Before running `pnpm run upgrade`**, in the instance's root `package.json`, under
+`devDependencies` (an instance created with `create-endora-commerce` declares MikroORM there, not in
+`backend/package.json`; a range left at 6 there wins for the platform, and the backend then fails to
+type-check):
 
 1. Set `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` to `^7.2.11`.
 2. Add `@mikro-orm/decorators` at `^7.2.11`. MikroORM 7 moved the entity decorators out of

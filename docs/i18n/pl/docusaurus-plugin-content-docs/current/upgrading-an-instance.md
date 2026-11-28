@@ -5810,8 +5810,10 @@ jest samodzielny, więc przeczytaj te, które dotyczą używanych przez Ciebie c
 
 Przed aktualizacją:
 
-1. **Przenieś własne pakiety MikroORM instancji na wersję 7.** W `backend/package.json` ustaw
-   `@mikro-orm/core`, `@mikro-orm/postgresql` i `@mikro-orm/migrations` na `^7.2.11`, dodaj
+1. **Przenieś własne pakiety MikroORM instancji na wersję 7.** W **głównym** `package.json`
+   instancji, w `devDependencies` (tam umieścił je `create-endora-commerce`; `backend/package.json`
+   nie deklaruje żadnych), ustaw `@mikro-orm/core`, `@mikro-orm/postgresql` i `@mikro-orm/migrations`
+   na `^7.2.11`, dodaj
    `@mikro-orm/decorators` w wersji `^7.2.11` i `reflect-metadata` w wersji `^0.2.2`, a usuń
    `@mikro-orm/cli`, jeśli instancja je dodała. `pnpm run upgrade` nie zmienia tych zakresów
    ([MikroORM 7](#mikro-orm-7)).
@@ -5834,8 +5836,11 @@ Sama aktualizacja:
    okablowaniu z `0.112.0`, którego `backend/src/migrate.ts` importuje `refuseOverlaySchema`: to
    wydanie zachowuje tę funkcję jako przestarzałą i niewykonującą niczego, więc ten plik nadal się
    wczytuje. Drugie uruchomienie usuwa import i wywołanie z nieedytowanego pliku; jeśli go edytowałeś,
-   usuń je sam przed `0.114.0`, które tę funkcję usuwa.
-   <!-- TODO(release): run the 0.112.0 → 0.113.0 upgrade end to end on the release branch once. -->
+   usuń je sam przed `0.114.0`, które tę funkcję usuwa. Jeśli uruchomienie zatrzyma się w `setup`,
+   gdy pakiety są już w `0.113.0`, usuń przyczynę, a potem uruchom `pnpm install` i
+   `pnpm run setup`: ponowne `pnpm run upgrade` zastaje instancję w `0.113.0` i nie instaluje
+   pakietów ponownie.
+   <!-- TODO(release): repeat the 0.112.0 → 0.113.0 run of 2026-11-28 on the release branch before the tag. -->
    `setup` stosuje migracje moduł po module, w kolejności zależności modułów, a migracje każdego
    modułu w kolejności ich znaczników czasu:
 
@@ -5843,9 +5848,9 @@ Sama aktualizacja:
    | --- | --- | --- |
    | `Migration20261125T082017CoreRecordMerges` | `core` | Tabele `record_merges`, `record_merge_steps` i `record_merge_locks`, puste, oraz indeks częściowy na `audit_log_entries ((state_after ->> 'mergeId'))` — zob. krok 3 |
    | `Migration20261125T082019OrganizationsMergePointer` | `organizations` | Kolumny `merged_into_organization_id`, `merged_at` i `merge_id` dopuszczające pustą wartość; scalony wiersz musi być zarchiwizowany; warunek obecności NIP-u firmy jest złagodzony tylko dla scalonych wierszy |
+   | `Migration20261127T091624CrmOpportunityCommentCustomFieldValues` | `crm` | `crm_opportunity_comments.custom_field_values`, `jsonb not null default '{}'` |
    | `Migration20261125T124200ProjectsMergePointer` | `projects` | Kolumny `merged_into_project_id`, `merged_at` i `merge_id` dopuszczające pustą wartość |
    | `Migration20261127T091628ProjectsCommentCustomFieldValues` | `projects` | `project_comments.custom_field_values`, `jsonb not null default '{}'` |
-   | `Migration20261127T091624CrmOpportunityCommentCustomFieldValues` | `crm` | `crm_opportunity_comments.custom_field_values`, `jsonb not null default '{}'` |
 
 5. **Nanieś ponownie swoje zmiany na pliki okablowania, które zgłosi drugie uruchomienie.** Plik
    okablowania jest przepisywany tylko wtedy, gdy jest dokładnie taki, jaki zapisało `0.112.0`; plik,
@@ -6273,9 +6278,11 @@ nazw portów z lewej kolumny. Zobacz [Powierzchnia kontraktu](./architecture/con
 Ta sekcja została napisana 28 listopada 2026 r. na `master` w `cd124eff0`, przed utworzeniem gałęzi
 wydania, na podstawie changesetów wydania porównanych z jego migracjami, manifestami i kodem; wpisy
 *CLI MikroORM nie jest obsługiwane* i *MikroORM 7* napisały wcześniej pull requesty, które wprowadziły
-każdą zmianę. W chwili jej pisania żadna instancja nie była aktualizowana przez
-`pnpm run upgrade 0.113.0`; kolejność kroków, łącznie z dwoma uruchomieniami z `0.112.0`, nie jest
-sprawdzona.
+każdą zmianę. 28 listopada 2026 r. jedną instancję utworzoną przez `create-endora-commerce@0.112.0`
+zaktualizowano według tych kroków do kandydata 0.113.0 spakowanego z `master` i serwowanego z
+lokalnego rejestru. Oba uruchomienia zakończyły się kodem 0, pięć migracji zostało zastosowanych, a
+API, worker i podgląd panelu się uruchomiły. Edytowane pliki okablowania, moduły nakładkowe,
+storefront i obraz panelu nie były częścią tego przebiegu.
 
 #### CLI MikroORM nie jest obsługiwane {#mikro-orm-cli-removed}
 
@@ -6304,7 +6311,10 @@ instancji trzeba zmienić ręcznie, a własny kod instancji korzystający z Mikr
 encja, migracja, skrypt — musi przejść na nową główną wersję. W bazie danych nic się nie zmienia: ze
 zmianą nie przychodzi żadna migracja, a tabela historii migracji jest odczytywana jak dotąd.
 
-**Przed uruchomieniem `pnpm run upgrade`**, w `backend/package.json`:
+**Przed uruchomieniem `pnpm run upgrade`**, w głównym `package.json` instancji, w `devDependencies`
+(instancja utworzona przez `create-endora-commerce` deklaruje MikroORM właśnie tam, a nie w
+`backend/package.json`; zakres pozostawiony tam na 6 wygrywa dla platformy, a backend nie przechodzi
+wtedy sprawdzania typów):
 
 1. Ustaw `@mikro-orm/core`, `@mikro-orm/postgresql` i `@mikro-orm/migrations` na `^7.2.11`.
 2. Dodaj `@mikro-orm/decorators` w wersji `^7.2.11`. MikroORM 7 przeniósł dekoratory encji z
