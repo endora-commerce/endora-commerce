@@ -1662,7 +1662,11 @@ field has a bus writer that is not registered:
   `url-key.service.ts`) while WP-P1's `CREATE_WRITES` does not list it;
 - `product.media.update` and `gallery.create` write `gallery`;
 - `catalog.product.merge_reassign` writes `audience`;
-- `catalogAttributeValueKeyPort.renameValueKey` moves member values inside a paid module's Command;
+- `catalogAttributeValueKeyPort.renameValueKey` re-keys member values on the caller's
+  `EntityManager`, at Global, Channel and Channel × language, across many products. It is
+  deliberately outside the Command Bus and unaudited, under the `command-coverage-ignore` that
+  `specs/134-paid-module-extraction/` D12 records: its one caller is a connector's system repair,
+  committed with `custom_fields`' definition rename and the connector's repair checkpoint;
 - `product.content.update` writes a Page Builder content attribute (feature 172), which is stored in
   its own table and is no member of `attributeValues.*`.
 
@@ -1707,15 +1711,15 @@ registers its remaining writers.
     data, filled by `product.update` and the bulk item. Their projections then return the changed
     members. The diff is needed: without it an update cannot say which member it changed, and
     D-300.11 holds only changed fields.
-  - `catalogAttributeValueKeyPort.renameValueKey` runs its writes as a `catalog` child Command,
-    `product.attribute_values.rename_key`, through the caller's `run`, as D-300.31 does for
-    provisioning. It is registered as a rule-check-only writer projecting each touched product's
-    renamed members. A rename that a deployment's rule refuses is refused with the paid module's
-    Command.
+  - `renameValueKey` is **not** made a writer, which reverses this ruling's first text. It stays
+    outside the bus, as 134 D12 records, and is ledgered `foreign` with that reason. See R-27.9 (d)
+    for why no rule may refuse it.
   - A language-scoped member's value is `{ "<lang>": value }` (`attribute-commands.ts`), and
-    `violationsOf` checks strings element by element (`rules.ts`). Every projection therefore
-    returns such a member as the array of its language values, which reaches every language with
-    no platform change. An empty map projects as `[]`, which is empty for `required`.
+    `violationsOf` checks strings element by element and skips nested arrays (`rules.ts`). Every
+    projection therefore returns such a member as `Object.values(map).flat()`, with `undefined`,
+    `null` and `''` dropped. A language-scoped multiselect (`{ "<lang>": [..] }`) becomes one flat
+    array, a blank language value does not trip `minLength` or `pattern`, and an all-empty map
+    projects as `[]`, which is empty for `required`. No platform change is needed.
   - The duplicate and the copy project every member, and `attributeValues.*` then accepts
     `validation`.
 - **`product.content.update` is not a writer.** It writes a content attribute's envelope in its own
@@ -1723,8 +1727,9 @@ registers its remaining writers.
   reason.
 - **WP-P1 now.**
   - `CREATE_WRITES` gains `urlKey`, projected from the created record.
-  - The ledger gains `product.duplicate` (until WP-P2), `product.content.update` (not a field
-    writer) and `renameValueKey` (until WP-P7), each with its reason.
+  - The ledger gains `product.duplicate` (until WP-P2), and `renameValueKey` (`foreign`: outside
+    the bus, 134 D12). The not-a-field-set-write list gains `product.content.update` and the other
+    product Commands that write no field of the set, each with its reason (R-27.8).
   - The derived writer test of D-300.49 lands with the ledger.
 
 **Rationale.** Widening and registration answer to the same reviewer, in the same merge request,
@@ -1853,17 +1858,51 @@ writer does not project", which claims more than the seal does. On `feat/193-p1`
 for completeness is a hand-kept ledger, `UNREGISTERED_WRITERS`, and it already missed
 `product.create`'s and `product.duplicate`'s `urlKey` and `product.content.update`.
 
+**Measured after re-review.** A walk for "Command literals with `objectType: 'product'`" cannot
+pass on `feat/193-p1`, and it misses writers.
+- `product.duplicate` has no such literal: it runs through `this.#auditedWrite('product.duplicate',
+  'product', …)` (`catalog-admin.service.ts`).
+- `product.update` and `product.bulk_update.item` share one literal whose `action` is a parameter,
+  and archive and restore use a ternary.
+- `catalog.product.merge_reassign` is `objectType: 'organization'` and `gallery.create` is
+  `'gallery_item'`, so a product-only walk would call them stale, and a future product-field write
+  under another `objectType` would slip through.
+- `auditEmit` records with `objectType: 'product'` (`packaging_unit.reorder`,
+  `product_link.reorder`) are audit rows, not bus Commands.
+- A port write on the caller's `EntityManager` (`renameValueKey`) is in no Command at all.
+
 **Decision.** No seal change: the platform cannot enumerate a module's Commands. Each field-set
-owner keeps a **derived** test beside its field-set registration.
-- It walks the owner's backend sources for Command literals with `objectType: '<entity>'`, and
-  collects their `action` strings, the literals and the named constants they resolve to.
-- It fails on one that is neither a registered writer's `on.action` nor a ledger entry with a
-  reason.
-- It also fails on a ledger entry whose action no longer exists. That is the two-way residue rule
-  of `specs/conventions/check-estate.md`.
-- Writes that run inside another module's Command (`renameValueKey`) are ledgered by hand, under a
-  `foreign` heading.
-- WP-P1 adds it for `product`, and WP-E1 (#2037) for `organization`.
+owner keeps a **derived** test beside its field-set registration, specified as follows.
+- **Sources.** The owner's `src/backend/**/*.ts`, tests excluded.
+- **Actions collected, whatever their `objectType`:**
+  - the `action` of every object literal that is a Command (a property `action` beside `run`);
+  - the first argument of the owner's named audited-write helpers, listed in the test (`catalog`:
+    `#auditedWrite`). The test fails if a listed helper no longer exists;
+  - for an `action` bound to a parameter, every string passed for it at the function's call sites
+    in the owner's sources, and its default;
+  - both branches of a ternary;
+  - a named constant, resolved to its string.
+
+  An `action` the walk cannot resolve fails the test with its file and line, so the walk cannot
+  shrink silently.
+- **Excluded:** `auditEmit` calls and `recordAuditFromContext`, which record audit rows without a
+  bus run.
+- **Port methods collected:** every method of the owner's published ports (`src/ports/`) whose
+  first parameter is an `EntityManager`. Each must be ledgered `foreign` with its reason, or run a
+  child Command that the walk collects. On `feat/193-p1` that is `renameValueKey` alone.
+- **Classification, three lists, each entry with a reason:**
+  1. a registered writer (`on.action` of `ctx.fieldSets`);
+  2. ledgered: an unregistered writer of the set, with the WP that registers it or `foreign`;
+  3. not a write of this field set: the Command writes no field of the set (in `catalog`,
+     `product.delete`, `product.archive`, `product.restore`, `product.url_redirect.delete`,
+     `product.content.update`, and the rest the walk finds).
+
+  An action in none of them fails the test.
+- **Staleness.** An entry in lists 2 or 3 that the full collected set does not contain fails the
+  test (the two-way residue rule of `specs/conventions/check-estate.md`).
+- **Floor.** The test prints how many actions and port methods it collected, and fails on zero.
+- WP-P1 adds it for `product` (T120), and WP-E1 (#2037) adds it for `organization` with the same
+  specification (T122).
 
 `form-field-declaration.md` §3 now says what the seal checks (some registered writer lists the key)
 and what the owner's test checks (every Command of the entity is a writer or ledgered).
@@ -1882,6 +1921,23 @@ and what the owner's test checks (every Command of the entity is a writer or led
   creates a product, and every value it writes, at every scope, is a value of that new record. A
   create holds every key it writes, at each scope, and `required` binds the Global entry only
   (FR-124).
-- **(c) May a required attribute's member be hidden?** No. XV forbids hiding a field core
-  requires, and a member's required-ness is data that composition cannot see. The family therefore
-  accepts no `hidden` and no `readOnly` (R-27.4).
+- **(c) May a required attribute's member be hidden?** No member may be hidden or made read-only,
+  required or not. XV forbids hiding a field core requires, a member's required-ness is data that
+  composition cannot see, so the family accepts no `hidden` and no `readOnly` at all (R-27.4).
+  D-300.51 applies the same reasoning to the operator layer.
+- **(d) Should a tightened rule be able to refuse `renameValueKey`?** No. It is a system repair
+  with no actor, committed with `custom_fields`' definition rename and the connector's repair
+  checkpoint, so a refusal could wedge the connector's repair for good. It moves stored values from
+  one member key to another without changing any of them. It runs outside the Command Bus, under
+  the `command-coverage-ignore` that 134 D12 records. XV binds "every write the Command Bus runs
+  for that entity", so it does not reach it, as with D-300.32's erasure. The moved values are
+  stored values, and stored values that break a later rule are tolerated (D-300.4, D-300.11). The
+  next write that changes one is held. This needs no carve-out, and none is claimed. It does rest, like
+  D-300.32, on the write staying outside the bus. Whether a connector's re-keying repair fits the
+  escape-hatch category "system-invariant repairs" is the same XIII question #2039 asks about
+  erasure, so it belongs with that owner decision, not here.
+- **(e) What is `product.duplicate`'s `changed`?** Only the keys the duplicate request itself
+  supplies, following D-300.31's pattern. Every copied value is held to validation at its scope
+  (`touched = isCreate`). A copied value is not the actor's change, so `writePermission`, which
+  `changed` feeds, does not stop an admin from duplicating a product whose copied fields they could
+  not edit. Editing the copy afterwards is held as usual.

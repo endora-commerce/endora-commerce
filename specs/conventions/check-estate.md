@@ -264,8 +264,8 @@ conditions** (`specs/193-admin-form-extensions/` D-300.39). The first user,
 - the inventory gives it `job: 'none'` with the reason;
 - its read size is `deferred` in `READ_SIZE_DEFERRED`, saying what it would take.
 
-The inventory states it as data. `absentPopulation: 'notice'` on the entry, and
-`check-inventory.test.ts` holds it to `job: 'none'`, `readSize: 'deferred'` and a
+The inventory states it as data, from WP-P1 (T121). The entry carries `absentPopulation: 'notice'`,
+and `check-inventory.test.ts` holds such an entry to `job: 'none'`, `readSize: 'deferred'` and a
 `READ_SIZE_DEFERRED` entry. The exception does not bend the read-size record: a deferred check
 calls no read-size reporter, so `check-read-sizes.ts` has nothing to hold, and its notice is its
 whole output on absence. A population that is present but short is still exit 2

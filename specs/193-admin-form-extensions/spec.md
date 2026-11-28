@@ -300,7 +300,10 @@ The reasoning and the rejected alternatives are in R-27.
       projection per scope it copies (Global, each Channel, each Channel × language). A scoped
       `create` writer is admitted: every written key is held at every scope, and `required` binds
       the Global entry only (FR-124). A copied override is part of the create, so it is held to
-      validation at its own scope.
+      validation at its own scope. Its `changed` names only the keys the duplicate request itself
+      supplies, as D-300.31 names only the actor-chosen keys. A copied value is not the actor's
+      change, so `writePermission` never stops a duplicate, while validation holds every copied
+      value (D-300.50).
     - `product.scoped_values.copy_to_channels` and `product.url_keys.update` become scoped
       rule-check-only writers.
     - `product.create` and `product.duplicate` list and project `urlKey`, the slug they derive.
@@ -310,23 +313,29 @@ The reasoning and the rejected alternatives are in R-27.
       what US10 scenario 3 needs.
   - WP-P3 (Availability) registers `product.scopes.update` (scoped), and `status` then accepts
     `validation` and `writePermission`.
-  - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only. So
-    `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` are ledgered as
-    unregistered, as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay presentation
-    only until a case asks.
+  - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only.
+    So `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` are ledgered
+    as unregistered, as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay
+    presentation only until a case asks.
   - WP-P7 (attributes):
     - `ProductUpdateHookData` gains `changedAttributeKeys: readonly string[]` (additive), filled by
       `product.update` and `product.bulk_update.item`.
-    - `catalogAttributeValueKeyPort.renameValueKey` runs its writes as a `catalog` child Command,
-      `product.attribute_values.rename_key`, registered as a rule-check-only writer.
-    - A language-scoped member (`{ "<lang>": value }`) is projected as the array of its values, so
-      the check's element-wise length and pattern rules reach every language.
+    - `catalogAttributeValueKeyPort.renameValueKey` stays as it is: a port write on the caller's
+      `EntityManager`, outside the Command Bus, under the `command-coverage-ignore` that
+      `specs/134-paid-module-extraction/` D12 records. It is ledgered `foreign` with that reason,
+      and no rule can refuse it (D-300.50).
+    - A language-scoped member (`{ "<lang>": value }`) is projected as
+      `Object.values(map).flat()` with empty values (`undefined`, `null`, `''`) dropped. A
+      language-scoped multiselect (`{ "<lang>": [..] }`) therefore projects as one flat array, and
+      the check's element-wise length and pattern rules reach every language. An all-empty map
+      projects as `[]`, which is empty for `required`.
     - `attributeValues.*` then accepts `validation`.
   - `product.content.update` (Page Builder content attributes, feature 172) is not a writer. Content
     attributes are stored in their own table and are no member of `attributeValues.*`.
 
-  WP-P1 lists `urlKey` in `CREATE_WRITES` and projects it, and ledgers `product.duplicate` and
-  `product.content.update` with their reasons (R-27.1).
+  WP-P1 lists `urlKey` in `CREATE_WRITES` and projects it, ledgers `product.duplicate` and
+  `renameValueKey` (`foreign`), and lists `product.content.update` among the Commands that write no
+  field of the set (R-27.1, R-27.8).
 - **D-300.36** *(architect ruling, raised by WP-P1)*: `product.scopes.update` writes the
   Channel and Channel × language `status`, and the channel `audience` and `window` of the product
   field set. `hookable-writers.md` §3.1 is corrected: it is not hookable, and it is a
@@ -366,19 +375,34 @@ The reasoning and the rejected alternatives are in R-27.
   true, which covers development and the test runner. In production it calls `console.error` naming
   both form ids and renders with `declared`'s form. #2037 (WP-E1) implements it, and it must also
   test the production branch (R-27.7).
-- **D-300.49** *(architect ruling, raised by the review of WP-P1)*: Writer completeness has an
-  instrument. `accepts-unenforceable` refuses a server-enforced kind only when **no** registered
-  writer lists the key (`seal.ts`). It cannot see a Command that was never registered, so the seal
-  is not changed. Each field-set owner keeps a **derived** test instead. It enumerates every
-  Command of the entity in the owner's sources (`objectType: '<entity>'`) and fails on one that is
-  neither a registered writer nor ledgered with a reason. Writes that run in another module's
-  Command are ledgered by hand. WP-P1 adds it for `product`, and WP-E1 for `organization`.
-  `form-field-declaration.md` §3 now states what the seal checks and what the test checks (R-27.8).
+- **D-300.49** *(architect ruling, raised by the review of WP-P1; specified after re-review)*:
+  Writer completeness has an instrument. `accepts-unenforceable` refuses a server-enforced kind only
+  when **no** registered writer lists the key (`seal.ts`). It cannot see a Command that was never
+  registered, so the seal is not changed. Each field-set owner keeps a **derived** test instead.
+  - **What it collects** from the owner's backend sources, whatever the `objectType`:
+    - every action handed to the bus, from object literals with `action`;
+    - the first argument of the named audited-write helpers (`#auditedWrite` in `catalog`);
+    - parameter-borne actions, resolved through their call sites and defaults, and both branches
+      of a ternary.
+  - It excludes `auditEmit`, and it fails on an action it cannot resolve.
+  - **The owner's published port methods** whose first parameter is an `EntityManager` are
+    collected too.
+  - **Classification.** Each action or method is one of three: a registered writer; ledgered
+    with a reason (until a WP, or `foreign`); or listed as not a write of this field set, with a
+    reason.
+  - **Staleness** is checked against the full collected set.
+  - WP-P1 adds it for `product`, and WP-E1 for `organization`. `form-field-declaration.md` §3 and
+    `field-rules.md` §2 state what the seal checks and what the test checks (R-27.8).
 - **D-300.50** *(architect ruling, raised by the review of WP-P1)*: The review's questions.
   - A tightened `urlKey` rule binds the slug derived on create and on duplicate (D-300.35).
   - A channel override copied by the duplicate is a create for FR-045, held to validation at its
     scope (D-300.35).
-  - A required attribute's member may not be hidden or made read-only (D-300.38) (R-27.9).
+  - No attribute member may be hidden or made read-only, required or not (D-300.38; compare
+    D-300.51 for the operator layer).
+  - `renameValueKey` cannot be refused. It re-keys stored values without changing them, outside
+    the bus, as 134 D12 records, so XV, which binds the writes the Command Bus runs, does not
+    reach it.
+  - The duplicate's `changed` holds only the keys its request supplies (R-27.9).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -860,7 +884,9 @@ they are, with the same props. The four PIM modules render their protection togg
   Command that declares `buyerSelfService: true` under an actor with no acting admin (D-300.10). On
   create every rule MUST be checked. On an update a field MUST be checked only when the update
   changes or clears it, and `requiredWhen` also when the update changes a field its condition reads
-  (D-300.4, D-300.11).
+  (D-300.4, D-300.11). A scoped writer is held at every scope it writes, and `required` at the
+  global value only (FR-124). A create's `changed` may name only the actor-chosen keys, so
+  `writePermission` meets those alone (D-300.31).
 
 ### Trust tiers, presence and permissions
 
