@@ -33,8 +33,9 @@ import { PRODUCT_URL_KEY_MAX } from './product-url-keys.js';
  * not registered yet — the duplicate (`product.duplicate`) copies them all, the
  * copy to channels, the per-channel scope rows, the URL-key and media writes
  * and the merge's audience reassignment each change some. `catalog`'s
- * `product-field-set.test.ts` lists them; registering one as a rule-check-only
- * writer (FR-113) is what widens a field.
+ * `product-writers.test.ts` derives them from its sources (D-300.49). A field
+ * widens in the section work package that adopts it, which registers its
+ * remaining writers as rule-check-only writers (FR-113, D-300.35).
  *
  * The kinds are the ones the editor's renderer seam can honour
  * (`product-editor-adoption.md` §3): a label and help the kit hands
@@ -82,12 +83,17 @@ export const PRODUCT_FIELD_SET = defineFieldSet({
     // The attribute values, one member per attribute of the product's set (FR-123): a member's
     // type is its attribute definition's, data rather than code. The declaration states the text
     // member's — the one with a core bound, the cap of a text attribute at any scope.
+    //
+    // No `hidden` and no `readOnly` (D-300.38): a member may be required by its attribute
+    // definition, which is data composition cannot see, and core refuses an update that leaves a
+    // required attribute empty — hiding one, or making it read-only, could leave a product that
+    // cannot be saved.
     {
       key: 'attributeValues.*',
       type: 'string',
       required: false,
       bounds: { maxLength: SCOPED_TEXT_ATTRIBUTE_MAX },
-      accepts: FIELD_ACCEPTS,
+      accepts: ['label', 'help', 'position'],
     },
   ],
 });

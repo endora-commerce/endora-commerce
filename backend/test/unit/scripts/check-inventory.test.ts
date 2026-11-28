@@ -588,6 +588,14 @@ interface CheckEntry extends ProvenCheck {
   readonly readSize: ReadSizeDisclosure;
   /** Shape name → its proof. Every one must come back non-zero. */
   readonly red: Readonly<Record<string, RedProof>>;
+  /**
+   * `notice`: the check's population lives outside this repository, and its absence is a notice
+   * and exit 0 rather than exit 2 (`specs/conventions/check-estate.md`, the paragraph on an absent
+   * out-of-repository population; `specs/193-admin-form-extensions/` D-300.39). Admitted only with
+   * `job: 'none'`, `readSize: 'deferred'` and a `READ_SIZE_DEFERRED` entry: a check no job runs and
+   * whose size nothing records. A population that is present but short is still exit 2.
+   */
+  readonly absentPopulation?: 'notice';
 }
 
 /**
@@ -11732,6 +11740,7 @@ const CHECKS: readonly CheckEntry[] = [
     script: 'scripts/check-paid-admin-layers.sh',
     npmScript: null,
     job: 'none',
+    absentPopulation: 'notice',
     companionTest: 'backend/test/unit/scripts/shell-checks.test.ts',
     vacuousGuard: 'exit-2',
     residueGuard: 'not-a-module-walk',
@@ -13343,6 +13352,31 @@ describe('every check says how much it read (issue #244)', () => {
     const ratchet = read(RATCHET_FILE);
     expect(ratchet).toContain('RECORDED_READ_SIZES');
     expect(ratchet).toContain('parseReadSize');
+  });
+});
+
+describe('an absent population is a notice only where nothing could run it (D-300.39)', () => {
+  const noticing = CHECKS.filter((check) => check.absentPopulation === 'notice');
+
+  it('is declared on the paid-modules check, and on nothing else', () => {
+    expect(noticing.map((check) => check.script)).toEqual(['scripts/check-paid-admin-layers.sh']);
+  });
+
+  for (const check of noticing) {
+    it(`${check.script} is in no job, records no read size, and says why`, () => {
+      expect(check.job).toBe('none');
+      expect(check.readSize).toBe('deferred');
+      expect(READ_SIZE_DEFERRED[check.script]).toBeDefined();
+      // A present but short population is still a refusal.
+      expect(check.vacuousGuard).toBe('exit-2');
+    });
+  }
+
+  it('refuses the field on a check a job runs, or one that records a read size', () => {
+    const misplaced = noticing.filter(
+      (check) => check.job !== 'none' || check.readSize !== 'deferred' || READ_SIZE_DEFERRED[check.script] === undefined,
+    );
+    expect(misplaced.map((check) => check.script)).toEqual([]);
   });
 });
 

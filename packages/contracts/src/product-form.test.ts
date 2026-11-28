@@ -62,6 +62,13 @@ describe('PRODUCT_FIELD_SET (FR-120)', () => {
   });
 });
 
+describe('the attribute family (D-300.38)', () => {
+  it('accepts label, help and position only: a member may be required by data composition cannot see', () => {
+    const family = PRODUCT_FIELD_SET.fields.find((field) => field.key === 'attributeValues.*')!;
+    expect([...family.accepts]).toEqual(['label', 'help', 'position']);
+  });
+});
+
 describe('PRODUCT_FORMS.edit (product.edit)', () => {
   it('lays every key out once, in the editor’s sections', () => {
     const form = PRODUCT_FORMS.edit;

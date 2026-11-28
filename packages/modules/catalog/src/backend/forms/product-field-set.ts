@@ -40,8 +40,8 @@ import { PRODUCT_BULK_UPDATE_ITEM_ACTION } from '../commands/product-hook-data.j
  * members that changed, so neither projects a member's change and neither lists
  * the family: it is written, and not projected, there. That is one of the
  * reasons every product field invites presentation kinds only for now
- * (`product-form.ts`); `product-field-set.test.ts` lists the bus writes that are
- * not registered writers.
+ * (`product-form.ts`); `product-writers.test.ts` derives every bus write of
+ * `catalog` from its sources and classifies it against the set (D-300.49).
  */
 
 type ProductFieldKey = FieldKeyOf<typeof PRODUCT_FIELD_SET>;
@@ -95,6 +95,11 @@ const CREATE_WRITES = [
   'type',
   'attributeSetId',
   'name',
+  // The global URL key the create derives from the name (`allocateUniqueSlug`): held to
+  // validation like every written key, and kept out of `changed`, because the actor did not
+  // choose it, so it never meets `writePermission` (D-300.35, as D-300.31 keeps provisioning's
+  // fixed values out).
+  'urlKey',
   'description',
   'status',
   'audience',
@@ -125,6 +130,8 @@ function recordValues(product: CatalogProductRecord, categoryIds: readonly strin
     type: product.type,
     attributeSetId: product.attributeSetId,
     name: product.name,
+    // The global URL key is the product's slug.
+    urlKey: product.slug,
     description: product.description,
     status: product.status,
     audience: { visibility: product.visibility, allowedOrganizationIds: [...(product.allowedOrganizationIds ?? [])] },
@@ -201,7 +208,11 @@ export const productFieldSetRegistration: FieldSetRegistration = {
       writes: CREATE_WRITES,
       project: (data) => {
         const { product, categoryIds } = data as ProductCreateHookData;
-        return { before: null, after: pick(recordValues(product, categoryIds), CREATE_WRITES) };
+        const after = pick(recordValues(product, categoryIds), CREATE_WRITES);
+        // A create holds every written key; `changed` names what the actor chose, for
+        // `writePermission` alone — everything it set but the derived URL key.
+        const changed = Object.keys(after).filter((key) => key !== 'urlKey' && after[key] !== undefined);
+        return { after, changed };
       },
     },
     { on: PRODUCT_HOOKABLE_ACTIONS.update, mode: 'update', writes: UPDATE_WRITES, project: updateProjection(UPDATE_WRITES) },

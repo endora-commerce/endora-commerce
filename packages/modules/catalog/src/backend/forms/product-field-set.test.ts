@@ -14,13 +14,11 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  PRESENTATION_OVERRIDES,
   PRODUCT_FIELD_SET,
   PRODUCT_FORMS,
   PRODUCT_HOOKABLE_ACTIONS as PRODUCT,
   createProductRequestSchema,
   scopedValueChangesSchema,
-  type FieldDeclaration,
   type ProductScopedValuesHookData,
   type ProductScopedValuesHookScope,
   type SaveScopedValuesRequest,
@@ -240,62 +238,24 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
   });
 });
 
-/**
- * I-5 (`contracts/field-rules.md` §2): a server-enforced kind (`validation`, `requiredWhen`,
- * `writePermission`) is invited only on a field **every** bus writer of which is a registered
- * writer that projects it. Composition's `accepts-unenforceable` sees only whether *some*
- * registered writer lists the key, so the rest of the argument is the owner's, and it is held
- * here: the product writes on the Command Bus that are **not** registered writers, and the keys
- * each changes. While a field is in one of these lists, it accepts presentation kinds only.
- *
- * Measured on this branch (`packages/modules/catalog/src/backend/`). Registering any of them as a
- * rule-check-only writer (FR-113: it then supplies hook data) is what widens a field's `accepts`.
- */
-const UNREGISTERED_WRITERS: Readonly<Record<string, readonly string[]>> = {
-  // `CatalogAdminService.duplicateProduct` — a create that copies the row, its bridges and every
-  // scoped value (feature 174 FR-119) and allocates a fresh global URL key.
-  'product.duplicate': PRODUCT_FIELD_SET.fields.map((field) => field.key),
-  // `scopedValuesCopyCommand` — name, description, a text attribute, gallery and attachment texts.
-  'product.scoped_values.copy_to_channels': ['name', 'description', 'attributeValues.*', 'gallery', 'attachments'],
-  // `ProductScopesService` — the per-channel rows: status, audience and publication window.
-  'product.scopes.update': ['status', 'audience', 'window'],
-  // `UrlKeyService` — the URL keys at every scope.
-  'product.url_keys.update': ['urlKey'],
-  // `GalleryService`, `AttachmentService` — the asset sets and their order.
-  'product.media.update': ['gallery'],
-  'gallery.create': ['gallery'],
-  // `specs/192-organization-merge/` — the audience allow-lists name the merge survivor.
-  'catalog.product.merge_reassign': ['audience'],
-  // Neither carries a per-attribute diff in `ProductUpdateHookData` (`changedFields` names
-  // `attributeValues` alone), so neither can project a family member's change.
-  'product.update (attributeValues)': ['attributeValues.*'],
-  'product.bulk_update.item (attributeValues)': ['attributeValues.*'],
-};
-
-describe('every field’s accepts is enforceable by its writers (I-5)', () => {
-  const SERVER_KINDS = new Set(['validation', 'requiredWhen', 'writePermission']);
-
-  it('invites a server-enforced kind on no field an unregistered bus write changes', () => {
-    const unenforceable = (PRODUCT_FIELD_SET.fields as readonly FieldDeclaration[])
-      .filter((field) => field.accepts.some((kind) => SERVER_KINDS.has(kind)) || field.writePermission !== undefined)
-      .flatMap((field) =>
-        Object.entries(UNREGISTERED_WRITERS)
-          .filter(([, keys]) => keys.includes(field.key))
-          .map(([writer]) => `${field.key} ← ${writer}`),
-      );
-    expect(unenforceable).toEqual([]);
-  });
-
-  it('so, on this branch, every field invites presentation kinds only', () => {
-    const presentation = new Set<string>(PRESENTATION_OVERRIDES);
-    expect(PRODUCT_FIELD_SET.fields.filter((field) => field.accepts.some((kind) => !presentation.has(kind))).map((field) => field.key)).toEqual([]);
-  });
-
-  it('lists in writes only keys of the field set, and a key a writer can change and projects', () => {
+describe('what each writer lists in writes (I-5)', () => {
+  it('lists only keys of the field set', () => {
     const keys = new Set<string>(PRODUCT_FIELD_SET.fields.map((field) => field.key));
     for (const writer of productFieldSetRegistration.writers) {
       expect(writer.writes.filter((key) => !keys.has(key)), writer.on.action).toEqual([]);
     }
+  });
+
+  it('the create lists and projects the URL key it derives, and keeps it out of what the actor chose (D-300.35)', () => {
+    const create = productFieldSetRegistration.writers.find((writer) => writer.on.action === PRODUCT.create.action)!;
+    expect(create.writes).toContain('urlKey');
+    const projected = create.project({ product: { ...product(), slug: 'drill-2' }, categoryIds: [] }) as {
+      after: Record<string, unknown>;
+      changed?: readonly string[];
+    };
+    expect(projected.after['urlKey']).toBe('drill-2');
+    expect(projected.changed).toBeDefined();
+    expect(projected.changed).not.toContain('urlKey');
   });
 });
 
