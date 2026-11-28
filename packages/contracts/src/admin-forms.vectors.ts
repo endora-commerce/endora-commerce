@@ -262,6 +262,18 @@ export const FORM_LAYOUT_VECTORS: readonly FormLayoutVector[] = [
     expected: [{ section: 'identity', items: ['name', 'acme_nip.nip', 'parentId'] }],
   },
   {
+    // D-300.17: an operator row hides a slot by its wire key, as an override hides a core key.
+    name: 'a hidden slot renders nothing and keeps its anchor for its own module’s slots',
+    sections: [IDENTITY],
+    hidden: ['acme.code'],
+    slots: [
+      { moduleId: 'acme', key: 'code', anchor: { field: 'name', position: 'after' }, weight: 0 },
+      { moduleId: 'acme', key: 'suffix', anchor: { field: 'acme.code', position: 'after' }, weight: 0 },
+      { moduleId: 'beta', key: 'tag', anchor: { field: 'name', position: 'after' }, weight: 1 },
+    ],
+    expected: [{ section: 'identity', items: ['name', 'acme.suffix', 'beta.tag', 'taxId', 'parentId'] }],
+  },
+  {
     name: 'section start and end slots sit before the first item and after the last',
     sections: [IDENTITY],
     slots: [

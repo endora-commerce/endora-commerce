@@ -1,9 +1,10 @@
 import {
-  OPERATOR_KINDS,
+  SLOT_OPERATOR_KINDS,
   applyFieldMoves,
   type FormLayoutMove,
   type EffectiveField,
   type EffectiveFormsResponse,
+  type EffectiveSlotOverride,
   type EffectiveText,
   type FieldCondition,
   type FieldDeclaration,
@@ -12,6 +13,7 @@ import {
   type FormLayoutOverrideRow,
   type OperatorKind,
 } from '@endora-commerce/contracts';
+import { honouredPosition, operatorKindsOf, rowKeyOn } from './layout-rows.js';
 import { byCodePoint, mergeValidation } from './rules.js';
 import type { SealedFieldSet, SealedForm, SealedForms, SealedOverride } from './seal.js';
 
@@ -24,25 +26,18 @@ import type { SealedFieldSet, SealedForm, SealedForms, SealedOverride } from './
  * memoises it per presence snapshot and operator-layer generation.
  *
  * Slot fields are not here: they are admin contributions, laid out by the kit
- * around these core keys. An operator row on a slot key is the kit's to apply.
+ * around these core keys, and the server does not know which exist. What the
+ * server does know is the operator rows on slot keys (D-300.17): a form
+ * carries them as `slots`, each with what survives the checks the server can
+ * make — the slot's module is present, the row holds slot kinds only, and its
+ * position names a core key or a section of the form — and the kit applies
+ * them to the slots it renders.
  */
 
 const SERVER_KINDS: ReadonlySet<FieldOverrideKind> = new Set(['validation', 'requiredWhen', 'writePermission']);
 
 /** The module an operator layout move sorts as (`operator-form-layout.md` §3, R-24.6). */
 const OPERATOR_LAYER_MODULE = 'custom_fields';
-
-/** The operator kinds a stored row sets. */
-function operatorKindsOf(row: FormLayoutOverrideRow): OperatorKind[] {
-  const set: OperatorKind[] = [];
-  if (row.labels !== null) set.push('label');
-  if (row.helps !== null) set.push('help');
-  if (row.placeholders !== null) set.push('placeholder');
-  if (row.section !== null || row.before !== null || row.after !== null) set.push('position');
-  if (row.hidden) set.push('hidden');
-  if (row.readOnly) set.push('readOnly');
-  return OPERATOR_KINDS.filter((kind) => set.includes(kind));
-}
 
 /**
  * A row in force on `field`, or `null` (operator-form-layout.md §3): every kind
@@ -112,26 +107,15 @@ function formFields(set: SealedFieldSet, form: SealedForm, isPresent: (moduleId:
   }
 
   // Layout (D-300.14): contracts' one implementation. Each key's move is the
-  // operator's when the row sets a position whose anchor or section is on the
-  // form — sorting as module `custom_fields` (R-24.6) — and otherwise the code
-  // override's (one per key and form; a second is `override-conflict`).
-  const sectionKeys = new Set(form.sections.map((section) => section.key));
-  const onTheForm = (row: FormLayoutOverrideRow): boolean => {
-    const anchor = row.before ?? row.after;
-    return anchor !== null ? keys.includes(anchor) && anchor !== row.fieldKey : row.section !== null && sectionKeys.has(row.section);
-  };
+  // operator's when the row sets a position the form can honour — sorting as
+  // module `custom_fields` (R-24.6) — and otherwise the code override's (one
+  // per key and form; a second is `override-conflict`).
   const moves: FormLayoutMove[] = [];
   for (const key of keys) {
     const fromOperator = operator.get(key);
-    if (fromOperator !== undefined && fromOperator.kinds.includes('position') && onTheForm(fromOperator.row)) {
-      const { row } = fromOperator;
-      moves.push({
-        moduleId: OPERATOR_LAYER_MODULE,
-        key,
-        ...(row.section === null ? {} : { section: row.section }),
-        ...(row.before === null ? {} : { before: row.before }),
-        ...(row.after === null ? {} : { after: row.after }),
-      });
+    const honoured = fromOperator === undefined ? undefined : honouredPosition(form, fromOperator.row);
+    if (honoured !== undefined && honoured !== null) {
+      moves.push({ moduleId: OPERATOR_LAYER_MODULE, key, ...honoured });
       continue;
     }
     const code = present.find((sealed) => sealed.fieldKey === key && sealed.forms.includes(form.id) && sealed.override.position !== undefined);
@@ -206,6 +190,33 @@ const ORDER: readonly FieldOverrideKind[] = [
 ];
 
 /**
+ * The operator rows on slot keys of a served form (D-300.17,
+ * `field-overrides.md` §2), in key order. A row is served while the slot's
+ * module is present and every kind it holds is a slot kind (otherwise it is
+ * `no-longer-accepted` and ignored whole); a position the form cannot honour
+ * is dropped (`position-fallback`), and an anchor wins over a section.
+ */
+function formSlots(set: SealedFieldSet, form: SealedForm, isPresent: (moduleId: string) => boolean, rows: readonly FormLayoutOverrideRow[]): EffectiveSlotOverride[] {
+  const slots: EffectiveSlotOverride[] = [];
+  for (const row of [...rows].filter((r) => r.formId === form.id).sort((a, b) => byCodePoint(a.fieldKey, b.fieldKey))) {
+    const named = rowKeyOn(set, form, row.fieldKey);
+    if (named.kind !== 'slot' || !isPresent(named.moduleId)) continue;
+    const kinds = operatorKindsOf(row);
+    if (kinds.some((kind) => !(SLOT_OPERATOR_KINDS as readonly OperatorKind[]).includes(kind))) continue;
+    const position = honouredPosition(form, row);
+    slots.push({
+      key: row.fieldKey,
+      ...(row.labels === null ? {} : { label: { source: 'operator', text: { ...row.labels } } }),
+      ...(row.helps === null ? {} : { help: { source: 'operator', text: { ...row.helps } } }),
+      ...(position === undefined || position === null ? {} : { position: { ...position } }),
+      hidden: row.hidden,
+      operatorKinds: kinds,
+    });
+  }
+  return slots;
+}
+
+/**
  * The response for one presence snapshot and one set of operator rows. A form
  * is served while its field set's owner and its declaring module are both
  * present (FR-052, FR-098); a row on any other form is ignored and kept.
@@ -220,7 +231,8 @@ export function computeEffectiveForms(
   for (const form of sealed.forms) {
     const set = sealed.fieldSets.get(form.fieldSet)!;
     if (!isPresent(set.ownerModuleId) || !isPresent(form.moduleId)) continue;
-    forms.push({ id: form.id, fieldSet: form.fieldSet, fields: formFields(set, form, isPresent, rows) });
+    const slots = formSlots(set, form, isPresent, operatorRows);
+    forms.push({ id: form.id, fieldSet: form.fieldSet, fields: formFields(set, form, isPresent, rows), ...(slots.length === 0 ? {} : { slots }) });
   }
   return { forms };
 }

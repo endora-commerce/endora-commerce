@@ -1,11 +1,20 @@
 import { createHash } from 'node:crypto';
-import type { EffectiveFormsResponse, FormLayoutOverrideRow, FormLayoutOverrideSource } from '@endora-commerce/contracts';
+import type {
+  EffectiveFormsResponse,
+  FormLayoutDetail,
+  FormLayoutFieldInput,
+  FormLayoutListResponse,
+  FormLayoutOverrideInvalidDetail,
+  FormLayoutOverrideRow,
+  FormLayoutOverrideSource,
+} from '@endora-commerce/contracts';
 import type { FieldRuleCheck, FieldRuleCheckSource } from '../../commands/hooks/types.js';
 import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import { computeEffectiveForms } from './effective-forms.js';
 import type { FormCompositionWarning } from './errors.js';
 import { fieldRuleCheckFor } from './field-rule-check.js';
 import { formatValidator } from './formats.js';
+import { operatorLayoutDetail, operatorLayoutForms, operatorLayoutRekeys, validateOperatorLayout, type FormLayoutRekey } from './operator-layout.js';
 import { ambientPermissionChecker } from './permissions.js';
 import { sealForms, type FormSealInput, type SealedForms } from './seal.js';
 import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
@@ -62,9 +71,33 @@ const EMPTY_SEALED: SealedForms = {
   controls: new Map(),
   formats: new Map(),
   warnings: [],
+  modules: new Set(),
 };
 
-export class FormRegistry implements FieldRuleCheckSource {
+export type { FormLayoutRekey } from './operator-layout.js';
+
+/**
+ * What the owner of the operator layer (`custom_fields`) asks of the form
+ * registry (`specs/193-admin-form-extensions/` `operator-form-layout.md`
+ * §2 – §4): the composition's judgement of an operator batch, the screen's
+ * list and detail over the stored rows, the rows the boot rekey rewrites, and
+ * the bump of this process's effective-forms memo after a committed write.
+ * Resolved as `formRegistry`; before the seal every form is unknown.
+ */
+export interface FormLayoutRegistry {
+  /** `custom_fields.form_layout.set`'s `422 FORM_LAYOUT_OVERRIDE_INVALID` details; empty when admissible. */
+  validateLayout(formId: string, fields: readonly FormLayoutFieldInput[]): FormLayoutOverrideInvalidDetail[];
+  /** `GET /api/v1/admin/custom-fields/forms`. */
+  layoutForms(rows: readonly FormLayoutOverrideRow[]): FormLayoutListResponse;
+  /** `GET /api/v1/admin/custom-fields/forms/:formId`; `undefined` for an undeclared form. */
+  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[]): FormLayoutDetail | undefined;
+  /** The rows on a live deprecated alias (FR-099). */
+  layoutRekeys(rows: readonly FormLayoutOverrideRow[]): FormLayoutRekey[];
+  /** The operator layer changed: this process's next effective-forms read recomputes. */
+  bumpLayoutGeneration(): void;
+}
+
+export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
   readonly #options: FormRegistryOptions;
   readonly #writers: { moduleId: string; registration: FieldSetRegistration }[] = [];
   readonly #formats: ({ moduleId: string } & FieldFormatRegistration)[] = [];
@@ -136,6 +169,26 @@ export class FormRegistry implements FieldRuleCheckSource {
   /** A platform or registered module format's validator; `false` for a format nobody validates. */
   validateFormat(format: string, value: string): boolean {
     return this.#validateFormat(format, value);
+  }
+
+  validateLayout(formId: string, fields: readonly FormLayoutFieldInput[]): FormLayoutOverrideInvalidDetail[] {
+    return validateOperatorLayout(this.#sealed ?? EMPTY_SEALED, this.#isPresent, formId, fields);
+  }
+
+  layoutForms(rows: readonly FormLayoutOverrideRow[]): FormLayoutListResponse {
+    return operatorLayoutForms(this.#sealed ?? EMPTY_SEALED, this.#isPresent, rows);
+  }
+
+  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[]): FormLayoutDetail | undefined {
+    return operatorLayoutDetail(this.#sealed ?? EMPTY_SEALED, this.#isPresent, formId, rows);
+  }
+
+  layoutRekeys(rows: readonly FormLayoutOverrideRow[]): FormLayoutRekey[] {
+    return operatorLayoutRekeys(this.#sealed ?? EMPTY_SEALED, rows);
+  }
+
+  get #isPresent(): (moduleId: string) => boolean {
+    return this.#options.isPresent ?? ((): boolean => true);
   }
 
   /** The operator layer changed (`b2b:form-layout:changed`): the next read recomputes. */

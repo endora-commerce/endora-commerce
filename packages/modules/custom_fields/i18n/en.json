@@ -171,5 +171,8 @@
   "customFields.saved.updated": "Field “{label}” saved.",
   "module.name": "Custom fields",
   "module.description": "Entity-agnostic runtime custom fields for core entities.",
-  "module.nonDeactivatableReason": "The platform's extensibility mechanism; the custom values already stored against every host entity become unreachable without it."
+  "module.nonDeactivatableReason": "The platform's extensibility mechanism; the custom values already stored against every host entity become unreachable without it.",
+  "adminRoles.permission.custom_fields:forms": "Manage form layout",
+  "errors.FORM_LAYOUT_OVERRIDE_INVALID": "Some of the form layout changes cannot be applied to this form. Correct the marked fields and save again.",
+  "errors.FORM_LAYOUT_VERSION_CONFLICT": "The form layout was changed by someone else since you opened it. Reload it and apply your change again."
 }

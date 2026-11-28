@@ -36,6 +36,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `custom_fields:forms` | Manage form layout | `custom_fields:read` |
 | `custom_fields:read` | View custom fields | — |
 | `custom_fields:write` | Manage custom fields (definitions and options) | — |
 

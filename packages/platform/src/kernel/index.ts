@@ -361,6 +361,11 @@ export type {
   FieldSetWriter,
 } from './forms/types.js';
 export { fieldSlotHook, type FieldSlotHookSpec } from './forms/field-slot-hook.js';
+/**
+ * …and what `custom_fields`, the owner of the operator layout layer, asks of
+ * the root's form registry, resolved as `formRegistry` (WP-L1).
+ */
+export type { FormLayoutRegistry, FormLayoutRekey } from './forms/registry.js';
 export type {
   ColumnExtension,
   ColumnExtensionInput,

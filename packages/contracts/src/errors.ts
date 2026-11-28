@@ -1077,6 +1077,12 @@ export const ERROR_CODES = {
   // missing options, an internal value into a customer-visible field, a pair the
   // registry does not offer, or a target whose module is off (`details.code`).
   CUSTOM_FIELD_CARRY_INCOMPATIBLE: 'CUSTOM_FIELD_CARRY_INCOMPATIBLE',
+  // `specs/193-admin-form-extensions/` WP-L1 — the operator form layout
+  // (`operator-form-layout.md` §2), declared by `custom_fields`.
+  /** 422 — an operator layout write sets what the field does not admit; `details: FormLayoutOverrideInvalidDetail[]`. Nothing was written. */
+  FORM_LAYOUT_OVERRIDE_INVALID: 'FORM_LAYOUT_OVERRIDE_INVALID',
+  /** 409 — a row changed since the screen read it (`version`); `details.keys` names them. Nothing was written. */
+  FORM_LAYOUT_VERSION_CONFLICT: 'FORM_LAYOUT_VERSION_CONFLICT',
 
   // Feature 058 — Credentials (reusable credential configurations).
   CREDENTIAL_NOT_FOUND: 'CREDENTIAL_NOT_FOUND',

@@ -2432,6 +2432,23 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`details.code` token. The noun is the custom-field definition and its carry option, and the ' +
       'judgement is `custom_fields`\' own definition Command (D-121 T1).',
   },
+  // `specs/193-admin-form-extensions/` WP-L1 — the operator form layout,
+  // declared by `custom_fields` beside its Commands.
+  FORM_LAYOUT_OVERRIDE_INVALID: {
+    to: 'custom_fields',
+    reason:
+      'Minted by spec 193 WP-L1 (FR-091, FR-092) for an operator form layout write that sets what the ' +
+      'form does not admit — a kind the field does not accept, hidden or read-only on a required field, a ' +
+      'missing language or an over-long text — refused 422 inside `custom_fields.form_layout.set`, so ' +
+      'nothing is written. The noun is the operator layer, which `custom_fields` owns.',
+  },
+  FORM_LAYOUT_VERSION_CONFLICT: {
+    to: 'custom_fields',
+    reason:
+      'Minted by spec 193 WP-L1 (FR-093) for an operator form layout write over a row that changed since ' +
+      'the screen read it, or a concurrent first write of the same field — refused 409 by the layout ' +
+      'Commands, so nothing is written.',
+  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:

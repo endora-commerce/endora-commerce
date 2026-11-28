@@ -17,9 +17,19 @@
  */
 
 import { AssertionError } from 'node:assert';
-import type { FieldDeclaration, FieldSetDeclaration, FieldValueType } from '@endora-commerce/contracts';
+import type {
+  AdminFormDeclaration,
+  EffectiveFormsResponse,
+  FieldDeclaration,
+  FieldOverride,
+  FieldSetDeclaration,
+  FieldValueType,
+  FormLayoutOverrideSource,
+  ModuleOrigin,
+} from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
-import type { FieldSetRegistration } from '@endora-commerce/platform/kernel';
+import { FormRegistry } from '@endora-commerce/platform/composition';
+import type { FieldSetRegistration, FormLayoutRegistry } from '@endora-commerce/platform/kernel';
 
 /** What the helper reads of a Zod 4 schema. Any `z.ZodType` satisfies it. */
 export interface ZodSchemaLike {
@@ -349,3 +359,63 @@ export function expectFieldSetWriters(
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// A sealed form registry for a module's own tests (WP-L1)
+// ---------------------------------------------------------------------------
+
+export interface SealedFormRegistryInput {
+  readonly fieldSets: readonly { readonly moduleId: string; readonly set: FieldSetDeclaration }[];
+  readonly adminForms: readonly { readonly moduleId: string; readonly form: AdminFormDeclaration }[];
+  readonly formOverrides?: readonly { readonly moduleId: string; readonly override: FieldOverride }[];
+  /** Every composed module and its origin: the modules a slot key may name. */
+  readonly origins: Readonly<Record<string, ModuleOrigin>>;
+  /** Each module's transitive dependencies; a module left out depends on nothing. */
+  readonly moduleDependencies?: Readonly<Record<string, readonly string[]>>;
+  /** The owners' `ctx.fieldSets` registrations, needed by a field that accepts a server-enforced kind. */
+  readonly writers?: readonly { readonly moduleId: string; readonly registration: FieldSetRegistration }[];
+  /** The hookable actions those writers name. */
+  readonly hookableActions?: Parameters<FormRegistry['seal']>[0]['hookableActions'];
+  readonly isPresent?: (moduleId: string) => boolean;
+  readonly presenceVersion?: () => number;
+  readonly operatorLayer?: () => FormLayoutOverrideSource | undefined;
+  readonly now?: () => number;
+}
+
+/** What a sealed registry answers a module's test: the operator layer's questions and the effective forms. */
+export interface SealedFormRegistry extends FormLayoutRegistry {
+  effectiveForms(): Promise<{ readonly response: EffectiveFormsResponse; readonly etag: string }>;
+}
+
+/**
+ * A form registry sealed over the given declarations, as `composeModules`
+ * seals the root's (`specs/193-admin-form-extensions/` WP-L1). A module's own
+ * test judges what it asks of `formRegistry` — the operator layer's
+ * validation, list, detail and rekeys, and the effective forms over its rows —
+ * against the platform's one implementation, without naming the host's
+ * `./composition`. Throws what composition would throw.
+ */
+export function sealedFormRegistry(input: SealedFormRegistryInput): SealedFormRegistry {
+  const registry = new FormRegistry({
+    ...(input.isPresent === undefined ? {} : { isPresent: input.isPresent }),
+    ...(input.presenceVersion === undefined ? {} : { presenceVersion: input.presenceVersion }),
+    ...(input.operatorLayer === undefined ? {} : { operatorLayer: input.operatorLayer }),
+    ...(input.now === undefined ? {} : { now: input.now }),
+  });
+  for (const { moduleId, registration } of input.writers ?? []) registry.registerFieldSets(moduleId, [registration]);
+  const moduleDependencies: Record<string, readonly string[]> = {};
+  for (const moduleId of Object.keys(input.origins)) moduleDependencies[moduleId] = input.moduleDependencies?.[moduleId] ?? [];
+  registry.seal({
+    fieldSets: input.fieldSets,
+    adminForms: input.adminForms,
+    formOverrides: input.formOverrides ?? [],
+    inputControls: [],
+    hookableActions: input.hookableActions ?? [],
+    moduleDependencies,
+    permissionCodes: [],
+    origins: input.origins,
+    installedPackageNames: {},
+  });
+  return registry;
+}
+
