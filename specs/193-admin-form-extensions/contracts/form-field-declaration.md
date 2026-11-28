@@ -26,7 +26,11 @@ export interface FieldDeclaration<K extends string = string> {
   readonly type: FieldValueType;
   /** For `enum` / `enum[]`: the core vocabulary. An `options` override must be a subset. */
   readonly options?: readonly string[];
-  /** Required on create by core. `hidden` is refused on it. */
+  /**
+   * Required on create by core: the create must carry a value (D-300.40). A nullable key, an array
+   * with no minimum length, a key the create defaults, and a family member are not required.
+   * `hidden` is refused on a required field.
+   */
   readonly required: boolean;
   /** Core bounds; an override may only narrow them. */
   readonly bounds?: { minLength?: number; maxLength?: number; min?: number; max?: number };

@@ -71,7 +71,8 @@ A bulk edit writes no `product.update`. Here is how it writes, measured on WP-H3
 | --- | --- | --- | --- |
 | `product.bulk_update` | One summary audit row per run, written by `CatalogBulkUpdateService.recordSummaryAudit` through the audit port. It is **not** a Command. | no | no |
 | `product.bulk_update.item` | The Command per product for status, visibility, returnable, attribute set, categories and attribute values, on the inline and the queued path. Before D-300.8 this was `product.update`. | **no** | rule-check-only |
-| `product.archive` / `product.restore`, `product.scopes.update` | The Commands a bulk edit runs for `archived` and `scopedStatus`. | no | not in the product field set |
+| `product.archive` / `product.restore` | The Commands a bulk edit runs for `archived`. | no | not in the product field set |
+| `product.scopes.update` | The Command a bulk edit runs for `scopedStatus`, and the per-channel scope rows' write: the channel-scoped `status`, `audience` and `window` (D-300.36). | no | rule-check-only (scoped), from WP-P3 |
 | `product.bulk_update.undo` | One Command per undo (`objectType: 'bulk_operation'`). It restores columns and scope rows directly from `revertState` and writes no product Command. | no | no (undo) |
 
 - `product.bulk_update.item` runs the same `run` as `product.update`. It records the same audit

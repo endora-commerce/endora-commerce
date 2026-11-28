@@ -76,9 +76,11 @@ const declared = useDeclaredForm({
 - `render` is given once, to `useDeclaredForm`, keyed by `FieldKeyOf` of the form. A missing
   renderer for a key the form shows is a type error.
 - **`form` on the provider is required (D-300.29).** It names the form `declared` was built for, and
-  the provider throws when the ids differ. `check:admin-forms` and `endora generate` read this
-  attribute, in source or in its compiled `jsx(DeclaredFormProvider, { form })` twin, to know which
-  forms a host renders (`unrendered-form`, `undeclared-form`).
+  the provider throws when the ids differ, in development and in tests. In production it calls
+  `console.error` naming both ids and renders with `declared`'s form (D-300.41).
+  `check:admin-forms` and `endora generate` read this attribute, in source or in its compiled
+  `jsx(DeclaredFormProvider, { form })` twin, to know which forms a host renders
+  (`unrendered-form`, `undeclared-form`).
 - The provider reads the effective overrides (`field-overrides.md` §2) and the slot contributions,
   filtered by presence and `requiredPermission`, and computes the layout (§5).
 - `useDeclaredFormSubmission()` returns `{ core, extensions }` for the host's existing request: the

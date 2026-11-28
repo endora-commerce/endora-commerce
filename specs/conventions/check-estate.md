@@ -255,6 +255,17 @@ check (D-100). `backend/test/unit/scripts/moved-module-tree.test.ts` spawns each
 over a fixture backend whose modules are gone and whose registry still lists them; the
 inventory's `residueGuard` field is the two-way link to it.
 
+**An absent population outside the repository is a notice, not exit 2, only under four
+conditions** (`specs/193-admin-form-extensions/` D-300.39). All four must hold:
+- the population lives outside this repository, as `scripts/check-paid-admin-layers.sh` reads the
+  private `../paid-modules` checkout;
+- the check's own contract says absence is a notice;
+- the inventory gives it `job: 'none'` with the reason;
+- its read size is `deferred` in `READ_SIZE_DEFERRED`, saying what it would take.
+
+A population that is present but short is still exit 2. Without all four, absence is a walk that
+came back empty.
+
 **Refusing a moved tree is not following one, and the difference is what makes F4's layout
 move reviewable** (feature 080, T040a). Because that floor is *per module*, the first module
 to leave `backend/src/modules` reds all sixteen checks at once — the index still registers it

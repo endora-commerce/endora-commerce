@@ -5,22 +5,27 @@
 | Key | Type | Required | Section (form `product.edit`) | Existing zone `fieldPath` |
 | --- | --- | --- | --- | --- |
 | `type` | enum | yes | identity | — |
-| `attributeSetId` | reference | yes | identity | — |
+| `attributeSetId` | reference | no (create defaults it) | identity | — |
 | `name` | string | yes | content | `name` |
-| `urlKey` | string | no | content | — |
+| `urlKey` | string, `maxLength` 160 | no | content | — |
 | `description` | string | no | content | `description` |
-| `status` | enum | yes | availability | — |
+| `status` | enum | no (create defaults it) | availability | — |
 | `audience` | composite | no | availability | — |
 | `window` | composite | no | availability | — |
 | `categories` | reference[] | no | categories | `categories` |
 | `gallery` | composite | no | media | `gallery` |
 | `attachments` | composite | no | media | `attachments` |
-| `attributeValues.*` | family (type per attribute) | per attribute | attributes | `attributeValues.<key>` |
+| `attributeValues.*` | family, declared `string` with `maxLength` 4000 (D-300.38) | no | attributes | `attributeValues.<key>` |
 
 The key is not the editor's internal `EditorField` `fieldPath` (`product:categoryIds`,
 `product:attributeSetId`). `catalog` keeps a module-local map from key to `fieldPath`. Each zone
 mount passes its existing `fieldPath` string, which is the key wherever the zone already had one.
-WP-P1 confirms the exact bounds and `accepts` against the write contracts.
+WP-P1 confirmed the bounds against the write contracts (D-300.38). Every field accepts presentation
+kinds only in WP-P1. A field widens in the section work package that adopts it, together with the
+registration of its remaining writers (D-300.35). The family's member type is its attribute
+definition's, which is data. The declaration states the text member's type and cap. On a member,
+length bounds and `pattern` bind string values only, `options` binds any scalar, and `min`/`max`
+are not admitted, because the declared type is `string`.
 
 ## §2 Invariants each catalog merge request must keep
 

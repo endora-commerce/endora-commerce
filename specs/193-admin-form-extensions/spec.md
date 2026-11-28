@@ -3,9 +3,9 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-26); the
-phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 and 4 rulings D-300.17 to
-D-300.34 (2026-11-28) are architect rulings too, recorded below. No question is open. The
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-27); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 5 rulings D-300.17 to
+D-300.41 (2026-11-28) are architect rulings too, recorded below. No question is open. The
 constitution amendment this feature drafted (XV, 4.6.0) was approved by the owner on 2026-11-27 and
 merged in #2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
@@ -234,7 +234,8 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
 
   This goes into WP-E1 (R-26.3).
 - **D-300.29** *(architect ruling, raised by WP-E1)*: `DeclaredFormProvider` takes a **required**
-  `form` prop, the form its `declared` controller was built for, and throws when the ids differ.
+  `form` prop, the form its `declared` controller was built for, and throws when the ids differ
+  (in development and tests only, D-300.41).
   `check:admin-forms` reads that prop. `field-slots.md` §3 now shows the kit's real shape:
   `useDeclaredForm({ form, …, render })` plus `<DeclaredFormProvider form declared>`. This goes
   into WP-E1 (R-26.4).
@@ -283,6 +284,57 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
   Organization with no rule check and no audit is a standing XIII trap, whatever its comment says.
   The tests that used it run `provisionCommand(input, { child: true }).run({ em })` through a
   module-local helper beside them that the package does not export. This goes into WP-E1 (R-26.8).
+
+### Phase 5 architect rulings *(D-300.35 to D-300.41, 2026-11-28, raised by WP-P1)*
+
+None of these changes an owner answer, so none needs one. The reasoning and the rejected
+alternatives are in R-27.
+
+- **D-300.35** *(architect ruling, raised by WP-P1)*: A product field widens past presentation in
+  the section work package that adopts it, and that package registers every remaining bus writer of
+  the field as a rule-check-only writer (D-300.27) in the same merge request.
+  - WP-P2 (Content) registers `product.duplicate` (a `create` writer projecting every field it
+    copies) and `product.scoped_values.copy_to_channels` and `product.url_keys.update` (scoped
+    writers). `name`, `description` and `urlKey` then accept `validation` and `writePermission`,
+    which is what US10 scenario 3 needs.
+  - WP-P3 (Availability) registers `product.scopes.update` (scoped), and `status` then accepts
+    `validation` and `writePermission`.
+  - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only. So
+    `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` stay unregistered,
+    as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay presentation only until a
+    case asks.
+  - WP-P7 (attributes) adds `changedAttributeKeys: readonly string[]` to `ProductUpdateHookData`
+    (additive), filled by `product.update` and `product.bulk_update.item`. Every writer then
+    projects the family's members, and `attributeValues.*` accepts `validation`.
+
+  WP-P1 needs no change (R-27.1).
+- **D-300.36** *(architect ruling, raised by WP-P1)*: `product.scopes.update` writes the
+  channel-scoped `status`, `audience` and `window` of the product field set. `hookable-writers.md`
+  §3.1 is corrected: it is not hookable, and it is a rule-check-only writer from WP-P3 (R-27.2).
+- **D-300.37** *(architect ruling, raised by WP-P1)*: `product.edit` is listed in `catalog`'s
+  `adminForms` by WP-P2, the first merge request in which a host renders it, because
+  `check:admin-forms` refuses a listed form that nothing renders (`unrendered-form`). R-23's MR 1 is
+  amended (R-27.3).
+- **D-300.38** *(architect ruling, raised by WP-P1)*: WP-P1's declarations are ratified, and
+  `product-editor-adoption.md` §1 is aligned.
+  - `attributeSetId` and `status` are not required, because create defaults them.
+  - `urlKey`'s `maxLength` is 160.
+  - `attributeValues.*` is declared `string` with `maxLength` 4000, the text attribute's cap. On a
+    member, length bounds and `pattern` bind string values only, `options` binds any scalar, and
+    `min`/`max` are not admitted (R-27.4).
+- **D-300.39** *(architect ruling, raised by WP-P1)*: `check-paid-admin-layers.sh`'s treatment is
+  accepted: `job: 'none'`, `READ_SIZE_DEFERRED`, and absence of `../paid-modules` as a notice with
+  exit 0, while a checkout that is present but short stays exit 2. `product-editor-adoption.md` P-3
+  is the contract that grants it. `specs/conventions/check-estate.md` gains one paragraph stating
+  when a check may answer an absent population with exit 0 (R-27.5).
+- **D-300.40** *(architect ruling, raised by WP-P1)*: `expectFieldSetMatchesSchemas`' reading is
+  confirmed. "Required on create" means the create must carry a value. A nullable key, an array
+  with no minimum length, and a family member are not required. `form-field-declaration.md` §1 now
+  says so (R-27.6).
+- **D-300.41** *(architect ruling, amending D-300.29, owed from the #2037 review)*: A
+  `DeclaredFormProvider` whose `form` and `declared` disagree throws in development and in tests.
+  In production it calls `console.error` naming both form ids and renders with `declared`'s form.
+  WP-E1 (#2037) already implements this (R-27.7).
 
 ## User Scenarios & Testing *(mandatory)*
 

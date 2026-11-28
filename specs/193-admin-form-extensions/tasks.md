@@ -217,6 +217,15 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [ ] T107 (follow-up issue) The merge screen locks up front a choice the admin may not make, which needs the preview to carry each offered field's effective `writePermission` (D-300.28).
 - [ ] T108 (WP-DOC) A 192 addendum line beside T106's: `organization.merge.start`'s hook data gains `survivor` and the Command gains the `422 FIELD_RULE_VIOLATION` and `403 FIELD_WRITE_FORBIDDEN` refusals; `organization.merge.finalize` stays not hookable but is a rule-check-only writer, and a rule refusal is a new cause of *needs attention*. This amends `specs/192-organization-merge/contracts/organization-merge.md` (the start's hook data and the finalize's "Hookable: no" row) (D-300.28).
 
+## Phase 5 ruling follow-ups (D-300.35 to D-300.41, R-27)
+
+- [ ] T110 [T] (WP-P2) Register `product.duplicate` (rule-check-only `create`, `ProductCreateHookData` from its Command, `product.create`'s projection), `product.scoped_values.copy_to_channels` and `product.url_keys.update` (scoped rule-check-only, one projection per target scope); widen `name`, `description` and `urlKey` to `validation` and `writePermission`; shrink the unregistered-writer list in `product-field-set.test.ts`; the P-5 parity test refuses a tightened `name` `maxLength` on every writer at every scope (US10 scenario 3) (D-300.35).
+- [ ] T111 [T] (WP-P2) List `product.edit` in `catalog`'s manifest `adminForms` in the merge request that first renders it through `DeclaredFormProvider` (D-300.37).
+- [ ] T112 [T] (WP-P3) Register `product.scopes.update` as a scoped rule-check-only writer of `status`, `audience` and `window`; widen `status` to `validation` and `writePermission` (D-300.35, D-300.36).
+- [ ] T113 [T] (WP-P7) `ProductUpdateHookData.changedAttributeKeys`, filled by `product.update` and `product.bulk_update.item`; every writer projects the changed members (the duplicate and the copy, every member); widen `attributeValues.*` to `validation`; an additive contracts changeset (D-300.35).
+- [ ] T114 [T] (WP-E1, #2037, already implemented there) `DeclaredFormProvider` throws on a `form`/`declared` mismatch when `import.meta.env.DEV` is true (development and the test runner), and calls `console.error` naming both ids in production; a test for each branch (D-300.41).
+- [ ] T115 (done in this ruling) `check-estate.md` paragraph on an absent out-of-repository population (D-300.39); `product-editor-adoption.md` §1 and `form-field-declaration.md` §1 aligned (D-300.38, D-300.40).
+
 ## Dependencies (summary)
 
 ```text
