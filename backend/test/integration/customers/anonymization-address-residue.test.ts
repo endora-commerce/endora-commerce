@@ -26,10 +26,14 @@ import {
   createAddressServicePort,
 } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
+// `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
+import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
 import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
 import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
+import { EventBus } from '@endora-commerce/platform/events';
+import { transactionBoundCommandBus } from '../../helpers/sales-channels-service.js';
 
 /**
  * Issue #927 — the retention sweep blanks **every** address row of the
@@ -112,7 +116,8 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
     em = await db.beginTx();
     audit = new AuditLogService(() => em);
     addresses = createAddressServicePort(() => new AddressService(() => em, undefined, audit));
-    personalOrgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), audit);
+    // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
+    personalOrgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), audit, undefined, transactionBoundCommandBus(() => em, audit, new EventBus()));
     const organizationRoles = {
       predefinedRoleId: (organizationId: string, kind: 'administrator' | 'member') =>
         predefinedRoleIdOf(em, organizationId, kind),
@@ -169,7 +174,7 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
   async function personalCustomer(): Promise<CustomerAccount> {
     const id = randomUUID();
     const email = `residue-b2c-${unique()}@example.test`;
-    const org = await personalOrgs.provisionFor(em, { customerAccountId: id, email, firstName: 'Ewa', lastName: 'Prywatna' });
+    const org = await provisionOnEm(personalOrgs, em, { customerAccountId: id, email, firstName: 'Ewa', lastName: 'Prywatna' });
     const account = em.create(CustomerAccount, {
       id,
       organizationId: org.id,

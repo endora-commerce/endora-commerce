@@ -22,6 +22,8 @@ import {
   createAddressServicePort,
 } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
+// `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
+import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
 import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 
@@ -108,7 +110,7 @@ describe('AddressBookRetirementService', () => {
   async function personalCustomer(): Promise<CustomerAccount> {
     const id = randomUUID();
     const email = `retire-b2c-${unique()}@example.test`;
-    const org = await personalOrgs.provisionFor(em, { customerAccountId: id, email, firstName: 'Anna', lastName: 'Nowak' });
+    const org = await provisionOnEm(personalOrgs, em, { customerAccountId: id, email, firstName: 'Anna', lastName: 'Nowak' });
     const account = em.create(CustomerAccount, {
       id,
       organizationId: org.id,

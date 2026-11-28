@@ -6,8 +6,13 @@ import {
   type CustomerAccountRecord,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import {
+  makeProvisionPersonalOrganizationCommand,
+  type ProvisionPersonalOrganizationInput,
+} from '../commands/provision-personal-organization.command.js';
 import { Organization } from '../entities/organization.entity.js';
 import { predefinedRoleIdOn } from './organization-role-store.js';
 import { anyRowExists } from './scheduled-work-probe.js';
@@ -150,7 +155,62 @@ export class PersonalOrganizationService {
       SalesChannelMembershipPort,
       'bindToDefaultIfEmpty' | 'replaceChannelsForEntity'
     >,
+    /**
+     * `specs/193-admin-form-extensions/` D-300.31 — the bus the repair and the
+     * detach-to-personal run `organization.personal.provision` on, as a root
+     * Command under their caller's actor, so a deployment's field rules hold
+     * them. Both production compositions pass it; a unit composition without
+     * one cannot run those two paths.
+     */
+    private readonly commandBus?: { run<T>(command: Command<T>): Promise<T> },
   ) {}
+
+  /**
+   * `organization.personal.provision` (D-300.31) for this account — the one
+   * place the personal organisation is written: a child of the caller's
+   * Command when it runs through the caller's `ctx.run`, a root Command
+   * otherwise. The write is `makeProvisionPersonalOrganizationCommand`'s.
+   *
+   * D-178 gave it a caller that has no account row yet: `customer_accounts`
+   * inserts the account and its organisation in one transaction, so it passes
+   * the id it is *about* to write and the name components it already holds.
+   * Idempotent by the account link (`personalAccountId`,
+   * `specs/177-tax-id-scope/` FR-003). There is deliberately no method that
+   * runs the write off the bus (D-300.34): one would write an Organization
+   * with no rule check and no audit.
+   */
+  provisionCommand(
+    input: ProvisionPersonalOrganizationInput,
+    options: { readonly child: boolean },
+  ): Command<Organization> {
+    return makeProvisionPersonalOrganizationCommand(
+      { name: PersonalOrganizationService.personalName, ...(this.channelMembership ? { channelMembership: this.channelMembership } : {}) },
+      input,
+      options,
+    );
+  }
+
+  /**
+   * The account's personal organisation if it already exists, bound to the
+   * default channel when it is in none — looked up **before** the provisioning
+   * Command runs. That Command is a `create`-mode writer, so its field-rule
+   * check holds every guarded key; a re-found row writes nothing and must not
+   * be held to a rule as if it were created (#2037 review). The Command's own
+   * look-up stays, as the race guard.
+   */
+  async #existingPersonal(customerAccountId: string): Promise<Organization | null> {
+    const existing = await this.emFactory().findOne(Organization, { personalAccountId: customerAccountId });
+    if (existing) await this.channelMembership?.bindToDefaultIfEmpty('organization', existing.id);
+    return existing;
+  }
+
+  /** The bus the root paths run on, or a refusal naming the composition that forgot it. */
+  #bus(): { run<T>(command: Command<T>): Promise<T> } {
+    if (!this.commandBus) {
+      throw new Error('[organizations] PersonalOrganizationService was composed without a command bus; the repair and the detach run organization.personal.provision on it (D-300.31).');
+    }
+    return this.commandBus;
+  }
 
   /** Name an individual's organization from their profile, falling back to the email local-part. */
   static personalName(
@@ -158,83 +218,6 @@ export class PersonalOrganizationService {
   ): string {
     const full = `${account.firstName ?? ''} ${account.lastName ?? ''}`.trim();
     return full.length > 0 ? full : account.email.split('@')[0]!;
-  }
-
-  /**
-   * The provisioning itself — find-or-create the personal organisation for an
-   * account, on the `EntityManager` the caller hands in.
-   *
-   * D-178 made this the one place the row is written, and gave it a caller that
-   * has no account row yet: `customer_accounts` inserts the account and its
-   * organisation in one transaction, so it passes the id it is *about* to write
-   * and the name components it already holds. Nothing here reads
-   * `customer_accounts` and nothing here writes it.
-   *
-   * Idempotent by the account link (`personalAccountId`,
-   * `specs/177-tax-id-scope/` FR-003) — a retry after a rolled-back attempt
-   * re-finds the row rather than creating a second one, and the partial unique
-   * index `organizations_personal_account_id_unique` refuses a concurrent second
-   * insert. A personal organization has no tax ID.
-   *
-   * command-coverage-ignore: idempotent auto-provisioning of a customer's
-   * personal (B2C) organization — a system invariant the constitution mandates
-   * (Principle XI), not an operator-initiated write. Its caller's own write is
-   * the audited event.
-   */
-  async provisionFor(
-    em: EntityManager,
-    input: {
-      customerAccountId: string;
-      email: string;
-      firstName?: string | null;
-      lastName?: string | null;
-      /**
-       * Feature 154 — the store the account registers on; the new personal
-       * organisation gets exactly this channel. Absent or `null`: the default.
-       */
-      salesChannelId?: string | null;
-    },
-  ): Promise<Organization> {
-    const existing = await em.findOne(Organization, {
-      personalAccountId: input.customerAccountId,
-    });
-    if (existing) {
-      await this.channelMembership?.bindToDefaultIfEmpty('organization', existing.id, {
-        em,
-      });
-      return existing;
-    }
-    const org = em.create(Organization, {
-      name: PersonalOrganizationService.personalName({
-        firstName: input.firstName ?? '',
-        lastName: input.lastName ?? '',
-        email: input.email,
-      }),
-      taxId: null,
-      personalAccountId: input.customerAccountId,
-      status: 'active',
-      vatStatus: 'vat_exempt',
-      isPersonal: true,
-      registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
-    });
-    // Flushed here rather than left pending, because the caller's next statement
-    // inserts a row whose `organization_id` foreign key points at this one. It
-    // is the caller's `EntityManager` and therefore the caller's transaction, so
-    // a rollback takes this row with it.
-    await em.persist(org).flush();
-    // Feature 154 — on the caller's `EntityManager`, so the bridge row shares
-    // the transaction that creates the account and its Organization.
-    if (input.salesChannelId) {
-      await this.channelMembership?.replaceChannelsForEntity(
-        'organization',
-        org.id,
-        [input.salesChannelId],
-        { em },
-      );
-    } else {
-      await this.channelMembership?.bindToDefaultIfEmpty('organization', org.id, { em });
-    }
-    return org;
   }
 
   /**
@@ -263,7 +246,9 @@ export class PersonalOrganizationService {
       const existing = await em.findOne(Organization, { id: account.organizationId });
       if (existing) return existing;
     }
-    const org = await this.provisionFor(em, { ...account, customerAccountId: account.id });
+    const org =
+      (await this.#existingPersonal(account.id)) ??
+      (await this.#bus().run(this.provisionCommand({ ...account, customerAccountId: account.id }, { child: false })));
     // A personal organisation's member is its Administrator (owner ruling PR-3,
     // research R-34); the role is written with the Organization, which the
     // composite foreign key requires.
@@ -296,7 +281,10 @@ export class PersonalOrganizationService {
         `Customer account ${customerAccountId} not found.`,
       );
     }
-    return this.provisionFor(this.emFactory(), { ...account, customerAccountId: account.id });
+    return (
+      (await this.#existingPersonal(account.id)) ??
+      (await this.#bus().run(this.provisionCommand({ ...account, customerAccountId: account.id }, { child: false })))
+    );
   }
 
   /**
