@@ -6,6 +6,7 @@ import type {
   CustomerAccountRecord,
 } from '@endora-commerce/contracts';
 import { PersonalOrganizationService } from './personal-organization-service.js';
+import { provisionOnEm } from './personal-organization-provision.testing.js';
 
 /**
  * `specs/177-tax-id-scope/` FR-003 (T011, unit half) — personal provisioning is
@@ -62,6 +63,9 @@ function build(options: { em?: EntityManager; account?: Partial<CustomerAccountR
       bindToDefaultIfEmpty: vi.fn(async () => ({ changed: true })),
       replaceChannelsForEntity: vi.fn(async () => ({ changed: true })),
     },
+    // `specs/193-admin-form-extensions/` D-300.31 — the detach runs
+    // `organization.personal.provision`; a stand-in bus runs it on this case's em.
+    { run: async (command) => (await command.run({ em: options.em } as never)).result },
   );
   return service;
 }
@@ -69,7 +73,7 @@ function build(options: { em?: EntityManager; account?: Partial<CustomerAccountR
 describe('PersonalOrganizationService — provisioning by the account link [unit]', () => {
   it('creates the personal organization with no tax ID and the account link set', async () => {
     const { em, rows } = memoryEm();
-    const org = await build().provisionFor(em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
+    const org = await provisionOnEm(build(), em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
     expect(rows).toHaveLength(1);
     expect(org.taxId).toBeNull();
     expect(org.personalAccountId).toBe(ACCOUNT);
@@ -79,8 +83,8 @@ describe('PersonalOrganizationService — provisioning by the account link [unit
   it('a second provisioning for the same account answers the same row', async () => {
     const { em, rows, filters } = memoryEm();
     const service = build();
-    const first = await service.provisionFor(em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
-    const second = await service.provisionFor(em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
+    const first = await provisionOnEm(service, em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
+    const second = await provisionOnEm(service, em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
     expect(second).toBe(first);
     expect(rows).toHaveLength(1);
     // Found by the link, never by a tax ID.
@@ -90,8 +94,8 @@ describe('PersonalOrganizationService — provisioning by the account link [unit
   it('two accounts get two personal organizations', async () => {
     const { em, rows } = memoryEm();
     const service = build();
-    await service.provisionFor(em, { customerAccountId: ACCOUNT, email: 'a@example.test' });
-    await service.provisionFor(em, {
+    await provisionOnEm(service, em, { customerAccountId: ACCOUNT, email: 'a@example.test' });
+    await provisionOnEm(service, em, {
       customerAccountId: '00000000-0000-4000-8000-000000000002',
       email: 'b@example.test',
     });
@@ -100,7 +104,7 @@ describe('PersonalOrganizationService — provisioning by the account link [unit
 
   it('the unassign destination is the account’s own personal organization even while it belongs to a company', async () => {
     const memory = memoryEm();
-    const own = await build().provisionFor(memory.em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
+    const own = await provisionOnEm(build(), memory.em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
     const service = build({
       em: memory.em,
       account: { organizationId: '00000000-0000-4000-8000-0000000000c0' },

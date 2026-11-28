@@ -5,6 +5,10 @@
 owner's answers of 2026-11-23 (D-293.6 actor, D-293.7 sanctioned breaks) and the correction that
 `check:release-intent` already exists (D-293.8).
 
+**Release update (owner, 2026-11-28):** User Stories 2 (the dependable-surface instrument) and 11
+(placing an order for a customer, with a payer) move to the release after 0.113.0; the rest of this
+feature ships in 0.113.0.
+
 **Agent context**: `.specify/scripts/bash/update-agent-context.sh` was run on 2026-11-23, after the
 owner's answers and the merge of `origin/master` at 0.112.0; its output (a *Recent Changes* line and the
 *Last updated* date in `AGENTS.md`) is committed unedited. The feature adds no dependency, so *Active
