@@ -2,7 +2,8 @@
 
 **Branch**: `spec/188-policy-points` | **Date**: 2026-11-23 | **Spec**: `specs/188-policy-points/spec.md`
 **Input**: issues #1839 and #1838, and owner ruling D-295 (below).
-**Release**: 0.113.0.
+**Release**: 0.113.0. **Release update (owner, 2026-11-28):** this feature moves to the release
+after 0.113.0.
 
 ## Summary
 
