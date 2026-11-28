@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import {
   ORGANIZATION_FORMS,
@@ -250,6 +250,15 @@ describe('New organization — the declared form organization.create', () => {
     expect(postSpy.mock.calls[0]![1]).not.toHaveProperty('extensions');
   });
 
+  it('says a parent an override requires to assistive technology, not only with the marker (review 2, item 6)', async () => {
+    const forms: EffectiveFormsResponse = {
+      forms: [{ ...OVERRIDDEN.forms[0]!, fields: OVERRIDDEN.forms[0]!.fields.map((f) => (f.key === 'parentId' ? { ...f, validation: { required: true } } : f)) }],
+    };
+    renderCreate({ present: [], forms });
+    const parent = await screen.findByRole('combobox', { name: en['create.field.parent']! });
+    expect(parent).toHaveAttribute('aria-required', 'true');
+  });
+
   it('applies the effective overrides: the operator’s label, and a hidden status that is not sent', async () => {
     renderCreate({ present: [], forms: OVERRIDDEN });
     expect(await screen.findByLabelText('Company name')).toBeInTheDocument();
@@ -378,7 +387,12 @@ describe('the Organization page — a refused fulfilment strategy (review item 3
   it('applies an override’s label and help to the fulfilment section', async () => {
     renderPage(editForm({}, { label: { source: 'operator', text: { en: 'Picking order' } }, help: { source: 'operator', text: { en: 'Which warehouse ships first.' } } }));
     fireEvent.click(await screen.findByRole('tab', { name: en['detail.tabs.commerce']! }));
-    expect(await screen.findByRole('region', { name: 'Picking order' })).toHaveAccessibleDescription('Which warehouse ships first.');
+    const section = await screen.findByRole('region', { name: 'Picking order' });
+    // The help is behind a HelpTip beside the heading, as on every other field
+    // (review 2, item 14) — not always-visible text under it.
+    expect(within(section).queryByText('Which warehouse ships first.')).toBeNull();
+    fireEvent.click(within(section).getByRole('button', { name: /Picking order/ }));
+    expect(await within(section).findByText('Which warehouse ships first.')).toBeInTheDocument();
   });
 });
 
@@ -388,6 +402,20 @@ describe('the order-confirmation e-mails under an override (review item 7)', () 
     const emails = await screen.findByLabelText(new RegExp(`^${EMAILS}`));
     expect(emails).toHaveAttribute('aria-required', 'true');
     expect(document.querySelector('label[for="orderConfEmails"]')?.textContent).toContain('*');
+  });
+
+  it('wires a replacing control as it wires the textarea: required, and a refused save’s error (review 2, item 5)', async () => {
+    patchSpy.mockRejectedValue(refusal('orderConfirmationEmails', 'Use the company domain.'));
+    renderPage(editForm({ control: 'platform.textarea', validation: { required: true } }));
+    const replaced = await screen.findByLabelText(new RegExp(`^${EMAILS}`));
+    expect(replaced.id).not.toBe('orderConfEmails');
+    expect(replaced).toHaveAttribute('aria-required', 'true');
+    fireEvent.change(replaced, { target: { value: 'ops@elsewhere.test' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save 1 change' }));
+    await waitFor(() => expect(screen.getByLabelText(new RegExp(`^${EMAILS}`))).toHaveAttribute('aria-invalid', 'true'));
+    const control = screen.getByLabelText(new RegExp(`^${EMAILS}`));
+    expect(control).toHaveAttribute('aria-describedby');
+    expect(control).toHaveAccessibleDescription(/Use the company domain\./u);
   });
 
   it('renders a replacing control in place of the host’s textarea', async () => {

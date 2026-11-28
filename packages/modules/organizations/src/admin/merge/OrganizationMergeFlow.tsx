@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, ArrowRight } from 'lucide-react';
 import type {
   OrganizationMergeFieldCode,
@@ -11,7 +11,7 @@ import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, EditorSection, Label, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { organizationMergesApi } from './merge-api.js';
-import { canStart, fieldValueText, incompleteModules, mergeFieldRefusals, moduleName, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
+import { canStart, fieldValueText, incompleteModules, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
 
 export interface OrganizationMergeFlowProps {
   /** The organization that stays. */
@@ -110,10 +110,17 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
       });
       props.onStarted(merge);
     } catch (err) {
+      // Only the rows the review step shows can be marked; a refusal that names
+      // none of them is said here, where the start failed.
+      const offered = new Set(ready?.fields.map((field) => field.code) ?? []);
       const refused =
-        err instanceof ApiError ? mergeFieldRefusals(err.envelope.error, own('merge.flow.fieldRefused.forbidden')) : null;
+        err instanceof ApiError
+          ? mergeFieldRefusals(err.envelope.error, own('merge.flow.fieldRefused.forbidden'), offered)
+          : null;
       if (refused !== null) {
-        // The choices are made on the review step, so the remedy is there.
+        // The choices are made on the review step, so the remedy is there; the
+        // review step moves focus to the refusal's summary (the Start button
+        // focus was on unmounts with this step).
         setFieldRefusals(refused);
         setAcknowledged(false);
         setStep(2);
@@ -218,6 +225,11 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
             {ready !== null && !startable ? (
               <span className="text-sm text-muted-foreground">{own('merge.flow.cannotContinue')}</span>
             ) : null}
+            {fieldRefusals?.union ? (
+              // Nothing on this screen changes the combined list, so going on
+              // starts a merge that is refused again until it is fixed elsewhere.
+              <span className="text-sm text-muted-foreground">{own('merge.flow.union.notHere')}</span>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -300,10 +312,18 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
   );
 
   const refused = props.refusals !== null && (Object.keys(props.refusals.fields).length > 0 || props.refusals.union !== null);
+  // The refused start unmounted the button focus was on, and this step mounts
+  // with its messages already in place, which no live region announces. Focus
+  // goes to the summary, which is read once on focus: it is not a live region
+  // (WCAG 2.2 SC 2.4.3, 4.1.3).
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (props.refusals !== null) summaryRef.current?.focus();
+  }, [props.refusals]);
   return (
     <div className="grid gap-4">
       {refused ? (
-        <Alert variant="destructive">
+        <Alert variant="destructive" live="off" ref={summaryRef} tabIndex={-1} className="focus-visible:outline-none">
           <AlertTitle>{own('merge.flow.fieldRefused.title')}</AlertTitle>
           <AlertDescription>{own('merge.flow.fieldRefused.body')}</AlertDescription>
         </Alert>
@@ -384,7 +404,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
                 error={props.refusals?.fields[field.code]}
               />
             ))}
-            {props.refusals?.union ? <UnionRefusal refusal={props.refusals.union} /> : null}
+            {props.refusals?.union ? <UnionRefusal refusal={props.refusals.union} translate={translate} /> : null}
             {preview.customFields.map((field) => (
               <ValueChoice
                 key={field.key}
@@ -423,10 +443,13 @@ function ValueChoice(props: {
   const own = useTranslation('organizations');
   const labelId = useId();
   const errorId = `${labelId}-error`;
+  // *Keep the survivor's value* removes itself; focus goes to the value it chose.
+  const survivorRef = useRef<HTMLInputElement>(null);
   const option = (choice: RecordMergeChoice, from: string, text: string | null): ReactNode => (
     <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary">
       <input
         type="radio"
+        ref={choice === 'survivor' ? survivorRef : undefined}
         className="mt-1 accent-primary"
         name={props.name}
         checked={props.value === choice}
@@ -448,7 +471,9 @@ function ValueChoice(props: {
         {option('survivor', own('merge.value.from', { name: props.survivorName }), props.survivor)}
         {option('loser', own('merge.value.from', { name: props.loserName }), props.loser)}
       </div>
-      {/* Always mounted, so the refusal is announced when it arrives (WCAG 2.2 SC 4.1.3). */}
+      {/* Mounted with the row, so a message that changes while the row is shown is
+          announced (WCAG 2.2 SC 4.1.3); a refusal the step mounts with is read
+          from its summary, which takes focus. */}
       <p id={errorId} aria-live="polite" className={props.error !== undefined ? 'flex items-start gap-1 text-xs font-medium text-destructive' : 'text-xs'}>
         {props.error !== undefined ? (
           <>
@@ -459,7 +484,15 @@ function ValueChoice(props: {
       </p>
       {props.error !== undefined && props.value !== 'survivor' ? (
         <div>
-          <Button type="button" variant="outline" size="sm" onClick={(): void => props.onChange('survivor')}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={(): void => {
+              props.onChange('survivor');
+              survivorRef.current?.focus();
+            }}
+          >
             {own('merge.flow.fieldRefused.keepSurvivor')}
           </Button>
         </div>
@@ -473,7 +506,13 @@ function ValueChoice(props: {
  * lists. A start that refused the combined list shows it read-only, with the
  * remedy that fits the refusal (`specs/193-admin-form-extensions/` D-300.28).
  */
-function UnionRefusal({ refusal }: { refusal: NonNullable<MergeFieldRefusals['union']> }): ReactNode {
+function UnionRefusal({
+  refusal,
+  translate,
+}: {
+  refusal: NonNullable<MergeFieldRefusals['union']>;
+  translate: Translate;
+}): ReactNode {
   const own = useTranslation('organizations');
   const labelId = useId();
   return (
@@ -482,13 +521,13 @@ function UnionRefusal({ refusal }: { refusal: NonNullable<MergeFieldRefusals['un
         {own('merge.flow.union.label')}
       </p>
       <p className="text-xs text-muted-foreground">{own('merge.flow.union.hint')}</p>
-      <p aria-live="polite" className="flex items-start gap-1 text-xs font-medium text-destructive">
+      <p className="flex items-start gap-1 text-xs font-medium text-destructive">
         <AlertCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
         <span>{refusal.message}</span>
       </p>
       <p className="text-sm">
         {refusal.permission !== null
-          ? own('merge.flow.union.needsPermission', { permission: refusal.permission })
+          ? own('merge.flow.union.needsPermission', { permission: permissionLabel(translate, refusal.permission) })
           : own('merge.flow.union.fixRecipients')}
       </p>
     </div>

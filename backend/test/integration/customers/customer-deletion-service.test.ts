@@ -23,6 +23,8 @@ import {
 } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
 import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
+// `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
+import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import {
@@ -258,7 +260,7 @@ describe('CustomerDeletionService', () => {
   async function makePersonalCustomer(): Promise<CustomerAccount> {
     const id = randomUUID();
     const email = `personal-${Date.now()}-${Math.floor(performance.now())}@example.test`;
-    const org = await personalOrgs.provisionFor(em, {
+    const org = await provisionOnEm(personalOrgs, em, {
       customerAccountId: id,
       email,
       firstName: 'Solo',

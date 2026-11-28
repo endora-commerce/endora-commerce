@@ -111,7 +111,7 @@ function render(ui: React.ReactElement, path: string, routePath: string, permiss
       </AppLanguageContext.Provider>,
       { session: adminSession({ permissions }), presence: modulePresence({ present: ['organizations'] }), contributions: [] },
     ),
-    { core: CORE, organizations: EN, orders: { 'module.name': 'Orders' } },
+    { core: CORE, organizations: EN, orders: { 'module.name': 'Orders' }, acme: { 'adminRoles.permission.acme:recipients': 'Change order recipients' } },
   );
 }
 
@@ -169,15 +169,24 @@ describe('a start the field rules refused (193 D-300.28)', () => {
     await user.click(within(row).getByRole('radio', { name: /odpowiedzialnoscia/ }));
     await toConfirmAndStart(user);
 
-    // Back on the review step, the refusal said beside the value it refuses.
-    expect(await screen.findByText(EN['merge.flow.fieldRefused.title']!)).toBeInTheDocument();
+    // Back on the review step, the refusal said beside the value it refuses —
+    // and focus moved to its summary, since the Start button it was on is gone
+    // (WCAG 2.2 SC 2.4.3). The summary is no live region: focus reads it once.
+    const summary = (await screen.findByText(EN['merge.flow.fieldRefused.title']!)).closest('[tabindex="-1"]');
+    expect(summary).not.toBeNull();
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(summary).not.toHaveAttribute('role', 'alert');
+    expect(summary).not.toHaveAttribute('role', 'status');
     const chosen = within(screen.getByRole('radiogroup', { name: EN['merge.field.name']! })).getByRole('radio', { name: /odpowiedzialnoscia/ });
     expect(chosen).toHaveAttribute('aria-invalid', 'true');
     expect(chosen).toHaveAccessibleDescription('At most 20 characters.');
     await expectNoAxeViolations(container);
 
     await user.click(screen.getByRole('button', { name: EN['merge.flow.fieldRefused.keepSurvivor']! }));
-    expect(within(screen.getByRole('radiogroup', { name: EN['merge.field.name']! })).getByRole('radio', { name: /^.*Acme$/ })).toBeChecked();
+    const kept = within(screen.getByRole('radiogroup', { name: EN['merge.field.name']! })).getByRole('radio', { name: /^.*Acme$/ });
+    expect(kept).toBeChecked();
+    // The button removed itself; focus is on the value it chose, not on <body>.
+    expect(kept).toHaveFocus();
     expect(screen.queryByText('At most 20 characters.')).toBeNull();
     await toConfirmAndStart(user);
     await waitFor(() =>
@@ -212,7 +221,25 @@ describe('a start the field rules refused (193 D-300.28)', () => {
     await toConfirmAndStart(user);
     const union = await screen.findByRole('group', { name: EN['merge.flow.union.label']! });
     expect(within(union).queryByRole('radio')).toBeNull();
-    expect(within(union).getByText(EN['merge.flow.union.needsPermission']!.replace('{permission}', 'acme:recipients'))).toBeInTheDocument();
+    // The permission by its label, as the roles screen shows it.
+    expect(within(union).getByText(EN['merge.flow.union.needsPermission']!.replace('{permission}', 'Change order recipients'))).toBeInTheDocument();
+    // Nothing on this screen fixes it, and Next still leads on: the screen says so beside it.
+    expect(screen.getByText(EN['merge.flow.union.notHere']!)).toBeInTheDocument();
+  });
+
+  it('says the envelope’s message where the start failed when no refused field has a row here', async () => {
+    postSpy.mockResolvedValueOnce({ data: preview() });
+    postSpy.mockRejectedValueOnce(
+      refused('FIELD_RULE_VIOLATION', [{ path: 'extensions.acme.tier', code: 'required', message: 'Tier is required.' }]),
+    );
+    const user = userEvent.setup();
+    renderFlow();
+    await pickDuplicate(user);
+    await screen.findByRole('radiogroup', { name: EN['merge.field.legalName']! });
+    await toConfirmAndStart(user);
+    expect(await screen.findByText('Refused.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: EN['merge.flow.start']! })).toBeInTheDocument();
+    expect(screen.queryByText(EN['merge.flow.fieldRefused.title']!)).toBeNull();
   });
 
   it('names the recipient fix for a union a rule refuses', async () => {

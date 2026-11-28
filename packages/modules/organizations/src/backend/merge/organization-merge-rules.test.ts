@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   customFieldDifferences,
   fieldDifferences,
+  mergedSurvivorFields,
   organizationMergeRefusals,
   resolvedCustomFieldValues,
   type MergeableOrganization,
@@ -168,5 +169,19 @@ describe('custom-field values (FR-031)', () => {
     const l = org(L, { customFieldValues: { tags: ['b', 'c'] } });
     expect(resolvedCustomFieldValues(s, l, {})).toEqual({ tags: ['a'] });
     expect(resolvedCustomFieldValues(s, l, { tags: 'loser' })).toEqual({ tags: ['b', 'c'] });
+  });
+});
+
+describe('mergedSurvivorFields — the outcome start holds and finalize applies (193 D-300.28)', () => {
+  it('keeps the survivor’s tax ID when the loser’s chosen one is empty, as finalize does', () => {
+    const outcome = mergedSurvivorFields(org(S), org(L, { taxId: '' }), { taxId: 'loser' });
+    expect(outcome.after.taxId).toBe(`PL${S.slice(-6)}`);
+    expect(outcome.changed).not.toContain('taxId');
+  });
+
+  it('takes the loser’s tax ID when it has one', () => {
+    const outcome = mergedSurvivorFields(org(S), org(L), { taxId: 'loser' });
+    expect(outcome.after.taxId).toBe(`PL${L.slice(-6)}`);
+    expect(outcome.changed).toContain('taxId');
   });
 });

@@ -26,6 +26,8 @@ import {
   createAddressServicePort,
 } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
+// `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
+import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
 import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
@@ -172,7 +174,7 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
   async function personalCustomer(): Promise<CustomerAccount> {
     const id = randomUUID();
     const email = `residue-b2c-${unique()}@example.test`;
-    const org = await personalOrgs.provisionFor(em, { customerAccountId: id, email, firstName: 'Ewa', lastName: 'Prywatna' });
+    const org = await provisionOnEm(personalOrgs, em, { customerAccountId: id, email, firstName: 'Ewa', lastName: 'Prywatna' });
     const account = em.create(CustomerAccount, {
       id,
       organizationId: org.id,

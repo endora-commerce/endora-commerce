@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { hookableAction, type OrganizationRecord } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -70,11 +71,13 @@ export function makeProvisionPersonalOrganizationCommand(
 ): Command<Organization> {
   // Set by `run`, which the bus calls before the field-rule check.
   let created = true;
+  // The row's id, chosen here so the Command's object is the organisation it
+  // creates, as `organization.create` does.
+  const organizationId = randomUUID();
   return {
     action: ORGANIZATION_PERSONAL_PROVISION_RULE_CHECK.action,
     objectType: 'organization',
-    // The account the organisation belongs to: the row's id does not exist yet.
-    objectId: input.customerAccountId,
+    objectId: organizationId,
     hookData: (organization): PersonalOrganizationProvisionHookData => ({
       organization: toOrganizationRecord(organization),
       created,
@@ -83,6 +86,10 @@ export function makeProvisionPersonalOrganizationCommand(
       // Idempotent by the account link (`personalAccountId`, `specs/177-tax-id-scope/`
       // FR-003): a retry after a rolled-back attempt re-finds the row, and the
       // partial unique index refuses a concurrent second insert.
+      //
+      // The service looks the row up **before** it runs this Command, so a
+      // re-find here is only the race guard: a create-mode writer's field-rule
+      // check holds every guarded key, and a re-found row hands it none.
       const existing = await em.findOne(Organization, { personalAccountId: input.customerAccountId });
       if (existing) {
         await deps.channelMembership?.bindToDefaultIfEmpty('organization', existing.id, { em });
@@ -90,6 +97,7 @@ export function makeProvisionPersonalOrganizationCommand(
         return { result: existing, skipAudit: true };
       }
       const organization = em.create(Organization, {
+        id: organizationId,
         name: deps.name({ firstName: input.firstName ?? '', lastName: input.lastName ?? '', email: input.email }),
         taxId: null,
         personalAccountId: input.customerAccountId,
@@ -119,6 +127,7 @@ export function makeProvisionPersonalOrganizationCommand(
           status: organization.status,
           vatStatus: organization.vatStatus,
           isPersonal: true,
+          // The account it belongs to: the object is the organisation now.
           customerAccountId: input.customerAccountId,
           changedFields: presentFields(organization, ORGANIZATION_CREATED_FIELDS),
         },

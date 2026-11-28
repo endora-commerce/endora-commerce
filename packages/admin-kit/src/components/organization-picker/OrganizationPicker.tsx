@@ -33,6 +33,8 @@ export interface OrganizationPickerProps {
   describedBy?: string | undefined;
   /** The field fails validation: `aria-invalid` on the input. */
   invalid?: boolean;
+  /** The field must be answered: `aria-required` on the input. */
+  ariaRequired?: boolean;
   id?: string;
   className?: string;
 }
@@ -108,6 +110,7 @@ export function OrganizationPicker(props: OrganizationPickerProps): React.ReactE
       ariaLabel={props.ariaLabel ?? t('organizationPicker.label')}
       ariaDescribedBy={props.describedBy}
       invalid={props.invalid ?? false}
+      ariaRequired={props.ariaRequired ?? false}
       id={props.id ?? ''}
       className={props.className ?? ''}
       selectedLabel={props.selectedLabel ?? ''}

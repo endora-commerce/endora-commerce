@@ -27,6 +27,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectHookableCommand, recordingCommandHooks, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { Organization as OrganizationEntity } from '../entities/organization.entity.js';
+import { MERGE_FIELD_SET_WRITES } from '../merge/organization-merge-rules.js';
 import type { Organization } from '../entities/organization.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import { ORGANIZATION_AUDIT_KEYS } from '../services/organization-audit-state.js';
@@ -154,10 +155,16 @@ describe('organization.merge.start is hookable (`specs/192-organization-merge/` 
       source: 'erp_connector',
       // `specs/193-admin-form-extensions/` D-300.28 — the in-process hook data
       // also carries the outcome the start fixes on the survivor, which `run`
-      // computes (here it has not run, so nothing changes). The outbox data
-      // stays ids and codes.
-      survivor: { after: expect.any(Object), changed: [] },
+      // computes; the outbox data stays ids and codes.
+      survivor: expect.anything(),
     });
+    // Before `run`, every key the start writes is declared and none is set or
+    // changed (`run` computes it; the composed field-rule test runs it).
+    expect((command.hookData?.({} as never) as { survivor: unknown }).survivor).toStrictEqual({
+      after: Object.fromEntries(MERGE_FIELD_SET_WRITES.map((key) => [key, undefined])),
+      changed: [],
+    });
+    expect(Object.keys(command.outboxData!({} as never) as object).sort()).toEqual(['loserId', 'mergeId', 'organizationId', 'source', 'survivorId']);
   });
 });
 
@@ -444,14 +451,8 @@ const conversionInput = {
   vatStatus: 'vat_payer' as const,
 };
 
-/** Neither tax ID, name nor address reaches what a hook is handed (the tax-ID correction's hook data). */
+/** Neither tax ID, name nor address reaches what a hook is handed, or what is stored for an `afterCommit` handler. */
 function expectNoValuesHanded(data: unknown): void {
-  const serialised = JSON.stringify(data);
-  for (const sentinel of TAX_SENTINELS) expect(serialised, sentinel).not.toContain(sentinel);
-}
-
-/** Neither tax ID, name nor address reaches what is stored for an `afterCommit` handler. */
-function expectNoValuesStored(data: unknown): void {
   const serialised = JSON.stringify(data);
   for (const sentinel of TAX_SENTINELS) expect(serialised, sentinel).not.toContain(sentinel);
 }
@@ -466,7 +467,7 @@ describe('organization.convert_to_company is hookable (#1057)', () => {
     // `specs/193-admin-form-extensions/` D-300.26 — the in-process hook data carries the
     // after-state; the stored outbox data stays ids, codes and field names.
     expect(command.hookData!(converted)).toMatchObject({ organization: { id: ORG_ID } });
-    expectNoValuesStored(command.outboxData!(converted));
+    expectNoValuesHanded(command.outboxData!(converted));
   });
 
   it('hands a hook the after-state, ids, codes and the names of what changed, and merges its notes', async () => {

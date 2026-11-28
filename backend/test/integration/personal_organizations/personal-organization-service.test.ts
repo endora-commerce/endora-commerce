@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
+// `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
+import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
@@ -57,7 +59,7 @@ describe('PersonalOrganizationService', () => {
     const email = over.email ?? `p-${Math.random().toString(36).slice(2)}@ex.test`;
     const firstName = over.firstName ?? 'Jan';
     const lastName = over.lastName ?? 'Kowalski';
-    const org = await svc.provisionFor(em, {
+    const org = await provisionOnEm(svc, em, {
       customerAccountId: id,
       email,
       firstName,
@@ -91,8 +93,8 @@ describe('PersonalOrganizationService', () => {
   it('provisionFor is idempotent by account id — never a second org', async () => {
     const id = randomUUID();
     const input = { customerAccountId: id, email: 'twice@ex.test', firstName: 'A', lastName: 'B' };
-    const first = await svc.provisionFor(em, input);
-    const second = await svc.provisionFor(em, input);
+    const first = await provisionOnEm(svc, em, input);
+    const second = await provisionOnEm(svc, em, input);
 
     expect(second.id).toBe(first.id);
     expect(await em.count(Organization, { personalAccountId: id })).toBe(1);

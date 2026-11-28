@@ -205,8 +205,13 @@ describe('the writers organizations registers (T042, I-5)', () => {
       after: { name: 'Acme', status: 'active', vatStatus: 'vat_payer', registeredAddress: organization().registeredAddress, taxId: 'PL5260001246' },
       changed: ['name'],
     });
-    // A re-found organisation wrote nothing, so nothing is held.
-    expect(provision.project({ organization: organization(), created: false })).toEqual({ after: {}, changed: [] });
+    // A re-found organisation (the race guard) is held to the values it holds,
+    // with nothing chosen: an empty `after` on a create read as every guarded
+    // key missing (#2037 review).
+    expect(provision.project({ organization: organization(), created: false })).toEqual({
+      after: { name: 'Acme', status: 'active', vatStatus: 'vat_payer', registeredAddress: organization().registeredAddress, taxId: 'PL5260001246' },
+      changed: [],
+    });
     expect((manifest.hookableActions ?? []).map((declaration) => declaration.action)).not.toContain('organization.personal.provision');
   });
 

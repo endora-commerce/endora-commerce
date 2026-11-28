@@ -121,8 +121,15 @@ export interface DeclaredFieldInputProps {
   readonly helpOverride: string | undefined;
   /** Core values and slot values (`<moduleId>.<key>`), read-only. */
   readonly formValues: Readonly<Record<string, unknown>>;
-  /** A `control` override's input, for a `field` renderer to place; `null` when the host's own input applies. */
-  readonly overrideControl: ReactNode;
+  /**
+   * A `control` override's input, for a `field` renderer to place; `null` when
+   * the host's own input applies. A function of the wiring the renderer's own
+   * `FormField` hands its control — the id, `aria-describedby`,
+   * `aria-invalid` and `aria-required` — so the replacing control is wired as
+   * the host's input would be: call it inside that `FormField`'s render
+   * function, `(control) => p.overrideControl?.(control) ?? <Input {...control} />`.
+   */
+  readonly overrideControl: ((control: FormFieldControlProps) => ReactNode) | null;
 }
 
 interface RendererCommon {
@@ -705,7 +712,7 @@ function DeclaredCoreField(props: DeclaredCoreFieldProps): ReactNode {
     labelOverride: props.labelOverride,
     helpOverride: props.helpOverride,
     formValues: props.formValues,
-    overrideControl: overrideControl(control),
+    overrideControl: props.control === null ? null : overrideControl,
   });
 
   if ('field' in renderer) return renderer.field(inputProps({ id: `${bareId}-control` }));
@@ -780,7 +787,9 @@ export interface DeclaredFormProviderProps {
    * read it here to know which forms a host renders (`unrendered-form`,
    * `undeclared-form`). Required (D-300.29), so the type checker reports a
    * host that forgot it before the check does. It must be the form handed to
-   * {@link useDeclaredForm}; a different one throws on the first render.
+   * {@link useDeclaredForm}. A different one throws on the first render in
+   * development and in every test; a production build logs it with
+   * `console.error` and renders on the controller's form.
    */
   readonly form: Pick<AdminFormDeclaration, 'id'>;
   readonly children: ReactNode;

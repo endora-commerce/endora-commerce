@@ -225,7 +225,12 @@ export function mergedSurvivorFields(
   };
   const after = {
     name: pick('name', survivor.name, loser.name),
-    taxId: pick('taxId', survivor.taxId ?? null, loser.taxId ?? null),
+    // As finalize applies it: the loser's tax ID is taken only when it has one;
+    // an empty one leaves the survivor's.
+    taxId:
+      choices.taxId === 'loser' && typeof loser.taxId === 'string' && loser.taxId.length > 0
+        ? loser.taxId
+        : (survivor.taxId ?? null),
     vatStatus: pick('vatStatus', survivor.vatStatus, loser.vatStatus),
     registeredAddress: pick('registeredAddress', { ...survivor.registeredAddress }, { ...loser.registeredAddress }),
     fulfilmentStrategy: pick('fulfilmentStrategy', survivor.fulfilmentStrategy ?? null, loser.fulfilmentStrategy ?? null),

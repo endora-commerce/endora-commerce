@@ -29,6 +29,16 @@ export function moduleName(t: Translate, moduleId: string): string {
 }
 
 /**
+ * A permission's label as the roles screen shows it — the owning module's
+ * `adminRoles.permission.<code>`, the owner being the code's prefix — or the
+ * code itself when no bundle names it.
+ */
+export function permissionLabel(t: Translate, code: string): string {
+  const owner = code.includes(':') ? code.slice(0, code.indexOf(':')) : code;
+  return resolved(t, owner, `adminRoles.permission.${code}`) ?? code;
+}
+
+/**
  * A refusal's sentence, in the reader's language. The platform's codes live in
  * the `core` bundle, the host's in `organizations`, and a participant's in its
  * own module's bundle (`details.module`); a code no bundle knows shows as is.
@@ -255,9 +265,17 @@ const MERGE_ROW_OF: Readonly<Record<string, string>> = {
   fulfilmentStrategyWarehouseOrder: 'fulfilmentStrategy',
 };
 
+/**
+ * `offered` is the field codes the review step shows a row for; a refused path
+ * whose row is not shown (or that names no merge field at all, such as a slot)
+ * cannot be marked, and when nothing can, this is `null` so the screen says the
+ * envelope's message where the start failed rather than returning to a review
+ * step that marks nothing. The union always has its own row.
+ */
 export function mergeFieldRefusals(
   error: { readonly code: string; readonly details?: unknown },
   forbiddenMessage: string,
+  offered?: ReadonlySet<string>,
 ): MergeFieldRefusals | null {
   const forbidden = error.code === 'FIELD_WRITE_FORBIDDEN';
   if (!forbidden && error.code !== 'FIELD_RULE_VIOLATION') return null;
@@ -272,7 +290,8 @@ export function mergeFieldRefusals(
       continue;
     }
     const row = MERGE_ROW_OF[path];
-    if (row !== undefined) fields[row] ??= message;
+    if (row !== undefined && (offered === undefined || offered.has(row))) fields[row] ??= message;
   }
+  if (Object.keys(fields).length === 0 && union === null) return null;
   return { fields, union };
 }

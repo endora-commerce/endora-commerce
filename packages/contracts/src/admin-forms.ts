@@ -463,8 +463,7 @@ export interface FieldDeclaration<K extends string = string> {
   /**
    * The fixed values the owner's own system paths write into this field
    * (`specs/193-admin-form-extensions/` D-300.31) — `vat_exempt` on a personal
-   * organisation's VAT status, `null` for a field such a path leaves empty.
-   * Composition refuses a deployment tightening that rejects one
+   * organisation's VAT status. Composition refuses a deployment tightening that rejects one
    * (`rule-excludes-system-value`), so no configuration can make a held
    * system write fail at run time.
    */

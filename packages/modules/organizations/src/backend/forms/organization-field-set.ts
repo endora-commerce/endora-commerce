@@ -210,16 +210,22 @@ export const organizationFieldSetRegistration: FieldSetRegistration = {
       // D-300.31 — every provisioning path. On a create every written key is
       // held to validation; `changed` feeds `writePermission` alone, and names
       // only the derived `name`: an operator's detach is never refused for the
-      // fixed `vat_exempt` it did not choose. A re-found organisation wrote
-      // nothing and holds nothing.
+      // fixed `vat_exempt` it did not choose.
+      //
+      // A **re-found** organisation wrote nothing, but a `create`-mode check
+      // still holds every guarded key, against whatever `after` says (#2037
+      // review). The service therefore looks the row up before it runs the
+      // Command, and a re-find reaches here only as the race guard; it projects
+      // the row's stored values, with nothing changed, so it is held to what
+      // the row already holds rather than to an empty record.
       on: ORGANIZATION_PERSONAL_PROVISION_RULE_CHECK,
       ruleCheckOnly: true,
       mode: 'create',
       writes: PROVISION_WRITES,
       project: (data) => {
         const { organization, created } = data as PersonalOrganizationProvisionHookData;
-        if (!created) return { after: {}, changed: [] };
-        return { after: pick(recordValues(organization), PROVISION_WRITES), changed: ['name'] };
+        const after = pick(recordValues(organization), PROVISION_WRITES);
+        return { after, changed: created ? ['name'] : [] };
       },
     },
     {

@@ -16,7 +16,14 @@ import { describe, expect, it } from 'vitest';
 
 const REPOSITORY = resolve(__dirname, '../../../..');
 const ROOTS = ['packages/modules', 'backend/src'];
-const FLAG = /\bbuyerSelfService:\s*true\b/;
+/**
+ * The flag set or carried in any spelling the source can hold: a property with
+ * any value, a shorthand property, an optional member, an assignment. What it
+ * cannot see is an object that carries the flag under another name and is
+ * spread onto a Command (`...options`) or a computed key; review holds those,
+ * and every such forwarder today also names the flag in one of these forms.
+ */
+const FLAG = /\bbuyerSelfService\s*(?:\??:|,|\}|=(?!=))/;
 
 /** Every source that sets the flag, and why — the storefront write behind it. */
 const EXPECTED: Readonly<Record<string, string>> = {
@@ -44,6 +51,24 @@ function sources(dir: string): string[] {
     return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
   });
 }
+
+describe('the inventory’s matcher (193 #2037 review)', () => {
+  it('sees the flag however it is spelled, not only as a literal `true`', () => {
+    for (const source of [
+      'buyerSelfService: true,',
+      'buyerSelfService: flag,',
+      '{ action, buyerSelfService }',
+      '{ buyerSelfService, run }',
+      'command.buyerSelfService = isBuyer;',
+      'readonly buyerSelfService?: true;',
+    ]) {
+      expect(FLAG.test(source), source).toBe(true);
+    }
+    for (const source of ['buyerSelfServiceActions: []', 'if (options.buyerSelfService === true)', '// declares `buyerSelfService` (D-300.3)']) {
+      expect(FLAG.test(source), source).toBe(false);
+    }
+  });
+});
 
 describe('every source declaring a write buyer self-service (193 T088)', () => {
   it('is in the inventory, with the storefront write it serves', () => {

@@ -6,7 +6,7 @@ import {
   type CustomerAccountRecord,
   isUuidShape,
 } from '@endora-commerce/contracts';
-import type { Command, CommandContext } from '@endora-commerce/platform/commands';
+import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import {
@@ -166,9 +166,18 @@ export class PersonalOrganizationService {
   ) {}
 
   /**
-   * `organization.personal.provision` (D-300.31) for this account: a child of
-   * the caller's Command when `run` is the caller's `ctx.run`, a root Command
-   * otherwise. The write is {@link provisionWithOutcome}.
+   * `organization.personal.provision` (D-300.31) for this account — the one
+   * place the personal organisation is written: a child of the caller's
+   * Command when it runs through the caller's `ctx.run`, a root Command
+   * otherwise. The write is `makeProvisionPersonalOrganizationCommand`'s.
+   *
+   * D-178 gave it a caller that has no account row yet: `customer_accounts`
+   * inserts the account and its organisation in one transaction, so it passes
+   * the id it is *about* to write and the name components it already holds.
+   * Idempotent by the account link (`personalAccountId`,
+   * `specs/177-tax-id-scope/` FR-003). There is deliberately no method that
+   * runs the write off the bus (D-300.34): one would write an Organization
+   * with no rule check and no audit.
    */
   provisionCommand(
     input: ProvisionPersonalOrganizationInput,
@@ -179,6 +188,20 @@ export class PersonalOrganizationService {
       input,
       options,
     );
+  }
+
+  /**
+   * The account's personal organisation if it already exists, bound to the
+   * default channel when it is in none — looked up **before** the provisioning
+   * Command runs. That Command is a `create`-mode writer, so its field-rule
+   * check holds every guarded key; a re-found row writes nothing and must not
+   * be held to a rule as if it were created (#2037 review). The Command's own
+   * look-up stays, as the race guard.
+   */
+  async #existingPersonal(customerAccountId: string): Promise<Organization | null> {
+    const existing = await this.emFactory().findOne(Organization, { personalAccountId: customerAccountId });
+    if (existing) await this.channelMembership?.bindToDefaultIfEmpty('organization', existing.id);
+    return existing;
   }
 
   /** The bus the root paths run on, or a refusal naming the composition that forgot it. */
@@ -196,38 +219,6 @@ export class PersonalOrganizationService {
     const full = `${account.firstName ?? ''} ${account.lastName ?? ''}`.trim();
     return full.length > 0 ? full : account.email.split('@')[0]!;
   }
-
-  /**
-   * The provisioning itself — find-or-create the personal organisation for an
-   * account, on the `EntityManager` the caller hands in.
-   *
-   * D-178 made this the one place the row is written, and gave it a caller that
-   * has no account row yet: `customer_accounts` inserts the account and its
-   * organisation in one transaction, so it passes the id it is *about* to write
-   * and the name components it already holds. Nothing here reads
-   * `customer_accounts` and nothing here writes it.
-   *
-   * Idempotent by the account link (`personalAccountId`,
-   * `specs/177-tax-id-scope/` FR-003) — a retry after a rolled-back attempt
-   * re-finds the row rather than creating a second one, and the partial unique
-   * index `organizations_personal_account_id_unique` refuses a concurrent second
-   * insert. A personal organization has no tax ID.
-   *
-   * Every production path runs it as the body of `organization.personal.provision`
-   * (`specs/193-admin-form-extensions/` D-300.31) — {@link provisionCommand} — so
-   * the write is a Command's, audited by it or by its caller, and held to the
-   * deployment's field rules.
-   */
-  async provisionFor(
-    em: EntityManager,
-    input: ProvisionPersonalOrganizationInput,
-  ): Promise<Organization> {
-    // The Command's own body, on the caller's `em`: for a caller that is itself
-    // a Command's write already (the tests' hand-built compositions). Every
-    // production path runs the Command through a bus — {@link provisionCommand}.
-    return (await this.provisionCommand(input, { child: true }).run({ em } as CommandContext)).result;
-  }
-
 
   /**
    * Return the customer's organization, provisioning a personal one iff none is
@@ -255,7 +246,9 @@ export class PersonalOrganizationService {
       const existing = await em.findOne(Organization, { id: account.organizationId });
       if (existing) return existing;
     }
-    const org = await this.#bus().run(this.provisionCommand({ ...account, customerAccountId: account.id }, { child: false }));
+    const org =
+      (await this.#existingPersonal(account.id)) ??
+      (await this.#bus().run(this.provisionCommand({ ...account, customerAccountId: account.id }, { child: false })));
     // A personal organisation's member is its Administrator (owner ruling PR-3,
     // research R-34); the role is written with the Organization, which the
     // composite foreign key requires.
@@ -288,7 +281,10 @@ export class PersonalOrganizationService {
         `Customer account ${customerAccountId} not found.`,
       );
     }
-    return this.#bus().run(this.provisionCommand({ ...account, customerAccountId: account.id }, { child: false }));
+    return (
+      (await this.#existingPersonal(account.id)) ??
+      (await this.#bus().run(this.provisionCommand({ ...account, customerAccountId: account.id }, { child: false })))
+    );
   }
 
   /**

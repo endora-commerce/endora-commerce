@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { EditorSection } from '@endora-commerce/admin-kit/ui';
+import { useId, type ReactNode } from 'react';
+import { EditorSection, HelpTip } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   FulfilmentStrategyPicker,
@@ -27,10 +27,11 @@ export interface FulfilmentStrategyPanelProps {
   /**
    * `specs/193-admin-form-extensions/` WP-E1 — the declared field's effective
    * label and help (`fulfilmentStrategy` on `organization.edit`): the section's
-   * title and description. Absent, the section's own title and none.
+   * title, and a `HelpTip` beside it, as every other field shows an override's
+   * help. Absent, the section's own title and no tip.
    */
   title?: ReactNode;
-  description?: ReactNode;
+  help?: ReactNode;
   /** A refused save's or a client rule's message for the strategy, tied to its select. */
   error?: string | undefined;
 }
@@ -41,13 +42,19 @@ export function FulfilmentStrategyPanel({
   warehouses,
   disabled = false,
   title,
-  description,
+  help,
   error,
 }: FulfilmentStrategyPanelProps): ReactNode {
   const t = useTranslation('core');
+  // `EditorSection` names its heading `<id>-title`; the tip names that subject.
+  const sectionId = useId();
   return (
     // Issue #1515 — a section of the Commerce tab's card, not a card of its own.
-    <EditorSection title={title ?? t('fulfilment.orgTitle')} {...(description === undefined ? {} : { description })}>
+    <EditorSection
+      id={sectionId}
+      title={title ?? t('fulfilment.orgTitle')}
+      {...(help === undefined ? {} : { action: <HelpTip subjectId={`${sectionId}-title`}>{help}</HelpTip> })}
+    >
       <FulfilmentStrategyPicker
         value={value}
         onChange={onChange}

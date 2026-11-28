@@ -254,6 +254,7 @@ export function OrganizationCreate(): ReactNode {
                     disabled={saving || p.readOnly}
                     describedBy={control['aria-describedby']}
                     invalid={control['aria-invalid'] === true}
+                    ariaRequired={control['aria-required'] === true}
                   />
                   <p id="org-new-parent-help" className="mt-1 text-xs text-muted-foreground">
                     {t('create.field.parentHelp')}
@@ -367,7 +368,8 @@ export function OrganizationCreate(): ReactNode {
       },
       salesChannelIds: {
         // A checklist with a label of its own (`SalesChannelChecklist`'s group):
-        // the error region is `FormField`'s, linked from the group.
+        // not a `FormField`; the error region is `DeclaredFieldError`'s, linked
+        // from the group.
         field: (p) => (
           <div className="grid gap-2">
             <p id="org-new-channels-label" className="flex items-center gap-1.5 text-sm font-medium">

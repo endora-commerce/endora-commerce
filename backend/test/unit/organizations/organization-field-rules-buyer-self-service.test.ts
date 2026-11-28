@@ -13,10 +13,10 @@ import { makeCreateOrganizationCommand } from '../../../../packages/modules/orga
 import { makeProvisionPersonalOrganizationCommand } from '../../../../packages/modules/organizations/src/backend/commands/provision-personal-organization.command.js';
 import { makeMergeFinalizeCommand } from '../../../../packages/modules/organizations/src/backend/commands/merge-finalize.command.js';
 import { makeMergeStartCommand } from '../../../../packages/modules/organizations/src/backend/commands/merge-start.command.js';
-import { mergedSurvivorFields } from '../../../../packages/modules/organizations/src/backend/merge/organization-merge-rules.js';
 import { makeRegisterOrganizationCommand } from '../../../../packages/modules/organizations/src/backend/commands/register-organization.command.js';
 import type { Organization } from '../../../../packages/modules/organizations/src/backend/entities/organization.entity.js';
 import { organizationFieldSetRegistration } from '../../../../packages/modules/organizations/src/backend/forms/organization-field-set.js';
+import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
 
 /**
  * `specs/193-admin-form-extensions/` T088, WP-E1 half (D-300.3, D-300.10,
@@ -31,9 +31,10 @@ import { organizationFieldSetRegistration } from '../../../../packages/modules/o
  * set, writer registration, hookable actions and buyer self-service actions,
  * and a deployment override, sealed into a `FormRegistry` that the command-hook
  * registry consults on the real `CommandBus`. Each Command is `organizations`'
- * own — its action, its hook data, its flag — with `run` replaced by a stand-in
- * answering the record, because the subject is the bus and the check, not the
- * write, which needs a database.
+ * own — its action, its hook data, its flag. The registration and create
+ * Commands get a stand-in `run` answering the record; the provisioning and the
+ * merge run their own `run` on a stand-in `em`, because what they hand the
+ * check is computed there (the outcome, the re-find, the row's id).
  */
 
 const ORG_ID = '00000000-0000-4000-8000-000000193f01';
@@ -82,9 +83,21 @@ function organization(vatStatus: string, name = 'Acme'): Organization {
   } as unknown as Organization;
 }
 
-function harness(options: { readonly buyerSelfServiceActions?: readonly string[]; readonly overrides?: readonly FieldOverride[] } = {}) {
+function harness(
+  options: {
+    readonly buyerSelfServiceActions?: readonly string[];
+    readonly overrides?: readonly FieldOverride[];
+    /** The organizations the stand-in `em` holds, for the Commands whose own `run` reads them. */
+    readonly rows?: readonly Organization[];
+  } = {},
+) {
   const committed: string[] = [];
   let pending: string[] = [];
+  const rows = new Map<string, Organization>((options.rows ?? []).map((row) => [row.id, row]));
+  const matches = (row: Organization, where: Record<string, unknown>): boolean =>
+    Object.entries(where).every(([key, value]) => (row as unknown as Record<string, unknown>)[key] === value);
+  // Enough of an `EntityManager` for `organizations`' own Commands: rows by
+  // filter, a create that stores on flush, and the row lock as a no-op.
   const em = {
     async transactional<T>(cb: (inner: EntityManager) => Promise<T>): Promise<T> {
       pending = [];
@@ -92,6 +105,15 @@ function harness(options: { readonly buyerSelfServiceActions?: readonly string[]
       committed.push(...pending);
       return result;
     },
+    findOne: async (_entity: unknown, where: Record<string, unknown>) => [...rows.values()].find((row) => matches(row, where)) ?? null,
+    create: (_entity: unknown, data: Record<string, unknown>) => ({ ...data }) as unknown as Organization,
+    persist: (row: Organization) => ({
+      flush: async () => {
+        rows.set(row.id, row);
+      },
+    }),
+    flush: async () => undefined,
+    execute: async () => [],
   };
   const orm = { em: { fork: () => em } } as unknown as MikroORM;
   const audit = {
@@ -128,7 +150,7 @@ function harness(options: { readonly buyerSelfServiceActions?: readonly string[]
   });
   hooks.useFieldRuleCheck(forms);
   const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks });
-  return { bus, committed };
+  return { bus, committed, rows, em: em as unknown as EntityManager };
 }
 
 /** `organizations`' Command, with `run` answering `result` and writing nothing. */
@@ -273,14 +295,31 @@ describe('a rule against the value provisioning writes (D-300.31)', () => {
   });
 });
 
-/** `organization.personal.provision` — its action, hook data and audit — with `run` a stand-in creating an organisation named `name`. */
+/** `organization.personal.provision`, `organizations`' own Command, its `run` included, naming the organisation `name`. */
 function provision(name: string, child: boolean): Command<Organization> {
-  const command = makeProvisionPersonalOrganizationCommand({ name: () => name }, { customerAccountId: ACCOUNT_ID, email: 'solo@example.test' }, { child });
-  const created = { ...organization('vat_exempt', name), isPersonal: true, taxId: null } as unknown as Organization;
-  return {
-    ...command,
-    run: async () => (child ? { result: created, skipAudit: true } : { result: created, before: null, after: { status: 'active' } }),
-  };
+  return makeProvisionPersonalOrganizationCommand({ name: () => name }, { customerAccountId: ACCOUNT_ID, email: 'solo@example.test' }, { child });
+}
+
+/** An account's personal organisation that already exists — what the repair and the detach re-find. */
+const existingPersonal = (): Organization =>
+  ({ ...organization('vat_exempt', 'Ada Lovelace'), isPersonal: true, taxId: null, personalAccountId: ACCOUNT_ID }) as unknown as Organization;
+
+/** A deployment that requires a VAT status the seal admits: every organisation has one. */
+const VAT_REQUIRED: FieldOverride = {
+  target: 'organization.vatStatus',
+  validation: { required: true },
+  reason: 'Every organisation states its VAT status.',
+};
+
+function personalOrganizations(h: ReturnType<typeof harness>): PersonalOrganizationService {
+  const account = { id: ACCOUNT_ID, email: 'ada@example.test', firstName: 'Ada', lastName: 'Lovelace', organizationId: null } as unknown as CustomerAccountRecord;
+  return new PersonalOrganizationService(
+    () => h.em,
+    { read: { findById: async () => account }, write: {} } as never,
+    {} as AuditPort,
+    undefined,
+    h.bus,
+  );
 }
 
 const LONG_NAME = 'Konstantyna Wielkopolska-Przybyszewska';
@@ -325,6 +364,41 @@ describe('personal-organisation provisioning is held (D-300.31)', () => {
     expect(h.committed).toEqual(['organization.personal.provision']);
   });
 
+  it('creates the row under its own id, which is the Command’s object (not the account’s)', async () => {
+    const h = harness();
+    const command = provision('Ada Lovelace', false);
+    const organization = await as(operator, () => h.bus.run(command));
+    expect(organization.id).toEqual(expect.any(String));
+    expect(command.objectId).toBe(organization.id);
+    expect(command.objectId).not.toBe(ACCOUNT_ID);
+    expect(h.rows.get(organization.id)).toMatchObject({ isPersonal: true, vatStatus: 'vat_exempt', personalAccountId: ACCOUNT_ID });
+    expect(h.committed).toEqual(['organization.personal.provision']);
+  });
+
+  it('re-finds an existing organisation inside the Command (the race guard): nothing written, nothing recorded', async () => {
+    const h = harness({ rows: [existingPersonal()] });
+    const command = provision('Ada Lovelace', false);
+    const found = await as(operator, () => h.bus.run(command));
+    expect(found.id).toBe(ORG_ID);
+    expect(command.hookData!(found)).toMatchObject({ created: false });
+    expect(h.rows.size).toBe(1);
+    expect(h.committed).toEqual([]);
+  });
+
+  it('holds a re-find inside the Command (the race) to the row’s stored values, not to an empty record', async () => {
+    const h = harness({ rows: [existingPersonal()], overrides: [VAT_REQUIRED] });
+    const found = await as(operator, () => h.bus.run(provision('Ada Lovelace', false)));
+    expect(found.id).toBe(ORG_ID);
+    expect(h.committed).toEqual([]);
+  });
+
+  it('answers the detach with the existing organisation under a rule the seal admits, running no Command', async () => {
+    const h = harness({ rows: [existingPersonal()], overrides: [VAT_REQUIRED] });
+    const found = await as(operator, () => personalOrganizations(h).provisionPersonalOrganizationFor(ACCOUNT_ID));
+    expect(found.id).toBe(ORG_ID);
+    expect(h.committed).toEqual([]);
+  });
+
   it('never refuses provisioning for a tightened required on a field it leaves empty', async () => {
     const h = harness({
       overrides: [{ target: 'organization.orderConfirmationEmails', validation: { required: true }, reason: 'Every organisation names a recipient.' }],
@@ -344,79 +418,103 @@ const survivorRow = (): Organization =>
 const loserRow = (overrides: Record<string, unknown> = {}): Organization =>
   ({ ...organization('vat_payer', 'Acme Sp. z o.o.'), id: LOSER_ID, orderConfirmationEmails: [], ...overrides }) as unknown as Organization;
 
+const MERGE_ID = '00000000-0000-4000-8000-000000193f05';
+
 /**
- * `organization.merge.start` — its action, its declared hook data over the one
- * outcome function finalize applies (`mergedSurvivorFields`) — with `run` a
- * stand-in recording the merge row, which commits with the start or not at all.
+ * `organization.merge.start`, `organizations`' own Command with its own `run`:
+ * it locks and reads both rows, asks the host's refusals, computes the
+ * outcome (`mergedSurvivorFields`) its hook data carries, and records the
+ * merge through the platform — here a stand-in answering the merge row.
  */
-function start(loser: Organization, fieldChoices: Record<string, 'survivor' | 'loser'>): Command<unknown> {
-  const command = makeMergeStartCommand(
-    { recordMerge: () => ({}) as never },
-    { mergeId: ORG_ID, survivorId: ORG_ID, loserId: LOSER_ID, fieldChoices, customFieldChoices: {}, source: null, participantCounts: {} },
-  );
-  const outcome = mergedSurvivorFields(survivorRow(), loser, fieldChoices);
-  return {
-    ...command,
-    hookData: () => ({ ...(command.hookData!({} as never) as object), survivor: { after: outcome.after, changed: outcome.changed } }),
-    run: async () => ({ result: { id: ORG_ID }, before: null, after: { mergeId: ORG_ID } }),
-  } as unknown as Command<unknown>;
+function start(fieldChoices: Record<string, 'survivor' | 'loser'>): Command<unknown> {
+  return makeMergeStartCommand(
+    { recordMerge: () => ({ begin: async () => ({ id: MERGE_ID }) }) as never },
+    { mergeId: MERGE_ID, survivorId: ORG_ID, loserId: LOSER_ID, fieldChoices, customFieldChoices: {}, source: null, participantCounts: {} },
+  ) as unknown as Command<unknown>;
 }
 
-/** `organization.merge.finalize`, its run a stand-in answering the survivor it wrote. */
-function finalize(survivor: Organization, changedFields: string[]): Command<unknown> {
-  const command = makeMergeFinalizeCommand({ recordMerge: () => ({}) as never }, { mergeId: ORG_ID, hostType: 'organization', survivorId: ORG_ID, loserId: LOSER_ID, batchSize: 100 } as never);
-  return {
-    ...command,
-    hookData: () => ({ organization: (command.hookData!({ survivor, finalized: true, mergedAt: new Date() } as never) as { organization: unknown }).organization, changedFields }),
-    run: async () => ({ result: { survivor, finalized: true, mergedAt: new Date() }, before: null, after: { mergeId: ORG_ID } }),
-    event: undefined,
-  } as unknown as Command<unknown>;
+/** `organization.merge.finalize`, its own `run`, over the merge row `start` recorded with these choices. */
+function finalize(fieldChoices: Record<string, 'survivor' | 'loser'>): Command<{ survivor: Organization }> {
+  return makeMergeFinalizeCommand(
+    {
+      recordMerge: () => ({ getWithin: async () => ({ id: MERGE_ID, source: null, fieldChoices, customFieldChoices: {} }) }) as never,
+    },
+    { mergeId: MERGE_ID, hostType: 'organization', survivorId: ORG_ID, loserId: LOSER_ID, batchSize: 100 } as never,
+  ) as unknown as Command<{ survivor: Organization }>;
 }
+
+const pair = (loser: Record<string, unknown> = {}): Organization[] => [survivorRow(), loserRow(loser)];
 
 const WRITE_VAT = { target: 'organization.vatStatus', writePermission: 'organizations:change-tax-id', reason: 'Only tax staff change VAT status.' } as const;
 const EMAIL_PATTERN = { target: 'organization.orderConfirmationEmails', validation: { pattern: '@acme\\.test$' }, reason: 'Confirmations go to our own domain.' } as const;
 
 describe('the merge is held to the survivor’s rules (D-300.28)', () => {
   it('refuses at start a chosen loser value that breaks a tightened rule, recording nothing', async () => {
-    const h = harness();
-    const error = await refusal(as(operator, () => h.bus.run(start(loserRow({ name: 'Acme Spolka z ograniczona odpowiedzialnoscia' }), { name: 'loser' }))));
+    const h = harness({ rows: pair({ name: 'Acme Spolka z ograniczona odpowiedzialnoscia' }) });
+    const error = await refusal(as(operator, () => h.bus.run(start({ name: 'loser' }))));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
     expect(error.details).toEqual([expect.objectContaining({ path: 'name', code: 'too_long' })]);
     expect(h.committed).toEqual([]);
   });
 
   it('forbids at start a changed field whose writePermission the admin lacks', async () => {
-    const h = harness({ overrides: [WRITE_VAT] });
-    const error = await refusal(as(operator, () => h.bus.run(start(loserRow({ vatStatus: 'vat_exempt' }), { vatStatus: 'loser' }))));
+    const h = harness({ overrides: [WRITE_VAT], rows: pair({ vatStatus: 'vat_exempt' }) });
+    const error = await refusal(as(operator, () => h.bus.run(start({ vatStatus: 'loser' }))));
     expect(error).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
     expect(error.details).toEqual([expect.objectContaining({ path: 'vatStatus' })]);
     expect(h.committed).toEqual([]);
   });
 
   it('holds the e-mail union like any changed field: a recipient the rule refuses stops the start', async () => {
-    const h = harness({ overrides: [EMAIL_PATTERN] });
-    const error = await refusal(as(operator, () => h.bus.run(start(loserRow({ orderConfirmationEmails: ['buyer@elsewhere.test'] }), {}))));
+    const h = harness({ overrides: [EMAIL_PATTERN], rows: pair({ orderConfirmationEmails: ['buyer@elsewhere.test'] }) });
+    const error = await refusal(as(operator, () => h.bus.run(start({}))));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
     expect(error.details).toEqual([expect.objectContaining({ path: 'orderConfirmationEmails', code: 'pattern' })]);
   });
 
   it('holds a system actor’s start to validation, never to writePermission (FR-043)', async () => {
-    const h = harness({ overrides: [WRITE_VAT] });
-    await as(anonymous, () => h.bus.run(start(loserRow({ vatStatus: 'vat_exempt' }), { vatStatus: 'loser' })));
+    const h = harness({ overrides: [WRITE_VAT], rows: pair({ vatStatus: 'vat_exempt' }) });
+    await as(anonymous, () => h.bus.run(start({ vatStatus: 'loser' })));
     expect(h.committed).toEqual(['organization.merge.start']);
   });
 
-  it('starts a merge whose outcome keeps every rule', async () => {
-    const h = harness({ overrides: [WRITE_VAT, EMAIL_PATTERN] });
-    await as(operator, () => h.bus.run(start(loserRow({ orderConfirmationEmails: ['sales@acme.test'] }), { name: 'survivor' })));
+  it('starts a merge whose outcome keeps every rule, its hook data carrying the outcome `run` computed', async () => {
+    const h = harness({ overrides: [WRITE_VAT, EMAIL_PATTERN], rows: pair({ orderConfirmationEmails: ['sales@acme.test'] }) });
+    const command = start({ name: 'loser' });
+    await as(operator, () => h.bus.run(command));
     expect(h.committed).toEqual(['organization.merge.start']);
+    expect((command.hookData!(undefined as never) as { survivor: unknown }).survivor).toEqual({
+      after: {
+        name: 'Acme Sp. z o.o.',
+        taxId: 'PL5260001246',
+        vatStatus: 'vat_payer',
+        registeredAddress: { street: 'ul. Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+        fulfilmentStrategy: null,
+        fulfilmentStrategyWarehouseOrder: null,
+        orderConfirmationEmails: ['ops@acme.test', 'sales@acme.test'],
+      },
+      changed: ['name', 'orderConfirmationEmails'],
+    });
   });
 
   it('refuses at finalize, the backstop, a value a rule deployed mid-merge refuses — under the runner’s system actor', async () => {
-    const h = harness();
-    const survivor = { ...survivorRow(), name: 'Acme Spolka z ograniczona odpowiedzialnoscia' } as unknown as Organization;
-    const error = await refusal(as(anonymous, () => h.bus.run(finalize(survivor, ['name']))));
+    const h = harness({ rows: pair({ name: 'Acme Spolka z ograniczona odpowiedzialnoscia' }) });
+    const error = await refusal(as(anonymous, () => h.bus.run(finalize({ name: 'loser' }))));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
+    expect(error.details).toEqual([expect.objectContaining({ path: 'name', code: 'too_long' })]);
     expect(h.committed).toEqual([]);
   });
+
+  it('finalizes a merge the rules admit, holding exactly the fields it changed', async () => {
+    const h = harness({ rows: pair({ orderConfirmationEmails: ['sales@acme.test'], vatStatus: 'vat_exempt' }) });
+    const command = finalize({ vatStatus: 'loser' });
+    const { survivor } = await as(anonymous, () => h.bus.run(command));
+    expect(survivor).toMatchObject({ vatStatus: 'vat_exempt', orderConfirmationEmails: ['ops@acme.test', 'sales@acme.test'] });
+    expect((command.hookData!({ survivor, finalized: true, mergedAt: new Date() } as never) as { changedFields: string[] }).changedFields).toEqual([
+      'orderConfirmationEmails',
+      'vatStatus',
+    ]);
+    expect(h.committed).toEqual(['organization.merge.finalize']);
+  });
 });
+

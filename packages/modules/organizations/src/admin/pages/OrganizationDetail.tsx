@@ -423,7 +423,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           >
             {(control) => (
               <>
-                {p.overrideControl ?? (
+                {p.overrideControl?.(control) ?? (
                   <Textarea
                     {...control}
                     className="min-h-20"
@@ -451,7 +451,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             warehouses={warehouses.map((w) => ({ id: w.id, code: w.code, name: w.name }))}
             disabled={busy || !canManage || p.readOnly}
             {...(p.labelOverride === undefined ? {} : { title: p.labelOverride })}
-            {...(p.helpOverride === undefined ? {} : { description: p.helpOverride })}
+            {...(p.helpOverride === undefined ? {} : { help: p.helpOverride })}
             error={p.error}
           />
         ),
