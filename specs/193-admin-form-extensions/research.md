@@ -567,7 +567,9 @@ another language's text. This is the rule a setting description already follows 
 - `custom_fields.form_layout.rekey` is the system Command of FR-099.
 - `set` and `reset` are reversible: the pre-state is captured per row, and undo is all-or-nothing per
   row with a conflict report (XIII). The audit state is the row before and after. Label text is
-  operator content and not personal data, so it is recorded.
+  operator content and not personal data, so it is recorded. *Made precise by R-28:* the pre-state
+  lives in an operation row (`custom_field_form_layout_operations`), and the undo is a fourth
+  Command, `custom_fields.form_layout.undo`, behind its own route.
 - After commit, the Command announces `b2b:form-layout:changed` (R-18).
 
 **Off-state.** When a field set's owner, or the rendering module of a form, is not effectively
@@ -1640,3 +1642,102 @@ leaves nothing frozen or enqueued, cannot run in WP-E1. The harness's
 tightening. They move to WP-G, whose `form_extension_fixture` composes a real tightening on the
 organization set (T109). Test (a) changes the rule between start and finalize by switching that
 fixture module off and on, which is the presence path a deployment has.
+
+## R-28: Phase 6 rulings (D-300.42 to D-300.48, architect rulings, 2026-11-28)
+
+WP-L1 (the `custom_fields` operator layer backend, branch `feat/193-l1`, head `c947da0d1`) raised
+two points and asked for five of its decisions to be confirmed. The code cited is
+`packages/modules/custom_fields/src/backend/commands/form-layout-commands.ts` and
+`packages/platform/src/kernel/forms/operator-layout.ts` on that branch.
+
+### R-28.1: Audit values (D-300.42)
+
+**Measured.** WP-L1 records names only: field keys, versions, kinds, and the keys a position names.
+`operator-form-layout.md` §5 and R-21 say "rows before and after", with label text.
+`specs/conventions/audit-state.md` §5 puts platform-global records outside the names-only rule.
+
+**Decision.** Values, as R-21 decided. `custom_field_form_layout_overrides` is `@GlobalEntity`
+configuration with no tenant column, so it is a platform-global record, and §5 applies. The
+operator's text is configuration content, not a tenant's value and not personal data. WP-L1's
+before and after builders record, per changed row, `labels`, `helps`, `placeholders`, `position`,
+`hidden`, `readOnly` and `version`. The same holds for `reset` (after `null`) and for `undo`.
+`rekey` stays keys only, because it moves a row and changes none of its content.
+
+**Rationale.** The value of an audit entry for this table is "who changed this label from what to
+what". A names-only entry answers only "someone changed it". The names-only rule exists so that
+the global audit screen cannot show a tenant's data to a reader without reach into that tenant.
+There is no tenant here.
+
+**Rejected.** *Names only (WP-L1 as built).* It applies the tenant rule where its reason does not
+hold, and it leaves an operator who overwrote a label with no record of what it said.
+
+### R-28.2: Where revert state lives, and how undo is reached (D-300.43)
+
+**Measured.** `set` and `reset` return `revert: RevertRecord[]` in their result and store nothing.
+WP-L1 added `custom_fields.form_layout.undo`, which takes the revert records as its input and runs
+`applyUndo`, and it has no route. `audit-state.md` §4 says a reversible Command keeps its
+pre-state in its own operation row, never in the audit entry. The only undo affordance in the tree
+is the bulk edit's (`catalog_bulk_operations`,
+`POST /admin/catalog/bulk-operations/:id/undo`, `docs/docs/architecture/command-bus.md`
+§ *Reversibility & undo*). There is no generic audit-log undo.
+
+**Decision.**
+- **Storage.** A `custom_fields` table, `custom_field_form_layout_operations` (`@GlobalEntity`),
+  is written in the same Command as the change. It holds `revert_state` (`RevertRecord[]`, one per
+  changed row), `undo_status`, `undone_at` and `created_at` (`operator-form-layout.md` §1). Its
+  migration is scaffolded with `migration:new` in WP-L1. Since WP-L1's migration has not merged,
+  it may be the same file.
+- **Results.** `set` and `reset` answer `operationId` instead of `revert`, and their audit entries
+  name it. A Command that changes nothing writes no operation.
+- **Entry point.** `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo`, gated by
+  `custom_fields:forms`, runs `custom_fields.form_layout.undo(operationId)`. The Command:
+  - loads the operation row under a lock and runs `applyUndo` over its stored revert state;
+  - refuses a row whose `version` moved, with `changed_since_operation`, all-or-nothing per row;
+  - sets `undo_status` and `undone_at`;
+  - answers `{ operationId, status, reverted, conflicts }`.
+
+  A second run on a reverted operation answers its status and records nothing. The undo announces
+  `b2b:form-layout:changed` like the other writes.
+- **The action list.** §5 lists `undo` as the fourth action: not reversible, audited with values.
+  The route goes into `check:action-route-permissions` and the permission inventory with the other
+  four.
+- **The screen (WP-L2).** After a save or a reset, the screen offers *Undo* for that operation, and
+  shows the conflict report when the undo is partial.
+
+**Rationale.** A revert state that only lives in a response can be lost, and an undo that accepts
+revert records from a client would let any holder of `custom_fields:forms` write arbitrary
+before-states. That is an injection path, not an undo. Server-side storage is what XIII's undo
+guarantee means, and the bulk edit is the precedent to copy.
+
+**Rejected.**
+- *Revert from the audit entry.* `audit-state.md` §4 forbids it, and the entries are not the
+  pre-state store.
+- *A generic audit-log undo.* There is none, and building one belongs to no single feature.
+- *Drop reversibility (FR-093).* The per-field *Reset to deployment value* cannot restore an
+  operator's own earlier text, and with values in the audit (R-28.1) the operator could only
+  retype it from the history.
+
+### R-28.3: WP-L1's decisions (D-300.44 to D-300.48)
+
+**Confirmed, and written into `operator-form-layout.md`.**
+- **`set` is a whole-state write** (D-300.44). It is a `PUT`, so an entry stating the row's whole
+  operator state is the honest reading. A partial patch would need a "clear" marker per kind.
+  `version` 0 as "no row" keeps creation under the same optimistic check as an update. An unchanged
+  row keeps its version, so a re-save of an unchanged form neither audits nor bumps versions that a
+  second operator's open screen holds.
+- **Precedence** (D-300.45). A field that is required and does not accept `hidden` would otherwise
+  get `override-not-accepted`, which tells the operator nothing. `hidden-required-field` says why.
+  One code per path keeps `details[]` mappable onto a single control.
+- **Undeclared forms** (D-300.46). The detail of an undeclared form has nothing to describe, so
+  `404`. `set` on it is a write to nothing, so `422 unknown-form`. `reset` stays open while rows
+  remain, because a removed module's rows would otherwise be undeletable.
+- **A shadowed alias row** (D-300.47). When the live key already has a row, rewriting the alias row
+  onto it would merge two operator states, and the live row is the newer intent. The alias row is
+  therefore not applied, and the detail lists it as `orphaned` at once, not only after the alias is
+  removed, so that the operator sees and deletes it. If WP-L1 applies an alias row through the
+  alias while the live row exists, that changes. Otherwise there is no change.
+- **The detail shape** (D-300.48). `code` is an array because two modules may set different kinds
+  on one field (`override-conflict` is per kind). `core` is `{ section, required }`, or `null` for
+  an orphaned key. A slot-shaped key whose module is not composed is a fact the server knows, so
+  the server lists it as `orphaned` among the fields. That refines D-300.17, under which only the
+  screen can call a slot row of a *composed* module orphaned.

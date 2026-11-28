@@ -1,9 +1,11 @@
 # Data model — Admin form extensions (193)
 
-**One new table: `custom_field_form_layout_overrides`, owned by `custom_fields`** (D-300.6). It is
+**Two new tables, owned by `custom_fields`: `custom_field_form_layout_overrides`** (D-300.6) **and
+its operation rows, `custom_field_form_layout_operations`** (D-300.43). The first is
 specified in `contracts/operator-form-layout.md` §1 and created by a `custom_fields` migration
-scaffolded with `pnpm --filter backend run migration:new` (no number assigned here). It is
-`@GlobalEntity()`, because it holds deployment-wide configuration and no tenant data.
+scaffolded with `pnpm --filter backend run migration:new` (no number assigned here), and so is the
+second. Both are `@GlobalEntity()`, because they hold deployment-wide configuration and no tenant
+data.
 
 Everything else this feature adds is a declaration (contracts constants, manifest data, admin
 contribution data) or a per-process value derived from them. Slot data belongs to the contributing
@@ -59,7 +61,12 @@ FormLayoutOverride   (table custom_field_form_layout_overrides; custom_fields)  
  ├─ labels / helps / placeholders             { en, pl } — every supported admin language
  ├─ section, before | after, hidden, readOnly
  └─ version, updatedAt
-   ↳ written only by custom_fields.form_layout.{set,reset,rekey}; read through FormLayoutOverrideSource
+   ↳ written only by custom_fields.form_layout.{set,reset,rekey,undo}; read through FormLayoutOverrideSource
+
+FormLayoutOperation  (table custom_field_form_layout_operations; custom_fields)   1 per changing set/reset (D-300.43)
+ ├─ formId, action (set | reset)
+ ├─ revertState                               RevertRecord[]: recordId = field key, before/after = { version, content }
+ └─ undoStatus (none | reverted | partially_reverted), undoneAt, createdAt
 ```
 
 ## 2. Derived, per process

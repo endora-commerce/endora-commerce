@@ -217,6 +217,13 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [ ] T107 (follow-up issue) The merge screen locks up front a choice the admin may not make, which needs the preview to carry each offered field's effective `writePermission` (D-300.28).
 - [ ] T108 (WP-DOC) A 192 addendum line beside T106's: `organization.merge.start`'s hook data gains `survivor` and the Command gains the `422 FIELD_RULE_VIOLATION` and `403 FIELD_WRITE_FORBIDDEN` refusals; `organization.merge.finalize` stays not hookable but is a rule-check-only writer, and a rule refusal is a new cause of *needs attention*. This amends `specs/192-organization-merge/contracts/organization-merge.md` (the start's hook data and the finalize's "Hookable: no" row) (D-300.28).
 
+## Phase 6 ruling follow-ups (D-300.42 to D-300.48, R-28)
+
+- [ ] T116 [T] (WP-L1) Audit values: `set`, `reset` and `undo` record each changed row's `labels`, `helps`, `placeholders`, `position`, `hidden`, `readOnly` and `version`, before and after; `rekey` stays keys only (D-300.42).
+- [ ] T117 [T] (WP-L1) `custom_field_form_layout_operations` (`@GlobalEntity`, migration via `migration:new`, or WP-L1's own unmerged migration): `set` and `reset` write one operation row per changing run and answer and audit `operationId` instead of `revert`; `custom_fields.form_layout.undo(operationId)` loads it under a lock, runs `applyUndo`, sets `undo_status`/`undone_at`, is idempotent on a reverted operation and announces `b2b:form-layout:changed`; `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` gated by `custom_fields:forms`, in `check:action-route-permissions` and the permission inventory. Tests: a full undo, a partial undo with `changed_since_operation`, a second undo recording nothing, and no route accepting revert records from a client (D-300.43).
+- [ ] T118 [T] (WP-L1) The detail lists an alias row shadowed by a live row as `orphaned` at once, and the effective forms do not apply it (D-300.47); tests for D-300.44 to D-300.46 and D-300.48 as built.
+- [ ] T119 [T] (WP-L2) After a save or a reset, the screen offers *Undo* for that operation and shows the conflict report on a partial undo (D-300.43).
+
 ## Dependencies (summary)
 
 ```text

@@ -22,14 +22,46 @@ scaffolded with `pnpm --filter backend run migration:new`, and has no number her
 
 The unique key is (`form_id`, `field_key`). A row with nothing set is deleted rather than kept.
 
+**Operations (D-300.43).** Each `set` and `reset` that changes a row writes one operation row in the
+same Command, to `custom_field_form_layout_operations` (`@GlobalEntity()`, a `custom_fields`
+migration scaffolded with `migration:new`). This follows `catalog_bulk_operations`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | uuid PK | the `operationId` the Command answers and its audit entry names |
+| `form_id` | text not null | |
+| `action` | text not null | `set` or `reset` |
+| `revert_state` | jsonb not null | `RevertRecord[]`, one per changed row: `recordId` is the field key, `before`/`after` are `{ version, content }` |
+| `undo_status` | text not null default `'none'` | `none`, `reverted` or `partially_reverted` |
+| `undone_at` | timestamptz null | |
+| `created_at` | timestamptz not null | |
+
+Nothing reverts from `audit_log_entries` (`specs/conventions/audit-state.md` §4).
+
 ## §2 HTTP API (`custom_fields`, `routes.admin.ts`)
 
 | Route | Gate | Body / response |
 | --- | --- | --- |
 | `GET /api/v1/admin/custom-fields/forms` | `custom_fields:read` | `{ forms: [{ id, fieldSet, ownerPresent, overrideCount }] }` |
-| `GET /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:read` | `FormLayoutDetailSchema`: per field, `core`, `code` (`{ module, origin, kinds, values }`) and `operator` (row or `null`); `accepts ∩ OPERATOR_KINDS`; `locks: [{ kind, reason: 'not-accepted' \| 'required' \| 'code-hidden' \| 'code-read-only' \| 'not-fillable' }]`; `status: 'active' \| 'owner-absent' \| 'orphaned' \| 'no-longer-accepted'` |
-| `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | `{ fields: [{ key, version, labels?, helps?, placeholders?, position?, hidden?, readOnly? }] }` (at most 200) → `custom_fields.form_layout.set` |
+| `GET /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:read` | `FormLayoutDetailSchema`: per field, `core` (`{ section, required }`, or `null` for a key the form does not declare), `code` (an array, one `{ module, origin, kinds, values }` per module that overrides the field) and `operator` (row or `null`); `accepts ∩ OPERATOR_KINDS`; `locks: [{ kind, reason: 'not-accepted' \| 'required' \| 'code-hidden' \| 'code-read-only' \| 'not-fillable' }]`; `status: 'active' \| 'owner-absent' \| 'orphaned' \| 'no-longer-accepted'`. An undeclared form answers `404` (D-300.46) |
+| `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | `{ fields: [{ key, version, labels?, helps?, placeholders?, position?, hidden?, readOnly? }] }` (at most 200) → `custom_fields.form_layout.set`. Each entry is the row's **whole** operator state (D-300.44) |
 | `POST /api/v1/admin/custom-fields/forms/:formId/reset` | `custom_fields:forms` | `{ keys?: string[] }` (absent means all) → `custom_fields.form_layout.reset` |
+| `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` | `custom_fields:forms` | no body → `custom_fields.form_layout.undo`; answers `{ operationId, status: UndoStatus, reverted, conflicts }` (D-300.43) |
+
+**`set` semantics (D-300.44).** An entry states the row's whole operator state. A kind the entry
+omits is cleared. An entry that sets nothing deletes the row. `version` is the row's current
+version, and `0` means "no row yet". A stale version answers `409`. A row whose content the entry
+leaves unchanged keeps its version and is not in the audit entry or the operation's revert state. A
+`set` that changes no row records no audit entry and no operation.
+
+**Refusal precedence (D-300.45).** One code per `fields.<i>.<kind>` path. Where several apply, the
+more specific code wins: `hidden-required-field` before `required-not-fillable` before
+`override-not-accepted`.
+
+**Undeclared forms (D-300.46).** A form that no composed module declares answers `404` on the
+detail and `422 unknown-form` on `set`. `reset` is allowed while the form still has rows, so that
+an operator can clear what a removed module left, and answers `422 unknown-form` once it has
+none.
 
 A refusal is `422 FORM_LAYOUT_OVERRIDE_INVALID` with `details: [{ path: 'fields.<i>.<kind>', code }]`.
 `required-not-fillable` refuses an operator `hidden` or `readOnly` on a field that is effectively
@@ -55,7 +87,8 @@ rows as `forms[].slots` (`field-overrides.md` §2). When a row sets both `sectio
 
 **Slot rows in `FormLayoutDetailSchema` (D-300.17).** The detail response carries them in their own
 array, `slots`, beside the per-field entries, because the server has no core, code or accepts data
-for a slot:
+for a slot. A slot-shaped key whose module prefix is not a composed module is a row the server can
+classify itself, so it is listed among the fields as `orphaned`, not in `slots` (D-300.48):
 
 ```ts
 slots: z.array(z.object({
@@ -98,7 +131,9 @@ For each form, field and kind, the effective value is:
   (system actor, one Command per affected form, idempotent) to rewrite rows that name a live alias.
   A row that names a removed key is `orphaned`. A row holding a kind that the field no longer
   accepts is `no-longer-accepted`. Both are ignored by the effective forms and can be deleted
-  through `reset`.
+  through `reset`. When the live key already has a row, the alias row is left alone: the live
+  row wins, the alias row is not applied, and the detail lists it as `orphaned` from then on
+  (D-300.47).
 - **Off-state** (FR-098). Unless the owner of the form's field set and the module that renders the
   form are effectively present, the row is ignored and its status is `owner-absent`. For a slot
   row the slot's module must be effectively present too. The row itself is kept.
@@ -127,9 +162,16 @@ export const FORM_LAYOUT_CHANGED_CHANNEL = 'b2b:form-layout:changed';
 
 | Action | Reversible | Audit before / after | Notes |
 | --- | --- | --- | --- |
-| `custom_fields.form_layout.set` | yes, per row; undo with a conflict report on `version` | rows before and after | runs §2's validation inside the Command |
-| `custom_fields.form_layout.reset` | yes | rows before and `null` | |
+| `custom_fields.form_layout.set` | yes, per row, through its operation row | the changed rows before and after, values included, and `operationId` | runs §2's validation inside the Command |
+| `custom_fields.form_layout.reset` | yes, likewise | the reset rows before and `null`, values included, and `operationId` | |
+| `custom_fields.form_layout.undo` | no | the restored rows before and after, values included, the `operationId` and the conflicts | refuses a row whose `version` moved (`changed_since_operation`), all-or-nothing per row; a second run of a reverted operation answers its status and records nothing (D-300.43) |
 | `custom_fields.form_layout.rekey` | no | `{ from, to }` keys only | system actor, run at boot |
+
+**Audit values (D-300.42).** The layer is a platform-global configuration record
+(`@GlobalEntity`, no tenant data), so `specs/conventions/audit-state.md` §5 applies, and the
+entries record values: `labels`, `helps`, `placeholders`, `position`, `hidden`, `readOnly` and
+`version` per row. The operator's text is configuration content, not a tenant's value or personal
+data. The global audit screen therefore shows what a label was before and after.
 
 No Command is hookable, because these Commands change configuration and do not write a domain
 record.

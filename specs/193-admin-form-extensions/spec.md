@@ -284,6 +284,49 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
   The tests that used it run `provisionCommand(input, { child: true }).run({ em })` through a
   module-local helper beside them that the package does not export. This goes into WP-E1 (R-26.8).
 
+### Phase 6 architect rulings *(D-300.42 to D-300.48, 2026-11-28, raised by WP-L1)*
+
+None of these changes an owner answer, so none needs one. The reasoning and the rejected
+alternatives are in R-28.
+
+- **D-300.42** *(architect ruling, raised by WP-L1)*: The operator layer's audit entries record
+  values, as R-21 and `operator-form-layout.md` §5 say. The table is a platform-global
+  configuration record, so `specs/conventions/audit-state.md` §5 applies. WP-L1's names-only state
+  is replaced by each changed row's `labels`, `helps`, `placeholders`, `position`, `hidden`,
+  `readOnly` and `version`, before and after (R-28.1).
+- **D-300.43** *(architect ruling, raised by WP-L1)*: Revert state lives in an operation row of
+  `custom_fields`' own, `custom_field_form_layout_operations`, written in the same Command, as
+  `catalog_bulk_operations` holds the bulk edit's. Nothing is reverted from the audit log, and
+  nothing from a client.
+  - `set` and `reset` answer and audit an `operationId`.
+  - The entry point is `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo`,
+    gated by `custom_fields:forms`, which runs `custom_fields.form_layout.undo`.
+  - `undo` is a fourth action, listed in §5. It is not reversible, and it is idempotent on a
+    reverted operation.
+
+  There is no generic audit-log undo (R-28.2).
+- **D-300.44** *(architect ruling, raised by WP-L1)*: `set`'s semantics are confirmed. An entry is
+  the row's whole operator state: an omitted kind is cleared, an empty entry deletes the row, and
+  `version` 0 means no row. An unchanged row keeps its version and is not audited, and a `set` that
+  changes nothing records nothing (R-28.3).
+- **D-300.45** *(architect ruling, raised by WP-L1)*: On one path, a required-ness refusal wins over
+  `override-not-accepted`, with `hidden-required-field` first, because it tells the operator why
+  (R-28.3).
+- **D-300.46** *(architect ruling, raised by WP-L1)*: Undeclared forms are confirmed. An undeclared
+  form answers `404` on the detail and `422 unknown-form` on `set`. `reset` is allowed while rows
+  remain, so that an operator can clear what a removed module left, and it answers
+  `422 unknown-form` once there are none (R-28.3).
+- **D-300.47** *(architect ruling, raised by WP-L1)*: When the live key already has a row, `rekey`
+  leaves the alias row alone. The live row wins, the alias row is not applied, and the detail lists
+  it as `orphaned` from then on, deletable through `reset` (R-28.3).
+- **D-300.48** *(architect ruling, raised by WP-L1)*: The detail shape is confirmed.
+  - `code` is an array with one entry per overriding module. `core` is `{ section, required }`, or
+    `null` for a key the form does not declare.
+  - A slot-shaped key of a module that is not composed is listed among the fields as `orphaned`.
+    `orphaned` for a slot row of a composed module stays the screen's (D-300.17).
+
+  `operator-form-layout.md` §2 is aligned (R-28.3).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1: A module adds its own field to a core form (Priority: P1)
@@ -834,7 +877,9 @@ they are, with the same props. The four PIM modules render their protection togg
   value, or to core. It never falls back to another language.
 - **FR-093**: Writes MUST be Commands: `custom_fields.form_layout.set` (one form, a batch of fields)
   and `custom_fields.form_layout.reset` (one form, some or all fields). Both MUST be reversible
-  (pre-state captured per row, undo with a conflict report) and audited with before and after.
+  (pre-state captured per row in an operation row, undo with a conflict report through
+  `custom_fields.form_layout.undo` and its route) and audited with before and after, values
+  included (D-300.42, D-300.43).
 - **FR-094**: Precedence, per field and kind, MUST be core < deployment code (and granted packages)
   < operator, for `label`, `help`, `placeholder` and `position`. `hidden` and `readOnly` MUST only
   add: an operator cannot unhide or make writable what code hid or made read-only. Reset MUST remove
