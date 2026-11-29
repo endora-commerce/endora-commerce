@@ -23,7 +23,8 @@ import { defineAdminForm, defineFieldSet } from './admin-forms.js';
  * erasure must stay unrefusable (D-300.32, #2039). Registering it as a writer
  * would let a deployment's rule refuse it; leaving it unregistered while a
  * field invites a rule would leave a bus write that rule does not bind (XV).
- * Widening waits on #2039's decision.
+ * Presentation kinds only, until the XV erasure carve-out is signed off
+ * (D-300.54, T127); the widening is T128.
  */
 const PROFILE_ACCEPTS = ['label', 'help', 'placeholder', 'position', 'behaviour'] as const;
 
@@ -50,7 +51,7 @@ export const CUSTOMER_ACCOUNT_FIELD_SET = defineFieldSet({
  *
  * The id is `customer_account.edit`, not the `customer.edit` FR-080 names: a
  * form id is `<fieldSetId>.<form>` (`AdminFormDeclarationSchema`), and the set
- * is `customer_account` (D-300.33).
+ * is `customer_account` (D-300.53).
  */
 export const CUSTOMER_ACCOUNT_FORMS = {
   edit: defineAdminForm({
