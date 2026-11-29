@@ -62,6 +62,12 @@ export class RecordMergeStep {
   @Property({ type: 'text', nullable: true })
   lastErrorMessage: string | null = null;
 
+  /**
+   * The current claim's last sign of life: set when a runner claims the step
+   * and renewed by every committed batch and failed attempt. A `running` step
+   * whose value is older than `RECORD_MERGE_STEP_STALL_MS` is recoverable
+   * (issue #2012).
+   */
   @Property({ type: 'Date', columnType: 'timestamptz', nullable: true })
   startedAt: Date | null = null;
 
