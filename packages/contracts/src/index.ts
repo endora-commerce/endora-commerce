@@ -267,6 +267,8 @@ export * from './quote-request-hooks.js';
 export * from './opportunity-hooks.js';
 // `specs/193-admin-form-extensions/` FR-112 — `catalog`'s Product writes.
 export * from './product-hooks.js';
+// `specs/193-admin-form-extensions/` WP-P1 (FR-120) — the product field set and its admin form.
+export * from './product-form.js';
 export * from './platform-info.js';
 export * from './admin-feedback.js';
 export * from './admin-actions.js';

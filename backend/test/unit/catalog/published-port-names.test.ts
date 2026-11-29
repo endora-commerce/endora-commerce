@@ -6,6 +6,7 @@ import { composeModules } from '@endora-commerce/platform/composition';
 import { createRootContainer, registerValues } from '@endora-commerce/platform/composition';
 import type { KernelContainer } from '@endora-commerce/platform/composition';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { generatedListForms } from '../../helpers/generated-list-forms.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import type { ModuleContext } from '../../../src/kernel/index.js';
 import { registerModule as registerCatalog } from '../../../../packages/modules/catalog/src/backend/index.js';
@@ -79,12 +80,15 @@ function readPortRecording(name: string, calls: string[]): CustomFieldDefinition
 function composeCatalogWith(owner: (ctx: ModuleContext) => void): KernelContainer {
   const container = createRootContainer();
   registerValues(container, { emFactory: emptyEm });
+  // `specs/193-admin-form-extensions/` WP-P1 — `catalog` registers its field set's writers,
+  // which a root with no form registry refuses; sealed against catalog's own declarations.
+  const forms = generatedListForms(['catalog']);
   composeModules(
     [
       { id: 'custom_fields', version: '1.0.0', registerModule: owner },
       { id: 'catalog', version: '1.0.0', registerModule: registerCatalog },
     ],
-    { container, eventBus: new EventBus(), log: silentLog },
+    { container, eventBus: new EventBus(), log: silentLog, formRegistry: forms.registry, forms: forms.data },
   );
   return container;
 }
