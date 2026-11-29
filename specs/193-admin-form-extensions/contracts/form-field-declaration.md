@@ -26,7 +26,11 @@ export interface FieldDeclaration<K extends string = string> {
   readonly type: FieldValueType;
   /** For `enum` / `enum[]`: the core vocabulary. An `options` override must be a subset. */
   readonly options?: readonly string[];
-  /** Required on create by core. `hidden` is refused on it. */
+  /**
+   * Required on create by core: the create must carry a value (D-300.40). A nullable key, an array
+   * with no minimum length, a key the create defaults, and a family member are not required.
+   * `hidden` is refused on a required field.
+   */
   readonly required: boolean;
   /** Core bounds; an override may only narrow them. */
   readonly bounds?: { minLength?: number; maxLength?: number; min?: number; max?: number };
@@ -92,7 +96,7 @@ A field-set id or form id declared twice across the composition is refused (`dup
 | `key` unique within the set; aliases unique and not live keys | `duplicate-field-key` |
 | every form key is a field of its set; a key in at most one section per form | `unknown-field`, `duplicate-form-key` |
 | `hidden` in `accepts` on a `required` field | `accepts-hidden-on-required` |
-| `validation` / `requiredWhen` / `writePermission` in `accepts` on a field some declared writer does not project | `accepts-unenforceable` (see `field-rules.md` §2) |
+| `validation` / `requiredWhen` / `writePermission` in `accepts` on a field **no** registered writer lists in `writes` (the seal sees registrations only; that **every** Command of the entity is a writer or ledgered is the owner's derived test, D-300.49) | `accepts-unenforceable` (see `field-rules.md` §2) |
 | `options` present iff type is `enum` / `enum[]` | `options-type-mismatch` |
 | `writePermission` names a code outside the platform vocabulary | `unknown-permission` |
 | `composite` field accepts `control` | `accepts-control-on-composite` |
