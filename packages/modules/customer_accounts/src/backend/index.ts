@@ -48,6 +48,7 @@ import { CustomerAccount } from './entities/customer-account.entity.js';
 import { CustomerGroup } from './entities/customer-group.entity.js';
 import { PasswordResetToken } from './entities/password-reset-token.entity.js';
 import { makeRegisterSocialCommand } from './commands/customer-account-register-social.command.js';
+import { customerAccountFieldSetRegistration } from './forms/customer-account-field-set.js';
 import { registerCustomerGroupAdminRoutes } from './routes.admin.js';
 import {
   CustomerAccountMemberWriteService,
@@ -849,6 +850,12 @@ export function registerModule(ctx: ModuleContext): void {
       changeOrganization: (input) => membership.changeOrganization(input),
     }),
   );
+
+  // `specs/193-admin-form-extensions/` WP-E3 (FR-041, FR-081, D-300.33) — every
+  // write of the `customer_account` field set the field-rule check can hold:
+  // the three hookable account writes and, rule-check-only, both
+  // self-registrations.
+  ctx.fieldSets([customerAccountFieldSetRegistration]);
 }
 
 /**

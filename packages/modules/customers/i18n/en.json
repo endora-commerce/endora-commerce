@@ -35,6 +35,7 @@
   "detail.error": "Could not load the customer.",
   "detail.actionError": "The action could not be completed.",
   "detail.info.title": "Account information",
+  "detail.details.title": "Additional details",
   "detail.field.email": "Email",
   "detail.field.created": "Created",
   "detail.field.group": "Customer group",

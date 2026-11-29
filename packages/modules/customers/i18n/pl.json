@@ -35,6 +35,7 @@
   "detail.error": "Nie udało się wczytać klienta.",
   "detail.actionError": "Nie udało się wykonać akcji.",
   "detail.info.title": "Informacje o koncie",
+  "detail.details.title": "Dodatkowe informacje",
   "detail.field.email": "E-mail",
   "detail.field.created": "Utworzono",
   "detail.field.group": "Grupa klientów",

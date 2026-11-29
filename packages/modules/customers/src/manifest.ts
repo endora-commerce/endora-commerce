@@ -1,4 +1,5 @@
 import {
+  CUSTOMER_ACCOUNT_FORMS,
   defineModuleManifest,
   defineModuleSettingsManifest,
   type CustomFieldWriteDeclaration,
@@ -251,4 +252,12 @@ export const manifest = defineModuleManifest({
       weight: 205,
     },
   ],
+  /**
+   * `specs/193-admin-form-extensions/` WP-E3 (FR-080, FR-083) — the form the
+   * customer page renders, over `customer_accounts`' `customer_account` field
+   * set. The screen is this module's and the entity is `customer_accounts'`,
+   * so this module declares the form and depends on the set's owner (declared
+   * above), which composition holds (`form-owner-not-a-dependency`).
+   */
+  adminForms: [CUSTOMER_ACCOUNT_FORMS.edit],
 });

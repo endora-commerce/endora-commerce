@@ -555,6 +555,13 @@ export const adminPatchMemberProfileRequestSchema = z
     lastName: z.string().min(1).max(120).optional(),
     email: z.string().email().optional(),
     expectedUpdatedAt: z.string().optional(),
+    /**
+     * `specs/193-admin-form-extensions/` FR-013 — the slot values of the
+     * modules hooked on `customer_account.update_profile`, per module id,
+     * forwarded to the Command unchanged. A key no present hook module claims
+     * is refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written.
+     */
+    extensions: EntityExtensionsInputSchema.optional(),
   })
   .refine((b) => b.firstName !== undefined || b.lastName !== undefined || b.email !== undefined, {
     message: 'At least one of firstName, lastName, email is required',

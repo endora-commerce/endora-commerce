@@ -15,6 +15,8 @@ import {
   assignCustomerGroupRequestSchema,
   customFieldValuesSchema,
   customFieldFiltersQueryParamSchema,
+  EntityExtensionsInputSchema,
+  ExtensionsQuerySchema,
   validateCustomerVatRequestSchema,
   ERROR_CODES,
   isCustomFieldFilterUnavailableFailure,
@@ -27,6 +29,8 @@ import {
   type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
   type CustomFieldValuePort,
+  type CustomFieldValues,
+  type EntityExtensionsInput,
   type EmailMailerPort,
   type TemplateEmailPort,
   type ImpersonationPort,
@@ -37,7 +41,8 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import type { CustomerModerationService } from './services/customer-moderation-service.js';
 import type { CustomerAdminQueryService } from './services/customer-admin-query-service.js';
 import type { CustomerOrgAssignmentService } from './services/customer-org-assignment-service.js';
@@ -55,6 +60,40 @@ import { addressBookRetired } from './address-book-retired.js';
 import { sendAdminPasswordResetEmail } from './services/admin-password-reset-email.js';
 
 const ADMIN_SHADOW_COOKIE = 'admin_shadow_session';
+
+/**
+ * `customer_accounts`' table: the host the extension reader attaches a
+ * customer's slot values from (`specs/193-admin-form-extensions/` FR-015).
+ */
+const CUSTOMER_EXTENSION_HOST = 'customer_accounts';
+
+/** A plain object — not an array, not `null`. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * `PATCH …/customers/:id/custom-fields`' body, split into the custom-field bag
+ * and the slot values (`specs/193-admin-form-extensions/` FR-013, FR-016).
+ *
+ * The body has always been the flat bag, keyed by custom-field key, and a
+ * custom field may be keyed `extensions`. A customer custom-field value is never
+ * an object (text, number, boolean, date, select and multiselect values are
+ * scalars or arrays; `page_builder` is refused on this entity), so an
+ * `extensions` whose value is an object is the slot envelope, parsed as every
+ * adopting host's is, and any other value is the custom field it names, as
+ * before.
+ */
+export function splitCustomFieldPatch(body: CustomFieldValues): {
+  readonly patch: CustomFieldValues;
+  readonly extensions: EntityExtensionsInput | undefined;
+} {
+  if (!Object.prototype.hasOwnProperty.call(body, 'extensions') || !isPlainObject(body['extensions'])) {
+    return { patch: body, extensions: undefined };
+  }
+  const { extensions, ...patch } = body;
+  return { patch, extensions: EntityExtensionsInputSchema.parse(extensions) };
+}
 
 function setSessionCookie(reply: FastifyReply, value: string, expiresAt: Date): void {
   reply.setCookie(SESSION_COOKIE_NAME, value, {
@@ -152,6 +191,14 @@ export interface CustomersAdminDeps {
    * runs the Command and this validator is the merge that port is handed.
    */
   customFieldValues?: CustomFieldValuePort;
+  /**
+   * `specs/193-admin-form-extensions/` FR-015, D-300.1 — the platform's
+   * extension-attribute reader, and the unit of work it reads on: the detail
+   * read attaches the slot values of the modules `?extensions=` names. Absent,
+   * a requested module is answered as one that serves nothing.
+   */
+  schemaExtensionReads?: SchemaExtensionReads;
+  emFactory?: () => EntityManager;
 }
 
 export async function registerCustomersAdminRoutes(
@@ -212,11 +259,17 @@ export async function registerCustomersAdminRoutes(
       '/api/v1/admin/customers/:id/custom-fields',
       { preHandler: forCustomerSubResource('customers:manage'), schema: { body: customFieldValuesSchema } },
       async (request) => {
-        const patch = customFieldValuesSchema.parse(request.body);
+        // `specs/193-admin-form-extensions/` FR-013, FR-016 — the slot values
+        // of the customer page's declared form ride on this write, handed to
+        // `customer.custom_fields.update` unchanged; a key no present hook
+        // module claims is refused before anything is written.
+        const { patch, extensions } = splitCustomFieldPatch(customFieldValuesSchema.parse(request.body));
         const id = request.params.id;
         try {
-          await accountWrites.setCustomFieldValues(id, (current) =>
-            customFieldValues.validateAndMerge('customer', current, patch),
+          await accountWrites.setCustomFieldValues(
+            id,
+            (current) => customFieldValues.validateAndMerge('customer', current, patch),
+            extensions ? { extensions } : {},
           );
           const detail = await queryService.getDetail(id);
           if (!detail) throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
@@ -307,13 +360,24 @@ export async function registerCustomersAdminRoutes(
     '/api/v1/admin/customers/:id',
     { preHandler: forCustomer('customers:read') },
     async (request, reply) => {
+      const { extensions } = ExtensionsQuerySchema.parse(request.query);
       await resolveModerationActor(request);
       const detail = await queryService.getDetail(request.params.id);
       if (!detail) {
         reply.code(404);
         return { error: { code: 'CUSTOMER_NOT_FOUND', message: 'Customer not found.' } };
       }
-      return { data: detail };
+      // `specs/193-admin-form-extensions/` FR-015, D-300.1 — the requested
+      // modules' slot values, attached to the customer this route already
+      // authorised; one read per module. Without the parameter the detail is
+      // byte-identical to what it always was.
+      const requested = extensions === undefined ? [] : extensions.split(',');
+      if (requested.length === 0) return { data: detail };
+      const attributes =
+        deps.schemaExtensionReads === undefined || deps.emFactory === undefined
+          ? new Map<string, Record<string, unknown>>()
+          : await deps.schemaExtensionReads.attach(deps.emFactory(), CUSTOMER_EXTENSION_HOST, [detail], requested);
+      return { data: { ...detail, extensions: attributes.get(detail.id) ?? {} } };
     },
   );
 

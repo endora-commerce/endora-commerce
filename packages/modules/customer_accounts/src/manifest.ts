@@ -1,4 +1,5 @@
 import {
+  CUSTOMER_ACCOUNT_FIELD_SET,
   CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   defineModuleManifest,
   toHookableActionDeclaration,
@@ -223,9 +224,19 @@ export const manifest = defineModuleManifest({
   hookableActions: Object.values(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   // `specs/193-admin-form-extensions/` D-300.10, D-300.31 — the buyer's own
   // writes this module runs: the storefront's standalone registration (flagged
-  // by its caller, `customers`) and the federated sign-in. The bus refuses the
-  // flag on any other action.
-  buyerSelfServiceActions: ['customer_account.register_standalone', 'customer_account.register_social'],
+  // by its caller, `customers`), the federated sign-in, and the account create
+  // when its caller flags it (the invitation acceptance, WP-E3). The bus
+  // refuses the flag on any other action.
+  buyerSelfServiceActions: [
+    'customer_account.create',
+    'customer_account.register_standalone',
+    'customer_account.register_social',
+  ],
+  // `specs/193-admin-form-extensions/` WP-E3 (FR-001, FR-080) — the account
+  // profile's field set, whose writers the backend registers with
+  // `ctx.fieldSets`. The form over it is `customers`', which renders the
+  // customer page (FR-083).
+  fieldSets: [CUSTOMER_ACCOUNT_FIELD_SET],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   // Feature 076 (D-79) — the customer-group admin surface came here with the
