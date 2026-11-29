@@ -339,7 +339,7 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * forms are the host's (`./composition`).
    */
   'forms/types.js': ['FieldFormatRegistration', 'FieldProjection', 'FieldScopedProjection', 'FieldSetRegistration', 'FieldSetWriter'],
-  'forms/field-slot-hook.js': ['FieldSlotHookSpec', 'fieldSlotHook'],
+  'forms/field-slot-hook.js': ['FieldSlotHookSpec', 'fieldSlotHook', 'fieldSlotInputInvalid'],
   'schema-extensions/errors.js': [
     'ExtensionHostRowNotFoundError',
     'ExtensionProjectionWriteError',
