@@ -133,7 +133,7 @@ docs/docs/architecture/admin-form-extensions.md (+pl), customisation-ladder.md (
 | 3 | **B2** | platform | `adminReads` loaders; `?extensions=` reads them; collision refusal | A, B |
 | 3 | **C** | admin-kit | Effective-forms provider; layout; `DeclaredFormProvider` and `DeclaredFormSection`; slots; controls; client rules; submission; error mapping | A, B |
 | 4 | **E1** | organizations | First adopter: field set and two forms, writers, `extensions` body, render swap | B, B2, C |
-| 5 | **E2** | projects | Two forms; `?extensions=` wire on the detail read | E1 |
+| 5 | **E2** | projects | Presentation-only `project` set (D-300.64); `project.create` and its swap; `extensions` to `projects.project.update` and `.create` (D-300.65, D-300.66); `?extensions=` on the detail read and the `PATCH`. `project.edit` and the detail swap follow #2048 (T143, D-300.67) | E1; T143 after E4 |
 | 5 | **E3** | customers / customer_accounts | `customer_account` field set (owned by `customer_accounts`) and the `customer_account.edit` form (declared by `customers`); wire; render swap | E1, H1 |
 | 5 | **E4** | crm | Two opportunity forms; wire; render swap | E1, H2 |
 | 5 | **P1** | catalog | `PRODUCT_FIELD_SET`, `product.edit`, writers (scoped, rule-check-only `product.bulk_update.item`; `urlKey` on create), the unregistered-writer ledger and its derived test (D-300.49); record snapshots; paid-layer build script | E1, H3 |
