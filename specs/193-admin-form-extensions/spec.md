@@ -3,11 +3,11 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-26); the
-phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 and 4 rulings D-300.17 to
-D-300.34 (2026-11-28) are architect rulings too, recorded below. No question is open. The
-constitution amendment this feature drafted (XV, 4.6.0) was approved by the owner on 2026-11-27 and
-merged in #2007 (Governance step 4).
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-28); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 6 rulings D-300.17 to D-300.52
+(2026-11-28) are architect rulings too, recorded below. No question is open. The constitution
+amendment this feature drafted (XV, 4.6.0) was approved by the owner on 2026-11-27 and merged in
+#2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
 replacement". The owner approved its direction, and the issue compares the approach with Magento 2,
 Sylius and Medusa v2.
@@ -234,7 +234,8 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
 
   This goes into WP-E1 (R-26.3).
 - **D-300.29** *(architect ruling, raised by WP-E1)*: `DeclaredFormProvider` takes a **required**
-  `form` prop, the form its `declared` controller was built for, and throws when the ids differ.
+  `form` prop, the form its `declared` controller was built for, and throws when the ids differ
+  (in development and tests only, D-300.41).
   `check:admin-forms` reads that prop. `field-slots.md` §3 now shows the kit's real shape:
   `useDeclaredForm({ form, …, render })` plus `<DeclaredFormProvider form declared>`. This goes
   into WP-E1 (R-26.4).
@@ -283,6 +284,193 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
   Organization with no rule check and no audit is a standing XIII trap, whatever its comment says.
   The tests that used it run `provisionCommand(input, { child: true }).run({ em })` through a
   module-local helper beside them that the package does not export. This goes into WP-E1 (R-26.8).
+
+### Phase 5 architect rulings *(D-300.35 to D-300.41, D-300.49, D-300.50; 2026-11-28; WP-P1)*
+
+None of these changes an owner answer, so none needs one. D-300.42 to D-300.48 are WP-L1's
+(Phase 6, below), so the two rulings this phase's review added are D-300.49 and D-300.50.
+The reasoning and the rejected alternatives are in R-27.
+
+- **D-300.35** *(architect ruling, raised by WP-P1; amended after review)*: A product field widens
+  past presentation in the section work package that adopts it. That package registers every
+  remaining bus writer of the field (D-300.27) in the same merge request, and the derived writer
+  test of D-300.49 must pass.
+  - WP-P2 (Content):
+    - `product.duplicate` becomes a **scoped** rule-check-only `create` writer, with one
+      projection per scope it copies (Global, each Channel, each Channel × language). A scoped
+      `create` writer is admitted: every written key is held at every scope, and `required` binds
+      the Global entry only (FR-124). A copied override is part of the create, so it is held to
+      validation at its own scope. Its `changed` names only the keys the duplicate request itself
+      supplies, as D-300.31 names only the actor-chosen keys. A copied value is not the actor's
+      change, so `writePermission` never stops a duplicate, while validation holds every copied
+      value (D-300.50).
+    - `product.scoped_values.copy_to_channels` and `product.url_keys.update` become scoped
+      rule-check-only writers.
+    - `product.create` and `product.duplicate` list and project `urlKey`, the slug they derive.
+      The derived slug is held to validation and kept out of `changed`, as provisioning's fixed
+      values are (D-300.31), so it never meets `writePermission`.
+    - `name`, `description` and `urlKey` then accept `validation` and `writePermission`, which is
+      what US10 scenario 3 needs.
+  - WP-P3 (Availability) registers `product.scopes.update` (scoped), and `status` then accepts
+    `validation` and `writePermission`.
+  - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only.
+    So `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` are ledgered
+    as unregistered, as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay
+    presentation only until a case asks.
+  - WP-P7 (attributes):
+    - `ProductUpdateHookData` gains `changedAttributeKeys: readonly string[]` (additive), filled by
+      `product.update` and `product.bulk_update.item`.
+    - `catalogAttributeValueKeyPort.renameValueKey` stays as it is: a port write on the caller's
+      `EntityManager`, outside the Command Bus, under the `command-coverage-ignore` that
+      `specs/134-paid-module-extraction/` D12 records. It is ledgered `foreign` with that reason,
+      and no rule can refuse it (D-300.50).
+    - A language-scoped member (`{ "<lang>": value }`) is projected as
+      `Object.values(map).flat()` with empty values (`undefined`, `null`, `''`) dropped. A
+      language-scoped multiselect (`{ "<lang>": [..] }`) therefore projects as one flat array, and
+      the check's element-wise length and pattern rules reach every language. An all-empty map
+      projects as `[]`, which is empty for `required`.
+    - `attributeValues.*` then accepts `validation`.
+  - `product.content.update` (Page Builder content attributes, feature 172) is not a writer. Content
+    attributes are stored in their own table and are no member of `attributeValues.*`.
+
+  WP-P1 lists `urlKey` in `CREATE_WRITES` and projects it, ledgers `product.duplicate` and
+  `renameValueKey` (`foreign`), and lists `product.content.update` among the Commands that write no
+  field of the set (R-27.1, R-27.8).
+- **D-300.36** *(architect ruling, raised by WP-P1)*: `product.scopes.update` writes the
+  Channel and Channel × language `status`, and the channel `audience` and `window` of the product
+  field set. `hookable-writers.md` §3.1 is corrected: it is not hookable, and it is a
+  rule-check-only writer from WP-P3 (R-27.2).
+- **D-300.37** *(architect ruling, raised by WP-P1)*: `product.edit` is listed in `catalog`'s
+  `adminForms` by WP-P2, the first merge request in which a host renders it, because
+  `check:admin-forms` refuses a listed form that nothing renders (`unrendered-form`). R-23's MR 1 is
+  amended (R-27.3).
+- **D-300.38** *(architect ruling, raised by WP-P1; amended after review)*: WP-P1's declarations
+  are ratified, with one change, and `product-editor-adoption.md` §1 is aligned.
+  - `attributeSetId` and `status` are not required, because create defaults them.
+  - `urlKey`'s `maxLength` is 160.
+  - `attributeValues.*` is declared `string` with `maxLength` 4000, the text attribute's cap. On a
+    member, length bounds and `pattern` bind string values, including each language's value once
+    WP-P7 projects a language map as an array. `options` binds string and number values, and
+    `min`/`max` are not admitted.
+  - **Changed:** `attributeValues.*` accepts `label`, `help` and `position` only, with no `hidden`
+    and no `readOnly`. A member may be required by its attribute definition, which is data that
+    composition cannot see, and core refuses an update that leaves a required attribute empty.
+    Hiding a member, or making it read-only, could make a product uneditable, and XV forbids hiding
+    a field core requires (R-27.4).
+- **D-300.39** *(architect ruling, raised by WP-P1; amended after review)*: The treatment of
+  `check-paid-admin-layers.sh` is accepted. It is in no CI job (`job: 'none'`), its read size is
+  `READ_SIZE_DEFERRED`, an absent `../paid-modules` is a notice with exit 0, and a checkout that is
+  present but short stays exit 2.
+  - The rule has one home, `specs/conventions/check-estate.md`.
+  - The inventory states it as data: a new field, `absentPopulation: 'notice'`, which a test holds
+    to `job: 'none'`, `readSize: 'deferred'` and a `READ_SIZE_DEFERRED` entry. The check keeps
+    `vacuousGuard: 'exit-2'` for a present but short population.
+  - P-3 says "in no CI job", not "CI-optional" (R-27.5).
+- **D-300.40** *(architect ruling, raised by WP-P1)*: `expectFieldSetMatchesSchemas`' reading is
+  confirmed. "Required on create" means the create must carry a value. A nullable key, an array
+  with no minimum length, a key the create defaults, and a family member are not required.
+  `form-field-declaration.md` §1 now says so (R-27.6).
+- **D-300.41** *(architect ruling, amending D-300.29, owed from the #2037 review)*: A
+  `DeclaredFormProvider` whose `form` and `declared` disagree throws when `import.meta.env.DEV` is
+  true, which covers development and the test runner. In production it calls `console.error` naming
+  both form ids and renders with `declared`'s form. #2037 (WP-E1) implements it, and it must also
+  test the production branch (R-27.7).
+- **D-300.49** *(architect ruling, raised by the review of WP-P1; specified after re-review)*:
+  Writer completeness has an instrument. `accepts-unenforceable` refuses a server-enforced kind only
+  when **no** registered writer lists the key (`seal.ts`). It cannot see a Command that was never
+  registered, so the seal is not changed. Each field-set owner keeps a **derived** test instead.
+  - **What it collects** from the owner's backend sources, whatever the `objectType`:
+    - every action handed to the bus, from object literals with `action`;
+    - the first argument of the named audited-write helpers (`#auditedWrite` in `catalog`);
+    - parameter-borne actions, resolved through their call sites and defaults, and both branches
+      of a ternary.
+  - It excludes `auditEmit`, and it fails on an action it cannot resolve.
+  - **The owner's published port methods** whose first parameter is an `EntityManager` are
+    collected too.
+  - **Classification.** Each action or method is one of three: a registered writer; ledgered
+    with a reason (until a WP, or `foreign`); or listed as not a write of this field set, with a
+    reason.
+  - **Staleness** is checked against the full collected set.
+  - WP-P1 adds it for `product`, and WP-E1 for `organization`. `form-field-declaration.md` §3 and
+    `field-rules.md` §2 state what the seal checks and what the test checks (R-27.8).
+- **D-300.50** *(architect ruling, raised by the review of WP-P1)*: The review's questions.
+  - A tightened `urlKey` rule binds the slug derived on create and on duplicate (D-300.35).
+  - A channel override copied by the duplicate is a create for FR-045, held to validation at its
+    scope (D-300.35).
+  - No attribute member may be hidden or made read-only, required or not (D-300.38; compare
+    D-300.51 for the operator layer).
+  - `renameValueKey` cannot be refused. It re-keys stored values without changing them, outside
+    the bus, as `specs/134-paid-module-extraction/` D12 records, so XV, which binds the writes the
+    Command Bus runs, does not reach it. No recognised `command-coverage-ignore` category quite
+    fits it. The closest, "idempotent boot reconcilers/seeds (system-invariant repairs)", covers
+    boot-time reconcilers, not a connector's runtime repair. So it is treated as the erasure is:
+    tracked on #2039.
+  - The duplicate's `changed` holds only the keys its request supplies (R-27.9).
+
+### Phase 6 architect rulings *(D-300.42 to D-300.48, D-300.51, D-300.52; 2026-11-28; WP-L1)*
+
+None of these changes an owner answer, so none needs one. D-300.49 and D-300.50 are WP-P1's
+(Phase 5, above), so the two rulings this phase's review added are D-300.51 and D-300.52.
+The reasoning and the rejected alternatives are in R-28.
+
+- **D-300.42** *(architect ruling, raised by WP-L1; amended after review)*: The operator layer's
+  audit entries record values, as R-21 and `operator-form-layout.md` §5 say. The layer carries no
+  tenant data. That is the argument of `specs/conventions/audit-state.md` §5 and owner ruling O-2,
+  and `@GlobalEntity` alone would not be. WP-L1's names-only state is replaced by each changed
+  row's `fieldKey`, `labels`, `helps`, `placeholders`, `section`, `before`, `after`, `hidden`,
+  `readOnly` and `version`, before and after (R-28.1).
+- **D-300.43** *(architect ruling, raised by WP-L1; amended after review)*: Revert state lives in
+  an operation row of `custom_fields`' own, `custom_field_form_layout_operations`, written in the
+  same Command, as `catalog_bulk_operations` holds the bulk edit's. Nothing is reverted from the
+  audit log, and nothing from a client.
+  - The row's `version` is drawn from a sequence and is never reused. A revert record is keyed by
+    the row's `id`, and compares `fieldKey`, `version` and content. So a recreated row, a rekeyed
+    row and a row edited since are each a conflict, never overwritten or miscounted.
+  - Restored content is re-validated, and a row that would now fail is a conflict
+    (`no-longer-valid`).
+  - `set` and `reset` answer and audit an `operationId`.
+  - The entry point is `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo`,
+    gated by `custom_fields:forms`, which runs `custom_fields.form_layout.undo`.
+    - An unknown operation answers `404`.
+    - A `partially_reverted` operation may be undone again.
+    - A `reverted` one answers `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`.
+  - `undo` is a fourth action, listed in §5. It is not reversible.
+  - The operation row also holds `requested_by_admin_user_id` and `undo_operation_id`. It is kept
+    with no time limit.
+
+  There is no generic audit-log undo (R-28.2).
+- **D-300.44** *(architect ruling, raised by WP-L1)*: `set`'s semantics are confirmed. An entry is
+  the row's whole operator state: an omitted kind is cleared, an empty entry deletes the row, and
+  `version` 0 means no row. An unchanged row keeps its version and is not audited, and a `set` that
+  changes nothing records nothing (R-28.3).
+- **D-300.45** *(architect ruling, raised by WP-L1; restated after review)*: The precedence is
+  WP-L1's: `hidden-required-field` first, then `override-not-accepted`, then
+  `required-not-fillable`, with one code per path. A kind the field does not accept is refused as
+  such, whatever the field's required-ness (R-28.3).
+- **D-300.46** *(architect ruling, raised by WP-L1)*: Undeclared forms are confirmed. An undeclared
+  form answers `404` on the detail and `422 unknown-form` on `set`. `reset` is allowed while rows
+  remain, so that an operator can clear what a removed module left, and it answers
+  `422 unknown-form` once there are none (R-28.3).
+- **D-300.47** *(architect ruling, raised by WP-L1)*: When the live key already has a row, `rekey`
+  leaves the alias row alone. The live row wins, the alias row is not applied, and the detail lists
+  it as `orphaned` from then on, deletable through `reset` (R-28.3).
+- **D-300.48** *(architect ruling, raised by WP-L1)*: The detail shape is confirmed.
+  - `code` is an array with one entry per overriding module. `core` is `{ section, required }`, or
+    `null` for a key the form does not declare.
+  - A slot-shaped key of a module that is not composed is listed among the fields as `orphaned`.
+    `orphaned` for a slot row of a composed module stays the screen's (D-300.17).
+
+  `operator-form-layout.md` §2 is aligned (R-28.3).
+- **D-300.51** *(architect ruling, raised by the review of WP-L1)*: No operator row can make a
+  required field unfillable, whenever the field became required. `rowInForce` does not apply an
+  operator `hidden` or `readOnly` on a field that is effectively required on a create form, and
+  the detail lists such a row as `no-longer-accepted`. `set` refuses it (`required-not-fillable`),
+  and `undo` re-validates (D-300.43). `operator-form-layout.md` §3 says "effectively required", as
+  FR-091 does (R-28.4).
+- **D-300.52** *(architect ruling, raised by the review of WP-L1)*: The `custom_fields` cache owns
+  the 60-second TTL. `FormRegistry`'s effective-forms memo is keyed on the identity of the array
+  `listAll()` returns, so SC-008's freshness is bounded by one TTL, not by the TTL plus the memo's
+  age (R-28.5).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -764,7 +952,9 @@ they are, with the same props. The four PIM modules render their protection togg
   Command that declares `buyerSelfService: true` under an actor with no acting admin (D-300.10). On
   create every rule MUST be checked. On an update a field MUST be checked only when the update
   changes or clears it, and `requiredWhen` also when the update changes a field its condition reads
-  (D-300.4, D-300.11).
+  (D-300.4, D-300.11). A scoped writer is held at every scope it writes, and `required` at the
+  global value only (FR-124). A create's `changed` may name only the actor-chosen keys, so
+  `writePermission` meets those alone (D-300.31).
 
 ### Trust tiers, presence and permissions
 
@@ -834,7 +1024,9 @@ they are, with the same props. The four PIM modules render their protection togg
   value, or to core. It never falls back to another language.
 - **FR-093**: Writes MUST be Commands: `custom_fields.form_layout.set` (one form, a batch of fields)
   and `custom_fields.form_layout.reset` (one form, some or all fields). Both MUST be reversible
-  (pre-state captured per row, undo with a conflict report) and audited with before and after.
+  (pre-state captured per row in an operation row, undo with a conflict report through
+  `custom_fields.form_layout.undo` and its route) and audited with before and after, values
+  included (D-300.42, D-300.43).
 - **FR-094**: Precedence, per field and kind, MUST be core < deployment code (and granted packages)
   < operator, for `label`, `help`, `placeholder` and `position`. `hidden` and `readOnly` MUST only
   add: an operator cannot unhide or make writable what code hid or made read-only. Reset MUST remove
