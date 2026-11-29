@@ -6951,7 +6951,7 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // deployment ships one.
     // `specs/193-admin-form-extensions/` WP-E1: the first adopter's field set and two forms (re-recorded on a fresh worktree).
     // WP-E4: `crm`'s field set, its two forms and their two renders (sites 5 -> 10, files +1 for
-    // `opportunity-detail/edit-form.tsx`), measured in the branch's worktree with nothing ignored in the walked roots.
+    // `opportunity-detail/edit-form.tsx`), re-measured on a fresh detached worktree of 63274011c after merging master.
     files: 914,
     sites: 10,
     sources: ['manifest-index', 'module-admin'],
