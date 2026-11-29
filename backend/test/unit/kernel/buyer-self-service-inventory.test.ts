@@ -30,13 +30,15 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'packages/modules/organizations/src/backend/commands/register-organization.command.ts':
     'organization.register — POST /api/v1/organizations/register, the storefront business registration.',
   'packages/modules/organizations/src/backend/services/invitation-service.ts':
-    'the invitation acceptance — POST /api/v1/organizations/invitations/:token/accept, through CustomerAccountMemberWritePort.create (honoured from WP-E3).',
+    'the invitation acceptance — POST /api/v1/organizations/invitations/:token/accept, through CustomerAccountMemberWritePort.create, whose input carries it onto customer_account.create.',
   'packages/modules/customers/src/backend/services/customer-registration-service.ts':
     'createStandalone — POST /api/v1/customers/register, the storefront individual registration; the only caller passing the option.',
   'packages/modules/customer_accounts/src/backend/services/customer-account-command-port.ts':
     'forwards createStandalone’s option onto the Command; sets nothing on its own.',
   'packages/modules/customer_accounts/src/backend/commands/customer-account-register-standalone.command.ts':
     'puts the caller’s option on customer_account.register_standalone; sets nothing on its own.',
+  'packages/modules/customer_accounts/src/backend/commands/customer-account-create.command.ts':
+    'puts the caller’s input flag (the invitation acceptance’s) on customer_account.create; sets nothing on its own.',
   'packages/modules/customer_accounts/src/backend/commands/customer-account-register-social.command.ts':
     'customer_account.register_social — the federated sign-in the storefront starts (mfa’s social login).',
   'packages/modules/organizations/src/manifest.ts':

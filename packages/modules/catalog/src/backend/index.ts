@@ -160,6 +160,7 @@ import type {
 import { registerCatalogAssetReferences } from './services/asset-references.js';
 import { registerCatalogAuditReferences } from './services/audit-references.js';
 import { presenceAwareBulkRecorder } from './services/bulk-operation.service.js';
+import { productFieldSetRegistration } from './forms/product-field-set.js';
 import {
   catalogBulkProgressReader,
   catalogPromptMutationTools,
@@ -1584,6 +1585,13 @@ export function registerModule(ctx: ModuleContext): void {
       cradle().emFactory,
     );
   });
+
+  // `specs/193-admin-form-extensions/` WP-P1 (FR-041, FR-081, FR-113) — the
+  // writers of the product field set: the four hookable actions (the scoped two
+  // per saved scope) and the bulk edit's `product.bulk_update.item`, a
+  // rule-check-only writer (D-300.8). Composition seals them against the
+  // manifest's `fieldSets` and `hookableActions`.
+  ctx.fieldSets([productFieldSetRegistration]);
 
   // `specs/192-organization-merge/` T064 — this module's part of an
   // Organization merge: the audience allow-lists name the survivor, through

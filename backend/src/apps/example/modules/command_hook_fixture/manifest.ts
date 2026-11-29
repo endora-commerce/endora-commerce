@@ -57,12 +57,13 @@ export const manifest = defineModuleManifest({
   id: 'command_hook_fixture',
   name: 'Command hook fixture',
   description:
-    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, so the command-hook seam and the outbox have a hook module in this repository.',
+    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, and a beforeCommit hook on customer_account.create, so the command-hook seam and the outbox have a hook module in this repository.',
   version: '1.0.0',
   // The hooks attach to `organizations`' actions, so `organizations` is a
   // dependency — composition refuses a hook module whose dependencies do not
   // reach the owner. `settings` carries the activation control.
-  dependencies: ['organizations', 'settings'],
+  // `customer_accounts` for the account-create hook (`specs/193-admin-form-extensions/` T139).
+  dependencies: ['customer_accounts', 'organizations', 'settings'],
   activation: { settingCode: COMMAND_HOOK_FIXTURE_SETTING_CODES.ACTIVATION, default: true },
   settings,
   i18n: { bundlesDir: 'i18n' },

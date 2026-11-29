@@ -1176,17 +1176,23 @@ export async function registerOrganizationsAdminRoutes(
       // The duplicate check and the argon2 hash both moved to the owner's side
       // of the port with the write; `create` raises the same 409
       // `EMAIL_ALREADY_REGISTERED`.
-      const customer = await deps.customerAccountCommandPort.create({
-        organizationId: org.id,
-        // Handed over as typed: the write port folds it, so this surface
-        // cannot disagree with the one the buyer registers through.
-        email: body.email,
-        password: body.password,
-        firstName: body.firstName,
-        lastName: body.lastName,
-        organizationRoleId: role.id,
-        customFieldValues: memberValues,
-      });
+      // `specs/193-admin-form-extensions/` FR-013 (D-300.57, T139) — `extensions`
+      // is the slot values of the modules hooked on `customer_account.create`,
+      // handed to the Command unchanged.
+      const customer = await deps.customerAccountCommandPort.create(
+        {
+          organizationId: org.id,
+          // Handed over as typed: the write port folds it, so this surface
+          // cannot disagree with the one the buyer registers through.
+          email: body.email,
+          password: body.password,
+          firstName: body.firstName,
+          lastName: body.lastName,
+          organizationRoleId: role.id,
+          customFieldValues: memberValues,
+        },
+        body.extensions ? { extensions: body.extensions } : {},
+      );
       if (deps.eventBus) {
         emitCustomerAccountCreated(deps.eventBus, customer.id, org.id);
       }
@@ -1282,11 +1288,18 @@ export async function registerOrganizationsAdminRoutes(
       // The uniqueness check, the lower-casing and the "a changed address is
       // no longer verified" rule all went with the write: they are properties
       // of the column, not of this screen.
-      const updated = await deps.customerAccountCommandPort.updateProfile(member.id, {
-        ...(body.email !== undefined ? { email: body.email } : {}),
-        ...(body.firstName !== undefined ? { firstName: body.firstName } : {}),
-        ...(body.lastName !== undefined ? { lastName: body.lastName } : {}),
-      });
+      // `specs/193-admin-form-extensions/` FR-013 — `extensions` is the slot
+      // values of the modules hooked on `customer_account.update_profile`,
+      // handed to the Command unchanged.
+      const updated = await deps.customerAccountCommandPort.updateProfile(
+        member.id,
+        {
+          ...(body.email !== undefined ? { email: body.email } : {}),
+          ...(body.firstName !== undefined ? { firstName: body.firstName } : {}),
+          ...(body.lastName !== undefined ? { lastName: body.lastName } : {}),
+        },
+        body.extensions ? { extensions: body.extensions } : {},
+      );
       // The names of what changed, never the address or the names (D-288).
       const state = memberUpdatedAuditState(member, updated);
       await audit(request, 'customer_account.admin_profile_update', 'customer_account', updated.id, state.before, state.after);

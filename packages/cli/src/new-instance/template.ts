@@ -2371,13 +2371,17 @@ function adminFiles(
           // for, and the type-check reads bare core's. A file under `apps/` is
           // outside this member, so its bare imports are pointed at this
           // member's own packages: the kit's subpaths by their emitted layout, and
-          // anything else through this member's `node_modules`.
+          // anything else through this member's `node_modules`. `@types` is tried
+          // first (#1955): `react` and `react-dom` ship no types, so their own
+          // untyped `.js` would match first and the compiler would never reach
+          // `@types`; a package with its own types has no `@types` entry and
+          // falls through to the second.
           paths: {
             '@/*': ['./src/*'],
             '@endora-commerce-deployment/admin': ['./src/deployments/none.generated.ts'],
             [`${input.scope}admin-kit/*`]: [`./node_modules/${input.scope}admin-kit/dist/*/index.d.ts`],
             [`${input.scope}admin-shell`]: [`./node_modules/${input.scope}admin-shell/dist/index.d.ts`],
-            '*': ['./node_modules/*', './node_modules/@types/*'],
+            '*': ['./node_modules/@types/*', './node_modules/*'],
           },
         },
         include: ['src', '../apps/*/modules/*/admin/**/*'],

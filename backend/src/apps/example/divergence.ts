@@ -61,6 +61,13 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'a marked name it writes its own audit entry inside the registration transaction and may ' +
       'refuse the registration with its own code, so the whole registration — Organization, ' +
       'first account, token — rolls back; any other name passes through untouched.',
+    // `specs/193-admin-form-extensions/` T139 — the member create's `extensions` need a hook module.
+    'command-hook:command_hook_fixture:customer_account.create#observe-account-create':
+      'Core creates a customer account in one audited Command, the admin member create among its ' +
+      'callers. This fixture takes part in it only for an account whose first name carries its ' +
+      'marker and whose write handed the fixture its own `extensions` slice: it names a field in ' +
+      'the account\'s one audit entry, so the contract test can see the slice arrive. It writes ' +
+      'nothing and changes nothing for any other account.',
     // 176 P3 — the fixture's two `afterCommit` handlers, delivered through the
     // transactional outbox.
     'command-hook:command_hook_fixture:organization.create#deliver-create':

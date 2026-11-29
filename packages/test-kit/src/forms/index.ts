@@ -43,6 +43,23 @@ export interface FieldSetWriteSchemas {
   readonly update?: ZodSchemaLike;
 }
 
+/**
+ * Where a schema carries a key under another name, per schema: field key →
+ * the dotted path of its member (`categories` → `categoryIds`,
+ * `attributeValues.*` → `attributes.*`). A host whose keys are not its wire
+ * names — the product, whose keys are the editor's `fieldPath` strings
+ * (`specs/193-admin-form-extensions/` FR-082) — states the map once and hands
+ * it here. A key with no entry is looked up under its own name.
+ */
+export interface FieldSetSchemaPaths {
+  readonly create?: Readonly<Record<string, string>>;
+  readonly update?: Readonly<Record<string, string>>;
+}
+
+export interface FieldSetMatchOptions {
+  readonly paths?: FieldSetSchemaPaths;
+}
+
 interface Def {
   readonly type: string;
   readonly innerType?: ZodSchemaLike;
@@ -65,14 +82,27 @@ interface Bag {
 const defOf = (schema: ZodSchemaLike): Def => schema._zod.def as Def;
 const bagOf = (schema: ZodSchemaLike): Bag => (schema._zod.bag ?? {}) as Bag;
 
-/** Strip the wrappers that do not change what a value is: optional, nullable, default, readonly, a pipe's input. */
+/** The wrappers that do not change what a value is. */
+const WRAPPERS = new Set(['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'nonoptional']);
+
+/** A schema that says nothing about the value: `z.unknown()`, `z.any()`, or a transform. */
+const UNTYPED = new Set(['unknown', 'any', 'transform']);
+const isUntyped = (schema: ZodSchemaLike): boolean => UNTYPED.has(defOf(schema).type);
+
+/**
+ * Strip the wrappers that do not change what a value is: optional, nullable,
+ * default, readonly, a pipe's input — or its output, when the input does not
+ * type the value (`z.preprocess(fn, schema)`, a `z.unknown()` pre-check piped
+ * into the schema that parses).
+ */
 function unwrap(schema: ZodSchemaLike): ZodSchemaLike {
   for (let current = schema, guard = 0; guard < 32; guard += 1) {
     const def = defOf(current);
-    if (def.innerType && ['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'nonoptional'].includes(def.type)) {
+    if (def.innerType && WRAPPERS.has(def.type)) {
       current = def.innerType;
     } else if (def.type === 'pipe' && def.in) {
-      current = def.in;
+      const out = (def as { readonly out?: ZodSchemaLike }).out;
+      current = isUntyped(def.in) && out !== undefined ? out : def.in;
     } else if (def.type === 'lazy' && def.getter) {
       current = def.getter();
     } else if (def.type === 'union' && def.options) {
@@ -111,6 +141,8 @@ const isInteger = (schema: ZodSchemaLike): boolean =>
 /** Does the (unwrapped) schema hold a value of `type`? `null` when it does, else what it holds. */
 function typeMismatch(type: FieldValueType, schema: ZodSchemaLike): string | null {
   const kind = defOf(schema).type;
+  // The value is typed by data, not by the schema (an attribute's definition).
+  if (UNTYPED.has(kind)) return null;
   const element = (): ZodSchemaLike | null => {
     const inner = defOf(schema).element;
     return kind === 'array' && inner ? unwrap(inner) : null;
@@ -148,6 +180,23 @@ function typeMismatch(type: FieldValueType, schema: ZodSchemaLike): string | nul
   return ok ? null : kind === 'array' ? `array of ${defOf(element() ?? schema).type}` : kind;
 }
 
+/**
+ * The member of a union that holds `type`, or the schema itself. A union
+ * admits the declared type when one of its members does, and that member's
+ * bounds and options are the ones compared — a scoped write is
+ * `null | { inherit: true } | value`. A union of literals stays an enum.
+ */
+function holding(type: FieldValueType, schema: ZodSchemaLike): ZodSchemaLike {
+  const def = defOf(schema);
+  if (def.type !== 'union' || !def.options) return schema;
+  if ((type === 'enum' || type === 'enum[]') && zodEnumOptions(schema) !== null) return schema;
+  for (const option of def.options) {
+    const member = holding(type, unwrap(option));
+    if (typeMismatch(type, member) === null) return member;
+  }
+  return schema;
+}
+
 /** A bound Zod reports but nobody wrote: `z.int()`'s safe-integer range. */
 const isImplicit = (value: number | undefined): boolean =>
   value === undefined || Math.abs(value) === Number.MAX_SAFE_INTEGER || !Number.isFinite(value);
@@ -164,7 +213,33 @@ function boundsOf(type: FieldValueType, schema: ZodSchemaLike): Record<string, n
   return {};
 }
 
-/** Resolve a field key in an object schema: `name`, `attributeValues.color`, or a family `attributeValues.*`. */
+/** Whether a member admits "no value" on the wire: `null` anywhere in its wrappers, or an array with no minimum. */
+function admitsNoValue(member: ZodSchemaLike): boolean {
+  let current = member;
+  for (let guard = 0; guard < 32; guard += 1) {
+    const def = defOf(current);
+    if (def.type === 'nullable') return true;
+    if (def.type === 'union' && def.options?.some((option) => defOf(unwrap(option)).type === 'null')) return true;
+    if (def.innerType && WRAPPERS.has(def.type)) {
+      current = def.innerType;
+    } else if (def.type === 'pipe' && def.in) {
+      const out = (def as { readonly out?: ZodSchemaLike }).out;
+      current = isUntyped(def.in) && out !== undefined ? out : def.in;
+    } else if (def.type === 'lazy' && def.getter) {
+      current = def.getter();
+    } else {
+      return def.type === 'array' && (bagOf(current).minimum ?? 0) < 1;
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolve a field key in an object schema: `name`, `attributeValues.color`, or
+ * a family `attributeValues.*`. `optional` says whether a create may omit a
+ * value: an optional key, a nullable one, an array with no minimum (`[]` is no
+ * value, as `isEmpty` reads it), and a family member are not required.
+ */
 function resolve(key: string, root: ZodSchemaLike): { readonly schema: ZodSchemaLike; readonly optional: boolean } | null {
   let current = unwrap(root);
   let optional = false;
@@ -174,12 +249,13 @@ function resolve(key: string, root: ZodSchemaLike): { readonly schema: ZodSchema
     if (segment === '*') {
       if (def.type !== 'record' || !def.valueType) return null;
       current = unwrap(def.valueType);
+      optional = true;
       continue;
     }
     const shape = def.type === 'object' ? def.shape : undefined;
     const child = shape && Object.prototype.hasOwnProperty.call(shape, segment) ? shape[segment] : undefined;
     if (!child) return null;
-    if (child._zod.optin === 'optional') optional = true;
+    if (child._zod.optin === 'optional' || admitsNoValue(child)) optional = true;
     current = unwrap(child);
   }
   // A key the schema refuses outright (`z.never()`, as a PATCH refusing a field
@@ -195,7 +271,8 @@ function compare(
   problems: string[],
 ): void {
   const at = `'${field.key}' (${label})`;
-  const mismatch = typeMismatch(field.type, resolved.schema);
+  const subject = holding(field.type, resolved.schema);
+  const mismatch = typeMismatch(field.type, subject);
   if (mismatch !== null) {
     problems.push(`${at}: declared ${field.type}, the schema holds ${mismatch}.`);
     return;
@@ -207,7 +284,9 @@ function compare(
         : `${at}: declared optional, the create schema makes it required.`,
     );
   }
-  const actual = boundsOf(field.type, resolved.schema);
+  // A member the schema leaves untyped states no bound and no options to compare.
+  if (isUntyped(subject)) return;
+  const actual = boundsOf(field.type, subject);
   const declared = field.bounds ?? {};
   for (const bound of ['minLength', 'maxLength', 'min', 'max'] as const) {
     if (!(bound in actual) && declared[bound] === undefined) continue;
@@ -216,8 +295,8 @@ function compare(
     }
   }
   if (field.type === 'enum' || field.type === 'enum[]') {
-    const subject = field.type === 'enum[]' ? unwrap(defOf(resolved.schema).element ?? resolved.schema) : resolved.schema;
-    const options = [...(zodEnumOptions(subject) ?? [])].sort();
+    const vocabulary = field.type === 'enum[]' ? unwrap(defOf(subject).element ?? subject) : subject;
+    const options = [...(zodEnumOptions(vocabulary) ?? [])].sort();
     const declaredOptions = [...(field.options ?? [])].sort();
     if (JSON.stringify(options) !== JSON.stringify(declaredOptions)) {
       problems.push(`${at}: options are [${declaredOptions.join(', ')}] in the declaration and [${options.join(', ')}] in the schema.`);
@@ -230,9 +309,14 @@ function compare(
  * carried by at least one of them, with the declared value type, core bounds
  * and enum options in each that carries it, and — in `create` — required
  * exactly when the declaration says so. Every disagreement is reported at once.
- * Schema keys the set does not declare are not its concern.
+ * Schema keys the set does not declare are not its concern. `options.paths`
+ * names where a schema carries a key under another name.
  */
-export function expectFieldSetMatchesSchemas(set: FieldSetDeclaration, schemas: FieldSetWriteSchemas): void {
+export function expectFieldSetMatchesSchemas(
+  set: FieldSetDeclaration,
+  schemas: FieldSetWriteSchemas,
+  options: FieldSetMatchOptions = {},
+): void {
   const given = (['create', 'update'] as const).filter((label) => schemas[label] !== undefined);
   if (given.length === 0) {
     throw new AssertionError({
@@ -240,10 +324,16 @@ export function expectFieldSetMatchesSchemas(set: FieldSetDeclaration, schemas: 
     });
   }
   const problems: string[] = [];
+  const keys = new Set(set.fields.map((field) => field.key));
+  for (const label of ['create', 'update'] as const) {
+    for (const key of Object.keys(options.paths?.[label] ?? {}).sort()) {
+      if (!keys.has(key)) problems.push(`paths.${label} names '${key}', which is not a key of the field set.`);
+    }
+  }
   for (const field of set.fields) {
     let carried = false;
     for (const label of given) {
-      const resolved = resolve(field.key, schemas[label]!);
+      const resolved = resolve(options.paths?.[label]?.[field.key] ?? field.key, schemas[label]!);
       if (resolved === null) {
         if (label === 'create' && field.required) {
           problems.push(`'${field.key}' (create): declared required on create, the create schema has no such key.`);

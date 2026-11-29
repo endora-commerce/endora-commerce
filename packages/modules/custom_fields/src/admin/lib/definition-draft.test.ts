@@ -160,3 +160,18 @@ describe('toCreateOptions', () => {
     ]);
   });
 });
+
+describe('the reserved customer key (specs/193-admin-form-extensions/ D-300.56)', () => {
+  it('refuses a new customer field keyed extensions, as the server does', () => {
+    const issues = validateDefinitionDraft(draft({ entityType: 'customer', key: ' extensions ' }), 'create');
+    expect(issues.key).toBe('customFields.validation.keyReserved');
+  });
+
+  it('is the customer entity’s alone, the create’s alone, and only the whole key', () => {
+    expect(validateDefinitionDraft(draft({ entityType: 'organization', key: 'extensions' }), 'create').key).toBeUndefined();
+    expect(validateDefinitionDraft(draft({ entityType: 'customer', key: 'extensions_note' }), 'create').key).toBeUndefined();
+    // A stored definition keyed `extensions` keeps working: its edit is not refused.
+    expect(validateDefinitionDraft(draft({ entityType: 'customer', key: 'extensions' }), 'edit').key).toBeUndefined();
+  });
+
+});

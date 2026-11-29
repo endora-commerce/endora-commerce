@@ -15,6 +15,16 @@ import { Migration } from '@mikro-orm/migrations';
  *   personal row still never holds one.
  * - The index serves "merged from" on the survivor.
  *
+ * `down()` restores the 177 rule as it stood, validated (issue #2014). A merged
+ * loser that released its tax ID breaks it, and the tax ID cannot go back: the
+ * survivor holds it, under a scope that may forbid sharing it. So, before the
+ * rule returns, each such loser is given the placeholder this module's
+ * `…_personal_tax_id_removal` `down()` already writes — its own id without
+ * dashes, upper-cased to stay normalised, 32 characters, held by no other row.
+ * The loser stays archived (`deleted_at` is untouched), so the placeholder is
+ * never shown; it is not cleared by a later `up()`, which accepts it. Every
+ * other merged row loses only its pointer and stays archived.
+ *
  * The self-reference is this module's own table. Registration is a
  * regeneration: run `pnpm --filter backend run composer:generate` and commit
  * the result.
@@ -49,6 +59,9 @@ export class Migration20261125T082019OrganizationsMergePointer extends Migration
   override async down(): Promise<void> {
     this.addSql(`drop index if exists "organizations_merged_into_idx";`);
     this.addSql(`alter table "organizations" drop constraint if exists "organizations_tax_id_presence";`);
+    // A merged loser that released its tax ID takes the id-derived placeholder (see the header).
+    this.addSql(`update "organizations" set "tax_id" = upper(replace("id"::text, '-', ''))
+      where not "is_personal" and "tax_id" is null and "merged_into_organization_id" is not null;`);
     this.addSql(
       `alter table "organizations" add constraint "organizations_tax_id_presence" check ("is_personal" = ("tax_id" is null));`,
     );

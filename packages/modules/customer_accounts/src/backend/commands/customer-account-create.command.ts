@@ -71,6 +71,13 @@ function makeCreateCustomerAccountCommand(
     action: 'customer_account.create',
     objectType: 'customer_account',
     objectId: customerAccountId,
+    // `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — the
+    // caller says this create is a buyer's own storefront write (the invitation
+    // acceptance, through `CustomerAccountMemberWritePort.create`), so a
+    // deployment's field rule does not refuse the invitee. Set per call, never
+    // by the Command type; the manifest lists the action in
+    // `buyerSelfServiceActions`, and an operator's create never passes it.
+    ...(input.buyerSelfService === true ? { buyerSelfService: true as const } : {}),
     // `specs/193-admin-form-extensions/` FR-110: hookable, both phases.
     hookData: (record): CustomerAccountCreateHookData => ({ customerAccount: record }),
     outboxData: (record): CustomerAccountOutbox => ({
