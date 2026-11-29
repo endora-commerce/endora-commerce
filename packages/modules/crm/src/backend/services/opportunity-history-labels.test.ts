@@ -29,8 +29,6 @@ const NOTIFICATION_KINDS = new Set([
   'crm.opportunity.message',
   'crm.opportunity.mention',
   'crm.opportunity.event_reminder',
-  // `specs/193-admin-form-extensions/` D-300.60.
-  'crm.opportunity.auto_create_refused',
 ]);
 
 const servicesDir = new URL('.', import.meta.url);

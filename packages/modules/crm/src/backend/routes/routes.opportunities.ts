@@ -142,6 +142,11 @@ export async function registerCrmOpportunityRoutes(
     '/api/v1/admin/crm/opportunities/:id',
     { preHandler: requireAdmin('crm:write'), schema: { body: AdminUpdateOpportunityBodySchema } },
     async (request, reply) => {
+      // `specs/193-admin-form-extensions/` `field-slots.md` §4 — the answer
+      // carries the named modules' values, as the detail read does, so an
+      // inline slot save shows what it saved. Parsed first: a malformed list
+      // is refused before anything is written.
+      const { extensions: requested } = ExtensionsQuerySchema.parse(request.query ?? {});
       // FR-013 — as the create: `extensions` goes to `crm.opportunity.update`'s hooks.
       const { extensions, ...patch } = AdminUpdateOpportunityBodySchema.parse(request.body);
       await opportunities.update(
@@ -152,7 +157,7 @@ export async function registerCrmOpportunityRoutes(
       );
       const updated = await opportunities.get(request.params.id);
       setEtag(reply, updated.version);
-      return { data: updated };
+      return { data: await withExtensions(updated, requestedExtensions(requested)) };
     },
   );
 

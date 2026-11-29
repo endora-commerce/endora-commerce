@@ -1,9 +1,17 @@
-import { useCallback } from 'react';
+import { createContext, useCallback, useContext } from 'react';
 import type { AdminUpdateOpportunityBody, OpportunityDetail } from '@endora-commerce/contracts';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { errorMessage } from './labels.js';
+
+/**
+ * The modules whose slot fields the Opportunity screen renders, comma-separated
+ * (`specs/193-admin-form-extensions/` D-300.1, `field-slots.md` §4): every
+ * save and its `409` re-read ask for their values, so the screen takes fresh
+ * slot values from the answer. `''` — no slot — leaves every request as it was.
+ */
+export const OpportunityExtensionModulesContext = createContext('');
 
 /**
  * One field of an Opportunity saved where it is shown
@@ -27,10 +35,11 @@ export function useOpportunityUpdate(
   const t = useTranslation('crm');
   const { id, version } = opportunity;
   const keepRefusal = options.keepRefusal === true;
+  const extensions = useContext(OpportunityExtensionModulesContext);
   return useCallback(
     async (body: AdminUpdateOpportunityBody): Promise<void> => {
       try {
-        onChange(await crmApi.updateOpportunity(id, body, version));
+        onChange(await crmApi.updateOpportunity(id, body, version, extensions));
       } catch (failure) {
         if (
           failure instanceof ApiError &&
@@ -38,7 +47,7 @@ export function useOpportunityUpdate(
           failure.envelope.error.code === 'VERSION_CONFLICT'
         ) {
           try {
-            onChange(await crmApi.getOpportunity(id));
+            onChange(await crmApi.getOpportunity(id, extensions));
           } catch {
             // The sentence below still holds; the screen shows the last good read.
           }
@@ -48,6 +57,6 @@ export function useOpportunityUpdate(
         throw new Error(errorMessage(failure, t('opportunity.edit.error')));
       }
     },
-    [id, version, onChange, t, keepRefusal],
+    [id, version, onChange, t, keepRefusal, extensions],
   );
 }

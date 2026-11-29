@@ -310,7 +310,9 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
   it('reads the Opportunity with the slot module’s extensions and shows its stored value, read-only with Edit, beside the deadline', async () => {
     renderDetail({ present: ['acme_erp'] });
     const pencil = await slotPencil();
-    expect(await screen.findByDisplayValue('E-0')).toHaveAttribute('readonly');
+    // Display mode is text, as a fact's is, never a read-only control (§3.1).
+    expect(await screen.findByText('E-0')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('E-0')).toBeNull();
     expect(getSpy).toHaveBeenCalledWith(`${DETAIL_PATH}?extensions=acme_erp`);
     const deadline = screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.expectedCloseDate') }) });
     expect(deadline.compareDocumentPosition(pencil) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -323,16 +325,20 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     expect(screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: 'ERP deal number' }) })).toBeNull();
   });
 
-  it('saves one slot value inline, as the edit’s extensions alone under the version on screen, and reads it again (D-300.59)', async () => {
+  it('saves one slot value inline, as the edit’s extensions alone under the version on screen, and shows the saved value from the answer (D-300.59)', async () => {
+    patchSpy.mockImplementation(async () => ({ data: { ...current, version: current.version + 1, extensions: { acme_erp: { erpCode: 'E-1' } } } }));
     renderDetail({ present: ['acme_erp'] });
     await userEvent.click(await slotPencil());
     fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-1' } });
-    const readsBefore = getSpy.mock.calls.filter(([url]) => url === `${DETAIL_PATH}?extensions=acme_erp`).length;
     await saveSlot();
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
-    expect(patchSpy).toHaveBeenCalledWith(DETAIL_PATH, { extensions: { acme_erp: { erpCode: 'E-1' } } }, { headers: { 'If-Match': `"${current.version}"` } });
-    await waitFor(() => expect(getSpy.mock.calls.filter(([url]) => url === `${DETAIL_PATH}?extensions=acme_erp`).length).toBeGreaterThan(readsBefore));
+    expect(patchSpy).toHaveBeenCalledWith(
+      `${DETAIL_PATH}?extensions=acme_erp`,
+      { extensions: { acme_erp: { erpCode: 'E-1' } } },
+      { headers: { 'If-Match': `"${current.version}"` } },
+    );
     expect(await slotPencil()).toBeInTheDocument();
+    expect(await screen.findByText('E-1')).toBeInTheDocument();
   });
 
   it('says a refused slot value as the inline error at the slot field, and keeps the draft', async () => {
@@ -355,15 +361,23 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     expect(screen.getByLabelText('ERP deal number')).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('keeps the draft through a 409: the Opportunity is read again and the conflict said', async () => {
+  it('keeps the draft through a 409, and shows the other writer’s value once the draft is let go', async () => {
     patchSpy.mockRejectedValue(new RealApiError(409, { error: { code: 'VERSION_CONFLICT', message: 'Changed meanwhile.', requestId: 'r' } } as never));
     renderDetail({ present: ['acme_erp'] });
     await userEvent.click(await slotPencil());
+    // Somebody else saves meanwhile: the re-read answers their value.
+    const base = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((path: string) =>
+      path === `${DETAIL_PATH}?extensions=acme_erp`
+        ? Promise.resolve({ data: { ...current, version: current.version + 1, extensions: { acme_erp: { erpCode: 'E-9' } } } })
+        : base(path),
+    );
     fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-2' } });
     await saveSlot();
     expect(await screen.findByRole('alert')).toHaveTextContent(en('inlineEdit.conflict'));
     expect(screen.getByLabelText('ERP deal number')).toHaveValue('E-2');
-    expect(getSpy).toHaveBeenCalledWith(DETAIL_PATH);
+    await userEvent.click(screen.getByRole('button', { name: core('common.action.cancel') }));
+    expect(await screen.findByText('E-9')).toBeInTheDocument();
   });
 
   it('applies an override’s label to a fact and locks a read-only one', async () => {
@@ -380,7 +394,7 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.contact') }) })).toBeInTheDocument();
   });
 
-  it('ties an override’s help line under a fact to its Edit button and its control (D-300.59)', async () => {
+  it('puts an override’s help behind a tip beside the fact, describing its Edit button and its control (D-300.59)', async () => {
     renderDetail({
       present: [],
       forms: formOf(OPPORTUNITY_FORMS.edit, {
@@ -391,14 +405,16 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     });
     const deadline = await screen.findByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.expectedCloseDate') }) });
     expect(deadline).toHaveAccessibleDescription('When the customer decides.');
-    expect(screen.getByText('When the customer decides.')).toBeVisible();
+    // The help sits behind a tip beside the label, as a form field's does.
+    expect(screen.getByRole('button', { name: new RegExp(`More information.*${en('opportunity.field.expectedCloseDate')}`) })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('assignment.label') }) })).toHaveAccessibleDescription('Who answers the phone.');
     expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('value.title') }) })).toHaveAccessibleDescription('Net of VAT.');
     await userEvent.click(deadline);
-    expect(await screen.findByLabelText(en('opportunity.field.expectedCloseDate'))).toHaveAccessibleDescription('When the customer decides.');
+    await waitFor(() => expect(document.querySelector('input[type="date"]')).not.toBeNull());
+    expect(document.querySelector('input[type="date"]')).toHaveAccessibleDescription('When the customer decides.');
   });
 
-  it('asks before the page is left with an inline slot draft not yet saved', async () => {
+  it('asks nothing before the page is left with an inline slot draft, as with every fact (§3.1)', async () => {
     renderDetail({ present: ['acme_erp'] });
     const unload = (): boolean => {
       const event = new Event('beforeunload', { cancelable: true });
@@ -406,11 +422,20 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
       return event.defaultPrevented;
     };
     await userEvent.click(await slotPencil());
-    expect(unload()).toBe(false);
     fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-1' } });
-    await waitFor(() => expect(unload()).toBe(true));
-    await userEvent.click(screen.getByRole('button', { name: core('common.action.cancel') }));
-    await waitFor(() => expect(unload()).toBe(false));
+    expect(unload()).toBe(false);
+  });
+
+  it('says a slot change discarded with its module in the sidebar, outside the slot that left', async () => {
+    patchSpy.mockRejectedValue(
+      new RealApiError(422, { error: { code: 'COMMAND_EXTENSION_UNCLAIMED', message: 'No module claims it.', requestId: 'r', details: [{ path: 'extensions.acme_erp', issue: 'x' }] } } as never),
+    );
+    renderDetail({ present: ['acme_erp'] });
+    await userEvent.click(await slotPencil());
+    fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-1' } });
+    await saveSlot();
+    const sentence = core('saveSession.notice.moduleOff', { label: 'ERP deal number' });
+    await waitFor(() => expect(screen.getAllByText(sentence).length).toBeGreaterThanOrEqual(2));
   });
 
   it('opens the Overview tab when a slot save’s refusal names the description', async () => {

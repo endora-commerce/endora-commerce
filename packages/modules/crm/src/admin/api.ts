@@ -204,9 +204,17 @@ export const crmApi = {
     id: string,
     body: AdminUpdateOpportunityBody,
     version: number,
+    /**
+     * The modules whose slot fields the screen renders, comma-separated: the
+     * answer then carries their values, as the detail read does
+     * (`specs/193-admin-form-extensions/` `field-slots.md` §4). Empty, the
+     * request is the one it always was.
+     */
+    extensions = '',
   ): Promise<OpportunityDetail> {
+    const query = extensions === '' ? '' : `?extensions=${encodeURIComponent(extensions)}`;
     return data(
-      apiClient.patch<{ data: OpportunityDetail }>(`${BASE}/opportunities/${id}`, body, {
+      apiClient.patch<{ data: OpportunityDetail }>(`${BASE}/opportunities/${id}${query}`, body, {
         headers: { 'If-Match': `"${version}"` },
       }),
     );

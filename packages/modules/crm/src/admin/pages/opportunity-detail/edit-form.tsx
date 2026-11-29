@@ -3,6 +3,7 @@ import { OPPORTUNITY_FIELD_SET, OPPORTUNITY_FORMS, type OpportunityDetail } from
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { Input } from '@endora-commerce/admin-kit/ui';
 import {
+  DeclaredFormNotices,
   DeclaredFormProvider,
   DeclaredFormSection,
   InlineEdit,
@@ -253,8 +254,6 @@ export interface OpportunityEditFormProps {
    * the detail is read with as `?extensions=`; `''` with none (D-300.1).
    */
   readonly onExtensionModules: (modules: string) => void;
-  /** Whether an inline slot field holds a draft not yet saved — the screen's unsaved-changes prompt. */
-  readonly onPendingChange: (pending: boolean) => void;
   /** Bring a field into view: the description lives on the Overview tab. */
   readonly onReveal: (key: string) => void;
   readonly children: ReactNode;
@@ -307,13 +306,14 @@ export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode 
       mode: 'inline',
       save: async (moduleId, key, value) => {
         try {
+          // The answer carries the rendered modules' values (`?extensions=`):
+          // the screen takes the saved value from it.
           await update({ extensions: { [moduleId]: { [key]: value } } });
         } catch (failure) {
           // A refusal naming the description shows its tab, where the fact is.
           if (refusedKeys(failure).includes('description')) onReveal('description');
           throw failure;
         }
-        await reload();
       },
     },
     render: {
@@ -401,11 +401,7 @@ export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode 
   });
 
   const modules = declared.extensionModules.join(',');
-  const { onExtensionModules, onPendingChange } = props;
-  const pending = declared.inlineDraftsPending;
-  useEffect(() => {
-    onPendingChange(pending);
-  }, [pending, onPendingChange]);
+  const { onExtensionModules } = props;
   useEffect(() => {
     onExtensionModules(modules);
   }, [modules, onExtensionModules]);
@@ -432,4 +428,16 @@ export function OpportunityFormSection(props: {
   const form = useContext(EditFormContext);
   if (form === null) return <>{props.fallback}</>;
   return <DeclaredFormSection section={props.section} {...(props.className === undefined ? {} : { className: props.className })} />;
+}
+
+/**
+ * The form's module notices (`field-slots.md` §3.1): a slot field's change that
+ * was discarded because its module was switched off. Drawn where the screen
+ * keeps it whatever the slots do, never inside a slot that leaves with its
+ * module; nothing outside the form.
+ */
+export function OpportunityFormNotices(): ReactNode {
+  const form = useContext(EditFormContext);
+  if (form === null) return null;
+  return <DeclaredFormNotices />;
 }

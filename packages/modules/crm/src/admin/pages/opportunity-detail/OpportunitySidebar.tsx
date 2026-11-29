@@ -12,6 +12,7 @@ import { NO_VALUE } from '../../lib/labels.js';
 import {
   ContactFact,
   ExpectedCloseDateFact,
+  OpportunityFormNotices,
   OpportunityFormSection,
   SalesChannelFact,
 } from './edit-form.js';
@@ -186,6 +187,11 @@ export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
           ) : null}
         </dl>
       </FactGroup>
+
+      {/* `specs/193-admin-form-extensions/` §3.1 — a slot change discarded with its module, said where it stays. */}
+      <div className="pt-5 empty:hidden">
+        <OpportunityFormNotices />
+      </div>
 
       {zoneShown ? (
         <div className="space-y-(--section-gap) pt-5">

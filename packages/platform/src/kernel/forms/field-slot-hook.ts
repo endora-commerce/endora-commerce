@@ -56,6 +56,25 @@ function invalid(moduleId: string, issues: readonly { readonly path: readonly Pr
   return new HttpError(422, ERROR_CODES.FIELD_SLOT_INPUT_INVALID, FIELD_RULE_ERROR_MESSAGES.FIELD_SLOT_INPUT_INVALID, details);
 }
 
+/**
+ * `422 FIELD_SLOT_INPUT_INVALID` for a slot module's own refusal in `write`
+ * (`specs/193-admin-form-extensions/` `contracts/field-slots.md` §4,
+ * D-300.59): a cross-key invariant checked against the stored row merged with
+ * the incoming keys. One `details[]` entry per key, in the order given, at
+ * `extensions.<moduleId>.<key>` — the shape a schema refusal has, so the admin
+ * kit says it at the field that was saved.
+ *
+ * ```ts
+ * if (merged.to < merged.from) throw fieldSlotInputInvalid(ctx.module.id, [{ key: 'to', message: 'The end comes after the start.' }]);
+ * ```
+ */
+export function fieldSlotInputInvalid(moduleId: string, issues: readonly { readonly key: string; readonly message: string }[]): HttpError {
+  return invalid(
+    moduleId,
+    issues.map((issue) => ({ path: [issue.key], message: issue.message })),
+  );
+}
+
 export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): CommandHookEntry[] {
   const handler = async (ctx: CommandHookContext<unknown>): Promise<void> => {
     if (ctx.extension === undefined) return;

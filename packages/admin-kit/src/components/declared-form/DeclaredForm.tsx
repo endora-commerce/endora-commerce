@@ -72,7 +72,9 @@ import {
 } from '@endora-commerce/contracts';
 
 import { useTranslationContext } from '../../i18n/TranslationProvider.js';
+import { ApiError } from '../../lib/api-client.js';
 import { useAuth } from '../../lib/auth.js';
+import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
 import { declaredFormLayout } from '../../lib/forms/layout.js';
@@ -213,12 +215,6 @@ export interface DeclaredFormController {
   readonly errors: Readonly<Record<string, string>>;
   /** Discarded-change notices: a slot's module switched off with an unsaved value. */
   readonly notices: readonly string[];
-  /**
-   * With `slotSave: { mode: 'inline' }`: whether a slot field is open with a
-   * draft not yet saved — what the host's unsaved-changes prompt asks about.
-   * Always `false` otherwise (the staged values are the host's to count).
-   */
-  readonly inlineDraftsPending: boolean;
   /** `{ core, extensions }` for the host's request (`field-slots.md` §3). */
   submission(): DeclaredFormSubmission;
   /** Run the client rules; show and return whether the submission passes them. */
@@ -361,24 +357,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   const slotValues = useMemo(() => ({ ...loadedSlots, ...staged }), [loadedSlots, staged]);
 
   const [dropped, setDropped] = useState<ReadonlySet<string>>(() => new Set());
-  // D-300.59 — the inline slot fields open with a draft, by wire key.
-  const [inlineDrafts, setInlineDrafts] = useState<ReadonlySet<string>>(() => new Set());
-  const draftReporters = useRef(new Map<string, (pending: boolean) => void>());
-  const draftReporterOf = (wire: string): ((pending: boolean) => void) => {
-    let reporter = draftReporters.current.get(wire);
-    if (reporter === undefined) {
-      reporter = (pending: boolean): void =>
-        setInlineDrafts((current) => {
-          if (current.has(wire) === pending) return current;
-          const next = new Set(current);
-          if (pending) next.add(wire);
-          else next.delete(wire);
-          return next;
-        });
-      draftReporters.current.set(wire, reporter);
-    }
-    return reporter;
-  };
+  // D-300.59 — inline slot fields whose save found their module gone
+  // (`COMMAND_EXTENSION_UNCLAIMED`): their place keeps the module-off notice.
+  const [discarded, setDiscarded] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const touched = useRef(new Set<string>());
 
@@ -389,8 +370,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // Presence and permission decided before any chunk is loaded (as `useAdminZone`).
   const slots = formSlots.filter(
     (slot) =>
-      !dropped.has(slot.module) &&
-      isVisible({ module: slot.module, ...(slot.requiredPermission === undefined ? {} : { requiredPermission: slot.requiredPermission }) }),
+      discarded.has(wireOf(slot)) ||
+      (!dropped.has(slot.module) &&
+        isVisible({ module: slot.module, ...(slot.requiredPermission === undefined ? {} : { requiredPermission: slot.requiredPermission }) })),
   );
   const slotByWire = new Map(slots.map((slot) => [wireOf(slot), slot]));
   const extensionModules = [...new Set(slots.map((slot) => slot.module))].sort();
@@ -606,10 +588,48 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // A slot whose module left — switched off, or refused as unclaimed — with a
   // value the operator staged: its change is discarded, and the form says so
   // with the save session's own sentence.
-  const notices = formSlots
-    .filter((slot) => (dropped.has(slot.module) || !isPresent(slot.module)) && Object.prototype.hasOwnProperty.call(staged, wireOf(slot)))
-    .filter((slot) => fieldValueChanged(own(loadedSlots, wireOf(slot)), own(staged, wireOf(slot))))
-    .map((slot) => t('core', 'saveSession.notice.moduleOff', { label: slotLabel(slot) }));
+  const moduleOffNotice = (slot: OwnedFieldContribution): string => t('core', 'saveSession.notice.moduleOff', { label: slotLabel(slot) });
+  const notices = [
+    ...formSlots
+      .filter((slot) => (dropped.has(slot.module) || !isPresent(slot.module)) && Object.prototype.hasOwnProperty.call(staged, wireOf(slot)))
+      .filter((slot) => fieldValueChanged(own(loadedSlots, wireOf(slot)), own(staged, wireOf(slot)))),
+    // An inline save that found its module gone: its change was discarded too.
+    ...formSlots.filter((slot) => discarded.has(wireOf(slot))),
+  ].map(moduleOffNotice);
+
+  /**
+   * D-300.59, `field-slots.md` §3.1 — an inline slot save's refusal as the
+   * sentence its editor shows: the platform's sentence for a write the
+   * operator may not make; every `details[]` entry of the slot's module, in
+   * order — a cross-key entry on another key included — on the field that was
+   * saved; otherwise the rejection itself (a host's 409 sentence). A save that
+   * finds its module gone leaves the module-off notice in the field's place.
+   */
+  const inlineSave = (slot: OwnedFieldContribution) => async (next: unknown): Promise<void> => {
+    try {
+      await options.slotSave!.save(slot.module, slot.key, next);
+    } catch (failure) {
+      const envelope = failure instanceof ApiError ? (failure.envelope.error as { code?: string; details?: unknown }) : null;
+      if (envelope?.code === 'COMMAND_EXTENSION_UNCLAIMED') {
+        setDiscarded((current) => new Set([...current, wireOf(slot)]));
+        setDropped((current) => new Set([...current, slot.module]));
+        void refreshPresence();
+        throw failure;
+      }
+      const details = Array.isArray(envelope?.details) ? (envelope.details as Array<Record<string, unknown>>) : [];
+      if (envelope?.code === 'FIELD_WRITE_FORBIDDEN') {
+        const reason = details.find((entry) => typeof entry['reason'] === 'string')?.['reason'];
+        throw new Error(t('_lifecycle', reason === 'api-key-scopes-unresolved' ? 'fieldRules.writeForbidden.apiKeyScopesUnresolved' : 'fieldRules.writeForbidden.missingPermission'));
+      }
+      const prefix = `extensions.${slot.module}`;
+      const sentences = details
+        .filter((entry) => typeof entry['path'] === 'string' && (entry['path'] === prefix || (entry['path'] as string).startsWith(`${prefix}.`)))
+        .map((entry) => (typeof entry['message'] === 'string' ? entry['message'] : typeof entry['issue'] === 'string' ? entry['issue'] : null))
+        .filter((sentence): sentence is string => sentence !== null && sentence !== '');
+      if (sentences.length > 0) throw new Error(sentences.join(' '));
+      throw failure;
+    }
+  };
 
   // --- rendering ------------------------------------------------------------------
   const controlFor = (field: EffectiveField | undefined): { readonly id: string; readonly component: AnyComponent | ComponentType<DeclaredControlProps>; readonly module: string | null } | null => {
@@ -626,6 +646,13 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     if (kind === 'slot') {
       const slot = slotByWire.get(key);
       if (slot === undefined) return null;
+      if (discarded.has(key)) {
+        return (
+          <Alert variant="warning" live="polite">
+            <AlertDescription>{moduleOffNotice(slot)}</AlertDescription>
+          </Alert>
+        );
+      }
       return (
         <DeclaredSlotField
           formId={form.id}
@@ -639,14 +666,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           error={errors[key]}
           formValues={options.values}
           onChange={(next) => setSlot(key, next, 'operator')}
-          {...(options.slotSave === undefined
-            ? {}
-            : {
-                inline: {
-                  save: (next: unknown) => options.slotSave!.save(slot.module, slot.key, next),
-                  onDraftChange: draftReporterOf(key),
-                },
-              })}
+          {...(options.slotSave === undefined ? {} : { inline: { save: inlineSave(slot), language } })}
         />
       );
     }
@@ -687,7 +707,6 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     extensionModules,
     errors,
     notices,
-    inlineDraftsPending: options.slotSave !== undefined && inlineDrafts.size > 0,
     submission,
     validate,
     check,
@@ -796,76 +815,86 @@ interface DeclaredSlotFieldProps {
   /** `slotSave: { mode: 'inline' }` — the field is edited like a fact (D-300.59). */
   readonly inline?: {
     readonly save: (next: unknown) => Promise<void>;
-    readonly onDraftChange: (pending: boolean) => void;
+    /** The reader's language, for the display's numbers and dates. */
+    readonly language: string;
   };
 }
 
-const NO_CHANGE = (): void => undefined;
+/** `field-slots.md` §3.1 — a slot value in display mode, by the contribution's `type`. */
+function slotDisplayText(type: string, value: unknown, language: string, yesNo: (value: boolean) => string): string {
+  if (isEmptyFieldValue(value)) return EMPTY_FACT;
+  if (Array.isArray(value)) return value.map((entry) => slotDisplayText(type.replace(/\[\]$/u, ''), entry, language, yesNo)).join(', ');
+  switch (type) {
+    case 'integer':
+    case 'decimal': {
+      const number = typeof value === 'number' ? value : Number(value);
+      return Number.isFinite(number) ? new Intl.NumberFormat(language).format(number) : String(value);
+    }
+    case 'boolean':
+      return yesNo(value === true);
+    case 'date':
+      return formatDate(String(value), language);
+    case 'datetime':
+      return formatDateTime(String(value), language);
+    default:
+      return typeof value === 'string' ? value : JSON.stringify(value);
+  }
+}
+
+/** The kit's empty fact. */
+const EMPTY_FACT = '—';
 
 /** A slot field: the kit renders the label, help and error; the module's component the input only. */
 function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
   const Component = lazyComponentOf(props.slot.component) as unknown as ComponentType<FieldSlotProps>;
-  const labelTextId = useId();
+  const { t } = useTranslationContext();
   if (props.inline !== undefined) {
     const { inline } = props;
-    const wire = `${props.slot.module}.${props.slot.key}`;
-    const slotComponent = (value: unknown, readOnly: boolean, control: FormFieldControlProps, onChange: (next: unknown) => void): ReactNode => (
+    const type = props.slot.type;
+    // A composite or a list is drawn as a group: its label names it.
+    const group = type === 'composite' || type.endsWith('[]');
+    const Display = props.slot.display === undefined ? null : (lazyComponentOf(props.slot.display) as unknown as ComponentType<{ value: unknown }>);
+    const boundary = (child: ReactNode): ReactNode => (
       <ZoneErrorBoundary module={props.slot.module} zone={`field:${props.formId}`}>
-        <Suspense fallback={null}>
-          <Component
-            formId={props.formId}
-            mode={props.mode}
-            recordId={props.recordId}
-            value={value}
-            onChange={onChange}
-            readOnly={readOnly}
-            error={undefined}
-            control={control}
-            formValues={props.formValues}
-          />
-        </Suspense>
+        <Suspense fallback={null}>{child}</Suspense>
       </ZoneErrorBoundary>
     );
     return (
-      <div>
-        <p id={labelTextId} className="text-xs text-muted-foreground">
-          {props.label}
-        </p>
-        <InlineEdit<unknown>
-          label={props.label}
-          labelVisible={false}
-          canEdit={!props.readOnly}
-          {...(props.help === undefined ? {} : { help: props.help })}
-          onDraftChange={inline.onDraftChange}
-          // The display is the slot component itself, read-only and named by the label above.
-          display={slotComponent(props.value, true, { id: `${labelTextId}-value`, 'aria-labelledby': labelTextId } as FormFieldControlProps, NO_CHANGE)}
-          initial={(): unknown => props.value}
-          unchanged={(draft): boolean => !fieldValueChanged(props.value, draft)}
-          save={async (draft): Promise<void> => {
-            try {
-              await inline.save(draft);
-            } catch (failure) {
-              // The refusal's own sentence for this slot, when its details name it.
-              const mapped = mapDeclaredFormError(failure, [wire]);
-              const sentence = mapped?.fields[wire];
-              if (sentence !== undefined) throw new Error(sentence);
-              throw failure;
-            }
-          }}
-          editor={({ id, draft, setDraft, errorId, describedBy }): ReactNode =>
-            slotComponent(
-              draft,
-              false,
-              {
+      <InlineEdit<unknown>
+        label={props.label}
+        canEdit={!props.readOnly}
+        group={group}
+        {...(props.help === undefined ? {} : { help: props.help })}
+        // Display is text, as a fact's is — never a disabled control (§3.1).
+        display={
+          Display === null
+            ? slotDisplayText(type, props.value, inline.language, (yes) => t('core', yes ? 'customFields.value.yes' : 'customFields.value.no'))
+            : boundary(<Display value={props.value} />)
+        }
+        initial={(): unknown => props.value}
+        unchanged={(draft): boolean => !fieldValueChanged(props.value, draft)}
+        save={inline.save}
+        editor={({ id, labelId, draft, setDraft, errorId, describedBy }): ReactNode =>
+          boundary(
+            <Component
+              formId={props.formId}
+              mode={props.mode}
+              recordId={props.recordId}
+              value={draft}
+              onChange={setDraft}
+              readOnly={false}
+              error={undefined}
+              control={{
                 id,
+                ...(group ? { 'aria-labelledby': labelId } : {}),
                 ...(describedBy === undefined ? {} : { 'aria-describedby': describedBy }),
                 ...(errorId === undefined ? {} : { 'aria-invalid': true as const }),
-              },
-              setDraft,
-            )
-          }
-        />
-      </div>
+              }}
+              formValues={props.formValues}
+            />,
+          )
+        }
+      />
     );
   }
   return (

@@ -360,7 +360,7 @@ export type {
   FieldSetRegistration,
   FieldSetWriter,
 } from './forms/types.js';
-export { fieldSlotHook, type FieldSlotHookSpec } from './forms/field-slot-hook.js';
+export { fieldSlotHook, fieldSlotInputInvalid, type FieldSlotHookSpec } from './forms/field-slot-hook.js';
 export type {
   ColumnExtension,
   ColumnExtensionInput,

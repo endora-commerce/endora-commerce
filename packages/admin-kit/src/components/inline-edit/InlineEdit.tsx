@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { Pencil } from 'lucide-react';
 import { Button } from '../../ui/button.js';
+import { HelpTip } from '../../ui/help-tip.js';
 import { cn } from '../../lib/utils.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 
@@ -20,9 +21,9 @@ export interface InlineEditorProps<T> {
   /** The id of the line that says what is wrong, while something is. */
   errorId: string | undefined;
   /**
-   * Every id that describes the control — the line that says what is wrong,
-   * then the field's {@link InlineEditProps.help} line — for its
-   * `aria-describedby`; `undefined` when there is none.
+   * Every id that describes the control — the field's
+   * {@link InlineEditProps.help}, then the line that says what is wrong — for
+   * its `aria-describedby`; `undefined` when there is none.
    */
   describedBy: string | undefined;
   /** Save now — for a control whose own key saves (a formatted field's Ctrl/Cmd + Enter). */
@@ -59,17 +60,13 @@ export interface InlineEditProps<T> {
    */
   group?: boolean;
   /**
-   * A line of help under the field (`specs/193-admin-form-extensions/`
-   * D-300.59 — an override's help on a fact). It describes the *Edit* button
-   * and, through the editor's `describedBy`, the open control.
+   * Help for the field (`specs/193-admin-form-extensions/` D-300.59 — an
+   * override's help on a fact, a slot's help): behind a help tip beside the
+   * label, as `FormField`'s help is, because it may be longer than a line. Its
+   * text, `<labelId>-help`, describes the *Edit* button and, through the
+   * editor's `describedBy`, the open control.
    */
   help?: ReactNode;
-  /**
-   * Told whether the field holds an edit not yet saved — open, with a draft
-   * other than the value — each time that changes: what a screen's
-   * unsaved-changes prompt asks about.
-   */
-  onDraftChange?: (pending: boolean) => void;
   className?: string;
 }
 
@@ -110,7 +107,6 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
     labelVisible = true,
     group = false,
     help,
-    onDraftChange,
     className,
   } = props;
   const t = useTranslation('core');
@@ -118,7 +114,7 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
   const controlId = `${baseId}-control`;
   const labelId = `${baseId}-label`;
   const errorId = `${baseId}-error`;
-  const helpId = `${baseId}-help`;
+  const helpId = `${labelId}-help`;
   const hasHelp = help !== undefined && help !== null && help !== false;
   // A draft may itself be `null` — a cleared contact, no Sales Channel — so
   // whether the field is open is its own state.
@@ -148,21 +144,6 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       pencil.current?.focus();
     }
   }, [editing, controlId]);
-
-  const pending = editing && draft !== null && !(unchanged?.(draft as T) ?? false);
-  const reported = useRef(false);
-  useEffect(() => {
-    if (reported.current === pending) return;
-    reported.current = pending;
-    onDraftChange?.(pending);
-  }, [pending, onDraftChange]);
-  // A field that goes away holding a draft says it no longer does.
-  useEffect(
-    () => () => {
-      if (reported.current) onDraftChange?.(false);
-    },
-    [onDraftChange],
-  );
 
   const open = (): void => {
     setProblem(null);
@@ -216,12 +197,34 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       </label>
     )
   ) : labelVisible ? (
-    <p className="text-xs text-muted-foreground">{label}</p>
+    <p id={labelId} className="text-xs text-muted-foreground">
+      {label}
+    </p>
+  ) : hasHelp ? (
+    // The tip's subject, when no label is drawn: what the field is.
+    <span id={labelId} className="sr-only">
+      {label}
+    </span>
+  ) : null;
+  const helpTip = hasHelp ? <HelpTip subjectId={labelId}>{help}</HelpTip> : null;
+  // The help's text, what the Edit button and the control are described by.
+  const helpText = hasHelp ? (
+    <span id={helpId} className="sr-only">
+      {help}
+    </span>
   ) : null;
 
   return (
     <div ref={region} className={className}>
-      {labelElement}
+      {hasHelp && labelVisible ? (
+        <div className="flex items-center gap-1.5">
+          {labelElement}
+          {helpTip}
+        </div>
+      ) : (
+        labelElement
+      )}
+      {helpText}
       {editing ? (
         <form
           ref={form}
@@ -248,7 +251,7 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
             },
             busy,
             errorId: problem ? errorId : undefined,
-            describedBy: [problem ? errorId : null, hasHelp ? helpId : null].filter(Boolean).join(' ') || undefined,
+            describedBy: [hasHelp ? helpId : null, problem ? errorId : null].filter(Boolean).join(' ') || undefined,
             submit: () => void submit(),
           })}
           {problem ? (
@@ -275,6 +278,7 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       ) : (
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{display}</div>
+          {hasHelp && !labelVisible ? helpTip : null}
           {canEdit ? (
             <InlineEditPencil
               ref={pencil}
@@ -286,11 +290,6 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
           ) : null}
         </div>
       )}
-      {hasHelp ? (
-        <p id={helpId} className="mt-1 text-xs text-muted-foreground">
-          {help}
-        </p>
-      ) : null}
       {/* Mounted before it has text, so the announcement is reliable. */}
       <p role="status" className="sr-only">
         {notice}

@@ -149,3 +149,26 @@ describe('fieldSlotHook (193 T022)', () => {
     expect(noted).toEqual([['code']]);
   });
 });
+
+describe('fieldSlotInputInvalid — a cross-key refusal in write (field-slots.md §4, D-300.59)', () => {
+  it('builds the platform’s 422 FIELD_SLOT_INPUT_INVALID, one detail per key, in order', async () => {
+    const { fieldSlotInputInvalid } = await import('./field-slot-hook.js');
+    const error = fieldSlotInputInvalid('acme_erp', [
+      { key: 'to', message: 'The end comes after the start.' },
+      { key: 'from', message: 'The start comes before the end.' },
+    ]);
+    expect(error).toMatchObject({
+      statusCode: 422,
+      code: 'FIELD_SLOT_INPUT_INVALID',
+      details: [
+        { path: 'extensions.acme_erp.to', issue: 'The end comes after the start.' },
+        { path: 'extensions.acme_erp.from', issue: 'The start comes before the end.' },
+      ],
+    });
+  });
+
+  it('is published on the kernel barrel', async () => {
+    const kernel = await import('../index.js');
+    expect(typeof (kernel as Record<string, unknown>)['fieldSlotInputInvalid']).toBe('function');
+  });
+});

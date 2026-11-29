@@ -9,8 +9,12 @@ export type CrmNotificationKind =
   | 'crm.opportunity.message'
   | 'crm.opportunity.mention'
   | 'crm.opportunity.event_reminder'
-  /** `specs/193-admin-form-extensions/` D-300.60 — a field rule refused a placed document's Opportunity. */
-  | 'crm.opportunity.auto_create_refused';
+  /**
+   * `specs/193-admin-form-extensions/` D-300.60 — a field rule refused the
+   * Opportunity a placed document was owed. About the document: it carries no
+   * Opportunity.
+   */
+  | 'opportunity_auto_create_refused';
 
 /**
  * What a bell entry says, twice over: the finished English sentence, and the
@@ -25,11 +29,14 @@ export type CrmNotificationKind =
 export interface CrmNotificationText {
   title: string;
   titleMessage: AdminNotificationMessage;
+  /** A second sentence, for an entry that has one (the refused automatic creation). */
+  body?: string;
+  bodyMessage?: AdminNotificationMessage;
 }
 
-const message = (key: string, params: Record<string, string>): AdminNotificationMessage => ({
+const message = (key: string, params: Record<string, string>, part: 'title' | 'body' = 'title'): AdminNotificationMessage => ({
   scope: 'crm',
-  key: `notifications.${key}.title`,
+  key: `notifications.${key}.${part}`,
   params,
 });
 
@@ -75,21 +82,17 @@ export const crmNotificationText = {
           titleMessage: message('mentionByAuthor', { author: authorName, number }),
         },
   /**
-   * D-300.60 — the Opportunity a placed document was owed was refused by a
-   * deployment's field rule. Names the document by its kind and number (its
-   * id when the number is not known), and nothing else; the link opens *New
-   * opportunity* for it.
+   * D-300.60 — a field rule refused the Opportunity a placed document was
+   * owed. **The one sentence that names a document's number rather than an
+   * Opportunity's**, and nothing else: there is no Opportunity to name, and a
+   * number is still never a name or a text.
    */
-  autoCreateRefused: (kind: OpportunityDocumentKind, number: string): CrmNotificationText =>
-    kind === 'order'
-      ? {
-          title: `Order ${number} has no opportunity: a field rule refused the one created for it`,
-          titleMessage: message('autoCreateRefusedOrder', { number }),
-        }
-      : {
-          title: `Quote request ${number} has no opportunity: a field rule refused the one created for it`,
-          titleMessage: message('autoCreateRefusedQuoteRequest', { number }),
-        },
+  opportunityAutoCreateRefused: (documentNumber: string): CrmNotificationText => ({
+    title: `No opportunity was created for ${documentNumber}`,
+    titleMessage: message('opportunityAutoCreateRefused', { documentNumber }),
+    body: `A field rule refused the opportunity created automatically for ${documentNumber}. Create it by hand once the rule allows it.`,
+    bodyMessage: message('opportunityAutoCreateRefused', { documentNumber }, 'body'),
+  }),
   eventReminder: (event: { name: string; when: string; number: string; allDay: boolean }): CrmNotificationText => {
     const { name, when, number } = event;
     return event.allDay
@@ -104,21 +107,37 @@ export const crmNotificationText = {
   },
 };
 
-export interface CrmNotification extends CrmNotificationText {
-  kind: CrmNotificationKind;
+/** A bell entry about an Opportunity. */
+export interface CrmOpportunityNotification extends CrmNotificationText {
+  kind: Exclude<CrmNotificationKind, 'opportunity_auto_create_refused'>;
   /** The administrator the bell entry is for. */
   targetAdminUserId: string;
-  /** The Opportunity the entry is about; `''` when it is about a document that has none (`subject`). */
   opportunityId: string;
-  /**
-   * An entry about something other than an Opportunity — a placed document
-   * whose Opportunity a field rule refused (D-300.60): its type, id and where
-   * the link leads. Absent, the entry is about `opportunityId`.
-   */
-  subject?: { readonly type: string; readonly id: string; readonly linkPath: string };
   /** The Event the entry is about: the link then opens the Opportunity on its Events tab, with that Event marked. */
   eventId?: string;
 }
+
+/**
+ * D-300.60 — the bell entry about a placed document a field rule left without
+ * its Opportunity. It links to the document while the document's module is
+ * present.
+ */
+export interface CrmDocumentNotification extends CrmNotificationText {
+  kind: 'opportunity_auto_create_refused';
+  targetAdminUserId: string;
+  documentKind: OpportunityDocumentKind;
+  documentId: string;
+  documentNumber: string;
+  organizationId: string;
+}
+
+export type CrmNotification = CrmOpportunityNotification | CrmDocumentNotification;
+
+/** Where a document's admin page is, and the module it belongs to. */
+const DOCUMENT_PAGES: Readonly<Record<OpportunityDocumentKind, { readonly module: string; readonly path: (id: string) => string }>> = {
+  order: { module: 'orders', path: (id) => `/orders/${id}` },
+  quote_request: { module: 'quote_requests', path: (id) => `/quote-requests/${id}` },
+};
 
 export interface CrmNotifier {
   notify(notification: CrmNotification): Promise<CrmNotificationOutcome>;
@@ -167,21 +186,41 @@ export function bellTitle(sentence: string): string {
  * `catalog`'s recorder is and for its reason: `check:port-catches` follows the
  * port through the value.
  */
-export function createCrmNotifier(adminNotifications: AdminNotificationRecordPort): CrmNotifier {
+export function createCrmNotifier(
+  adminNotifications: AdminNotificationRecordPort,
+  /** Whether a module is present — the platform's effective state; a test's own. */
+  isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
+): CrmNotifier {
   return {
     async notify(notification: CrmNotification): Promise<CrmNotificationOutcome> {
-      if (!effectiveState.isPresent('admin_notifications')) return 'not-present';
+      if (!isPresent('admin_notifications')) return 'not-present';
+      const text = {
+        title: bellTitle(notification.title),
+        titleMessage: notification.titleMessage,
+        ...(notification.body === undefined ? {} : { body: notification.body }),
+        ...(notification.bodyMessage === undefined ? {} : { bodyMessage: notification.bodyMessage }),
+      };
+      if (notification.kind === 'opportunity_auto_create_refused') {
+        const page = DOCUMENT_PAGES[notification.documentKind];
+        await adminNotifications.record({
+          audience: 'admin_user',
+          targetAdminUserId: notification.targetAdminUserId,
+          kind: notification.kind,
+          subjectType: notification.documentKind,
+          subjectId: notification.documentId,
+          ...text,
+          linkPath: isPresent(page.module) ? page.path(notification.documentId) : null,
+        });
+        return 'recorded';
+      }
       await adminNotifications.record({
         audience: 'admin_user',
         targetAdminUserId: notification.targetAdminUserId,
         kind: notification.kind,
-        subjectType: notification.subject?.type ?? 'crm_opportunity',
-        subjectId: notification.subject?.id ?? notification.opportunityId,
-        title: bellTitle(notification.title),
-        titleMessage: notification.titleMessage,
-        linkPath:
-          notification.subject?.linkPath ??
-          opportunityLinkPath(notification.opportunityId, notification.eventId ? { eventId: notification.eventId } : {}),
+        subjectType: 'crm_opportunity',
+        subjectId: notification.opportunityId,
+        ...text,
+        linkPath: opportunityLinkPath(notification.opportunityId, notification.eventId ? { eventId: notification.eventId } : {}),
       });
       return 'recorded';
     },

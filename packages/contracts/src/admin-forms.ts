@@ -903,6 +903,13 @@ export const AdminFieldContributionSchema = z.object({
 export interface AdminFieldContribution extends z.infer<typeof AdminFieldContributionSchema> {
   /** Default export: `ComponentType<FieldSlotProps<T>>`. */
   readonly component: AdminComponentFactory;
+  /**
+   * `specs/193-admin-form-extensions/` `field-slots.md` §3.1 — optional; the
+   * value as an inline-edit host shows it in display mode. Default export:
+   * `ComponentType<{ value: T | undefined }>`. Absent, the kit formats the
+   * value by `type`.
+   */
+  readonly display?: AdminComponentFactory;
 }
 
 /**
@@ -911,6 +918,8 @@ export interface AdminFieldContribution extends z.infer<typeof AdminFieldContrib
  */
 export interface FieldSlotControlProps {
   readonly id: string;
+  /** The field's label, for a group editor in an inline-edit host (§3.1). */
+  readonly 'aria-labelledby'?: string;
   readonly 'aria-describedby'?: string;
   readonly 'aria-invalid'?: true;
   readonly 'aria-required'?: true;

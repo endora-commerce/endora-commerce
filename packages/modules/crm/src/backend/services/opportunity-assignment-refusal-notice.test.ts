@@ -37,17 +37,16 @@ describe('the refusal notice of an automatic creation (D-300.60)', () => {
     });
     expect(sent).toEqual([
       expect.objectContaining({
-        kind: 'crm.opportunity.auto_create_refused',
+        kind: 'opportunity_auto_create_refused',
         targetAdminUserId: REP,
-        subject: {
-          type: 'order',
-          id: ORDER,
-          linkPath: `/crm/opportunities/new?organizationId=${ORG}&linkDocumentKind=order&linkDocumentId=${ORDER}`,
-        },
-        title: 'Order ZAM/2026/000193 has no opportunity: a field rule refused the one created for it',
-        titleMessage: { scope: 'crm', key: 'notifications.autoCreateRefusedOrder.title', params: { number: 'ZAM/2026/000193' } },
+        documentKind: 'order',
+        documentId: ORDER,
+        documentNumber: 'ZAM/2026/000193',
+        organizationId: ORG,
+        title: 'No opportunity was created for ZAM/2026/000193',
       }),
     ]);
+    expect(sent[0]).not.toHaveProperty('opportunityId');
   });
 
   it('tells nobody when there is no Sales Rep, or one who cannot reach the Organization', async () => {

@@ -190,6 +190,27 @@ describe('extensions on the crm opportunity admin writes and read (193 T050)', (
       expect(observed.at(-1)!.requestId).toBe(updates.at(-1)!.requestId);
     });
 
+    it('serialises two slot saves under one version: the second answers 409, and the version moves on an extensions-only write (§4)', async () => {
+      const read = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${id}`, cookies: CRM_ADMIN });
+      const version = OpportunityDetailResponseSchema.parse(read.json()).data.version;
+      const save = (note: string) =>
+        withFixture(true, () =>
+          h.app.inject({
+            method: 'PATCH',
+            url: `${CRM_API}/opportunities/${id}`,
+            cookies: CRM_ADMIN,
+            headers: { 'if-match': `"${version}"` },
+            payload: { extensions: { [FIXTURE]: { [note]: 'x' } } },
+          }),
+        );
+      const first = await save('first');
+      expect(first.statusCode, first.body).toBe(200);
+      expect(OpportunityDetailResponseSchema.parse(first.json()).data.version).toBe(version + 1);
+      const second = await save('second');
+      expect(second.statusCode, second.body).toBe(409);
+      expect(second.json()).toMatchObject({ error: { code: 'VERSION_CONFLICT' } });
+    });
+
     it('refuses an unclaimed key, and nothing changes', async () => {
       const res = await withFixture(true, () =>
         patch(id, { expectedCloseDate: '2027-06-30', extensions: { nobody_here: { note: 'x' } } }),
@@ -285,6 +306,34 @@ describe('extensions on the crm opportunity admin writes and read (193 T050)', (
       }
       const unknown = await withProbe(() => read(id, '?extensions=nobody_here'));
       expect(OpportunityDetailResponseSchema.parse(unknown.json()).data.extensions).toEqual({});
+    });
+
+    it('answers the PATCH with the requested modules’ values too, so an inline save shows what it saved (§4)', async () => {
+      calls.length = 0;
+      const res = await withProbe(() =>
+        h.app.inject({
+          method: 'PATCH',
+          url: `${CRM_API}/opportunities/${id}?extensions=${PROBE}`,
+          cookies: CRM_ADMIN,
+          payload: { expectedCloseDate: '2027-02-28' },
+        }),
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      const { data } = OpportunityDetailResponseSchema.parse(res.json());
+      expect(data.expectedCloseDate).toBe('2027-02-28');
+      expect(data.extensions).toEqual({ [PROBE]: { erpCode: `ERP-${id.slice(0, 4)}` } });
+      expect(calls).toEqual([[id]]);
+    });
+
+    it('refuses a malformed ?extensions= on the PATCH before anything is written', async () => {
+      const res = await h.app.inject({
+        method: 'PATCH',
+        url: `${CRM_API}/opportunities/${id}?extensions=Not-A-Module`,
+        cookies: CRM_ADMIN,
+        payload: { expectedCloseDate: '2027-03-31' },
+      });
+      expect(res.statusCode, res.body).toBe(400);
+      expect((await h.em().fork().findOne(CrmOpportunity, { id }))?.expectedCloseDate).not.toBe('2027-03-31');
     });
 
     it('answers exactly as before without the parameter', async () => {

@@ -162,21 +162,21 @@ export class OpportunityAssignmentService {
     document: { kind: OpportunityDocumentKind; id: string; number?: string };
   }): Promise<void> {
     const rep = refusal.assignedAdminUserId;
+    // No default Sales Rep: nobody is told, and the warn log is the record.
     if (rep === null) return;
     const { document } = refusal;
-    const create = new URLSearchParams({
-      organizationId: refusal.organizationId,
-      linkDocumentKind: document.kind,
-      linkDocumentId: document.id,
-    });
     await tellAfterCommit(document.id, async () => {
       if (!(await this.deps.canReach(rep, refusal.organizationId))) return;
+      // With the bell off the notifier answers `not-present`, and the warn log is again the record.
+      const documentNumber = document.number ?? document.id;
       await this.deps.notifier.notify({
-        kind: 'crm.opportunity.auto_create_refused',
+        kind: 'opportunity_auto_create_refused',
         targetAdminUserId: rep,
-        opportunityId: '',
-        subject: { type: document.kind, id: document.id, linkPath: `/crm/opportunities/new?${create.toString()}` },
-        ...crmNotificationText.autoCreateRefused(document.kind, document.number ?? document.id),
+        documentKind: document.kind,
+        documentId: document.id,
+        documentNumber,
+        organizationId: refusal.organizationId,
+        ...crmNotificationText.opportunityAutoCreateRefused(documentNumber),
       });
     });
   }

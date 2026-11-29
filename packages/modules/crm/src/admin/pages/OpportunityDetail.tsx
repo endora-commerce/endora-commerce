@@ -15,7 +15,7 @@ import type {
   OpportunityTransitionResult,
   PropagationOutcome,
 } from '@endora-commerce/contracts';
-import { statusBadgeStyle, useAuth, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { statusBadgeStyle, useAuth } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -37,6 +37,7 @@ import { errorMessage } from '../lib/labels.js';
 import { OpportunitySidebar } from './opportunity-detail/OpportunitySidebar.js';
 import { OpportunityTitle } from './opportunity-detail/OpportunityTitle.js';
 import { OpportunityEditForm } from './opportunity-detail/edit-form.js';
+import { OpportunityExtensionModulesContext } from '../lib/use-opportunity-update.js';
 import {
   DEFAULT_TAB_ID,
   EVENTS_TAB_ID,
@@ -164,6 +165,8 @@ export function OpportunityDetail(): ReactNode {
    * Set by the form once it knows them.
    */
   const extensionModules = useRef('');
+  /** The same modules, for every save's `?extensions=` (`OpportunityExtensionModulesContext`). */
+  const [renderedModules, setRenderedModules] = useState('');
   const reload = useCallback(async (): Promise<void> => {
     const current = ++sequence.current;
     setError(null);
@@ -180,9 +183,10 @@ export function OpportunityDetail(): ReactNode {
   }, [id, t]);
 
   /**
-   * An answer of a write — an inline edit, a move, a tag — carries no
-   * `extensions`, and none of those writes changed a slot field: the values on
-   * screen stay until the next read.
+   * An answer of a write takes its slot values with it: the Opportunity's
+   * `PATCH` answers the rendered modules' `extensions` (`field-slots.md` §4).
+   * An answer that carries none — a move, a tag, an assignment, which write
+   * no slot field — leaves the values on screen until the next read.
    */
   const accept = useCallback((next: OpportunityDetailData): void => {
     setOpportunity((previous) =>
@@ -192,19 +196,12 @@ export function OpportunityDetail(): ReactNode {
     );
   }, []);
 
-  /**
-   * `specs/193-admin-form-extensions/` D-300.59 — an inline slot field open
-   * with a draft not yet saved: leaving the page asks first, as every screen
-   * with unsaved changes does (`OrganizationDetail`).
-   */
-  const [slotDraftPending, setSlotDraftPending] = useState(false);
-  useUnsavedChangesPrompt(slotDraftPending);
-
   /** A slot module that became present (or left) after the read: read again with the modules the form renders now. */
   const onExtensionModules = useCallback(
     (modules: string): void => {
       if (extensionModules.current === modules) return;
       extensionModules.current = modules;
+      setRenderedModules(modules);
       void reload();
     },
     [reload],
@@ -362,7 +359,7 @@ export function OpportunityDetail(): ReactNode {
   const items = [...hostItems.slice(0, afterEvents), ...contributedItems, ...hostItems.slice(afterEvents)];
 
   return (
-    <>
+    <OpportunityExtensionModulesContext.Provider value={renderedModules}>
       <OpportunityTitle
         // A title is the operator's and may be one long word: it wraps inside
         // the header instead of pushing the page sideways.
@@ -475,7 +472,6 @@ export function OpportunityDetail(): ReactNode {
         onChange={accept}
         reload={reload}
         onExtensionModules={onExtensionModules}
-        onPendingChange={setSlotDraftPending}
         // The description is the Overview tab's: a refusal naming it shows that tab.
         onReveal={(key): void => {
           if (key === 'description') selectTab(DEFAULT_TAB_ID);
@@ -562,7 +558,7 @@ export function OpportunityDetail(): ReactNode {
         of its own (`chrome="card"`, issue #1437). `crm` names no contributor.
       */}
       <AdminZone name="opportunity.detail.after" props={{ opportunityId: id }} chrome="card" />
-    </>
+    </OpportunityExtensionModulesContext.Provider>
   );
 }
 
