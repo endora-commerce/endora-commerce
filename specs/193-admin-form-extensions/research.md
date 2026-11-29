@@ -2226,7 +2226,8 @@ The designer rejected a single page Save as well.
 - **The admin-kit addition** is specified in `field-slots.md` §3.1, the inline mode:
   - display as text, by `type`, or the contribution's optional `display`;
   - the `InlineEditorProps` to `FormFieldControlProps` mapping;
-  - the help id `<labelId>-help`;
+  - the help behind a `HelpTip` beside the label (a new `help` prop on `InlineEdit`);
+  - `DeclaredFormNotices` rendered outside the per-slot components;
   - no client rules;
   - the mapping of several `details[]` entries and of `403 FIELD_WRITE_FORBIDDEN`;
   - no unsaved guard, as with every fact.
@@ -2247,8 +2248,23 @@ coordinator should hold them against the review's own text.
    `403 FIELD_WRITE_FORBIDDEN` sentence.
 4. **Concurrency.** `useOpportunityUpdate` gives the 409 draft handling. New: the reload of slot
    values with `?extensions=` (above).
-5. **Help and naming.** New: the help line `<labelId>-help` under the fact, referenced by *Edit* and
-   by the control, at 4.5:1 contrast. As with every fact, there is no unsaved guard.
+5. **Help and naming.** New: the help behind a `HelpTip` beside the label, its tip id referenced by
+   *Edit* and the control. Help may be 280 characters against an inline budget of 80 (Selective
+   Attention; the #2037 rule). `InlineEdit` gains a `help` prop that renders the `HelpTip`, used by
+   the slot fields and by `OpportunityValue`, `AssigneeSection` and `TagsSection` for an override's
+   help. As with every fact, there is no unsaved guard.
+
+Two more points from the same review, outside the five:
+- **The module notice.** In inline mode, `DeclaredFormNotices` renders outside any per-slot
+  component, which returns nothing once its module is gone. A save refused with
+  `COMMAND_EXTENSION_UNCLAIMED` shows the notice's sentence on the field it came from.
+- **The create form** (`opportunity.create`), which is not an inline concern:
+  - the host's own checks and `declared.validate()` run together, their errors are merged, and focus
+    goes to the first invalid field;
+  - the live region stays mounted, and focus moves to the message when no field claims the
+    refusal;
+  - tags becomes a `FormField`, or its `HelpTip` is linked to the control and `p.placeholder` is
+    honoured.
 
 **Superseded.** The batch-Save checklist above (items 1 to 8) no longer applies.
 

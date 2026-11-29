@@ -126,9 +126,16 @@ saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
   - `errorId` present → `control['aria-invalid'] = true`.
 
   `value` is the draft, `onChange` sets the draft, and `readOnly` is false while editing.
-- **Help.** A slot's help (`helpKey`, or an operator override per D-300.17) renders as a line under
-  the fact with the id `<labelId>-help`. It is referenced by the *Edit* button in display mode and
-  by the control while editing.
+- **Help.** A slot's help (`helpKey`, or an operator override per D-300.17) sits behind a `HelpTip`
+  beside the label, because help may be up to 280 characters and an inline line has an 80-character
+  budget (`specs/conventions/module-i18n.md`). `InlineEdit` gains a `help` prop that renders the
+  `HelpTip`, whose tip id is referenced (`aria-describedby`) by the *Edit* button in display mode
+  and by the control while editing. The same prop serves the host's own facts that carry an
+  override's help.
+- **Module notices.** `DeclaredFormNotices`, the discarded-change notice for a slot module that is
+  unclaimed or switched off, renders outside every per-slot component, because a per-slot component
+  renders nothing once its module is gone. A save refused with `422 COMMAND_EXTENSION_UNCLAIMED`
+  shows that notice's sentence on the field it came from, and the notice lists the field.
 - **Rules.** Slot fields carry no client rules: the effective rules apply to core keys only, and a
   slot module's schema is server-side. `InlineEdit.validate` is not set, and the server's refusal
   is the sentence.

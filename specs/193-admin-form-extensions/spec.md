@@ -496,7 +496,9 @@ alternatives are in R-30.
   - The admin kit gains an inline mode for `DeclaredSlotField`, wrapping its `InlineEdit`, specified
     in `field-slots.md` §3. It lands in WP-E4's merge request as a WP-C follow-up, with a `minor`
     admin-kit changeset.
-  - An override's help remains a line under the fact, tied by `aria-describedby`.
+  - An override's help sits behind a `HelpTip` beside the label, through a new `help` prop on
+    `InlineEdit`. That covers the slot fields and the host's own facts.
+  - `DeclaredFormNotices` renders outside the per-slot components in inline mode.
   - FR-016 is amended (R-30.1).
 - **D-300.60** *(architect ruling, raised by WP-E4)*: Automatic creation for a placed Order or
   Quote Request stays `crm.opportunity.create`, held to every rule, as XV requires.
