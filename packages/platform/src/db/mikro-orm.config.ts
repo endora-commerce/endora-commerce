@@ -195,7 +195,7 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
   // them; with nothing declared the rules still hold the bindings (M0).
   const entityExtensions = inputs.entityExtensions ?? inputs.migrations.entityExtensions ?? [];
   const owners = entityOwnersOf(inputs);
-  recordActiveEntityExtensions({ extensions: entityExtensions, tables: null });
+  recordActiveEntityExtensions({ extensions: entityExtensions, tables: null, ownership: inputs.migrations.ownership });
   const d2Discovery = schemaExtensionDiscovery(projections.allowed);
 
   return defineConfig({
@@ -217,7 +217,7 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
           moduleOrigins: owners.moduleOrigins,
           projections: projections.allowed,
         });
-        recordActiveEntityExtensions({ extensions: entityExtensions, tables });
+        recordActiveEntityExtensions({ extensions: entityExtensions, tables, ownership: inputs.migrations.ownership });
       },
     },
     // The tenant guard on the write side (D-260/A). One subscriber, over the

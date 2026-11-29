@@ -96,7 +96,7 @@ For each declared table:
 
 | Rule | Finding | `rule` |
 | --- | --- | --- |
-| P1 | the table is not among the rows and `to_regclass(table)` is null | `table-missing` |
+| P1 | the table is not among the rows and `to_regclass(table)` is null — **exempt** when the declaring module is of origin `package`, has no `module_registrations` row, and has none of its owned migrations recorded in `mikro_orm_migrations` (its schema is absent by design after `uninstall --hard` ran its `down()`; issues #1982, #2056) | `table-missing` |
 | P2 | the table exists and is not among the rows (no FK equal to its PK into a host) | `foreign-key-missing` |
 | P3 | the row's `host_table` is not the declared host, or `references_host_pk` is false | `foreign-key-missing` (detail says which) |
 | P4 | `on_delete <> 'c'` | `foreign-key-not-cascade` |
@@ -112,8 +112,12 @@ A row whose table is mapped by an entity of the **host's own owning module** is 
 module keeping a 1:1 table of its own aggregate is ordinary ownership, which E4 forbids declaring and
 this rule therefore never reports.
 
-`P1` costs one extra statement per missing table, on the failure path only. The success path is one
-statement in total (FR-023).
+`P1` costs one extra statement per missing table, on the failure path only, plus one statement for the
+exemption when a `package` module's table is missing (its registration row and its owned migrations,
+read from the configuration's migration ownership). The exemption covers `table-missing` alone: P2 – P4
+and U1 are judged for every package, a row in any state is judged, a core or overlay module is never
+exempt (boot converges it back to `installed`), and without the ownership there is no exemption. The
+list keeps the row with its status. The success path is one statement in total (FR-023).
 
 Physical findings throw `EntityExtensionDriftError` (list of `{ rule, moduleId, origin, table, host,
 detail }`), the analogue of D2's `SchemaExtensionDriftError`; boot and `migrate` print all findings

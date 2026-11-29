@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defineModuleManifest } from '@endora-commerce/contracts';
 import { AuditLogService, ModuleRegistration } from '@endora-commerce/platform/composition';
 import {
+  ENTITY_EXTENSION_HOSTS,
   EntityExtensionDriftError,
   activeEntityExtensionContext,
   migrateUpVerified,
@@ -28,7 +29,9 @@ import { openAcmeLinksInstance, type AcmeLinksInstance } from '../../helpers/acm
  * row — while the package is still discovered, so its declaration still
  * resolves. The next boot's verifier must accept that, not refuse it with
  * `table-missing`. A soft uninstall keeps the row and the tables, and is judged
- * as before: a table lost under it is still refused.
+ * as before: a table lost under it is still refused. And a package that is
+ * merely not installed yet — no row, nothing applied — is still held to P2 – P4
+ * at `migrate` (#2056 review): only `table-missing` is ever exempt.
  */
 const MODULE_ID = 'acme_links';
 const INIT = 'Migration20261201T100000AcmeLinksInit';
@@ -75,13 +78,6 @@ beforeAll(async () => {
     registry,
     migrationOwnership: instance.migrationOwnership,
   });
-  // Installed: its migration applied and verified, its registration row written.
-  await migrateUpVerified(instance.orm, undefined, () => {}, () => {});
-  await instance.query(
-    `insert into module_registrations ("module_id", "state", "version", "installed_at", "last_state_change_at")
-     values ($1, 'installed', '1.0.0', now(), now())`,
-    [MODULE_ID],
-  );
 }, 180_000);
 
 afterAll(async () => {
@@ -89,7 +85,57 @@ afterAll(async () => {
   await instance?.dispose();
 });
 
+describe('a never-installed package at migrate (#2056 review)', () => {
+  const RESTRICT = 'acme_links_restrict_probe';
+
+  afterAll(async () => {
+    await instance.query(`drop table if exists "${RESTRICT}"`);
+  });
+
+  it('refuses a present but restrict-keyed side table of a package with no row, and rolls the run back', async () => {
+    expect(await em().findOne(ModuleRegistration, { moduleId: MODULE_ID })).toBeNull();
+    await instance.query(
+      `create table "${RESTRICT}" ("organization_id" uuid primary key references "organizations" ("id") on delete restrict)`,
+    );
+    const active = activeEntityExtensionContext();
+    const error = await migrateUpVerified(instance.orm, undefined, () => {}, () => {}, {
+      context: {
+        ...active,
+        extensions: [
+          ...active.extensions,
+          {
+            moduleId: MODULE_ID,
+            origin: 'package',
+            declaration: { entity: 'organizations.Organization', table: RESTRICT },
+            host: ENTITY_EXTENSION_HOSTS.get('organizations.Organization')!,
+          },
+        ],
+      },
+    }).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(EntityExtensionDriftError);
+    expect((error as EntityExtensionDriftError).findings).toEqual([
+      expect.objectContaining({ rule: 'foreign-key-not-cascade', moduleId: MODULE_ID, table: RESTRICT }),
+    ]);
+    const [recorded] = await instance.query<{ n: number }>(
+      `select count(*)::int as n from mikro_orm_migrations where name = $1`,
+      [INIT],
+    );
+    expect(recorded?.n).toBe(0);
+    expect(await tablesPresent()).toEqual({ refs: null, notes: null });
+  });
+});
+
 describe('the side-table verifier over a package that is uninstalled (issue #1982)', () => {
+  beforeAll(async () => {
+    // Installed: its migration applied and verified, its registration row written.
+    await migrateUpVerified(instance.orm, undefined, () => {}, () => {});
+    await instance.query(
+      `insert into module_registrations ("module_id", "state", "version", "installed_at", "last_state_change_at")
+       values ($1, 'installed', '1.0.0', now(), now())`,
+      [MODULE_ID],
+    );
+  }, 180_000);
+
   it('a soft uninstall keeps the row and the tables, and a table lost under it is still refused', async () => {
     expect((await orchestrator.uninstall(MODULE_ID, { hard: false })).revertedMigrations).toEqual([]);
     expect((await em().findOne(ModuleRegistration, { moduleId: MODULE_ID }))?.state).toBe('uninstalled');
@@ -124,11 +170,12 @@ describe('the side-table verifier over a package that is uninstalled (issue #198
     ).toEqual([ORDER_NOTES, ORG_REFS]);
   });
 
-  it('and the next boot passes: the package is not judged, every other side table still is', async () => {
+  it('and the next boot passes: its table-missing is exempt, still listed, and every other side table is verified', async () => {
     const report = await boot();
     expect(report.findings).toEqual([]);
-    expect(report.rows.filter((row) => row.moduleId === MODULE_ID)).toEqual([]);
     expect(report.rows.map((row) => `${row.table}:${row.status}`).sort()).toEqual([
+      `${ORDER_NOTES}:violation:table-missing`,
+      `${ORG_REFS}:violation:table-missing`,
       'quote_request_account_policies:verified',
       'quote_request_org_policies:verified',
     ]);
