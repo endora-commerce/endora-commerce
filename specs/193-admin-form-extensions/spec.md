@@ -3,12 +3,12 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-30; R-29
-arrives with `spec/193-e3-rulings`); the phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the
-phase 3 to 8 rulings D-300.17 to D-300.62 (2026-11-28 and 29) are architect rulings too, recorded
-below. No question is open. The constitution
-amendment this feature drafted (XV, 4.6.0) was approved by the owner on 2026-11-27 and merged in
-#2007 (Governance step 4).
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-30); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 8 rulings D-300.17 to D-300.63
+(2026-11-28 and 29) are architect rulings too, recorded below. One question waits on the owner:
+whether to take the XV erasure carve-out drafted in R-29.2 now or with the organization scrub's move
+onto the bus (T127). The constitution amendment this feature drafted (XV, 4.6.0) was approved by
+the owner on 2026-11-27 and merged in #2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
 replacement". The owner approved its direction, and the issue compares the approach with Magento 2,
 Sylius and Medusa v2.
@@ -473,7 +473,7 @@ The reasoning and the rejected alternatives are in R-28.
   `listAll()` returns, so SC-008's freshness is bounded by one TTL, not by the TTL plus the memo's
   age (R-28.5).
 
-### Phase 8 architect rulings *(D-300.59 to D-300.62, 2026-11-29, raised by WP-E4)*
+### Phase 8 architect rulings *(D-300.59 to D-300.63, 2026-11-29, raised by WP-E4)*
 
 None of these changes an owner answer, so none needs one. The reasoning and the rejected
 alternatives are in R-30.
@@ -481,15 +481,21 @@ alternatives are in R-30.
 - **D-300.59** *(architect ruling, raised by WP-E4; re-ruled after the designer review of #2048)*:
   On an inline-edit host, each slot field saves inline like a fact, as the designer's review chose
   under R-30.1 item 9. The batch **Save added fields** is withdrawn.
-  - A slot field shows in display mode with *Edit*. *Save* and *Cancel* send
+  - A slot field shows in display mode, as text, with *Edit*. *Save* sends
     `PATCH { extensions: { <moduleId>: { <key>: value } } }` alone, under `If-Match`, through the
-    host's update and its 409 draft handling.
-  - A one-key slice is valid, because every slot schema accepts any subset of its keys (D-300.17's
-    refusal of a schema that rejects `{}`). A module whose fields must agree with each other
-    checks that in its hook's `write` against the stored row, or declares them as one composite
-    slot field.
-  - The admin kit gains an inline mode for `DeclaredSlotField`, wrapping its `InlineEdit`. It lands
-    in WP-E4's merge request as a WP-C follow-up, with a `minor` admin-kit changeset.
+    host's update and its 409 draft handling. *Cancel* sends nothing.
+  - **A slot schema MUST accept every one-key slice**, and a cross-key refinement MUST live in the
+    hook's `write`, which refuses with `422 FIELD_SLOT_INPUT_INVALID` through the builder that
+    `field-slot-hook.ts` exports (`field-slots.md` §4). The kit already sends only changed slot
+    keys (`submission.ts`), so no existing adopter changes.
+  - **An inline host MUST lock** the host row before its hooks run, and MUST advance its
+    concurrency token on every write, an `extensions`-only write included. A concurrent save of a
+    different key therefore answers `409`.
+  - **No stale values.** The PATCH honours `?extensions=` for the rendered modules, the 409 re-read
+    passes it too, and the screen takes `extensions` from the response.
+  - The admin kit gains an inline mode for `DeclaredSlotField`, wrapping its `InlineEdit`, specified
+    in `field-slots.md` §3. It lands in WP-E4's merge request as a WP-C follow-up, with a `minor`
+    admin-kit changeset.
   - An override's help remains a line under the fact, tied by `aria-describedby`.
   - FR-016 is amended (R-30.1).
 - **D-300.60** *(architect ruling, raised by WP-E4)*: Automatic creation for a placed Order or
@@ -497,11 +503,17 @@ alternatives are in R-30.
   - The derived title is held to validation and kept out of `changed`, as D-300.31 does with
     provisioning.
   - A refusal must not be lost: the subscriber catches `FIELD_RULE_VIOLATION`, records the outcome
-    `refused-by-field-rule` with the document and the `details[]` at warn level, and notifies the
-    Organization's default Sales Rep that the document has no Opportunity. The subscriber then
-    completes, so it does not retry forever.
+    `refused-by-field-rule` with the document and the `details[]` at warn level, and completes, so
+    it does not retry forever.
+  - It notifies the Organization's default Sales Rep through a new notice kind,
+    `opportunity_auto_create_refused`. The notice carries the document's kind, id and number, and
+    links to the Order or Quote Request. This widens the notifier's "only an Opportunity number"
+    rule to "only a document number" for this one kind. When there is no default Sales Rep, or
+    `admin_notifications` is off, there is no notice, and the warn log is the record. The
+    documentation says so.
   - The documentation tells a deployment that a `title` rule must admit
-    "`<document number>` — `<organization name>`".
+    "`<document number>` — `<organization name>`", and the number alone when the Organization has
+    no name.
   - No new action, and no narrowing of `title` (R-30.2).
 - **D-300.61** *(architect ruling, raised by WP-E4)*: `OpportunityHookData` gains `description`,
   `expectedCloseDate` and `manualValue`. This is additive hook data, on D-300.26's precedent, in
@@ -512,6 +524,11 @@ alternatives are in R-30.
   `field-rules.md` §2 lets a bus write of a field that accepts no server-enforced kind stay
   unregistered. The three are ledgered with that reason in `crm`'s derived writer test (D-300.49),
   which WP-E4 adds. Registering them is the route when a case asks (R-30.4).
+- **D-300.63** *(architect ruling, raised by the review of WP-E4)*: The opportunity create
+  writer's projection returns `changed`: the non-empty `CREATE_WRITES`, minus `valueMode` when it
+  equals its default (`computed`), on D-300.31's pattern. Without it, every create would meet a
+  deployment's `writePermission` on `valueMode` and answer `403`. Writing the default is not a
+  choice that needs the permission. Choosing `manual` is (R-30.5).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -910,7 +927,8 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-016**: A slot field MUST NOT be a save-session participant. Its value is part of the host's
   one request, folded into the host part (`specs/conventions/module-admin-surfaces.md` § *Zone-panel
   editors save once*, item 3). On a host whose screen saves each fact on its own instead of through
-  one Save (the Opportunity, spec 158), each slot field inline-edits like a fact. Its own *Save*
+  one Save (the Opportunity, `specs/158-crm-opportunity-inline-editing/`), each slot field
+  inline-edits like a fact. Its own *Save*
   sends the host's update with `extensions` carrying that one key alone, under the host's
   concurrency token (D-300.59).
 
