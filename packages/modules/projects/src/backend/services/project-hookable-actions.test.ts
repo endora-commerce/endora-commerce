@@ -448,6 +448,8 @@ describe('extensions on the edit go to projects.project.update alone (`specs/193
       ['projects.project.update', { projectId: PROJECT_ID, changedFields: [] }, slice],
     ]);
     expect(h.w.project.version).toBe(4);
+    // One entry, the update's: nothing else ran.
+    expect(h.audits).toHaveLength(1);
     const entry = h.audits.find((candidate) => candidate['action'] === 'projects.project.update');
     expect(entry?.['stateAfter']).toMatchObject({ extensions: { [HOOK_MODULE]: { changedFields: ['x_acme_erp_erp_code'] } } });
   });

@@ -17,6 +17,8 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { seedCrmOrganization, seedCrmSalesRep } from '../../helpers/seed-crm.js';
 import { callProjects, deleteProjects } from '../../integration/projects/helpers.js';
 
 /**
@@ -186,12 +188,15 @@ describe('extensions on the projects admin create and read (193 T046)', () => {
     });
 
     it('runs the update for an extensions-only edit: the version moves, the hook’s row commits, one entry names its field', async () => {
+      const before = (await entriesFor(id)).length;
       const res = await withFixture(true, () => patch(id, { version, extensions: { [FIXTURE]: { note: 'kept' } } }));
       expect(res.statusCode, res.body).toBe(200);
       const answered = ProjectDetailResponseSchema.parse(res.json()).data;
       expect(answered.version).toBe(version + 1);
 
       const entries = await entriesFor(id);
+      // Two entries and no more: the update's and the hook module's own.
+      expect(entries.length - before).toBe(2);
       const updates = entries.filter((entry) => entry.action === 'projects.project.update');
       expect(updates).toHaveLength(1);
       expect(updates[0]!.stateAfter).toMatchObject({
@@ -358,6 +363,26 @@ describe('extensions on the projects admin create and read (193 T046)', () => {
     it('refuses a malformed list with 400', async () => {
       const res = await read(id, '?extensions=Not-A-Module');
       expect(res.statusCode, res.body).toBe(400);
+    });
+
+    it('answers 404 for a Project of an Organization out of the reader’s reach, and its loader never sees the id (XI)', async () => {
+      const other = await seedCrmOrganization(h.em(), `Elsewhere ${stamp}`);
+      const reader = await seedCrmSalesRep(h.em(), [TEST_ORGANIZATION_ID], ['projects:read']);
+      try {
+        // Seen by everyone who may read Projects, so only the Organization reach refuses it.
+        const res = await create(body(`Foreign ${stamp}`, { organizationIds: [other], visibility: 'everyone' }));
+        expect(res.statusCode, res.body).toBe(201);
+        const foreign = createdId(res);
+        calls.length = 0;
+        const refused = await withProbe(() =>
+          callProjects(h, 'GET', `/${foreign}?extensions=${PROBE}`, { cookies: reader.cookies }),
+        );
+        expect(refused.statusCode, refused.body).toBe(404);
+        expect(refused.json()).toMatchObject({ error: { code: 'PROJECT_NOT_FOUND' } });
+        expect(calls.flat()).not.toContain(foreign);
+      } finally {
+        reader.undo();
+      }
     });
 
     it('still answers 404 for a Project that does not exist, before any loader runs', async () => {

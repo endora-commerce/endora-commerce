@@ -437,13 +437,14 @@ describe('projectCommandPort — the admin routes’ Commands (#1828)', () => {
   it('refuses extensions inside the create input — the port takes them as options.extensions (#2059 review)', async () => {
     expect(
       await refusal(
+        // The input type refuses the key already; an untyped caller is held at run time.
         asAdmin(() =>
           port.create({
             title: 'Extensions in the input',
             organizationIds: [],
             stages: [{ name: 'S', color: '#3b82f6' }],
             extensions: { acme_erp: {} },
-          }),
+          } as unknown as Parameters<typeof port.create>[0]),
         ),
       ),
     ).toMatchObject({ statusCode: 422, code: ERROR_CODES.VALIDATION_FAILED });
