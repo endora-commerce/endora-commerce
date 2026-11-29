@@ -10,8 +10,11 @@ import { DISCOVERED_MANIFESTS } from '../../src/manifest-index.generated.js';
  *
  * `composed` names the modules the root composes, and the declarations are theirs alone: a field
  * set declared by a module the root leaves out has no writer registered, and the seal would refuse
- * it (`accepts-unenforceable`) for a reason that is not the root's subject. Absent, every module of
- * the generated list.
+ * it (`accepts-unenforceable`) for a reason that is not the root's subject. Likewise a form whose
+ * field set the root leaves out is dropped: `customers` declares `customer_account.edit` over
+ * `customer_accounts`' set (FR-083), and a root that composes `customers` alone would otherwise be
+ * refused `unknown-field-set` — a composition no deployment can reach, since the declaring module
+ * depends on the set's owner. Absent, every module of the generated list.
  *
  * Pass both fields by name (`formRegistry: forms.registry, forms: forms.data`): the parity test
  * reads the option names a root writes, and a spread hides them.
@@ -22,5 +25,7 @@ export function generatedListForms(composed?: readonly string[]): {
 } {
   const ids = composed === undefined ? null : new Set(composed);
   const manifests = DISCOVERED_MANIFESTS.map((entry) => entry.manifest).filter((manifest) => ids === null || ids.has(manifest.id));
-  return { registry: new FormRegistry(), data: formDeclarationsFrom(manifests) };
+  const data = formDeclarationsFrom(manifests);
+  const declared = new Set(data.fieldSets.map((entry) => entry.set.id));
+  return { registry: new FormRegistry(), data: { ...data, adminForms: data.adminForms.filter((entry) => declared.has(entry.form.fieldSet)) } };
 }
