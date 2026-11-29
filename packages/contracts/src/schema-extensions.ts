@@ -40,6 +40,14 @@ export const ExtensionsQuerySchema = z.object({
 });
 export type ExtensionsQuery = z.infer<typeof ExtensionsQuerySchema>;
 
+/**
+ * The body key an adopting host's write carries its declared form's slot
+ * values under (`specs/193-admin-form-extensions/` FR-013). On a flat
+ * custom-field body — the customer page's — it is also the one definition key
+ * a new customer field may not take (D-300.56).
+ */
+export const ENTITY_EXTENSIONS_INPUT_KEY = 'extensions';
+
 /** At most this many module keys in one write's `extensions` (FR-013). */
 export const ENTITY_EXTENSIONS_INPUT_MAX = 8;
 

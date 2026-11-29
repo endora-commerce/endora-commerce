@@ -57,13 +57,14 @@ export const manifest = defineModuleManifest({
   id: 'command_hook_fixture',
   name: 'Command hook fixture',
   description:
-    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, and beforeCommit hooks on crm.opportunity.create and crm.opportunity.update, so the command-hook seam and the outbox have a hook module in this repository.',
+    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, a beforeCommit hook on customer_account.create, and beforeCommit hooks on crm.opportunity.create and crm.opportunity.update, so the command-hook seam and the outbox have a hook module in this repository.',
   version: '1.0.0',
-  // The hooks attach to `organizations`' and `crm`'s actions, so both are
-  // dependencies — composition refuses a hook module whose dependencies do not
-  // reach the owner (`crm`'s since `specs/193-admin-form-extensions/` WP-E4).
+  // The hooks attach to `organizations`', `crm`'s and `customer_accounts`'
+  // actions, so all three are dependencies — composition refuses a hook module
+  // whose dependencies do not reach the owner (`crm` since
+  // `specs/193-admin-form-extensions/` WP-E4, `customer_accounts` since T139).
   // `settings` carries the activation control.
-  dependencies: ['organizations', 'crm', 'settings'],
+  dependencies: ['crm', 'customer_accounts', 'organizations', 'settings'],
   activation: { settingCode: COMMAND_HOOK_FIXTURE_SETTING_CODES.ACTIVATION, default: true },
   settings,
   i18n: { bundlesDir: 'i18n' },

@@ -72,6 +72,13 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'The same hook on an Opportunity edit — every inline save, the admin PATCH and the port. On a ' +
       'marked title it writes its own audit entry inside the edit’s transaction; any other title ' +
       'passes through untouched.',
+    // `specs/193-admin-form-extensions/` T139 — the member create's `extensions` need a hook module.
+    'command-hook:command_hook_fixture:customer_account.create#observe-account-create':
+      'Core creates a customer account in one audited Command, the admin member create among its ' +
+      'callers. This fixture takes part in it only for an account whose first name carries its ' +
+      'marker and whose write handed the fixture its own `extensions` slice: it names a field in ' +
+      'the account\'s one audit entry, so the contract test can see the slice arrive. It writes ' +
+      'nothing and changes nothing for any other account.',
     // 176 P3 — the fixture's two `afterCommit` handlers, delivered through the
     // transactional outbox.
     'command-hook:command_hook_fixture:organization.create#deliver-create':

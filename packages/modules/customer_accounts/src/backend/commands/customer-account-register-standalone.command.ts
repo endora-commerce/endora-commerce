@@ -14,6 +14,7 @@ import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { accountCreatedAuditState } from '../services/customer-account-audit-state.js';
+import type { CustomerAccountRegistrationHookData } from './customer-account-registration.rule-check.js';
 
 export interface RegisterStandaloneDeps {
   readonly personalOrganizations: PersonalOrganizationProvisionApi;
@@ -56,6 +57,12 @@ export function makeRegisterStandaloneCommand(
     objectType: 'customer_account',
     objectId: customerAccountId,
     ...(options.buyerSelfService ? { buyerSelfService: true as const } : {}),
+    // `specs/193-admin-form-extensions/` D-300.33 — a rule-check-only writer of
+    // the `customer_account` field set: the field-rule check projects the
+    // profile it wrote. Not hookable; no module may hook it.
+    hookData: (account): CustomerAccountRegistrationHookData => ({
+      customerAccount: { id: account.id, email: account.email, firstName: account.firstName, lastName: account.lastName },
+    }),
     run: async ({ em, run }) => {
       if (!run) throw new Error('customer_account.register_standalone runs its personal organisation as a child Command; run it on the bus.');
       // Folded, like every write and read of this column.

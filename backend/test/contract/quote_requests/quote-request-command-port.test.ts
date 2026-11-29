@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, type QuoteRequestCommandPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, QUOTE_REQUEST_DOCUMENT_TYPE, type QuoteRequestCommandPort } from '@endora-commerce/contracts';
 import { AuditLogEntry, ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import {
@@ -354,6 +354,90 @@ describe('quoteRequestCommandPort — the admin routes’ Commands (#1824)', () 
     const [stored] = await sql<{ status: string }>(`select status from quote_requests where id = ?`, [quote.id]);
     expect(stored?.status).toBe('Pending');
     expect((await written(quote.id, ['quote_request.cancel'])).audit).toEqual([]);
+  });
+
+  describe('sendDocument with a template choice (#1922)', () => {
+    const DOCUMENT_ACTIONS = ['quote_request.set_document_template', 'quote_request.send_document'];
+    let templateId: string;
+
+    const rememberedTemplate = async (id: string) =>
+      (await sql<{ document_template_id: string | null }>(`select document_template_id from quote_requests where id = ?`, [id]))[0]!
+        .document_template_id;
+
+    beforeAll(async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/document-templates',
+        cookies: ADMIN,
+        payload: {
+          documentType: QUOTE_REQUEST_DOCUMENT_TYPE,
+          name: 'Port 1922',
+          salesChannelId: null,
+          source: { kind: 'built_in' },
+          setDefault: false,
+        },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      templateId = (res.json() as { data: { id: string } }).data.id;
+    });
+
+    afterAll(async () => {
+      await sql(`update quote_requests set document_template_id = null where document_template_id = ?`, [templateId]);
+      await sql(`delete from document_templates where id = ?`, [templateId]);
+    });
+
+    it('refuses an unclaimed extension with a new templateId before the template is remembered', async () => {
+      const quote = await priced();
+      await expect(
+        asAdmin(() =>
+          port.sendDocument(
+            quote.id,
+            { recipients: ['buyer-1922@example.com'], language: 'en', templateId },
+            { extensions: { nobody: {} } },
+          ),
+        ),
+      ).rejects.toMatchObject({ statusCode: 422, code: ERROR_CODES.COMMAND_EXTENSION_UNCLAIMED });
+      expect(await rememberedTemplate(quote.id)).toBeNull();
+      expect((await written(quote.id, DOCUMENT_ACTIONS)).audit).toEqual([]);
+    });
+
+    it('refuses an unclaimed extension with the remembered templateId, writing nothing', async () => {
+      const quote = await priced();
+      const put = await h.app.inject({
+        method: 'PUT',
+        url: `${QR}/${quote.id}/document-template`,
+        cookies: ADMIN,
+        payload: { documentTemplateId: templateId },
+      });
+      expect(put.statusCode, put.body).toBe(200);
+      const before = await written(quote.id);
+      await expect(
+        asAdmin(() =>
+          port.sendDocument(
+            quote.id,
+            { recipients: ['buyer-1922@example.com'], language: 'en', templateId },
+            { extensions: { nobody: {} } },
+          ),
+        ),
+      ).rejects.toMatchObject({ statusCode: 422, code: ERROR_CODES.COMMAND_EXTENSION_UNCLAIMED });
+      expect(await rememberedTemplate(quote.id)).toBe(templateId);
+      expect(added(before, await written(quote.id))).toEqual({ audit: [], history: [], notifications: 0 });
+    });
+
+    it('records the caller’s source on both entries when the send changes the template', async () => {
+      const quote = await priced();
+      await asAdmin(() =>
+        port.sendDocument(
+          quote.id,
+          { recipients: ['buyer-1922@example.com'], language: 'en', templateId },
+          { source: 'erp' },
+        ),
+      );
+      expect(await rememberedTemplate(quote.id)).toBe(templateId);
+      const { audit } = await written(quote.id, DOCUMENT_ACTIONS);
+      expect(audit.map((entry) => entry.action)).toEqual(DOCUMENT_ACTIONS);
+      for (const entry of audit) expect(entry.stateAfter).toMatchObject({ source: 'erp' });
+    });
   });
 
   it('cannot be resolved while quote_requests is off, so nothing is written — and is back after', async () => {

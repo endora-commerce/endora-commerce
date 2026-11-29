@@ -1,4 +1,10 @@
-import { OPPORTUNITY_HOOKABLE_ACTIONS, ORGANIZATION_HOOKABLE_ACTIONS, type OpportunityHookData } from '@endora-commerce/contracts';
+import {
+  CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
+  OPPORTUNITY_HOOKABLE_ACTIONS,
+  ORGANIZATION_HOOKABLE_ACTIONS,
+  type CustomerAccountCreateHookData,
+  type OpportunityHookData,
+} from '@endora-commerce/contracts';
 import {
   CommandHookRefusal,
   type AfterCommitContext,
@@ -108,6 +114,21 @@ function observeOpportunity(hookId: string) {
   };
 }
 
+/**
+ * `specs/193-admin-form-extensions/` T139 — a `beforeCommit` hook on
+ * `customer_account.create`, so the member create's `extensions` have a hook
+ * module to reach (a key is claimed by a present module hooked on the action).
+ * On an account whose first name carries the marker **and** whose write handed
+ * this module its slice, it notes a field, which lands in the account's one
+ * entry as `extensions.command_hook_fixture` — so the entry shows the slice
+ * arrived. Any other account passes through untouched.
+ */
+async function observeAccount(ctx: CommandHookContext<CustomerAccountCreateHookData>): Promise<void> {
+  if (!ctx.data.customerAccount.firstName.startsWith(COMMAND_HOOK_FIXTURE_MARKER.trim())) return;
+  if (ctx.extension === undefined) return;
+  ctx.noteAuditChanges(['x_command_hook_fixture_account_observed']);
+}
+
 /** What a delivery saw, as names, codes, booleans and ids only (`audit-state.md` list 1). */
 function deliverCommand(ctx: AfterCommitContext<{ readonly organizationId: string }>, hookId: string): Command<null> {
   const tenant = getTenantContext();
@@ -167,6 +188,12 @@ export function registerModule(ctx: ModuleContext): void {
       on: OPPORTUNITY_HOOKABLE_ACTIONS.update,
       phase: 'beforeCommit',
       handler: observeOpportunity('observe-opportunity-update'),
+    },
+    {
+      id: 'observe-account-create',
+      on: CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.create,
+      phase: 'beforeCommit',
+      handler: observeAccount,
     },
     {
       id: 'deliver-create',

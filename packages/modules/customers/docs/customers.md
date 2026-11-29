@@ -260,14 +260,14 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `GET /api/v1/me/customer/quote-requests` | customer | Own RFQ history |
 | `GET /api/v1/admin/customers` | admin | List (authority-scoped). `customFieldFilters` — the Customer custom fields marked as list filters, as JSON, the shape the Orders and Projects lists take; a field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it. A filter narrows what the caller reaches, never widens it |
 | `GET /api/v1/admin/customers/custom-field-filters` | admin (`customers:read`) | `{ data: CustomFieldListFilterField[] }` — the Customer custom fields marked as list filters |
-| `GET /api/v1/admin/customers/:id` | admin | Detail |
+| `GET /api/v1/admin/customers/:id` | admin | Detail. `?extensions=<moduleId>[,…]` attaches the values those modules hold for the customer as `extensions` (the fields modules add to the customer page, `specs/193-admin-form-extensions/`); a module that does not serve the customer is left out. Without the parameter the response is unchanged |
 | `POST /api/v1/admin/customers/:id/block` · `/unblock` | admin | Block / unblock |
 | `DELETE /api/v1/admin/customers/:id` · `POST .../restore` | admin | Soft-delete / restore |
 | `POST /api/v1/admin/customers/:id/impersonate` | admin | Start impersonation |
 | `POST /api/v1/admin/customers/:id/password-reset` | admin | Email a set-password link |
 | `POST/DELETE /api/v1/admin/customers/:id/organization` | admin | Assign / unassign organization |
 | `PUT /api/v1/admin/customers/:id/customer-group` | admin | Set / clear customer group |
-| `PATCH /api/v1/admin/customers/:id/custom-fields` | admin | Merge the customer's custom-field values (`customers:manage`); a refused value answers `422 CUSTOM_FIELD_VALUE_INVALID` and writes nothing |
+| `PATCH /api/v1/admin/customers/:id/custom-fields` | admin | Merge the customer's custom-field values (`customers:manage`); a refused value answers `422 CUSTOM_FIELD_VALUE_INVALID` and writes nothing. The body key `extensions` carries the values of the fields modules add to the customer page, per module id, handed to `customer.custom_fields.update`; a key no present module claims answers `422 COMMAND_EXTENSION_UNCLAIMED`. With no customer field keyed `extensions`, a value that is not such an object answers `422 VALIDATION_FAILED`. With a customer field keyed `extensions` (made before the key was reserved), the key means that field, and module values sent under it answer `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. Nothing is written on any refusal |
 | `GET /api/v1/admin/customers/:id/addresses` | admin | Read-only: `{ organization, personal }` — the Organization book, and the personal-book rows the retirement job refused, each with `mergeRefusal` |
 | `POST /api/v1/admin/customers/:id/addresses` | admin | Retired: `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
 | `POST /api/v1/admin/customers/:id/vat-validate` | admin | Validate a NIP/VAT number |

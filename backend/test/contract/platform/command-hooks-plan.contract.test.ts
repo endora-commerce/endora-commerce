@@ -13,12 +13,35 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  * registered hook at its position, with its module's live presence.
  *
  * Composed as the `example` deployment, whose `command_hook_fixture` hooks
- * `organization.create` and `organization.register`, so the plan has a
- * population rather than being green over an empty list.
+ * `organization.create`, `organization.register` and (since
+ * `specs/193-admin-form-extensions/` T139 and WP-E4) `customer_account.create`,
+ * `crm.opportunity.create` and `crm.opportunity.update`, so the
+ * plan has a population rather than being green over an empty list.
  */
 
 const PLAN = '/api/v1/admin/command-hooks';
 const FIXTURE = 'command_hook_fixture';
+
+/**
+ * The fixture's hooks as the plan lists them, in execution order. One exact
+ * list, so a later hook is a new line here rather than a changed number, and an
+ * unexpected row still reds both cases.
+ */
+const FIXTURE_HOOKS = [
+  // 193 WP-E4 — its two hooks on crm's Opportunity writes.
+  { action: 'crm.opportunity.create', phase: 'beforeCommit', position: 1, id: 'observe-opportunity-create' },
+  { action: 'crm.opportunity.update', phase: 'beforeCommit', position: 1, id: 'observe-opportunity-update' },
+  // 193 T139 — the member create's `extensions` reach this hook.
+  { action: 'customer_account.create', phase: 'beforeCommit', position: 1, id: 'observe-account-create' },
+  { action: 'organization.create', phase: 'beforeCommit', position: 1, id: 'observe-create' },
+  // 176 P3 — the fixture's afterCommit handlers, after each action's beforeCommit hooks.
+  // 176 P4 — with no position: the outbox promises no order across rows.
+  { action: 'organization.create', phase: 'afterCommit', position: null, id: 'deliver-create' },
+  { action: 'organization.register', phase: 'beforeCommit', position: 1, id: 'observe-register' },
+  { action: 'organization.register', phase: 'afterCommit', position: null, id: 'deliver-register' },
+] as const;
+
+const fixtureRows = (moduleEnabled: boolean) => FIXTURE_HOOKS.map((hook) => ({ ...hook, module: FIXTURE, moduleEnabled }));
 
 describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
   let h: BackendServerHandle;
@@ -31,7 +54,7 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
     await teardownBackendServer(h);
   });
 
-  it("lists organizations' seven declarations and the fixture's two hooks, in execution order", async () => {
+  it("lists organizations' declarations and the fixture's hooks, in execution order", async () => {
     const res = await h.app.inject({ method: 'GET', url: PLAN, cookies: { b2b_session: 'stub-admin-session' } });
     expect(res.statusCode).toBe(200);
     const body = CommandHookPlanResponseSchema.parse(res.json());
@@ -45,17 +68,7 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
       'organization.set_custom_field_values',
       'organization.tax_id.change',
     ]);
-    expect(body.items.filter((item) => item.module === FIXTURE)).toEqual([
-      // `specs/193-admin-form-extensions/` WP-E4 — its two hooks on crm's Opportunity writes.
-      { action: 'crm.opportunity.create', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-opportunity-create', moduleEnabled: true },
-      { action: 'crm.opportunity.update', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-opportunity-update', moduleEnabled: true },
-      { action: 'organization.create', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-create', moduleEnabled: true },
-      // 176 P3 — the fixture's afterCommit handlers, after each action's beforeCommit hooks.
-      // 176 P4 — with no position: the outbox promises no order across rows.
-      { action: 'organization.create', phase: 'afterCommit', position: null, module: FIXTURE, id: 'deliver-create', moduleEnabled: true },
-      { action: 'organization.register', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-register', moduleEnabled: true },
-      { action: 'organization.register', phase: 'afterCommit', position: null, module: FIXTURE, id: 'deliver-register', moduleEnabled: true },
-    ]);
+    expect(body.items.filter((item) => item.module === FIXTURE)).toEqual(fixtureRows(true));
   });
 
   it('reports a switched-off hook module live, without dropping it from the plan', async () => {
@@ -64,9 +77,7 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
     try {
       const res = await h.app.inject({ method: 'GET', url: PLAN, cookies: { b2b_session: 'stub-admin-session' } });
       const body = CommandHookPlanResponseSchema.parse(res.json());
-      const fixture = body.items.filter((item) => item.module === FIXTURE);
-      expect(fixture).toHaveLength(6);
-      expect(fixture.every((item) => !item.moduleEnabled)).toBe(true);
+      expect(body.items.filter((item) => item.module === FIXTURE)).toEqual(fixtureRows(false));
     } finally {
       registryCache.__setEnabledForTesting([...before]);
     }

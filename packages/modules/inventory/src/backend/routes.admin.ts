@@ -333,14 +333,11 @@ export async function registerInventoryAdminRoutes(
     },
     async (request) => {
       const body = patchInventoryThresholdsRequestSchema.parse(request.body);
-      const data = await thresholdAdminService.patch(
-        {
-          ...(body.global ? { global: body.global } : {}),
-          ...(body.perCategory ? { perCategory: body.perCategory } : {}),
-          ...(body.perProduct ? { perProduct: body.perProduct } : {}),
-        },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
-      );
+      const data = await thresholdAdminService.patch({
+        ...(body.global ? { global: body.global } : {}),
+        ...(body.perCategory ? { perCategory: body.perCategory } : {}),
+        ...(body.perProduct ? { perProduct: body.perProduct } : {}),
+      });
       return { data };
     },
   );
