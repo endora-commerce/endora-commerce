@@ -546,10 +546,14 @@ export function undoFormLayoutCommand(registry: FormLayoutRegistry, operationId:
         ...refused,
       ];
       const undoStatus: UndoStatus = conflicts.length === 0 ? 'reverted' : undone.reverted.length === 0 ? 'none' : 'partially_reverted';
-      const undoOperationId = randomUUID();
       operation.undoStatus = undoStatus === 'none' && operation.undoStatus === 'partially_reverted' ? 'partially_reverted' : undoStatus;
-      operation.undoneAt = new Date();
-      operation.undoOperationId = undoOperationId;
+      // The undo's time and action are those of an attempt that restored a row; one that
+      // restored nothing — every row a conflict, or a retry with nothing left to do — keeps them.
+      if (changes.length > 0) {
+        operation.undoneAt = new Date();
+        operation.undoOperationId = randomUUID();
+      }
+      const undoOperationId = operation.undoOperationId;
       await flush(em, changes.map((change) => change.key));
       const result: FormLayoutUndoResult = { operationId, formId, undoStatus: operation.undoStatus, reverted: [...undone.reverted], conflicts, rows: await rowsOf(em, formId) };
       return {

@@ -30,16 +30,16 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * `specs/193-admin-form-extensions/` WP-L1 T058 (FR-090 – FR-095, FR-098;
  * `contracts/operator-form-layout.md` §1 – §3) [real DB].
  *
- * Two halves. The composed platform: the four routes are mounted behind their
+ * Two halves. The composed platform: the five routes are mounted behind their
  * gates (`custom_fields:read` for the reads, `custom_fields:forms` for the
- * writes), refuse an undeclared form, and `custom_fields` provides
+ * writes and the undo), refuse an undeclared form, and `custom_fields` provides
  * `formLayoutOverrideSource` to the root's form registry. Then the layout
- * Commands over the real table, the real Command Bus and the real audit log,
- * judged against a fixture form registry — nothing in the composed tree
- * declares an admin form yet — for the precedence statuses (`code-hidden`,
- * `code-read-only`, `position-fallback`, `owner-absent`), the version
- * conflict, the named unique key under a concurrent first write, and the
- * names-only audit state.
+ * Commands and routes over the real table, the real Command Bus and the real
+ * audit log, judged against a fixture form registry, for the precedence
+ * statuses (`code-hidden`, `code-read-only`, `position-fallback`,
+ * `owner-absent`), the version conflict, the named unique key under a
+ * concurrent first write, the audit state with its values (D-300.42), and the
+ * undo through the operation row (D-300.43).
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };

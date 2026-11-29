@@ -417,12 +417,19 @@ describe('the effective forms serve slot rows (T094, field-overrides.md §2)', (
     expect(formOf([row({ formId: 'widget.edit', fieldKey: 'acme_erp.code', readOnly: true })])).not.toHaveProperty('slots');
   });
 
-  it('ignores an operator hide on a create-form field a present module makes required, and serves it again when the module is off (D-300.12)', () => {
-    const rows = [row({ formId: 'widget.create', fieldKey: 'vat', hidden: true, labels: BOTH })];
-    const vat = (isPresent: (id: string) => boolean) => formOf(rows, isPresent, 'widget.create')!.fields.find((f) => f.key === 'vat')!;
-    expect(vat((id) => id !== 'acme')).toMatchObject({ hidden: true, operatorKinds: ['label', 'hidden'] });
-    expect(vat(all)).toMatchObject({ hidden: false, operatorKinds: [] });
-    expect(vat((id) => id !== 'acme')).toMatchObject({ hidden: true });
+  it('ignores an operator hide or read-only on a create-form field a present module makes required, and serves it again when the module is off (D-300.51)', () => {
+    const vatWith = (value: Partial<FormLayoutOverrideRow>) => {
+      const rows = [row({ formId: 'widget.create', fieldKey: 'vat', labels: BOTH, ...value })];
+      return (isPresent: (id: string) => boolean) => formOf(rows, isPresent, 'widget.create')!.fields.find((f) => f.key === 'vat')!;
+    };
+    const hidden = vatWith({ hidden: true });
+    expect(hidden((id) => id !== 'acme')).toMatchObject({ hidden: true, operatorKinds: ['label', 'hidden'] });
+    expect(hidden(all)).toMatchObject({ hidden: false, operatorKinds: [] });
+    expect(hidden((id) => id !== 'acme')).toMatchObject({ hidden: true });
+    const readOnly = vatWith({ readOnly: true });
+    expect(readOnly((id) => id !== 'acme')).toMatchObject({ readOnly: true, operatorKinds: ['label', 'readOnly'] });
+    expect(readOnly(all)).toMatchObject({ readOnly: false, operatorKinds: [] });
+    expect(readOnly((id) => id !== 'acme')).toMatchObject({ readOnly: true });
   });
 
   it('applies no alias row, shadowed or not: only the live key’s row (D-300.47)', () => {

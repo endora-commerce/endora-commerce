@@ -464,6 +464,25 @@ describe('custom_fields.form_layout.undo(operationId) (T117, D-300.43)', () => {
     const undone = await bus.run(undoFormLayoutCommand(registry, created.operationId!));
     expect(undone).toMatchObject({ undoStatus: 'none', reverted: [], conflicts: [{ recordId: first.id, fieldKey: 'note', reason: 'changed_since_operation' }] });
     expect(em.rows.map((row) => row.labels)).toEqual([OTHER]);
+    // Nothing was reverted: the operation keeps no undo time and no undo action.
+    expect(em.operations[0]).toMatchObject({ undoStatus: 'none', undoneAt: null, undoOperationId: null });
+  });
+
+  it('keeps the first undo’s time and action id through a retry that restores nothing more', async () => {
+    const { em, bus, registry } = harness();
+    const first = await bus.run(
+      setFormLayoutCommand(registry, 'widget.edit', [
+        { key: 'note', version: 0, labels: BOTH },
+        { key: 'kind', version: 0, hidden: true },
+      ]),
+    );
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'kind', version: em.versionOf('widget.edit', 'kind'), readOnly: true }]));
+    await bus.run(undoFormLayoutCommand(registry, first.operationId!));
+    const { undoneAt, undoOperationId } = em.operations[0]!;
+    expect(undoOperationId).toEqual(expect.any(String));
+    const retry = await bus.run(undoFormLayoutCommand(registry, first.operationId!));
+    expect(retry.undoStatus).toBe('partially_reverted');
+    expect(em.operations[0]).toMatchObject({ undoneAt, undoOperationId });
   });
 
   it('failure C: a row moved by rekey since the operation is a conflict, not a false "reverted"', async () => {

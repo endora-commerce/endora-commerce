@@ -5,12 +5,12 @@ import { Migration } from '@mikro-orm/migrations';
  * D-300.43, `contracts/operator-form-layout.md` §1).
  *
  * - `custom_field_form_layout_operations` holds one row per `set` or `reset`
- *   that changed something: its revert state (`RevertRecord[]`, one per
- *   changed row, `before` / `after` as `{ version, content }`), which
+ *   that changed something: its revert state (one record per changed row,
+ *   keyed by the row's `id`, with `before` / `after` each
+ *   `{ fieldKey, version, content } | null`), which
  *   `custom_fields.form_layout.undo` restores, and the undo's outcome.
  *   Platform-global, as the rows it reverts, and referencing nothing:
- *   `form_id` names a declaration. Its revert records are keyed by the row's
- *   `id`; it also names who asked (`requested_by_admin_user_id`) and links the
+ *   `form_id` names a declaration. It also names who asked (`requested_by_admin_user_id`) and links the
  *   undo's own audited action (`undo_operation_id`), as
  *   `catalog_bulk_operations` does. Kept with no time limit.
  * - `custom_field_form_layout_version_seq` is the one sequence every row
