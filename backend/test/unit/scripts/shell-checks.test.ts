@@ -608,7 +608,7 @@ describe('check-pdfmake-footprint.sh', () => {
 
 /**
  * `specs/193-admin-form-extensions/` FR-126, P-3 — the four paid PIM admin layers type-check and
- * build against this checkout's built packages. Local and CI-optional: no runner of this
+ * build against this checkout's built packages. Local, in no CI job (D-300.39): no runner of this
  * repository has the private sibling checkout, so its absence is a notice and a pass — but a
  * checkout that is there and lacks a PIM layer is a run that could not see its population (exit
  * 2), and the checkout is never written to.
@@ -669,6 +669,13 @@ describe('check-paid-admin-layers.sh', () => {
     expect(result.output).toContain('pim_pimcore: admin layer does not type-check or build');
     expect(result.output).toContain('FAIL: pim_pimcore');
   }, COMPILES);
+
+  it('reads a module’s dependencies too, not only its dev and peer dependencies', () => {
+    const env = fixture.installPaidModules({ ...allClean(), pim_ergonode: { ...clean(), runtimeDependencies: ['@endora-commerce/no-such-package'] } });
+    const result = fixture.run('check-paid-admin-layers.sh', [], env);
+    expect(result.status).toBe(2);
+    expect(result.output).toContain('@endora-commerce/no-such-package is not a package of');
+  });
 
   it('exits 2 when a layer depends on a package this checkout does not have', () => {
     const env = fixture.installPaidModules({ ...allClean(), pim_ergonode: { ...clean(), dependencies: ['@endora-commerce/no-such-package'] } });

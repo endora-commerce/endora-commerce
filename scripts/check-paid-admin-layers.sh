@@ -25,7 +25,7 @@
 # Exit codes:
 #   0 — every layer type-checks and builds; or `../paid-modules` is absent, in
 #       which case a notice says so and nothing was checked (local and
-#       CI-optional, P-3: the merge request records the run).
+#       in no CI job, D-300.39: the merge request records the run).
 #   1 — at least one layer does not type-check or build.
 #   2 — the run could not see what it judges (a vacuous pass refused): the
 #       checkout is present and a PIM module, its admin layer or its program is
@@ -104,7 +104,13 @@ for (const parent of ['packages', 'packages/modules']) {
 }
 
 const pkg = JSON.parse(readFileSync(join(sourceDir, 'package.json'), 'utf8'));
-const declared = [...new Set([...Object.keys(pkg.peerDependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})])].sort();
+const declared = [
+  ...new Set([
+    ...Object.keys(pkg.dependencies ?? {}),
+    ...Object.keys(pkg.peerDependencies ?? {}),
+    ...Object.keys(pkg.devDependencies ?? {}),
+  ]),
+].sort();
 const installed = join(sourceDir, 'node_modules');
 const ours = (name) => name.startsWith('@endora-commerce/');
 

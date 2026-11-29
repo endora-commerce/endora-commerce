@@ -120,12 +120,22 @@ function savedScope(scope: ScopedSavePlan['scope']): ProductScopedValuesHookScop
 const SCOPES: ProductScopedValuesHookScope[] = [savedScope({ level: 'global' }), savedScope({ level: 'channel_language', channelId: CHANNEL, languageCode: 'pl-PL' })];
 
 /**
- * A scoped Command after its run: the scopes it saved are what `run` collects, so its hook
- * data names none before it — the Command is the real one, handed the scopes its own builder
- * makes for a plan.
+ * A scoped Command after its run. The scopes it saved are what `run` collects, so before a run
+ * its real hook data is `{ productId, scopes: [] }`. The projection is handed that very object,
+ * from the Command's own `hookData`, with only `scopes` filled — by the scopes its own builder
+ * (`scopedValuesHookScope`) makes for a plan; the real object's shape is asserted first, so a
+ * change to it fails here rather than being papered over.
  */
 function afterRun<T>(command: Command<T>, scopes: readonly ProductScopedValuesHookScope[]): Command<T> {
-  return { ...command, hookData: (): ProductScopedValuesHookData => ({ productId: P1, scopes }) };
+  const original = command.hookData!;
+  return {
+    ...command,
+    hookData: (result: T): ProductScopedValuesHookData => {
+      const real = original(result) as ProductScopedValuesHookData;
+      expect(real).toEqual({ productId: P1, scopes: [] });
+      return { ...real, scopes };
+    },
+  };
 }
 
 describe('PRODUCT_FIELD_SET agrees with the bodies that write it (FR-003)', () => {
@@ -196,6 +206,13 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
       },
       'product.bulk_update.item': { command: bulk.commands.find((c) => c.action === PRODUCT_BULK_UPDATE_ITEM_ACTION)!, result: product() },
     });
+  });
+
+  it('projects the scoped Commands’ own hook data before a run as no scope at all', () => {
+    const body: SaveScopedValuesRequest = { scope: { channelId: CHANNEL }, version: '1', changes: { name: 'Wiertarka' } } as never;
+    const save = scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined);
+    const writer = productFieldSetRegistration.writers.find((candidate) => candidate.on.action === PRODUCT.scopedValuesSave.action)!;
+    expect(writer.project(save.hookData!({ state: {} as never, scope: { level: 'channel', channelId: CHANNEL }, changedFields: [], warnings: [] }))).toEqual([]);
   });
 
   it('a scoped projection holds each scope’s own value: a value, an empty override, an inherit as no value — and the global value is the one `required` binds (FR-124)', () => {

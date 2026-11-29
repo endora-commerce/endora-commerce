@@ -216,7 +216,10 @@ export interface ShellCheckFixture {
 /** One PIM module of {@link ShellCheckFixture.installPaidModules}. */
 export interface PaidModuleFixture {
   readonly admin: string;
+  /** Written as the module's `devDependencies`. */
   readonly dependencies?: readonly string[];
+  /** Written as the module's `dependencies`. */
+  readonly runtimeDependencies?: readonly string[];
 }
 
 /** The PIM modules the check requires. */
@@ -335,7 +338,8 @@ export function createShellCheckFixture(): ShellCheckFixture {
       if (module === null) continue;
       const dir = `${base}/modules/${id}`;
       const devDependencies = Object.fromEntries((module.dependencies ?? []).map((name) => [name, '*']));
-      write(`${dir}/package.json`, `${JSON.stringify({ name: `@endora-commerce/mod-${id}`, type: 'module', devDependencies })}\n`);
+      const dependencies = Object.fromEntries((module.runtimeDependencies ?? []).map((name) => [name, '*']));
+      write(`${dir}/package.json`, `${JSON.stringify({ name: `@endora-commerce/mod-${id}`, type: 'module', dependencies, devDependencies })}\n`);
       write(
         `${dir}/tsconfig.json`,
         `${JSON.stringify({ extends: '../../tsconfig.base.json', compilerOptions: { outDir: './dist', noEmit: true }, include: ['src/**/*'], exclude: ['src/admin/**/*'] })}\n`,

@@ -10,7 +10,9 @@
  * - the `action` of every object literal that is a Command (an `action` beside a `run`);
  * - the first argument of the named audited-write helpers ({@link AUDITED_WRITE_HELPERS});
  * - an `action` bound to a parameter, resolved through every call site in these sources and its
- *   default; both branches of a ternary; a named constant.
+ *   default; both branches of a ternary; a named constant;
+ * - an `action` an object spread carries into a literal with a `run` (`{ ...BASE, run }`), read from
+ *   the literal's type — unresolved, never skipped, when the type is not string literals.
  *
  * `auditEmit` and `recordAuditFromContext` are excluded: they record audit rows without a bus run.
  * It also collects the methods of `catalog`'s published ports (`src/ports/`) whose first parameter
@@ -22,7 +24,8 @@
  * in none fails; an entry the walk did not collect fails (two-way); an action the walk cannot
  * resolve fails with its file and line; and so does an empty walk.
  */
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -36,6 +39,14 @@ const PORTS = join(PACKAGE, 'src', 'ports');
 
 /** The owner's audited-write helpers: the action is their first argument. */
 const AUDITED_WRITE_HELPERS = ['#auditedWrite'] as const;
+/**
+ * Functions that hand back the Command they are given, with something added: the spread of their
+ * Command parameter carries an action already collected where that Command was built. Listed by
+ * name with why, and held to exist, so a new wrapper is a decision rather than a skip.
+ */
+const COMMAND_WRAPPERS: Readonly<Record<string, string>> = {
+  withCallerOptions: 'commands/caller-options.ts — the port adds the caller’s source and extensions to a Command a route also runs',
+};
 /** Calls that record an audit row without a bus run. */
 const AUDIT_ONLY_CALLS = new Set(['auditEmit', 'recordAuditFromContext']);
 
@@ -54,16 +65,18 @@ interface Walk {
   readonly portMethods: readonly string[];
   /** Helpers named in {@link AUDITED_WRITE_HELPERS} that the sources declare. */
   readonly helpersFound: ReadonlySet<string>;
+  /** Wrappers named in {@link COMMAND_WRAPPERS} that the sources declare and spread a Command in. */
+  readonly wrappersFound: ReadonlySet<string>;
   /** Sites whose action could not be resolved to a string, as `file:line: text`. */
   readonly unresolved: readonly string[];
 }
 
-function walk(): Walk {
-  const files = [...sourcesUnder(BACKEND), ...sourcesUnder(PORTS)];
+/** Walk `catalog`'s sources, or — for the walk's own probes — the files given. */
+function walk(files: readonly string[] = [...sourcesUnder(BACKEND), ...sourcesUnder(PORTS)]): Walk {
   const configPath = join(PACKAGE, 'tsconfig.json');
   const config = ts.readConfigFile(configPath, (path) => ts.sys.readFile(path));
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, PACKAGE);
-  const program = ts.createProgram(files, { ...parsed.options, noEmit: true });
+  const program = ts.createProgram([...files], { ...parsed.options, noEmit: true });
   const checker = program.getTypeChecker();
   const ours = new Set(files);
   const sourceFiles = program.getSourceFiles().filter((file) => ours.has(file.fileName));
@@ -75,6 +88,24 @@ function walk(): Walk {
   const actions = new Map<string, string>();
   const unresolved: string[] = [];
   const helpersFound = new Set<string>();
+  const wrappersFound = new Set<string>();
+
+  /**
+   * The wrapper a literal spreads its Command parameter in, by name, or `undefined`. Only a literal
+   * whose every spread is a parameter of a function {@link COMMAND_WRAPPERS} names qualifies.
+   */
+  const wrapperOf = (literal: ts.ObjectLiteralExpression): string | undefined => {
+    const spreads = literal.properties.filter(ts.isSpreadAssignment).map((spread) => spread.expression);
+    const direct = spreads.filter((expr) => ts.isIdentifier(expr));
+    if (direct.length === 0) return undefined;
+    for (let current: ts.Node | undefined = literal.parent; current !== undefined; current = current.parent) {
+      if (ts.isFunctionDeclaration(current) && current.name && current.name.text in COMMAND_WRAPPERS) {
+        const parameters = new Set(current.parameters.map((parameter) => parameter.name.getText()));
+        return direct.every((expr) => parameters.has(expr.getText())) ? current.name.text : undefined;
+      }
+    }
+    return undefined;
+  };
 
   /** Every call expression in the sources, for call-site resolution. */
   const calls: ts.CallExpression[] = [];
@@ -210,6 +241,25 @@ function walk(): Walk {
         if (ts.isPropertyAssignment(action)) record(action.initializer);
         else if (ts.isShorthandPropertyAssignment(action)) record(action.name);
         else unresolved.push(`${at(action)}: ${action.getText()}`);
+      } else if (action === undefined && named('run') !== undefined) {
+        // `{ ...BASE, objectId, run }`: the action arrives through a spread, so it is the literal's
+        // type that names it. No `action` in the type at all is an object that is not a Command.
+        const property = checker.getTypeAtLocation(node).getProperty('action');
+        const wrapper = property === undefined ? undefined : wrapperOf(node);
+        if (wrapper !== undefined) {
+          wrappersFound.add(wrapper);
+        } else if (property !== undefined) {
+          const type = checker.getTypeOfSymbolAtLocation(property, node);
+          const members = type.isUnion() ? type.types : [type];
+          if (members.every((member) => member.isStringLiteral())) {
+            for (const member of members) {
+              const value = (member as ts.StringLiteralType).value;
+              if (!actions.has(value)) actions.set(value, at(node));
+            }
+          } else {
+            unresolved.push(`${at(node)}: ${node.getText().slice(0, 120)}`);
+          }
+        }
       }
     }
     if ((ts.isMethodDeclaration(node) || ts.isPropertyDeclaration(node)) && ts.isPrivateIdentifier(node.name)) {
@@ -248,7 +298,7 @@ function walk(): Walk {
     visitPorts(file);
   }
 
-  return { actions, portMethods: portMethods.sort(), helpersFound, unresolved };
+  return { actions, portMethods: portMethods.sort(), helpersFound, wrappersFound, unresolved };
 }
 
 type ProductFieldKey = (typeof PRODUCT_FIELD_SET.fields)[number]['key'];
@@ -366,6 +416,10 @@ describe('every bus write of catalog is classified against the product field set
     expect([...result.helpersFound].sort()).toEqual([...AUDITED_WRITE_HELPERS].sort());
   });
 
+  it('finds every named Command wrapper spreading its Command, and names none that is gone', () => {
+    expect([...result.wrappersFound].sort()).toEqual(Object.keys(COMMAND_WRAPPERS).sort());
+  });
+
   it('places each collected action and port method in exactly one list', () => {
     const lists = (key: string): string[] =>
       [registered.has(key) ? 'registered' : null, key in LEDGERED ? 'ledgered' : null, key in NOT_A_WRITE ? 'not-a-write' : null].filter(
@@ -402,5 +456,58 @@ describe('every bus write of catalog is classified against the product field set
 
   it('names only registered writers as unprojecting', () => {
     expect(Object.keys(UNPROJECTED).filter((action) => !registered.has(action))).toEqual([]);
+  });
+});
+
+/**
+ * The walk's own probes (R-27.8: it never shrinks silently). A Command whose `action` arrives
+ * through an object spread — `{ ...BASE, objectId, run }` — names no `action` property, so it is
+ * resolved from the literal's type; one the checker cannot narrow to string literals is
+ * unresolved, never skipped.
+ */
+describe('the walk reads an action an object spread carries', () => {
+  function probe(source: string): Walk {
+    const dir = mkdtempSync(join(tmpdir(), 'product-writers-probe-'));
+    try {
+      const file = join(dir, 'probe.ts');
+      writeFileSync(file, source, 'utf8');
+      return walk([file]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('collects a literal action from the spread', () => {
+    const result = probe(
+      "const BASE = { action: 'product.spread_probe', objectType: 'product' } as const;\n" +
+        "export const command = { ...BASE, objectId: 'p', run: async () => ({ result: 1 }) };\n",
+    );
+    expect([...result.actions.keys()]).toEqual(['product.spread_probe']);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it('records a spread action it cannot narrow as unresolved, with file and line', () => {
+    const result = probe(
+      "const BASE: { action: string; objectType: string } = { action: 'x', objectType: 'product' };\n" +
+        "export const command = { ...BASE, objectId: 'p', run: async () => ({ result: 1 }) };\n",
+    );
+    expect(result.actions.size).toBe(0);
+    expect(result.unresolved).toHaveLength(1);
+    expect(result.unresolved[0]).toMatch(/probe\.ts:2: /);
+  });
+
+  it('does not take a spread Command parameter on trust outside a listed wrapper', () => {
+    const result = probe(
+      "export function decorate(command: { action: string; run: () => Promise<unknown> }) {\n" +
+        "  return { ...command, run: async () => command.run() };\n}\n",
+    );
+    expect(result.wrappersFound.size).toBe(0);
+    expect(result.unresolved).toHaveLength(1);
+  });
+
+  it('leaves an object with a run and no action at all alone: it is not a Command', () => {
+    const result = probe("export const task = { name: 'reindex', run: async () => undefined };\n");
+    expect(result.actions.size).toBe(0);
+    expect(result.unresolved).toEqual([]);
   });
 });
