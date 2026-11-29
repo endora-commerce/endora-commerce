@@ -45,18 +45,16 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
       'organization.set_custom_field_values',
       'organization.tax_id.change',
     ]);
-    expect(body.items.filter((item) => item.module === FIXTURE && item.action.startsWith('organization.'))).toEqual([
+    expect(body.items.filter((item) => item.module === FIXTURE)).toEqual([
+      // `specs/193-admin-form-extensions/` WP-E4 — its two hooks on crm's Opportunity writes.
+      { action: 'crm.opportunity.create', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-opportunity-create', moduleEnabled: true },
+      { action: 'crm.opportunity.update', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-opportunity-update', moduleEnabled: true },
       { action: 'organization.create', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-create', moduleEnabled: true },
       // 176 P3 — the fixture's afterCommit handlers, after each action's beforeCommit hooks.
       // 176 P4 — with no position: the outbox promises no order across rows.
       { action: 'organization.create', phase: 'afterCommit', position: null, module: FIXTURE, id: 'deliver-create', moduleEnabled: true },
       { action: 'organization.register', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-register', moduleEnabled: true },
       { action: 'organization.register', phase: 'afterCommit', position: null, module: FIXTURE, id: 'deliver-register', moduleEnabled: true },
-    ]);
-    // `specs/193-admin-form-extensions/` WP-E4 — and its two hooks on crm's Opportunity writes.
-    expect(body.items.filter((item) => item.module === FIXTURE && item.action.startsWith('crm.'))).toEqual([
-      { action: 'crm.opportunity.create', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-opportunity-create', moduleEnabled: true },
-      { action: 'crm.opportunity.update', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-opportunity-update', moduleEnabled: true },
     ]);
   });
 
