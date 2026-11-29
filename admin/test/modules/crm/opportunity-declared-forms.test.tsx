@@ -248,11 +248,55 @@ describe('New opportunity — the declared form opportunity.create', () => {
     await waitFor(() => expect(document.activeElement).toBe(title));
   });
 
-  it('wires the pickers: an override that requires the contact person marks its combobox', async () => {
-    renderCreate({ present: [], forms: formOf(OPPORTUNITY_FORMS.create, { customerAccountId: { validation: { required: true } } }) });
-    const contact = await screen.findByRole('combobox', { name: en('opportunity.field.contact') });
-    expect(contact).toHaveAttribute('aria-required', 'true');
-    expect(contact).toHaveAccessibleDescription(en('opportunity.field.contactHint'));
+  it('wires the pickers: the organization picker, which core requires, says so to assistive technology', async () => {
+    renderCreate({ present: [] });
+    const organization = await screen.findByRole('combobox', { name: en('opportunity.field.organization') });
+    expect(organization).toHaveAttribute('aria-required', 'true');
+    expect(organization).toHaveAccessibleDescription(en('opportunity.field.organizationHint'));
+  });
+
+  it('runs the host checks and the deployment’s rules together, and focuses the first field in error', async () => {
+    renderCreate({ present: [], forms: formOf(OPPORTUNITY_FORMS.create, { title: { validation: { maxLength: 5 } } }) });
+    const title = await screen.findByLabelText(en('opportunity.field.title'), { exact: false });
+    // The title breaks the deployment's cap; the currency is missing (a host check).
+    fireEvent.change(title, { target: { value: 'Fleet renewal' } });
+    await submit();
+    await waitFor(() => expect(title).toHaveAttribute('aria-invalid', 'true'));
+    expect(screen.getByLabelText(en('opportunity.field.currency'), { exact: false })).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('focuses the page’s message when a refusal names no field, in a region mounted from the start', async () => {
+    const region = (): HTMLElement => document.getElementById('crm-create-message')!;
+    postSpy.mockRejectedValue(
+      new RealApiError(422, { error: { code: 'VALIDATION_FAILED', message: 'The workflow has no start status.', requestId: 'r' } } as never),
+    );
+    renderCreate({ present: [] });
+    await screen.findByLabelText(en('opportunity.field.title'), { exact: false });
+    expect(region()).toBeEmptyDOMElement();
+    expect(region()).toHaveAttribute('tabindex', '-1');
+    await fillCreate();
+    await submit();
+    await waitFor(() => expect(region()).toHaveTextContent('The workflow has no start status.'));
+    await waitFor(() => expect(document.activeElement).toBe(region()));
+  });
+
+  it('names the tags with a help tip an override gives, describes the picker with it, and honours its placeholder', async () => {
+    const base = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((path: string) =>
+      path === '/api/v1/admin/crm/tags' ? Promise.resolve({ data: [{ id: '00000000-0000-4000-8000-0000000000e9', name: 'Fleet', color: '#000000' }] }) : base(path),
+    );
+    renderCreate({
+      present: [],
+      forms: formOf(OPPORTUNITY_FORMS.create, {
+        tagIds: { help: { source: 'operator', text: { en: 'Pick the campaign.' } }, placeholder: { source: 'operator', text: { en: 'Campaigns' } } },
+      }),
+    });
+    expect(await screen.findByRole('button', { name: new RegExp(`More information.*${en('tags.section')}`) })).toBeInTheDocument();
+    const picker = screen.getByRole('button', { name: en('tags.section') });
+    expect(picker).toHaveAccessibleDescription('Pick the campaign.');
+    await waitFor(() => expect(picker).toHaveTextContent('Campaigns'));
   });
 });
 
@@ -260,37 +304,38 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
   const renderDetail = (options: { present: readonly string[]; forms?: EffectiveFormsResponse }): void =>
     renderAt(`/crm/opportunities/${OPPORTUNITY_ID}`, '/crm/opportunities/:id', <OpportunityDetail />, options);
 
-  it('reads the Opportunity with the slot module’s extensions and shows its stored value beside the deadline', async () => {
+  const slotPencil = (): Promise<HTMLElement> => screen.findByRole('button', { name: core('common.inlineEdit.edit', { field: 'ERP deal number' }) });
+  const saveSlot = (): Promise<void> => userEvent.click(screen.getByRole('button', { name: core('common.action.save') }));
+
+  it('reads the Opportunity with the slot module’s extensions and shows its stored value, read-only with Edit, beside the deadline', async () => {
     renderDetail({ present: ['acme_erp'] });
-    const erp = await screen.findByLabelText('ERP deal number');
-    await waitFor(() => expect((erp as HTMLInputElement).value).toBe('E-0'));
+    const pencil = await slotPencil();
+    expect(await screen.findByDisplayValue('E-0')).toHaveAttribute('readonly');
     expect(getSpy).toHaveBeenCalledWith(`${DETAIL_PATH}?extensions=acme_erp`);
     const deadline = screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.expectedCloseDate') }) });
-    expect(deadline.compareDocumentPosition(erp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(deadline.compareDocumentPosition(pencil) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('reads the Opportunity as it always did with no slot module present, and offers no slot Save', async () => {
+  it('reads the Opportunity as it always did with no slot module present', async () => {
     renderDetail({ present: [] });
     await screen.findByRole('heading', { level: 1, name: /Fleet renewal/ });
     expect(getSpy).toHaveBeenCalledWith(DETAIL_PATH);
-    expect(screen.queryByLabelText('ERP deal number')).toBeNull();
-    expect(screen.queryByRole('button', { name: en('opportunity.extensions.save') })).toBeNull();
+    expect(screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: 'ERP deal number' }) })).toBeNull();
   });
 
-  it('saves a changed slot value alone, as the edit’s extensions under the version on screen, and reads it again', async () => {
+  it('saves one slot value inline, as the edit’s extensions alone under the version on screen, and reads it again (D-300.59)', async () => {
     renderDetail({ present: ['acme_erp'] });
-    const erp = await screen.findByLabelText('ERP deal number');
-    await waitFor(() => expect((erp as HTMLInputElement).value).toBe('E-0'));
-    expect(screen.queryByRole('button', { name: en('opportunity.extensions.save') })).toBeNull();
-    fireEvent.change(erp, { target: { value: 'E-1' } });
-    await userEvent.click(await screen.findByRole('button', { name: en('opportunity.extensions.save') }));
+    await userEvent.click(await slotPencil());
+    fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-1' } });
+    const readsBefore = getSpy.mock.calls.filter(([url]) => url === `${DETAIL_PATH}?extensions=acme_erp`).length;
+    await saveSlot();
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     expect(patchSpy).toHaveBeenCalledWith(DETAIL_PATH, { extensions: { acme_erp: { erpCode: 'E-1' } } }, { headers: { 'If-Match': `"${current.version}"` } });
-    expect(await screen.findByText(en('opportunity.extensions.saved'))).toBeInTheDocument();
-    expect(getSpy.mock.calls.filter(([url]) => url === `${DETAIL_PATH}?extensions=acme_erp`).length).toBeGreaterThan(1);
+    await waitFor(() => expect(getSpy.mock.calls.filter(([url]) => url === `${DETAIL_PATH}?extensions=acme_erp`).length).toBeGreaterThan(readsBefore));
+    expect(await slotPencil()).toBeInTheDocument();
   });
 
-  it('says a refused slot value at the slot field, and focuses it', async () => {
+  it('says a refused slot value as the inline error at the slot field, and keeps the draft', async () => {
     patchSpy.mockRejectedValue(
       new RealApiError(422, {
         error: {
@@ -302,12 +347,23 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
       } as never),
     );
     renderDetail({ present: ['acme_erp'] });
-    const erp = await screen.findByLabelText('ERP deal number');
-    await waitFor(() => expect((erp as HTMLInputElement).value).toBe('E-0'));
-    fireEvent.change(erp, { target: { value: 'bad' } });
-    await userEvent.click(await screen.findByRole('button', { name: en('opportunity.extensions.save') }));
-    await waitFor(() => expect(screen.getByLabelText('ERP deal number')).toHaveAttribute('aria-invalid', 'true'));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('ERP deal number')));
+    await userEvent.click(await slotPencil());
+    fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'bad' } });
+    await saveSlot();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use the ERP format.');
+    expect(screen.getByLabelText('ERP deal number')).toHaveValue('bad');
+    expect(screen.getByLabelText('ERP deal number')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('keeps the draft through a 409: the Opportunity is read again and the conflict said', async () => {
+    patchSpy.mockRejectedValue(new RealApiError(409, { error: { code: 'VERSION_CONFLICT', message: 'Changed meanwhile.', requestId: 'r' } } as never));
+    renderDetail({ present: ['acme_erp'] });
+    await userEvent.click(await slotPencil());
+    fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-2' } });
+    await saveSlot();
+    expect(await screen.findByRole('alert')).toHaveTextContent(en('inlineEdit.conflict'));
+    expect(screen.getByLabelText('ERP deal number')).toHaveValue('E-2');
+    expect(getSpy).toHaveBeenCalledWith(DETAIL_PATH);
   });
 
   it('applies an override’s label to a fact and locks a read-only one', async () => {
@@ -322,6 +378,48 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     expect(screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.salesChannel') }) })).toBeNull();
     // Only the locked fact lost its pencil.
     expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.contact') }) })).toBeInTheDocument();
+  });
+
+  it('ties an override’s help line under a fact to its Edit button and its control (D-300.59)', async () => {
+    renderDetail({
+      present: [],
+      forms: formOf(OPPORTUNITY_FORMS.edit, {
+        expectedCloseDate: { help: { source: 'operator', text: { en: 'When the customer decides.' } } },
+        assignedAdminUserId: { help: { source: 'operator', text: { en: 'Who answers the phone.' } } },
+        manualValue: { help: { source: 'operator', text: { en: 'Net of VAT.' } } },
+      }),
+    });
+    const deadline = await screen.findByRole('button', { name: core('common.inlineEdit.edit', { field: en('opportunity.field.expectedCloseDate') }) });
+    expect(deadline).toHaveAccessibleDescription('When the customer decides.');
+    expect(screen.getByText('When the customer decides.')).toBeVisible();
+    expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('assignment.label') }) })).toHaveAccessibleDescription('Who answers the phone.');
+    expect(screen.getByRole('button', { name: core('common.inlineEdit.edit', { field: en('value.title') }) })).toHaveAccessibleDescription('Net of VAT.');
+    await userEvent.click(deadline);
+    expect(await screen.findByLabelText(en('opportunity.field.expectedCloseDate'))).toHaveAccessibleDescription('When the customer decides.');
+  });
+
+  it('asks before the page is left with an inline slot draft not yet saved', async () => {
+    renderDetail({ present: ['acme_erp'] });
+    const unload = (): boolean => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await userEvent.click(await slotPencil());
+    expect(unload()).toBe(false);
+    fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-1' } });
+    await waitFor(() => expect(unload()).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: core('common.action.cancel') }));
+    await waitFor(() => expect(unload()).toBe(false));
+  });
+
+  it('opens the Overview tab when a slot save’s refusal names the description', async () => {
+    patchSpy.mockRejectedValue(refusal('description', 'Say what the deal is.'));
+    renderAt(`/crm/opportunities/${OPPORTUNITY_ID}?tab=links`, '/crm/opportunities/:id', <OpportunityDetail />, { present: ['acme_erp'] });
+    await userEvent.click(await slotPencil());
+    fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-1' } });
+    await saveSlot();
+    await waitFor(() => expect(screen.getByRole('tab', { name: new RegExp(en('opportunity.tabs.overview')) })).toHaveAttribute('aria-selected', 'true'));
   });
 
   it('hides a fact an override hides, keeping the group and its read-only facts', async () => {

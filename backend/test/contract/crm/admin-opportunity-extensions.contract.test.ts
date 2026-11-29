@@ -17,7 +17,13 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { CRM_ADMIN, CRM_API, restoreDefaultCrmWorkflow } from '../../helpers/seed-crm.js';
+import {
+  CRM_ADMIN,
+  CRM_API,
+  restoreDefaultCrmWorkflow,
+  seedCrmOrganization,
+  seedCrmSalesRep,
+} from '../../helpers/seed-crm.js';
 import { CrmOpportunity } from '../../helpers/package-entities.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 
@@ -166,11 +172,22 @@ describe('extensions on the crm opportunity admin writes and read (193 T050)', (
     });
 
     it('saves a slot value alone: an edit that changes no field of the Opportunity still reaches the hooks', async () => {
+      const observedBefore = (await entriesFor(id)).filter((entry) => entry.action === 'command_hook_fixture.observe').length;
       const before = (await entriesFor(id)).filter((entry) => entry.action === 'crm.opportunity.update').length;
       const res = await withFixture(true, () => patch(id, { extensions: { [FIXTURE]: { note: 'again' } } }));
       expect(res.statusCode, res.body).toBe(200);
-      const updates = (await entriesFor(id)).filter((entry) => entry.action === 'crm.opportunity.update');
+      const entries = await entriesFor(id);
+      const updates = entries.filter((entry) => entry.action === 'crm.opportunity.update');
       expect(updates).toHaveLength(before + 1);
+      // The one entry of the slot-only edit names the hook's write, and nothing of the Opportunity.
+      expect(updates.at(-1)!.stateAfter).toMatchObject({
+        extensions: { [FIXTURE]: { changedFields: ['x_command_hook_fixture_observed'] } },
+      });
+      expect((updates.at(-1)!.stateAfter as { changedFields?: unknown } | null)?.changedFields ?? []).toEqual([]);
+      const observed = entries.filter((entry) => entry.action === 'command_hook_fixture.observe');
+      expect(observed).toHaveLength(observedBefore + 1);
+      expect(observed.at(-1)!.stateAfter).toMatchObject({ hookId: 'observe-opportunity-update', extension: true });
+      expect(observed.at(-1)!.requestId).toBe(updates.at(-1)!.requestId);
     });
 
     it('refuses an unclaimed key, and nothing changes', async () => {
@@ -278,11 +295,32 @@ describe('extensions on the crm opportunity admin writes and read (193 T050)', (
       expect(calls).toEqual([]);
     });
 
-    it('still answers 404 for an Opportunity the caller cannot see, before any loader runs', async () => {
+    it('still answers 404 for an Opportunity that does not exist, before any loader runs', async () => {
       calls.length = 0;
       const res = await withProbe(() => read('00000000-0000-4000-8000-0000001930ff', `?extensions=${PROBE}`));
       expect(res.statusCode).toBe(404);
       expect(calls).toEqual([]);
+    });
+
+    it('answers 404 for an Opportunity of another tenant’s scope, and its loader never sees the id', async () => {
+      // An Organization the representative below does not reach: another representative holds it.
+      const other = await seedCrmOrganization(h.em(), `Elsewhere ${stamp}`);
+      const holder = await seedCrmSalesRep(h.em(), [other], ['crm:read', 'crm:write']);
+      const reader = await seedCrmSalesRep(h.em(), [TEST_ORGANIZATION_ID], ['crm:read']);
+      try {
+        const created = await create(body(`Foreign ${stamp}`, { organizationId: other }));
+        expect(created.statusCode, created.body).toBe(201);
+        const foreign = OpportunityDetailResponseSchema.parse(created.json()).data.id;
+        calls.length = 0;
+        const res = await withProbe(() =>
+          h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${foreign}?extensions=${PROBE}`, cookies: reader.cookies }),
+        );
+        expect(res.statusCode, res.body).toBe(404);
+        expect(calls.flat()).not.toContain(foreign);
+      } finally {
+        holder.undo();
+        reader.undo();
+      }
     });
   });
 });

@@ -1,17 +1,8 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { createContext, useContext, useEffect, useId, type ReactNode } from 'react';
 import { OPPORTUNITY_FIELD_SET, OPPORTUNITY_FORMS, type OpportunityDetail } from '@endora-commerce/contracts';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Button, Input } from '@endora-commerce/admin-kit/ui';
+import { Input } from '@endora-commerce/admin-kit/ui';
 import {
-  DeclaredFormNotices,
   DeclaredFormProvider,
   DeclaredFormSection,
   InlineEdit,
@@ -20,13 +11,13 @@ import {
   type DeclaredFormController,
 } from '@endora-commerce/admin-kit/components';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { crmApi, type OrderStatusOption } from '../../api.js';
+import type { OrderStatusOption } from '../../api.js';
 import { AssigneeSection } from '../../components/AssigneeSection.js';
 import { ContactLookup, SalesChannelLookup } from '../../components/LookupPickers.js';
 import { OpportunityValue } from '../../components/OpportunityValue.js';
 import { ReferenceField } from '../../components/ReferenceField.js';
 import { TagsSection } from '../../components/TagsSection.js';
-import { calendarDateLabel, errorMessage, NO_VALUE } from '../../lib/labels.js';
+import { calendarDateLabel, NO_VALUE } from '../../lib/labels.js';
 import { useOrderStatusLabel } from '../../lib/references.js';
 import { useOpportunityUpdate } from '../../lib/use-opportunity-update.js';
 
@@ -80,43 +71,32 @@ interface FactProps {
   readonly help?: string | undefined;
 }
 
-/** An override's help under a fact: `InlineEdit` draws its own label, so the help is a line of its own. */
-function withHelp(fact: ReactNode, help: string | undefined): ReactNode {
-  if (help === undefined) return fact;
-  return (
-    <div className="space-y-1">
-      {fact}
-      <p className="text-xs text-muted-foreground">{help}</p>
-    </div>
-  );
-}
-
 export function ExpectedCloseDateFact(props: FactProps): ReactNode {
   const { opportunity, canEdit, onChange } = props;
   const t = useTranslation('crm');
   const { language } = useAppLanguage();
   const update = useOpportunityUpdate(opportunity, onChange);
-  return withHelp(
+  return (
     <InlineEdit<string>
       label={props.label ?? t('opportunity.field.expectedCloseDate')}
       canEdit={canEdit}
+      {...(props.help === undefined ? {} : { help: props.help })}
       display={opportunity.expectedCloseDate ? calendarDateLabel(opportunity.expectedCloseDate, language) : <NotSet />}
       initial={(): string => opportunity.expectedCloseDate ?? ''}
       unchanged={(draft): boolean => draft === (opportunity.expectedCloseDate ?? '')}
       save={(draft): Promise<void> => update({ expectedCloseDate: draft === '' ? null : draft })}
-      editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
+      editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
         <Input
           id={id}
           type="date"
           value={draft}
           disabled={busy}
           aria-invalid={errorId !== undefined}
-          aria-describedby={errorId}
+          aria-describedby={describedBy}
           onChange={(event): void => setDraft(event.target.value)}
         />
       )}
-    />,
-    props.help,
+    />
   );
 }
 
@@ -126,10 +106,11 @@ export function ContactFact(props: FactProps): ReactNode {
   const contact = opportunity.customerAccount;
   const update = useOpportunityUpdate(opportunity, onChange);
   const label = props.label ?? t('opportunity.field.contact');
-  return withHelp(
+  return (
     <InlineEdit<string | null>
       label={label}
       canEdit={canEdit}
+      {...(props.help === undefined ? {} : { help: props.help })}
       display={
         contact ? (
           <>
@@ -143,11 +124,11 @@ export function ContactFact(props: FactProps): ReactNode {
       initial={(): string | null => contact?.id ?? null}
       unchanged={(draft): boolean => draft === (contact?.id ?? null)}
       save={(draft): Promise<void> => update({ customerAccountId: draft })}
-      editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
+      editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
         <ContactLookup
           id={id}
           ariaLabel={label}
-          ariaDescribedBy={errorId}
+          ariaDescribedBy={describedBy}
           invalid={errorId !== undefined}
           organizationId={opportunity.organization.id}
           value={draft}
@@ -158,8 +139,7 @@ export function ContactFact(props: FactProps): ReactNode {
           {...(contact && draft === contact.id ? { selectedLabel: contact.name } : {})}
         />
       )}
-    />,
-    props.help,
+    />
   );
 }
 
@@ -168,19 +148,20 @@ export function SalesChannelFact(props: FactProps & { readonly salesChannelName:
   const t = useTranslation('crm');
   const update = useOpportunityUpdate(opportunity, onChange);
   const label = props.label ?? t('opportunity.field.salesChannel');
-  return withHelp(
+  return (
     <InlineEdit<string | null>
       label={label}
       canEdit={canEdit}
+      {...(props.help === undefined ? {} : { help: props.help })}
       display={salesChannelName ?? <NotSet />}
       initial={(): string | null => opportunity.salesChannelId}
       unchanged={(draft): boolean => draft === opportunity.salesChannelId}
       save={(draft): Promise<void> => update({ salesChannelId: draft })}
-      editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
+      editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
         <SalesChannelLookup
           id={id}
           ariaLabel={label}
-          ariaDescribedBy={errorId}
+          ariaDescribedBy={describedBy}
           invalid={errorId !== undefined}
           value={draft}
           disabled={busy}
@@ -189,8 +170,7 @@ export function SalesChannelFact(props: FactProps & { readonly salesChannelName:
           emptyMessage={t('opportunity.picker.salesChannelEmpty')}
         />
       )}
-    />,
-    props.help,
+    />
   );
 }
 
@@ -211,11 +191,11 @@ export function DescriptionFact(props: FactProps & { readonly orderStatuses: rea
       <h2 id={headingId} className="text-sm font-semibold tracking-tight">
         {label}
       </h2>
-      {props.help !== undefined ? <p className="text-xs text-muted-foreground">{props.help}</p> : null}
       <InlineEdit<string>
         label={label}
         labelVisible={false}
         canEdit={canEdit}
+        {...(props.help === undefined ? {} : { help: props.help })}
         display={
           stored ? (
             <div className="max-w-prose">
@@ -230,7 +210,7 @@ export function DescriptionFact(props: FactProps & { readonly orderStatuses: rea
         initial={(): string => stored}
         unchanged={(draft): boolean => draft.trim() === stored.trim()}
         save={(draft): Promise<void> => update({ description: draft.trim() === '' ? null : draft.trim() })}
-        editor={({ id, draft, setDraft, busy, errorId, submit }): ReactNode => (
+        editor={({ id, draft, setDraft, busy, errorId, describedBy, submit }): ReactNode => (
           <ReferenceField
             id={id}
             rows={6}
@@ -240,7 +220,8 @@ export function DescriptionFact(props: FactProps & { readonly orderStatuses: rea
             opportunityId={opportunity.id}
             references={opportunity.references}
             disabled={busy}
-            {...(errorId ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
+            {...(errorId ? { 'aria-invalid': true } : {})}
+            {...(describedBy ? { 'aria-describedby': describedBy } : {})}
             onValueChange={setDraft}
             onSubmitShortcut={submit}
           />
@@ -272,7 +253,20 @@ export interface OpportunityEditFormProps {
    * the detail is read with as `?extensions=`; `''` with none (D-300.1).
    */
   readonly onExtensionModules: (modules: string) => void;
+  /** Whether an inline slot field holds a draft not yet saved — the screen's unsaved-changes prompt. */
+  readonly onPendingChange: (pending: boolean) => void;
+  /** Bring a field into view: the description lives on the Overview tab. */
+  readonly onReveal: (key: string) => void;
   readonly children: ReactNode;
+}
+
+/** The keys of the field set a refusal's `details[]` names. */
+function refusedKeys(failure: unknown): string[] {
+  if (!(failure instanceof ApiError)) return [];
+  const details = (failure.envelope.error as { details?: unknown }).details;
+  return Array.isArray(details)
+    ? details.flatMap((entry) => (typeof (entry as { path?: unknown }).path === 'string' ? [(entry as { path: string }).path] : []))
+    : [];
 }
 
 /** The stored values of the facts the form lays out, keyed as the field set is. */
@@ -290,8 +284,12 @@ function storedValuesOf(opportunity: OpportunityDetail): Record<string, unknown>
 }
 
 export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode {
-  const { opportunity, canWrite, salesChannelName, orderStatuses, onChange, reload } = props;
+  const { opportunity, canWrite, salesChannelName, orderStatuses, onChange, reload, onReveal } = props;
   const stored = storedValuesOf(opportunity);
+  // `useOpportunityUpdate`'s 409 handling — the Opportunity read again, the
+  // conflict sentence, the draft kept — with any other refusal kept whole, so
+  // the kit says it at the slot field its `details[]` names.
+  const update = useOpportunityUpdate(opportunity, onChange, { keepRefusal: true });
   const declared = useDeclaredForm({
     form: OPPORTUNITY_FORMS.edit,
     fieldSet: OPPORTUNITY_FIELD_SET,
@@ -302,18 +300,33 @@ export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode 
     onChange: () => undefined,
     extensions: opportunity.extensions ?? null,
     readOnly: !canWrite,
+    // D-300.59 — each slot field is edited like a fact: its own Save sends its
+    // one value as the edit's `extensions`, under the version on screen, and
+    // the Opportunity is read again with the slot values.
+    slotSave: {
+      mode: 'inline',
+      save: async (moduleId, key, value) => {
+        try {
+          await update({ extensions: { [moduleId]: { [key]: value } } });
+        } catch (failure) {
+          // A refusal naming the description shows its tab, where the fact is.
+          if (refusedKeys(failure).includes('description')) onReveal('description');
+          throw failure;
+        }
+        await reload();
+      },
+    },
     render: {
       manualValue: {
-        field: (p) =>
-          withHelp(
+        field: (p) => (
             <OpportunityValue
               opportunity={opportunity}
               canWrite={canWrite && !p.readOnly}
               onChange={onChange}
               reload={reload}
               {...(p.labelOverride === undefined ? {} : { label: p.labelOverride })}
-            />,
-            p.helpOverride,
+              {...(p.helpOverride === undefined ? {} : { help: p.helpOverride })}
+            />
           ),
       },
       expectedCloseDate: {
@@ -339,15 +352,14 @@ export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode 
         ),
       },
       assignedAdminUserId: {
-        field: (p) =>
-          withHelp(
+        field: (p) => (
             <AssigneeSection
               opportunity={opportunity}
               canWrite={canWrite && !p.readOnly}
               onChange={onChange}
               {...(p.labelOverride === undefined ? {} : { label: p.labelOverride })}
-            />,
-            p.helpOverride,
+              {...(p.helpOverride === undefined ? {} : { help: p.helpOverride })}
+            />
           ),
       },
       salesChannelId: {
@@ -363,15 +375,14 @@ export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode 
         ),
       },
       tagIds: {
-        field: (p) =>
-          withHelp(
+        field: (p) => (
             <TagsSection
               opportunity={opportunity}
               canWrite={canWrite && !p.readOnly}
               onChange={onChange}
               {...(p.labelOverride === undefined ? {} : { label: p.labelOverride })}
-            />,
-            p.helpOverride,
+              {...(p.helpOverride === undefined ? {} : { help: p.helpOverride })}
+            />
           ),
       },
       description: {
@@ -390,7 +401,11 @@ export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode 
   });
 
   const modules = declared.extensionModules.join(',');
-  const { onExtensionModules } = props;
+  const { onExtensionModules, onPendingChange } = props;
+  const pending = declared.inlineDraftsPending;
+  useEffect(() => {
+    onPendingChange(pending);
+  }, [pending, onPendingChange]);
   useEffect(() => {
     onExtensionModules(modules);
   }, [modules, onExtensionModules]);
@@ -417,82 +432,4 @@ export function OpportunityFormSection(props: {
   const form = useContext(EditFormContext);
   if (form === null) return <>{props.fallback}</>;
   return <DeclaredFormSection section={props.section} {...(props.className === undefined ? {} : { className: props.className })} />;
-}
-
-/**
- * The slot fields' Save: shown while a slot field holds a changed value. It
- * sends the changed slot values alone as `extensions`, under the version on
- * screen, then reads the Opportunity again with them.
- */
-export function OpportunityExtensionsSave(props: {
-  readonly opportunity: OpportunityDetail;
-  readonly reload: () => Promise<void>;
-}): ReactNode {
-  const form = useContext(EditFormContext);
-  const t = useTranslation('crm');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
-  const region = useRef<HTMLDivElement>(null);
-  // Drawn only while the form renders a slot field: with none, the screen is the one it was.
-  if (form === null || form.declared.extensionModules.length === 0) return null;
-  const { declared } = form;
-  const { extensions } = declared.submission();
-  const pending = extensions !== undefined && Object.keys(extensions).length > 0;
-
-  /** After a refusal the form names at its fields, the first of them takes the focus. */
-  const focusFirstInvalid = (): void => {
-    setTimeout(() => {
-      const root = region.current?.closest('aside') ?? document;
-      root.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-    }, 0);
-  };
-
-  const save = async (): Promise<void> => {
-    if (extensions === undefined) return;
-    setError(null);
-    setNotice('');
-    // The deployment's rules on the slot fields, before the round trip.
-    if (!declared.validate()) {
-      focusFirstInvalid();
-      return;
-    }
-    setBusy(true);
-    declared.clearErrors();
-    try {
-      await crmApi.updateOpportunity(props.opportunity.id, { extensions }, props.opportunity.version);
-      await props.reload();
-      setNotice(t('opportunity.extensions.saved'));
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 409 && failure.envelope.error.code === 'VERSION_CONFLICT') {
-        await props.reload();
-        setError(t('inlineEdit.conflict'));
-      } else {
-        if (declared.applyError(failure)) focusFirstInvalid();
-        setError(errorMessage(failure, t('opportunity.edit.error')));
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div ref={region} className="space-y-2 empty:hidden">
-      <DeclaredFormNotices />
-      {error ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      {pending ? (
-        <Button type="button" size="sm" className="min-h-11 sm:min-h-8" disabled={busy} aria-busy={busy} onClick={(): void => void save()}>
-          {busy ? t('opportunity.extensions.saving') : t('opportunity.extensions.save')}
-        </Button>
-      ) : null}
-      {/* Mounted before it has text, so the announcement is reliable. */}
-      <p role="status" className="text-xs text-muted-foreground empty:sr-only">
-        {notice}
-      </p>
-    </div>
-  );
 }

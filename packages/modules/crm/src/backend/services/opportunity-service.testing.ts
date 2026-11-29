@@ -113,7 +113,7 @@ export class FakeEm {
 /** What the bus is handed as `hooks`. */
 type HookRegistry = NonNullable<NonNullable<ConstructorParameters<typeof CommandBus>[3]>['hooks']>;
 
-export function harness(registry: HookRegistry) {
+export function harness(registry: HookRegistry, options: { readonly defaultAssignee?: string | null } = {}) {
   // command-coverage-ignore: a co-located tests' in-memory stand-in for the
   // EntityManager; it seeds a status row in memory and writes no database.
   const em = new FakeEm();
@@ -128,6 +128,9 @@ export function harness(registry: HookRegistry) {
   const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: () => undefined };
   const bus = new CommandBus({ em } as never, audit as never, events as never, { hooks: registry });
   const commands: Array<{ command: Command<unknown>; result?: unknown }> = [];
+  /** What the service said to the operator's log, and the refusal notices it asked for. */
+  const warnings: Array<{ fields: Record<string, unknown>; message: string }> = [];
+  const refusalNotices: unknown[] = [];
   const capturingBus = {
     run: async <T>(command: Command<T>): Promise<T> => {
       const seen: { command: Command<unknown>; result?: unknown } = { command: command as Command<unknown> };
@@ -145,9 +148,12 @@ export function harness(registry: HookRegistry) {
     customerAccounts: { findInOrganization: async (id: string) => ({ id }) },
     adminUsers: { findByIds: async () => [] },
     assignment: {
-      resolveDefault: async () => null,
+      resolveDefault: async () => options.defaultAssignee ?? null,
       assertAssignable: async () => undefined,
       notifyAssigned: async () => undefined,
+      notifyAutomaticCreationRefused: async (notice: unknown) => {
+        refusalNotices.push(notice);
+      },
     },
     tags: { resolve: async (_em: unknown, ids: readonly string[]) => ids.map((id) => ({ id, name: `${SENTINEL}TAG` })) },
     customFields: {
@@ -160,7 +166,9 @@ export function harness(registry: HookRegistry) {
     references: { rowsFor: () => [] },
     mentions: { tell: async () => undefined },
     recalculateValue: async () => undefined,
-    warn: () => undefined,
+    warn: (fields: Record<string, unknown>, message: string) => {
+      warnings.push({ fields, message });
+    },
   } as never);
   const port = new OpportunityCommandService({
     emFactory: () => em,
@@ -172,7 +180,7 @@ export function harness(registry: HookRegistry) {
     comments: () => ({}),
     records: { findById: async (id: string) => ({ id }) },
   } as unknown as OpportunityCommandServiceDeps);
-  return { em, audits, commands, service, port, outbox: () => em.table('CommandOutboxEntry') };
+  return { em, audits, commands, service, port, warnings, refusalNotices, outbox: () => em.table('CommandOutboxEntry') };
 }
 
 export const asAdmin = <T>(fn: () => Promise<T>): Promise<T> =>

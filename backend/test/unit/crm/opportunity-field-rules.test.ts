@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { OPPORTUNITY_FIELD_SET, type FieldOverride } from '@endora-commerce/contracts';
+import { OPPORTUNITY_FIELD_SET, OPPORTUNITY_HOOKABLE_ACTIONS, type FieldOverride } from '@endora-commerce/contracts';
+import type { CommandHookEntry } from '@endora-commerce/platform/commands';
 import { CommandHookRegistry, FormRegistry } from '@endora-commerce/platform/composition';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { manifest } from '../../../../packages/modules/crm/src/manifest.js';
@@ -34,7 +35,12 @@ const CHANNEL_OVERRIDE: FieldOverride = {
   reason: 'Sales Channel attribution is fixed by the sales office.',
 };
 
-function ruled(granted: readonly string[] = []) {
+function ruled(
+  granted: readonly string[] = [],
+  defaultAssignee: string | null = null,
+  overrides: readonly FieldOverride[] = [TITLE_OVERRIDE, CHANNEL_OVERRIDE],
+  hooks: readonly CommandHookEntry[] = [],
+) {
   const forms = new FormRegistry({
     permissionChecker: () => ({ hasPermission: async (_admin: string, code: string) => granted.includes(code) }) as never,
   });
@@ -42,7 +48,7 @@ function ruled(granted: readonly string[] = []) {
   forms.seal({
     fieldSets: [{ moduleId: 'crm', set: OPPORTUNITY_FIELD_SET }],
     adminForms: (manifest.adminForms ?? []).map((form) => ({ moduleId: 'crm', form })),
-    formOverrides: [TITLE_OVERRIDE, CHANNEL_OVERRIDE].map((override) => ({ moduleId: 'acme', override })),
+    formOverrides: overrides.map((override) => ({ moduleId: 'acme', override })),
     inputControls: [],
     hookableActions,
     moduleDependencies: { crm: [], acme: ['crm'] },
@@ -51,9 +57,10 @@ function ruled(granted: readonly string[] = []) {
     installedPackageNames: {},
   });
   const registry = new CommandHookRegistry();
+  if (hooks.length > 0) registry.register('acme', hooks);
   registry.seal({ hookableActions, moduleDependencies: { crm: [], acme: ['crm'] }, commandHookOrder: {}, buyerSelfServiceActions: [] });
   registry.useFieldRuleCheck(forms);
-  return harness(registry);
+  return harness(registry, { defaultAssignee });
 }
 
 async function refusal(run: Promise<unknown>): Promise<{ statusCode?: number; code?: string; details?: unknown }> {
@@ -95,21 +102,81 @@ describe('a deployment’s tightened opportunity rules bind every writer', () =>
     expect(h.audits.map((entry) => entry.action)).toEqual(['crm.opportunity.update']);
   });
 
-  it('holds the automatic creation for a placed document to the title rule too', async () => {
-    const h = ruled();
-    const error = await refusal(
-      withSystemScope('crm unit test: automatic creation', () =>
-        h.service.createForDocument({
-          title: `ZAM/2026/000193 — ${LONG_TITLE}`,
-          organizationId: ORG,
-          currency: 'PLN',
-          salesChannelId: null,
-          source: 'order',
-          document: { kind: 'order', id: '00000000-0000-4000-8000-0000001930aa' },
-        }),
-      ),
+  it('holds the automatic creation to the title rule, and does not lose the refusal: it is logged, the Sales Rep is told, and the subscriber completes (D-300.60)', async () => {
+    const REP = '00000000-0000-4000-8000-0000001930d1';
+    const DOCUMENT = '00000000-0000-4000-8000-0000001930aa';
+    const h = ruled([], REP);
+    const outcome = await withSystemScope('crm unit test: automatic creation', () =>
+      h.service.createForDocument({
+        title: `ZAM/2026/000193 — ${LONG_TITLE}`,
+        organizationId: ORG,
+        currency: 'PLN',
+        salesChannelId: null,
+        source: 'order',
+        document: { kind: 'order', id: DOCUMENT },
+      }),
     );
-    expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
+    expect(outcome).toBe('refused-by-field-rule');
+    expect(h.audits).toEqual([]);
+    expect(h.warnings).toEqual([
+      {
+        fields: expect.objectContaining({
+          outcome: 'refused-by-field-rule',
+          organizationId: ORG,
+          documentKind: 'order',
+          documentId: DOCUMENT,
+          details: [expect.objectContaining({ path: 'title', code: 'too_long' })],
+        }),
+        message: expect.stringContaining('field rule'),
+      },
+    ]);
+    expect(h.refusalNotices).toEqual([
+      { organizationId: ORG, assignedAdminUserId: REP, document: { kind: 'order', id: DOCUMENT } },
+    ]);
+  });
+
+  it('never asks the automatic creation for a permission: the derived title is no actor’s change (D-300.60)', async () => {
+    const h = ruled([], null, [{ target: 'opportunity.title', writePermission: 'crm:configure', reason: 'Titles are set by the office.' }]);
+    const created = await withSystemScope('crm unit test: automatic creation', () =>
+      h.service.createForDocument({
+        title: 'ZAM/2026/000193',
+        organizationId: ORG,
+        currency: 'PLN',
+        salesChannelId: null,
+        source: 'order',
+        document: { kind: 'order', id: '00000000-0000-4000-8000-0000001930ac' },
+      }),
+    );
+    expect(created).toMatchObject({ id: expect.any(String) });
+  });
+
+  it('never refuses a create for a value mode it defaulted, under a writePermission on it (review bug)', async () => {
+    const guarded: FieldOverride = { target: 'opportunity.valueMode', writePermission: 'crm:configure', reason: 'Only the office sets how a value counts.' };
+    const h = ruled([], null, [guarded]);
+    await asAdmin(() => h.service.create({ ...createBody } as never));
+    expect(h.audits.map((entry) => entry.action)).toEqual(['crm.opportunity.create']);
+    const chose = ruled([], null, [guarded]);
+    const error = await refusal(asAdmin(() => chose.service.create({ ...createBody, valueMode: 'computed' } as never)));
+    expect(error).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+  });
+
+  it('saves a slot slice alone: no field changes, so neither a stored over-cap title nor a guarded channel refuses it, and the hook gets its slice', async () => {
+    const slices: unknown[] = [];
+    const hook: CommandHookEntry = {
+      id: 'erp-slot',
+      on: OPPORTUNITY_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: async (ctx) => {
+        slices.push(ctx.extension);
+      },
+    };
+    const h = ruled([], null, [TITLE_OVERRIDE, CHANNEL_OVERRIDE], [hook]);
+    const opportunity = seed(h.em);
+    opportunity.title = LONG_TITLE;
+    opportunity.salesChannelId = '00000000-0000-4000-8000-0000001930c1';
+    await asAdmin(() => h.service.update(opportunity.id, {} as never, null, { extensions: { acme: { erpCode: 'E-1' } } }));
+    expect(slices).toEqual([{ erpCode: 'E-1' }]);
+    expect(h.audits.map((entry) => entry.action)).toEqual(['crm.opportunity.update']);
   });
 
   it('refuses an operator without the permission a changed guarded field asks for, with 403', async () => {

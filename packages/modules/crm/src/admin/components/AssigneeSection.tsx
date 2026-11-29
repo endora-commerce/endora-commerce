@@ -14,6 +14,8 @@ export interface AssigneeSectionProps {
   onChange: (next: OpportunityDetail) => void;
   /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
   label?: string;
+  /** A form override's help (D-300.59): a line under the fact, describing its *Edit* button and its control. */
+  help?: string;
 }
 
 /**
@@ -38,6 +40,7 @@ export function AssigneeSection(props: AssigneeSectionProps): ReactNode {
     <InlineEdit<string | null>
       label={label}
       canEdit={canWrite}
+      {...(props.help === undefined ? {} : { help: props.help })}
       display={<AssigneeName assignee={assignee} />}
       initial={(): string | null => assignee?.id ?? null}
       unchanged={(draft): boolean => draft === (assignee?.id ?? null)}
@@ -48,7 +51,7 @@ export function AssigneeSection(props: AssigneeSectionProps): ReactNode {
           throw new Error(errorMessage(failure, t('assignment.error')));
         }
       }}
-      editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
+      editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
         <AssigneeLookup
           id={id}
           ariaLabel={label}
@@ -57,7 +60,7 @@ export function AssigneeSection(props: AssigneeSectionProps): ReactNode {
           onChange={setDraft}
           placeholder={t('assignment.picker.placeholder')}
           emptyMessage={t('assignment.picker.empty')}
-          ariaDescribedBy={errorId}
+          ariaDescribedBy={describedBy}
           invalid={errorId !== undefined}
           {...(assignee && draft === assignee.id ? { selectedLabel: assignee.name } : {})}
         />

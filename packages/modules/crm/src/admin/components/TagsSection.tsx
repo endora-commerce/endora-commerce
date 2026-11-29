@@ -13,6 +13,8 @@ export interface TagsSectionProps {
   onChange: (next: OpportunityDetail) => void;
   /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
   label?: string;
+  /** A form override's help (D-300.59): a line under the heading, describing the group and its picker. */
+  help?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
   const { opportunity, canWrite, onChange } = props;
   const t = useTranslation('crm');
   const headingId = useId();
+  const helpId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -49,10 +52,20 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
   };
 
   return (
-    <div role="group" aria-labelledby={headingId} className="space-y-2">
+    <div
+      role="group"
+      aria-labelledby={headingId}
+      {...(props.help === undefined ? {} : { 'aria-describedby': helpId })}
+      className="space-y-2"
+    >
       <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
         {props.label ?? t('tags.section')}
       </h3>
+      {props.help === undefined ? null : (
+        <p id={helpId} className="text-xs text-muted-foreground">
+          {props.help}
+        </p>
+      )}
       {opportunity.tags.length > 0 ? (
         <TagChips tags={opportunity.tags} />
       ) : (
@@ -62,6 +75,7 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
         <div className="max-w-sm">
           <TagMultiSelect
             ariaLabel={t('tags.change')}
+            {...(props.help === undefined ? {} : { ariaDescribedBy: helpId })}
             loadTags={crmApi.listTags}
             selected={opportunity.tags.map((tag) => tag.id)}
             disabled={busy}

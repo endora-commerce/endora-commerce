@@ -57,6 +57,9 @@ const SENTENCES: Record<string, CrmNotificationText> = {
     number: 'OPP-000042',
     allDay: false,
   }),
+  // `specs/193-admin-form-extensions/` D-300.60.
+  'automatic creation refused, an order': crmNotificationText.autoCreateRefused('order', 'OPP-000042'),
+  'automatic creation refused, a quote request': crmNotificationText.autoCreateRefused('quote_request', 'OPP-000042'),
   'event reminder, all day': crmNotificationText.eventReminder({
     name: 'Offer deadline',
     when: 'October 12, 2026',
@@ -74,6 +77,9 @@ describe('crmNotificationText', () => {
       'mention, the author unknown': 'You were mentioned in opportunity OPP-000042',
       'event reminder, timed': 'Reminder: Demo at the warehouse, October 12, 2026, 10:00 AM (Europe/Warsaw) — opportunity OPP-000042',
       'event reminder, all day': 'Reminder: Offer deadline, all day on October 12, 2026 — opportunity OPP-000042',
+      'automatic creation refused, an order': 'Order OPP-000042 has no opportunity: a field rule refused the one created for it',
+      'automatic creation refused, a quote request':
+        'Quote request OPP-000042 has no opportunity: a field rule refused the one created for it',
     });
   });
 

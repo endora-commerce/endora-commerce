@@ -138,6 +138,7 @@ export function OpportunityCreatePage(): ReactNode {
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
   // One read for two fields: the channel picker, and the currencies offered —
   // the ones the platform's active channels sell in. The currency dictionary is
   // another module's list behind another module's permission (research N-D4).
@@ -189,14 +190,12 @@ export function OpportunityCreatePage(): ReactNode {
     if (currency === '') next.currency = t('opportunity.create.error.currency');
     if (amount === null) next.value = t('opportunity.create.error.value');
     setErrors(next);
-    if (Object.values(next).some(Boolean) || !organizationId) {
-      if (next.title) titleRef.current?.focus();
-      else focusFirstInvalid();
-      return;
-    }
-    // The deployment's tightened rules, before the round trip; the server holds
-    // the same ones whatever the form showed (FR-062).
-    if (!declared.validate()) {
+    // The deployment's tightened rules, run with the host's own checks so every
+    // field in error is marked at once, before the round trip; the server holds
+    // the same ones whatever the form showed (FR-062). The first field in error,
+    // in the order the form shows them, takes the focus.
+    const declaredValid = declared.validate();
+    if (Object.values(next).some(Boolean) || !organizationId || !declaredValid) {
       focusFirstInvalid();
       return;
     }
@@ -245,8 +244,10 @@ export function OpportunityCreatePage(): ReactNode {
     } catch (failure) {
       const issues = customFieldIssues(failure);
       setCustomFieldErrors(issues ?? {});
-      // A field rule or a slot's refusal, said at the field it names.
+      // A field rule or a slot's refusal, said at the field it names; a refusal
+      // no field claims is said in the page's message, which takes the focus.
       if (declared.applyError(failure)) focusFirstInvalid();
+      else setTimeout(() => messageRef.current?.focus(), 0);
       // The server's sentence, and what it said about each field — shown here
       // as well as at the fields, because the fields are not on screen for
       // somebody who may not read their definitions.
@@ -420,19 +421,29 @@ export function OpportunityCreatePage(): ReactNode {
       },
       tagIds: {
         // The tag picker names itself and carries no error of its own: tags
-        // invite presentation kinds only, so no rule can refuse them.
+        // invite presentation kinds only, so no rule can refuse them. An
+        // override's help is a help tip beside the label, describing the picker.
         field: (p) => (
           <div className="space-y-1">
-            <span id="crm-create-tags-label" className="inline-flex items-center gap-1.5 text-sm font-medium leading-none">
-              {p.labelOverride ?? t('tags.section')}
+            <span className="inline-flex items-center gap-1.5">
+              <span id="crm-create-tags-label" className="text-sm font-medium leading-none">
+                {p.labelOverride ?? t('tags.section')}
+              </span>
               {p.helpOverride !== undefined ? <HelpTip subjectId="crm-create-tags-label">{p.helpOverride}</HelpTip> : null}
             </span>
+            {p.helpOverride !== undefined ? (
+              <span id="crm-create-tags-help" className="sr-only">
+                {p.helpOverride}
+              </span>
+            ) : null}
             <TagMultiSelect
               ariaLabel={p.labelOverride ?? t('tags.section')}
               loadTags={crmApi.listTags}
               selected={tagIds}
               onChange={(next): void => p.onChange(next)}
               disabled={p.readOnly}
+              placeholder={p.placeholder}
+              ariaDescribedBy={p.helpOverride === undefined ? undefined : 'crm-create-tags-help'}
               className="w-full"
             />
           </div>
@@ -567,11 +578,24 @@ export function OpportunityCreatePage(): ReactNode {
       <form ref={formRef} noValidate onSubmit={(event): void => void submit(event)}>
         <Card>
           <CardContent className="space-y-5">
-            {submitError ? (
-              <Alert variant="destructive">
-                <AlertDescription>{submitError}</AlertDescription>
-              </Alert>
-            ) : null}
+            {/*
+              The page's message: mounted empty from the first render, so a refusal
+              is announced (WCAG 4.1.3), and focusable, for the refusal no field claims.
+            */}
+            <div
+              ref={messageRef}
+              id="crm-create-message"
+              role="status"
+              aria-live="polite"
+              tabIndex={-1}
+              className="outline-none empty:hidden"
+            >
+              {submitError ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{submitError}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
 
             {unlinked ? (
               <Alert variant="destructive">

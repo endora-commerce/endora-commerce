@@ -73,12 +73,15 @@ describe('the writers crm registers (T050, I-5)', () => {
     });
   });
 
-  it('a create projects no before-state, with every value the create set', async () => {
+  it('a create projects every value the create set, and names as changed only the non-empty ones it did not default', async () => {
     const h = harness();
     await asAdmin(() => h.service.create({ ...createBody, expectedCloseDate: '2027-01-15' } as never));
     const { command, result } = ran(h, 'crm.opportunity.create');
     expect(writerOf('crm.opportunity.create').project(command.hookData!(result as never))).toEqual({
-      before: null,
+      // `valueMode` is stored on every create, `'manual'` by default: a value
+      // the create defaulted is not the actor's change (the D-300.31 pattern),
+      // so a `writePermission` on it never refuses a create that left it alone.
+      changed: ['title', 'organizationId', 'currency', 'customerAccountId', 'manualValue', 'expectedCloseDate', 'description'],
       after: {
         title: `${SENTINEL}TITLE`,
         organizationId: ORG,
@@ -92,6 +95,14 @@ describe('the writers crm registers (T050, I-5)', () => {
         description: `${SENTINEL}DESCRIPTION`,
       },
     });
+  });
+
+  it('names a value mode the create chose as changed', async () => {
+    const h = harness();
+    await asAdmin(() => h.service.create({ ...createBody, valueMode: 'computed' } as never));
+    const { command, result } = ran(h, 'crm.opportunity.create');
+    const projected = writerOf('crm.opportunity.create').project(command.hookData!(result as never)) as unknown as { changed: string[] };
+    expect(projected.changed).toContain('valueMode');
   });
 
   it('an update names only what changed among what it writes', async () => {

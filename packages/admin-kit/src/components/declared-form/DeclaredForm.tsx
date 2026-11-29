@@ -90,6 +90,7 @@ import {
   type OwnedInputControlContribution,
 } from '../../zones/AdminContributionsProvider.js';
 import { ZoneErrorBoundary } from '../../zones/ZoneErrorBoundary.js';
+import { InlineEdit } from '../inline-edit/InlineEdit.js';
 import {
   PLATFORM_CONTROL_COMPONENTS,
   PLATFORM_GROUP_CONTROLS,
@@ -185,6 +186,21 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   /** The whole form is read-only for this operator. */
   readonly readOnly?: boolean;
   readonly render: DeclaredFieldRenderers<F>;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.59 — how a host with no one Save
+   * writes its slot fields. `inline`: each slot field is edited like a fact,
+   * in the kit's `InlineEdit` — the slot component read-only in display mode,
+   * on a draft in the editor — and its *Save* calls `save` with that one value
+   * (the host sends `{ extensions: { [moduleId]: { [key]: value } } }` and reads
+   * the record again). A rejection is the inline error: the sentence the
+   * refusal's `details[]` gives the slot, else the rejection's own message, and
+   * the draft is kept. Absent, slot values fold into the host's one request
+   * ({@link DeclaredFormController.submission}, FR-016).
+   */
+  readonly slotSave?: {
+    readonly mode: 'inline';
+    readonly save: (moduleId: string, key: string, value: unknown) => Promise<void>;
+  };
 }
 
 export interface DeclaredFormController {
@@ -197,6 +213,12 @@ export interface DeclaredFormController {
   readonly errors: Readonly<Record<string, string>>;
   /** Discarded-change notices: a slot's module switched off with an unsaved value. */
   readonly notices: readonly string[];
+  /**
+   * With `slotSave: { mode: 'inline' }`: whether a slot field is open with a
+   * draft not yet saved — what the host's unsaved-changes prompt asks about.
+   * Always `false` otherwise (the staged values are the host's to count).
+   */
+  readonly inlineDraftsPending: boolean;
   /** `{ core, extensions }` for the host's request (`field-slots.md` §3). */
   submission(): DeclaredFormSubmission;
   /** Run the client rules; show and return whether the submission passes them. */
@@ -339,6 +361,24 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   const slotValues = useMemo(() => ({ ...loadedSlots, ...staged }), [loadedSlots, staged]);
 
   const [dropped, setDropped] = useState<ReadonlySet<string>>(() => new Set());
+  // D-300.59 — the inline slot fields open with a draft, by wire key.
+  const [inlineDrafts, setInlineDrafts] = useState<ReadonlySet<string>>(() => new Set());
+  const draftReporters = useRef(new Map<string, (pending: boolean) => void>());
+  const draftReporterOf = (wire: string): ((pending: boolean) => void) => {
+    let reporter = draftReporters.current.get(wire);
+    if (reporter === undefined) {
+      reporter = (pending: boolean): void =>
+        setInlineDrafts((current) => {
+          if (current.has(wire) === pending) return current;
+          const next = new Set(current);
+          if (pending) next.add(wire);
+          else next.delete(wire);
+          return next;
+        });
+      draftReporters.current.set(wire, reporter);
+    }
+    return reporter;
+  };
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const touched = useRef(new Set<string>());
 
@@ -599,6 +639,14 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           error={errors[key]}
           formValues={options.values}
           onChange={(next) => setSlot(key, next, 'operator')}
+          {...(options.slotSave === undefined
+            ? {}
+            : {
+                inline: {
+                  save: (next: unknown) => options.slotSave!.save(slot.module, slot.key, next),
+                  onDraftChange: draftReporterOf(key),
+                },
+              })}
         />
       );
     }
@@ -639,6 +687,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     extensionModules,
     errors,
     notices,
+    inlineDraftsPending: options.slotSave !== undefined && inlineDrafts.size > 0,
     submission,
     validate,
     check,
@@ -744,11 +793,81 @@ interface DeclaredSlotFieldProps {
   readonly error: string | undefined;
   readonly formValues: Readonly<Record<string, unknown>>;
   readonly onChange: (next: unknown) => void;
+  /** `slotSave: { mode: 'inline' }` — the field is edited like a fact (D-300.59). */
+  readonly inline?: {
+    readonly save: (next: unknown) => Promise<void>;
+    readonly onDraftChange: (pending: boolean) => void;
+  };
 }
+
+const NO_CHANGE = (): void => undefined;
 
 /** A slot field: the kit renders the label, help and error; the module's component the input only. */
 function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
   const Component = lazyComponentOf(props.slot.component) as unknown as ComponentType<FieldSlotProps>;
+  const labelTextId = useId();
+  if (props.inline !== undefined) {
+    const { inline } = props;
+    const wire = `${props.slot.module}.${props.slot.key}`;
+    const slotComponent = (value: unknown, readOnly: boolean, control: FormFieldControlProps, onChange: (next: unknown) => void): ReactNode => (
+      <ZoneErrorBoundary module={props.slot.module} zone={`field:${props.formId}`}>
+        <Suspense fallback={null}>
+          <Component
+            formId={props.formId}
+            mode={props.mode}
+            recordId={props.recordId}
+            value={value}
+            onChange={onChange}
+            readOnly={readOnly}
+            error={undefined}
+            control={control}
+            formValues={props.formValues}
+          />
+        </Suspense>
+      </ZoneErrorBoundary>
+    );
+    return (
+      <div>
+        <p id={labelTextId} className="text-xs text-muted-foreground">
+          {props.label}
+        </p>
+        <InlineEdit<unknown>
+          label={props.label}
+          labelVisible={false}
+          canEdit={!props.readOnly}
+          {...(props.help === undefined ? {} : { help: props.help })}
+          onDraftChange={inline.onDraftChange}
+          // The display is the slot component itself, read-only and named by the label above.
+          display={slotComponent(props.value, true, { id: `${labelTextId}-value`, 'aria-labelledby': labelTextId } as FormFieldControlProps, NO_CHANGE)}
+          initial={(): unknown => props.value}
+          unchanged={(draft): boolean => !fieldValueChanged(props.value, draft)}
+          save={async (draft): Promise<void> => {
+            try {
+              await inline.save(draft);
+            } catch (failure) {
+              // The refusal's own sentence for this slot, when its details name it.
+              const mapped = mapDeclaredFormError(failure, [wire]);
+              const sentence = mapped?.fields[wire];
+              if (sentence !== undefined) throw new Error(sentence);
+              throw failure;
+            }
+          }}
+          editor={({ id, draft, setDraft, errorId, describedBy }): ReactNode =>
+            slotComponent(
+              draft,
+              false,
+              {
+                id,
+                ...(describedBy === undefined ? {} : { 'aria-describedby': describedBy }),
+                ...(errorId === undefined ? {} : { 'aria-invalid': true as const }),
+              },
+              setDraft,
+            )
+          }
+        />
+      </div>
+    );
+  }
   return (
     <FormField label={props.label} help={props.help} error={props.error}>
       {(control) => (

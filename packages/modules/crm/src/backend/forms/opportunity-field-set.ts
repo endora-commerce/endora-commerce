@@ -84,18 +84,41 @@ const UPDATE_WRITES = [
   'description',
 ] as const satisfies readonly OpportunityFieldKey[];
 
+/** The value mode a create stores when the request names none (`OpportunityService.create`). */
+const DEFAULT_VALUE_MODE = 'manual';
+
+/**
+ * What a create names as the actor's change — what `writePermission` is asked
+ * of: every key it set to a non-empty value, except a `valueMode` left at its
+ * default, which every create stores (the D-300.31 pattern: a value the write
+ * fixed, not one the actor chose). Validation still holds every written key on
+ * a create, whatever `changed` says.
+ */
+function createChanged(after: Readonly<Record<string, unknown>>): string[] {
+  return CREATE_WRITES.filter((key) => {
+    const value = after[key];
+    if (value === null || value === undefined || value === '') return false;
+    return !(key === 'valueMode' && value === DEFAULT_VALUE_MODE);
+  });
+}
+
 /** What `registerModule` hands `ctx.fieldSets`. */
 export const opportunityFieldSetRegistration: FieldSetRegistration = {
   set: OPPORTUNITY_FIELD_SET,
   writers: [
     {
       // A create holds every key it writes; `changed` (what `writePermission`
-      // is asked of) is what the create set. The automatic creation runs under
-      // the system actor, of whom no permission is asked (FR-043).
+      // is asked of) is what the create set, a defaulted value mode excepted.
+      // The automatic creation runs under the system actor, of whom no
+      // permission is asked (FR-043), and its derived title is no actor's
+      // change (D-300.60).
       on: OPPORTUNITY_HOOKABLE_ACTIONS.create,
       mode: 'create',
       writes: CREATE_WRITES,
-      project: (data) => ({ before: null, after: pick(valuesOf(data as OpportunityHookData), CREATE_WRITES) }),
+      project: (data) => {
+        const after = pick(valuesOf(data as OpportunityHookData), CREATE_WRITES);
+        return { after, changed: createChanged(after) };
+      },
     },
     {
       // The hook data names what the edit changed (`changedFields`); a name

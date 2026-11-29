@@ -19,6 +19,12 @@ export interface InlineEditorProps<T> {
   busy: boolean;
   /** The id of the line that says what is wrong, while something is. */
   errorId: string | undefined;
+  /**
+   * Every id that describes the control — the line that says what is wrong,
+   * then the field's {@link InlineEditProps.help} line — for its
+   * `aria-describedby`; `undefined` when there is none.
+   */
+  describedBy: string | undefined;
   /** Save now — for a control whose own key saves (a formatted field's Ctrl/Cmd + Enter). */
   submit: () => void;
 }
@@ -52,6 +58,18 @@ export interface InlineEditProps<T> {
    * them. The editor still puts `id` on the control the focus should land on.
    */
   group?: boolean;
+  /**
+   * A line of help under the field (`specs/193-admin-form-extensions/`
+   * D-300.59 — an override's help on a fact). It describes the *Edit* button
+   * and, through the editor's `describedBy`, the open control.
+   */
+  help?: ReactNode;
+  /**
+   * Told whether the field holds an edit not yet saved — open, with a draft
+   * other than the value — each time that changes: what a screen's
+   * unsaved-changes prompt asks about.
+   */
+  onDraftChange?: (pending: boolean) => void;
   className?: string;
 }
 
@@ -91,6 +109,8 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
     unchanged,
     labelVisible = true,
     group = false,
+    help,
+    onDraftChange,
     className,
   } = props;
   const t = useTranslation('core');
@@ -98,6 +118,8 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
   const controlId = `${baseId}-control`;
   const labelId = `${baseId}-label`;
   const errorId = `${baseId}-error`;
+  const helpId = `${baseId}-help`;
+  const hasHelp = help !== undefined && help !== null && help !== false;
   // A draft may itself be `null` — a cleared contact, no Sales Channel — so
   // whether the field is open is its own state.
   const [editing, setEditing] = useState(false);
@@ -126,6 +148,21 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       pencil.current?.focus();
     }
   }, [editing, controlId]);
+
+  const pending = editing && draft !== null && !(unchanged?.(draft as T) ?? false);
+  const reported = useRef(false);
+  useEffect(() => {
+    if (reported.current === pending) return;
+    reported.current = pending;
+    onDraftChange?.(pending);
+  }, [pending, onDraftChange]);
+  // A field that goes away holding a draft says it no longer does.
+  useEffect(
+    () => () => {
+      if (reported.current) onDraftChange?.(false);
+    },
+    [onDraftChange],
+  );
 
   const open = (): void => {
     setProblem(null);
@@ -211,6 +248,7 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
             },
             busy,
             errorId: problem ? errorId : undefined,
+            describedBy: [problem ? errorId : null, hasHelp ? helpId : null].filter(Boolean).join(' ') || undefined,
             submit: () => void submit(),
           })}
           {problem ? (
@@ -242,11 +280,17 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
               ref={pencil}
               className="-my-1"
               label={t('common.inlineEdit.edit', { field: label })}
+              {...(hasHelp ? { describedBy: helpId } : {})}
               onClick={open}
             />
           ) : null}
         </div>
       )}
+      {hasHelp ? (
+        <p id={helpId} className="mt-1 text-xs text-muted-foreground">
+          {help}
+        </p>
+      ) : null}
       {/* Mounted before it has text, so the announcement is reliable. */}
       <p role="status" className="sr-only">
         {notice}
@@ -261,6 +305,8 @@ export function InlineEditPencil(props: {
   onClick: () => void;
   ref?: Ref<HTMLButtonElement>;
   disabled?: boolean;
+  /** Ids of the lines that describe the field it edits. */
+  describedBy?: string;
   className?: string;
 }): ReactNode {
   return (
@@ -274,6 +320,7 @@ export function InlineEditPencil(props: {
         props.className,
       )}
       aria-label={props.label}
+      aria-describedby={props.describedBy}
       title={props.label}
       disabled={props.disabled ?? false}
       onClick={props.onClick}

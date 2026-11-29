@@ -15,7 +15,7 @@ import type {
   OpportunityTransitionResult,
   PropagationOutcome,
 } from '@endora-commerce/contracts';
-import { statusBadgeStyle, useAuth } from '@endora-commerce/admin-kit/lib';
+import { statusBadgeStyle, useAuth, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -191,6 +191,14 @@ export function OpportunityDetail(): ReactNode {
         : next,
     );
   }, []);
+
+  /**
+   * `specs/193-admin-form-extensions/` D-300.59 — an inline slot field open
+   * with a draft not yet saved: leaving the page asks first, as every screen
+   * with unsaved changes does (`OrganizationDetail`).
+   */
+  const [slotDraftPending, setSlotDraftPending] = useState(false);
+  useUnsavedChangesPrompt(slotDraftPending);
 
   /** A slot module that became present (or left) after the read: read again with the modules the form renders now. */
   const onExtensionModules = useCallback(
@@ -467,6 +475,11 @@ export function OpportunityDetail(): ReactNode {
         onChange={accept}
         reload={reload}
         onExtensionModules={onExtensionModules}
+        onPendingChange={setSlotDraftPending}
+        // The description is the Overview tab's: a refusal naming it shows that tab.
+        onReveal={(key): void => {
+          if (key === 'description') selectTab(DEFAULT_TAB_ID);
+        }}
       >
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_auto_1fr]">
         <Card className="min-w-0 lg:col-start-1">

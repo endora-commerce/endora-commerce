@@ -20,7 +20,7 @@
  * is an `EntityManager` write on the caller's transaction, outside any
  * Command: each must be ledgered `foreign` with its reason.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -51,17 +51,20 @@ const AUDIT_ONLY_CALLS = new Set(['auditEmit', 'recordAuditFromContext']);
 
 /** List 2 — unregistered writers of the field set, each with the keys it writes. */
 const LEDGERED: Readonly<Record<string, { readonly writes: readonly string[]; readonly reason: string }>> = {
+  // D-300.62: each writes a field that accepts presentation kinds only, so
+  // `field-rules.md` §2 lets it stay unregistered; registering it rule-check-only
+  // (D-300.27) is the route when a case asks for a rule on its field.
   'crm.opportunity.assign': {
     writes: ['assignedAdminUserId'],
-    reason: 'The assignment (the sidebar picker, the port). Not hookable; register it rule-check-only (D-300.27) when a case asks for a rule on the assignee.',
+    reason: 'Writes `assignedAdminUserId`, which accepts no server-enforced kind (D-300.62): the sidebar picker and the port. Not hookable.',
   },
   'crm.opportunity.tag_set': {
     writes: ['tagIds'],
-    reason: 'Replacing the tag set (`PUT …/tags`). Not hookable, and records tag names, not ids.',
+    reason: 'Writes `tagIds`, which accepts no server-enforced kind (D-300.62): replacing the tag set (`PUT …/tags`). Not hookable.',
   },
   'crm.opportunity.merge_reassign': {
     writes: ['organizationId'],
-    reason: 'An organization merge batch re-points the loser’s Opportunities at the survivor (192 T062). `organizationId` is fixed on create otherwise.',
+    reason: 'Writes `organizationId`, which accepts no server-enforced kind (D-300.62): an organization merge batch re-points the loser’s Opportunities at the survivor (192 T062).',
   },
 };
 
@@ -301,11 +304,22 @@ describe('the opportunity field set’s writers are complete (D-300.49)', () => 
     expect(staleForeign).toEqual([]);
   });
 
+  it('has no published port sources today, so the port half below collects nothing by construction', () => {
+    // `crm` publishes its ports' contracts from `@endora-commerce/contracts`, and
+    // their implementations live under `src/backend/services/` (walked above as
+    // Commands). There is no `src/ports/` to scan for EntityManager-first methods;
+    // the day one appears this fails, and the collection below starts to bite.
+    expect(existsSync(PORTS)).toBe(false);
+    expect(found.portMethods).toEqual([]);
+  });
+
   it('ledgers every EntityManager-first port method as foreign, with its reason', () => {
     expect(found.portMethods.filter((method) => !(method in FOREIGN_PORT_METHODS))).toEqual([]);
   });
 
   it('gives no field an unregistered writer writes a server-enforced kind (I-5)', () => {
+    // D-300.62 confirms exactly these three.
+    expect(Object.keys(LEDGERED).sort()).toEqual(['crm.opportunity.assign', 'crm.opportunity.merge_reassign', 'crm.opportunity.tag_set']);
     const fields = new Map(OPPORTUNITY_FIELD_SET.fields.map((field) => [field.key as string, field]));
     for (const [action, entry] of Object.entries(LEDGERED)) {
       expect(entry.reason.trim(), action).not.toBe('');

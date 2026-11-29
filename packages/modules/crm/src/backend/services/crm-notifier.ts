@@ -1,4 +1,4 @@
-import type { AdminNotificationMessage, AdminNotificationRecordPort } from '@endora-commerce/contracts';
+import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind } from '@endora-commerce/contracts';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 
 /** `not-present` is the operator's choice — the bell is switched off — never a failure. */
@@ -8,7 +8,9 @@ export type CrmNotificationKind =
   | 'crm.opportunity.assigned'
   | 'crm.opportunity.message'
   | 'crm.opportunity.mention'
-  | 'crm.opportunity.event_reminder';
+  | 'crm.opportunity.event_reminder'
+  /** `specs/193-admin-form-extensions/` D-300.60 — a field rule refused a placed document's Opportunity. */
+  | 'crm.opportunity.auto_create_refused';
 
 /**
  * What a bell entry says, twice over: the finished English sentence, and the
@@ -72,6 +74,22 @@ export const crmNotificationText = {
           title: `${authorName} mentioned you in opportunity ${number}`,
           titleMessage: message('mentionByAuthor', { author: authorName, number }),
         },
+  /**
+   * D-300.60 — the Opportunity a placed document was owed was refused by a
+   * deployment's field rule. Names the document by its kind and number (its
+   * id when the number is not known), and nothing else; the link opens *New
+   * opportunity* for it.
+   */
+  autoCreateRefused: (kind: OpportunityDocumentKind, number: string): CrmNotificationText =>
+    kind === 'order'
+      ? {
+          title: `Order ${number} has no opportunity: a field rule refused the one created for it`,
+          titleMessage: message('autoCreateRefusedOrder', { number }),
+        }
+      : {
+          title: `Quote request ${number} has no opportunity: a field rule refused the one created for it`,
+          titleMessage: message('autoCreateRefusedQuoteRequest', { number }),
+        },
   eventReminder: (event: { name: string; when: string; number: string; allDay: boolean }): CrmNotificationText => {
     const { name, when, number } = event;
     return event.allDay
@@ -90,7 +108,14 @@ export interface CrmNotification extends CrmNotificationText {
   kind: CrmNotificationKind;
   /** The administrator the bell entry is for. */
   targetAdminUserId: string;
+  /** The Opportunity the entry is about; `''` when it is about a document that has none (`subject`). */
   opportunityId: string;
+  /**
+   * An entry about something other than an Opportunity — a placed document
+   * whose Opportunity a field rule refused (D-300.60): its type, id and where
+   * the link leads. Absent, the entry is about `opportunityId`.
+   */
+  subject?: { readonly type: string; readonly id: string; readonly linkPath: string };
   /** The Event the entry is about: the link then opens the Opportunity on its Events tab, with that Event marked. */
   eventId?: string;
 }
@@ -150,14 +175,13 @@ export function createCrmNotifier(adminNotifications: AdminNotificationRecordPor
         audience: 'admin_user',
         targetAdminUserId: notification.targetAdminUserId,
         kind: notification.kind,
-        subjectType: 'crm_opportunity',
-        subjectId: notification.opportunityId,
+        subjectType: notification.subject?.type ?? 'crm_opportunity',
+        subjectId: notification.subject?.id ?? notification.opportunityId,
         title: bellTitle(notification.title),
         titleMessage: notification.titleMessage,
-        linkPath: opportunityLinkPath(
-          notification.opportunityId,
-          notification.eventId ? { eventId: notification.eventId } : {},
-        ),
+        linkPath:
+          notification.subject?.linkPath ??
+          opportunityLinkPath(notification.opportunityId, notification.eventId ? { eventId: notification.eventId } : {}),
       });
       return 'recorded';
     },

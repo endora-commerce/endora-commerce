@@ -12,7 +12,6 @@ import { NO_VALUE } from '../../lib/labels.js';
 import {
   ContactFact,
   ExpectedCloseDateFact,
-  OpportunityExtensionsSave,
   OpportunityFormSection,
   SalesChannelFact,
 } from './edit-form.js';
@@ -187,8 +186,6 @@ export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
           ) : null}
         </dl>
       </FactGroup>
-
-      <OpportunityExtensionsSave opportunity={opportunity} reload={reload} />
 
       {zoneShown ? (
         <div className="space-y-(--section-gap) pt-5">

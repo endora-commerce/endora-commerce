@@ -6,6 +6,7 @@ import {
   type AdminUserReadPort,
   type AdminUserRecord,
   type OpportunityAssignedEvent,
+  type OpportunityDocumentKind,
   type SalesRepAssignmentPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -147,6 +148,39 @@ export class OpportunityAssignmentService {
    * Organization. The entry names the Opportunity by its number alone: a bell
    * is read outside the tenant scope.
    */
+  /**
+   * `specs/193-admin-form-extensions/` D-300.60 — tell the Organization's
+   * default Sales Rep that a placed document has no Opportunity because a
+   * field rule refused it. Through the assignment notice's channel, after the
+   * refusal: nothing was written, so a notice that cannot be written is
+   * tolerated as one about a committed change is. Nobody to tell (no Sales
+   * Rep, or one who cannot reach the Organization) tells nobody.
+   */
+  async notifyAutomaticCreationRefused(refusal: {
+    organizationId: string;
+    assignedAdminUserId: string | null;
+    document: { kind: OpportunityDocumentKind; id: string; number?: string };
+  }): Promise<void> {
+    const rep = refusal.assignedAdminUserId;
+    if (rep === null) return;
+    const { document } = refusal;
+    const create = new URLSearchParams({
+      organizationId: refusal.organizationId,
+      linkDocumentKind: document.kind,
+      linkDocumentId: document.id,
+    });
+    await tellAfterCommit(document.id, async () => {
+      if (!(await this.deps.canReach(rep, refusal.organizationId))) return;
+      await this.deps.notifier.notify({
+        kind: 'crm.opportunity.auto_create_refused',
+        targetAdminUserId: rep,
+        opportunityId: '',
+        subject: { type: document.kind, id: document.id, linkPath: `/crm/opportunities/new?${create.toString()}` },
+        ...crmNotificationText.autoCreateRefused(document.kind, document.number ?? document.id),
+      });
+    });
+  }
+
   async notifyAssigned(assignment: {
     opportunityId: string;
     organizationId: string;

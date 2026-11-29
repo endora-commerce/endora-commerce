@@ -154,8 +154,13 @@ export interface AutomaticOpportunityInput {
   currency: string;
   salesChannelId: string | null;
   source: Exclude<OpportunitySource, 'manual'>;
-  /** The document it is created for, linked in the same Command. */
-  document: { kind: OpportunityDocumentKind; id: string };
+  /**
+   * The document it is created for, linked in the same Command. `number` is
+   * what a notice names it by when a field rule refuses the creation
+   * (`specs/193-admin-form-extensions/` D-300.60); absent, the notice names
+   * its kind alone.
+   */
+  document: { kind: OpportunityDocumentKind; id: string; number?: string };
   /**
    * The document's custom-field values, carried into the new Opportunity
    * (feature 162). Absent for a document created **from** an Opportunity: that
@@ -235,6 +240,11 @@ function startStatusGone(): HttpError {
   return new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The workflow changed while this was being created.', {
     startStatusGone: true,
   });
+}
+
+/** A deployment's tightened field rule refused the write (`specs/193-admin-form-extensions/` FR-041). */
+function isFieldRuleViolation(error: unknown): error is HttpError {
+  return error instanceof HttpError && error.code === ERROR_CODES.FIELD_RULE_VIOLATION;
 }
 
 function isStartStatusGone(error: unknown): boolean {
@@ -384,7 +394,7 @@ export class OpportunityService {
    */
   async createForDocument(
     input: AutomaticOpportunityInput,
-  ): Promise<{ id: string; number: string } | 'already-linked'> {
+  ): Promise<{ id: string; number: string } | 'already-linked' | 'refused-by-field-rule'> {
     const assignedAdminUserId = await this.deps.assignment.resolveDefault(input.organizationId, null);
     const salesChannelId =
       input.salesChannelId !== null &&
@@ -432,12 +442,20 @@ export class OpportunityService {
               ...(carry && carry.carried.length > 0 ? { customFieldValues: carry.values } : {}),
             },
             initial.code,
-            { source: input.source, document: input.document, ...(carry ? { carryAfter: carry.after } : {}) },
+            {
+              source: input.source,
+              document: { kind: input.document.kind, id: input.document.id },
+              ...(carry ? { carryAfter: carry.after } : {}),
+            },
           ),
         );
       } catch (error) {
         if (isDocumentAlreadyLinked(error)) return 'already-linked';
         if (attempt === 0 && isStartStatusGone(error)) continue;
+        if (isFieldRuleViolation(error)) {
+          await this.#refusedByFieldRule(input, assignedAdminUserId, error);
+          return 'refused-by-field-rule';
+        }
         throw error;
       }
     }
@@ -452,6 +470,38 @@ export class OpportunityService {
       assignedAdminUserId,
     });
     return { id: created.id, number: created.number };
+  }
+
+  /**
+   * `specs/193-admin-form-extensions/` D-300.60 — a deployment's tightened
+   * field rule refused the Opportunity a placed document is owed (its derived
+   * title, most likely). The automatic creation is a bus write and is held,
+   * so nothing is created; the refusal is not lost either: it goes to the
+   * operator's log with the document and what the rule said, and the
+   * Organization's default Sales Rep is told, so an operator creates the
+   * Opportunity by hand once the rule or the data allows. The subscriber then
+   * completes, so nothing retries a refusal forever.
+   */
+  async #refusedByFieldRule(
+    input: AutomaticOpportunityInput,
+    assignedAdminUserId: string | null,
+    error: HttpError,
+  ): Promise<void> {
+    this.deps.warn(
+      {
+        outcome: 'refused-by-field-rule',
+        organizationId: input.organizationId,
+        documentKind: input.document.kind,
+        documentId: input.document.id,
+        details: error.details,
+      },
+      'crm: a field rule refused the opportunity for a placed document; the document has none, and the default sales rep is told',
+    );
+    await this.deps.assignment.notifyAutomaticCreationRefused({
+      organizationId: input.organizationId,
+      assignedAdminUserId,
+      document: input.document,
+    });
   }
 
   /**
