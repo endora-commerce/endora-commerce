@@ -501,7 +501,8 @@ the rejected alternatives are in R-29.
   flat custom-field body is made unambiguous without a migration.
   - `custom_fields` refuses a new definition keyed `extensions` on the `customer` entity, in the
     create path and not in the shared key grammar (`CUSTOM_FIELD_KEY_RESERVED`).
-  - The route decides from the definitions it already loads. If one is keyed `extensions`, the
+  - The route decides from the customer definitions
+    (`CustomFieldDefinitionReadPort.listForEntity('customer')`). If one is keyed `extensions`, the
     body key is that field, and a slot envelope answers
     `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. Otherwise `extensions` is the envelope whatever its
     value.
@@ -511,9 +512,10 @@ the rejected alternatives are in R-29.
   This goes into WP-E3 (R-29.4).
 - **D-300.57** *(architect ruling, raised by WP-E3)*: "The profile route" is organizations'
   `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId`, which now accepts
-  `extensions`. That is confirmed. The member create `POST` stays unchanged: no declared create form
-  of the `customer_account` set exists, and a slot on create waits for one. FR-013 is amended to
-  require `extensions` on the writer bodies of a declared form (R-29.5).
+  `extensions`. That is confirmed. *Amended after review:* FR-013 now requires `extensions` on
+  every admin route body that runs a writer of a declared form's field set, so the member create
+  `POST`, which runs `customer_account.create`, accepts `extensions` too, additively. No screen
+  sends it until a `create` form is declared, but an API caller may (R-29.5).
 - **D-300.58** *(architect ruling, raised by WP-E3)*: `generated-list-forms.ts` dropping a form
   whose field set the root does not compose is confirmed. It is a test root's shortcut for a
   composition no deployment can reach, because the declaring module depends on the set's owner
@@ -895,11 +897,10 @@ they are, with the same props. The four PIM modules render their protection togg
   effectively required on a create form while read-only there with no derivation (D-300.12). It MUST
   report `ambiguous-slot-order` as a warning.
 - **FR-013**: A slot field's value MUST travel in the host Command's `extensions.<moduleId>`, as an
-  object keyed by local key. The adopting host's admin bodies that write a declared form (its create
-  body when a `create` form is declared, its update body when an `edit` form is) MUST accept an
-  optional `extensions` object (at most 8 module keys) and forward it to the Command (D-300.57),
-  which makes this feature the follow-up OD-178-6 named. A key no present hook module claims MUST
-  be answered by the existing `422 COMMAND_EXTENSION_UNCLAIMED`.
+  object keyed by local key. Every admin route body that runs a writer of a declared form's field
+  set MUST accept an optional `extensions` object (at most 8 module keys) and forward it to the
+  Command (D-300.57), which makes this feature the follow-up OD-178-6 named. A key no present hook
+  module claims MUST be answered by the existing `422 COMMAND_EXTENSION_UNCLAIMED`.
 - **FR-014**: The contributing module MUST write the value with a `beforeCommit` hook on the host's
   hookable actions, into its own side table (187) or its own D2 columns (178), and report the field
   names with `noteAuditChanges`. The platform MUST publish `fieldSlotHook(…)` on `./kernel`. It

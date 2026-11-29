@@ -2178,7 +2178,7 @@ Templates requiring updates: none.
 - **Who may declare.** Only the module that owns the entity, so that an overlay or a package
   cannot exempt a write of another module's record. T128's mechanism is the owner's field-set
   registration, which only the owner may make (`foreign-field-set-registration`).
-- **What it exempts.** The server-enforced kinds (`SERVER_KINDS` in
+- **What it exempts.** The server-enforced kinds (`SERVER_ENFORCED_OVERRIDES` in
   `packages/contracts/src/admin-forms.ts`): `validation`, `requiredWhen` and `writePermission`.
   Presentation kinds are not enforced anyway.
 - **On the bump.** MINOR, not PATCH. Governance reserves PATCH for wording that changes no meaning,
@@ -2246,8 +2246,9 @@ boot. So an upgrade note that says "rename it" could not be followed. As for sco
   `CUSTOM_FIELD_KEY_RESERVED`. The admin pre-send check (`definition-draft.ts`) mirrors it, with an
   `en` and `pl` message. A host that later takes a flat body and a declared form joins the
   entity list in the work package that adopts it.
-- **The route.** `PATCH /api/v1/admin/customers/:id/custom-fields` decides from the definitions
-  already loaded for `validateAndMerge('customer', …)`:
+- **The route.** `PATCH /api/v1/admin/customers/:id/custom-fields` decides from the customer
+  definitions `CustomFieldDefinitionReadPort.listForEntity('customer')` returns, from the shared
+  definition cache:
   - if one is keyed `extensions` (a stored definition from before this release), the body key
     means that field, as before. A request that also carries slot values cannot be told apart
     from it, so the declared form sends none, and the route answers a slot envelope with
@@ -2260,12 +2261,23 @@ boot. So an upgrade note that says "rename it" could not be followed. As for sco
   copying its values into a new field if it needs them). `docs/docs/upgrading-an-instance.md` says
   so in `en` and `pl`, and `custom_fields/docs/custom_fields.md` names the reserved key in both
   languages.
+- **The port paths are left open, deliberately.** `applyCreateDefinition` and
+  `applyRenameDefinitionKey` (the connector and overlay paths of `custom_fields`) do not refuse the
+  key. The only in-tree caller of `applyCreate` creates `product` definitions, and
+  `applyRenameKey` has no caller outside the connector. A connector or overlay that does create a
+  customer `extensions` key fails loudly rather than silently: every slot save on the customer page
+  then answers `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. The upgrade note and `custom_fields.md`
+  say so. Refusing it on the port paths too is a one-line follow-up if such a caller appears.
+- **Orders.** Orders take a flat custom-field body too (`orders/src/backend/routes.ts`) and host no
+  declared form yet. When orders adopt one, that work package adds `order` to the reserved-entity
+  list (T137).
 - **Why the break is allowed.** HTTP shapes are outside `specs/conventions/contract-surface.md`'s
-  rows. The change refuses one new definition key on one entity, and it ships as a 0.x `minor`
-  with a **Breaking change** paragraph, which `specs/conventions/release-intent.md` admits. The
-  precedent is the #1223 entry in `packages/contracts/CHANGELOG.md`, a **Breaking change** to an
-  HTTP refusal's `details` shown under a patch section. The owner's guidance is to break early
-  while adoption is low.
+  rows ("Not on the list, deliberately: … HTTP API shapes", line 75). The change refuses one new
+  definition key on one entity, and it ships as a 0.x `minor` with a **Breaking change** paragraph,
+  which `specs/conventions/release-intent.md` admits. The precedents are the #1223 entry in
+  `packages/contracts/CHANGELOG.md`, a **Breaking change** to an HTTP refusal's `details` shown
+  under a patch section, and commit `bfab5bd`, which changed the quote-requests admin list's HTTP
+  shape the same way. The owner's guidance is to break early while adoption is low.
 
 **Rejected.**
 - *Reserve the key on every entity.* No other entity takes a flat body beside a declared form, and
@@ -2280,10 +2292,14 @@ boot. So an upgrade note that says "rename it" could not be followed. As for sco
 **Decision.** Confirmed. The profile route is organizations'
 `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId`, which writes
 `customer_account.update_profile` and now accepts `extensions`, forwarded to the Command, as every
-adopting host's body does. It is additive. The member create `POST` is unchanged. No declared
-`create` form of the `customer_account` set exists, so no slot can be rendered on create yet, and
-`extensions` there would be an input with no producer. A future member-create form adds it in the
-work package that declares the form.
+adopting host's body does. It is additive.
+
+*Amended after review.* The first text left the member create `POST` unchanged, which narrowed
+FR-013 without amending it. FR-013 now reads "every admin route body that runs a writer of a
+declared form's field set". The member `POST` runs `customer_account.create`, a writer of the set,
+so it accepts `extensions` too, additively, and forwards them to the Command. No screen sends it
+until a `create` form is declared, but an API caller or a port may, and the slot hooks then write
+on create as they do on update.
 
 ### R-29.6: The shared test helper (D-300.58)
 
