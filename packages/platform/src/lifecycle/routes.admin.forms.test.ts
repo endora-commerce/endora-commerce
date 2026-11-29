@@ -237,28 +237,27 @@ describe('GET /api/v1/admin/effective-forms (193 T024)', () => {
     expect(again.headers['cache-control']).toBe('private, no-cache');
   });
 
-  it('memoises per presence snapshot and layout generation', async () => {
+  it('memoises per presence snapshot, layout generation and operator rows', async () => {
     const h = await serve();
-    const first = (await get(h)).headers['etag'];
-    await get(h);
-    expect(h.listed()).toBe(1);
+    const first = await h.registry.effectiveForms();
+    expect(await h.registry.effectiveForms()).toBe(first);
+    // The operator layer is asked on every read (SC-008): it is the provider's own cache.
+    expect(h.listed()).toBe(2);
     // A presence change recomputes, and the body follows.
     h.present.delete('acme_ui');
     h.bumpPresence();
-    const second = (await get(h)).headers['etag'];
-    expect(h.listed()).toBe(2);
+    const second = await h.registry.effectiveForms();
     expect(second).not.toBe(first);
-    // A layout announcement recomputes too.
+    expect(second.etag).not.toBe(first.etag);
+    // A layout announcement recomputes too, even over the same array.
     h.rows.push(row({ formId: 'widget.edit', fieldKey: 'code', labels: { en: 'Code', pl: 'Kod' } }));
     const subscriber = Object.assign(new EventEmitter(), { status: 'ready', subscribe: async () => 1 });
     await watchFormLayoutChanges(subscriber, h.registry);
     subscriber.emit('message', 'b2b:other', '{}');
-    await get(h);
-    expect(h.listed()).toBe(2);
+    expect(await h.registry.effectiveForms()).toBe(second);
     subscriber.emit('message', FORM_LAYOUT_CHANGED_CHANNEL, JSON.stringify({ formId: 'widget.edit' }));
-    const third = (await get(h)).headers['etag'];
-    expect(h.listed()).toBe(3);
-    expect(third).not.toBe(second);
+    const third = await h.registry.effectiveForms();
+    expect(third.etag).not.toBe(second.etag);
   });
 
   it('serves code and core when the operator layer cannot be read (presentation only)', async () => {

@@ -174,5 +174,6 @@
   "module.nonDeactivatableReason": "The platform's extensibility mechanism; the custom values already stored against every host entity become unreachable without it.",
   "adminRoles.permission.custom_fields:forms": "Manage form layout",
   "errors.FORM_LAYOUT_OVERRIDE_INVALID": "Some of the form layout changes cannot be applied to this form. Correct the marked fields and save again.",
-  "errors.FORM_LAYOUT_VERSION_CONFLICT": "The form layout was changed by someone else since you opened it. Reload it and apply your change again."
+  "errors.FORM_LAYOUT_VERSION_CONFLICT": "The form layout was changed by someone else since you opened it. Reload it and apply your change again.",
+  "errors.FORM_LAYOUT_OPERATION_ALREADY_REVERTED": "This change to the form layout has already been undone."
 }

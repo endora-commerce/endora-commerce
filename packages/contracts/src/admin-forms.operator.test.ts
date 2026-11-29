@@ -10,6 +10,8 @@ import {
   FormLayoutOverrideRowSchema,
   FormLayoutResetRequestSchema,
   FormLayoutSetRequestSchema,
+  FormLayoutUndoResponseSchema,
+  FormLayoutWriteResponseSchema,
   OPERATOR_KINDS,
   SLOT_OPERATOR_KINDS,
   formLayout,
@@ -216,5 +218,33 @@ describe('the screen responses (operator-form-layout.md §2)', () => {
     // The server never answers `orphaned` for a slot row: that is the screen's.
     const orphanedSlot = { ...detail, slots: [{ ...detail.slots[0]!, status: 'orphaned' }] };
     expect(FormLayoutDetailSchema.safeParse(orphanedSlot).success).toBe(false);
+  });
+});
+
+describe('operations and undo (D-300.43)', () => {
+  it('answers a write with its operationId, or null when it changed nothing — never revert records', () => {
+    expect(FormLayoutWriteResponseSchema.safeParse({ formId: 'organization.edit', operationId: '00000000-0000-4000-8000-000000000009', rows: [ROW] }).success).toBe(true);
+    expect(FormLayoutWriteResponseSchema.safeParse({ formId: 'organization.edit', operationId: null, rows: [] }).success).toBe(true);
+    expect(FormLayoutWriteResponseSchema.safeParse({ formId: 'organization.edit', rows: [] }).success).toBe(false);
+    expect(Object.keys(FormLayoutWriteResponseSchema.shape)).not.toContain('revert');
+  });
+
+  it('answers an undo with its undoStatus, the rows reverted and the conflicts by row and key', () => {
+    const undo = {
+      operationId: 'op-1',
+      undoStatus: 'partially_reverted',
+      reverted: ['row-1'],
+      conflicts: [{ recordId: 'row-2', fieldKey: 'kind', reason: 'changed_since_operation' }],
+    };
+    expect(FormLayoutUndoResponseSchema.safeParse(undo).success).toBe(true);
+    for (const reason of ['missing', 'no-longer-valid']) {
+      expect(FormLayoutUndoResponseSchema.safeParse({ ...undo, conflicts: [{ recordId: 'row-2', fieldKey: 'kind', reason }] }).success).toBe(true);
+    }
+    expect(FormLayoutUndoResponseSchema.safeParse({ ...undo, conflicts: [{ recordId: 'row-2', reason: 'missing' }] }).success).toBe(false);
+    expect(FormLayoutUndoResponseSchema.safeParse({ ...undo, undoStatus: 'done' }).success).toBe(false);
+  });
+
+  it('declares the already-reverted code', () => {
+    expect(ERROR_CODES.FORM_LAYOUT_OPERATION_ALREADY_REVERTED).toBe('FORM_LAYOUT_OPERATION_ALREADY_REVERTED');
   });
 });

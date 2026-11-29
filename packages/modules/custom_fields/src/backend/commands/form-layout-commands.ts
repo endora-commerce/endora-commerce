@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
@@ -5,11 +6,13 @@ import {
   OPERATOR_KINDS,
   type FormLayoutFieldInput,
   type FormLayoutOverrideRow,
+  type FormLayoutUndoResponse,
   type OperatorKind,
 } from '@endora-commerce/contracts';
-import { applyUndo, type Command, type RevertRecord, type UndoResult } from '@endora-commerce/platform/commands';
+import { applyUndo, type Command, type CommandActor, type RevertRecord } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { FormLayoutRegistry, FormLayoutRekey } from '@endora-commerce/platform/kernel';
+import { FormLayoutOperation } from '../entities/form-layout-operation.entity.js';
 import { FORM_LAYOUT_OVERRIDE_UNIQUE, FormLayoutOverride } from '../entities/form-layout-override.entity.js';
 
 /**
@@ -21,16 +24,25 @@ import { FORM_LAYOUT_OVERRIDE_UNIQUE, FormLayoutOverride } from '../entities/for
  * - `custom_fields.form_layout.reset` — one form, some or all of its rows;
  * - `custom_fields.form_layout.rekey` — the boot rewrite of rows on a live
  *   deprecated alias, one Command per form, by the system actor;
- * - `custom_fields.form_layout.undo` — the undo of a `set` or `reset`,
- *   all-or-nothing per row, refusing a row whose `version` moved since.
+ * - `custom_fields.form_layout.undo` — the undo of one `set` or `reset`, by
+ *   its `operationId`, all-or-nothing per row (D-300.43).
  *
  * None is hookable: they change configuration, not a domain record.
  *
- * **Audit state is names only.** A row is recorded as its key, its `version`,
- * the kinds it sets and the keys its position names — never the operator's
- * text. What undo restores is the Command's own revert state (`revert` on the
- * result, `RevertRecord[]` keyed by field key), never the audit entry
- * (`specs/conventions/audit-state.md` §4).
+ * **Versions come from one sequence** (`custom_field_form_layout_version_seq`):
+ * every write of a row takes the next value, so a version is never reused —
+ * not even by a row deleted and created again — and `0` means "no row". A
+ * screen holding an old version therefore always gets `409`, and an undo
+ * never mistakes a newer row for the one its operation wrote. Revert records
+ * are keyed by the row's `id`, which survives `rekey` and is new for a
+ * recreated row (D-300.43).
+ *
+ * **Audit state records values** (D-300.42; `specs/conventions/audit-state.md`
+ * §5, the table being platform-global configuration): per changed row its
+ * texts, position, `hidden`, `readOnly` and `version`, plus the
+ * `operationId`. `rekey` records keys only. What undo restores is the
+ * operation row the same Command wrote, never the audit entry (§4) and never a
+ * client's input.
  *
  * Every refusal throws, so the bus rolls the transaction back: a stale
  * `version`, and a concurrent first write of the same (form, key) — which the
@@ -58,19 +70,16 @@ export interface FormLayoutRowContent {
   readonly readOnly: boolean;
 }
 
-/** What `set`, `reset` and `undo` answer: the form's rows after the write, and what undoes it. */
+/** What `set` and `reset` answer: the form's rows after the write, and the operation that undoes it (`null`: nothing changed). */
 export interface FormLayoutWriteResult {
   readonly formId: string;
+  readonly operationId: string | null;
   readonly rows: FormLayoutOverrideRow[];
-  /** Per changed key: the content before, and the `version` the write left (0: no row). */
-  readonly revert: RevertRecord[];
 }
 
-/**
- * A loaded entity as the port's row. The ORM hydrates a SQL `NULL` as
- * `undefined` (`forceUndefined`), and the row type — which the layering reads
- * with `!== null` — says `null`; every reader goes through here.
- */
+/** The sequence every row version is taken from (see the module header). */
+export const FORM_LAYOUT_VERSION_SEQUENCE = 'custom_field_form_layout_version_seq';
+
 export function toRow(entity: FormLayoutOverride): FormLayoutOverrideRow {
   return {
     id: entity.id,
@@ -128,17 +137,42 @@ function kindsOf(content: FormLayoutRowContent): OperatorKind[] {
 const sameContent = (a: FormLayoutRowContent | null, b: FormLayoutRowContent | null): boolean =>
   JSON.stringify(a === null ? null : normalised(a)) === JSON.stringify(b === null ? null : normalised(b));
 
-function normalised(content: FormLayoutRowContent): Record<string, unknown> {
-  const sorted = (value: Readonly<Record<string, string>> | null) =>
-    value === null ? null : Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-  return { ...content, labels: sorted(content.labels), helps: sorted(content.helps), placeholders: sorted(content.placeholders) };
+/**
+ * One content in one key order. A stored revert record comes back from
+ * `jsonb`, which keeps its own key order, so a comparison never trusts the
+ * order an object arrived in.
+ */
+function normalised(content: FormLayoutRowContent): unknown[] {
+  const sorted = (value: Readonly<Record<string, string>> | null | undefined) =>
+    value === null || value === undefined ? null : Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return [
+    sorted(content.labels),
+    sorted(content.helps),
+    sorted(content.placeholders),
+    content.section ?? null,
+    content.before ?? null,
+    content.after ?? null,
+    content.hidden === true,
+    content.readOnly === true,
+  ];
 }
 
-/** The allowlist of a row's audit state: names, `version` and kinds — never text. */
-export const FORM_LAYOUT_AUDIT_KEYS = ['fieldKey', 'version', 'kinds', 'section', 'before', 'after'] as const;
+/** The members of a row's audit state (D-300.42). */
+export const FORM_LAYOUT_AUDIT_KEYS = ['fieldKey', 'labels', 'helps', 'placeholders', 'section', 'before', 'after', 'hidden', 'readOnly', 'version'] as const;
 
 function auditRow(fieldKey: string, version: number, content: FormLayoutRowContent): Record<string, unknown> {
-  return { fieldKey, version, kinds: kindsOf(content), section: content.section, before: content.before, after: content.after };
+  return {
+    fieldKey,
+    labels: content.labels,
+    helps: content.helps,
+    placeholders: content.placeholders,
+    section: content.section,
+    before: content.before,
+    after: content.after,
+    hidden: content.hidden,
+    readOnly: content.readOnly,
+    version,
+  };
 }
 
 /** A pg unique violation of the (form, key) constraint, on the error or on what it wraps. */
@@ -175,13 +209,25 @@ async function flush(em: EntityManager, keys: readonly string[]): Promise<void> 
   }
 }
 
-/** Write `content` as the row of (form, key): create, update or delete. Answers the entity left, or `null`. */
-function write(em: EntityManager, formId: string, fieldKey: string, existing: FormLayoutOverride | undefined, content: FormLayoutRowContent | null): FormLayoutOverride | null {
+async function nextVersion(em: EntityManager): Promise<number> {
+  const [row] = await em.execute<{ v: string | number }[]>(`select nextval('${FORM_LAYOUT_VERSION_SEQUENCE}') as v`);
+  return Number(row!.v);
+}
+
+/** Write `content` as the row of (form, key): create, update or delete, at a fresh version. Answers the entity left, or `null`. */
+async function write(
+  em: EntityManager,
+  formId: string,
+  fieldKey: string,
+  existing: FormLayoutOverride | undefined,
+  content: FormLayoutRowContent | null,
+  id?: string,
+): Promise<FormLayoutOverride | null> {
   if (content === null) {
     if (existing !== undefined) em.remove(existing);
     return null;
   }
-  const entity = existing ?? em.create(FormLayoutOverride, { formId, fieldKey, version: 0 });
+  const entity = existing ?? em.create(FormLayoutOverride, { ...(id === undefined ? {} : { id }), formId, fieldKey, version: 0 });
   entity.labels = content.labels === null ? null : { ...content.labels };
   entity.helps = content.helps === null ? null : { ...content.helps };
   entity.placeholders = content.placeholders === null ? null : { ...content.placeholders };
@@ -190,7 +236,7 @@ function write(em: EntityManager, formId: string, fieldKey: string, existing: Fo
   entity.after = content.after;
   entity.hidden = content.hidden;
   entity.readOnly = content.readOnly;
-  entity.version += 1;
+  entity.version = await nextVersion(em);
   entity.updatedAt = new Date();
   return entity;
 }
@@ -209,6 +255,8 @@ async function rowsOf(em: EntityManager, formId: string): Promise<FormLayoutOver
 }
 
 interface Change {
+  /** The row's id: kept by an update, new for a created row, the deleted row's for a delete. */
+  readonly id: string;
   readonly key: string;
   readonly before: FormLayoutRowContent | null;
   readonly beforeVersion: number;
@@ -216,40 +264,49 @@ interface Change {
   readonly afterVersion: number;
 }
 
-function outcome(formId: string, changes: readonly Change[], rows: FormLayoutOverrideRow[]) {
-  const revert: RevertRecord[] = changes.map((change) => ({
-    recordId: change.key,
-    before: { content: change.before },
-    after: { version: change.afterVersion },
-  }));
-  const result: FormLayoutWriteResult = { formId, rows, revert };
-  if (changes.length === 0) return { result, skipAudit: true };
-  return {
-    result,
-    before: {
-      formId,
-      rows: changes.filter((c) => c.before !== null).map((c) => auditRow(c.key, c.beforeVersion, c.before!)),
-    },
-    after: {
-      formId,
-      changedKeys: changes.map((c) => c.key),
-      rows: changes.filter((c) => c.after !== null).map((c) => auditRow(c.key, c.afterVersion, c.after!)),
-    },
-  };
+/** A row's state in an operation's revert record (D-300.43): `null` where there was no row. */
+export interface FormLayoutRowState {
+  readonly fieldKey: string;
+  readonly version: number;
+  readonly content: FormLayoutRowContent;
 }
+
+/** One revert record as `custom_field_form_layout_operations.revert_state` stores it: keyed by the row's id. */
+export interface FormLayoutRevertRecord {
+  readonly recordId: string;
+  readonly before: FormLayoutRowState | null;
+  readonly after: FormLayoutRowState | null;
+}
+
+const stateOf = (key: string, version: number, content: FormLayoutRowContent | null): FormLayoutRowState | null =>
+  content === null ? null : { fieldKey: key, version, content };
+
+/** The operation row of a changing `set` or `reset`, written in the same Command (D-300.43). */
+function operationOf(em: EntityManager, formId: string, action: 'set' | 'reset', changes: readonly Change[], actor: CommandActor): FormLayoutOperation {
+  const revertState: FormLayoutRevertRecord[] = changes.map((change) => ({
+    recordId: change.id,
+    before: stateOf(change.key, change.beforeVersion, change.before),
+    after: stateOf(change.key, change.afterVersion, change.after),
+  }));
+  return em.create(FormLayoutOperation, { formId, action, revertState, requestedByAdminUserId: actor.actorAdminUserId });
+}
+
+const rowsBefore = (changes: readonly Change[]) => changes.filter((c) => c.before !== null).map((c) => auditRow(c.key, c.beforeVersion, c.before!));
+const rowsAfter = (changes: readonly Change[]) => changes.filter((c) => c.after !== null).map((c) => auditRow(c.key, c.afterVersion, c.after!));
 
 /**
  * `custom_fields.form_layout.set`: §2's validation inside the Command, then
- * each field's row written to exactly what the field asks for. A field whose
- * row is already that leaves it — and its `version` — as it is; a field that
- * sets nothing deletes its row.
+ * each field's row written to exactly what the field asks for (D-300.44). A
+ * field whose row is already that leaves it — and its `version` — as it is; a
+ * field that sets nothing deletes its row. A run that changes a row writes one
+ * operation; one that changes none records nothing.
  */
 export function setFormLayoutCommand(registry: FormLayoutRegistry, formId: string, fields: readonly FormLayoutFieldInput[]): Command<FormLayoutWriteResult> {
   return {
     action: FORM_LAYOUT_ACTIONS.set,
     objectType: OBJECT_TYPE,
     objectId: formId,
-    run: async ({ em }) => {
+    run: async ({ em, actor }) => {
       const refused = registry.validateLayout(formId, fields);
       if (refused.length > 0) {
         throw new HttpError(
@@ -270,13 +327,19 @@ export function setFormLayoutCommand(registry: FormLayoutRegistry, formId: strin
         const before = contentOf(row);
         const after = contentFromInput(field);
         if (sameContent(before, after)) continue;
-        // Read before `write`, which bumps the entity's version in place.
+        // Read before `write`, which gives the entity its new version in place.
         const beforeVersion = row?.version ?? 0;
-        const written = write(em, formId, field.key, row, after);
-        changes.push({ key: field.key, before, beforeVersion, after, afterVersion: written?.version ?? 0 });
+        const written = await write(em, formId, field.key, row, after);
+        changes.push({ id: (written ?? row)!.id, key: field.key, before, beforeVersion, after, afterVersion: written?.version ?? 0 });
       }
+      if (changes.length === 0) return { result: { formId, operationId: null, rows: await rowsOf(em, formId) }, skipAudit: true };
+      const operation = operationOf(em, formId, 'set', changes, actor);
       await flush(em, keys);
-      return outcome(formId, changes, await rowsOf(em, formId));
+      return {
+        result: { formId, operationId: operation.id, rows: await rowsOf(em, formId) },
+        before: { formId, operationId: operation.id, rows: rowsBefore(changes) },
+        after: { formId, operationId: operation.id, changedKeys: changes.map((c) => c.key), rows: rowsAfter(changes) },
+      };
     },
   };
 }
@@ -287,17 +350,22 @@ export function resetFormLayoutCommand(formId: string, keys?: readonly string[])
     action: FORM_LAYOUT_ACTIONS.reset,
     objectType: OBJECT_TYPE,
     objectId: formId,
-    run: async ({ em }) => {
+    run: async ({ em, actor }) => {
       const existing = await lockRows(em, formId, keys);
       const changes: Change[] = [];
       for (const row of existing.values()) {
-        changes.push({ key: row.fieldKey, before: contentOf(row), beforeVersion: row.version, after: null, afterVersion: 0 });
+        changes.push({ id: row.id, key: row.fieldKey, before: contentOf(row), beforeVersion: row.version, after: null, afterVersion: 0 });
         em.remove(row);
       }
+      if (changes.length === 0) return { result: { formId, operationId: null, rows: await rowsOf(em, formId) }, skipAudit: true };
+      const operation = operationOf(em, formId, 'reset', changes, actor);
       await flush(em, []);
-      const answered = outcome(formId, changes, await rowsOf(em, formId));
       // `reset`'s after-state is `null` (`operator-form-layout.md` §5): the rows are gone.
-      return 'skipAudit' in answered ? answered : { ...answered, after: null };
+      return {
+        result: { formId, operationId: operation.id, rows: await rowsOf(em, formId) },
+        before: { formId, operationId: operation.id, rows: rowsBefore(changes) },
+        after: null,
+      };
     },
   };
 }
@@ -305,9 +373,9 @@ export function resetFormLayoutCommand(formId: string, keys?: readonly string[])
 /**
  * `custom_fields.form_layout.rekey` (FR-099): rewrite each row of one form
  * from a live deprecated alias to its key, by the system actor at boot.
- * Idempotent: a row already rewritten, or one whose live key has a row, is
- * left as it is, and a pass that changes nothing records nothing. Not
- * reversible; the audit state is the `{ from, to }` keys only.
+ * Idempotent: a row already rewritten, or one whose live key has a row (which
+ * wins, D-300.47), is left as it is, and a pass that changes nothing records
+ * nothing. Not reversible; the audit state is the `{ from, to }` keys only.
  */
 export function rekeyFormLayoutCommand(formId: string, rekeys: readonly FormLayoutRekey[]): Command<{ readonly formId: string; readonly rekeyed: FormLayoutRekey[] }> {
   return {
@@ -322,7 +390,7 @@ export function rekeyFormLayoutCommand(formId: string, rekeys: readonly FormLayo
         const row = existing.get(rekey.from);
         if (row === undefined || existing.has(rekey.to)) continue;
         row.fieldKey = rekey.to;
-        row.version += 1;
+        row.version = await nextVersion(em);
         row.updatedAt = new Date();
         existing.delete(rekey.from);
         existing.set(rekey.to, row);
@@ -336,46 +404,159 @@ export function rekeyFormLayoutCommand(formId: string, rekeys: readonly FormLayo
   };
 }
 
-/** What `custom_fields.form_layout.undo` answers. */
-export interface FormLayoutUndoResult extends UndoResult {
+/** What `custom_fields.form_layout.undo` answers: the route's body, the form it wrote, and that form's rows. */
+export interface FormLayoutUndoResult extends FormLayoutUndoResponse {
   readonly formId: string;
   readonly rows: FormLayoutOverrideRow[];
 }
 
+type UndoConflict = FormLayoutUndoResponse['conflicts'][number];
+type UndoStatus = FormLayoutUndoResponse['undoStatus'];
+
+/** The `set` input that would write `content` — so a restore is judged as a write is. */
+function inputOf(key: string, content: FormLayoutRowContent): FormLayoutFieldInput {
+  const positioned = content.section !== null || content.before !== null || content.after !== null;
+  return {
+    key,
+    version: 0,
+    ...(content.labels === null ? {} : { labels: { ...content.labels } }),
+    ...(content.helps === null ? {} : { helps: { ...content.helps } }),
+    ...(content.placeholders === null ? {} : { placeholders: { ...content.placeholders } }),
+    ...(positioned
+      ? {
+          position: {
+            ...(content.section === null ? {} : { section: content.section }),
+            ...(content.before === null ? {} : { before: content.before }),
+            ...(content.after === null ? {} : { after: content.after }),
+          },
+        }
+      : {}),
+    ...(content.hidden ? { hidden: true } : {}),
+    ...(content.readOnly ? { readOnly: true } : {}),
+  };
+}
+
+export function alreadyReverted(operationId: string): HttpError {
+  return new HttpError(409, ERROR_CODES.FORM_LAYOUT_OPERATION_ALREADY_REVERTED, 'This form layout change has already been undone.', { operationId });
+}
+
+const sameState = (row: FormLayoutOverride | undefined, state: FormLayoutRowState): boolean =>
+  row !== undefined && row.fieldKey === state.fieldKey && Number(row.version) === Number(state.version) && sameContent(contentOf(row), state.content);
+
 /**
- * `custom_fields.form_layout.undo`: restore each row of a `set` or `reset` to
- * its content before, while its `version` is still the one that write left;
- * a row changed since is refused and reported (`changed_since_operation`),
- * never overwritten — all-or-nothing per row (FR-093, feature 054).
+ * `custom_fields.form_layout.undo(operationId)` (D-300.43, FR-093,
+ * `operator-form-layout.md` §1): restore each row of one `set` or `reset` to
+ * its state before, from the operation row that Command wrote, loaded under a
+ * lock, through `applyUndo`.
+ *
+ * - Each row is read **by its id** and restored only while it still equals the
+ *   operation's `after` — key, `version` and content. A row edited, recreated
+ *   (a new id), or moved by `rekey` since is `changed_since_operation`; one
+ *   gone is `missing`. Never overwritten: all-or-nothing per row.
+ * - A row the operation deleted is re-inserted with its own id only while no
+ *   other row holds its (form, key); otherwise `changed_since_operation`.
+ * - The content it would restore is judged by `set`'s validation against the
+ *   form as it is now; a failure is `no-longer-valid` and nothing is written.
+ *   A form no module declares is not judged: its rows are ignored anyway.
+ * - A `partially_reverted` operation may be undone again, and only its rows
+ *   still in conflict are retried; a `reverted` one is `409
+ *   FORM_LAYOUT_OPERATION_ALREADY_REVERTED`, recording nothing.
+ *
+ * Not reversible itself. Audited with the restored rows' values before and
+ * after, the `operationId` and the conflicts.
  */
-export function undoFormLayoutCommand(formId: string, revert: readonly RevertRecord[]): Command<FormLayoutUndoResult> {
+export function undoFormLayoutCommand(registry: FormLayoutRegistry, operationId: string): Command<FormLayoutUndoResult> {
   return {
     action: FORM_LAYOUT_ACTIONS.undo,
-    objectType: OBJECT_TYPE,
-    objectId: formId,
+    // The form is the operation's, read under the lock: the entry names the operation.
+    objectType: 'admin_form_layout_operation',
+    objectId: operationId,
     run: async ({ em }) => {
-      const existing = await lockRows(em, formId, revert.map((record) => record.recordId));
+      const operation = await em.findOne(FormLayoutOperation, { id: operationId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      if (operation === null) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No such form layout operation.');
+      if (operation.undoStatus === 'reverted') throw alreadyReverted(operationId);
+      const formId = operation.formId;
+      const records = operation.revertState as FormLayoutRevertRecord[];
+      const keyOf = (record: FormLayoutRevertRecord): string => (record.after ?? record.before)!.fieldKey;
+
+      const byId = new Map(
+        (await em.find(FormLayoutOverride, { id: { $in: records.map((record) => record.recordId) } }, { lockMode: LockMode.PESSIMISTIC_WRITE })).map((row) => [row.id, row]),
+      );
+      const bySlot = await lockRows(em, formId, records.map(keyOf));
+      const slotTakenByAnother = (record: FormLayoutRevertRecord): boolean => {
+        const holder = bySlot.get(keyOf(record));
+        return holder !== undefined && holder.id !== record.recordId;
+      };
+      /** At its state before: the row is as it was, or — where there was none — gone with its slot free. */
+      const atBefore = (record: FormLayoutRevertRecord): boolean => {
+        const row = byId.get(record.recordId);
+        if (record.before === null) return row === undefined && !slotTakenByAnother(record);
+        return row !== undefined && row.fieldKey === record.before.fieldKey && sameContent(contentOf(row), record.before.content);
+      };
+      /** At the state the operation left: the restore is due. */
+      const atAfter = (record: FormLayoutRevertRecord): boolean => {
+        const row = byId.get(record.recordId);
+        return record.after === null ? row === undefined : sameState(row, record.after);
+      };
+
+      // What applyUndo cannot see: a slot a newer row took, and a restore `set` would refuse today.
+      const declared = registry.layoutForm(formId, []) !== undefined;
+      const refused: UndoConflict[] = [];
+      const candidates = records.filter((record) => {
+        if (atBefore(record) || !atAfter(record) || record.before === null) return true;
+        if (record.after === null && slotTakenByAnother(record)) {
+          refused.push({ recordId: record.recordId, fieldKey: record.before.fieldKey, reason: 'changed_since_operation' });
+          return false;
+        }
+        if (declared && registry.validateLayout(formId, [inputOf(record.before.fieldKey, record.before.content)]).length > 0) {
+          refused.push({ recordId: record.recordId, fieldKey: record.before.fieldKey, reason: 'no-longer-valid' });
+          return false;
+        }
+        return true;
+      });
+
       const changes: Change[] = [];
-      const undone = await applyUndo(em, revert, {
-        readCurrent: async (_em, record) => {
-          const row = existing.get(record.recordId);
-          return { version: row?.version ?? 0, content: contentOf(row) };
+      const wrapped: RevertRecord[] = candidates.map((record) => ({ recordId: record.recordId, before: { record }, after: { record } }));
+      const recordOf = (wrapper: RevertRecord) => wrapper.before['record'] as FormLayoutRevertRecord;
+      const undone = await applyUndo(em, wrapped, {
+        // Never `null` but for a row that should be there and is not (`missing`); the predicates below read the record.
+        readCurrent: async (_em, wrapper) => {
+          const record = recordOf(wrapper);
+          const row = byId.get(record.recordId);
+          return row === undefined && record.after !== null && record.before !== null ? null : { at: 'read' };
         },
-        matchesBefore: (current, record) => sameContent(current['content'] as FormLayoutRowContent | null, record.before['content'] as FormLayoutRowContent | null),
-        equals: (current, expected) => current['version'] === expected['version'],
-        restore: async (_em, record) => {
-          const row = existing.get(record.recordId);
-          const content = record.before['content'] as FormLayoutRowContent | null;
+        matchesBefore: (_current, wrapper) => atBefore(recordOf(wrapper)),
+        equals: (_current, expected) => atAfter(expected['record'] as FormLayoutRevertRecord),
+        restore: async (_em, wrapper) => {
+          const record = recordOf(wrapper);
+          const row = byId.get(record.recordId);
           const before = contentOf(row);
           const beforeVersion = row?.version ?? 0;
-          const written = write(em, formId, record.recordId, row, content);
-          changes.push({ key: record.recordId, before, beforeVersion, after: content, afterVersion: written?.version ?? 0 });
+          const target = record.before;
+          const key = target?.fieldKey ?? keyOf(record);
+          const written = await write(em, formId, key, row, target?.content ?? null, record.recordId);
+          changes.push({ id: record.recordId, key, before, beforeVersion, after: target?.content ?? null, afterVersion: written?.version ?? 0 });
         },
       });
+      const conflicts: UndoConflict[] = [
+        ...undone.conflicts.map((conflict) => {
+          const record = records.find((candidate) => candidate.recordId === conflict.recordId)!;
+          return { recordId: conflict.recordId, fieldKey: (record.before ?? record.after)!.fieldKey, reason: conflict.reason };
+        }),
+        ...refused,
+      ];
+      const undoStatus: UndoStatus = conflicts.length === 0 ? 'reverted' : undone.reverted.length === 0 ? 'none' : 'partially_reverted';
+      const undoOperationId = randomUUID();
+      operation.undoStatus = undoStatus === 'none' && operation.undoStatus === 'partially_reverted' ? 'partially_reverted' : undoStatus;
+      operation.undoneAt = new Date();
+      operation.undoOperationId = undoOperationId;
       await flush(em, changes.map((change) => change.key));
-      const answered = outcome(formId, changes, await rowsOf(em, formId));
-      const result: FormLayoutUndoResult = { ...undone, formId, rows: answered.result.rows };
-      return 'skipAudit' in answered ? { result, skipAudit: true } : { result, before: answered.before, after: answered.after };
+      const result: FormLayoutUndoResult = { operationId, formId, undoStatus: operation.undoStatus, reverted: [...undone.reverted], conflicts, rows: await rowsOf(em, formId) };
+      return {
+        result,
+        before: { formId, operationId, rows: rowsBefore(changes) },
+        after: { formId, operationId, undoOperationId, undoStatus: operation.undoStatus, rows: rowsAfter(changes), conflicts },
+      };
     },
   };
 }

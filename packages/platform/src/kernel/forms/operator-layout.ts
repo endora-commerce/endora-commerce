@@ -15,7 +15,7 @@ import {
   type FormLayoutOverrideRowDto,
   type OperatorKind,
 } from '@endora-commerce/contracts';
-import { formKeysOf, honouredPosition, operatorKindsOf, rowKeyOn } from './layout-rows.js';
+import { formKeysOf, honouredPosition, operatorKindsOf, requiredOnCreate, rowKeyOn } from './layout-rows.js';
 import { byCodePoint } from './rules.js';
 import type { SealedFieldSet, SealedForm, SealedForms, SealedOverride } from './seal.js';
 
@@ -53,13 +53,6 @@ const SLOT_KINDS: readonly OperatorKind[] = SLOT_OPERATOR_KINDS;
 /** Both the field set's owner and the module rendering the form are present (FR-098). */
 function formPresent(set: SealedFieldSet, form: SealedForm, isPresent: (moduleId: string) => boolean): boolean {
   return isPresent(set.ownerModuleId) && isPresent(form.moduleId);
-}
-
-/** Core requires it, or a present module tightens it to required — on a create form only (D-300.12). */
-function requiredOnCreate(set: SealedFieldSet, form: SealedForm, key: string, field: FieldDeclaration, isPresent: (moduleId: string) => boolean): boolean {
-  if (form.mode !== 'create') return false;
-  if (field.required) return true;
-  return (set.rules.get(key) ?? []).some((rule) => rule.validation?.required === true && rule.requires.every(isPresent));
 }
 
 /** The present code overrides of `key` that act on `form`: presentation kinds on it, server kinds everywhere. */
@@ -130,24 +123,21 @@ export function validateOperatorLayout(
     }
     const kinds = inputKinds(input);
     const accepts: readonly OperatorKind[] = named.kind === 'core' ? OPERATOR_KINDS.filter((kind) => named.field.accepts.includes(kind)) : SLOT_KINDS;
+    // One code per path (D-300.45): `hidden-required-field` first, then
+    // `override-not-accepted` — the kind is refused whatever the field's
+    // required-ness, and that is the remedy the operator needs first — then
+    // `required-not-fillable` (FR-091, D-300.12) for a kind neither refused.
+    // A slot value is never required (D-300.17).
+    const required = named.kind === 'core' && requiredOnCreate(set, form, input.key, named.field, isPresent);
     const refused = new Set<OperatorKind>();
     for (const kind of kinds) {
-      // A required field never accepts `hidden` (contracts refuse the declaration); say why.
-      if (kind === 'hidden' && named.kind === 'core' && named.field.required) {
-        details.push({ path: at(kind), code: 'hidden-required-field' });
-        refused.add(kind);
-      } else if (!accepts.includes(kind)) {
-        details.push({ path: at(kind), code: 'override-not-accepted' });
-        refused.add(kind);
-      }
-    }
-
-    // Required-ness (FR-091, D-300.12). A slot value is never required (D-300.17).
-    if (named.kind === 'core') {
-      for (const kind of ['hidden', 'readOnly'] as const) {
-        if (!kinds.includes(kind) || refused.has(kind)) continue;
-        if (requiredOnCreate(set, form, input.key, named.field, isPresent)) details.push({ path: at(kind), code: 'required-not-fillable' });
-      }
+      let code: FormLayoutOverrideInvalidDetail['code'] | null = null;
+      if (kind === 'hidden' && named.kind === 'core' && named.field.required) code = 'hidden-required-field';
+      else if (!accepts.includes(kind)) code = 'override-not-accepted';
+      else if ((kind === 'hidden' || kind === 'readOnly') && required) code = 'required-not-fillable';
+      if (code === null) continue;
+      details.push({ path: at(kind), code });
+      refused.add(kind);
     }
 
     // Texts (FR-092): every supported language, each within its budget.
@@ -228,6 +218,7 @@ function coreField(
   const locks: { kind: OperatorKind; reason: FormLayoutLockReason }[] = [];
   for (const kind of OPERATOR_KINDS) {
     let reason: FormLayoutLockReason | null = null;
+    // The refusal precedence of D-300.45, as locks.
     if (kind === 'hidden' && field.required) reason = 'required';
     else if (!accepts.includes(kind)) reason = 'not-accepted';
     else if ((kind === 'hidden' || kind === 'readOnly') && required) reason = 'not-fillable';
@@ -238,7 +229,8 @@ function coreField(
   let status: DetailField['status'] = present ? 'active' : 'owner-absent';
   if (present && row !== undefined) {
     const kinds = operatorKindsOf(row);
-    if (kinds.some((kind) => !accepts.includes(kind)) || (row.hidden && field.required)) status = 'no-longer-accepted';
+    // Also a hide or read-only a present module has since made unfillable (D-300.12).
+    if (kinds.some((kind) => !accepts.includes(kind)) || (row.hidden && field.required) || ((row.hidden || row.readOnly) && required)) status = 'no-longer-accepted';
   }
   return {
     key,
@@ -326,9 +318,10 @@ export interface FormLayoutRekey {
 
 /**
  * Every row on a live alias of a declared form, in (form, key) order. A row
- * whose live key already has a row is left alone — that row wins, and the
- * alias row becomes `orphaned` once the alias is removed. Idempotent: rewritten
- * rows name live keys, which are never aliases.
+ * whose live key already has a row is left alone: the live row wins, the alias
+ * row is not applied, and the detail lists it as `orphaned` from then on
+ * (D-300.47). Idempotent: rewritten rows name live keys, which are never
+ * aliases.
  */
 export function operatorLayoutRekeys(sealed: SealedForms, rows: readonly FormLayoutOverrideRow[]): FormLayoutRekey[] {
   const taken = new Set(rows.map((row) => `${row.formId}\0${row.fieldKey}`));

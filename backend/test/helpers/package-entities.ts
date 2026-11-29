@@ -85,6 +85,7 @@ import type { CartAuditEntry as CartAuditEntryRow } from '../../../packages/modu
 import type { CustomFieldDefinition as CustomFieldDefinitionRow } from '../../../packages/modules/custom_fields/src/backend/entities/custom-field-definition.entity.js';
 import type { CustomFieldOption as CustomFieldOptionRow } from '../../../packages/modules/custom_fields/src/backend/entities/custom-field-option.entity.js';
 import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-override.entity.js';
+import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
 import type { CustomerAddress as CustomerAddressRow } from '../../../packages/modules/customers/src/backend/entities/customer-address.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
@@ -791,6 +792,11 @@ export const FormLayoutOverride = classNamed<FormLayoutOverrideRow>(
   installedModuleEntities,
   'custom_fields',
   'FormLayoutOverride',
+);
+export const FormLayoutOperation = classNamed<FormLayoutOperationRow>(
+  installedModuleEntities,
+  'custom_fields',
+  'FormLayoutOperation',
 );
 export const CustomerAddress = classNamed<CustomerAddressRow>(
   installedModuleEntities,

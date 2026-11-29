@@ -6,9 +6,9 @@ import {
   type FormLayoutListResponse,
   type FormLayoutOverrideRow,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus, RevertRecord } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { FormLayoutRegistry } from '@endora-commerce/platform/kernel';
+import type { FormLayoutRegistry, FormLayoutRekey } from '@endora-commerce/platform/kernel';
 import {
   isLayoutKeyTaken,
   rekeyFormLayoutCommand,
@@ -74,7 +74,7 @@ export class FormLayoutService {
 
   async set(formId: string, fields: readonly FormLayoutFieldInput[]): Promise<FormLayoutWriteResult> {
     const result = await this.#run(setFormLayoutCommand(this.#registry(), formId, fields), fields.map((field) => field.key));
-    if (result.revert.length > 0) await this.#announce(formId);
+    if (result.operationId !== null) await this.#announce(formId);
     return result;
   }
 
@@ -89,14 +89,18 @@ export class FormLayoutService {
       throw new HttpError(422, ERROR_CODES.FORM_LAYOUT_OVERRIDE_INVALID, 'No such form.', [{ path: 'formId', code: 'unknown-form' }] as unknown as Record<string, unknown>);
     }
     const result = await this.#run(resetFormLayoutCommand(formId, keys), keys ?? []);
-    if (result.revert.length > 0) await this.#announce(formId);
+    if (result.operationId !== null) await this.#announce(formId);
     return result;
   }
 
-  /** Undo a `set` or `reset` from the `revert` it answered (FR-093). */
-  async undo(formId: string, revert: readonly RevertRecord[]): Promise<FormLayoutUndoResult> {
-    const result = await this.#run(undoFormLayoutCommand(formId, revert), revert.map((record) => record.recordId));
-    if (result.reverted.length > 0) await this.#announce(formId);
+  /**
+   * Undo one `set` or `reset` by its operation (FR-093, D-300.43). The revert
+   * state is the operation row's, on the server; nothing a client sends is
+   * restored.
+   */
+  async undo(operationId: string): Promise<FormLayoutUndoResult> {
+    const result = await this.#run(undoFormLayoutCommand(this.#registry(), operationId), []);
+    if (result.reverted.length > 0) await this.#announce(result.formId);
     return result;
   }
 
@@ -107,18 +111,25 @@ export class FormLayoutService {
    * this one, costs a warning and nothing else.
    */
   async rekeyAtBoot(): Promise<number> {
-    let rewritten = 0;
+    let rekeys: readonly FormLayoutRekey[];
     try {
-      const rekeys = this.#registry().layoutRekeys(await this.#rows());
-      for (const formId of [...new Set(rekeys.map((rekey) => rekey.formId))]) {
+      rekeys = this.#registry().layoutRekeys(await this.#rows());
+    } catch (error) {
+      this.deps.log?.warn({ err: error }, '[custom_fields] the form layout rows on renamed keys could not be read; the next boot tries again');
+      return 0;
+    }
+    let rewritten = 0;
+    // One form at a time, each on its own: a form that fails costs its own rewrite only.
+    for (const formId of [...new Set(rekeys.map((rekey) => rekey.formId))]) {
+      try {
         const { rekeyed } = await this.deps.commandBus.run(rekeyFormLayoutCommand(formId, rekeys));
         if (rekeyed.length > 0) {
           rewritten += rekeyed.length;
           await this.#announce(formId);
         }
+      } catch (error) {
+        this.deps.log?.warn({ err: error, formId }, '[custom_fields] the form layout rows on renamed keys of one form could not be rewritten; the next boot tries again');
       }
-    } catch (error) {
-      this.deps.log?.warn({ err: error }, '[custom_fields] the form layout rows on renamed keys could not be rewritten; the next boot tries again');
     }
     return rewritten;
   }

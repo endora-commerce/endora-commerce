@@ -24,6 +24,7 @@ import { registerCustomFieldsPublicRoutes } from './routes.public.js';
 import { inputSurfaceRevalidation } from './services/input-surface-revalidation.js';
 import { CustomFieldDefinition } from './entities/custom-field-definition.entity.js';
 import { CustomFieldOption } from './entities/custom-field-option.entity.js';
+import { FormLayoutOperation } from './entities/form-layout-operation.entity.js';
 import { FormLayoutOverride } from './entities/form-layout-override.entity.js';
 import { toRow } from './commands/form-layout-commands.js';
 import { FormLayoutOverrideCache } from './services/form-layout-cache.js';
@@ -249,7 +250,10 @@ export function registerModule(ctx: ModuleContext): void {
     formLayoutOverrideCache: ctx
       .asFunction(
         ({ emFactory, redis }: CustomFieldsCradle) =>
-          new FormLayoutOverrideCache(async () => (await emFactory().find(FormLayoutOverride, {})).map(toRow), redis),
+          new FormLayoutOverrideCache(async () => (await emFactory().find(FormLayoutOverride, {})).map(toRow), {
+            publisher: redis,
+            log: ctx.log,
+          }),
       )
       .singleton(),
     formLayoutService: ctx
@@ -335,4 +339,5 @@ export const entities = [
   CustomFieldDefinition,
   CustomFieldOption,
   FormLayoutOverride,
+  FormLayoutOperation,
 ];

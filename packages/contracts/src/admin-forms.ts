@@ -1192,12 +1192,37 @@ export const FormLayoutOverrideRowSchema = z.object({
 });
 export type FormLayoutOverrideRowDto = z.infer<typeof FormLayoutOverrideRowSchema>;
 
-/** What `set` and `reset` answer: the form's rows after the write. */
+/**
+ * What `set` and `reset` answer: the form's rows after the write, and the
+ * operation that undoes it (D-300.43) — `null` when the write changed nothing.
+ * The revert state stays on the server: no route takes it from a client.
+ */
 export const FormLayoutWriteResponseSchema = z.object({
   formId: z.string(),
+  operationId: z.string().nullable(),
   rows: z.array(FormLayoutOverrideRowSchema),
 });
 export type FormLayoutWriteResponse = z.infer<typeof FormLayoutWriteResponseSchema>;
+
+/**
+ * Why `custom_fields.form_layout.undo` left a row alone (D-300.43): the
+ * platform's `RevertConflictReason`s — the row changed since the operation,
+ * read by its id (`changed_since_operation`, also for a (form, key) slot a
+ * newer row now holds), or it is gone (`missing`) — and `custom_fields`' own
+ * `no-longer-valid`: the content it would restore fails `set`'s validation
+ * against the form as it is now.
+ */
+export const FORM_LAYOUT_UNDO_CONFLICT_REASONS = ['changed_since_operation', 'missing', 'no-longer-valid'] as const;
+
+/** `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` (D-300.43). */
+export const FormLayoutUndoResponseSchema = z.object({
+  operationId: z.string(),
+  undoStatus: z.enum(['none', 'reverted', 'partially_reverted']),
+  /** The ids of the rows restored. */
+  reverted: z.array(z.string()),
+  conflicts: z.array(z.object({ recordId: z.string(), fieldKey: z.string(), reason: z.enum(FORM_LAYOUT_UNDO_CONFLICT_REASONS) })),
+});
+export type FormLayoutUndoResponse = z.infer<typeof FormLayoutUndoResponseSchema>;
 
 /** `GET /api/v1/admin/custom-fields/forms`. */
 export const FormLayoutListResponseSchema = z.object({

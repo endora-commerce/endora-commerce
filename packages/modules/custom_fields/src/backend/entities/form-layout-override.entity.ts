@@ -1,4 +1,4 @@
-import { OptionalProps } from '@mikro-orm/core';
+import { BigIntType, OptionalProps } from '@mikro-orm/core';
 import { Entity, PrimaryKey, Property, Unique } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
@@ -60,7 +60,12 @@ export class FormLayoutOverride {
   @Property({ type: 'boolean' })
   readOnly: boolean = false;
 
-  @Property({ type: 'integer' })
+  /**
+   * Drawn from `custom_field_form_layout_version_seq` on every write, never
+   * reused; no stored row reads `0` (D-300.43). Read as a number: a sequence
+   * that outgrew 2^53 would be a different deployment's problem.
+   */
+  @Property({ type: new BigIntType('number') })
   version: number = 0;
 
   @Property({ type: 'datetime' })

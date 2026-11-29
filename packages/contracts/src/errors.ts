@@ -1083,6 +1083,8 @@ export const ERROR_CODES = {
   FORM_LAYOUT_OVERRIDE_INVALID: 'FORM_LAYOUT_OVERRIDE_INVALID',
   /** 409 — a row changed since the screen read it (`version`); `details.keys` names them. Nothing was written. */
   FORM_LAYOUT_VERSION_CONFLICT: 'FORM_LAYOUT_VERSION_CONFLICT',
+  /** 409 — `custom_fields.form_layout.undo` of an operation already reverted; nothing was recorded. */
+  FORM_LAYOUT_OPERATION_ALREADY_REVERTED: 'FORM_LAYOUT_OPERATION_ALREADY_REVERTED',
 
   // Feature 058 — Credentials (reusable credential configurations).
   CREDENTIAL_NOT_FOUND: 'CREDENTIAL_NOT_FOUND',

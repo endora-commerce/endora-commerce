@@ -122,17 +122,17 @@ the merge request that changes their inputs.
 - [ ] T055 Add `product-form.ts` (the keys from §1), the manifest, `ctx.fieldSets`, and the module-local key-to-`fieldPath` map. Make no render change.
 
 ### WP-L1 custom_fields operator layer, backend (FR-090 – FR-095, FR-097 – FR-100)
-- [ ] T056 [T] Command tests for `custom_fields.form_layout.set`:
+- [x] T056 [T] Command tests for `custom_fields.form_layout.set`:
   - every `FORM_LAYOUT_OVERRIDE_INVALID` code;
   - `language-missing`;
   - the version conflict 409;
   - reversible undo with a conflict report;
   - audit before and after.
-- [ ] T057 [T] `reset` and `rekey` tests: an alias row is rewritten once at boot by a system actor, idempotently; then the `orphaned` and `no-longer-accepted` statuses.
-- [ ] T058 [T] Route contract tests for the four routes in `operator-form-layout.md` §2, the permission gates, and the precedence statuses (`code-hidden`, `code-read-only`, `position-fallback`, `owner-absent`).
-- [ ] T059 [T] Invalidation test: after commit, the local cache drops, a message is published on `b2b:form-layout:changed`, and a second process's memo changes. A lost subscription is bounded by the TTL.
-- [ ] T060 [T] Permission inventory (`custom_fields:forms`), labels in `en` and `pl`, and `check:action-route-permissions` for the new action.
-- [ ] T061 Scaffold the migration with `pnpm --filter backend run migration:new`. Add the `@GlobalEntity` entity, the Commands, the routes, the `FormLayoutOverrideSource` provider, the cache and invalidation, the manifest permission and errors, and the i18n entries.
+- [x] T057 [T] `reset` and `rekey` tests: an alias row is rewritten once at boot by a system actor, idempotently; then the `orphaned` and `no-longer-accepted` statuses.
+- [x] T058 [T] Route contract tests for the four routes in `operator-form-layout.md` §2, the permission gates, and the precedence statuses (`code-hidden`, `code-read-only`, `position-fallback`, `owner-absent`).
+- [x] T059 [T] Invalidation test: after commit, the local cache drops, a message is published on `b2b:form-layout:changed`, and a second process's memo changes. A lost subscription is bounded by the TTL.
+- [x] T060 [T] Permission inventory (`custom_fields:forms`), labels in `en` and `pl`, and `check:action-route-permissions` for the new action.
+- [x] T061 Scaffold the migration with `pnpm --filter backend run migration:new`. Add the `@GlobalEntity` entity, the Commands, the routes, the `FormLayoutOverrideSource` provider, the cache and invalidation, the manifest permission and errors, and the i18n entries.
 
 ## Phase 6: Product sections, screens, fixture
 
@@ -187,7 +187,7 @@ imports `applyFieldMoves` from WP-D's contracts change.
 - [ ] T086 [T] WP-B: composition's `required-not-fillable` refuses `hidden` only (D-300.12). `effective-forms.ts` uses `applyFieldMoves` with per-key effective moves (D-300.14). The route moves to `/api/v1/admin/effective-forms` (D-300.9; done). The changeset gets a **Breaking change** paragraph (D-300.13).
 - [ ] T087 [T] WP-C: client rules hold the same set as the server on edit forms (D-300.11). A read-only field that a present derivation targets is submitted (D-300.12). The layout comes from the contracts' `formLayout` (D-300.14).
 - [ ] T088 [T] WP-E1 and WP-E3: `buyerSelfService` on `organization.register`; on the standalone registration through `customerAccountCommandPort.createStandalone`'s new `buyerSelfService?: true` option, passed by `customers`' storefront registration only (brought forward into WP-E1 by D-300.31, T103); on the federated sign-in seam's root (T103); and on the invitation acceptance through `CustomerAccountMemberWritePort.create`'s new optional input. The flag is per call, and a server-side `system` caller could set it, so add a test that lists every storefront route reaching a field-set writer and every caller passing the flag (D-300.10 as amended).
-- [ ] T089 [T] WP-L1: an operator `hidden` or `readOnly` on an effectively required create-form field is refused with no exemption (D-300.12).
+- [x] T089 [T] WP-L1: an operator `hidden` or `readOnly` on an effectively required create-form field is refused with no exemption (D-300.12).
 
 ## Phase 3 ruling follow-ups (D-300.17 to D-300.25, R-25)
 
@@ -196,7 +196,7 @@ These are added to the work package named on each line.
 - [ ] T091 [T] (WP-C, #2032) on an edit form a derivation whose `from` field changes and then changes back returns its target to the loaded value, and the submission omits the target (D-300.20).
 - [ ] T092 [T] (WP-C, #2032) `GET /api/v1/admin/effective-forms` answers `Cache-Control: private, no-cache` (assert in `routes.admin.forms.test.ts`, `patch` platform changeset), and the route's stale "pending the architect's ruling" note goes (D-300.21).
 - [ ] T093 [T] (WP-C, #2032) `flattenExtensions` types a module's value as `Record<string, unknown> | null`, following D-300.24.
-- [ ] T094 [T] (WP-L1) `EffectiveSlotOverrideSchema`, `SLOT_OPERATOR_KINDS` and `forms[].slots` in contracts; `formLayout` honours `hidden` for a slot's wire key, keeping its anchor, with a `FORM_LAYOUT_VECTORS` case; `effective-forms.ts` serves slot rows (presence, `no-longer-accepted`, `position-fallback`) and its header is corrected; `custom_fields.form_layout.set` admits slot keys per `operator-form-layout.md` §2, where `before`/`after` wins over `section`; the detail response's `slots` array carries `status` and the `position-fallback` notice; `fieldSlotHook` refuses a schema that does not accept `{}` (D-300.17).
+- [x] T094 [T] (WP-L1) `EffectiveSlotOverrideSchema`, `SLOT_OPERATOR_KINDS` and `forms[].slots` in contracts; `formLayout` honours `hidden` for a slot's wire key, keeping its anchor, with a `FORM_LAYOUT_VECTORS` case; `effective-forms.ts` serves slot rows (presence, `no-longer-accepted`, `position-fallback`) and its header is corrected; `custom_fields.form_layout.set` admits slot keys per `operator-form-layout.md` §2, where `before`/`after` wins over `section`; the detail response's `slots` array carries `status` and the `position-fallback` notice; `fieldSlotHook` refuses a schema that does not accept `{}` (D-300.17).
 - [ ] T095 [T] (WP-L2) the kit applies `forms[].slots` (label and help in the reader's language only, hidden, position to anchor), and the screen computes `orphaned` for an `active` slot row that no present, permitted slot contribution of the form declares (D-300.17).
 - [ ] T096 [T] (WP-B2, #2033) the `columnExtensions` reader passed by `composeApp` and `composeTestServer` throws before `schemaExtensionContextRecorded()`; a `composeTestServer` test refuses a module with `adminReads` columns and an `adminReads` loader on `organizations` (D-300.22, D-300.23).
 - [ ] T097 [T] (WP-B2, #2033) `ExtensionAttributesSchema`'s per-module value is `z.record(z.string(), z.json()).nullable()` and `ExtensionAttributeMap` follows; a non-object, non-null `adminReads` loader value fails the read with `EntityExtensionLoaderOutputError`; the `adminReads` doc comment and the contracts changeset say so (D-300.24). `null` for a record with no value stays (D-300.25).

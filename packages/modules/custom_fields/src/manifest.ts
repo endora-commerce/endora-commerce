@@ -125,6 +125,9 @@ export const manifest = defineModuleManifest({
     // `FORM_LAYOUT_VERSION_CONFLICT` carries `{ keys }` and no `code`.
     { code: 'FORM_LAYOUT_OVERRIDE_INVALID', tokens: [] },
     { code: 'FORM_LAYOUT_VERSION_CONFLICT' },
+    // D-300.43 — the undo of an operation already reverted, as
+    // `BULK_OPERATION_ALREADY_REVERTED` is the bulk edit's. `details.operationId`, no `code`.
+    { code: 'FORM_LAYOUT_OPERATION_ALREADY_REVERTED' },
   ],
   permissions: [
     { code: 'custom_fields:read', label: 'View custom fields' },

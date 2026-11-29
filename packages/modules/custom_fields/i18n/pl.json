@@ -174,5 +174,6 @@
   "module.nonDeactivatableReason": "Mechanizm rozszerzania platformy; bez niego wartości pól niestandardowych zapisane przy każdej encji stają się niedostępne.",
   "adminRoles.permission.custom_fields:forms": "Zarządzanie układem formularzy",
   "errors.FORM_LAYOUT_OVERRIDE_INVALID": "Części zmian układu nie można zastosować w tym formularzu. Popraw zaznaczone pola i zapisz ponownie.",
-  "errors.FORM_LAYOUT_VERSION_CONFLICT": "Układ formularza zmienił ktoś inny, odkąd go otwarto. Wczytaj go ponownie i wprowadź zmianę jeszcze raz."
+  "errors.FORM_LAYOUT_VERSION_CONFLICT": "Układ formularza zmienił ktoś inny, odkąd go otwarto. Wczytaj go ponownie i wprowadź zmianę jeszcze raz.",
+  "errors.FORM_LAYOUT_OPERATION_ALREADY_REVERTED": "Ta zmiana układu formularza została już cofnięta."
 }

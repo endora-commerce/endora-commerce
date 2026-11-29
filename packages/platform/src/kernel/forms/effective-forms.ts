@@ -7,13 +7,12 @@ import {
   type EffectiveSlotOverride,
   type EffectiveText,
   type FieldCondition,
-  type FieldDeclaration,
   type FieldOverrideKind,
   type FieldValidationTightening,
   type FormLayoutOverrideRow,
   type OperatorKind,
 } from '@endora-commerce/contracts';
-import { honouredPosition, operatorKindsOf, rowKeyOn } from './layout-rows.js';
+import { honouredPosition, operatorKindsOf, requiredOnCreate, rowKeyOn } from './layout-rows.js';
 import { byCodePoint, mergeValidation } from './rules.js';
 import type { SealedFieldSet, SealedForm, SealedForms, SealedOverride } from './seal.js';
 
@@ -42,14 +41,26 @@ const OPERATOR_LAYER_MODULE = 'custom_fields';
 /**
  * A row in force on `field`, or `null` (operator-form-layout.md §3): every kind
  * it sets must be one the field accepts — a row holding one the field no
- * longer accepts is `no-longer-accepted` and ignored whole — and a required
- * field is never hidden.
+ * longer accepts is `no-longer-accepted` and ignored whole — a required field
+ * is never hidden, and on a create form nothing effectively required is hidden
+ * or read-only (D-300.12). That last is asked per read, with presence: a
+ * module that tightens the field to required after the row was written makes
+ * the row `no-longer-accepted` while it is present, and the row applies again
+ * when it is off.
  */
-function rowInForce(row: FormLayoutOverrideRow | undefined, field: FieldDeclaration): { row: FormLayoutOverrideRow; kinds: OperatorKind[] } | null {
+function rowInForce(
+  row: FormLayoutOverrideRow | undefined,
+  set: SealedFieldSet,
+  form: SealedForm,
+  key: string,
+  isPresent: (moduleId: string) => boolean,
+): { row: FormLayoutOverrideRow; kinds: OperatorKind[] } | null {
   if (row === undefined) return null;
+  const field = set.field(key)!;
   const kinds = operatorKindsOf(row);
   if (kinds.some((kind) => !field.accepts.includes(kind))) return null;
   if (row.hidden && field.required) return null;
+  if ((row.hidden || row.readOnly) && requiredOnCreate(set, form, key, field, isPresent)) return null;
   return { row, kinds };
 }
 
@@ -102,7 +113,7 @@ function formFields(set: SealedFieldSet, form: SealedForm, isPresent: (moduleId:
   const keys = form.sections.flatMap((section) => [...section.keys]);
   const operator = new Map<string, { row: FormLayoutOverrideRow; kinds: OperatorKind[] }>();
   for (const key of keys) {
-    const inForce = rowInForce(rows.get(`${form.id}\0${key}`), set.field(key)!);
+    const inForce = rowInForce(rows.get(`${form.id}\0${key}`), set, form, key, isPresent);
     if (inForce !== null) operator.set(key, inForce);
   }
 

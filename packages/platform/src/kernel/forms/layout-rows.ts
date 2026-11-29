@@ -1,4 +1,4 @@
-import { OPERATOR_KINDS, slotFieldKeyRe, type FieldDeclaration, type FormLayoutOverrideRow, type OperatorKind } from '@endora-commerce/contracts';
+import { OPERATOR_KINDS, moduleIdRe, slotFieldKeyRe, type FieldDeclaration, type FormLayoutOverrideRow, type OperatorKind } from '@endora-commerce/contracts';
 import type { SealedFieldSet, SealedForm } from './seal.js';
 
 /**
@@ -11,7 +11,7 @@ import type { SealedFieldSet, SealedForm } from './seal.js';
  */
 
 /** `<moduleId>.<localKey>`, the wire key of a slot field (FR-010). */
-const SLOT_KEY_RE = new RegExp(`^(_?[a-z][a-z0-9_]*)\\.(${slotFieldKeyRe.source.slice(1, -1)})$`, 'u');
+const SLOT_KEY_RE = new RegExp(`^(${moduleIdRe.source.slice(1, -1)})\\.(${slotFieldKeyRe.source.slice(1, -1)})$`, 'u');
 
 /** The operator kinds a stored row sets, in `OPERATOR_KINDS` order. */
 export function operatorKindsOf(row: FormLayoutOverrideRow): OperatorKind[] {
@@ -66,4 +66,15 @@ export function honouredPosition(form: SealedForm, row: FormLayoutOverrideRow): 
   if (row.after !== null) return formKeysOf(form).includes(row.after) && row.after !== row.fieldKey ? { after: row.after } : null;
   if (row.section !== null) return form.sections.some((section) => section.key === row.section) ? { section: row.section } : null;
   return undefined;
+}
+
+/**
+ * Core requires the field, or a present module tightens it to required — on a
+ * create form only (D-300.12). Asked at write time and at read time: a module
+ * switched on after an operator hid the field must not make every create fail.
+ */
+export function requiredOnCreate(set: SealedFieldSet, form: SealedForm, key: string, field: FieldDeclaration, isPresent: (moduleId: string) => boolean): boolean {
+  if (form.mode !== 'create') return false;
+  if (field.required) return true;
+  return (set.rules.get(key) ?? []).some((rule) => rule.validation?.required === true && rule.requires.every(isPresent));
 }

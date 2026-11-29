@@ -36,23 +36,36 @@ export interface FormLayoutSubscriber extends HandshakeAwareSubscriber {
  * A fill that began before an invalidation and finished after it read the
  * table as it was: it is answered to its caller and not stored.
  */
+export interface FormLayoutOverrideCacheOptions {
+  /** The connection `b2b:form-layout:changed` is published on; absent, only this process drops its copy. */
+  readonly publisher?: FormLayoutPublisher;
+  readonly now?: () => number;
+  readonly log?: { warn(object: Record<string, unknown>, message: string): void };
+}
+
 export class FormLayoutOverrideCache implements FormLayoutOverrideSource {
   #entry: { rows: readonly FormLayoutOverrideRow[]; at: number } | undefined;
   #generation = 0;
   #started = false;
+  readonly #publisher: FormLayoutPublisher | undefined;
+  readonly #now: () => number;
+  readonly #log: FormLayoutOverrideCacheOptions['log'];
 
   constructor(
     private readonly load: () => Promise<readonly FormLayoutOverrideRow[]>,
-    private readonly publisher?: FormLayoutPublisher,
-    private readonly now: () => number = () => Date.now(),
-  ) {}
+    options: FormLayoutOverrideCacheOptions = {},
+  ) {
+    this.#publisher = options.publisher;
+    this.#now = options.now ?? (() => Date.now());
+    this.#log = options.log;
+  }
 
   async listAll(): Promise<readonly FormLayoutOverrideRow[]> {
     const entry = this.#entry;
-    if (entry !== undefined && this.now() - entry.at < FORM_LAYOUT_CACHE_TTL_MS) return entry.rows;
+    if (entry !== undefined && this.#now() - entry.at < FORM_LAYOUT_CACHE_TTL_MS) return entry.rows;
     const generation = this.#generation;
     const rows = await this.load();
-    if (generation === this.#generation) this.#entry = { rows, at: this.now() };
+    if (generation === this.#generation) this.#entry = { rows, at: this.#now() };
     return rows;
   }
 
@@ -63,17 +76,25 @@ export class FormLayoutOverrideCache implements FormLayoutOverrideSource {
   }
 
   /**
-   * After a commit: drop the local copy, then tell every process. A failed
-   * publish is swallowed — the TTL bounds the other processes' lag.
+   * After a commit: drop the local copy, then tell every process. The caller
+   * awaits it, so the committed request answers once the announcement is
+   * handed to Redis. With the platform's `maxRetriesPerRequest: null` a
+   * `publish` on a lost connection is queued, not rejected, and the request
+   * waits for the reconnection, as every other cache's announcement does; a
+   * publish that does reject is logged with the form, and the other
+   * processes catch up within the TTL.
    */
   async announce(formId: string): Promise<void> {
     this.invalidateLocal();
-    if (this.publisher === undefined) return;
+    if (this.#publisher === undefined) return;
     const message: FormLayoutChangedMessage = { formId };
     try {
-      await this.publisher.publish(FORM_LAYOUT_CHANGED_CHANNEL, JSON.stringify(message));
-    } catch {
-      // Degraded: the TTL keeps the other processes eventually consistent.
+      await this.#publisher.publish(FORM_LAYOUT_CHANGED_CHANNEL, JSON.stringify(message));
+    } catch (error) {
+      this.#log?.warn(
+        { err: error, formId },
+        '[custom_fields] could not announce b2b:form-layout:changed; other processes see the change within the cache TTL',
+      );
     }
   }
 

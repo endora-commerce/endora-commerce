@@ -43,6 +43,8 @@ const SET = defineFieldSet({
     { key: 'note', type: 'string', required: false, accepts: ['label'] },
     { key: 'vat', type: 'string', required: false, accepts: [...PRESENTATION_OVERRIDES, 'validation'] },
     { key: 'attributeValues.*', type: 'string', required: false, accepts: ['label', 'hidden'] },
+    // Required, and inviting neither hidden nor readOnly (D-300.45).
+    { key: 'ref', type: 'string', required: true, accepts: ['label'] },
   ],
 });
 const CREATE = defineAdminForm({
@@ -51,7 +53,7 @@ const CREATE = defineAdminForm({
   mode: 'create',
   sections: [
     { key: 'main', keys: ['name', 'code', 'vat'] },
-    { key: 'more', keys: ['kind', 'note', 'attributeValues.*'] },
+    { key: 'more', keys: ['kind', 'note', 'attributeValues.*', 'ref'] },
   ],
 });
 const EDIT = defineAdminForm({ id: 'widget.edit', fieldSet: 'widget', mode: 'edit', sections: [{ key: 'main', keys: ['name', 'code', 'kind', 'note', 'vat'] }] });
@@ -168,6 +170,16 @@ describe('validateOperatorLayout — what `set` refuses (T056, T089, FR-091, FR-
     expect(validate('widget.create', [field({ key: 'vat', hidden: true })], (id) => id !== 'acme')).toEqual([]);
   });
 
+  it('one code per path, in the order D-300.45 rules: hidden-required-field, then override-not-accepted, then required-not-fillable', () => {
+    // `ref` is required on create, and accepts neither kind.
+    expect(validate('widget.create', [field({ key: 'ref', hidden: true, readOnly: true })])).toEqual([
+      { path: 'fields.0.hidden', code: 'hidden-required-field' },
+      { path: 'fields.0.readOnly', code: 'override-not-accepted' },
+    ]);
+    // `vat` accepts both and is required on create: required-not-fillable.
+    expect(validate('widget.create', [field({ key: 'vat', readOnly: true })])).toEqual([{ path: 'fields.0.readOnly', code: 'required-not-fillable' }]);
+  });
+
   it('unknown-field and unknown-section on a position', () => {
     expect(validate('widget.edit', [field({ key: 'kind', position: { after: 'nope' } })])).toEqual([{ path: 'fields.0.position', code: 'unknown-field' }]);
     expect(validate('widget.edit', [field({ key: 'kind', position: { before: 'kind' } })])).toEqual([{ path: 'fields.0.position', code: 'unknown-field' }]);
@@ -244,7 +256,7 @@ describe('operatorLayoutDetail — one form (T057, T058, FR-094, FR-098, FR-099)
     const answer = detail('widget.create', [row({ formId: 'widget.create', fieldKey: 'code', labels: BOTH })]);
     expect(answer!.sections).toEqual([
       { key: 'main', keys: ['name', 'code', 'vat'] },
-      { key: 'more', keys: ['kind', 'note', 'attributeValues.*'] },
+      { key: 'more', keys: ['kind', 'note', 'attributeValues.*', 'ref'] },
     ]);
     const code = entry(answer, 'code');
     expect(code.core).toEqual({ section: 'main', required: false });
@@ -289,6 +301,19 @@ describe('operatorLayoutDetail — one form (T057, T058, FR-094, FR-098, FR-099)
   it('no-longer-accepted: a row holding a kind the field no longer accepts', () => {
     const answer = detail('widget.edit', [row({ formId: 'widget.edit', fieldKey: 'note', helps: BOTH })]);
     expect(entry(answer, 'note').status).toBe('no-longer-accepted');
+  });
+
+  it('no-longer-accepted: hidden or readOnly on a field a present module has since made required on create (D-300.12)', () => {
+    const rows = [row({ formId: 'widget.create', fieldKey: 'vat', hidden: true })];
+    expect(entry(detail('widget.create', rows, (id) => id !== 'acme'), 'vat').status).toBe('active');
+    expect(entry(detail('widget.create', rows), 'vat').status).toBe('no-longer-accepted');
+  });
+
+  it('a row on an alias whose live key has a row of its own is orphaned at once (D-300.47)', () => {
+    const rows = [row({ formId: 'widget.edit', fieldKey: 'sku', labels: BOTH }), row({ formId: 'widget.edit', fieldKey: 'code', labels: BOTH })];
+    const answer = detail('widget.edit', rows);
+    expect(entry(answer, 'sku')).toMatchObject({ core: null, status: 'orphaned' });
+    expect(entry(answer, 'code')).toMatchObject({ status: 'active' });
   });
 
   it('position-fallback: an anchor the form does not show, or a section it does not declare', () => {
@@ -392,6 +417,20 @@ describe('the effective forms serve slot rows (T094, field-overrides.md §2)', (
     expect(formOf([row({ formId: 'widget.edit', fieldKey: 'acme_erp.code', readOnly: true })])).not.toHaveProperty('slots');
   });
 
+  it('ignores an operator hide on a create-form field a present module makes required, and serves it again when the module is off (D-300.12)', () => {
+    const rows = [row({ formId: 'widget.create', fieldKey: 'vat', hidden: true, labels: BOTH })];
+    const vat = (isPresent: (id: string) => boolean) => formOf(rows, isPresent, 'widget.create')!.fields.find((f) => f.key === 'vat')!;
+    expect(vat((id) => id !== 'acme')).toMatchObject({ hidden: true, operatorKinds: ['label', 'hidden'] });
+    expect(vat(all)).toMatchObject({ hidden: false, operatorKinds: [] });
+    expect(vat((id) => id !== 'acme')).toMatchObject({ hidden: true });
+  });
+
+  it('applies no alias row, shadowed or not: only the live key’s row (D-300.47)', () => {
+    const rows = [row({ formId: 'widget.edit', fieldKey: 'sku', hidden: true }), row({ formId: 'widget.edit', fieldKey: 'code', labels: BOTH })];
+    expect(formOf(rows)!.fields.find((f) => f.key === 'code')).toMatchObject({ hidden: false, label: { source: 'operator', text: BOTH }, operatorKinds: ['label'] });
+    expect(formOf([rows[0]!])!.fields.find((f) => f.key === 'code')).toMatchObject({ hidden: false, operatorKinds: [] });
+  });
+
   it('never takes a family member or a core key for a slot', () => {
     const form = formOf([row({ formId: 'widget.create', fieldKey: 'attributeValues.color', hidden: true })], all, 'widget.create');
     expect(form).not.toHaveProperty('slots');
@@ -421,5 +460,26 @@ describe('FormRegistry answers the operator layer from its sealed model', () => 
     expect(registry.layoutRekeys([row({ formId: 'widget.edit', fieldKey: 'sku' })])).toEqual([{ formId: 'widget.edit', from: 'sku', to: 'code' }]);
     present.delete('acme_erp');
     expect(registry.layoutForm('widget.edit', [row({ formId: 'widget.edit', fieldKey: 'acme_erp.code', hidden: true })])!.slots[0]!.status).toBe('owner-absent');
+  });
+});
+
+describe('the effective-forms memo follows the operator layer’s own cache (SC-008)', () => {
+  it('reads the layer on every call and recomputes only when it answers a different array', async () => {
+    let rows: FormLayoutOverrideRow[] = [];
+    const registry = new FormRegistry({ operatorLayer: () => ({ listAll: async () => rows }) });
+    const { writers: _w, formats: _f, ...input } = sealInput();
+    registry.registerFieldSets('widgets', [
+      { set: SET, writers: [{ on: { action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] } as never, mode: 'update', writes: ['name', 'code', 'vat'], project: () => ({ after: {}, changed: [] }) }] },
+    ]);
+    registry.seal({ ...input, hookableActions: [{ moduleId: 'widgets', action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] }] });
+    const first = await registry.effectiveForms();
+    expect(await registry.effectiveForms()).toBe(first);
+    // The layer's cache reloaded: a new array, so a new body, with no announcement and no wait.
+    rows = [row({ formId: 'widget.edit', fieldKey: 'note', labels: BOTH })];
+    const second = await registry.effectiveForms();
+    expect(second).not.toBe(first);
+    expect(second.response.forms.find((f) => f.id === 'widget.edit')!.fields.find((f) => f.key === 'note')!.label).toEqual({ source: 'operator', text: BOTH });
+    // The same array again: the memo holds.
+    expect(await registry.effectiveForms()).toBe(second);
   });
 });

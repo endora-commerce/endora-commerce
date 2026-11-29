@@ -2449,6 +2449,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'the screen read it, or a concurrent first write of the same field — refused 409 by the layout ' +
       'Commands, so nothing is written.',
   },
+  FORM_LAYOUT_OPERATION_ALREADY_REVERTED: {
+    to: 'custom_fields',
+    reason:
+      'Minted by spec 193 WP-L1 (D-300.43) for an undo of an operator form layout operation already ' +
+      'reverted — refused 409 by `custom_fields.form_layout.undo`, which records nothing, as the bulk ' +
+      'edit\'s BULK_OPERATION_ALREADY_REVERTED does.',
+  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:

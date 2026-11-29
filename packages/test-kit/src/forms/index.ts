@@ -379,7 +379,6 @@ export interface SealedFormRegistryInput {
   readonly isPresent?: (moduleId: string) => boolean;
   readonly presenceVersion?: () => number;
   readonly operatorLayer?: () => FormLayoutOverrideSource | undefined;
-  readonly now?: () => number;
 }
 
 /** What a sealed registry answers a module's test: the operator layer's questions and the effective forms. */
@@ -400,7 +399,6 @@ export function sealedFormRegistry(input: SealedFormRegistryInput): SealedFormRe
     ...(input.isPresent === undefined ? {} : { isPresent: input.isPresent }),
     ...(input.presenceVersion === undefined ? {} : { presenceVersion: input.presenceVersion }),
     ...(input.operatorLayer === undefined ? {} : { operatorLayer: input.operatorLayer }),
-    ...(input.now === undefined ? {} : { now: input.now }),
   });
   for (const { moduleId, registration } of input.writers ?? []) registry.registerFieldSets(moduleId, [registration]);
   const moduleDependencies: Record<string, readonly string[]> = {};

@@ -27,13 +27,12 @@ const SET = defineFieldSet({
 });
 const EDIT = defineAdminForm({ id: 'widget.edit', fieldSet: 'widget', mode: 'edit', sections: [{ key: 'main', keys: ['note'] }] });
 
-function registry(layer: () => FormLayoutOverrideCache, now: () => number): SealedFormRegistry {
+function registry(layer: () => FormLayoutOverrideCache): SealedFormRegistry {
   return sealedFormRegistry({
     fieldSets: [{ moduleId: 'widgets', set: SET }],
     adminForms: [{ moduleId: 'widgets', form: EDIT }],
     origins: { widgets: 'core', custom_fields: 'core' },
     operatorLayer: layer,
-    now,
   });
 }
 
@@ -78,13 +77,13 @@ function world() {
   const events: string[] = [];
 
   function process(name: string) {
-    const cache = new FormLayoutOverrideCache(load, pubsub, now);
+    const cache = new FormLayoutOverrideCache(load, { publisher: pubsub, now });
     const invalidate = cache.invalidateLocal.bind(cache);
     cache.invalidateLocal = () => {
       events.push(`${name}: cache dropped`);
       invalidate();
     };
-    const forms = registry(() => cache, now);
+    const forms = registry(() => cache);
     const bump = forms.bumpLayoutGeneration.bind(forms);
     forms.bumpLayoutGeneration = () => {
       events.push(`${name}: memo bumped`);
@@ -114,7 +113,7 @@ function world() {
         updatedAt: new Date(clock),
       });
       events.push(`commit ${command.action}`);
-      const result: FormLayoutWriteResult = { formId: 'widget.edit', rows: [...table], revert: [{ recordId: 'note', before: { content: null }, after: { version: 1 } }] };
+      const result: FormLayoutWriteResult = { formId: 'widget.edit', operationId: 'op-1', rows: [...table] };
       return result;
     },
   } as unknown as CommandBus;
@@ -174,9 +173,85 @@ describe('the operator layer’s invalidation (T059, FR-097)', () => {
   it('announces nothing for a write that changed nothing', async () => {
     const w = world();
     const a = w.process('a');
-    const unchanged = { run: async () => ({ formId: 'widget.edit', rows: [], revert: [] }) } as unknown as CommandBus;
+    const unchanged = { run: async () => ({ formId: 'widget.edit', operationId: null, rows: [] }) } as unknown as CommandBus;
     const service = new FormLayoutService({ emFactory: () => ({}) as EntityManager, commandBus: unchanged, cache: a.cache, registry: () => a.forms });
     await service.set('widget.edit', [{ key: 'note', version: 1 }]);
     expect(w.pubsub.published).toEqual([]);
+  });
+});
+
+describe('the staleness bound is the cache’s TTL, once (SC-008)', () => {
+  it('a memo computed just before the cache expires does not outlive it', async () => {
+    const w = world();
+    const a = w.process('a');
+    const b = w.process('b');
+    await b.cache.start(b.subscriber);
+    b.subscriber.deliver = false;
+    // t=0: process b fills its cache, and computes its memo over it.
+    expect(await labelOf(b.forms)).toBeUndefined();
+    // TTL−1: a row is written elsewhere, and b recomputes its memo (another form's announcement) over its still-valid cache.
+    w.advance(FORM_LAYOUT_CACHE_TTL_MS - 1);
+    const service = new FormLayoutService({ emFactory: () => ({}) as EntityManager, commandBus: w.commandBus, cache: a.cache, registry: () => a.forms });
+    await service.set('widget.edit', [{ key: 'note', version: 0, labels: { en: 'x', pl: 'y' } }]);
+    b.forms.bumpLayoutGeneration();
+    expect(await labelOf(b.forms)).toBeUndefined();
+    // TTL: the cache expires, and the memo must not stand a further TTL on top of it.
+    w.advance(1);
+    expect(await labelOf(b.forms)).toEqual({ source: 'operator', text: { en: 'Label 1', pl: 'Etykieta 1' } });
+  });
+});
+
+describe('a failed publish (FR-097)', () => {
+  it('still drops this process’s cache, and warns with the formId', async () => {
+    const warnings: { object: Record<string, unknown>; message: string }[] = [];
+    const rows: FormLayoutOverrideRow[] = [];
+    let loads = 0;
+    const cache = new FormLayoutOverrideCache(
+      async () => {
+        loads += 1;
+        return [...rows];
+      },
+      {
+        publisher: { publish: async () => Promise.reject(new Error('redis down')) },
+        log: { warn: (object, message) => void warnings.push({ object, message }) },
+      },
+    );
+    await cache.listAll();
+    await cache.announce('widget.edit');
+    await cache.listAll();
+    expect(loads).toBe(2);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.object).toMatchObject({ formId: 'widget.edit' });
+  });
+});
+
+describe('rekeyAtBoot (FR-099)', () => {
+  it('rewrites each form on its own: one form failing does not stop the next', async () => {
+    const warnings: Record<string, unknown>[] = [];
+    const ran: string[] = [];
+    const bus = {
+      run: async (command: Command<unknown>) => {
+        ran.push(command.objectId);
+        if (command.objectId === 'widget.create') throw new Error('locked');
+        return { formId: command.objectId, rekeyed: [{ formId: command.objectId, from: 'sku', to: 'code' }] };
+      },
+    } as unknown as CommandBus;
+    const stub = {
+      validateLayout: () => [],
+      layoutForms: () => ({ forms: [] }),
+      layoutForm: () => undefined,
+      layoutRekeys: () => [
+        { formId: 'widget.create', from: 'sku', to: 'code' },
+        { formId: 'widget.edit', from: 'sku', to: 'code' },
+      ],
+      bumpLayoutGeneration: () => undefined,
+    };
+    const cache = new FormLayoutOverrideCache(async () => []);
+    const em = { find: async () => [] } as unknown as EntityManager;
+    const service = new FormLayoutService({ emFactory: () => em, commandBus: bus, cache, registry: () => stub, log: { warn: (object) => void warnings.push(object) } });
+    expect(await service.rekeyAtBoot()).toBe(1);
+    expect(ran).toEqual(['widget.create', 'widget.edit']);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ formId: 'widget.create' });
   });
 });

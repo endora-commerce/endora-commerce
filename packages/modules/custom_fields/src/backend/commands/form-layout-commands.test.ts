@@ -4,6 +4,7 @@ import { ERROR_CODES, defineAdminForm, defineFieldSet, PRESENTATION_OVERRIDES, t
 import type { AuditState, Command, CommandActor, CommandOutcome } from '@endora-commerce/platform/commands';
 import { sealedFormRegistry, type SealedFormRegistry } from '@endora-commerce/test-kit/forms';
 import { FORM_LAYOUT_OVERRIDE_UNIQUE, FormLayoutOverride } from '../entities/form-layout-override.entity.js';
+import { FormLayoutOperation } from '../entities/form-layout-operation.entity.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
   FORM_LAYOUT_ACTIONS,
@@ -15,33 +16,35 @@ import {
 } from './form-layout-commands.js';
 
 /**
- * `specs/193-admin-form-extensions/` WP-L1 T056, T057, T089 (FR-091 – FR-093,
- * FR-099, D-300.12; `contracts/operator-form-layout.md` §2, §5): the operator
+ * `specs/193-admin-form-extensions/` WP-L1 T056, T057, T089, T116 – T118 (FR-091 – FR-093,
+ * FR-099, D-300.12, D-300.42 – D-300.47; `contracts/operator-form-layout.md` §1, §2, §5): the operator
  * layout's Commands over an in-memory table and a bus that rolls a throw back
  * and records one entry unless the Command answers `skipAudit`. The database's
  * own half — the row lock and the named unique key — is the contract test's
  * (`backend/test/contract/custom_fields/form-layout.contract.test.ts`).
  */
-const WIDGET = defineFieldSet({
-  id: 'widget',
-  ownerModuleId: 'widgets',
-  fields: [
-    { key: 'name', type: 'string', required: true, bounds: { maxLength: 100 }, accepts: ['label', 'help', 'placeholder', 'position', 'readOnly'] },
-    { key: 'code', type: 'string', required: false, accepts: [...PRESENTATION_OVERRIDES], deprecatedAliases: [{ key: 'sku', since: '0.113.0' }] },
-    { key: 'kind', type: 'enum', options: ['a', 'b'], required: false, accepts: [...PRESENTATION_OVERRIDES] },
-    { key: 'note', type: 'string', required: false, accepts: ['label'] },
-  ],
-});
+/** `noteAccepts` lets a test narrow what `note` invites after a row was written. */
+const widget = (noteAccepts: readonly ('label' | 'help')[] = ['label']) =>
+  defineFieldSet({
+    id: 'widget',
+    ownerModuleId: 'widgets',
+    fields: [
+      { key: 'name', type: 'string', required: true, bounds: { maxLength: 100 }, accepts: ['label', 'help', 'placeholder', 'position', 'readOnly'] },
+      { key: 'code', type: 'string', required: false, accepts: [...PRESENTATION_OVERRIDES], deprecatedAliases: [{ key: 'sku', since: '0.113.0' }] },
+      { key: 'kind', type: 'enum', options: ['a', 'b'], required: false, accepts: [...PRESENTATION_OVERRIDES] },
+      { key: 'note', type: 'string', required: false, accepts: noteAccepts },
+    ],
+  });
 const WIDGET_CREATE = defineAdminForm({ id: 'widget.create', fieldSet: 'widget', mode: 'create', sections: [{ key: 'main', keys: ['name', 'code'] }, { key: 'more', keys: ['kind', 'note'] }] });
 const WIDGET_EDIT = defineAdminForm({ id: 'widget.edit', fieldSet: 'widget', mode: 'edit', sections: [{ key: 'main', keys: ['name', 'code', 'kind', 'note'] }] });
 
 const ORIGINS: Record<string, ModuleOrigin> = { widgets: 'core', acme: 'deployment', acme_erp: 'deployment', custom_fields: 'core' };
 
 /** A sealed registry over the widget forms; `acme` hides `kind` on the create form and makes `code` read-only. */
-function widgetRegistry(present: Set<string> = new Set(Object.keys(ORIGINS))): SealedFormRegistry {
+function widgetRegistry(present: Set<string> = new Set(Object.keys(ORIGINS)), noteAccepts?: readonly ('label' | 'help')[]): SealedFormRegistry {
   const override = (value: Omit<FieldOverride, 'reason'>) => ({ moduleId: 'acme', override: { reason: 'Because.', ...value } as FieldOverride });
   return sealedFormRegistry({
-    fieldSets: [{ moduleId: 'widgets', set: WIDGET }],
+    fieldSets: [{ moduleId: 'widgets', set: widget(noteAccepts) }],
     adminForms: [
       { moduleId: 'widgets', form: WIDGET_CREATE },
       { moduleId: 'widgets', form: WIDGET_EDIT },
@@ -55,25 +58,71 @@ function widgetRegistry(present: Set<string> = new Set(Object.keys(ORIGINS))): S
 }
 
 type Row = FormLayoutOverride;
+type Op = FormLayoutOperation;
 
-/** The table, in memory: committed rows, plus what the open transaction created and removed. */
+const UNIQUE_VIOLATION = () =>
+  Object.assign(new Error(`duplicate key value violates unique constraint "${FORM_LAYOUT_OVERRIDE_UNIQUE}"`), { code: '23505', constraint: FORM_LAYOUT_OVERRIDE_UNIQUE });
+
+/**
+ * The two tables and the version sequence, in memory: committed rows, plus
+ * what the open transaction created and removed. `nextval` is not
+ * transactional, as in Postgres: a rolled-back write still spends a version.
+ */
 class FakeLayoutEm {
   rows: Row[] = [];
+  operations: Op[] = [];
+  sequence = 0;
+  #ids = 0;
   #created: Row[] = [];
+  #createdOps: Op[] = [];
   #removed = new Set<Row>();
   /** Called at flush, before the unique key is checked: lets a test land a concurrent write. */
   beforeFlush: (() => void) | undefined;
 
-  async find(_entity: unknown, where: { formId?: string; fieldKey?: string | { $in: string[] } }): Promise<Row[]> {
+  async execute(sql: string): Promise<{ v: string }[]> {
+    if (!sql.includes('nextval')) throw new Error(`unexpected SQL: ${sql}`);
+    this.sequence += 1;
+    return [{ v: String(this.sequence) }];
+  }
+
+  async find(entity: unknown, where: { id?: { $in: string[] }; formId?: string; fieldKey?: string | { $in: string[] } }): Promise<Row[]> {
+    if (entity !== FormLayoutOverride) throw new Error('unexpected entity');
     const keys = where.fieldKey === undefined ? undefined : typeof where.fieldKey === 'string' ? [where.fieldKey] : where.fieldKey.$in;
     return this.rows
-      .filter((row) => (where.formId === undefined || row.formId === where.formId) && (keys === undefined || keys.includes(row.fieldKey)))
+      .filter(
+        (row) =>
+          (where.id === undefined || where.id.$in.includes(row.id)) &&
+          (where.formId === undefined || row.formId === where.formId) &&
+          (keys === undefined || keys.includes(row.fieldKey)),
+      )
       .sort((a, b) => (a.formId + '\0' + a.fieldKey < b.formId + '\0' + b.fieldKey ? -1 : 1));
   }
 
-  create(_entity: unknown, data: Partial<Row>): Row {
+  async findOne(entity: unknown, where: { id: string }): Promise<Op | null> {
+    if (entity !== FormLayoutOperation) throw new Error('unexpected entity');
+    return this.operations.find((op) => op.id === where.id) ?? null;
+  }
+
+  rowOf(formId: string, fieldKey: string): Row | undefined {
+    return this.rows.find((row) => row.formId === formId && row.fieldKey === fieldKey);
+  }
+
+  create(entity: unknown, data: Record<string, unknown>): Row | Op {
+    if (entity === FormLayoutOperation) {
+      const op = Object.assign(Object.create(FormLayoutOperation.prototype) as Op, {
+        id: `op-${String(this.operations.length + this.#createdOps.length + 1)}`,
+        undoStatus: 'none',
+        undoneAt: null,
+        undoOperationId: null,
+        requestedByAdminUserId: null,
+        createdAt: new Date(),
+        ...data,
+      });
+      this.#createdOps.push(op);
+      return op;
+    }
     const row = Object.assign(Object.create(FormLayoutOverride.prototype) as Row, {
-      id: `row-${String(this.rows.length + this.#created.length + 1)}`,
+      id: `row-${String((this.#ids += 1))}`,
       labels: null,
       helps: null,
       placeholders: null,
@@ -100,31 +149,37 @@ class FakeLayoutEm {
     const seen = new Set<string>();
     for (const row of next) {
       const key = `${row.formId}\0${row.fieldKey}`;
-      if (seen.has(key)) {
-        throw Object.assign(new Error(`duplicate key value violates unique constraint "${FORM_LAYOUT_OVERRIDE_UNIQUE}"`), {
-          code: '23505',
-          constraint: FORM_LAYOUT_OVERRIDE_UNIQUE,
-        });
-      }
+      if (seen.has(key)) throw UNIQUE_VIOLATION();
       seen.add(key);
     }
     this.rows = next;
+    this.operations = [...this.operations, ...this.#createdOps];
     this.#created = [];
+    this.#createdOps = [];
     this.#removed.clear();
   }
 
   /** Open a transaction: what a throw must leave as it was. */
   snapshot(): () => void {
-    const saved = this.rows.map((row) => Object.assign(Object.create(FormLayoutOverride.prototype) as Row, row, {
-      labels: row.labels && { ...row.labels },
-      helps: row.helps && { ...row.helps },
-      placeholders: row.placeholders && { ...row.placeholders },
-    }));
+    const saved = this.rows.map((row) =>
+      Object.assign(Object.create(FormLayoutOverride.prototype) as Row, row, {
+        labels: row.labels && { ...row.labels },
+        helps: row.helps && { ...row.helps },
+        placeholders: row.placeholders && { ...row.placeholders },
+      }),
+    );
+    const savedOps = this.operations.map((op) => Object.assign(Object.create(FormLayoutOperation.prototype) as Op, op));
     return () => {
       this.rows = saved;
+      this.operations = savedOps;
       this.#created = [];
+      this.#createdOps = [];
       this.#removed.clear();
     };
+  }
+
+  versionOf(formId: string, fieldKey: string): number {
+    return this.rows.find((row) => row.formId === formId && row.fieldKey === fieldKey)?.version ?? 0;
   }
 
   asEm(): EntityManager {
@@ -172,7 +227,7 @@ function fakeBus(em: FakeLayoutEm, actor: CommandActor = ADMIN) {
 }
 
 const BOTH = { en: 'Company name', pl: 'Nazwa firmy' };
-const SENTINEL = { en: 'S193-LABEL-EN', pl: 'S193-LABEL-PL' };
+const OTHER = { en: 'Other', pl: 'Inne' };
 
 function harness(actor: CommandActor = ADMIN) {
   const em = new FakeLayoutEm();
@@ -190,8 +245,26 @@ async function refusal(promise: Promise<unknown>): Promise<HttpError> {
   return error as HttpError;
 }
 
-describe('custom_fields.form_layout.set (T056)', () => {
-  it('writes each field’s row at version 1 and answers the form’s rows and what undoes them', async () => {
+/** A row's audit state as D-300.42 writes it. */
+const audited = (
+  fieldKey: string,
+  version: number,
+  value: Partial<Record<'labels' | 'helps' | 'placeholders', Record<string, string>>> & { section?: string; before?: string; after?: string; hidden?: boolean; readOnly?: boolean } = {},
+) => ({
+  fieldKey,
+  labels: value.labels ?? null,
+  helps: value.helps ?? null,
+  placeholders: value.placeholders ?? null,
+  section: value.section ?? null,
+  before: value.before ?? null,
+  after: value.after ?? null,
+  hidden: value.hidden ?? false,
+  readOnly: value.readOnly ?? false,
+  version,
+});
+
+describe('custom_fields.form_layout.set (T056, D-300.44)', () => {
+  it('writes each field’s row at a fresh version, writes one operation, and answers its id — never revert records', async () => {
     const { em, bus, registry } = harness();
     const result = await bus.run(
       setFormLayoutCommand(registry, 'widget.edit', [
@@ -199,37 +272,47 @@ describe('custom_fields.form_layout.set (T056)', () => {
         { key: 'kind', version: 0, position: { after: 'name' }, hidden: true },
       ]),
     );
-    expect(result.rows.map((row) => [row.fieldKey, row.version])).toEqual([
-      ['kind', 1],
-      ['note', 1],
-    ]);
+    expect(result.rows.map((row) => row.fieldKey)).toEqual(['kind', 'note']);
+    expect(result.rows.every((row) => row.version > 0)).toBe(true);
+    expect(result).not.toHaveProperty('revert');
     expect(em.rows.find((row) => row.fieldKey === 'note')).toMatchObject({ labels: BOTH, hidden: false, readOnly: false });
     expect(em.rows.find((row) => row.fieldKey === 'kind')).toMatchObject({ after: 'name', before: null, section: null, hidden: true });
-    expect(result.revert).toEqual([
-      { recordId: 'note', before: { content: null }, after: { version: 1 } },
-      { recordId: 'kind', before: { content: null }, after: { version: 1 } },
+    expect(em.operations).toHaveLength(1);
+    expect(em.operations[0]).toMatchObject({ id: result.operationId, formId: 'widget.edit', action: 'set', undoStatus: 'none', requestedByAdminUserId: 'admin-1' });
+    const note = em.rowOf('widget.edit', 'note')!;
+    const kind = em.rowOf('widget.edit', 'kind')!;
+    expect(em.operations[0]!.revertState).toEqual([
+      { recordId: note.id, before: null, after: { fieldKey: 'note', version: note.version, content: expect.objectContaining({ labels: BOTH }) } },
+      { recordId: kind.id, before: null, after: { fieldKey: 'kind', version: kind.version, content: expect.objectContaining({ hidden: true, after: 'name' }) } },
     ]);
     expect(bus.entries).toHaveLength(1);
     expect(bus.entries[0]).toMatchObject({ action: FORM_LAYOUT_ACTIONS.set, objectId: 'widget.edit' });
   });
 
-  it('records names only: keys, versions, kinds and position keys — never the operator’s text', async () => {
-    const { bus, registry } = harness();
-    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: SENTINEL }]));
-    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 1, labels: { en: 'Other', pl: 'Inne' } }]));
-    const [, second] = bus.entries;
-    expect(JSON.stringify(bus.entries)).not.toMatch(/S193-LABEL|Other|Inne/u);
-    expect(second!.stateBefore).toEqual({ formId: 'widget.edit', rows: [{ fieldKey: 'note', version: 1, kinds: ['label'], section: null, before: null, after: null }] });
-    expect(second!.stateAfter).toEqual({
+  it('records each changed row’s values before and after, with the operationId (D-300.42)', async () => {
+    const { em, bus, registry } = harness();
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
+    const v1 = em.versionOf('widget.edit', 'note');
+    const second = await bus.run(
+      setFormLayoutCommand(registry, 'widget.edit', [
+        { key: 'note', version: v1, labels: OTHER },
+        { key: 'kind', version: 0, position: { before: 'name' }, readOnly: true },
+      ]),
+    );
+    const entry = bus.entries[1]!;
+    expect(entry.stateBefore).toEqual({ formId: 'widget.edit', operationId: second.operationId, rows: [audited('note', v1, { labels: BOTH })] });
+    expect(entry.stateAfter).toEqual({
       formId: 'widget.edit',
-      changedKeys: ['note'],
-      rows: [{ fieldKey: 'note', version: 2, kinds: ['label'], section: null, before: null, after: null }],
+      operationId: second.operationId,
+      changedKeys: ['note', 'kind'],
+      rows: [
+        audited('note', em.versionOf('widget.edit', 'note'), { labels: OTHER }),
+        audited('kind', em.versionOf('widget.edit', 'kind'), { before: 'name', readOnly: true }),
+      ],
     });
-    for (const entry of bus.entries) {
-      for (const state of [entry.stateBefore, entry.stateAfter]) {
-        for (const row of ((state?.['rows'] ?? []) as Record<string, unknown>[])) {
-          expect(Object.keys(row).every((key) => (FORM_LAYOUT_AUDIT_KEYS as readonly string[]).includes(key))).toBe(true);
-        }
+    for (const state of [entry.stateBefore, entry.stateAfter]) {
+      for (const row of ((state?.['rows'] ?? []) as Record<string, unknown>[])) {
+        expect(Object.keys(row).sort()).toEqual([...FORM_LAYOUT_AUDIT_KEYS].sort());
       }
     }
   });
@@ -261,10 +344,11 @@ describe('custom_fields.form_layout.set (T056)', () => {
       { path: 'fields.7.placeholder', code: 'too-long' },
     ]);
     expect(em.rows).toEqual([]);
+    expect(em.operations).toEqual([]);
     expect(bus.entries).toEqual([]);
   });
 
-  it('refuses an undeclared form with unknown-form', async () => {
+  it('refuses an undeclared form with unknown-form (D-300.46)', async () => {
     const { bus, registry } = harness();
     const error = await refusal(bus.run(setFormLayoutCommand(registry, 'widget.nope', [{ key: 'note', version: 0, labels: BOTH }])));
     expect(error.details).toEqual([{ path: 'formId', code: 'unknown-form' }]);
@@ -274,7 +358,6 @@ describe('custom_fields.form_layout.set (T056)', () => {
     const { bus, registry } = harness();
     const error = await refusal(bus.run(setFormLayoutCommand(registry, 'widget.create', [{ key: 'name', version: 0, readOnly: true }])));
     expect(error.details).toEqual([{ path: 'fields.0.readOnly', code: 'required-not-fillable' }]);
-    // The same field read-only on the edit form is presentation, and admitted.
     await expect(bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'name', version: 0, readOnly: true }]))).resolves.toBeDefined();
   });
 
@@ -290,49 +373,73 @@ describe('custom_fields.form_layout.set (T056)', () => {
       ),
     );
     expect(error).toMatchObject({ statusCode: 409, code: ERROR_CODES.FORM_LAYOUT_VERSION_CONFLICT, details: { keys: ['note'] } });
-    expect(em.rows.map((row) => [row.fieldKey, row.version, row.labels])).toEqual([['note', 1, BOTH]]);
+    expect(em.rows.map((row) => [row.fieldKey, row.labels])).toEqual([['note', BOTH]]);
+    expect(em.operations).toHaveLength(1);
+  });
+
+  it('never reuses a version: a row reset and set again is a new version, so a screen holding the old one gets 409 (no lost update)', async () => {
+    const { em, bus, registry } = harness();
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
+    const read = em.versionOf('widget.edit', 'note');
+    await bus.run(resetFormLayoutCommand('widget.edit', ['note']));
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: OTHER }]));
+    expect(em.versionOf('widget.edit', 'note')).toBeGreaterThan(read);
+    // The screen that read the first row saves over the newer one.
+    const error = await refusal(bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: read, labels: { en: 'Stale', pl: 'Stare' } }])));
+    expect(error).toMatchObject({ statusCode: 409, code: ERROR_CODES.FORM_LAYOUT_VERSION_CONFLICT });
+    expect(em.rows[0]!.labels).toEqual(OTHER);
   });
 
   it('answers a concurrent first write of the same key — the unique key, matched by name — with the same 409', async () => {
     const { em, bus, registry } = harness();
     em.beforeFlush = () => {
       em.beforeFlush = undefined;
-      em.rows.push(em.create(FormLayoutOverride, { formId: 'widget.edit', fieldKey: 'note', version: 1 }));
+      em.rows.push(Object.assign(Object.create(FormLayoutOverride.prototype) as Row, { formId: 'widget.edit', fieldKey: 'note', version: 99 }));
     };
     const error = await refusal(bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }])));
     expect(error).toMatchObject({ statusCode: 409, code: ERROR_CODES.FORM_LAYOUT_VERSION_CONFLICT });
   });
 
-  it('leaves an unchanged row and its version alone, and deletes a row a field leaves empty', async () => {
+  it('leaves an unchanged row and its version alone and records nothing; an empty entry deletes the row', async () => {
     const { em, bus, registry } = harness();
     await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
-    const same = await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 1, labels: { pl: BOTH.pl, en: BOTH.en } }]));
-    expect(same.revert).toEqual([]);
-    expect(em.rows[0]!.version).toBe(1);
+    const v1 = em.versionOf('widget.edit', 'note');
+    const same = await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: v1, labels: { pl: BOTH.pl, en: BOTH.en } }]));
+    expect(same.operationId).toBeNull();
+    expect(em.versionOf('widget.edit', 'note')).toBe(v1);
     expect(bus.entries).toHaveLength(1);
-    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 1 }]));
+    expect(em.operations).toHaveLength(1);
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: v1 }]));
     expect(em.rows).toEqual([]);
     expect(bus.entries).toHaveLength(2);
   });
 });
 
-describe('undo of set and reset (T056, FR-093)', () => {
-  it('restores each row to its content before, per row', async () => {
+describe('custom_fields.form_layout.undo(operationId) (T117, D-300.43)', () => {
+  const refusedUndo = (bus: ReturnType<typeof fakeBus>, registry: SealedFormRegistry, operationId: string) => refusal(bus.run(undoFormLayoutCommand(registry, operationId)));
+
+  it('restores every row of the operation by its id, marks it reverted, and records values', async () => {
     const { em, bus, registry } = harness();
     await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
+    const note = em.rowOf('widget.edit', 'note')!;
     const second = await bus.run(
       setFormLayoutCommand(registry, 'widget.edit', [
-        { key: 'note', version: 1, labels: { en: 'Changed', pl: 'Zmienione' } },
+        { key: 'note', version: note.version, labels: OTHER },
         { key: 'kind', version: 0, hidden: true },
       ]),
     );
-    const undone = await bus.run(undoFormLayoutCommand('widget.edit', second.revert));
-    expect(undone).toMatchObject({ reverted: ['note', 'kind'], conflicts: [], undoStatus: 'reverted' });
-    expect(em.rows.map((row) => [row.fieldKey, row.labels])).toEqual([['note', BOTH]]);
-    expect(bus.entries.at(-1)).toMatchObject({ action: FORM_LAYOUT_ACTIONS.undo, objectId: 'widget.edit' });
+    const kind = em.rowOf('widget.edit', 'kind')!;
+    const undone = await bus.run(undoFormLayoutCommand(registry, second.operationId!));
+    expect(undone).toMatchObject({ operationId: second.operationId, formId: 'widget.edit', undoStatus: 'reverted', reverted: [note.id, kind.id], conflicts: [] });
+    expect(em.rows.map((row) => [row.id, row.fieldKey, row.labels])).toEqual([[note.id, 'note', BOTH]]);
+    expect(em.operations[1]).toMatchObject({ undoStatus: 'reverted', undoneAt: expect.any(Date), undoOperationId: expect.any(String) });
+    const entry = bus.entries.at(-1)!;
+    expect(entry).toMatchObject({ action: FORM_LAYOUT_ACTIONS.undo, objectId: second.operationId });
+    expect(entry.stateBefore).toMatchObject({ operationId: second.operationId, rows: [audited('note', expect.any(Number) as never, { labels: OTHER }), audited('kind', expect.any(Number) as never, { hidden: true })] });
+    expect(entry.stateAfter).toMatchObject({ operationId: second.operationId, conflicts: [], rows: [audited('note', em.versionOf('widget.edit', 'note'), { labels: BOTH })] });
   });
 
-  it('refuses a row changed since, with a conflict report, and reverts the rest', async () => {
+  it('refuses a row changed since (changed_since_operation), all-or-nothing per row, and reverts the rest', async () => {
     const { em, bus, registry } = harness();
     const first = await bus.run(
       setFormLayoutCommand(registry, 'widget.edit', [
@@ -340,25 +447,126 @@ describe('undo of set and reset (T056, FR-093)', () => {
         { key: 'kind', version: 0, hidden: true },
       ]),
     );
-    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'kind', version: 1, readOnly: true }]));
-    const undone = await bus.run(undoFormLayoutCommand('widget.edit', first.revert));
-    expect(undone).toMatchObject({ reverted: ['note'], conflicts: [{ recordId: 'kind', reason: 'changed_since_operation' }], undoStatus: 'partially_reverted' });
-    expect(em.rows.map((row) => [row.fieldKey, row.readOnly, row.version])).toEqual([['kind', true, 2]]);
+    const kind = em.rowOf('widget.edit', 'kind')!;
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'kind', version: kind.version, readOnly: true }]));
+    const undone = await bus.run(undoFormLayoutCommand(registry, first.operationId!));
+    expect(undone).toMatchObject({ undoStatus: 'partially_reverted', conflicts: [{ recordId: kind.id, fieldKey: 'kind', reason: 'changed_since_operation' }] });
+    expect(em.rows.map((row) => [row.fieldKey, row.readOnly])).toEqual([['kind', true]]);
+    expect(em.operations[0]!.undoStatus).toBe('partially_reverted');
   });
 
-  it('is idempotent: a second undo reverts nothing again and records nothing', async () => {
-    const { bus, registry } = harness();
+  it('failure A: never deletes a newer row recreated after a reset on the same key — a conflict', async () => {
+    const { em, bus, registry } = harness();
+    const created = await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
+    const first = em.rowOf('widget.edit', 'note')!;
+    await bus.run(resetFormLayoutCommand('widget.edit', ['note']));
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: OTHER }]));
+    const undone = await bus.run(undoFormLayoutCommand(registry, created.operationId!));
+    expect(undone).toMatchObject({ undoStatus: 'none', reverted: [], conflicts: [{ recordId: first.id, fieldKey: 'note', reason: 'changed_since_operation' }] });
+    expect(em.rows.map((row) => row.labels)).toEqual([OTHER]);
+  });
+
+  it('failure C: a row moved by rekey since the operation is a conflict, not a false "reverted"', async () => {
+    const { em, bus } = harness();
+    // Before the rename `sku` was a live key: the operator set it then.
+    const before = sealedFormRegistry({
+      fieldSets: [{ moduleId: 'widgets', set: defineFieldSet({ id: 'widget', ownerModuleId: 'widgets', fields: [{ key: 'sku', type: 'string', required: false, accepts: ['label'] }] }) }],
+      adminForms: [{ moduleId: 'widgets', form: defineAdminForm({ id: 'widget.edit', fieldSet: 'widget', mode: 'edit', sections: [{ key: 'main', keys: ['sku'] }] }) }],
+      origins: ORIGINS,
+    });
+    const created = await bus.run(setFormLayoutCommand(before, 'widget.edit', [{ key: 'sku', version: 0, labels: BOTH }]));
+    const row = em.rowOf('widget.edit', 'sku')!;
+    // The release renames it to `code`, and the boot rekey moves the row.
+    const after = widgetRegistry();
+    await bus.run(rekeyFormLayoutCommand('widget.edit', after.layoutRekeys(await em.find(FormLayoutOverride, {}))));
+    expect(em.rows.map((r) => [r.id, r.fieldKey])).toEqual([[row.id, 'code']]);
+    const undone = await bus.run(undoFormLayoutCommand(after, created.operationId!));
+    expect(undone).toMatchObject({ undoStatus: 'none', reverted: [], conflicts: [{ recordId: row.id, fieldKey: 'sku', reason: 'changed_since_operation' }] });
+    expect(em.rows).toHaveLength(1);
+  });
+
+  it('re-inserts a row a reset deleted with its own id, only while its (form, key) slot is free', async () => {
+    const { em, bus, registry } = harness();
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }, { key: 'kind', version: 0, hidden: true }]));
+    const note = em.rowOf('widget.edit', 'note')!;
+    const kind = em.rowOf('widget.edit', 'kind')!;
+    const reset = await bus.run(resetFormLayoutCommand('widget.edit'));
+    // A newer row takes `kind`'s slot.
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'kind', version: 0, readOnly: true }]));
+    const undone = await bus.run(undoFormLayoutCommand(registry, reset.operationId!));
+    expect(undone).toMatchObject({ undoStatus: 'partially_reverted', reverted: [note.id], conflicts: [{ recordId: kind.id, fieldKey: 'kind', reason: 'changed_since_operation' }] });
+    expect(em.rowOf('widget.edit', 'note')).toMatchObject({ id: note.id, labels: BOTH });
+    expect(em.rowOf('widget.edit', 'kind')).toMatchObject({ readOnly: true, hidden: false });
+    expect(em.rowOf('widget.edit', 'kind')!.id).not.toBe(kind.id);
+  });
+
+  it('re-validates what it would restore against today’s declarations (no-longer-valid), and retries a partial undo', async () => {
+    const { em, bus, registry } = harness();
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
+    const note = em.rowOf('widget.edit', 'note')!;
+    const changed = await bus.run(
+      setFormLayoutCommand(registry, 'widget.edit', [
+        { key: 'note', version: note.version },
+        { key: 'kind', version: 0, hidden: true },
+      ]),
+    );
+    const kind = em.rowOf('widget.edit', 'kind')!;
+    // The owner no longer invites a label on `note`: restoring it would be a row `set` refuses.
+    const narrowed = widgetRegistry(undefined, ['help']);
+    const partial = await bus.run(undoFormLayoutCommand(narrowed, changed.operationId!));
+    expect(partial).toMatchObject({ undoStatus: 'partially_reverted', reverted: [kind.id], conflicts: [{ recordId: note.id, fieldKey: 'note', reason: 'no-longer-valid' }] });
+    expect(em.rows).toEqual([]);
+    // The owner invites it again: the retry restores the conflicted row, and only that one.
+    const retried = await bus.run(undoFormLayoutCommand(registry, changed.operationId!));
+    expect(retried).toMatchObject({ undoStatus: 'reverted', conflicts: [] });
+    expect(em.rows.map((row) => [row.id, row.fieldKey, row.labels])).toEqual([[note.id, 'note', BOTH]]);
+    expect(em.operations[1]!.undoStatus).toBe('reverted');
+  });
+
+  it('answers a reverted operation with 409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED and records nothing', async () => {
+    const { em, bus, registry } = harness();
     const first = await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
-    await bus.run(undoFormLayoutCommand('widget.edit', first.revert));
+    await bus.run(undoFormLayoutCommand(registry, first.operationId!));
     const entries = bus.entries.length;
-    const again = await bus.run(undoFormLayoutCommand('widget.edit', first.revert));
-    expect(again).toMatchObject({ reverted: ['note'], conflicts: [], undoStatus: 'reverted' });
+    const sequence = em.sequence;
+    const error = await refusedUndo(bus, registry, first.operationId!);
+    expect(error).toMatchObject({ statusCode: 409, code: ERROR_CODES.FORM_LAYOUT_OPERATION_ALREADY_REVERTED });
     expect(bus.entries).toHaveLength(entries);
+    expect(em.sequence).toBe(sequence);
+  });
+
+  it('is allowed while the form is undeclared: its rows are ignored anyway', async () => {
+    const { em, bus, registry } = harness();
+    const first = await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
+    const gone = sealedFormRegistry({ fieldSets: [], adminForms: [], origins: ORIGINS });
+    const undone = await bus.run(undoFormLayoutCommand(gone, first.operationId!));
+    expect(undone.undoStatus).toBe('reverted');
+    expect(em.rows).toEqual([]);
+  });
+
+  it('compares stored content whatever key order the store gives it back in (jsonb reorders keys)', async () => {
+    const { em, bus, registry } = harness();
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
+    const changed = await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: em.versionOf('widget.edit', 'note'), labels: OTHER }]));
+    const reorder = (value: unknown): unknown =>
+      value === null || typeof value !== 'object' || Array.isArray(value)
+        ? value
+        : Object.fromEntries(Object.entries(value as Record<string, unknown>).reverse().map(([key, inner]) => [key, reorder(inner)]));
+    const operation = em.operations[1]!;
+    operation.revertState = (operation.revertState as unknown[]).map(reorder);
+    const undone = await bus.run(undoFormLayoutCommand(registry, changed.operationId!));
+    expect(undone).toMatchObject({ undoStatus: 'reverted', conflicts: [] });
+  });
+
+  it('answers 404 for an operation that does not exist', async () => {
+    const { bus, registry } = harness();
+    const error = await refusedUndo(bus, registry, 'op-404');
+    expect(error).toMatchObject({ statusCode: 404, code: ERROR_CODES.NOT_FOUND });
   });
 });
 
-describe('custom_fields.form_layout.reset (T057)', () => {
-  it('deletes the named rows, or all of the form’s, recording the rows before and null after; undo restores them', async () => {
+describe('custom_fields.form_layout.reset (T057, D-300.42)', () => {
+  it('deletes the named rows, or all of the form’s, recording their values before and null after; its operation undoes it', async () => {
     const { em, bus, registry } = harness();
     await bus.run(
       setFormLayoutCommand(registry, 'widget.edit', [
@@ -367,48 +575,68 @@ describe('custom_fields.form_layout.reset (T057)', () => {
       ]),
     );
     await bus.run(setFormLayoutCommand(registry, 'widget.create', [{ key: 'note', version: 0, labels: BOTH }]));
+    const kindVersion = em.versionOf('widget.edit', 'kind');
     const one = await bus.run(resetFormLayoutCommand('widget.edit', ['kind']));
     expect((await em.find(FormLayoutOverride, {})).map((row) => [row.formId, row.fieldKey])).toEqual([
       ['widget.create', 'note'],
       ['widget.edit', 'note'],
     ]);
-    expect(bus.entries.at(-1)).toMatchObject({
+    expect(bus.entries.at(-1)).toEqual({
       action: FORM_LAYOUT_ACTIONS.reset,
-      stateBefore: { formId: 'widget.edit', rows: [{ fieldKey: 'kind', version: 1, kinds: ['hidden'] }] },
+      objectId: 'widget.edit',
+      actor: ADMIN,
+      stateBefore: { formId: 'widget.edit', operationId: one.operationId, rows: [audited('kind', kindVersion, { hidden: true })] },
       stateAfter: null,
     });
+    expect(em.operations.at(-1)).toMatchObject({ id: one.operationId, action: 'reset' });
     await bus.run(resetFormLayoutCommand('widget.edit'));
     expect(em.rows.map((row) => row.formId)).toEqual(['widget.create']);
-    await bus.run(undoFormLayoutCommand('widget.edit', one.revert));
+    await bus.run(undoFormLayoutCommand(registry, one.operationId!));
     expect(em.rows.find((row) => row.fieldKey === 'kind')).toMatchObject({ formId: 'widget.edit', hidden: true });
   });
 
-  it('records nothing when nothing was there', async () => {
-    const { bus } = harness();
+  it('records nothing and writes no operation when nothing was there', async () => {
+    const { em, bus } = harness();
     const result = await bus.run(resetFormLayoutCommand('widget.edit'));
-    expect(result.revert).toEqual([]);
+    expect(result.operationId).toBeNull();
     expect(bus.entries).toEqual([]);
+    expect(em.operations).toEqual([]);
   });
 });
 
-describe('custom_fields.form_layout.rekey (T057, FR-099)', () => {
-  it('rewrites an alias row to its live key once, by the system actor, and is idempotent', async () => {
+describe('custom_fields.form_layout.rekey (T057, FR-099, D-300.47)', () => {
+  it('rewrites an alias row to its live key once, by the system actor, keys only, and is idempotent', async () => {
     const { em, bus, registry } = harness(SYSTEM);
     em.create(FormLayoutOverride, { formId: 'widget.edit', fieldKey: 'sku', labels: BOTH, version: 4 });
+    em.sequence = 4; // the version came from the sequence
     await em.flush();
     const rekeys = registry.layoutRekeys(await em.find(FormLayoutOverride, {}));
     expect(rekeys).toEqual([{ formId: 'widget.edit', from: 'sku', to: 'code' }]);
     const first = await bus.run(rekeyFormLayoutCommand('widget.edit', rekeys));
     expect(first.rekeyed).toEqual(rekeys);
-    expect(em.rows.map((row) => [row.fieldKey, row.version, row.labels])).toEqual([['code', 5, BOTH]]);
+    expect(em.rows.map((row) => [row.fieldKey, row.labels])).toEqual([['code', BOTH]]);
+    expect(em.rows[0]!.version).toBeGreaterThan(4);
     expect(bus.entries).toEqual([
       { action: FORM_LAYOUT_ACTIONS.rekey, objectId: 'widget.edit', actor: SYSTEM, stateBefore: null, stateAfter: { formId: 'widget.edit', rekeyed: [{ from: 'sku', to: 'code' }] } },
     ]);
-    // A second boot finds nothing to rewrite, and a replay of the same rekeys changes nothing.
     expect(registry.layoutRekeys(await em.find(FormLayoutOverride, {}))).toEqual([]);
     const again = await bus.run(rekeyFormLayoutCommand('widget.edit', rekeys));
     expect(again.rekeyed).toEqual([]);
     expect(bus.entries).toHaveLength(1);
+  });
+
+  it('leaves an alias row shadowed by a live row alone, and the detail lists it as orphaned at once (D-300.47)', async () => {
+    const { em, bus, registry } = harness(SYSTEM);
+    em.create(FormLayoutOverride, { formId: 'widget.edit', fieldKey: 'sku', labels: BOTH, version: 1 });
+    em.create(FormLayoutOverride, { formId: 'widget.edit', fieldKey: 'code', labels: OTHER, version: 2 });
+    await em.flush();
+    const rows = await em.find(FormLayoutOverride, {});
+    expect(registry.layoutRekeys(rows)).toEqual([]);
+    const forced = await bus.run(rekeyFormLayoutCommand('widget.edit', [{ formId: 'widget.edit', from: 'sku', to: 'code' }]));
+    expect(forced.rekeyed).toEqual([]);
+    const detail = registry.layoutForm('widget.edit', rows.map((row) => ({ ...row })))!;
+    expect(detail.fields.find((field) => field.key === 'sku')).toMatchObject({ core: null, status: 'orphaned' });
+    expect(detail.fields.find((field) => field.key === 'code')).toMatchObject({ status: 'active' });
   });
 
   it('then lists a row on a removed key as orphaned, and one holding a kind no longer accepted as no-longer-accepted', async () => {
