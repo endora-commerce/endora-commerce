@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import {
   PROJECT_DESCRIPTION_MAX,
   PROJECT_FIELD_SET,
@@ -363,10 +363,12 @@ export function ProjectCreate(): ReactNode {
     }
   };
 
+  /** An error drawn by the page itself, as `FormField` draws its own: the icon, then the message. */
   const fieldError = (id: string, message: string | undefined): ReactNode =>
     message ? (
-      <p id={id} className="text-xs text-destructive">
-        {message}
+      <p id={id} className="mt-1 flex items-start gap-1 text-xs font-medium text-destructive">
+        <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+        <span>{message}</span>
       </p>
     ) : null;
 
@@ -551,7 +553,8 @@ export function ProjectCreate(): ReactNode {
       },
       startOn: {
         field: (p) => (
-          <div data-grid-cell>
+          // Level with the amount and the currency when the value has a heading row.
+          <div data-grid-cell className="self-end">
             <FormField
               id="project-create-start"
               label={p.labelOverride ?? t('field.startOn')}
@@ -600,7 +603,12 @@ export function ProjectCreate(): ReactNode {
           if (p.labelOverride === undefined && p.helpOverride === undefined) {
             return (
               <div className="space-y-1">
-                <VisibilityControl value={visibility} onChange={setVisibility} disabled={busy} {...(errorId ? { describedBy: errorId } : {})} />
+                <VisibilityControl
+                  value={visibility}
+                  onChange={setVisibility}
+                  disabled={busy}
+                  {...(errorId ? { describedBy: errorId, invalid: true } : {})}
+                />
                 {error}
               </div>
             );
@@ -618,7 +626,7 @@ export function ProjectCreate(): ReactNode {
                 onChange={setVisibility}
                 disabled={busy}
                 labelledBy="project-create-visibility-label"
-                {...(errorId ? { describedBy: errorId } : {})}
+                {...(errorId ? { describedBy: errorId, invalid: true } : {})}
               />
               {error}
             </div>
@@ -645,15 +653,14 @@ export function ProjectCreate(): ReactNode {
 
       <form ref={formRef} noValidate onSubmit={(event): void => void submit(event)} className="space-y-4">
         <DeclaredFormProvider form={PROJECT_FORMS.create} declared={declared}>
-        {/* The refusal region, mounted empty from the first render so a refusal is announced;
-            focused when no field claims the refusal. */}
+        {/* The refusal region, mounted from the first render and focused when it takes a
+            refusal no field claims: focus announces it, as an error summary does, so it is
+            no live region and nothing is read twice. */}
         <div
           ref={refusalRef}
           tabIndex={-1}
-          aria-live="assertive"
-          aria-atomic="true"
           data-testid="project-create-refusal"
-          className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring empty:hidden"
+          className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring empty:sr-only"
         >
           {submitError ? (
             <Alert variant="destructive" live="off">
@@ -709,6 +716,7 @@ export function ProjectCreate(): ReactNode {
                               value={row.name}
                               maxLength={80}
                               aria-invalid={nameInvalid}
+                              {...(nameInvalid ? { 'aria-describedby': 'project-create-stage-name-error' } : {})}
                               onChange={(event): void => updateStage(index, { name: event.target.value })}
                             />
                           </div>
@@ -733,6 +741,7 @@ export function ProjectCreate(): ReactNode {
                               inputMode="numeric"
                               value={row.duration}
                               aria-invalid={durationInvalid}
+                              {...(durationInvalid ? { 'aria-describedby': 'project-create-stage-duration-error' } : {})}
                               onChange={(event): void => updateStage(index, { duration: event.target.value })}
                             />
                           </div>
@@ -826,6 +835,10 @@ export function ProjectCreate(): ReactNode {
                             value={row.adminUserId}
                             onChange={(adminUserId): void => updateMember(index, { adminUserId })}
                             placeholder={t('field.personPlaceholder')}
+                            ariaRequired
+                            {...(errors.member !== undefined && row.adminUserId === null
+                              ? { invalid: true, describedBy: 'project-create-member-error' }
+                              : {})}
                           />
                         </div>
                         <Button

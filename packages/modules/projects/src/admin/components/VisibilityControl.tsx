@@ -98,6 +98,11 @@ export interface VisibilityControlProps {
    * added to the group's `aria-describedby` after its own explanation.
    */
   describedBy?: string;
+  /**
+   * The choice is failing validation: the chosen radio — or the first, with
+   * none chosen — carries `aria-invalid`, so focus has somewhere to land.
+   */
+  invalid?: boolean;
 }
 
 export function VisibilityControl(props: VisibilityControlProps): ReactNode {
@@ -121,8 +126,11 @@ export function VisibilityControl(props: VisibilityControlProps): ReactNode {
             {t('visibility.section')}
           </h3>
         )}
-        {CHOICES.map((choice) => {
+        {CHOICES.map((choice, index) => {
           const id = props.id !== undefined && value.visibility === choice ? props.id : `${base}-${choice}`;
+          const marked =
+            props.invalid === true &&
+            (value.visibility === choice || (index === 0 && !CHOICES.some((other) => other === value.visibility)));
           return (
             <label key={choice} htmlFor={id} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
               <input
@@ -133,6 +141,7 @@ export function VisibilityControl(props: VisibilityControlProps): ReactNode {
                 checked={value.visibility === choice}
                 disabled={props.disabled ?? false}
                 className="h-4 w-4 accent-primary"
+                {...(marked ? { 'aria-invalid': true } : {})}
                 onChange={(): void => props.onChange({ ...value, visibility: choice })}
               />
               {t(`visibility.option.${choice}`)}

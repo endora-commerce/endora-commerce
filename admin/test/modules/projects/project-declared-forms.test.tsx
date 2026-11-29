@@ -337,10 +337,11 @@ describe('New project — the declared form project.create', () => {
     await waitFor(() => expect(document.activeElement).toBe(erp));
   });
 
-  it('announces a refusal no field claims in a region mounted from the first render, and focuses it', async () => {
+  it('puts a refusal no field claims in a region mounted from the first render, and focuses it', async () => {
     renderCreate({ present: [] });
     const mounted = await screen.findByTestId('project-create-refusal');
-    expect(mounted).toHaveAttribute('aria-live', 'assertive');
+    // Focus announces it (the error-summary pattern), so it is no live region.
+    expect(mounted).not.toHaveAttribute('aria-live');
     expect(mounted).toHaveAttribute('tabindex', '-1');
     expect(mounted.textContent).toBe('');
     postSpy.mockRejectedValue(
@@ -350,6 +351,63 @@ describe('New project — the declared form project.create', () => {
     submit();
     await waitFor(() => expect(mounted.textContent).toContain('The template is gone.'));
     await waitFor(() => expect(document.activeElement).toBe(mounted));
+  });
+
+  it('keeps the refusal region quiet: focus announces it, so it carries no aria-live (GOV.UK error summary)', async () => {
+    renderCreate({ present: [] });
+    const region = await screen.findByTestId('project-create-refusal');
+    expect(region).not.toHaveAttribute('aria-live');
+    expect(region.className).toContain('empty:sr-only');
+    expect(region.className).not.toContain('empty:hidden');
+  });
+
+  it('wires a member without a person to its lookup, and focuses it when it is the only error', async () => {
+    renderCreate({ present: [] });
+    fillCore();
+    fireEvent.click(screen.getByRole('button', { name: label('create.members.add') }));
+    submit();
+    const person = screen.getByRole('combobox', { name: label('create.members.person').replace('{position}', '1') });
+    await waitFor(() => expect(person).toHaveAttribute('aria-invalid', 'true'));
+    const ids = (person.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids).toContain('project-create-member-error');
+    expect(document.getElementById('project-create-member-error')?.textContent).toContain(label('create.error.member'));
+    await waitFor(() => expect(document.activeElement).toBe(person));
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('points each invalid Stage input at its error', async () => {
+    renderCreate({ present: [] });
+    fireEvent.change(await screen.findByLabelText(TITLE), { target: { value: 'Showroom fit-out' } });
+    fireEvent.change(screen.getByLabelText(label('stage.duration').replace('{position}', '1')), { target: { value: 'x' } });
+    submit();
+    const name = screen.getByLabelText(label('stage.name').replace('{position}', '1'));
+    const days = screen.getByLabelText(label('stage.duration').replace('{position}', '1'));
+    await waitFor(() => expect(name).toHaveAttribute('aria-invalid', 'true'));
+    expect((name.getAttribute('aria-describedby') ?? '').split(' ')).toContain('project-create-stage-name-error');
+    expect(days).toHaveAttribute('aria-invalid', 'true');
+    expect((days.getAttribute('aria-describedby') ?? '').split(' ')).toContain('project-create-stage-duration-error');
+    // The page's own error paragraphs carry the icon `FormField` errors do.
+    expect(document.getElementById('project-create-stage-name-error')?.querySelector('svg')).not.toBeNull();
+  });
+
+  it('aligns the start date to the end of its row, level with the amount and the currency', async () => {
+    renderCreate({ present: [], forms: OVERRIDDEN });
+    await screen.findByLabelText(required('Job name'));
+    const start = document.getElementById('project-create-start')!.closest('[data-grid-cell]')!;
+    expect(start.className).toContain('self-end');
+  });
+
+  it('gives a declared error on visibility a radio to focus', async () => {
+    const forms: EffectiveFormsResponse = {
+      forms: [{ ...OVERRIDDEN.forms[0]!, fields: OVERRIDDEN.forms[0]!.fields.map((f) => (f.key === 'visibility' ? { ...f, validation: { options: ['everyone'] } } : f)) }],
+    };
+    renderCreate({ present: [], forms });
+    await screen.findByLabelText(required('Job name'));
+    fillCore(required('Job name'));
+    submit();
+    await waitFor(() => expect(document.activeElement?.getAttribute('type')).toBe('radio'));
+    expect(document.activeElement).toHaveAttribute('aria-invalid', 'true');
+    expect(postSpy).not.toHaveBeenCalled();
   });
 
   it('draws no visibility card when nothing is left in its section', async () => {
