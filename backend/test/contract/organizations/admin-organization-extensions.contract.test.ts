@@ -5,7 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { Organization } from '../../helpers/package-entities.js';
+import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 
 /**
@@ -170,6 +170,60 @@ describe('extensions on the organizations admin writes (193 T043)', () => {
       expect(patches).toHaveLength(1);
       expect(patches[0]!.stateAfter).toMatchObject({ changedFields: ['orderConfirmationEmails'] });
       expect(patches[0]!.stateAfter).not.toHaveProperty('extensions');
+    });
+  });
+
+  // `specs/193-admin-form-extensions/` T139 (FR-013 as amended, D-300.57) — the member create
+  // runs `customer_account.create`, a writer of the `customer_account` field set, so its body
+  // carries `extensions` too. The fixture hooks `customer_account.create` and notes a field on an
+  // account whose first name carries its marker, only when the write handed it its slice.
+  describe('POST /api/v1/admin/organizations/:id/members', () => {
+    let id: string;
+    const email = (label: string): string => `t139-${label}-${stamp}@example.test`;
+    const member = (label: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+      email: email(label),
+      firstName: 'CMDHOOK Ada',
+      lastName: 'Lovelace',
+      password: 'a-very-strong-pass',
+      ...extra,
+    });
+    const addMember = (payload: Record<string, unknown>) =>
+      h.app.inject({ method: 'POST', url: `/api/v1/admin/organizations/${id}/members`, cookies: SESSION, payload });
+    const accountWithEmail = (value: string) => h.em().fork().findOne(CustomerAccount, { email: value });
+
+    beforeAll(async () => {
+      const res = await create(createBody(`Members ${stamp}`));
+      expect(res.statusCode, res.body).toBe(201);
+      id = (res.json() as { data: { id: string } }).data.id;
+    });
+
+    it('hands the hook module its slot slice: the account’s one entry names the hook’s fields', async () => {
+      const res = await withFixture(true, () => addMember(member('slot', { extensions: { [FIXTURE]: { note: 'kept' } } })));
+      expect(res.statusCode, res.body).toBe(201);
+      const account = await accountWithEmail(email('slot'));
+      expect(account).not.toBeNull();
+      const core = (await entriesFor(account!.id)).filter((entry) => entry.action === 'customer_account.create');
+      expect(core).toHaveLength(1);
+      expect(core[0]!.stateAfter).toMatchObject({
+        extensions: { [FIXTURE]: { changedFields: ['x_command_hook_fixture_account_observed'] } },
+      });
+      expect(JSON.stringify(core[0]!.stateAfter)).not.toContain('kept');
+    });
+
+    it('refuses a key no present hook module claims with 422 COMMAND_EXTENSION_UNCLAIMED, creating nobody', async () => {
+      const res = await withFixture(true, () => addMember(member('unclaimed', { extensions: { nobody_here: { note: 'x' } } })));
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json()).toMatchObject({ error: { code: 'COMMAND_EXTENSION_UNCLAIMED' } });
+      expect(await accountWithEmail(email('unclaimed'))).toBeNull();
+    });
+
+    it('creates the member as before when the body carries no extensions', async () => {
+      const res = await withFixture(true, () => addMember(member('plain')));
+      expect(res.statusCode, res.body).toBe(201);
+      const account = await accountWithEmail(email('plain'));
+      const core = (await entriesFor(account!.id)).find((entry) => entry.action === 'customer_account.create');
+      expect(core).toBeDefined();
+      expect(core?.stateAfter).not.toHaveProperty('extensions');
     });
   });
 });

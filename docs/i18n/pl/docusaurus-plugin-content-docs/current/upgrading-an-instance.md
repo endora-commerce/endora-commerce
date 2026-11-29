@@ -5862,6 +5862,28 @@ w postaci wyrenderowanej.
 
 Ten wpis napisał pull request, który wprowadził zmianę, przed wydaniem, które ją zawiera.
 
+### Pole klienta z kluczem `extensions` {#customer-field-extensions-key}
+
+Strona klienta w panelu administracyjnym przyjmuje teraz pola dodawane do niej przez moduły i zapisuje
+je w swoim dotychczasowym żądaniu pól niestandardowych (`PATCH /api/v1/admin/customers/:id/custom-fields`)
+pod kluczem `extensions`, obok pól niestandardowych. Ten klucz jest więc **zarezerwowany dla pól
+klienta**: nowe pole typu *Klient* z kluczem `extensions` jest odrzucane kodem
+`422 CUSTOM_FIELD_KEY_RESERVED`. Na instancji nic nie jest migrowane ani odrzucane przy starcie.
+
+- **Żadne pole klienta nie ma klucza `extensions`** — typowy przypadek. Nic nie trzeba robić. W tym
+  żądaniu `extensions` to zawsze wartości pól modułów, a wartość, która nie jest ich obiektem, jest
+  odrzucana kodem `422 VALIDATION_FAILED`.
+- **Pole klienta ma klucz `extensions`** (utworzone przed tym wydaniem). Nadal działa: w tym żądaniu
+  klucz wciąż oznacza to pole, a jego wartości zostają na miejscu. Dopóki ono istnieje, strona klienta
+  nie może zapisać pól dodanych przez moduły, a żądanie, które je wysyła, jest odrzucane kodem
+  `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. **Aby korzystać ze slotów na stronie klienta, wycofaj pole
+  klienta z kluczem `extensions`**: jeśli potrzebujesz jego wartości, utwórz nowe pole klienta z innym
+  kluczem i skopiuj je do niego, a następnie usuń pole `extensions` w **Polach niestandardowych**.
+  Klucza pola nie można zmienić po jego utworzeniu.
+
+Inne typy rekordów nie są objęte zmianą: żaden inny ekran nie wysyła płaskiej treści pól
+niestandardowych obok pól modułów.
+
 ## Instancja niespójna od początku
 
 Instalator `0.101.x` lub starszy zapisywał każdy pakiet wydania z `^` poza

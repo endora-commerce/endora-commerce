@@ -112,6 +112,8 @@ export const manifest = defineModuleManifest({
     { code: 'CUSTOM_FIELD_FILTER_UNAVAILABLE' },
     { code: 'CUSTOM_FIELD_HOST_MANAGED' },
     { code: 'CUSTOM_FIELD_KEY_CONFLICT' },
+    // `specs/193-admin-form-extensions/` D-300.56 — `details` are `{ key, entityType }`, no `code`.
+    { code: 'CUSTOM_FIELD_KEY_RESERVED' },
     { code: 'CUSTOM_FIELD_NOT_FOUND' },
     { code: 'CUSTOM_FIELD_OPTION_IN_USE', tokens: [] },
     { code: 'CUSTOM_FIELD_STORED_VALUES_EXIST', tokens: [] },

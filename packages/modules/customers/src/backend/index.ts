@@ -18,6 +18,7 @@ import type {
   CartAnonymizationPort,
   CartQueryPort,
   CustomFieldListFilterPort,
+  CustomFieldDefinitionReadPort,
   CustomFieldValuePort,
   CustomerAccountAdminSearchPort,
   CustomerAccountCommandPort,
@@ -53,6 +54,7 @@ import { currentSalesChannel, lazyPort } from '@endora-commerce/platform/kernel'
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { CUSTOMERS_SETTING_CODES } from '../manifest.js';
 import { customersModule, type CustomersModuleOptions } from './plugin.js';
 import { startAddressBookRetirement } from './workers/address-book-retirement-worker.js';
@@ -115,6 +117,12 @@ export interface CustomersCradle {
   readonly customerAuthService: CustomersModuleOptions['customerAuthService'];
   readonly passwordResetService: CustomersModuleOptions['passwordResetService'];
   readonly customFieldValueService: CustomFieldValuePort;
+  /**
+   * `specs/193-admin-form-extensions/` FR-015 — the platform's
+   * extension-attribute reader, registered by the composition root beside
+   * `effectiveState`; read at the point of use, as `organizations` reads it.
+   */
+  readonly schemaExtensionReads: SchemaExtensionReads;
   readonly rfqService: RfqCustomerPort;
   /** Owned by `organizations`: which organizations a staff member may act on. */
   readonly organizationSalesRepScopePort: CustomersModuleOptions['salesRepVisibility'];
@@ -337,6 +345,15 @@ export function registerModule(ctx: ModuleContext): void {
             // through it, and the retention sweep anonymizes with it (OD-7).
             addressServicePort: lazyPort<AddressServicePort>(ctx, 'addressServicePort'),
             customFieldValues: lazyPort<CustomFieldValuePort>(ctx, 'customFieldValueService'),
+            // `specs/193-admin-form-extensions/` D-300.56 — the definitions
+            // `validateAndMerge` reads, for what `extensions` means on the write.
+            customFieldDefinitions: lazyPort<CustomFieldDefinitionReadPort>(ctx, 'customFieldDefinitionReadPort'),
+            // `specs/193-admin-form-extensions/` FR-015 — `?extensions=` on the
+            // customer detail; resolved per call from the kernel registration.
+            schemaExtensionReads: {
+              attach: (em, host, records, requested) =>
+                cradle().schemaExtensionReads.attach(em, host, records, requested),
+            },
             // Issue #1903 — the admin list's custom-field filters
             // (`specs/157-custom-fields-list-filters/`).
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
