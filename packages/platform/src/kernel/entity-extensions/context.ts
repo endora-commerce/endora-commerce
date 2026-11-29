@@ -1,3 +1,4 @@
+import type { MigrationOwnership } from '../../lifecycle/services/migration-ownership.js';
 import type { ResolvedEntityExtension } from './declarations.js';
 import type { EntityExtensionOrigin } from './errors.js';
 
@@ -29,6 +30,13 @@ export interface EntityExtensionContext {
   readonly extensions: readonly ResolvedEntityExtension[];
   /** `null` until an ORM initialised from the recording configuration has discovered its entities. */
   readonly tables: EntityExtensionTableFacts | null;
+  /**
+   * Who owns which migration in the configuration that recorded this — what
+   * the `table-missing` exemption reads to tell a package whose schema is
+   * absent by design from one whose table was lost (issue #1982, #2056).
+   * Absent or `null`: no exemption, so the verifier fails closed.
+   */
+  readonly ownership?: MigrationOwnership | null;
 }
 
 let active: EntityExtensionContext = { extensions: [], tables: null };
@@ -36,7 +44,7 @@ let recorded = false;
 
 /** Recorded by the ORM configuration, with `tables: null`; and again by discovery, with them. */
 export function recordActiveEntityExtensions(context: EntityExtensionContext): void {
-  active = { extensions: [...context.extensions], tables: context.tables };
+  active = { extensions: [...context.extensions], tables: context.tables, ownership: context.ownership ?? null };
   recorded = true;
 }
 
