@@ -228,6 +228,14 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [ ] T124 [T] (WP-L1, #2044) `FormRegistry`'s effective-forms memo is keyed on the identity of the array `listAll()` returns, and the cache alone owns the 60-second TTL; a test shows a row reaching the response within one TTL after a lost subscription (D-300.52).
 - [ ] T125 (WP-DOC) `docs/docs/architecture/command-bus.md` § *Reversibility & undo* names the operator-layout operation store beside `catalog_bulk_operations`, and corrects the bulk-edit undo path to `/api/v1/admin/catalog/bulk-operations/:id/undo` (D-300.43).
 
+## Phase 8 ruling follow-ups (D-300.59 to D-300.62, R-30)
+
+- [ ] T129 (WP-E4, gate) `endora-commerce-designer` reviews the Opportunity screen's slot Save against R-30.1's checklist; a designer ruling for per-field inline saving comes back to the architect before WP-E4 changes course (D-300.59).
+- [ ] T130 [T] (WP-E4) The help line under a fact is tied to its control with `aria-describedby`; a `409` on **Save added fields** reloads and keeps the staged slot values; staged slot values trigger the unsaved-changes prompt (D-300.59).
+- [ ] T131 [T] (WP-E4) `createForDocument` catches `FIELD_RULE_VIOLATION`, records `refused-by-field-rule` at warn with the document and `details[]`, notifies the default Sales Rep, and completes; the derived title is kept out of `changed`; a test with a tightened `title` rule shows the subscriber completing and the notice sent (D-300.60).
+- [ ] T132 [T] (WP-E4) `crm`'s derived writer test to D-300.49's specification, with `crm.opportunity.assign`, `tag_set` and `merge_reassign` ledgered as writes of fields that accept no server-enforced kind (D-300.62).
+- [ ] T133 (WP-DOC) A deployment's `title` rule must admit "`<document number>` — `<organization name>`" (D-300.60).
+
 ## Dependencies (summary)
 
 ```text

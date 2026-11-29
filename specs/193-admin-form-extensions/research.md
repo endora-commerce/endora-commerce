@@ -1805,3 +1805,99 @@ returns, so it recomputes exactly when the cache reloads. Freshness on a lost su
 bounded by one TTL, 60 seconds, as SC-008 means. This is WP-L1's approach on #2044.
 
 **Rejected.** *Two TTLs, each halved.* That gives the same bound with two numbers to keep in step.
+
+## R-30: Phase 8 rulings (D-300.59 to D-300.62, architect rulings, 2026-11-29)
+
+WP-E4 (`crm`, branch `feat/193-e4`, head `dca8dc0e7`) raised four points. The code cited is
+`packages/modules/crm/src/backend/services/opportunity-service.ts` and
+`opportunity-auto-create-service.ts` on that branch, and the Opportunity screen of spec 158.
+
+### R-30.1: Slots on an inline-edit host (D-300.59)
+
+**Measured.** The Opportunity screen saves each fact on its own (spec 158: `InlineEdit` per fact,
+each its own request under `If-Match`). FR-016 assumed a host with one Save that slot values fold
+into. WP-E4 adds a **Save added fields** button. It sends `PATCH { extensions }` alone under
+`If-Match`, which runs `crm.opportunity.update` with no core change, so the slot hooks write and the
+one audit entry names the slot fields. The button and its status region render only while a slot
+is present. `InlineEdit` has no help slot, so an override's help is a line under the fact.
+
+**Decision.** Accepted as FR-016's variant for a host with no one Save, and FR-016 is amended.
+- The slot values of the form save together through one explicit slot Save, never one request per
+  slot field, so that a slot module's hook sees its slice at once and validates across its keys.
+- The request carries the host's concurrency token. A `409` reloads the record and keeps the staged
+  slot values, as the host does for a fact.
+- The help line under a fact is acceptable presentation, if the control names it with
+  `aria-describedby`.
+
+**A designer review gates WP-E4's merge.** The screen gains a second kind of save affordance, so
+consistency and state are the risk. `endora-commerce-designer` checks the screen against
+`.claude/skills/ux-laws/SKILL.md`:
+1. **Placement and grouping.** The slot fields and **Save added fields** sit together in one
+   bounded region (Common Region, Proximity), and the button reads as that region's action, not
+   the page's.
+2. **One primary action.** The button is visually subordinate to nothing it competes with, and it
+   is not styled as the page's primary CTA (Von Restorff, §7 item 1).
+3. **States.** The button is disabled with a reason while nothing is staged, shows a pending state
+   while saving (`aria-busy`), and reports success and failure in its status region
+   (`aria-live="polite"`), worded per §6 item 3. A `409` names the conflict and offers reload.
+4. **Unsaved changes.** Leaving the page with staged slot values triggers the existing
+   unsaved-changes prompt (`use-unsaved-changes-prompt.ts`).
+5. **Errors.** A refusal maps onto the slot field by `extensions.<moduleId>.<key>`, and focus moves
+   to the first field in error.
+6. **Help line.** It is tied to its control with `aria-describedby`, has 4.5:1 contrast, and
+   follows the spacing rule (label to input tighter than field to field).
+7. **Keyboard and targets.** The tab order runs fact, fact, slot fields, button. The focus ring is
+   visible, and touch targets are at least 44 × 44 px.
+8. **Copy.** "Save added fields" and its status sentences exist in `en` and `pl`, and the designer
+   may rename the label.
+9. **The alternative.** The designer may instead rule that each slot field inline-edits like a
+   fact, with one request per field. That is consistent with spec 158 but splits a module's slice.
+   If so, the designer's ruling comes back to the architect before WP-E4 changes course.
+
+**Rejected.**
+- *One request per slot field, by default.* A slot module validates its slice as one object
+  (`fieldSlotHook`'s schema), and per-field writes would partially apply a module's change.
+- *Fold slot values into each fact's save.* A fact's save would then send another module's
+  unrelated values, which the operator did not edit there.
+
+### R-30.2: Automatic creation for a document (D-300.60)
+
+**Measured.** `createForDocument` runs `crm.opportunity.create` under the subscriber's system scope
+with a derived title, "`<document number>` — `<organization name>`" cut to 200 characters. A
+deployment's tightened `title` rule binds it, as D-300.31 binds provisioning. A refusal would throw
+out of the subscriber, and the document would never get its Opportunity.
+
+**Decision.** Hold it, and do not lose the refusal.
+- XV binds every bus write, so the automatic create is held. The derived title is held to
+  validation and kept out of `changed`, as D-300.31 does, so `writePermission` never applies to it.
+- `createForDocument` catches `FIELD_RULE_VIOLATION`. It records the outcome
+  `refused-by-field-rule` at warn level with the document kind, the document id and the
+  `details[]`. It notifies the Organization's default Sales Rep, through the existing assignment
+  notification, that the document has no Opportunity because of a field rule, and then returns.
+  The subscriber completes, so nothing retries forever. An operator creates the Opportunity by
+  hand once the rule or the data allows.
+- WP-DOC states that a deployment's `title` rule must admit the derived title.
+
+**Rejected.**
+- *A separate rule-check-only action for automatic creation.* It is still a bus write that XV
+  binds, so it changes nothing except the action name.
+- *Narrow `title` to presentation only.* It gives up the most obvious Opportunity tightening to
+  avoid a refusal that only a deployment's own rule can cause.
+- *Exempt automatic creation from rules.* That is an exception XV does not give, and #2039's
+  erasure carve-out does not cover it.
+
+### R-30.3: The additive hook data (D-300.61)
+
+**Decision.** Ratified. `description`, `expectedCloseDate` and `manualValue` are added to
+`OpportunityHookData` so that `crm.opportunity.update` and `create` can project them. Hook data is
+in process and additive-only (`specs/conventions/contract-surface.md`, the *Hook data* row), so
+this follows D-300.26. The outbox type does not change, so nothing new leaves the process.
+
+### R-30.4: Three unregistered writers (D-300.62)
+
+**Decision.** Confirmed. `crm.opportunity.assign` writes `assignedAdminUserId`,
+`crm.opportunity.tag_set` writes `tagIds`, and `crm.opportunity.merge_reassign` writes
+`organizationId`. Those fields accept presentation kinds only, so `field-rules.md` §2 lets the
+writers stay unregistered. WP-E4 adds `crm`'s derived writer test to D-300.49's specification, with
+the three ledgered under that reason. Registering any of them as a rule-check-only writer
+(D-300.27) is the route when a case asks for a rule on its field.

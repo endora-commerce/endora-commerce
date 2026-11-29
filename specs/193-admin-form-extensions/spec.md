@@ -349,6 +349,41 @@ The reasoning and the rejected alternatives are in R-28.
   `listAll()` returns, so SC-008's freshness is bounded by one TTL, not by the TTL plus the memo's
   age (R-28.5).
 
+### Phase 8 architect rulings *(D-300.59 to D-300.62, 2026-11-29, raised by WP-E4)*
+
+None of these changes an owner answer, so none needs one. The reasoning and the rejected
+alternatives are in R-30.
+
+- **D-300.59** *(architect ruling, raised by WP-E4)*: The inline-edit host's slot Save is accepted
+  as FR-016's variant for a host with no one Save.
+  - **Save added fields** sends `PATCH { extensions }` alone under `If-Match`, and it and its
+    status region render only while a slot is present.
+  - An override's help shows as a line under the fact, tied to the control by
+    `aria-describedby`.
+  - FR-016 is amended.
+  - A designer review (`endora-commerce-designer`) gates WP-E4's merge, against the checklist in
+    R-30.1 (R-30.1).
+- **D-300.60** *(architect ruling, raised by WP-E4)*: Automatic creation for a placed Order or
+  Quote Request stays `crm.opportunity.create`, held to every rule, as XV requires.
+  - The derived title is held to validation and kept out of `changed`, as D-300.31 does with
+    provisioning.
+  - A refusal must not be lost: the subscriber catches `FIELD_RULE_VIOLATION`, records the outcome
+    `refused-by-field-rule` with the document and the `details[]` at warn level, and notifies the
+    Organization's default Sales Rep that the document has no Opportunity. The subscriber then
+    completes, so it does not retry forever.
+  - The documentation tells a deployment that a `title` rule must admit
+    "`<document number>` — `<organization name>`".
+  - No new action, and no narrowing of `title` (R-30.2).
+- **D-300.61** *(architect ruling, raised by WP-E4)*: `OpportunityHookData` gains `description`,
+  `expectedCloseDate` and `manualValue`. This is additive hook data, on D-300.26's precedent, in
+  process only, and the outbox type is unchanged. It is ratified (R-30.3).
+- **D-300.62** *(architect ruling, raised by WP-E4)*: `crm.opportunity.assign`,
+  `crm.opportunity.tag_set` and `crm.opportunity.merge_reassign` stay unregistered, so
+  `assignedAdminUserId`, `tagIds` and `organizationId` stay presentation only. That is confirmed:
+  `field-rules.md` §2 lets a bus write of a field that accepts no server-enforced kind stay
+  unregistered. The three are ledgered with that reason in `crm`'s derived writer test (D-300.49),
+  which WP-E4 adds. Registering them is the route when a case asks (R-30.4).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1: A module adds its own field to a core form (Priority: P1)
@@ -745,7 +780,10 @@ they are, with the same props. The four PIM modules render their protection togg
   (`loader-and-columns-on-one-host`, D-300.22, D-300.23).
 - **FR-016**: A slot field MUST NOT be a save-session participant. Its value is part of the host's
   one request, folded into the host part (`specs/conventions/module-admin-surfaces.md` § *Zone-panel
-  editors save once*, item 3).
+  editors save once*, item 3). On a host whose screen saves each fact on its own instead of through
+  one Save (the Opportunity, spec 158), the form's slot values save together through one explicit
+  slot Save. It sends the host's update with `extensions` alone, under the host's concurrency token,
+  and renders only while a slot is present (D-300.59).
 
 ### Deployment field overrides
 
