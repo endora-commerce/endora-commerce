@@ -2150,8 +2150,16 @@ yet.
 **Sequencing, and the owner's answer.** On #2039 the owner approved the carve-out in principle, to
 be drafted with the change that moves the organization scrub onto the bus. This draft does not
 reverse that answer. It is offered early only because the customer erasure is already on the bus.
-T127 asks the owner one question: take the text now, or with the scrub move as first said. Either
-way nothing merges until the owner signs (Governance step 4).
+T127 asked the owner one question: take the text now, or with the scrub move as first said.
+
+**The owner's approval (2026-11-29, recorded on #2039).** The owner approved the recommendation:
+- the erasure sentence as drafted below;
+- **and** the optional reversal sentence;
+- version 4.6.0 → 4.7.0 (MINOR);
+- timing: the release after 0.113.0.
+
+The amendment is on the branch `docs/constitution-4.7.0`, which merges after the 0.113.0 tag.
+T128 follows that merge.
 
 **Draft: constitution 4.6.0 → 4.7.0 (MINOR), Principle XV, the *Core forms* bullet.** After the
 sentence "A rule that narrows validation MUST be enforced on every write the Command Bus runs for
@@ -2191,8 +2199,8 @@ Templates requiring updates: none.
   `renameValueKey`. The owner approved an erasure carve-out only, so the draft covers erasure only.
   If the owner wants those covered too, the optional second sentence is: "A Command that restores a
   state this rule admitted, or moves stored values to a new key without changing them, is a
-  reversal and not a write of new values." That needs its own sign-off, and it is not proposed by
-  default.
+  reversal and not a write of new values." *The owner approved it on 2026-11-29, with the erasure
+  sentence.*
 - **After sign-off (T128).**
   - `customer_accounts` declares `customer_account.anonymized` an erasure, through a field-set
     registration entry `erasures: [ref]` that the seal accepts beside a server-enforced kind.
