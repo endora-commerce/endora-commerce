@@ -32,23 +32,23 @@ describe('MemoryRecordMergeStore.claimStep (#2012)', () => {
   it('claims a pending step once: two concurrent claims, exactly one wins', async () => {
     const store = storeWithStep();
     const results = await Promise.all([store.claimStep(STEP, ['running']), store.claimStep(STEP, ['running'])]);
-    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(results.filter((result) => result === 'claimed')).toHaveLength(1);
     expect(await stateOf(store)).toBe('running');
   });
 
   it('claims a failed and a deferred step', async () => {
     const store = storeWithStep();
     await store.failStep(STEP, { code: 'X' }, false);
-    expect(await store.claimStep(STEP, ['running'])).toBe(true);
+    expect(await store.claimStep(STEP, ['running'])).toBe('claimed');
     await store.deferStep(STEP, 'module_off');
-    expect(await store.claimStep(STEP, ['running'])).toBe(true);
+    expect(await store.claimStep(STEP, ['running'])).toBe('claimed');
   });
 
   it('refuses a step that is done — a job redelivered after the step completed does not re-run it', async () => {
     const store = storeWithStep();
-    expect(await store.claimStep(STEP, ['running'])).toBe(true);
+    expect(await store.claimStep(STEP, ['running'])).toBe('claimed');
     await store.finishStep(STEP);
-    expect(await store.claimStep(STEP, ['running'])).toBe(false);
+    expect(await store.claimStep(STEP, ['running'])).toBe('done');
     expect(await stateOf(store)).toBe('done');
   });
 
@@ -56,20 +56,20 @@ describe('MemoryRecordMergeStore.claimStep (#2012)', () => {
     const store = storeWithStep();
     await store.claimStep(STEP, ['running']);
     await store.finishStep(STEP);
-    expect(await store.claimStep(STEP, ['running'], { reopenDone: true })).toBe(true);
-    expect(await store.claimStep(STEP, ['running'], { reopenDone: true })).toBe(false);
+    expect(await store.claimStep(STEP, ['running'], { reopenDone: true })).toBe('claimed');
+    expect(await store.claimStep(STEP, ['running'], { reopenDone: true })).toBe('held');
   });
 
   it('refuses a running step whose claim is live, and recovers it once the claim stalled', async () => {
     const clock = { now: 1_000_000 };
     const store = storeWithStep(clock);
-    expect(await store.claimStep(STEP, ['running'])).toBe(true);
+    expect(await store.claimStep(STEP, ['running'])).toBe('claimed');
     clock.now += RECORD_MERGE_STEP_STALL_MS - 1;
-    expect(await store.claimStep(STEP, ['running'])).toBe(false);
+    expect(await store.claimStep(STEP, ['running'])).toBe('held');
     clock.now += 2;
-    expect(await store.claimStep(STEP, ['running'])).toBe(true);
+    expect(await store.claimStep(STEP, ['running'])).toBe('claimed');
     // The recovering claim is live in its turn.
-    expect(await store.claimStep(STEP, ['running'])).toBe(false);
+    expect(await store.claimStep(STEP, ['running'])).toBe('held');
   });
 
   it('a committed batch and a failed attempt renew the claim', async () => {
@@ -81,13 +81,24 @@ describe('MemoryRecordMergeStore.claimStep (#2012)', () => {
     clock.now += RECORD_MERGE_STEP_STALL_MS - 1;
     await store.failAttempt(STEP);
     clock.now += RECORD_MERGE_STEP_STALL_MS - 1;
-    expect(await store.claimStep(STEP, ['running'])).toBe(false);
+    expect(await store.claimStep(STEP, ['running'])).toBe('held');
   });
 
   it('still refuses every step while the merge is not in a listed state', async () => {
     const store = storeWithStep();
     store.cancel(MERGE);
-    expect(await store.claimStep(STEP, ['running'])).toBe(false);
+    expect(await store.claimStep(STEP, ['running'])).toBe('merge-moved-on');
     expect(await stateOf(store)).toBe('pending');
+  });
+
+  it('releases a claimed step back to pending, and only a running one (#2052)', async () => {
+    const store = storeWithStep();
+    await store.claimStep(STEP, ['running']);
+    await store.releaseStep(STEP);
+    expect(await stateOf(store)).toBe('pending');
+    expect(await store.claimStep(STEP, ['running'])).toBe('claimed');
+    await store.finishStep(STEP);
+    await store.releaseStep(STEP);
+    expect(await stateOf(store)).toBe('done');
   });
 });

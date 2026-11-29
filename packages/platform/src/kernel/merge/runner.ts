@@ -246,7 +246,9 @@ async function runTrailing(
  * `stopMergeOnFailure` (every step before completion) exhausted retries stop
  * the merge; a trailing or caught-up step only fails itself and is retried by
  * the next catch-up. A step another runner holds — or one already `done`,
- * unless `reopenDone` — is not claimed and answers `stopped` (issue #2012).
+ * unless `reopenDone` — is not claimed (issue #2012): a held step answers
+ * `stopped`, a finished one `done`. A step stopped because its merge left
+ * `mergeStates` is released back to `pending` (#2052).
  */
 async function runStep(
   merge: StoredMerge,
@@ -278,10 +280,13 @@ async function runStep(
     reopenDone,
     ...(deps.stepStalledAfterMs !== undefined ? { stalledAfterMs: deps.stepStalledAfterMs } : {}),
   });
-  if (!claimed) {
+  // Another runner finished it since this one read the steps: nothing to run,
+  // and the phase may go on (#2052).
+  if (claimed === 'done') return 'done';
+  if (claimed !== 'claimed') {
     deps.log.info(
-      { mergeId: merge.id, moduleId: step.moduleId, key: step.participationKey },
-      'record-merge: step not claimed (the merge moved on, or the step is held or finished)',
+      { mergeId: merge.id, moduleId: step.moduleId, key: step.participationKey, refused: claimed },
+      'record-merge: step not claimed',
     );
     return 'stopped';
   }
@@ -323,7 +328,12 @@ async function runStep(
       return 'done';
     }
     const state = await deps.store.recordBatch(ref, moved);
-    if (state === null || !mergeStates.includes(state)) return 'stopped';
+    if (state === null || !mergeStates.includes(state)) {
+      // The merge left its state (a sibling stopped it, or a cancel): give the
+      // step back, so a resume claims it at once instead of waiting out the stall (#2052).
+      await deps.store.releaseStep(ref);
+      return 'stopped';
+    }
   }
 }
 

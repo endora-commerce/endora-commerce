@@ -11,5 +11,8 @@ could claim the same step again after the first runner committed, so the step's 
 A step left `running` by a runner that died is recovered when its claim stalls. The claim's
 `started_at` is renewed by every committed batch and every failed attempt. Once it is older than
 10 minutes, which is twice the worker's lock duration, the next run claims the step again. The
-15-minute catch-up sweep is what re-enqueues that run. Nothing changes in the schema, and nothing
+15-minute catch-up sweep is what re-enqueues that run. A step that its runner stops because the merge left its state is released back to
+`pending`. That happens when a sibling sent the merge to `needs_attention`, or when the merge was
+cancelled. A resume therefore claims the step at once and completes the merge. A run whose claim
+finds the step already `done` treats it as done and carries on to finalize. Nothing changes in the schema, and nothing
 changes for merge hosts or participants.

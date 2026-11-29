@@ -478,4 +478,91 @@ describe('runRecordMerge — a step runs once (#2012)', () => {
     await expect(runRecordMerge(MERGE, h.deps)).resolves.toBe('completed');
     expect(log.filter((entry) => entry.startsWith('orders:'))).toEqual(['orders:1', 'orders:0']);
   });
+
+  it('a sibling stopped by needs_attention releases its step, so a resume completes the merge (#2052)', async () => {
+    const log: string[] = [];
+    let attention!: () => void;
+    const needsAttention = new Promise<void>((resolve) => (attention = resolve));
+    let first = true;
+    const h = harness(
+      {
+        // Fails for good (maxAttempts 3), then succeeds after the resume.
+        crm: { phase: 'records', participant: counterParticipant(log, 'crm', { left: 1 }, { failTimes: 3 }) },
+        // Its first batch is still in flight when crm stops the merge.
+        orders: {
+          phase: 'records',
+          participant: counterParticipant(log, 'orders', { left: 4 }, {
+            onBatch: async () => {
+              if (!first) return;
+              first = false;
+              await needsAttention;
+            },
+          }),
+        },
+      },
+      { log },
+    );
+    const deps: RecordMergeRunnerDeps = {
+      ...h.deps,
+      onChanged: async (event) => {
+        await h.deps.onChanged(event);
+        if (event.state === 'needs_attention') attention();
+      },
+    };
+
+    await expect(runRecordMerge(MERGE, deps)).resolves.toBe('stopped');
+    const stopped = (await h.store.load(MERGE))!;
+    expect(stopped.merge.state).toBe('needs_attention');
+    expect(stopped.steps.find((step) => step.moduleId === 'orders')?.state).toBe('pending');
+
+    h.store.resume(MERGE);
+    await expect(runRecordMerge(MERGE, deps)).resolves.toBe('completed');
+    const { merge, steps } = (await h.store.load(MERGE))!;
+    expect(merge.state).toBe('completed');
+    expect(steps.every((step) => step.state === 'done')).toBe(true);
+    expect(steps.find((step) => step.moduleId === 'orders')?.movedCount).toBe(4);
+  });
+
+  it('a runner whose claim finds the step already done carries on to finalize (#2052)', async () => {
+    const log: string[] = [];
+    const h = harness(
+      {
+        crm: { phase: 'records', participant: counterParticipant(log, 'crm', { left: 0 }) },
+        orders: { phase: 'records', participant: counterParticipant(log, 'orders', { left: 0 }) },
+      },
+      { log },
+    );
+    // Another runner finished every step and stopped before finalize.
+    const refs = [
+      { mergeId: MERGE, moduleId: 'organizations', participationKey: HOST_STRUCTURE_STEP_KEY, phase: 'structure' },
+      { mergeId: MERGE, moduleId: 'crm', participationKey: 'crm', phase: 'records' },
+      { mergeId: MERGE, moduleId: 'orders', participationKey: 'orders', phase: 'records' },
+    ];
+    await h.store.ensureSteps(MERGE, refs.map((ref) => ({ ...ref, trailing: false })));
+    for (const ref of refs) {
+      await h.store.claimStep(ref, ['running']);
+      await h.store.finishStep(ref);
+    }
+    // This runner's read predates those commits: it still sees the records steps pending.
+    const store = h.store;
+    const stale = new Proxy(store, {
+      get(target, prop) {
+        if (prop === 'load') {
+          return async (mergeId: string) => {
+            const loaded = await target.load(mergeId);
+            return (
+              loaded && {
+                ...loaded,
+                steps: loaded.steps.map((step) => (step.phase === 'records' ? { ...step, state: 'pending' as const } : step)),
+              }
+            );
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    await expect(runRecordMerge(MERGE, { ...h.deps, store: stale })).resolves.toBe('completed');
+    expect(log).toEqual(['finalize']);
+  });
 });

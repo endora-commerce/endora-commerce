@@ -33,6 +33,13 @@ export const RECORD_MERGE_STEP_STALL_MS = 10 * 60_000;
 /** The step states a claim takes a step from; `running` only once its claim stalled, `done` only when re-opened. */
 export const RECORD_MERGE_CLAIMABLE_STEP_STATES: readonly RecordMergeStepState[] = ['pending', 'failed', 'deferred'];
 
+/**
+ * What a claim answered: `claimed`, or why not — `held` (another runner's
+ * claim is live), `done` (the step finished; nothing left to run) or
+ * `merge-moved-on` (the merge is not in a listed state, or is gone).
+ */
+export type ClaimStepResult = 'claimed' | 'held' | 'done' | 'merge-moved-on';
+
 export interface ClaimStepOptions {
   /** Take a `done` step too: the finalize residue sweep re-runs a step whose re-count found rows (R-6). */
   readonly reopenDone?: boolean;
@@ -83,17 +90,24 @@ export interface RecordMergeStore {
   ensureSteps(mergeId: string, steps: readonly NewStep[]): Promise<void>;
   /**
    * Mark a step `running`, under a lock on its merge row, only while the merge
-   * is in one of `mergeStates`. `false` means the merge moved on (cancelled,
-   * needs attention) and the step must not start — which is what makes a
-   * cancel and a first batch unable to interleave.
+   * is in one of `mergeStates`. `merge-moved-on` means the merge moved on
+   * (cancelled, needs attention) and the step must not start — which is what
+   * makes a cancel and a first batch unable to interleave.
    *
    * A step is claimed once (issue #2012): only from
    * {@link RECORD_MERGE_CLAIMABLE_STEP_STATES} (plus `done` with `reopenDone`).
    * A `running` step is refused while its claim is live — another runner holds
    * it, typically the first of a job BullMQ redelivered — and is recovered
-   * only once its claim is older than `stalledAfterMs`. `false` covers both.
+   * only once its claim is older than `stalledAfterMs`; a refusal answers why.
    */
-  claimStep(step: StepRef, mergeStates: readonly RecordMergeState[], options?: ClaimStepOptions): Promise<boolean>;
+  claimStep(step: StepRef, mergeStates: readonly RecordMergeState[], options?: ClaimStepOptions): Promise<ClaimStepResult>;
+  /**
+   * Give a claimed step back (`running` → `pending`), when its runner stops it
+   * because the merge left its state (#2052): a step no runner holds is never
+   * left `running`, so a resume can claim it at once. A step in any other
+   * state is untouched.
+   */
+  releaseStep(step: StepRef): Promise<void>;
   /** Count one committed batch, renewing the step's claim. Answers the merge's state now, so a sibling's failure stops this step too. */
   recordBatch(step: StepRef, moved: number): Promise<RecordMergeState | null>;
   finishStep(step: StepRef): Promise<void>;
@@ -212,7 +226,11 @@ export class PostgresRecordMergeStore implements RecordMergeStore {
     );
   }
 
-  async claimStep(step: StepRef, mergeStates: readonly RecordMergeState[], options: ClaimStepOptions = {}): Promise<boolean> {
+  async claimStep(
+    step: StepRef,
+    mergeStates: readonly RecordMergeState[],
+    options: ClaimStepOptions = {},
+  ): Promise<ClaimStepResult> {
     const from = [...RECORD_MERGE_CLAIMABLE_STEP_STATES, ...(options.reopenDone === true ? ['done'] : [])];
     const stalledAfterMs = options.stalledAfterMs ?? RECORD_MERGE_STEP_STALL_MS;
     return this.#fork().transactional(async (em) => {
@@ -223,7 +241,7 @@ export class PostgresRecordMergeStore implements RecordMergeStore {
         [step.mergeId],
       );
       const state = rows[0]?.state;
-      if (state === undefined || !mergeStates.includes(state)) return false;
+      if (state === undefined || !mergeStates.includes(state)) return 'merge-moved-on';
       const claimed = await em.execute<{ state: string }[]>(
         `update "record_merge_steps" set "state" = 'running', "deferred_reason" = null, "started_at" = now() ` +
           `where "merge_id" = ? and "module_id" = ? and "participation_key" = ? and ("state" in (${from.map(() => '?').join(', ')}) ` +
@@ -231,8 +249,18 @@ export class PostgresRecordMergeStore implements RecordMergeStore {
           `returning "state"`,
         [step.mergeId, step.moduleId, step.participationKey, ...from, stalledAfterMs],
       );
-      return claimed.length > 0;
+      if (claimed.length > 0) return 'claimed';
+      const current = await em.execute<{ state: RecordMergeStepState }[]>(
+        `select "state" from "record_merge_steps" where "merge_id" = ? and "module_id" = ? and "participation_key" = ?`,
+        [step.mergeId, step.moduleId, step.participationKey],
+      );
+      // Under the merge-row lock no other claim moves the step between the two statements.
+      return current[0]?.state === 'done' ? 'done' : 'held';
     });
+  }
+
+  async releaseStep(step: StepRef): Promise<void> {
+    await this.#fork().nativeUpdate(RecordMergeStep, { ...where(step), state: 'running' }, { state: 'pending' });
   }
 
   async recordBatch(step: StepRef, moved: number): Promise<RecordMergeState | null> {

@@ -72,37 +72,37 @@ describe('PostgresRecordMergeStore.claimStep (#2012)', () => {
   it('concurrent claims on one pending step: exactly one wins', async () => {
     const step = await seed();
     const results = await Promise.all(Array.from({ length: 6 }, () => store.claimStep(step, ['running'])));
-    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(results.filter((result) => result === 'claimed')).toHaveLength(1);
     expect(await stepState(step)).toBe('running');
   });
 
   it('a job redelivered after the step completed does not claim it again', async () => {
     const step = await seed();
-    expect(await store.claimStep(step, ['running'])).toBe(true);
+    expect(await store.claimStep(step, ['running'])).toBe('claimed');
     await store.finishStep(step);
-    expect(await store.claimStep(step, ['running'])).toBe(false);
+    expect(await store.claimStep(step, ['running'])).toBe('done');
     expect(await stepState(step)).toBe('done');
   });
 
   it('claims a failed and a deferred step, and re-opens a done one only when asked to', async () => {
     const step = await seed();
     await store.failStep(step, { code: 'X', message: 'Error: X' }, false);
-    expect(await store.claimStep(step, ['running'])).toBe(true);
+    expect(await store.claimStep(step, ['running'])).toBe('claimed');
     await store.deferStep(step, 'module_off');
-    expect(await store.claimStep(step, ['running'])).toBe(true);
+    expect(await store.claimStep(step, ['running'])).toBe('claimed');
     await store.finishStep(step);
-    expect(await store.claimStep(step, ['running'], { reopenDone: true })).toBe(true);
-    expect(await store.claimStep(step, ['running'], { reopenDone: true })).toBe(false);
+    expect(await store.claimStep(step, ['running'], { reopenDone: true })).toBe('claimed');
+    expect(await store.claimStep(step, ['running'], { reopenDone: true })).toBe('held');
   });
 
   it('a step left running is refused while its claim is live and recovered once it stalled', async () => {
     const step = await seed();
-    expect(await store.claimStep(step, ['running'])).toBe(true);
+    expect(await store.claimStep(step, ['running'])).toBe('claimed');
     await ageClaim(step, RECORD_MERGE_STEP_STALL_MS - 60_000);
-    expect(await store.claimStep(step, ['running'])).toBe(false);
+    expect(await store.claimStep(step, ['running'])).toBe('held');
     await ageClaim(step, RECORD_MERGE_STEP_STALL_MS + 60_000);
     const results = await Promise.all([store.claimStep(step, ['running']), store.claimStep(step, ['running'])]);
-    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(results.filter((result) => result === 'claimed')).toHaveLength(1);
   });
 
   it('a committed batch and a failed attempt renew the claim', async () => {
@@ -110,9 +110,24 @@ describe('PostgresRecordMergeStore.claimStep (#2012)', () => {
     await store.claimStep(step, ['running']);
     await ageClaim(step, RECORD_MERGE_STEP_STALL_MS + 60_000);
     await store.recordBatch(step, 3);
-    expect(await store.claimStep(step, ['running'])).toBe(false);
+    expect(await store.claimStep(step, ['running'])).toBe('held');
     await ageClaim(step, RECORD_MERGE_STEP_STALL_MS + 60_000);
     await store.failAttempt(step, { code: 'X', message: 'Error: X' });
-    expect(await store.claimStep(step, ['running'])).toBe(false);
+    expect(await store.claimStep(step, ['running'])).toBe('held');
+  });
+
+  it('a step stopped because its merge needs attention is released, so the resumed run claims it (#2052)', async () => {
+    const step = await seed();
+    expect(await store.claimStep(step, ['running'])).toBe('claimed');
+    await store.needsAttention(step.mergeId, 'X');
+    expect(await store.claimStep(step, ['running'])).toBe('merge-moved-on');
+    await store.releaseStep(step);
+    expect(await stepState(step)).toBe('pending');
+    // What the resume does to the merge row.
+    await db.orm.em.fork().execute(`update "record_merges" set "state" = 'running' where "id" = ?`, [step.mergeId]);
+    expect(await store.claimStep(step, ['running'])).toBe('claimed');
+    await store.finishStep(step);
+    await store.releaseStep(step);
+    expect(await stepState(step)).toBe('done');
   });
 });

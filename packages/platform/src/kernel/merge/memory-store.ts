@@ -3,6 +3,7 @@ import {
   RECORD_MERGE_CLAIMABLE_STEP_STATES,
   RECORD_MERGE_STEP_STALL_MS,
   type ClaimStepOptions,
+  type ClaimStepResult,
   type NewStep,
   type RecordMergeStore,
   type StepRef,
@@ -110,20 +111,28 @@ export class MemoryRecordMergeStore implements RecordMergeStore {
     }
   }
 
-  async claimStep(ref: StepRef, mergeStates: readonly RecordMergeState[], options: ClaimStepOptions = {}): Promise<boolean> {
+  async claimStep(
+    ref: StepRef,
+    mergeStates: readonly RecordMergeState[],
+    options: ClaimStepOptions = {},
+  ): Promise<ClaimStepResult> {
     const merge = this.#merges.get(ref.mergeId);
-    if (!merge || !mergeStates.includes(merge.state)) return false;
+    if (!merge || !mergeStates.includes(merge.state)) return 'merge-moved-on';
     const step = this.#steps.get(this.#key(ref));
-    if (!step) return false;
+    if (!step) return 'held';
     const claimable =
       RECORD_MERGE_CLAIMABLE_STEP_STATES.includes(step.state) ||
       (step.state === 'done' && options.reopenDone === true) ||
       (step.state === 'running' &&
         this.#now() - (this.#claimedAt.get(this.#key(ref)) ?? -Infinity) > (options.stalledAfterMs ?? RECORD_MERGE_STEP_STALL_MS));
-    if (!claimable) return false;
+    if (!claimable) return step.state === 'done' ? 'done' : 'held';
     this.#patch(ref, { state: 'running', deferredReason: null });
     this.#claimedAt.set(this.#key(ref), this.#now());
-    return true;
+    return 'claimed';
+  }
+
+  async releaseStep(ref: StepRef): Promise<void> {
+    if (this.#steps.get(this.#key(ref))?.state === 'running') this.#patch(ref, { state: 'pending' });
   }
 
   async recordBatch(ref: StepRef, moved: number): Promise<RecordMergeState | null> {

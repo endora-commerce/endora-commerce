@@ -62,6 +62,14 @@ stalled. Older than that, the runner that claimed it is taken to have died and t
 recovers it; the 15-minute catch-up sweep re-enqueues the running merge, so a refused redelivery
 does not strand it.
 
+A refused claim says why: `held` (another runner's claim is live), `done` or `merge-moved-on`. A
+runner treats `done` as the step's own outcome, so its phase goes on; any other refusal stops it.
+A step stopped because its merge left the states the runner was given (a sibling sent the merge to
+`needs_attention`, or a cancel) is **released** back to `pending` in the same step (#2052).
+`running` therefore means a live runner holds the claim, or one died holding it, and `resume`
+claims every released step at once. Resume does not reset `running` steps, because one may still
+be held by a runner that is mid-batch.
+
 ### 1.3 `record_merge_locks`: one running merge per record
 
 | Column | Type | Rules |
