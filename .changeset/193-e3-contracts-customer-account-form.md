@@ -10,3 +10,4 @@
 - `adminPatchMemberProfileRequestSchema` gains an optional `extensions` member, forwarded to `customer_account.update_profile`. The body still needs one of `firstName`, `lastName` or `email`.
 - `ERROR_CODES.CUSTOM_FIELD_KEY_RESERVED` and `ERROR_CODES.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN` (D-300.56): a new customer field keyed `extensions` is refused, and the customer page's custom-field write refuses slot values while a stored customer field is keyed `extensions`.
 - `ENTITY_EXTENSIONS_INPUT_KEY` (`'extensions'`): the body key an adopting host's write carries slot values under, and the key a new customer field may not take (D-300.56).
+- `adminDirectMemberToRoleRequestSchema` (the member create body) gains an optional `extensions` member (T139).

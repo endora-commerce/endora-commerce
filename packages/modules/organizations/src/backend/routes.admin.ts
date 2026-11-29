@@ -1176,17 +1176,23 @@ export async function registerOrganizationsAdminRoutes(
       // The duplicate check and the argon2 hash both moved to the owner's side
       // of the port with the write; `create` raises the same 409
       // `EMAIL_ALREADY_REGISTERED`.
-      const customer = await deps.customerAccountCommandPort.create({
-        organizationId: org.id,
-        // Handed over as typed: the write port folds it, so this surface
-        // cannot disagree with the one the buyer registers through.
-        email: body.email,
-        password: body.password,
-        firstName: body.firstName,
-        lastName: body.lastName,
-        organizationRoleId: role.id,
-        customFieldValues: memberValues,
-      });
+      // `specs/193-admin-form-extensions/` FR-013 (D-300.57, T139) — `extensions`
+      // is the slot values of the modules hooked on `customer_account.create`,
+      // handed to the Command unchanged.
+      const customer = await deps.customerAccountCommandPort.create(
+        {
+          organizationId: org.id,
+          // Handed over as typed: the write port folds it, so this surface
+          // cannot disagree with the one the buyer registers through.
+          email: body.email,
+          password: body.password,
+          firstName: body.firstName,
+          lastName: body.lastName,
+          organizationRoleId: role.id,
+          customFieldValues: memberValues,
+        },
+        body.extensions ? { extensions: body.extensions } : {},
+      );
       if (deps.eventBus) {
         emitCustomerAccountCreated(deps.eventBus, customer.id, org.id);
       }
