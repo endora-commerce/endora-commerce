@@ -1436,11 +1436,12 @@ export type ProjectCloseInput =
  * an action is refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is
  * written, so every key is refused on `setMembers`, `link`, `unlink`,
  * `addComment` and `delete`, whose actions are not hookable
- * (`PROJECT_HOOKABLE_ACTIONS`). Two calls run no Command, so an unclaimed
- * `extensions` key is not refused on them: a `setOrganizations` that changes
- * nothing, and an `update` whose patch is empty (no title, description, value
- * or start date) — the claim is checked per Command, against a hook registry
- * the owner cannot read.
+ * (`PROJECT_HOOKABLE_ACTIONS`). One call runs no Command, so an unclaimed
+ * `extensions` key is not refused on it: a `setOrganizations` that changes
+ * nothing — the claim is checked per Command, against a hook registry the
+ * owner cannot read. An `update` whose patch is empty runs
+ * `projects.project.update` when it carries `extensions`, as the admin PATCH
+ * does (`specs/193-admin-form-extensions/` D-300.65).
  *
  * **Answers.** A {@link ProjectRecord} read after the write under the
  * Organization rule alone, so a write that took the Project out of the
@@ -1459,12 +1460,19 @@ export type ProjectCloseInput =
  * written.
  */
 export interface ProjectCommandPort {
-  /** `POST /projects` — `projects.project.create`. Needs an administrator behind the call. */
-  create(input: CreateProjectBody, options?: AggregateCommandOptions): Promise<ProjectRecord>;
+  /**
+   * `POST /projects` — `projects.project.create`. Needs an administrator
+   * behind the call. The admin body's `extensions` member is not part of the
+   * input, and is refused there: a caller hands them as `options.extensions`.
+   */
+  create(input: Omit<CreateProjectBody, 'extensions'>, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**
    * `PATCH /projects/:id` (title, description, value, start date) —
-   * `projects.project.update`. An empty patch runs no Command: it writes
-   * nothing, answers the record, and refuses no `extensions` key.
+   * `projects.project.update`. An empty patch runs no Command — it writes
+   * nothing and answers the record — unless `options.extensions` is given:
+   * then it runs `projects.project.update` with `changedFields: []`, which
+   * takes the lock, advances `version` and hands the slice to the hooks
+   * (`specs/193-admin-form-extensions/` D-300.65).
    */
   update(id: string, patch: ProjectUpdatePatch, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**
