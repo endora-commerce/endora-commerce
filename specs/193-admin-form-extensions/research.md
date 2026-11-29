@@ -1835,8 +1835,8 @@ consistency and state are the risk. `endora-commerce-designer` checks the screen
 1. **Placement and grouping.** The slot fields and **Save added fields** sit together in one
    bounded region (Common Region, Proximity), and the button reads as that region's action, not
    the page's.
-2. **One primary action.** The button is visually subordinate to nothing it competes with, and it
-   is not styled as the page's primary CTA (Von Restorff, §7 item 1).
+2. **One primary action.** The button is a secondary action of its region and is not styled as the
+   page's primary CTA (Von Restorff, §7 item 1).
 3. **States.** The button is disabled with a reason while nothing is staged, shows a pending state
    while saving (`aria-busy`), and reports success and failure in its status region
    (`aria-live="polite"`), worded per §6 item 3. A `409` names the conflict and offers reload.
@@ -1872,8 +1872,9 @@ out of the subscriber, and the document would never get its Opportunity.
   validation and kept out of `changed`, as D-300.31 does, so `writePermission` never applies to it.
 - `createForDocument` catches `FIELD_RULE_VIOLATION`. It records the outcome
   `refused-by-field-rule` at warn level with the document kind, the document id and the
-  `details[]`. It notifies the Organization's default Sales Rep, through the existing assignment
-  notification, that the document has no Opportunity because of a field rule, and then returns.
+  `details[]`. It notifies the Organization's default Sales Rep that the document has no
+  Opportunity because of a field rule, through a new notice kind on `crm`'s existing
+  assignment-notification channel, with `en` and `pl` copy, and then returns.
   The subscriber completes, so nothing retries forever. An operator creates the Opportunity by
   hand once the rule or the data allows.
 - WP-DOC states that a deployment's `title` rule must admit the derived title.
