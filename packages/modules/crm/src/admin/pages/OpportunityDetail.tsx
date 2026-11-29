@@ -167,15 +167,26 @@ export function OpportunityDetail(): ReactNode {
   const extensionModules = useRef('');
   /** The same modules, for every save's `?extensions=` (`OpportunityExtensionModulesContext`). */
   const [renderedModules, setRenderedModules] = useState('');
+  /**
+   * The read that carries the slot values failed: the slots say so, offer no
+   * Edit, and the banner offers to read again — never an empty value an Edit
+   * could overwrite a stored one with (T136).
+   */
+  const [extensionsFailed, setExtensionsFailed] = useState(false);
   const reload = useCallback(async (): Promise<void> => {
     const current = ++sequence.current;
+    const withExtensions = extensionModules.current !== '';
     setError(null);
     try {
       const loaded = await crmApi.getOpportunity(id, extensionModules.current);
-      if (current === sequence.current) setOpportunity(loaded);
+      if (current === sequence.current) {
+        setOpportunity(loaded);
+        if (withExtensions) setExtensionsFailed(false);
+      }
     } catch (failure) {
       if (current === sequence.current) {
         setError(errorMessage(failure, t('opportunity.detail.error')));
+        if (withExtensions) setExtensionsFailed(true);
       }
     } finally {
       if (current === sequence.current) setLoading(false);
@@ -446,7 +457,12 @@ export function OpportunityDetail(): ReactNode {
       {/* A later read that failed leaves the last good one on screen. */}
       {error ? (
         <Alert variant="destructive" className="mb-4">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button className="min-h-11 sm:min-h-8" variant="outline" size="sm" onClick={(): void => void reload()}>
+              {tCore('common.action.retry')}
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -472,6 +488,7 @@ export function OpportunityDetail(): ReactNode {
         onChange={accept}
         reload={reload}
         onExtensionModules={onExtensionModules}
+        extensionsFailed={extensionsFailed}
         // The description is the Overview tab's: a refusal naming it shows that tab.
         onReveal={(key): void => {
           if (key === 'description') selectTab(DEFAULT_TAB_ID);

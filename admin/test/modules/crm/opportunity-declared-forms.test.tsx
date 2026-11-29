@@ -474,6 +474,23 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     expect(screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: 'ERP deal number' }) })).toBeNull();
   });
 
+  it('says the slot values could not be read, offers Retry, and leaves nothing loading or editable (T136 round 3)', async () => {
+    const base = getSpy.getMockImplementation()!;
+    let failing = true;
+    getSpy.mockImplementation((path: string) =>
+      path === `${DETAIL_PATH}?extensions=acme_erp` && failing ? Promise.reject(new Error('network down')) : base(path),
+    );
+    renderDetail({ present: ['acme_erp'] });
+    expect(await screen.findByText(core('common.inlineEdit.loadFailed'))).toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: 'ERP deal number' }) })).toBeNull();
+    const retry = screen.getByRole('button', { name: core('common.action.retry') });
+    failing = false;
+    await userEvent.click(retry);
+    expect(await slotPencil()).toBeInTheDocument();
+    expect(screen.getByText('E-0')).toBeInTheDocument();
+  });
+
   it('hides a fact an override hides, keeping the group and its read-only facts', async () => {
     renderDetail({ present: [], forms: formOf(OPPORTUNITY_FORMS.edit, { customerAccountId: { hidden: true } }) });
     await screen.findByRole('heading', { level: 1, name: /Fleet renewal/ });

@@ -255,6 +255,8 @@ export interface OpportunityEditFormProps {
    * the detail is read with as `?extensions=`; `''` with none (D-300.1).
    */
   readonly onExtensionModules: (modules: string) => void;
+  /** The read that carries the slot values failed (T136): the slots say so and offer no Edit. */
+  readonly extensionsFailed?: boolean;
   /** Bring a field into view: the description lives on the Overview tab. */
   readonly onReveal: (key: string) => void;
   readonly children: ReactNode;
@@ -299,6 +301,7 @@ export function OpportunityEditForm(props: OpportunityEditFormProps): ReactNode 
     // Each fact saves itself; nothing is staged in the form.
     onChange: () => undefined,
     extensions: opportunity.extensions ?? null,
+    ...(props.extensionsFailed === true ? { extensionsFailed: true } : {}),
     readOnly: !canWrite,
     // D-300.59 — each slot field is edited like a fact: its own Save sends its
     // one value as the edit's `extensions`, under the version on screen, and

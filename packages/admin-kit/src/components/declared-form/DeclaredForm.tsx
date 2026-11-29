@@ -187,6 +187,13 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   readonly extensions?: Readonly<Record<string, Readonly<Record<string, unknown>> | null>> | null;
   /** The whole form is read-only for this operator. */
   readonly readOnly?: boolean;
+  /**
+   * The host's read of the slot values failed (`extensions` still `null`). In
+   * inline mode each slot then says it could not be loaded, offers no Edit,
+   * and is not loading — never an empty value an Edit could overwrite a
+   * stored one with. The host offers to read again.
+   */
+  readonly extensionsFailed?: boolean;
   readonly render: DeclaredFieldRenderers<F>;
   /**
    * `specs/193-admin-form-extensions/` D-300.59 — how a host with no one Save
@@ -664,7 +671,14 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           {...(options.slotSave === undefined
             ? {}
             : // `extensions` not read yet (`null`): the slot is loading, and offers no Edit.
-              { inline: { save: inlineSave(slot), language, loading: options.extensions == null } })}
+              {
+                inline: {
+                  save: inlineSave(slot),
+                  language,
+                  loading: options.extensions == null && options.extensionsFailed !== true,
+                  failed: options.extensions == null && options.extensionsFailed === true,
+                },
+              })}
         />
       );
     }
@@ -817,6 +831,8 @@ interface DeclaredSlotFieldProps {
     readonly language: string;
     /** The host has not read the slot values yet. */
     readonly loading: boolean;
+    /** The host's read of the slot values failed. */
+    readonly failed: boolean;
   };
 }
 
@@ -855,6 +871,9 @@ function slotDisplayText(type: string, value: unknown, language: string, yesNo: 
       return String(value);
   }
 }
+
+/** The composite slots already warned about, by their component factory. */
+const warnedComposites = new WeakSet<AdminComponentFactory>();
 
 /** The kit's empty fact: a dash hidden from assistive technology, and "not set" said. */
 function NotSet(props: { readonly text: string }): ReactNode {
@@ -903,13 +922,27 @@ function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
         <Suspense fallback={null}>{child}</Suspense>
       </ZoneErrorBoundary>
     );
+    if (inline.failed) {
+      return (
+        <div>
+          <p className="text-xs text-muted-foreground">{props.label}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t('core', 'common.inlineEdit.loadFailed')}</p>
+        </div>
+      );
+    }
     if (inline.loading) {
       return (
         <div aria-busy="true">
           <p className="text-xs text-muted-foreground">{props.label}</p>
           <span aria-hidden="true" className="mt-1 block h-4 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <span className="sr-only">{t('core', 'common.state.loading')}</span>
         </div>
       );
+    }
+    if (import.meta.env.DEV && type === 'composite' && Display === null && !warnedComposites.has(props.slot.component)) {
+      // The `key: value` fallback says a composite, but its own `display` says it well. Once per contribution.
+      warnedComposites.add(props.slot.component);
+      console.warn(`[declared-form] composite slot '${props.slot.module}.${props.slot.key}' has no display component; it should supply one.`);
     }
     const text = Display === null ? slotDisplayText(type, props.value, inline.language, (yes) => t('core', yes ? 'customFields.value.yes' : 'customFields.value.no')) : null;
     return (
@@ -925,7 +958,7 @@ function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
         initial={(): unknown => props.value}
         unchanged={(draft): boolean => !fieldValueChanged(props.value, draft)}
         save={inline.save}
-        editor={({ id, labelId, draft, setDraft, errorId, describedBy }): ReactNode =>
+        editor={({ id, labelId, draft, setDraft, busy, errorId, describedBy }): ReactNode =>
           boundary(
             <Component
               formId={props.formId}
@@ -933,7 +966,8 @@ function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
               recordId={props.recordId}
               value={draft}
               onChange={setDraft}
-              readOnly={false}
+              // Held while its save is under way, as a fact's control is.
+              readOnly={busy}
               error={undefined}
               control={{
                 id,
