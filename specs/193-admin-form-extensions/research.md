@@ -1662,7 +1662,8 @@ field has a bus writer that is not registered:
 - `product.url_keys.update` writes `urlKey`, and so do `product.create` and `product.duplicate`,
   which allocate the slug (`catalog-admin.service.ts`, named as key writers in
   `url-key.service.ts`) while WP-P1's `CREATE_WRITES` does not list it;
-- `product.media.update` and `gallery.create` write `gallery`;
+- `product.media.update` and `gallery_item.*` write `gallery`, and `product_attachment.*` writes
+  `attachments` (`gallery.create` is the gallery route's `auditEmit` row, not a bus write);
 - `catalog.product.merge_reassign` writes `audience`;
 - `catalogAttributeValueKeyPort.renameValueKey` re-keys member values on the caller's
   `EntityManager`, at Global, Channel and Channel × language, across many products. It is
@@ -1704,7 +1705,8 @@ registers its remaining writers.
   `status` accepts `validation` (`options`) and `writePermission`.
 - **Composites stay presentation only.** These are `audience`, `window`, `gallery` and
   `attachments`. A composite admits no tightening, and no case asks for a `writePermission` on one,
-  so `merge_reassign`, `media.update` and `gallery.create` need no registration (`field-rules.md`
+  so `merge_reassign`, `media.update`, `gallery_item.*` and `product_attachment.*` need no
+  registration (`field-rules.md`
   §2: only bus writes of a field that accepts a server-enforced kind must be writers). They stay
   in the ledger with that reason. `attributeSetId` and `categories` likewise stay presentation only
   until a case asks.
@@ -1868,8 +1870,9 @@ pass on `feat/193-p1`, and it misses writers.
   'product', …)` (`catalog-admin.service.ts`).
 - `product.update` and `product.bulk_update.item` share one literal whose `action` is a parameter,
   and archive and restore use a ternary.
-- `catalog.product.merge_reassign` is `objectType: 'organization'` and `gallery.create` is
-  `'gallery_item'`, so a product-only walk would call them stale, and a future product-field write
+- `catalog.product.merge_reassign` is `objectType: 'organization'` and `gallery_item.*` is
+  `'gallery_item'` (`gallery.create` is the gallery route's `auditEmit` row), so a product-only
+  walk would call them stale, and a future product-field write
   under another `objectType` would slip through.
 - `auditEmit` records with `objectType: 'product'` (`packaging_unit.reorder`,
   `product_link.reorder`) are audit rows, not bus Commands.
