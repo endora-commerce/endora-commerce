@@ -2201,6 +2201,12 @@ Templates requiring updates: none.
   state this rule admitted, or moves stored values to a new key without changing them, is a
   reversal and not a write of new values." *The owner approved it on 2026-11-29, with the erasure
   sentence.*
+  - **Its intended reading.** "A state this rule admitted" means a state the rule admitted when
+    that state was written, not one the rule as it now stands would admit. So an undo restores a
+    pre-state even if a rule tightened since would refuse it, and T128 and every later undo writer
+    apply it that way. D-300.43's re-validation of restored operator-layout content is a separate
+    check: it holds the operator layer's own presentation constraints (`set`'s validation), not a
+    narrowed field rule, and it does not change.
 - **After sign-off (T128).**
   - `customer_accounts` declares `customer_account.anonymized` an erasure, through a field-set
     registration entry `erasures: [ref]` that the seal accepts beside a server-enforced kind.
