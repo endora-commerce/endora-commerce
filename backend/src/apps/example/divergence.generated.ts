@@ -42,6 +42,20 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core keeps an Organization’s columns its own. This fixture adds one nullable column to `organizations`, for when the organization’s last note was written, through the generated schema-extension step an installed package would use: ledgered under the fixture’s id, never exposed on an admin read, and kept as orphaned with its values when the fixture is hard-uninstalled. No core column is changed, and nothing core runs reads it."
     },
     {
+      "key": "command-hook:command_hook_fixture:customer_account.create#observe-account-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "customer_account.create",
+      "owner": "customer_accounts",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-account-create"
+      },
+      "reason": "Core creates a customer account in one audited Command, the admin member create among its callers. This fixture takes part in it only for an account whose first name carries its marker and whose write handed the fixture its own `extensions` slice: it names a field in the account's one audit entry, so the contract test can see the slice arrive. It writes nothing and changes nothing for any other account."
+    },
+    {
       "key": "command-hook:command_hook_fixture:organization.create#deliver-create",
       "kind": "command-hook",
       "module": "command_hook_fixture",
