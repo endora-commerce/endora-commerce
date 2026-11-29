@@ -3,11 +3,12 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-28); the
-phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 6 rulings D-300.17 to D-300.52
-(2026-11-28) are architect rulings too, recorded below. No question is open. The constitution
-amendment this feature drafted (XV, 4.6.0) was approved by the owner on 2026-11-27 and merged in
-#2007 (Governance step 4).
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-29); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 7 rulings D-300.17 to D-300.58
+(2026-11-28 and 29) are architect rulings too, recorded below. One question waits on the owner:
+whether to take the XV erasure carve-out drafted in R-29.2 now or with the organization scrub's move
+onto the bus (T127). The constitution amendment this feature drafted (XV, 4.6.0) was approved by
+the owner on 2026-11-27 and merged in #2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
 replacement". The owner approved its direction, and the issue compares the approach with Magento 2,
 Sylius and Medusa v2.
@@ -472,6 +473,54 @@ The reasoning and the rejected alternatives are in R-28.
   `listAll()` returns, so SC-008's freshness is bounded by one TTL, not by the TTL plus the memo's
   age (R-28.5).
 
+### Phase 7 architect rulings *(D-300.53 to D-300.58, 2026-11-29, raised by WP-E3)*
+
+None of these changes an owner answer, so none needs one. D-300.54 includes a constitution text
+for the owner's sign-off (Governance step 4), which this feature does not merge. The reasoning and
+the rejected alternatives are in R-29.
+
+- **D-300.53** *(architect ruling, raised by WP-E3)*: The form id is `customer_account.edit`. A form
+  id is `<fieldSetId>.<form>`, and the field set keeps the id of the record its owner writes
+  (`customer_account`, the `objectType` of its Commands). The custom-field host key `customer` is
+  `custom_fields`' namespace, not the field set's. FR-080, `plan.md` and T048 are corrected
+  (R-29.1).
+- **D-300.54** *(architect ruling, raised by WP-E3; amended after review)*: Presentation kinds
+  only on the `customer_account` set is accepted for now, because it is compliant: no field invites
+  a server-enforced kind, so XV has nothing to bind on `customer_account.anonymized`. The XV erasure
+  carve-out, which the owner approved in principle on #2039, is drafted in R-29.2 as constitution
+  4.7.0 (MINOR). It names the module that owns the entity and the three server-enforced kinds it
+  exempts. Drafting it now does not reverse the owner's answer that it comes with the organization
+  scrub's move onto the bus: T127 asks the owner which timing to take. Once the owner signs it, a
+  follow-up (T128) does three things: it declares `customer_account.anonymized` an erasure, it
+  classifies the erasure as such in the derived writer test (D-300.49), and it widens the profile
+  fields.
+- **D-300.55** *(architect ruling, raised by WP-E3)*: A slot-only section is confirmed. `details`
+  declares no core key, and the page renders the section only while a slot is in it. A form may
+  declare a section with no core keys, which exists for slots (R-29.3).
+- **D-300.56** *(architect ruling, raised by WP-E3; amended after review)*: `extensions` on the
+  flat custom-field body is made unambiguous without a migration.
+  - `custom_fields` refuses a new definition keyed `extensions` on the `customer` entity, in the
+    create path and not in the shared key grammar (`CUSTOM_FIELD_KEY_RESERVED`).
+  - The route decides from the customer definitions
+    (`CustomFieldDefinitionReadPort.listForEntity('customer')`). If one is keyed `extensions`, the
+    body key is that field, and a slot envelope answers
+    `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. Otherwise `extensions` is the envelope whatever its
+    value.
+  - The upgrade note tells a deployment with such a field to retire it before using slots on the
+    customer page.
+
+  This goes into WP-E3 (R-29.4).
+- **D-300.57** *(architect ruling, raised by WP-E3)*: "The profile route" is organizations'
+  `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId`, which now accepts
+  `extensions`. That is confirmed. *Amended after review:* FR-013 now requires `extensions` on
+  every admin route body that runs a writer of a declared form's field set, so the member create
+  `POST`, which runs `customer_account.create`, accepts `extensions` too, additively. No screen
+  sends it until a `create` form is declared, but an API caller may (R-29.5).
+- **D-300.58** *(architect ruling, raised by WP-E3)*: `generated-list-forms.ts` dropping a form
+  whose field set the root does not compose is confirmed. It is a test root's shortcut for a
+  composition no deployment can reach, because the declaring module depends on the set's owner
+  (FR-083). A form whose set *is* composed is never dropped (R-29.6).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1: A module adds its own field to a core form (Priority: P1)
@@ -848,10 +897,10 @@ they are, with the same props. The four PIM modules render their protection togg
   effectively required on a create form while read-only there with no derivation (D-300.12). It MUST
   report `ambiguous-slot-order` as a warning.
 - **FR-013**: A slot field's value MUST travel in the host Command's `extensions.<moduleId>`, as an
-  object keyed by local key. The adopting host's admin create and update bodies MUST accept an
-  optional `extensions` object (at most 8 module keys) and forward it to the Command, which makes this
-  feature the follow-up OD-178-6 named. A key no present hook module claims MUST be answered by the
-  existing `422 COMMAND_EXTENSION_UNCLAIMED`.
+  object keyed by local key. Every admin route body that runs a writer of a declared form's field
+  set MUST accept an optional `extensions` object (at most 8 module keys) and forward it to the
+  Command (D-300.57), which makes this feature the follow-up OD-178-6 named. A key no present hook
+  module claims MUST be answered by the existing `422 COMMAND_EXTENSION_UNCLAIMED`.
 - **FR-014**: The contributing module MUST write the value with a `beforeCommit` hook on the host's
   hookable actions, into its own side table (187) or its own D2 columns (178), and report the field
   names with `noteAuditChanges`. The platform MUST publish `fieldSlotHook(…)` on `./kernel`. It
@@ -995,9 +1044,9 @@ they are, with the same props. The four PIM modules render their protection togg
 
 - **FR-080**: One release MUST adopt all five hosts (D-300.5): `organization.create` and
   `organization.edit` (`organizations`), `project.create` and `project.edit` (`projects`),
-  `customer.edit` (rendered by `customers` over the `customer_account` field set of
-  `customer_accounts`), `opportunity.create` and `opportunity.edit` (`crm`), and `product.edit`
-  (`catalog`).
+  `customer_account.edit` (rendered by `customers` over the `customer_account` field set of
+  `customer_accounts`; D-300.53), `opportunity.create` and `opportunity.edit` (`crm`), and
+  `product.edit` (`catalog`).
 - **FR-081**: A host MUST NOT adopt a form until each writer that FR-041 relies on is a declared
   hookable action with `beforeCommit`, or a rule-check-only writer (FR-113).
 - **FR-082**: The product field set MUST keep the existing `fieldPath` strings as its keys, so
