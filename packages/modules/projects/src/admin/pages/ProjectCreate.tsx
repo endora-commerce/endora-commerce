@@ -659,6 +659,10 @@ export function ProjectCreate(): ReactNode {
         <div
           ref={refusalRef}
           tabIndex={-1}
+          // A named group, so a screen reader says what it focused on: VoiceOver
+          // reads a focused role-less `div` unevenly.
+          role="group"
+          aria-label={t('create.error.generic')}
           data-testid="project-create-refusal"
           className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring empty:sr-only"
         >

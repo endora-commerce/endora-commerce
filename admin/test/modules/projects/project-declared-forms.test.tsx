@@ -340,6 +340,7 @@ describe('New project — the declared form project.create', () => {
   it('puts a refusal no field claims in a region mounted from the first render, and focuses it', async () => {
     renderCreate({ present: [] });
     const mounted = await screen.findByTestId('project-create-refusal');
+    expect(mounted).toHaveAccessibleName(label('create.error.generic'));
     // Focus announces it (the error-summary pattern), so it is no live region.
     expect(mounted).not.toHaveAttribute('aria-live');
     expect(mounted).toHaveAttribute('tabindex', '-1');
@@ -356,6 +357,9 @@ describe('New project — the declared form project.create', () => {
   it('keeps the refusal region quiet: focus announces it, so it carries no aria-live (GOV.UK error summary)', async () => {
     renderCreate({ present: [] });
     const region = await screen.findByTestId('project-create-refusal');
+    // A named group, so a screen reader says what it focused on (VoiceOver reads a role-less div unevenly).
+    expect(region).toHaveAttribute('role', 'group');
+    expect(screen.getByRole('group', { name: label('create.error.generic') })).toBe(region);
     expect(region).not.toHaveAttribute('aria-live');
     expect(region.className).toContain('empty:sr-only');
     expect(region.className).not.toContain('empty:hidden');
