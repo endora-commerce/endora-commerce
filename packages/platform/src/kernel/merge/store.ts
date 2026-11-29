@@ -19,6 +19,27 @@ import { RecordMergeLock } from './record-merge-lock.entity.js';
  * Postgres implementation below is the only production one.
  */
 
+/**
+ * How long a `running` step's claim stays live without progress (issue #2012).
+ * A claim is renewed by every committed batch and every failed attempt, so a
+ * live runner renews it at least once per batch plus its backoff; twice the
+ * worker's BullMQ `lockDuration` (5 min), so a job BullMQ has declared stalled
+ * and redelivered still finds the step refused until its runner is past doubt.
+ * A step whose claim is older than this was left by a runner that died, and a
+ * later claim recovers it — the catch-up sweep re-enqueues the running merge.
+ */
+export const RECORD_MERGE_STEP_STALL_MS = 10 * 60_000;
+
+/** The step states a claim takes a step from; `running` only once its claim stalled, `done` only when re-opened. */
+export const RECORD_MERGE_CLAIMABLE_STEP_STATES: readonly RecordMergeStepState[] = ['pending', 'failed', 'deferred'];
+
+export interface ClaimStepOptions {
+  /** Take a `done` step too: the finalize residue sweep re-runs a step whose re-count found rows (R-6). */
+  readonly reopenDone?: boolean;
+  /** Default {@link RECORD_MERGE_STEP_STALL_MS}. */
+  readonly stalledAfterMs?: number;
+}
+
 export interface StoredMerge {
   readonly id: string;
   readonly hostType: RecordMergeHostType;
@@ -65,13 +86,19 @@ export interface RecordMergeStore {
    * is in one of `mergeStates`. `false` means the merge moved on (cancelled,
    * needs attention) and the step must not start — which is what makes a
    * cancel and a first batch unable to interleave.
+   *
+   * A step is claimed once (issue #2012): only from
+   * {@link RECORD_MERGE_CLAIMABLE_STEP_STATES} (plus `done` with `reopenDone`).
+   * A `running` step is refused while its claim is live — another runner holds
+   * it, typically the first of a job BullMQ redelivered — and is recovered
+   * only once its claim is older than `stalledAfterMs`. `false` covers both.
    */
-  claimStep(step: StepRef, mergeStates: readonly RecordMergeState[]): Promise<boolean>;
-  /** Count one committed batch. Answers the merge's state now, so a sibling's failure stops this step too. */
+  claimStep(step: StepRef, mergeStates: readonly RecordMergeState[], options?: ClaimStepOptions): Promise<boolean>;
+  /** Count one committed batch, renewing the step's claim. Answers the merge's state now, so a sibling's failure stops this step too. */
   recordBatch(step: StepRef, moved: number): Promise<RecordMergeState | null>;
   finishStep(step: StepRef): Promise<void>;
   deferStep(step: StepRef, reason: RecordMergeDeferredReason): Promise<void>;
-  /** One failed attempt of the current batch; answers the attempts so far. */
+  /** One failed attempt of the current batch, renewing the step's claim; answers the attempts so far. */
   failAttempt(step: StepRef, error: { code: string; message: string }): Promise<number>;
   /** The step failed for good; for a non-trailing step the merge needs attention. */
   failStep(step: StepRef, error: { code: string; message: string }, stopMerge: boolean): Promise<void>;
@@ -185,20 +212,26 @@ export class PostgresRecordMergeStore implements RecordMergeStore {
     );
   }
 
-  async claimStep(step: StepRef, mergeStates: readonly RecordMergeState[]): Promise<boolean> {
+  async claimStep(step: StepRef, mergeStates: readonly RecordMergeState[], options: ClaimStepOptions = {}): Promise<boolean> {
+    const from = [...RECORD_MERGE_CLAIMABLE_STEP_STATES, ...(options.reopenDone === true ? ['done'] : [])];
+    const stalledAfterMs = options.stalledAfterMs ?? RECORD_MERGE_STEP_STALL_MS;
     return this.#fork().transactional(async (em) => {
+      // The merge row's lock serialises every claim of this merge, so the
+      // conditional update below reads the step as the previous claim committed it.
       const rows = await em.execute<{ state: RecordMergeState }[]>(
         `select "state" from "record_merges" where "id" = ? for update`,
         [step.mergeId],
       );
       const state = rows[0]?.state;
       if (state === undefined || !mergeStates.includes(state)) return false;
-      await em.nativeUpdate(RecordMergeStep, where(step), {
-        state: 'running',
-        deferredReason: null,
-        startedAt: new Date(),
-      });
-      return true;
+      const claimed = await em.execute<{ state: string }[]>(
+        `update "record_merge_steps" set "state" = 'running', "deferred_reason" = null, "started_at" = now() ` +
+          `where "merge_id" = ? and "module_id" = ? and "participation_key" = ? and ("state" in (${from.map(() => '?').join(', ')}) ` +
+          `or ("state" = 'running' and ("started_at" is null or "started_at" < now() - (? * interval '1 millisecond')))) ` +
+          `returning "state"`,
+        [step.mergeId, step.moduleId, step.participationKey, ...from, stalledAfterMs],
+      );
+      return claimed.length > 0;
     });
   }
 
@@ -206,7 +239,7 @@ export class PostgresRecordMergeStore implements RecordMergeStore {
     const em = this.#fork();
     await em.execute(
       `update "record_merge_steps" set "moved_count" = "moved_count" + ?, "batch_count" = "batch_count" + 1, ` +
-        `"attempts" = 0 where "merge_id" = ? and "module_id" = ? and "participation_key" = ?`,
+        `"attempts" = 0, "started_at" = now() where "merge_id" = ? and "module_id" = ? and "participation_key" = ?`,
       [moved, step.mergeId, step.moduleId, step.participationKey],
     );
     const rows = await em.execute<{ state: RecordMergeState }[]>(`select "state" from "record_merges" where "id" = ?`, [
@@ -231,7 +264,7 @@ export class PostgresRecordMergeStore implements RecordMergeStore {
 
   async failAttempt(step: StepRef, error: { code: string; message: string }): Promise<number> {
     const rows = await this.#fork().execute<{ attempts: number }[]>(
-      `update "record_merge_steps" set "attempts" = "attempts" + 1, "last_error_code" = ?, "last_error_message" = ? ` +
+      `update "record_merge_steps" set "attempts" = "attempts" + 1, "last_error_code" = ?, "last_error_message" = ?, "started_at" = now() ` +
         `where "merge_id" = ? and "module_id" = ? and "participation_key" = ? returning "attempts"`,
       [error.code, error.message, step.mergeId, step.moduleId, step.participationKey],
     );

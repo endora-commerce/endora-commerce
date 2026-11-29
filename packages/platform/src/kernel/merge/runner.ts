@@ -53,6 +53,8 @@ export interface RecordMergeRunnerDeps {
   readonly parallelism?: number;
   /** Finalize residue sweeps before `needs_attention` (default 3). */
   readonly residueSweeps?: number;
+  /** A `running` step's claim older than this is recovered (default `RECORD_MERGE_STEP_STALL_MS`, issue #2012). */
+  readonly stepStalledAfterMs?: number;
   /** A merge changed state: refresh the freeze sets, announce, notify. */
   readonly onChanged: (event: RecordMergeChangedEvent) => Promise<void>;
   readonly log: Pick<PlatformLogger, 'info' | 'warn' | 'error'>;
@@ -205,7 +207,8 @@ async function sweepResidue(
     if (residue.length === 0) return true;
     if (sweep === sweeps) return false;
     for (const step of residue) {
-      const outcome = await runStep(merge, step, host, deps, ['running']);
+      // The step is usually `done` by now: the residue is what re-opens it.
+      const outcome = await runStep(merge, step, host, deps, ['running'], true, true);
       if (outcome === 'stopped') return 'stopped';
     }
   }
@@ -242,7 +245,8 @@ async function runTrailing(
  * of a merge that is no longer in `mergeStates` is not started. With
  * `stopMergeOnFailure` (every step before completion) exhausted retries stop
  * the merge; a trailing or caught-up step only fails itself and is retried by
- * the next catch-up.
+ * the next catch-up. A step another runner holds — or one already `done`,
+ * unless `reopenDone` — is not claimed and answers `stopped` (issue #2012).
  */
 async function runStep(
   merge: StoredMerge,
@@ -251,6 +255,7 @@ async function runStep(
   deps: RecordMergeRunnerDeps,
   mergeStates: readonly RecordMergeState[],
   stopMergeOnFailure = true,
+  reopenDone = false,
 ): Promise<StepOutcome> {
   const ref: StepRef = { mergeId: merge.id, moduleId: step.moduleId, participationKey: step.participationKey };
   if (!deps.isPresent(step.moduleId)) {
@@ -269,7 +274,17 @@ async function runStep(
     await deps.store.deferStep(ref, 'module_unavailable');
     return 'deferred';
   }
-  if (!(await deps.store.claimStep(ref, mergeStates))) return 'stopped';
+  const claimed = await deps.store.claimStep(ref, mergeStates, {
+    reopenDone,
+    ...(deps.stepStalledAfterMs !== undefined ? { stalledAfterMs: deps.stepStalledAfterMs } : {}),
+  });
+  if (!claimed) {
+    deps.log.info(
+      { mergeId: merge.id, moduleId: step.moduleId, key: step.participationKey },
+      'record-merge: step not claimed (the merge moved on, or the step is held or finished)',
+    );
+    return 'stopped';
+  }
 
   const batchSize = participant?.batchSize ?? deps.defaultBatchSize ?? 500;
   const maxAttempts = deps.maxAttempts ?? 5;

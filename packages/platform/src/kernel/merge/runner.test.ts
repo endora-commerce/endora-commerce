@@ -7,9 +7,10 @@ import type {
   RecordMergeState,
 } from '@endora-commerce/contracts';
 import { mergeDeclarationsFrom } from './declarations.js';
-import { RecordMergeRegistry } from './registry.js';
+import { HOST_STRUCTURE_STEP_KEY, RecordMergeRegistry } from './registry.js';
 import { runRecordMerge, type RecordMergeRunnerDeps } from './runner.js';
 import { MemoryRecordMergeStore } from './memory-store.js';
+import { RECORD_MERGE_STEP_STALL_MS } from './store.js';
 
 /**
  * `specs/192-organization-merge/` T014 (R-2, R-10, R-11, R-16,
@@ -67,6 +68,7 @@ function harness(
     structureRows?: { left: number };
     log?: string[];
     onStateChanged?: MergeHostImplementation<'organization'>['onStateChanged'];
+    now?: () => number;
   } = {},
 ): Harness {
   const log: string[] = options.log ?? [];
@@ -107,7 +109,7 @@ function harness(
     registry.registerParticipant(moduleId, 'organization', moduleId.replaceAll('_', '-'), entry.participant);
   }
   registry.seal({ declarations: mergeDeclarationsFrom(manifests) });
-  const store = new MemoryRecordMergeStore();
+  const store = new MemoryRecordMergeStore(options.now ? { now: options.now } : {});
   store.seedMerge({ id: MERGE, hostType: 'organization', survivorId: SURVIVOR, loserId: LOSER });
   const present = new Set(['organizations', ...Object.keys(participants)]);
   const changed: { mergeId: string; state: RecordMergeState }[] = [];
@@ -408,5 +410,72 @@ describe('runRecordMerge', () => {
     await runRecordMerge(MERGE, ok.deps);
     expect(told.at(-1)).toEqual({ mergeId: MERGE, state: 'completed', survivorId: SURVIVOR, loserId: LOSER });
     expect((await ok.store.load(MERGE))!.merge.state).toBe('completed');
+  });
+});
+
+describe('runRecordMerge — a step runs once (#2012)', () => {
+  /** The first batch of `orders` waits on a gate; every call is logged, whatever it moves. */
+  function gatedOrders(log: string[], rows: { left: number }) {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const inside = new Promise<void>((resolve) => (entered = resolve));
+    let first = true;
+    const participant = counterParticipant(log, 'orders', rows, {
+      onBatch: async () => {
+        if (!first) return;
+        first = false;
+        entered();
+        await gate;
+      },
+    });
+    return { participant, release, inside };
+  }
+
+  it('two runners on one merge (a stalled job redelivered while the first still runs): the step runs in one of them only', async () => {
+    const log: string[] = [];
+    const orders = gatedOrders(log, { left: 1 });
+    const h = harness({ orders: { phase: 'records', participant: orders.participant } }, { log });
+
+    const first = runRecordMerge(MERGE, h.deps);
+    await orders.inside;
+    // The redelivered job: the first runner holds the step and is alive.
+    await expect(runRecordMerge(MERGE, h.deps)).resolves.toBe('stopped');
+    orders.release();
+    await expect(first).resolves.toBe('completed');
+
+    expect(log.filter((entry) => entry.startsWith('orders:'))).toEqual(['orders:1', 'orders:0']);
+    expect(log.filter((entry) => entry === 'finalize')).toHaveLength(1);
+  });
+
+  it('a job redelivered after the merge completed re-runs no step', async () => {
+    const log: string[] = [];
+    const h = harness({ orders: { phase: 'records', participant: counterParticipant(log, 'orders', { left: 1 }) } }, { log });
+    await runRecordMerge(MERGE, h.deps);
+    const before = [...log];
+    await runRecordMerge(MERGE, h.deps);
+    expect(log).toEqual(before);
+  });
+
+  it('a step left running by a runner that died is refused until its claim stalls, then recovered', async () => {
+    const clock = { now: 5_000_000 };
+    const log: string[] = [];
+    const h = harness(
+      { orders: { phase: 'records', participant: counterParticipant(log, 'orders', { left: 1 }) } },
+      { log, now: () => clock.now },
+    );
+    await h.store.ensureSteps(MERGE, [
+      { moduleId: 'organizations', participationKey: HOST_STRUCTURE_STEP_KEY, phase: 'structure', trailing: false },
+      { moduleId: 'orders', participationKey: 'orders', phase: 'records', trailing: false },
+    ]);
+    // The dead runner's claim.
+    await h.store.claimStep({ mergeId: MERGE, moduleId: 'orders', participationKey: 'orders' }, ['running']);
+
+    await expect(runRecordMerge(MERGE, h.deps)).resolves.toBe('stopped');
+    expect(log.filter((entry) => entry.startsWith('orders:'))).toEqual([]);
+
+    clock.now += RECORD_MERGE_STEP_STALL_MS + 1;
+    await expect(runRecordMerge(MERGE, h.deps)).resolves.toBe('completed');
+    expect(log.filter((entry) => entry.startsWith('orders:'))).toEqual(['orders:1', 'orders:0']);
   });
 });
