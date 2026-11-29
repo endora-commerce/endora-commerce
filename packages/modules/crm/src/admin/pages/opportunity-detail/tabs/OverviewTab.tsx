@@ -1,15 +1,8 @@
-import { useId, type ReactNode } from 'react';
-import { InlineEdit, ReferenceText } from '@endora-commerce/admin-kit/components';
+import type { ReactNode } from 'react';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { OpportunityCustomFields } from '../../../components/OpportunityCustomFields.js';
-import { ReferenceField } from '../../../components/ReferenceField.js';
-import { useOrderStatusLabel } from '../../../lib/references.js';
-import { useOpportunityUpdate } from '../../../lib/use-opportunity-update.js';
+import { DescriptionFact, OpportunityFormSection } from '../edit-form.js';
 import type { OpportunityTabProps } from '../tabs.js';
-
-/** The description's limit — `opportunityCreateShape.description` in `@endora-commerce/contracts`. */
-const DESCRIPTION_MAX_LENGTH = 20_000;
 
 /**
  * The *Overview* tab of an Opportunity: what the deal is about — its
@@ -27,61 +20,23 @@ const DESCRIPTION_MAX_LENGTH = 20_000;
  */
 export function OverviewTab(props: OpportunityTabProps): ReactNode {
   const { opportunity, onChange } = props;
-  const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
-  const descriptionHeadingId = useId();
-  const update = useOpportunityUpdate(opportunity, onChange);
-  const stored = opportunity.description ?? '';
-  const orderStatusLabel = useOrderStatusLabel(props.orderStatuses);
 
   return (
     <div className="divide-y divide-border [&>*]:py-6 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-      <section aria-labelledby={descriptionHeadingId} className="space-y-3">
-        <h2 id={descriptionHeadingId} className="text-sm font-semibold tracking-tight">
-          {t('opportunity.field.description')}
-        </h2>
-        <InlineEdit<string>
-          label={t('opportunity.field.description')}
-          labelVisible={false}
-          canEdit={canWrite}
-          display={
-            stored ? (
-              <div className="max-w-prose">
-                <ReferenceText
-                  text={stored}
-                  references={opportunity.references}
-                  orderStatusLabel={orderStatusLabel}
-                />
-              </div>
-            ) : (
-              <p className="text-muted-foreground">
-                {canWrite ? t('opportunity.description.empty') : t('opportunity.description.emptyReadOnly')}
-              </p>
-            )
-          }
-          initial={(): string => stored}
-          unchanged={(draft): boolean => draft.trim() === stored.trim()}
-          save={(draft): Promise<void> =>
-            update({ description: draft.trim() === '' ? null : draft.trim() })
-          }
-          editor={({ id, draft, setDraft, busy, errorId, submit }): ReactNode => (
-            <ReferenceField
-              id={id}
-              rows={6}
-              value={draft}
-              maxLength={DESCRIPTION_MAX_LENGTH}
-              organizationId={opportunity.organization.id}
-              opportunityId={opportunity.id}
-              references={opportunity.references}
-              disabled={busy}
-              {...(errorId ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
-              onValueChange={setDraft}
-              onSubmitShortcut={submit}
-            />
-          )}
-        />
-      </section>
+      {/* `specs/193-admin-form-extensions/` WP-E4 — the description is a section of `opportunity.edit`. */}
+      <OpportunityFormSection
+        section="description"
+        fallback={
+          <DescriptionFact
+            opportunity={opportunity}
+            canEdit={canWrite}
+            onChange={onChange}
+            orderStatuses={props.orderStatuses}
+          />
+        }
+      />
 
       <OpportunityCustomFields opportunity={opportunity} canWrite={canWrite} onChange={onChange} />
     </div>

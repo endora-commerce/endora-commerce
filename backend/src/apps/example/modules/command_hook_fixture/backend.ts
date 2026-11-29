@@ -1,4 +1,4 @@
-import { ORGANIZATION_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
+import { OPPORTUNITY_HOOKABLE_ACTIONS, ORGANIZATION_HOOKABLE_ACTIONS, type OpportunityHookData } from '@endora-commerce/contracts';
 import {
   CommandHookRefusal,
   type AfterCommitContext,
@@ -85,6 +85,29 @@ function observe(hookId: string, marked: Set<string>) {
   };
 }
 
+/**
+ * `specs/193-admin-form-extensions/` WP-E4 — the same "row" on an
+ * Opportunity's create and edit (`crm.opportunity.create` / `.update`), on a
+ * marked title: the fixture's own audited write, committed with the
+ * Opportunity or not at all, named in the owner's one entry. The slice it was
+ * handed (`ctx.extension`) is never recorded, only that one came.
+ */
+function observeOpportunity(hookId: string) {
+  return async (ctx: CommandHookContext<OpportunityHookData>): Promise<void> => {
+    const { opportunity } = ctx.data;
+    if (!opportunity.title.startsWith(COMMAND_HOOK_FIXTURE_MARKER)) return;
+    await ctx.run({
+      action: 'command_hook_fixture.observe',
+      objectType: 'crm_opportunity',
+      objectId: opportunity.id,
+      async run() {
+        return { result: null, before: null, after: { hookId, extension: ctx.extension !== undefined } };
+      },
+    });
+    ctx.noteAuditChanges(['x_command_hook_fixture_observed']);
+  };
+}
+
 /** What a delivery saw, as names, codes, booleans and ids only (`audit-state.md` list 1). */
 function deliverCommand(ctx: AfterCommitContext<{ readonly organizationId: string }>, hookId: string): Command<null> {
   const tenant = getTenantContext();
@@ -132,6 +155,18 @@ export function registerModule(ctx: ModuleContext): void {
       on: ORGANIZATION_HOOKABLE_ACTIONS.register,
       phase: 'beforeCommit',
       handler: observe('observe-register', marked),
+    },
+    {
+      id: 'observe-opportunity-create',
+      on: OPPORTUNITY_HOOKABLE_ACTIONS.create,
+      phase: 'beforeCommit',
+      handler: observeOpportunity('observe-opportunity-create'),
+    },
+    {
+      id: 'observe-opportunity-update',
+      on: OPPORTUNITY_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: observeOpportunity('observe-opportunity-update'),
     },
     {
       id: 'deliver-create',

@@ -27,6 +27,8 @@ export interface OpportunityValueProps {
   canWrite: boolean;
   onChange: (next: OpportunityDetail) => void;
   reload: () => Promise<void>;
+  /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
+  label?: string;
 }
 
 /**
@@ -150,11 +152,11 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
       <div className="space-y-2">
         <div className="space-y-0.5">
           <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
-            {t('value.title')}
+            {props.label ?? t('value.title')}
           </h3>
           {/* A typed estimate is edited where it is read; a computed one is the documents'. */}
           <InlineEdit<string>
-            label={t('value.title')}
+            label={props.label ?? t('value.title')}
             labelVisible={false}
             canEdit={canWrite && !computed}
             display={figure}

@@ -11,6 +11,8 @@ export interface TagsSectionProps {
   canWrite: boolean;
   /** The Opportunity as the tagging endpoint answered it. */
   onChange: (next: OpportunityDetail) => void;
+  /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
+  label?: string;
 }
 
 /**
@@ -49,7 +51,7 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
   return (
     <div role="group" aria-labelledby={headingId} className="space-y-2">
       <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
-        {t('tags.section')}
+        {props.label ?? t('tags.section')}
       </h3>
       {opportunity.tags.length > 0 ? (
         <TagChips tags={opportunity.tags} />

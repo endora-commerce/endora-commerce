@@ -12,6 +12,8 @@ export interface AssigneeSectionProps {
   canWrite: boolean;
   /** The Opportunity as the assignment endpoint answered it. */
   onChange: (next: OpportunityDetail) => void;
+  /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
+  label?: string;
 }
 
 /**
@@ -30,7 +32,7 @@ export function AssigneeSection(props: AssigneeSectionProps): ReactNode {
   const { opportunity, canWrite, onChange } = props;
   const t = useTranslation('crm');
   const assignee = opportunity.assignee;
-  const label = t('assignment.label');
+  const label = props.label ?? t('assignment.label');
 
   return (
     <InlineEdit<string | null>

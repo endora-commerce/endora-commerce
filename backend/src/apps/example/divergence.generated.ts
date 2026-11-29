@@ -42,6 +42,34 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core keeps an Organization’s columns its own. This fixture adds one nullable column to `organizations`, for when the organization’s last note was written, through the generated schema-extension step an installed package would use: ledgered under the fixture’s id, never exposed on an admin read, and kept as orphaned with its values when the fixture is hard-uninstalled. No core column is changed, and nothing core runs reads it."
     },
     {
+      "key": "command-hook:command_hook_fixture:crm.opportunity.create#observe-opportunity-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "crm.opportunity.create",
+      "owner": "crm",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-opportunity-create"
+      },
+      "reason": "Core creates an Opportunity in one audited Command. This fixture takes part in that write only for an Opportunity whose title carries its marker: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. Any other title passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:crm.opportunity.update#observe-opportunity-update",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "crm.opportunity.update",
+      "owner": "crm",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-opportunity-update"
+      },
+      "reason": "The same hook on an Opportunity edit — every inline save, the admin PATCH and the port. On a marked title it writes its own audit entry inside the edit’s transaction; any other title passes through untouched."
+    },
+    {
       "key": "command-hook:command_hook_fixture:organization.create#deliver-create",
       "kind": "command-hook",
       "module": "command_hook_fixture",

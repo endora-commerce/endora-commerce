@@ -26,6 +26,17 @@ import type { OpportunityRecord } from './crm.js';
 export interface OpportunityHookData {
   readonly opportunity: OpportunityRecord;
   /**
+   * `specs/193-admin-form-extensions/` WP-E4 — the after-state's fields the
+   * record does not carry, so the opportunity field set's writers can project
+   * them for the field-rule check (FR-041). Additive hook data; in memory only,
+   * never in the outbox. `manualValue` is the stored manual amount, `null` when
+   * none was entered (the record's `value` is the effective one);
+   * `expectedCloseDate` is a calendar date, `YYYY-MM-DD`.
+   */
+  readonly description: string | null;
+  readonly expectedCloseDate: string | null;
+  readonly manualValue: string | null;
+  /**
    * Sorted names of the Opportunity's fields the write set (`create`) or
    * changed (`update`), among `assignedAdminUserId`, `currency`,
    * `customerAccountId`, `description`, `expectedCloseDate`, `manualValue`,

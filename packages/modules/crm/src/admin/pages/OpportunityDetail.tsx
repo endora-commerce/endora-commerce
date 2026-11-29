@@ -36,6 +36,7 @@ import { StageBar } from '../components/StageBar.js';
 import { errorMessage } from '../lib/labels.js';
 import { OpportunitySidebar } from './opportunity-detail/OpportunitySidebar.js';
 import { OpportunityTitle } from './opportunity-detail/OpportunityTitle.js';
+import { OpportunityEditForm } from './opportunity-detail/edit-form.js';
 import {
   DEFAULT_TAB_ID,
   EVENTS_TAB_ID,
@@ -65,7 +66,9 @@ function MetaSeparator(): ReactNode {
  * 1. **the header** — what it is called, its status, and one quiet line of who
  *    it is for and who holds it; *Delete* on the right. The title is edited
  *    where it is read, as every other field of the screen is
- *    (`specs/158-crm-opportunity-inline-editing/`) — there is no edit form;
+ *    (`specs/158-crm-opportunity-inline-editing/`) — there is no one Save; the
+ *    facts are laid out by the declared form `opportunity.edit`
+ *    (`specs/193-admin-form-extensions/` WP-E4);
  * 2. **two columns**, from the header down. On the left: the stage bar — where
  *    it is in the workflow and where it may go — then what became of the linked
  *    Orders after a move, then the tabs (declared as data in
@@ -154,11 +157,18 @@ export function OpportunityDetail(): ReactNode {
     }
   };
 
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — the slot fields' values come
+   * with the record, from exactly the modules whose slots the declared form
+   * renders (`?extensions=`); with none, the read is the one it always was.
+   * Set by the form once it knows them.
+   */
+  const extensionModules = useRef('');
   const reload = useCallback(async (): Promise<void> => {
     const current = ++sequence.current;
     setError(null);
     try {
-      const loaded = await crmApi.getOpportunity(id);
+      const loaded = await crmApi.getOpportunity(id, extensionModules.current);
       if (current === sequence.current) setOpportunity(loaded);
     } catch (failure) {
       if (current === sequence.current) {
@@ -168,6 +178,29 @@ export function OpportunityDetail(): ReactNode {
       if (current === sequence.current) setLoading(false);
     }
   }, [id, t]);
+
+  /**
+   * An answer of a write — an inline edit, a move, a tag — carries no
+   * `extensions`, and none of those writes changed a slot field: the values on
+   * screen stay until the next read.
+   */
+  const accept = useCallback((next: OpportunityDetailData): void => {
+    setOpportunity((previous) =>
+      next.extensions === undefined && previous?.extensions !== undefined && previous.id === next.id
+        ? { ...next, extensions: previous.extensions }
+        : next,
+    );
+  }, []);
+
+  /** A slot module that became present (or left) after the read: read again with the modules the form renders now. */
+  const onExtensionModules = useCallback(
+    (modules: string): void => {
+      if (extensionModules.current === modules) return;
+      extensionModules.current = modules;
+      void reload();
+    },
+    [reload],
+  );
 
   useEffect(() => {
     setOpportunity(null);
@@ -274,7 +307,7 @@ export function OpportunityDetail(): ReactNode {
 
   const onMoved = (result: OpportunityTransitionResult): void => {
     setRecent(result.propagation);
-    setOpportunity(result.opportunity);
+    accept(result.opportunity);
   };
 
   const onRetried = async (previousId: string, outcome: PropagationOutcome): Promise<void> => {
@@ -328,7 +361,7 @@ export function OpportunityDetail(): ReactNode {
         className="[&>div:first-child]:min-w-0 [&_h1]:flex-wrap"
         opportunity={opportunity}
         canWrite={canWrite}
-        onChange={setOpportunity}
+        onChange={accept}
         beside={
           <Badge className="shrink-0 font-medium" style={statusBadgeStyle(opportunity.status.color)}>
             {opportunity.status.name}
@@ -420,6 +453,21 @@ export function OpportunityDetail(): ReactNode {
         flexible one, so a facts column taller than the left one stretches the
         space under the tabs and never the gaps between the cards.
       */}
+      {/*
+        `specs/193-admin-form-extensions/` WP-E4 — the editable facts of the
+        sidebar and the Overview tab are the declared form `opportunity.edit`.
+      */}
+      <OpportunityEditForm
+        // The form holds staged slot values about one Opportunity; another one starts clean.
+        key={opportunity.id}
+        opportunity={opportunity}
+        canWrite={canWrite}
+        salesChannelName={salesChannelName}
+        orderStatuses={orderStatuses}
+        onChange={accept}
+        reload={reload}
+        onExtensionModules={onExtensionModules}
+      >
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_auto_1fr]">
         <Card className="min-w-0 lg:col-start-1">
           <CardContent>
@@ -457,7 +505,7 @@ export function OpportunityDetail(): ReactNode {
           opportunity={opportunity}
           canWrite={canWrite}
           salesChannelName={salesChannelName}
-          onChange={setOpportunity}
+          onChange={accept}
           reload={reload}
         />
 
@@ -481,7 +529,7 @@ export function OpportunityDetail(): ReactNode {
                 // A tab holds state about one Opportunity; another one starts clean.
                 key={opportunity.id}
                 opportunity={opportunity}
-                onChange={setOpportunity}
+                onChange={accept}
                 reload={reload}
                 orderStatuses={orderStatuses}
               />
@@ -493,6 +541,7 @@ export function OpportunityDetail(): ReactNode {
         </RecordTabs>
 
       </div>
+      </OpportunityEditForm>
 
       {/*
         Panels other modules add about this Opportunity as a whole. The zone
