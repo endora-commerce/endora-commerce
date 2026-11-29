@@ -1,5 +1,134 @@
 # @endora-commerce/mod-custom-fields
 
+## 0.113.0
+
+### Minor Changes
+
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- a3e5547: Organization and Customer custom fields can now be list filters (issue #1903), as order, quote
+  request, opportunity, project and task fields already could.
+
+  - `custom_fields`: the `organization` and `customer` entity types offer the _Use as list filter_
+    option (`listFilter: true` in `GET /api/v1/admin/custom-fields/entity-types`); a definition of
+    either type may set `listFilter`, which was refused with `422 list_filter_unsupported` before.
+  - `organizations`: `GET /api/v1/admin/organizations` takes `customFieldFilters` (the JSON shape
+    of `customFieldFiltersQueryParamSchema`), and the new
+    `GET /api/v1/admin/organizations/custom-field-filters` (`customers:read` or `customers:manage`)
+    answers the offered fields. The Organizations list screen shows them behind _More filters_ to
+    an administrator holding `custom_fields:read`.
+  - `customers`: `GET /api/v1/admin/customers` takes `customFieldFilters`, and the new
+    `GET /api/v1/admin/customers/custom-field-filters` (`customers:read`) answers the offered
+    fields. The Customers list screen shows them the same way.
+  - `customer_accounts`: `customerAccountAdminSearchPort.search()` applies the new
+    `customFieldCondition` criterion.
+
+  A filter narrows the list within the caller's reach — a sales representative still sees only the
+  Organizations and customers of their book — and the total and the pages are those of the narrowed
+  set. A field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it.
+  `organizationsModule()` and `customersModule()` take an optional `customFieldListFilter` option;
+  a composition that leaves it out offers no fields and refuses any filter it is sent.
+
+- 051e2e0: **A new customer field cannot be keyed `extensions`** (`specs/193-admin-form-extensions/` D-300.56, T126). The customer page sends the fields modules add to it under `extensions`, beside its flat custom-field bag (`PATCH /api/v1/admin/customers/:id/custom-fields`), so the key would be ambiguous there.
+
+  - Creating a **Customer** definition keyed `extensions` is refused with `422 CUSTOM_FIELD_KEY_RESERVED` (`details.key`, `details.entityType`), before anything is read or written. The definition form says so before it sends anything. Both sentences are in `en` and `pl`.
+  - Only the create, and only the customer entity: other record types, the `apply*` seam host-managed types are written through, the connector's key rename and the shared key grammar are unchanged. A stored customer field keyed `extensions` is not refused or migrated, and keeps working.
+
+  **Breaking change** for a deployment that creates a customer field keyed `extensions`: the create is now refused. **Upgrade note:** to use slots on the customer page, retire a customer field keyed `extensions`. Copy its values into a new field under another key if you need them, then delete it; a field's key cannot be changed after it is created. See _Upgrading an instance → A customer field keyed `extensions`_.
+
+- c57db86: **Two new record types** (issue #2005): _Opportunity note_ (`opportunity_note`, follows `crm`) and _Project note_ (`project_note`, follows `projects`), labelled in English and Polish on the **Custom fields** screen. Neither offers list filters, value carry, buyer input or Page Builder values. While its owner module is off, the type is not offered and its definitions are not changed; nothing is deleted.
+
+### Patch Changes
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c18ca59]
+- Updated dependencies [753b15f]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes
