@@ -2572,10 +2572,13 @@ WP-E2 (`projects`, T046 and T047) raised two points before writing code. The cod
   `description`, `value`, `startOn` and `visibility`. `projects.project.visibility_set` and
   `.viewers_set` are not hookable. `organizationIds` is also written by `organization_add`,
   `organization_remove`, `organizations_set` and `merge_reassign_organization`.
+  `projects.project.merge.structure` writes both `organizationIds` and `viewerIds`: it inserts the
+  loser's `project_organizations` and `project_viewers` rows into the survivor
+  (`project-merge-structure.command.ts`).
 - So under I-5 no field can accept `validation`, `requiredWhen` or `writePermission` without new
   hook data. A `writePermission` read from `changedFields` alone does not suffice either:
   `expectFieldSetWriters` asks the projection for every listed key in `after`, and the create's hook
-  data names no core field at all.
+  data names no core field but `organizationIds` (`project-hooks.ts`), and no value of any.
 - The admin detail edits only `description`, `startOn` and `visibility` (`OverviewTab.tsx`, three
   facts) plus the custom fields. `title` and `value` are set on create only.
 
@@ -2631,8 +2634,8 @@ WP-E2 (`projects`, T046 and T047) raised two points before writing code. The cod
   (T141):
   1. registered: `create`, `update`;
   2. ledgered, each "writes a field that accepts no server-enforced kind" (D-300.62):
-     `merge.finalize`, `visibility_set`, `viewers_set`, `organization_add`,
-     `organization_remove`, `organizations_set`, `merge_reassign_organization`;
+     `merge.finalize`, `merge.structure`, `visibility_set`, `viewers_set`, `organization_add`,
+     `organization_remove`, `organizations_set`, `merge_reassign_organization` (eight);
   3. not a write of the set: `custom_fields_update`, `merge.start` (it records the merge's
      choices and writes no Project field), and the rest the walk finds (the stage, member,
      attachment, link, note, close, reopen, delete, template and stage-alert Commands), each with
@@ -2640,6 +2643,18 @@ WP-E2 (`projects`, T046 and T047) raised two points before writing code. The cod
 
   The walk decides the final lists. An entry above that the walk shows to be wrong moves, with its
   reason.
+- **Template-literal actions.** R-27.8 does not cover them, and `projects` has some.
+  `dictionary-service.ts` builds `` `${actionPrefix}.create` ``, `.update`, `.delete` and
+  `` `${actionPrefix}.${archived ? 'archive' : 'restore'}` ``, where `actionPrefix` is destructured
+  from `this.definition`, whose type is `'projects.role' | 'projects.loss_reason'`. The two
+  definitions are object literals in `role-service.ts` and `loss-reason-service.ts`. The walk
+  resolves such an action as the product of every `actionPrefix` found in a definition object
+  literal in the owner's sources and every suffix, with both ternary branches. It is held to the
+  property's literal-union type: a prefix in the type but in no definition, or the reverse, fails
+  the test. Any other template literal still fails as unresolvable. The ten results,
+  `projects.role.{create,update,delete,archive,restore}` and
+  `projects.loss_reason.{create,update,delete,archive,restore}`, are listed as no write of the
+  set: they write dictionary rows, not a Project.
 
 **Rationale.**
 - Nothing in #2006, nor any deployment request on record, asks for a server-enforced rule on a
@@ -2660,7 +2675,8 @@ WP-E2 (`projects`, T046 and T047) raised two points before writing code. The cod
   types, add the values to `create`, `update` and `merge.start`, make `merge.finalize`
   rule-check-only, and widen `accepts`.
 - *A `writePermission`-only field projected from `changedFields`.* The writer helper asks for
-  values in `after`, and the create's hook data names no core field, so a create would escape it.
+  values in `after`, and the create's hook data names no core field but `organizationIds`, so a
+  create would escape it.
 - *Leave `create` and `update` unregistered and ledger them.* The slots ride on them, and
   registering them is the adoption step R-16 lists (item 3). With empty `writes` it costs nothing
   at runtime.
@@ -2686,8 +2702,8 @@ token on every write.
   the version and records an entry with no changed field.
 - The `afterCommit` row of `projects.project.update` is written for such a save, with
   `changedFields: []`, as the type already admits. No outbox shape changes.
-- The concurrency token is the body's `version` (`409 PROJECT_CHANGED`), not `If-Match`. D-300.59's
-  "under `If-Match`" reads "under the host's concurrency token", as FR-016 already words it.
+- The concurrency token is the body's `version` (`409 PROJECT_CHANGED`), not `If-Match`. D-300.59
+  now says "under the host's concurrency token", as FR-016 already words it.
 - This makes `projects.project.update` an inline host under `field-slots.md` §4: it locks before
   its hooks run and advances `version` on every write.
 
@@ -2748,11 +2764,16 @@ included, as the field's error. It keeps the draft and does not reload.
   value. `useProjectUpdate` reloads nothing today, so after a `PROJECT_CHANGED` the screen keeps a
   stale `version` and every later save is refused until the page is reloaded. For the slot save,
   T143 re-reads `GET /api/v1/admin/projects/:id?extensions=…` on `PROJECT_CHANGED`, hands the
-  result to `onChange` and keeps the draft with the conflict sentence. Whether the three core
-  facts adopt the same re-read is outside this feature. T143 may share the code path if their
-  tests stay unedited (SC-006).
+  result to `onChange` and keeps the draft with the conflict sentence.
+- **The core facts share it.** `useProjectUpdate` has the same defect for the three facts: after a
+  `409`, every later fact save is refused too. T143 therefore puts the re-read in one path, used by
+  the slot save and by `useProjectUpdate`. The existing `OverviewTab` tests stay unedited (SC-006).
+  A test that asserts the stale behaviour would be the one exception, and the merge request names
+  it if it exists. New tests prove a fact saves after a `409`.
 - **The release.** FR-080 (owner ruling D-300.5) requires `project.edit` in the same release, so
-  T143 blocks the release, not WP-E2's merge.
+  T143 blocks the release, not WP-E2's merge. The instrument is T080, the release gate. It requires
+  every FR-080 form to be declared and listed (`check:admin-forms`), `project.edit` included. T143
+  is owned as a WP-E2 follow-up, and the dependency graph orders it after E4.
 
 **Rejected.**
 - *Hold WP-E2 until #2048 merges.* The backend, the read wire and the create form do not depend on

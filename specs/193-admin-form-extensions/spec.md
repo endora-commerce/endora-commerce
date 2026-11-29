@@ -5,9 +5,9 @@
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-31); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 9 rulings D-300.17 to D-300.67
-(2026-11-28 and 29) are architect rulings too, recorded below. One question waits on the owner:
-whether to take the XV erasure carve-out drafted in R-29.2 now or with the organization scrub's move
-onto the bus (T127). The constitution amendment this feature drafted (XV, 4.6.0) was approved by
+(2026-11-28 and 29) are architect rulings too, recorded below. No question waits on the owner: the
+XV erasure carve-out drafted in R-29.2 was approved on #2039 on 2026-11-29, as constitution 4.7.0,
+taking effect in the release after 0.113.0 (T127). The constitution amendment this feature drafted (XV, 4.6.0) was approved by
 the owner on 2026-11-27 and merged in #2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
 replacement". The owner approved its direction, and the issue compares the approach with Magento 2,
@@ -530,7 +530,8 @@ alternatives are in R-30.
   On an inline-edit host, each slot field saves inline like a fact, as the designer's review chose
   under R-30.1 item 9. The batch **Save added fields** is withdrawn.
   - A slot field shows in display mode, as text, with *Edit*. *Save* sends
-    `PATCH { extensions: { <moduleId>: { <key>: value } } }` alone, under `If-Match`, through the
+    `PATCH { extensions: { <moduleId>: { <key>: value } } }` alone, under the host's concurrency
+    token (`If-Match` on the Opportunity, the body's `version` on a Project), through the
     host's update and its 409 draft handling. *Cancel* sends nothing.
   - **A slot schema MUST accept every one-key slice**, and a cross-key refinement MUST live in the
     hook's `write`, which refuses with `422 FIELD_SLOT_INPUT_INVALID` through the builder that
@@ -596,9 +597,9 @@ alternatives are in R-31.
   - `projects.project.create` and `.update` are registered with empty `writes`, so slots ride on
     them. `custom_fields_update` is not registered, because no route forwards `extensions` to it.
   - `projects`' derived writer test (D-300.49) ledgers the other writers of the set's fields as
-    writes of fields that accept no server-enforced kind (D-300.62). Those are `merge.finalize`,
-    `visibility_set`, `viewers_set`, `organization_add`, `organization_remove`, `organizations_set`
-    and `merge_reassign_organization`.
+    writes of fields that accept no server-enforced kind (D-300.62). Those are the eight
+    `merge.finalize`, `merge.structure`, `visibility_set`, `viewers_set`, `organization_add`,
+    `organization_remove`, `organizations_set` and `merge_reassign_organization`.
   - Widening a field on D-300.26's pattern is the route when a case asks (R-31.1).
 - **D-300.65** *(architect ruling, raised by WP-E2)*: A PATCH that carries `extensions` runs
   `projects.project.update` even when it names no core field. Its `changedFields` is then `[]`. It
