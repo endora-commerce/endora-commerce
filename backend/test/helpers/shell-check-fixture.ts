@@ -200,8 +200,30 @@ export interface ShellCheckFixture {
    * 2 — and only a fixture in that layout can tell.
    */
   installPdfmake: (bytes: number, layout?: PdfmakeLayout) => void;
+  /**
+   * A paid-modules checkout for `check-paid-admin-layers.sh`
+   * (`specs/193-admin-form-extensions/` FR-126): the four PIM modules, each an
+   * admin layer of one `src/admin/index.ts` and the two-config programme their
+   * packages use, over the checkout's `tsconfig.base.json`. A module given no
+   * source is left out; `dependencies` are written as its `devDependencies`.
+   * Returns the env for {@link ShellCheckFixture.run}: the checkout, and this
+   * repository as the one whose built packages and `tsc` the copy links.
+   */
+  installPaidModules: (modules: Readonly<Record<string, PaidModuleFixture | null>>) => Record<string, string>;
   cleanup: () => void;
 }
+
+/** One PIM module of {@link ShellCheckFixture.installPaidModules}. */
+export interface PaidModuleFixture {
+  readonly admin: string;
+  /** Written as the module's `devDependencies`. */
+  readonly dependencies?: readonly string[];
+  /** Written as the module's `dependencies`. */
+  readonly runtimeDependencies?: readonly string[];
+}
+
+/** The PIM modules the check requires. */
+export const PAID_PIM_MODULES = ['pim_akeneo', 'pim_ergonode', 'pim_pimcore', 'pim_unopim'] as const;
 
 /**
  * A fixture repository holding one clean source file and one clean docs page,
@@ -214,7 +236,7 @@ export function createShellCheckFixture(): ShellCheckFixture {
   writeFileSync(join(binDir, 'git'), FAKE_GIT, 'utf8');
   chmodSync(join(binDir, 'git'), 0o755);
   mkdirSync(join(root, 'scripts', 'lib'), { recursive: true });
-  for (const name of ['check-naming.sh', 'check-language.sh', 'check-pdfmake-footprint.sh']) {
+  for (const name of ['check-naming.sh', 'check-language.sh', 'check-pdfmake-footprint.sh', 'check-paid-admin-layers.sh']) {
     copyFileSync(join(SCRIPTS_DIR, name), join(root, 'scripts', name));
   }
   // Each script sources its shared libraries from beside itself — the read-size
@@ -306,6 +328,31 @@ export function createShellCheckFixture(): ShellCheckFixture {
     truncateSync(file, bytes);
   };
 
+  const installPaidModules = (modules: Readonly<Record<string, PaidModuleFixture | null>>): Record<string, string> => {
+    const base = 'paid-modules';
+    write(
+      `${base}/tsconfig.base.json`,
+      `${JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, skipLibCheck: true } })}\n`,
+    );
+    for (const [id, module] of Object.entries(modules)) {
+      if (module === null) continue;
+      const dir = `${base}/modules/${id}`;
+      const devDependencies = Object.fromEntries((module.dependencies ?? []).map((name) => [name, '*']));
+      const dependencies = Object.fromEntries((module.runtimeDependencies ?? []).map((name) => [name, '*']));
+      write(`${dir}/package.json`, `${JSON.stringify({ name: `@endora-commerce/mod-${id}`, type: 'module', dependencies, devDependencies })}\n`);
+      write(
+        `${dir}/tsconfig.json`,
+        `${JSON.stringify({ extends: '../../tsconfig.base.json', compilerOptions: { outDir: './dist', noEmit: true }, include: ['src/**/*'], exclude: ['src/admin/**/*'] })}\n`,
+      );
+      write(
+        `${dir}/tsconfig.ui.json`,
+        `${JSON.stringify({ extends: './tsconfig.json', compilerOptions: { rootDir: './src', noEmit: false, noEmitOnError: true, types: [] }, include: ['src/admin/**/*'], exclude: [] })}\n`,
+      );
+      write(`${dir}/src/admin/index.ts`, module.admin);
+    }
+    return { PAID_MODULES_DIR: join(root, base), ENDORA_PACKAGES_ROOT: dirname(SCRIPTS_DIR) };
+  };
+
   return {
     root,
     write,
@@ -319,6 +366,7 @@ export function createShellCheckFixture(): ShellCheckFixture {
     },
     nestCheckout,
     installPdfmake,
+    installPaidModules,
     withoutPerlIo: () => {
       const lib = join(root, 'perl5lib-without-perlio');
       mkdirSync(lib, { recursive: true });

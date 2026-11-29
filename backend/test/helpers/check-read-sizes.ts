@@ -6950,8 +6950,9 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // registries import, and is omitted rather than printed `0/0` when no
     // deployment ships one.
     // `specs/193-admin-form-extensions/` WP-E1: the first adopter's field set and two forms (re-recorded on a fresh worktree).
-    files: 913,
-    sites: 5,
+    // `specs/193-admin-form-extensions/` WP-P1: catalog's product field set and one host source (fresh worktree).
+    files: 914,
+    sites: 6,
     sources: ['manifest-index', 'module-admin'],
     conditionalSources: ['deployment-admin'],
   },

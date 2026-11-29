@@ -1,9 +1,11 @@
-import { rmSync } from 'node:fs';
+import { readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BASELINE_MODULE_SOURCE,
+  PAID_PIM_MODULES,
   createShellCheckFixture,
+  type PaidModuleFixture,
   type ShellCheckFixture,
 } from '../../helpers/shell-check-fixture.js';
 
@@ -601,5 +603,84 @@ describe('check-pdfmake-footprint.sh', () => {
     fixture.installPdfmake(15 * 1024 * 1024);
     const result = fixture.run('check-pdfmake-footprint.sh');
     expect(result.output).toMatch(/\[pdfmake-gate] read: files=\d+ sources=self-reported/);
+  });
+});
+
+/**
+ * `specs/193-admin-form-extensions/` FR-126, P-3 — the four paid PIM admin layers type-check and
+ * build against this checkout's built packages. Local, in no CI job (D-300.39): no runner of this
+ * repository has the private sibling checkout, so its absence is a notice and a pass — but a
+ * checkout that is there and lacks a PIM layer is a run that could not see its population (exit
+ * 2), and the checkout is never written to.
+ */
+describe('check-paid-admin-layers.sh', () => {
+  const clean = (): PaidModuleFixture => ({ admin: 'export const answer: number = 42;\n' });
+  const allClean = (): Record<string, PaidModuleFixture> => Object.fromEntries(PAID_PIM_MODULES.map((id) => [id, clean()]));
+
+  /** Every file under `dir` with its size and modification time — what a write would move. */
+  function snapshotOf(dir: string): string[] {
+    return readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const path = join(entry.parentPath, entry.name);
+        const stat = statSync(path);
+        return `${path} ${stat.size} ${stat.mtimeMs}`;
+      })
+      .sort();
+  }
+
+  it('passes with a notice when there is no paid-modules checkout', () => {
+    const result = fixture.run('check-paid-admin-layers.sh', [], { PAID_MODULES_DIR: join(fixture.root, 'nowhere') });
+    expect(result.status).toBe(0);
+    expect(result.output).toContain('notice: no paid-modules checkout');
+  });
+
+  it('exits 2 when the checkout is there and a PIM admin layer is not', () => {
+    const env = fixture.installPaidModules({ ...allClean(), pim_unopim: null });
+    const result = fixture.run('check-paid-admin-layers.sh', [], env);
+    expect(result.status).toBe(2);
+    expect(result.output).toContain('pim_unopim: no package');
+  });
+
+  // Each of the two runs below compiles four programs, one of them against `@endora-commerce/contracts`.
+  const COMPILES = 120_000;
+
+  it('passes when every layer type-checks and builds against this checkout’s built packages, and writes nothing into the checkout', () => {
+    // `PRODUCT_FIELD_SET` is this checkout's (193 WP-P1), and the fixture checkout installs
+    // nothing: the layer can only see it through the copy of this checkout's `dist`.
+    const env = fixture.installPaidModules({
+      ...allClean(),
+      pim_akeneo: {
+        admin: "import { PRODUCT_FIELD_SET } from '@endora-commerce/contracts';\nexport const id: string = PRODUCT_FIELD_SET.id;\n",
+        dependencies: ['@endora-commerce/contracts'],
+      },
+    });
+    const before = snapshotOf(env['PAID_MODULES_DIR']!);
+    const result = fixture.run('check-paid-admin-layers.sh', [], env);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('OK: 4 of 4 PIM admin layers');
+    expect(snapshotOf(env['PAID_MODULES_DIR']!)).toEqual(before);
+  }, COMPILES);
+
+  it('goes red on a layer that does not type-check, and names it', () => {
+    const env = fixture.installPaidModules({ ...allClean(), pim_pimcore: { admin: "export const answer: number = 'forty-two';\n" } });
+    const result = fixture.run('check-paid-admin-layers.sh', [], env);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('pim_pimcore: admin layer does not type-check or build');
+    expect(result.output).toContain('FAIL: pim_pimcore');
+  }, COMPILES);
+
+  it('reads a module’s dependencies too, not only its dev and peer dependencies', () => {
+    const env = fixture.installPaidModules({ ...allClean(), pim_ergonode: { ...clean(), runtimeDependencies: ['@endora-commerce/no-such-package'] } });
+    const result = fixture.run('check-paid-admin-layers.sh', [], env);
+    expect(result.status).toBe(2);
+    expect(result.output).toContain('@endora-commerce/no-such-package is not a package of');
+  });
+
+  it('exits 2 when a layer depends on a package this checkout does not have', () => {
+    const env = fixture.installPaidModules({ ...allClean(), pim_ergonode: { ...clean(), dependencies: ['@endora-commerce/no-such-package'] } });
+    const result = fixture.run('check-paid-admin-layers.sh', [], env);
+    expect(result.status).toBe(2);
+    expect(result.output).toContain('@endora-commerce/no-such-package is not a package of');
   });
 });

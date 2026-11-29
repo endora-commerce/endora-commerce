@@ -178,7 +178,7 @@ function compose(
     // mechanism correctly leaves a registered name alone.
     ...(withOwner ? Object.fromEntries(ownerNames.map((name) => [name, sink])) : {}),
   });
-  // `specs/193-admin-form-extensions/` WP-E1 — `organizations` registers its field set's writers,
+  // `specs/193-admin-form-extensions/` WP-E1, WP-P1 — `organizations` and `catalog` register their field sets' writers,
   // which a root with no form registry refuses; sealed against the composed module's declarations.
   const forms = generatedListForms([moduleId]);
   const composed = composeModules(
