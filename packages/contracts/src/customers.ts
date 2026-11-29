@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { organizationRoleRefSchema } from './organization-roles.js';
+import { ExtensionAttributesSchema } from './schema-extensions.js';
 
 /**
  * Customers (Klienci) module — feature 040.
@@ -278,6 +279,13 @@ export const adminCustomerDetailSchema = adminCustomerListItemSchema.extend({
   defaults: customerDefaultsSchema,
   /** Feature 055 — custom-field values captured on this customer. */
   customFieldValues: z.record(z.string(), z.unknown()).default({}),
+  /**
+   * `specs/193-admin-form-extensions/` FR-015, D-300.1 — the slot fields'
+   * values of the modules `?extensions=` named, per module id, as the
+   * organization detail carries them. Present only when the request named
+   * modules; a module that does not serve the customer is left out.
+   */
+  extensions: ExtensionAttributesSchema.optional(),
 });
 export type AdminCustomerDetail = z.infer<typeof adminCustomerDetailSchema>;
 

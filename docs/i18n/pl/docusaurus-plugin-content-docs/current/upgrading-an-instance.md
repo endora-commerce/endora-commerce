@@ -6141,7 +6141,15 @@ na który to pole pozwala. `catalog` deklaruje też zestaw pól produktu, `PRODU
 więc sekcje edytora produktu mogą przejść na niego od kolejnych wydań. Na razie nic nie renderuje się
 inaczej, a nadpisanie ani pole slotu nie może jeszcze wskazywać `product.edit`, dopóki edytor go nie
 renderuje. Klucze zestawu to istniejące ścieżki strefy `product.editor.field.after`, więc dla modułu,
-który do tej strefy coś dodaje, nic się nie zmienia. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
+który do tej strefy coś dodaje, nic się nie zmienia. **Strona klienta** renderuje zadeklarowany
+formularz `customer_account.edit` (#2046). Pola slotów modułów pojawiają się w sekcji *Additional
+details* i zapisuje je jedno Save strony: `PATCH /api/v1/admin/customers/:id/custom-fields` przyjmuje
+`extensions` obok wartości pól niestandardowych, edycja i tworzenie członka (`PATCH` i
+`POST /api/v1/admin/organizations/:id/members…`) również przyjmują `extensions`, a
+`GET /api/v1/admin/customers/:id` zwraca je dla `?extensions=<moduleId>`. Klucz `extensions` jest więc
+zarezerwowany w polach klienta, co jest zmianą łamiącą dla wdrożenia, które go używa: zob.
+[Pole klienta z kluczem `extensions`](#customer-field-extensions-key). Bez modułu ze slotem strona się
+nie zmienia. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
 wydaniu, więc na razie nie ma tam czego szukać. Polecenie, które ustawia `buyerSelfService: true`, co
 pomija kontrolę reguł pól dla własnego zapisu kupującego, musi mieć swoją akcję wymienioną w
 `buyerSelfServiceActions` w manifeście swojego modułu; każde inne szyna odrzuca błędem
@@ -6388,6 +6396,28 @@ MikroORM 6 wysyłał `in ()` i kończył się błędem.
 menedżerze encji migracji pakietu, a `Migration` z MikroORM 7 nie oferuje własnego konstruktora
 zapytań; instrukcję dla `addSql` zbuduj jako tekst albo jako `raw(sql, params)`, które strażnik ocenia
 w postaci wyrenderowanej.
+
+#### Pole klienta z kluczem `extensions` {#customer-field-extensions-key}
+
+Strona klienta w panelu administracyjnym przyjmuje teraz pola dodawane do niej przez moduły i zapisuje
+je w swoim dotychczasowym żądaniu pól niestandardowych (`PATCH /api/v1/admin/customers/:id/custom-fields`)
+pod kluczem `extensions`, obok pól niestandardowych. Ten klucz jest więc **zarezerwowany dla pól
+klienta**: nowe pole typu *Klient* z kluczem `extensions` jest odrzucane kodem
+`422 CUSTOM_FIELD_KEY_RESERVED`. Na instancji nic nie jest migrowane ani odrzucane przy starcie.
+
+- **Żadne pole klienta nie ma klucza `extensions`** — typowy przypadek. Nic nie trzeba robić. W tym
+  żądaniu `extensions` to zawsze wartości pól modułów, a wartość, która nie jest ich obiektem, jest
+  odrzucana kodem `422 VALIDATION_FAILED`.
+- **Pole klienta ma klucz `extensions`** (utworzone przed tym wydaniem). Nadal działa: w tym żądaniu
+  klucz wciąż oznacza to pole, a jego wartości zostają na miejscu. Dopóki ono istnieje, strona klienta
+  nie może zapisać pól dodanych przez moduły, a żądanie, które je wysyła, jest odrzucane kodem
+  `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. **Aby korzystać ze slotów na stronie klienta, wycofaj pole
+  klienta z kluczem `extensions`**: jeśli potrzebujesz jego wartości, utwórz nowe pole klienta z innym
+  kluczem i skopiuj je do niego, a następnie usuń pole `extensions` w **Polach niestandardowych**.
+  Klucza pola nie można zmienić po jego utworzeniu.
+
+Inne typy rekordów nie są objęte zmianą: żaden inny ekran nie wysyła płaskiej treści pól
+niestandardowych obok pól modułów.
 
 ## Instancja niespójna od początku
 

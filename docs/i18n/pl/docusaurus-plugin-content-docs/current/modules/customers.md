@@ -241,14 +241,14 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | `GET /api/v1/me/customer/quote-requests` | klient | Własna historia zapytań ofertowych |
 | `GET /api/v1/admin/customers` | administrator | Lista (ograniczona uprawnieniami). `customFieldFilters` — pola niestandardowe klienta oznaczone jako filtry listy, jako JSON, w kształcie przyjmowanym przez listy zamówień i projektów; pole, którego lista nie oferuje, daje `400 CUSTOM_FIELD_FILTER_UNAVAILABLE` z jego nazwą. Filtr zawęża to, do czego wywołujący ma dostęp, nigdy tego nie poszerza |
 | `GET /api/v1/admin/customers/custom-field-filters` | administrator (`customers:read`) | `{ data: CustomFieldListFilterField[] }` — pola niestandardowe klienta oznaczone jako filtry listy |
-| `GET /api/v1/admin/customers/:id` | administrator | Szczegóły |
+| `GET /api/v1/admin/customers/:id` | administrator | Szczegóły. `?extensions=<moduleId>[,…]` dołącza jako `extensions` wartości, które te moduły przechowują dla klienta (pola dodawane przez moduły na stronie klienta, `specs/193-admin-form-extensions/`); moduł, który nie obsługuje klienta, jest pomijany. Bez parametru odpowiedź się nie zmienia |
 | `POST /api/v1/admin/customers/:id/block` · `/unblock` | administrator | Blokowanie / odblokowanie |
 | `DELETE /api/v1/admin/customers/:id` · `POST .../restore` | administrator | Usunięcie miękkie / przywrócenie |
 | `POST /api/v1/admin/customers/:id/impersonate` | administrator | Rozpoczęcie logowania jako klient |
 | `POST /api/v1/admin/customers/:id/password-reset` | administrator | E-mail z linkiem do ustawienia hasła |
 | `POST/DELETE /api/v1/admin/customers/:id/organization` | administrator | Przypisanie do organizacji / odłączenie |
 | `PUT /api/v1/admin/customers/:id/customer-group` | administrator | Ustawienie / usunięcie grupy klientów |
-| `PATCH /api/v1/admin/customers/:id/custom-fields` | administrator | Scalenie wartości pól niestandardowych klienta (`customers:manage`); odrzucona wartość daje `422 CUSTOM_FIELD_VALUE_INVALID` i nic nie zapisuje |
+| `PATCH /api/v1/admin/customers/:id/custom-fields` | administrator | Scalenie wartości pól niestandardowych klienta (`customers:manage`); odrzucona wartość daje `422 CUSTOM_FIELD_VALUE_INVALID` i nic nie zapisuje. Klucz treści `extensions` niesie wartości pól dodawanych przez moduły na stronie klienta, według identyfikatora modułu, przekazywane do `customer.custom_fields.update`; klucz, którego nie przejmuje żaden obecny moduł, daje `422 COMMAND_EXTENSION_UNCLAIMED`. Gdy żadne pole klienta nie ma klucza `extensions`, wartość, która nie jest takim obiektem, daje `422 VALIDATION_FAILED`. Gdy pole klienta ma klucz `extensions` (utworzone przed zarezerwowaniem klucza), klucz oznacza to pole, a wysłane pod nim wartości modułów dają `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. Przy żadnej odmowie nic nie jest zapisywane |
 | `GET /api/v1/admin/customers/:id/addresses` | administrator | Tylko do odczytu: `{ organization, personal }` — książka organizacji oraz wiersze osobistej książki, których zadanie nie przeniosło, każdy z `mergeRefusal` |
 | `POST /api/v1/admin/customers/:id/addresses` | administrator | Wycofane: `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
 | `POST /api/v1/admin/customers/:id/vat-validate` | administrator | Walidacja numeru NIP/VAT |

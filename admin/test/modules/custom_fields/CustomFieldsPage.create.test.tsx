@@ -384,6 +384,30 @@ describe('CustomFieldsPage — creating a field in the definition form (issues #
     expect(screen.getByRole('form', { name: 'New field' })).toBe(editor);
   });
 
+  // `specs/193-admin-form-extensions/` D-300.56 — the server's reserved-key refusal is said at the
+  // key, in this module's own sentence, as a taken key is (#2046 review, item 11).
+  it('shows a reserved key at the key, in words, never as a code', async () => {
+    client.create.mockRejectedValue(
+      new ApiError(422, {
+        error: {
+          code: 'CUSTOM_FIELD_KEY_RESERVED' as never,
+          message: '"extensions" is reserved on customer fields.',
+          details: { key: 'extensions', entityType: 'customer' },
+        },
+      }),
+    );
+    const editor = await openCreate();
+    fillIdentity(editor, 'po_ref', 'PO');
+    submit(editor);
+    const sentence = EN['customFields.validation.keyReserved']!;
+    expect(await within(editor).findByText(sentence)).toBeInTheDocument();
+    const key = within(editor).getByLabelText('Key');
+    expect(key).toHaveAttribute('aria-invalid', 'true');
+    expect(key).toHaveAccessibleDescription(expect.stringContaining(sentence));
+    await waitFor(() => expect(key).toHaveFocus());
+    expect(within(editor).queryByText(/CUSTOM_FIELD_/)).toBeNull();
+  });
+
   it('shows a refusal about stored values at the audience', async () => {
     const message = 'Records already hold values under “po_ref”, left by a field that was deleted.';
     client.create.mockRejectedValue(

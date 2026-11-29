@@ -3,6 +3,7 @@ import type { Actor } from './actor.js';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { ERROR_CODES } from './errors.js';
 import { customFieldValuesSchema } from './custom-fields.js';
+import { EntityExtensionsInputSchema } from './schema-extensions.js';
 
 /**
  * Organization roles and organization permissions — the buyer's side of
@@ -188,6 +189,14 @@ export const adminDirectMemberToRoleRequestSchema = z
      * account is created.
      */
     customFieldValues: customFieldValuesSchema.optional(),
+    /**
+     * `specs/193-admin-form-extensions/` FR-013 as amended (D-300.57, T139) —
+     * the slot values of the modules hooked on `customer_account.create`, per
+     * module id, forwarded to the Command unchanged. A key no present hook
+     * module claims is refused `422 COMMAND_EXTENSION_UNCLAIMED` before
+     * anything is written.
+     */
+    extensions: EntityExtensionsInputSchema.optional(),
   })
   .strict();
 export type AdminDirectMemberToRoleRequest = z.infer<typeof adminDirectMemberToRoleRequestSchema>;

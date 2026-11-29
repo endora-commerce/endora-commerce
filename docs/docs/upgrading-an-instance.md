@@ -5885,7 +5885,16 @@ also declares the product field set, `PRODUCT_FIELD_SET` with the form `product.
 the product editor's sections can adopt it from the next releases on. Nothing renders differently
 yet, and an override or a slot cannot target `product.edit` until the editor renders it. Its keys are
 the existing `product.editor.field.after` zone paths, so a contributor to that zone changes nothing.
-Every other core form adopts in a later release, so look for nothing there yet. A Command that sets `buyerSelfService: true`,
+**The customer page** renders the declared form `customer_account.edit` (#2046). A module's slot
+fields show in an *Additional details* section and are saved by the page's one Save:
+`PATCH /api/v1/admin/customers/:id/custom-fields` takes `extensions` beside the custom-field values,
+the member profile edit and create (`PATCH` and `POST /api/v1/admin/organizations/:id/members…`)
+take `extensions` too, and `GET /api/v1/admin/customers/:id` answers them for
+`?extensions=<moduleId>`. The key `extensions` is therefore reserved on customer fields, which is
+breaking for a deployment that uses it: see
+[A customer field keyed `extensions`](#customer-field-extensions-key). With no slot module present,
+the page is unchanged. Every other core form adopts in a later release, so look for nothing there
+yet. A Command that sets `buyerSelfService: true`,
 which skips the field-rule check for a buyer's own write, must have its action listed in its module's
 manifest `buyerSelfServiceActions`; the bus refuses any other with
 `UndeclaredBuyerSelfServiceActionError` before anything is written.
@@ -6120,6 +6129,28 @@ list. The tenant filters answer an empty organization set with an always-false c
 package migration's entity manager, and MikroORM 7's `Migration` offers no query builder of its own;
 build the statement for `addSql` as text or as `raw(sql, params)`, which the guard judges as it is
 rendered.
+
+#### A customer field keyed `extensions` {#customer-field-extensions-key}
+
+The customer page in the Admin UI now takes fields that modules add to it, and it saves them in its
+existing custom-field request (`PATCH /api/v1/admin/customers/:id/custom-fields`) under the key
+`extensions`, beside the custom fields. That key is therefore **reserved on customer fields**: a new
+*Customer* field keyed `extensions` is refused with `422 CUSTOM_FIELD_KEY_RESERVED`. Nothing on your
+instance is migrated or refused at boot.
+
+- **No customer field is keyed `extensions`** — the usual case. Nothing to do. On that route,
+  `extensions` is always the module fields' values, and a value that is not an object of them is
+  refused with `422 VALIDATION_FAILED`.
+- **A customer field is keyed `extensions`** (created before this release). It keeps working: on that
+  route the key still means that field, and its values stay where they are. While it exists, the
+  customer page cannot save the fields modules add, and a request that sends them is refused with
+  `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. **To use slots on the customer page, retire a customer
+  field keyed `extensions`**: if you need its values, create a new customer field under another key
+  and copy them into it, then delete the `extensions` field on **Custom fields**. A field's key cannot
+  be changed after it is created.
+
+Other record types are not affected: no other screen sends a flat custom-field body beside module
+fields.
 
 ## An instance that is mixed from the start
 
