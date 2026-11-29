@@ -221,8 +221,38 @@ function propertyLiterals(files: readonly string[]): Map<string, Set<string>> {
   return out;
 }
 
+/**
+ * The string-literal union a property is declared with
+ * (`actionPrefix: 'projects.role' | 'projects.loss_reason'`), per property
+ * name, from every interface and type literal in the sources.
+ */
+function propertyUnions(files: readonly string[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const file of files) {
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      if (ts.isPropertySignature(node) && node.type !== undefined) {
+        const name = nameOf(node.name);
+        const members = ts.isUnionTypeNode(node.type) ? node.type.types : [node.type];
+        const literals = members.map((member) =>
+          ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal) ? member.literal.text : null,
+        );
+        if (name !== undefined && literals.every((literal) => literal !== null)) {
+          out.set(name, new Set([...(out.get(name) ?? []), ...(literals as string[])]));
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return out;
+}
+
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((value) => b.has(value));
+
 function walk(): Walk {
   const assigned = propertyLiterals(sourceFiles(BACKEND));
+  const unions = propertyUnions(sourceFiles(BACKEND));
   const actions = new Map<string, string[]>();
   const unresolved: string[] = [];
   const helpersSeen = new Set<string>();
@@ -280,9 +310,15 @@ function walk(): Walk {
       if (ts.isIdentifier(expression)) {
         const bound = constants.get(expression.text);
         if (bound !== undefined) return resolve(bound, depth + 1);
+        // A destructured name resolves through the definition object
+        // literals that give its property a value, held to the property's
+        // literal-union type: a prefix in the type and in no definition, or
+        // the reverse, leaves it unresolved (R-31.1).
         const property = destructured.get(expression.text);
         const values = property === undefined ? undefined : assigned.get(property);
-        return values === undefined || values.size === 0 ? null : [...values].sort();
+        const declared = property === undefined ? undefined : unions.get(property);
+        if (values === undefined || values.size === 0 || declared === undefined || !sameSet(values, declared)) return null;
+        return [...values].sort();
       }
       return null;
     };
