@@ -2021,6 +2021,17 @@ function adminMemberPackages(input: PlanInput): {
     const declared = range(name);
     if (declared !== null) devDependencies.push([name, declared]);
   }
+  // #1955 — the React types the shell is built against (its own
+  // devDependencies), so the member's `typecheck` resolves `react` in the
+  // template's `.tsx` and in every overlay admin layer. Read off the shell, as
+  // every other range here is. They are not a build input, so a shell that
+  // declares none leaves them out rather than omitting the member.
+  for (const name of ['@types/react', '@types/react-dom'] as const) {
+    const declared = input.adminRanges.get(name);
+    if (declared !== undefined && declared.length > 0 && !declared.startsWith('workspace:')) {
+      devDependencies.push([name, declared]);
+    }
+  }
   return {
     dependencies: [...dependencies].sort(([a], [b]) => a.localeCompare(b)),
     devDependencies: devDependencies.sort(([a], [b]) => a.localeCompare(b)),

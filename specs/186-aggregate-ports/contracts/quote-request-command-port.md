@@ -30,7 +30,7 @@ not active, lacks `rfqs:handle` or does not reach the request's Organization wit
 | `assign(id, { adminUserId }, options?)` | `quote_request.assign` | `POST …/:id/assign` | H-in | none |
 | `approve(id, input, options?)` | `quote_request.approve` | `POST …/:id/approve` | H-in | optional `note-added`, `approved` entry, `approved` notification records, kick, `rfq.approved.v1` |
 | `cancel(id, { reason }, options?)` | `quote_request.cancel` | `POST …/:id/cancel` | H-in | `canceled` entry (with the reason), `canceled` notification records, kick, `rfq.canceled.v1` |
-| `sendDocument(id, input, options?)` | `quote_request.send_document` | `POST …/:id/pdf/send` (T004: the path is `/pdf/send`) | C | the render may first run `quote_request.set_document_template` when an explicit template differs from the remembered one — on both paths; the per-administrator rate limit is the route's alone |
+| `sendDocument(id, input, options?)` | `quote_request.send_document` | `POST …/:id/pdf/send` (T004: the path is `/pdf/send`) | C | the render may first run `quote_request.set_document_template` when an explicit template differs from the remembered one — on both paths; from the port it carries the call's `source` and `extensions` (issue #1922), so both entries record `source` and an unclaimed key is refused before the template is written — should either action become hookable, a template-changing call needs each key claimed on both; the per-administrator rate limit is the route's alone |
 
 **`update` runs `quote_request.modify` only.** The contract's "`quote_request.patch_draft` (draft)" was
 wrong: `patch_draft` is the **buyer's** draft edit (`RfqService.patchDraft`, `PATCH /api/v1/quote-requests/:id`),

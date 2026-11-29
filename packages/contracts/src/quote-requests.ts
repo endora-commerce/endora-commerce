@@ -1339,6 +1339,12 @@ export interface QuoteRequestCommandPort {
    * `422 QUOTE_REQUEST_PDF_TOO_LARGE`, `502 QUOTE_REQUEST_PDF_SEND_FAILED`), and
    * with `document_templates` off it answers 503 `MODULE_DISABLED`. The
    * per-administrator rate limit belongs to the route and does not apply here.
+   * An `input.templateId` that differs from the remembered template first runs
+   * `quote_request.set_document_template`, which receives the same `source`
+   * and `extensions` (issue #1922): both entries record `source`, and an
+   * unclaimed key is refused by that first Command, before the template is
+   * written. Should either action become hookable, a call that changes the
+   * template needs each key claimed on both.
    */
   sendDocument(
     id: string,

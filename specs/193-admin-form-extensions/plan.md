@@ -43,7 +43,8 @@ its existing scope-aware `EditorField`.
 - **Primary Dependencies**: existing only. These are Zod, Fastify, MikroORM 7, ioredis pub/sub, and
   the platform's command hooks (176), entity-extension loaders (187) and `ModuleOrigin` (189).
   **No new runtime dependency.**
-- **Storage**: one new table, `custom_field_form_layout_overrides` (owned by `custom_fields`).
+- **Storage**: two new tables, both owned by `custom_fields`: `custom_field_form_layout_overrides`
+  and its operation rows, `custom_field_form_layout_operations` (D-300.43).
   Slot data lives in contributors' side tables and D2 columns. The example fixture overlay has one
   side table.
 - **Testing**: Vitest unit tests for contracts, the platform, admin-kit and the CLI. Backend contract
@@ -132,12 +133,12 @@ docs/docs/architecture/admin-form-extensions.md (+pl), customisation-ladder.md (
 | 3 | **B2** | platform | `adminReads` loaders; `?extensions=` reads them; collision refusal | A, B |
 | 3 | **C** | admin-kit | Effective-forms provider; layout; `DeclaredFormProvider` and `DeclaredFormSection`; slots; controls; client rules; submission; error mapping | A, B |
 | 4 | **E1** | organizations | First adopter: field set and two forms, writers, `extensions` body, render swap | B, B2, C |
-| 5 | **E2** | projects | Two forms; `?extensions=` wire on the detail read | E1 |
-| 5 | **E3** | customers / customer_accounts | `customer_account` field set (owned by `customer_accounts`) and the `customer.edit` form (declared by `customers`); wire; render swap | E1, H1 |
+| 5 | **E2** | projects | Presentation-only `project` set (D-300.64); `project.create` and its swap; `extensions` to `projects.project.update` and `.create` (D-300.65, D-300.66); `?extensions=` on the detail read and the `PATCH`. `project.edit` and the detail swap follow #2048 (T143, D-300.67) | E1; T143 after E4 |
+| 5 | **E3** | customers / customer_accounts | `customer_account` field set (owned by `customer_accounts`) and the `customer_account.edit` form (declared by `customers`); wire; render swap | E1, H1 |
 | 5 | **E4** | crm | Two opportunity forms; wire; render swap | E1, H2 |
-| 5 | **P1** | catalog | `PRODUCT_FIELD_SET`, `product.edit`, writers (scoped, rule-check-only `product.bulk_update.item`); record snapshots; paid-layer build script | E1, H3 |
-| 6 | **P2 – P6** | catalog | Section MRs: Content, Availability, Identity, Categories, Media | P1 (in order) |
-| 7 | **P7** | catalog | Attributes family | P6 |
+| 5 | **P1** | catalog | `PRODUCT_FIELD_SET`, `product.edit`, writers (scoped, rule-check-only `product.bulk_update.item`; `urlKey` on create), the unregistered-writer ledger and its derived test (D-300.49); record snapshots; paid-layer build script | E1, H3 |
+| 6 | **P2 – P6** | catalog | Section MRs: Content (registers `product.duplicate` as a scoped `create` writer, `scoped_values.copy_to_channels`, `url_keys.update`; widens `name`, `description`, `urlKey`), Availability (registers `scopes.update`; widens `status`), Identity, Categories, Media (D-300.35) | P1 (in order) |
+| 7 | **P7** | catalog | Attributes family: `ProductUpdateHookData.changedAttributeKeys`, `product.attribute_values.rename_key` writer, language maps projected as arrays; widens `attributeValues.*` (D-300.35) | P6 |
 | 5 | **L1** | custom_fields | Table and migration, entity, Commands (set, reset, rekey), routes, port, cache and invalidation, permission, errors, i18n | B |
 | 6 | **L2** | custom_fields | The operator screen, palette, sidebar | L1, C |
 | 6 | **F** | admin-shell + `_lifecycle` | `/platform/form-extensions` screen and palette action | B |

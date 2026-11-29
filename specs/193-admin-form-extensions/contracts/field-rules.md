@@ -59,8 +59,12 @@ fieldSets(entries: readonly {
   `changed` (for `writePermission`, D-300.4) — so `project` may instead return
   `{ after, changed: readonly string[] }`. One of `before` or `changed` is required on update.
 - **Every bus write of a field that accepts a server-enforced kind is a writer of it**
-  (constitution 4.6.0 XV, D-300.3). That is what XV needs, and I-5 with `accepts-unenforceable`
-  enforces it: a kind is invited only on a field every writer of which projects it. A Command that
+  (constitution 4.6.0 XV, D-300.3). That is what XV needs. Two instruments hold it.
+  `accepts-unenforceable` (`seal.ts`) refuses a server-enforced kind only when **no** registered
+  writer lists the key, so it cannot see an unregistered Command. The owner's derived writer test
+  (D-300.49) holds completeness: every action its sources hand the bus, and every published port
+  write on a caller's `EntityManager`, is a registered writer, ledgered, or listed as no write of
+  the set. A Command that
   writes such a field and is not a declared hookable action is registered as a rule-check-only
   writer (D-300.27). In `organizations` this covers `organization.update`,
   `organization.merge.finalize` and `organization.personal.provision`. Bus writes of fields that
