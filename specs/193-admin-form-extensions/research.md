@@ -1805,3 +1805,134 @@ returns, so it recomputes exactly when the cache reloads. Freshness on a lost su
 bounded by one TTL, 60 seconds, as SC-008 means. This is WP-L1's approach on #2044.
 
 **Rejected.** *Two TTLs, each halved.* That gives the same bound with two numbers to keep in step.
+
+## R-29: Phase 7 rulings (D-300.53 to D-300.58, architect rulings, 2026-11-29)
+
+WP-E3 (customers and customer_accounts, branch `feat/193-e3`, head `22729bee6`) raised six points.
+The code cited is `packages/contracts/src/customer-account-form.ts`,
+`packages/modules/customers/src/backend/routes.admin.ts` and
+`backend/test/helpers/generated-list-forms.ts` on that branch.
+
+### R-29.1: The form id (D-300.53)
+
+**Decision.** `customer_account.edit`, as WP-E3 named it. `AdminFormDeclarationSchema` requires a
+form id of `<fieldSetId>.<form>`. The set's id follows the record its owner writes: the Commands
+are `customer_account.*` with `objectType: 'customer_account'`, the hookable actions are
+`CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS`, and the module is `customer_accounts`. The custom-field host
+key `customer` (`validateAndMerge('customer', …)`) is a binding of `custom_fields`, a namespace of
+its own. FR-080's `customer.edit` predates the schema rule, and FR-080, `plan.md` and T048 are
+corrected.
+
+**Rejected.** *Rename the set `customer`.* The id is a frozen identity (contract surface), and it
+would name the set after a screen, and after another module's binding key, instead of after its
+record.
+
+### R-29.2: The customer erasure and the XV carve-out (D-300.54)
+
+**Measured.** `customer_account.anonymized` is a bus Command, the retention sweep's erasure, and it
+writes `email`, `firstName` and `lastName`. Unlike the organization scrub of D-300.32, it is
+already on the bus, so XV's "every write the Command Bus runs" reaches it. WP-E3 therefore invites
+no server-enforced kind on the set. Registering the erasure as a writer would make erasure
+refusable, and inviting a kind without it would leave a bus write the rule does not bind.
+
+**Decision.** Accepted as it stands, because it is compliant: with no server-enforced kind, there
+is nothing for XV to bind. The cost is that no deployment can tighten a customer's profile fields
+yet. The carve-out is drafted now rather than later, because the case is concrete, and it is not
+merged here. The text for the owner (Governance step 4) follows.
+
+**Draft: constitution 4.6.0 → 4.6.1 (PATCH), Principle XV, the *Core forms* bullet.** After the
+sentence "A rule that narrows validation MUST be enforced on every write the Command Bus runs for
+that entity, never only in the form.", insert:
+
+> The one exception is an erasure: a Command that its owning module declares as removing or
+> overwriting personal data to meet a legal or retention obligation. A narrowed rule never refuses
+> an erasure, and the erasure still runs through the Command Bus and is audited (Principle XIII).
+
+Sync Impact Report lines for the draft:
+
+```
+Version change: 4.6.0 → 4.6.1
+Rationale: PATCH. Principle XV's enforcement sentence gains one stated exception, for an
+erasure that its owning module declares, which no narrowed rule may refuse. No compliant work
+becomes non-compliant, and no new obligation is added; the erasure stays under XIII.
+Modified sections: XV. Untouched Core & Per-Deployment Overlay, the "Core forms" bullet.
+Templates requiring updates: none.
+```
+
+- **On the bump.** The coordinator asked for a PATCH. By this constitution's own precedent, a
+  sentence that changes what a MUST covers has been called MINOR (the "Not PATCH: …" lines of the
+  earlier Sync Impact Reports). A narrowing that adds no obligation is a defensible PATCH. The owner picks, and
+  the text is the same either way.
+- **What is deliberately left out.** R-27.1 and R-27.9 (d) also found writes that move or restore
+  stored values without changing them: the bulk undo, the operator layer's `rekey`, and catalog's
+  `renameValueKey`. The owner approved an erasure carve-out only, so the draft covers erasure only.
+  If the owner wants those covered too, the optional second sentence is: "A Command that restores a
+  state this rule admitted, or moves stored values to a new key without changing them, is a
+  reversal and not a write of new values." That needs its own sign-off, and it is not proposed by
+  default.
+- **After sign-off (T128).**
+  - `customer_accounts` declares `customer_account.anonymized` an erasure, through a field-set
+    registration entry `erasures: [ref]` that the seal accepts beside a server-enforced kind.
+  - The derived writer test (D-300.49) gains a fourth class, "erasure".
+  - The profile fields widen to `validation` and `writePermission` where every other writer
+    projects them.
+  - The organization scrub of D-300.32, once it moves onto the bus as #2039 asks, is declared the
+    same way.
+
+**Rejected.**
+- *Register the erasure as a writer now.* A deployment's rule could then refuse a legal erasure.
+- *Wait for the organization scrub to move first.* The customer erasure is already the on-bus
+  case, and nothing is gained by waiting.
+
+### R-29.3: A slot-only section (D-300.55)
+
+**Decision.** Confirmed. `CustomerDetail` edits no profile field, because the organization's member
+dialog does, so the form's one section, `details`, declares no core key and exists for slots that
+are saved with the page's custom fields in one request (FR-016). A section with an empty `keys` is
+valid declaration data. `formLayout` drops a section with no item (`field-slots.md` §5 step 4), so
+the section renders only while a slot is in it. That matches the page's behaviour, and no
+placeholder is needed.
+
+### R-29.4: `extensions` on the flat custom-field body (D-300.56)
+
+**Measured.** `PATCH /api/v1/admin/customers/:id/custom-fields` has always taken the flat
+custom-field bag, keyed by definition key. WP-E3 reads `extensions` as the slot envelope only when
+its value is a plain object, on the ground that no customer custom-field value is an object
+(`page_builder` is refused on this entity). That is correct today. But it leaves a definition keyed
+`extensions` ambiguous on this route, and it would turn into a silent misreading the day an
+object-valued field type reaches customers.
+
+**Decision.** Make the key unambiguous instead of guessing from the value's type.
+- `custom_fields` reserves the definition key `extensions` on every entity, and refuses it at
+  definition time (`422`, a new refusal code beside the existing key validation).
+- The route reads `extensions` as the envelope whatever its value. A non-object answers `422`
+  through `EntityExtensionsInputSchema`.
+- `splitCustomFieldPatch` drops the plain-object test.
+
+The break is small: only a definition keyed `extensions` is affected, and the changeset says so
+with a **Breaking change** paragraph and an upgrade note (rename such a definition before
+upgrading). The owner's guidance is to break early while adoption is low.
+
+**Rejected.**
+- *Keep the value-type heuristic.* It is right today and wrong silently later.
+- *An envelope body `{ values, extensions }`.* That breaks every caller of the route, not one
+  unlikely definition key, and the other adopting hosts put `extensions` beside their own fields
+  in the same way.
+
+### R-29.5: The member routes (D-300.57)
+
+**Decision.** Confirmed. The profile route is organizations'
+`PATCH /api/v1/admin/organizations/:id/members/:customerAccountId`, which writes
+`customer_account.update_profile` and now accepts `extensions`, forwarded to the Command, as every
+adopting host's body does. It is additive. The member create `POST` is unchanged. No declared
+`create` form of the `customer_account` set exists, so no slot can be rendered on create yet, and
+`extensions` there would be an input with no producer. A future member-create form adds it in the
+work package that declares the form.
+
+### R-29.6: The shared test helper (D-300.58)
+
+**Decision.** Confirmed. `generated-list-forms.ts` drops a form whose field set the root does not
+compose. A root that composes `customers` without `customer_accounts` is reachable only in a test,
+because `customers` depends on the set's owner (FR-083), so a real composition always has the set.
+The filter is keyed on the set's id, so a form whose set is composed is never dropped, and every
+refusal the seal makes about a composed set still fires.

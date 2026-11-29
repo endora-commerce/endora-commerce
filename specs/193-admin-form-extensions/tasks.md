@@ -108,7 +108,7 @@ the merge request that changes their inputs.
 - [ ] T047 Add `project-form.ts`, the manifest, writers, body fields, the read wire, and the swap of the `ProjectCreate.tsx` and detail editable sections.
 
 ### WP-E3 customers / customer_accounts (FR-083)
-- [ ] T048 [T] Field-set and writer tests for the `customer_account` set (owner `customer_accounts`) and the `customer.edit` form (declared by `customers`), including the dependency check. Contract tests for `PATCH /api/v1/admin/customers/:id/custom-fields` and the profile route with `extensions`. A test that the existing `CustomerDetail` behaviour is unchanged. `expectFieldSetWriters` cases for `customer_account.register_standalone` and `customer_account.register_social` as rule-check-only writers: skipped under `buyerSelfService`, bound for a system caller that omits it (D-300.33, R-26.8).
+- [ ] T048 [T] Field-set and writer tests for the `customer_account` set (owner `customer_accounts`) and the `customer_account.edit` form (declared by `customers`), including the dependency check. Contract tests for `PATCH /api/v1/admin/customers/:id/custom-fields` and the profile route with `extensions`. A test that the existing `CustomerDetail` behaviour is unchanged. `expectFieldSetWriters` cases for `customer_account.register_standalone` and `customer_account.register_social` as rule-check-only writers: skipped under `buyerSelfService`, bound for a system caller that omits it (D-300.33, R-26.8).
 - [ ] T049 Add `customer-account-form.ts`, the manifests of both modules, the writers on the H1 actions, `register_standalone` and `register_social` as rule-check-only writers of the `customer_account` set (D-300.33, R-26.8), the read wire, and the swap.
 
 ### WP-E4 crm
@@ -227,6 +227,12 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [ ] T123 [T] (WP-L1, #2044) `rowInForce` does not apply an operator `hidden` or `readOnly` on a field effectively required on a create form, from the current composition and presence; the detail lists it as `no-longer-accepted`; a test switches a tightening module on and off over such a row (D-300.51).
 - [ ] T124 [T] (WP-L1, #2044) `FormRegistry`'s effective-forms memo is keyed on the identity of the array `listAll()` returns, and the cache alone owns the 60-second TTL; a test shows a row reaching the response within one TTL after a lost subscription (D-300.52).
 - [ ] T125 (WP-DOC) `docs/docs/architecture/command-bus.md` § *Reversibility & undo* names the operator-layout operation store beside `catalog_bulk_operations`, and corrects the bulk-edit undo path to `/api/v1/admin/catalog/bulk-operations/:id/undo` (D-300.43).
+
+## Phase 7 ruling follow-ups (D-300.53 to D-300.58, R-29)
+
+- [ ] T126 [T] (WP-E3) `custom_fields` refuses a definition keyed `extensions` on every entity (a red test per entity binding); `PATCH /api/v1/admin/customers/:id/custom-fields` reads `extensions` as the slot envelope whatever its value, `422` for a non-object; the plain-object heuristic in `splitCustomFieldPatch` goes; a changeset with a **Breaking change** paragraph and an upgrade note (rename a definition keyed `extensions` before upgrading) (D-300.56).
+- [ ] T127 (owner) Sign off, or amend, the XV erasure carve-out drafted in R-29.2 (Governance step 4). It is not merged by this feature (D-300.54).
+- [ ] T128 [T] (after T127) `customer_accounts` declares `customer_account.anonymized` an erasure; the derived writer test (D-300.49) gains a fourth class, "erasure", that the seal admits beside a server-enforced kind; the profile fields widen to `validation` and `writePermission` where every other writer projects them (D-300.54).
 
 ## Dependencies (summary)
 

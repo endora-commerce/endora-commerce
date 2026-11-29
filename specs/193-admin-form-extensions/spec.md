@@ -5,7 +5,8 @@
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-28; R-27
 arrives with `spec/193-p1-rulings`); the phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the
-phase 3 to 6 rulings D-300.17 to D-300.52 (2026-11-28) are architect rulings too, recorded below.
+phase 3 to 7 rulings D-300.17 to D-300.58 (2026-11-28 and 29) are architect rulings too, recorded
+below.
 No question is open. The constitution amendment this feature drafted (XV, 4.6.0) was approved by
 the owner on 2026-11-27 and merged in #2007 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
@@ -348,6 +349,42 @@ The reasoning and the rejected alternatives are in R-28.
   the 60-second TTL. `FormRegistry`'s effective-forms memo is keyed on the identity of the array
   `listAll()` returns, so SC-008's freshness is bounded by one TTL, not by the TTL plus the memo's
   age (R-28.5).
+
+### Phase 7 architect rulings *(D-300.53 to D-300.58, 2026-11-29, raised by WP-E3)*
+
+None of these changes an owner answer, so none needs one. D-300.54 includes a constitution text
+for the owner's sign-off (Governance step 4), which this feature does not merge. The reasoning and
+the rejected alternatives are in R-29.
+
+- **D-300.53** *(architect ruling, raised by WP-E3)*: The form id is `customer_account.edit`. A form
+  id is `<fieldSetId>.<form>`, and the field set keeps the id of the record its owner writes
+  (`customer_account`, the `objectType` of its Commands). The custom-field host key `customer` is
+  `custom_fields`' namespace, not the field set's. FR-080, `plan.md` and T048 are corrected
+  (R-29.1).
+- **D-300.54** *(architect ruling, raised by WP-E3)*: Presentation kinds only on the
+  `customer_account` set is accepted for now, because it is compliant: no field invites a
+  server-enforced kind, so XV has nothing to bind on `customer_account.anonymized`. The XV erasure
+  carve-out, which the owner approved in principle on #2039, is drafted now (R-29.2), because the
+  customer erasure is already a bus Command. Once the owner signs it, a follow-up does three
+  things: it declares `customer_account.anonymized` an erasure, it classifies the erasure as such
+  in the derived writer test (D-300.49), and it widens the profile fields.
+- **D-300.55** *(architect ruling, raised by WP-E3)*: A slot-only section is confirmed. `details`
+  declares no core key, and the page renders the section only while a slot is in it. A form may
+  declare a section with no core keys, which exists for slots (R-29.3).
+- **D-300.56** *(architect ruling, raised by WP-E3)*: `extensions` on the flat custom-field body is
+  made unambiguous instead of guessed from the value's type. `custom_fields` reserves the
+  definition key `extensions` on every entity and refuses it at definition time. With that, the
+  route reads `extensions` as the slot envelope whatever its value, and a non-object answers `422`.
+  This is a small breaking change, announced in a changeset with an upgrade note, and it goes into
+  WP-E3 (R-29.4).
+- **D-300.57** *(architect ruling, raised by WP-E3)*: "The profile route" is organizations'
+  `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId`, which now accepts
+  `extensions`. That is confirmed. The member create `POST` stays unchanged: no declared create form
+  of the `customer_account` set exists, and a slot on create waits for one (R-29.5).
+- **D-300.58** *(architect ruling, raised by WP-E3)*: `generated-list-forms.ts` dropping a form
+  whose field set the root does not compose is confirmed. It is a test root's shortcut for a
+  composition no deployment can reach, because the declaring module depends on the set's owner
+  (FR-083). A form whose set *is* composed is never dropped (R-29.6).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -870,9 +907,9 @@ they are, with the same props. The four PIM modules render their protection togg
 
 - **FR-080**: One release MUST adopt all five hosts (D-300.5): `organization.create` and
   `organization.edit` (`organizations`), `project.create` and `project.edit` (`projects`),
-  `customer.edit` (rendered by `customers` over the `customer_account` field set of
-  `customer_accounts`), `opportunity.create` and `opportunity.edit` (`crm`), and `product.edit`
-  (`catalog`).
+  `customer_account.edit` (rendered by `customers` over the `customer_account` field set of
+  `customer_accounts`; D-300.53), `opportunity.create` and `opportunity.edit` (`crm`), and
+  `product.edit` (`catalog`).
 - **FR-081**: A host MUST NOT adopt a form until each writer that FR-041 relies on is a declared
   hookable action with `beforeCommit`, or a rule-check-only writer (FR-113).
 - **FR-082**: The product field set MUST keep the existing `fieldPath` strings as its keys, so

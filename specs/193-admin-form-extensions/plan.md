@@ -134,7 +134,7 @@ docs/docs/architecture/admin-form-extensions.md (+pl), customisation-ladder.md (
 | 3 | **C** | admin-kit | Effective-forms provider; layout; `DeclaredFormProvider` and `DeclaredFormSection`; slots; controls; client rules; submission; error mapping | A, B |
 | 4 | **E1** | organizations | First adopter: field set and two forms, writers, `extensions` body, render swap | B, B2, C |
 | 5 | **E2** | projects | Two forms; `?extensions=` wire on the detail read | E1 |
-| 5 | **E3** | customers / customer_accounts | `customer_account` field set (owned by `customer_accounts`) and the `customer.edit` form (declared by `customers`); wire; render swap | E1, H1 |
+| 5 | **E3** | customers / customer_accounts | `customer_account` field set (owned by `customer_accounts`) and the `customer_account.edit` form (declared by `customers`); wire; render swap | E1, H1 |
 | 5 | **E4** | crm | Two opportunity forms; wire; render swap | E1, H2 |
 | 5 | **P1** | catalog | `PRODUCT_FIELD_SET`, `product.edit`, writers (scoped, rule-check-only `product.bulk_update.item`); record snapshots; paid-layer build script | E1, H3 |
 | 6 | **P2 – P6** | catalog | Section MRs: Content, Availability, Identity, Categories, Media | P1 (in order) |
