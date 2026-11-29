@@ -5623,9 +5623,9 @@ After the upgrade, before the instance takes traffic again:
    bare core and carries none of the deployment's overlay screens. The admin member's own `typecheck`
    needs the React types, which an instance created before this release does not declare (issue
    #1955): run `pnpm --filter ./admin add -D @types/react@^19.2.14 @types/react-dom@^19.2.3` once.
-   The types are read only when `admin/tsconfig.json` lists `@types` first in
-   `compilerOptions.paths['*']`: `["./node_modules/@types/*", "./node_modules/*"]`. The second
-   upgrade run writes that into an unedited file; in an edited one, change the order by hand.
+   The second upgrade run rewrites an unedited `admin/tsconfig.json`; its new
+   `compilerOptions.paths['*']` lists `./node_modules/@types/*` first, so the types are read. A file
+   you edited is left alone and, as `0.112.0` wrote it, has no `'*'` entry, so it needs nothing.
 8. **Restart the API, its workers and the admin preview.** Organization and Project merges run on the
    BullMQ queue `platform.record-merge`, which only a process that runs workers consumes. From now on,
    after any edit under `apps/`, run `pnpm run build` before starting: a process refuses to start on
