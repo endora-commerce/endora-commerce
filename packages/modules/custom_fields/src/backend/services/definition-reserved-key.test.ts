@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -81,6 +82,14 @@ describe('a new customer definition keyed extensions (D-300.56)', () => {
   it('is the one word, on the server and in the admin form’s pre-send check', () => {
     expect(RESERVED_CUSTOMER_KEY).toBe(RESERVED);
     expect(ADMIN_RESERVED_CUSTOMER_KEY).toBe(RESERVED);
+  });
+
+  it('is said in English and Polish, by the server’s refusal and by the form’s pre-send check', () => {
+    for (const language of ['en', 'pl']) {
+      const bundle = JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+      expect(bundle['errors.CUSTOM_FIELD_KEY_RESERVED'], language).toBeTruthy();
+      expect(bundle['customFields.validation.keyReserved'], language).toBeTruthy();
+    }
   });
 
   it('is refused at the create, before anything is read or written, naming the key', async () => {

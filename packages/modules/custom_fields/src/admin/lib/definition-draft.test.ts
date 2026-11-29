@@ -174,11 +174,4 @@ describe('the reserved customer key (specs/193-admin-form-extensions/ D-300.56)'
     expect(validateDefinitionDraft(draft({ entityType: 'customer', key: 'extensions' }), 'edit').key).toBeUndefined();
   });
 
-  it('ships the message in English and Polish', async () => {
-    const { readFileSync } = await import('node:fs');
-    for (const language of ['en', 'pl']) {
-      const bundle = JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
-      expect(bundle['customFields.validation.keyReserved'], language).toBeTruthy();
-    }
-  });
 });
