@@ -315,8 +315,9 @@ The reasoning and the rejected alternatives are in R-27.
   - WP-P3 (Availability) registers `product.scopes.update` (scoped), and `status` then accepts
     `validation` and `writePermission`.
   - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only.
-    So `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` are ledgered
-    as unregistered, as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay
+    So `catalog.product.merge_reassign`, `product.media.update`, `gallery_item.*` and
+    `product_attachment.*` are ledgered as unregistered (`gallery.create` is a route's `auditEmit`
+    row, not a bus write), as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay
     presentation only until a case asks.
   - WP-P7 (attributes):
     - `ProductUpdateHookData` gains `changedAttributeKeys: readonly string[]` (additive), filled by
