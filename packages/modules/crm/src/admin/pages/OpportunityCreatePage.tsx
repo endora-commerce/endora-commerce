@@ -588,10 +588,12 @@ export function OpportunityCreatePage(): ReactNode {
               role="status"
               aria-live="polite"
               tabIndex={-1}
-              className="outline-none empty:hidden"
+              // `sr-only` while empty, never `display: none`: an empty live region stays in the tree.
+              className="outline-none empty:sr-only"
             >
               {submitError ? (
-                <Alert variant="destructive">
+                // The region above is the one live region; the Alert inside it is a static banner.
+                <Alert variant="destructive" live="off">
                   <AlertDescription>{submitError}</AlertDescription>
                 </Alert>
               ) : null}

@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { OpportunityDetail } from '@endora-commerce/contracts';
-import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, HelpTip } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { errorMessage } from '../lib/labels.js';
@@ -13,7 +13,7 @@ export interface TagsSectionProps {
   onChange: (next: OpportunityDetail) => void;
   /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
   label?: string;
-  /** A form override's help (D-300.59): a line under the heading, describing the group and its picker. */
+  /** A form override's help (D-300.59): behind a help tip beside the heading; its text describes the group and its picker. */
   help?: string;
 }
 
@@ -58,13 +58,22 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
       {...(props.help === undefined ? {} : { 'aria-describedby': helpId })}
       className="space-y-2"
     >
-      <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
-        {props.label ?? t('tags.section')}
-      </h3>
+      {props.help === undefined ? (
+        <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
+          {props.label ?? t('tags.section')}
+        </h3>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
+            {props.label ?? t('tags.section')}
+          </h3>
+          <HelpTip subjectId={headingId}>{props.help}</HelpTip>
+        </div>
+      )}
       {props.help === undefined ? null : (
-        <p id={helpId} className="text-xs text-muted-foreground">
+        <span id={helpId} className="sr-only">
           {props.help}
-        </p>
+        </span>
       )}
       {opportunity.tags.length > 0 ? (
         <TagChips tags={opportunity.tags} />

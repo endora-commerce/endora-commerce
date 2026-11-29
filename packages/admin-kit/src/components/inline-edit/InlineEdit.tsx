@@ -180,6 +180,10 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       setNotice(t('common.inlineEdit.saved', { field: label }));
     } catch (failure) {
       setProblem(failure instanceof Error && failure.message ? failure.message : t('common.inlineEdit.error'));
+      // *Save* was disabled under the focus while it saved: the focus goes back
+      // to the control, where the sentence of what went wrong is tied
+      // (WCAG 2.4.3) — a conflict included, whose draft is kept.
+      setTimeout(() => region.current?.ownerDocument.getElementById(controlId)?.focus(), 0);
     } finally {
       setBusy(false);
     }
@@ -254,11 +258,10 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
             describedBy: [hasHelp ? helpId : null, problem ? errorId : null].filter(Boolean).join(' ') || undefined,
             submit: () => void submit(),
           })}
-          {problem ? (
-            <p id={errorId} role="alert" className="text-xs text-destructive">
-              {problem}
-            </p>
-          ) : null}
+          {/* Mounted with the editor, empty, so a refusal is announced (WCAG 4.1.3); named by the control only while it says something. */}
+          <p id={errorId} role="alert" className="text-xs text-destructive empty:sr-only">
+            {problem ?? ''}
+          </p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"

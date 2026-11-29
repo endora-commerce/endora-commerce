@@ -36,12 +36,13 @@ import { useOpportunityUpdate } from '../../lib/use-opportunity-update.js';
  * own `PATCH`, naming that field alone, as before. With no override and no
  * slot, every fact is the one it was.
  *
- * A slot field holds its value until **Save added fields**, which sends the
- * changed slot values alone as the edit's `extensions` (`crm.opportunity.update`
- * with no field of the Opportunity changed), under the version on screen. A
- * field rule or a slot's refusal is said at the field it names, and the first
- * of them takes the focus. The values come with the detail read, from exactly
- * the modules whose slots the form renders (`?extensions=`).
+ * Each slot field is edited like a fact too (D-300.59, the kit's inline mode,
+ * `field-slots.md` §3.1): its own *Save* sends its one value as the edit's
+ * `extensions` (`crm.opportunity.update` with no field of the Opportunity
+ * changed), under the version on screen, and the answer carries the rendered
+ * modules' values. A refusal is the slot's inline error; a conflict keeps the
+ * draft. The values come with the detail read, from exactly the modules whose
+ * slots the form renders (`?extensions=`); until that read the slot is loading.
  */
 
 /** The dash every CRM screen shows for a fact with no value — and says "not set". */
@@ -68,7 +69,7 @@ interface FactProps {
   readonly onChange: (next: OpportunityDetail) => void;
   /** An override's label, in place of the screen's own. */
   readonly label?: string | undefined;
-  /** An override's help, said under the fact. */
+  /** An override's help: behind a help tip beside the fact, describing its *Edit* button and its control. */
   readonly help?: string | undefined;
 }
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import {
@@ -27,8 +27,8 @@ import { OPPORTUNITY_ID, ORDER_STATUS_GRAPH, ORGANIZATION_ID, core, crmLookupRes
  *
  * - a module's slot field renders at its anchor, and its value travels in the
  *   create's one `POST` as `extensions.<moduleId>`; on the Opportunity screen,
- *   whose facts each save on their own, the slot values are saved by their own
- *   *Save added fields*, as the edit's `extensions`;
+ *   whose facts each save on their own, each slot field is edited like a fact
+ *   and its own *Save* sends its one value as the edit's `extensions`;
  * - the detail read asks for exactly the modules whose slots it renders;
  * - an effective override relabels or locks a fact, and a hidden field is not
  *   sent;
@@ -280,6 +280,16 @@ describe('New opportunity — the declared form opportunity.create', () => {
     await submit();
     await waitFor(() => expect(region()).toHaveTextContent('The workflow has no start status.'));
     await waitFor(() => expect(document.activeElement).toBe(region()));
+    // One live region: the message's Alert inside it carries no role of its own.
+    expect(within(region()).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the empty message region in the accessibility tree (sr-only, never display: none)', async () => {
+    renderCreate({ present: [] });
+    await screen.findByLabelText(en('opportunity.field.title'), { exact: false });
+    const region = document.getElementById('crm-create-message')!;
+    expect(region.className).toMatch(/\bempty:sr-only\b/u);
+    expect(region.className).not.toMatch(/\bempty:hidden\b/u);
   });
 
   it('names the tags with a help tip an override gives, describes the picker with it, and honours its placeholder', async () => {
@@ -445,6 +455,23 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'E-1' } });
     await saveSlot();
     await waitFor(() => expect(screen.getByRole('tab', { name: new RegExp(en('opportunity.tabs.overview')) })).toHaveAttribute('aria-selected', 'true'));
+  });
+
+  it('puts an override’s help on the tags behind a help tip beside their heading, describing the group (T136)', async () => {
+    renderDetail({ present: [], forms: formOf(OPPORTUNITY_FORMS.edit, { tagIds: { help: { source: 'operator', text: { en: 'Campaign tags only.' } } } }) });
+    const tip = await screen.findByRole('button', { name: new RegExp(`More information.*${en('tags.section')}`) });
+    expect(tip).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: en('tags.section') })).toHaveAccessibleDescription('Campaign tags only.');
+    expect(screen.getByText('Campaign tags only.')).toHaveClass('sr-only');
+  });
+
+  it('shows a slot as loading, with no Edit, until the Opportunity is read with its slot values (T136)', async () => {
+    const base = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((path: string) => (path === `${DETAIL_PATH}?extensions=acme_erp` ? new Promise(() => undefined) : base(path)));
+    renderDetail({ present: ['acme_erp'] });
+    await screen.findByRole('heading', { level: 1, name: /Fleet renewal/ });
+    await waitFor(() => expect(screen.getByText('ERP deal number').closest('[aria-busy="true"]')).not.toBeNull());
+    expect(screen.queryByRole('button', { name: core('common.inlineEdit.edit', { field: 'ERP deal number' }) })).toBeNull();
   });
 
   it('hides a fact an override hides, keeping the group and its read-only facts', async () => {

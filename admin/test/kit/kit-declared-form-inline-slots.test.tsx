@@ -70,7 +70,7 @@ const edit = (field: string): string => core['common.inlineEdit.edit']!.replace(
 
 const save = vi.fn<(moduleId: string, key: string, value: unknown) => Promise<void>>();
 
-function Host(props: { readonly inline: boolean; readonly extensions: Record<string, Record<string, unknown>> }): ReactNode {
+function Host(props: { readonly inline: boolean; readonly extensions: Record<string, Record<string, unknown>> | null }): ReactNode {
   const [extensions, setExtensions] = useState(props.extensions);
   const declared = useDeclaredForm({
     form: FORM,
@@ -87,7 +87,7 @@ function Host(props: { readonly inline: boolean; readonly extensions: Record<str
             save: async (moduleId: string, key: string, value: unknown): Promise<void> => {
               await save(moduleId, key, value);
               // The host takes the slot values from the write's answer.
-              setExtensions((current) => ({ ...current, [moduleId]: { ...current[moduleId], [key]: value } }));
+              setExtensions((current) => ({ ...current, [moduleId]: { ...current?.[moduleId], [key]: value } }));
             },
           },
         }
@@ -106,14 +106,14 @@ function Host(props: { readonly inline: boolean; readonly extensions: Record<str
 
 const CODE = slot({ key: 'code', labelKey: 'slot.code', helpKey: 'slot.codeHelp' });
 
-function mount(options: { inline?: boolean; slots?: AdminFieldContribution[]; extensions?: Record<string, Record<string, unknown>> } = {}): void {
+function mount(options: { inline?: boolean; slots?: AdminFieldContribution[]; extensions?: Record<string, Record<string, unknown>> | null } = {}): void {
   render(
     <TranslationProvider language="en" initialBundle={bundle}>
       <AuthProvider initial={adminSession({ permissions: ['*'] })}>
         <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_erp'] })}>
           <AdminContributionsProvider entries={[{ moduleId: 'acme_erp', contributions: { fields: options.slots ?? [CODE] } }]}>
             <EffectiveFormsProvider initial={{ forms: [] }}>
-              <Host inline={options.inline ?? true} extensions={options.extensions ?? { acme_erp: { code: 'E-0' } }} />
+              <Host inline={options.inline ?? true} extensions={options.extensions === undefined ? { acme_erp: { code: 'E-0' } } : options.extensions} />
             </EffectiveFormsProvider>
           </AdminContributionsProvider>
         </ModulePresenceProvider>
@@ -151,8 +151,9 @@ describe('slotSave inline — a slot field edited like a fact (T135, §3.1)', ()
     await pencil('Credit limit');
     expect(screen.getByText('12,500.5')).toBeInTheDocument();
     expect(screen.getByText(core['customFields.value.yes']!)).toBeInTheDocument();
-    // `code` holds nothing: the kit's empty fact.
-    expect(screen.getByText('—')).toBeInTheDocument();
+    // `code` holds nothing: the kit's empty fact — a dash hidden from assistive technology, and "not set" said.
+    expect(screen.getByText('—')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText(core['common.inlineEdit.notSet']!)).toHaveClass('sr-only');
   });
 
   it('renders a contribution’s own display component in display mode', async () => {
@@ -242,6 +243,60 @@ describe('slotSave inline — a slot field edited like a fact (T135, §3.1)', ()
     const section = document.querySelector('[data-declared-section="identity"]') as HTMLElement;
     expect(within(section).getByText(sentence)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'ERP code' })).toBeNull();
+  });
+
+  // --- T136 designer re-check -------------------------------------------------
+
+  it('moves the focus to the module-off notice that replaces the field being saved', async () => {
+    save.mockRejectedValue(refused(422, 'COMMAND_EXTENSION_UNCLAIMED', [{ path: 'extensions.acme_erp', issue: 'No module claims this key.' }]));
+    mount();
+    await userEvent.click(await pencil());
+    fireEvent.change(await screen.findByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-5' } });
+    await userEvent.click(saveButton());
+    const sentence = core['saveSession.notice.moduleOff']!.replace('{label}', 'ERP code');
+    const section = document.querySelector('[data-declared-section="identity"]') as HTMLElement;
+    await waitFor(() => expect(document.activeElement).toBe(within(section).getByText(sentence).closest('[tabindex="-1"]')));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it.each([
+    ['a refusal', refused(422, 'FIELD_SLOT_INPUT_INVALID', [{ path: 'extensions.acme_erp.code', issue: 'Use the ERP format.' }])],
+    ['a 409', new Error('Someone else changed this record in the meantime.')],
+  ])('gives the focus back to the control after %s, never to the page', async (_name, failure) => {
+    save.mockRejectedValue(failure);
+    mount();
+    await userEvent.click(await pencil());
+    const input = await screen.findByRole('textbox', { name: 'ERP code' });
+    fireEvent.change(input, { target: { value: 'bad' } });
+    await userEvent.click(saveButton());
+    await screen.findByText(/Use the ERP format\.|Someone else changed/u);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'ERP code' })));
+  });
+
+  it('mounts the error region empty with the editor, and names it only while there is a problem', async () => {
+    mount();
+    await userEvent.click(await pencil());
+    const input = await screen.findByRole('textbox', { name: 'ERP code' });
+    const region = screen.getByRole('alert');
+    expect(region).toBeEmptyDOMElement();
+    expect(input.getAttribute('aria-describedby') ?? '').not.toContain(region.id);
+  });
+
+  it('says a composite value as label: value pairs when the contribution brings no display', async () => {
+    mount({ slots: [slot({ key: 'address', labelKey: 'slot.badge', type: 'composite' })], extensions: { acme_erp: { address: { city: 'Warszawa', zip: '00-001' } } } });
+    await pencil('ERP badge');
+    expect(screen.getByText('city: Warszawa, zip: 00-001')).toBeInTheDocument();
+  });
+
+  it('shows a slot as loading, with no Edit, while the host has not read its values yet', async () => {
+    mount({ extensions: null });
+    const busy = await waitFor(() => {
+      const element = document.querySelector('[aria-busy="true"]');
+      expect(element).not.toBeNull();
+      return element as HTMLElement;
+    });
+    expect(busy).toHaveTextContent('ERP code');
+    expect(screen.queryByRole('button', { name: edit('ERP code') })).toBeNull();
   });
 
   it('without slotSave, renders the slot as an input of the host’s one request', async () => {

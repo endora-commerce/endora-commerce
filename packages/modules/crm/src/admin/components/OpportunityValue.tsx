@@ -29,7 +29,7 @@ export interface OpportunityValueProps {
   reload: () => Promise<void>;
   /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
   label?: string;
-  /** A form override's help (D-300.59): a line under the fact, describing its *Edit* button and its control. */
+  /** A form override's help (D-300.59): behind a help tip beside the fact; its text describes its *Edit* button and its control. */
   help?: string;
 }
 

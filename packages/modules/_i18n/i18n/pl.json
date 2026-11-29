@@ -368,6 +368,7 @@
   "common.inlineEdit.edit": "Edytuj: {field}",
   "common.inlineEdit.saved": "Zapisano: {field}.",
   "common.inlineEdit.error": "Nie udało się zapisać zmiany. Nic nie zostało zmienione — spróbuj ponownie.",
+  "common.inlineEdit.notSet": "nie ustawiono",
   "common.viewMode.label": "Widok",
   "common.viewMode.list": "Lista",
   "common.viewMode.board": "Tablica",
