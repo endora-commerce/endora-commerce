@@ -7,7 +7,7 @@ import {
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { CommandBus } from '../../../src/commands/index.js';
 import { makeLowStockThresholdUpdateCommand } from '../../../../packages/modules/inventory/src/backend/commands/low-stock-threshold-update.command.js';
-import { InventoryThreshold } from '../../../../packages/modules/inventory/src/backend/entities/inventory-threshold.entity.js';
+import { InventoryThreshold } from '../../helpers/package-entities.js';
 import { AuditLogEntry, type AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 
