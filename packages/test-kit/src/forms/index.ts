@@ -154,7 +154,21 @@ function boundsOf(type: FieldValueType, schema: ZodSchemaLike): Record<string, n
   return {};
 }
 
-/** Resolve a field key in an object schema: `name`, `attributeValues.color`, or a family `attributeValues.*`. */
+/**
+ * An array with no minimum length: the key may have to be named, but `[]` —
+ * no value, as `isEmpty` reads it — satisfies it, so a create need not carry
+ * a value (`specs/193-admin-form-extensions/` D-300.40).
+ */
+function admitsEmptyArray(member: ZodSchemaLike): boolean {
+  const inner = unwrap(member);
+  return defOf(inner).type === 'array' && (bagOf(inner).minimum ?? 0) < 1;
+}
+
+/**
+ * Resolve a field key in an object schema: `name`, `attributeValues.color`, or
+ * a family `attributeValues.*`. `optional` says whether a create may omit a
+ * value: an optional key, or an array with no minimum (D-300.40).
+ */
 function resolve(key: string, root: ZodSchemaLike): { readonly schema: ZodSchemaLike; readonly optional: boolean } | null {
   let current = unwrap(root);
   let optional = false;
@@ -169,7 +183,7 @@ function resolve(key: string, root: ZodSchemaLike): { readonly schema: ZodSchema
     const shape = def.type === 'object' ? def.shape : undefined;
     const child = shape && Object.prototype.hasOwnProperty.call(shape, segment) ? shape[segment] : undefined;
     if (!child) return null;
-    if (child._zod.optin === 'optional') optional = true;
+    if (child._zod.optin === 'optional' || admitsEmptyArray(child)) optional = true;
     current = unwrap(child);
   }
   // A key the schema refuses outright (`z.never()`, as a PATCH refusing a field

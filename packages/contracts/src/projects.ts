@@ -6,6 +6,7 @@ import { dataEnvelope } from './envelopes.js';
 import { customFieldFiltersQueryParamSchema, customFieldValuesSchema } from './custom-fields.js';
 import { twoDecimalAmountString } from './money-input.js';
 import { RecordReferenceSchema } from './record-references.js';
+import { EntityExtensionsInputSchema, ExtensionAttributesSchema } from './schema-extensions.js';
 import { TaskSummarySchema } from './tasks.js';
 import type { ProjectMergePreview, ProjectMergeRecord } from './projects.merge.js';
 
@@ -269,6 +270,14 @@ export const CreateProjectBodySchema = z
     visibility: projectVisibilitySchema.optional(),
     viewerIds: distinctIds(200).optional(),
     customFieldValues: customFieldValuesSchema.optional(),
+    /**
+     * `specs/193-admin-form-extensions/` FR-013, D-300.66 — the slot fields'
+     * values of the modules hooked on `projects.project.create`, per module
+     * id, forwarded to that Command unchanged. A key no present hook module
+     * claims is refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is
+     * written. `projectCommandPort.create` takes `options.extensions` instead.
+     */
+    extensions: EntityExtensionsInputSchema.optional(),
   })
   .strict();
 export type CreateProjectBody = z.infer<typeof CreateProjectBodySchema>;
@@ -286,6 +295,15 @@ export const UpdateProjectBodySchema = z
     visibility: projectVisibilitySchema.optional(),
     viewerIds: distinctIds(200).optional(),
     customFieldValues: customFieldValuesSchema.optional(),
+    /**
+     * `specs/193-admin-form-extensions/` FR-013, D-300.65, D-300.66 — the
+     * slot fields' values of the modules hooked on `projects.project.update`,
+     * handed to that Command alone, the first of the edit's Commands, so a
+     * slot's refusal leaves nothing written. Present — even empty — it runs
+     * `projects.project.update` when no core field is named, which takes the
+     * lock and advances `version`.
+     */
+    extensions: EntityExtensionsInputSchema.optional(),
     version: z.number().int().positive(),
   })
   .strict();
@@ -761,6 +779,13 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   mergedIntoProjectId: uuid.nullable().optional(),
   mergedAt: isoTimestampSchema.nullable().optional(),
   mergeId: uuid.nullable().optional(),
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — present only when the request
+   * named modules with `?extensions=`: per module serving the Project in admin
+   * reads, its side-table loader's value keyed by field, or `null` for a
+   * Project it holds nothing for. A module not served there is absent.
+   */
+  extensions: ExtensionAttributesSchema.optional(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 

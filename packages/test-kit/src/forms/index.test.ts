@@ -99,6 +99,15 @@ describe('expectFieldSetMatchesSchemas (193 T017, FR-003)', () => {
     );
   });
 
+  it('reads an array key with no minimum as not required: `[]` is no value (D-300.40)', () => {
+    // A create must name the key, and `[]` satisfies it: nothing is required of the operator.
+    const named = create.extend({ emails: z.array(z.email().max(320)) });
+    expect(() => expectFieldSetMatchesSchemas(SET, { create: named })).not.toThrow();
+    // An array with a minimum of one is required, and an optional declaration says otherwise.
+    const atLeastOne = create.extend({ emails: z.array(z.email().max(320)).min(1) });
+    expect(failure(() => expectFieldSetMatchesSchemas(SET, { create: atLeastOne }))).toMatch(/'emails'.*required/);
+  });
+
   it('reads a key the schema refuses (`z.never()`) as not carried, so a field it refuses is held to the other schema', () => {
     // An update that refuses a field the create writes, as a status the PATCH refuses.
     const refusing = update.extend({ kind: z.never().optional() });

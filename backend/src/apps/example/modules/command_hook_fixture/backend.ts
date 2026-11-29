@@ -1,4 +1,9 @@
-import { ORGANIZATION_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
+import {
+  ORGANIZATION_HOOKABLE_ACTIONS,
+  PROJECT_HOOKABLE_ACTIONS,
+  type ProjectCreateHookData,
+  type ProjectUpdateHookData,
+} from '@endora-commerce/contracts';
 import {
   CommandHookRefusal,
   type AfterCommitContext,
@@ -85,6 +90,39 @@ function observe(hookId: string, marked: Set<string>) {
   };
 }
 
+/**
+ * `specs/193-admin-form-extensions/` WP-E2 — the same "row" on a Project's
+ * create and edit (`projects.project.create` / `.update`). A Project's hook
+ * data carries ids only, so there is no title to mark: the hook acts only when
+ * it is handed a slice of its own (`ctx.extension`), which nothing but a
+ * request naming this module sends. The slice's value is never recorded, only
+ * that one came — and, on the edit, the names of what the edit changed. A
+ * slice carrying `veto: true` is refused with the fixture's own code, so the
+ * whole edit rolls back.
+ */
+function observeProject(hookId: string) {
+  return async (ctx: CommandHookContext<ProjectCreateHookData | ProjectUpdateHookData>): Promise<void> => {
+    if (ctx.extension === undefined) return;
+    const changedFields = 'changedFields' in ctx.data ? [...ctx.data.changedFields] : null;
+    await ctx.run({
+      action: 'command_hook_fixture.observe',
+      objectType: 'project',
+      objectId: ctx.data.projectId,
+      async run() {
+        return { result: null, before: null, after: { hookId, extension: true, changedFields } };
+      },
+    });
+    ctx.noteAuditChanges(['x_command_hook_fixture_observed']);
+    if ((ctx.extension as { readonly veto?: unknown } | null)?.veto === true) {
+      throw new CommandHookRefusal(
+        409,
+        commandHookFixtureErrorCodes.COMMAND_HOOK_FIXTURE_REFUSED,
+        'The command hook fixture refused this Project.',
+      );
+    }
+  };
+}
+
 /** What a delivery saw, as names, codes, booleans and ids only (`audit-state.md` list 1). */
 function deliverCommand(ctx: AfterCommitContext<{ readonly organizationId: string }>, hookId: string): Command<null> {
   const tenant = getTenantContext();
@@ -132,6 +170,18 @@ export function registerModule(ctx: ModuleContext): void {
       on: ORGANIZATION_HOOKABLE_ACTIONS.register,
       phase: 'beforeCommit',
       handler: observe('observe-register', marked),
+    },
+    {
+      id: 'observe-project-create',
+      on: PROJECT_HOOKABLE_ACTIONS.create,
+      phase: 'beforeCommit',
+      handler: observeProject('observe-project-create'),
+    },
+    {
+      id: 'observe-project-update',
+      on: PROJECT_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: observeProject('observe-project-update'),
     },
     {
       id: 'deliver-create',

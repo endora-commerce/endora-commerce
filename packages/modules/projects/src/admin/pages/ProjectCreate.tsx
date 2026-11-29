@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import {
   PROJECT_DESCRIPTION_MAX,
+  PROJECT_FIELD_SET,
+  PROJECT_FORMS,
   type CreateProjectBody,
   type ProjectRole,
   type ProjectTemplateDetail,
@@ -18,12 +20,21 @@ import {
   Checkbox,
   ColorPicker,
   FormField,
+  HelpTip,
   Input,
   Label,
   PageHeader,
   Select,
 } from '@endora-commerce/admin-kit/ui';
-import { ReferenceField, StickyFormActions, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import {
+  DeclaredFormNotices,
+  DeclaredFormProvider,
+  DeclaredFormSection,
+  ReferenceField,
+  StickyFormActions,
+  useConfirmDialog,
+  useDeclaredForm,
+} from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { projectsApi } from '../api.js';
 import { errorMessage, normaliseAmount, parseDuration } from '../lib/labels.js';
@@ -89,6 +100,15 @@ type FieldErrors = Partial<Record<'title' | 'stageName' | 'stageDuration' | 'val
  * operator defined on `/custom-fields`, drawn by the kit's values panel for a
  * person holding `custom_fields:read`. A refusal of one of them is shown at
  * that field and in the form's error alike.
+ *
+ * `specs/193-admin-form-extensions/` WP-E2 — the Project's own fields are the
+ * declared form `project.create` (`PROJECT_FORMS.create`, D-300.64): they
+ * render through the admin kit's `DeclaredFormSection`, so a module may add a
+ * slot field at an anchor and a deployment or an operator may relabel, explain
+ * or move what the field set invites — presentation only. Each field keeps its own markup (`field` renderers),
+ * so with no override and no slot the form is the form it was. The slot values
+ * travel in the create's one request as `extensions`. The Stages, the Members
+ * and the custom fields are not fields of the set and stay as they are.
  */
 export function ProjectCreate(): ReactNode {
   const t = useTranslation('projects');
@@ -275,6 +295,11 @@ export function ProjectCreate(): ReactNode {
       if (next.title) titleRef.current?.focus();
       return;
     }
+    // A deployment's rules on a slot or a field, before the round trip; the
+    // server holds what it enforces whatever the form showed (FR-062).
+    if (!declared.validate()) return;
+    // The slots' values; every core field is the page's own to send.
+    const { extensions } = declared.submission();
 
     const body: CreateProjectBody = {
       title: trimmedTitle,
@@ -298,6 +323,7 @@ export function ProjectCreate(): ReactNode {
         ? { members: members.map((row) => ({ adminUserId: row.adminUserId as string, roleIds: row.roleIds })) }
         : {}),
       ...(customFieldValues ? { customFieldValues } : {}),
+      ...(extensions ? { extensions } : {}),
     };
 
     setBusy(true);
@@ -306,6 +332,8 @@ export function ProjectCreate(): ReactNode {
       const created = await projectsApi.createProject(body);
       void navigate(`/projects/${created.id}`);
     } catch (failure) {
+      // A slot's refusal, said at the field it names.
+      declared.applyError(failure);
       const issues = customFieldIssues(failure);
       setCustomFieldErrors(issues ?? {});
       // The server's sentence, and what it said about each field — shown here
@@ -316,19 +344,266 @@ export function ProjectCreate(): ReactNode {
     }
   };
 
-  /** The Stage list's legend keeps its own asterisk; every field marks itself through `FormField`. */
-  const required = (
-    <span aria-hidden="true" className="text-destructive">
-      {' *'}
-    </span>
-  );
-
   const fieldError = (id: string, message: string | undefined): ReactNode =>
     message ? (
       <p id={id} className="text-xs text-destructive">
         {message}
       </p>
     ) : null;
+
+  /**
+   * The declared form's values: the field set's keys, in the shapes the create
+   * sends. The Organizations and who sees the Project are held as the pickers
+   * hold them; the form reads their keys from here.
+   */
+  const declaredValues = {
+    templateId: templateId === '' ? null : templateId,
+    title,
+    organizationIds: organizations.map((organization) => organization.id),
+    value: { amount, currency },
+    startOn,
+    description,
+    visibility: visibility.visibility,
+  };
+
+  const declared = useDeclaredForm({
+    form: PROJECT_FORMS.create,
+    fieldSet: PROJECT_FIELD_SET,
+    recordId: null,
+    values: declaredValues,
+    // What the kit writes — the operator's typing, through a present mask, or
+    // a derivation. The Template, the Organizations and who sees the Project
+    // are changed by their own controls, which hold more than the key.
+    onChange: (key, next) => {
+      if (key === 'title') setTitle(String(next ?? ''));
+      else if (key === 'description') setDescription(String(next ?? ''));
+      else if (key === 'startOn') setStartOn(String(next ?? ''));
+      else if (key === 'value') {
+        const parts = (next ?? {}) as { amount?: string; currency?: string };
+        setAmount(parts.amount ?? '');
+        setCurrency(parts.currency ?? '');
+      }
+    },
+    render: {
+      templateId: {
+        field: (p) => (
+          <FormField
+            id="project-create-template"
+            label={p.labelOverride ?? t('create.template.label')}
+            help={p.helpOverride}
+            hint={t('create.template.hint')}
+          >
+            {(control): ReactNode => (
+              <>
+                <Select
+                  {...control}
+                  value={templateId}
+                  disabled={busy}
+                  onChange={(event): void => void chooseTemplate(event.target.value)}
+                >
+                  <option value="">{p.placeholder ?? t('create.template.none')}</option>
+                  {templates.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </Select>
+                {templatesFailed ? (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {t('create.template.loadError')}
+                  </p>
+                ) : null}
+                {templateState === 'loading' ? (
+                  <p role="status" className="mt-1 text-xs text-muted-foreground">
+                    {t('create.template.loading')}
+                  </p>
+                ) : null}
+                {templateState === 'failed' ? (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {t('create.template.detailError')}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </FormField>
+        ),
+      },
+      title: {
+        field: (p) => (
+          <FormField label={p.labelOverride ?? t('field.title')} help={p.helpOverride} error={errors.title ?? p.error} required>
+            <Input
+              id="project-create-title"
+              ref={titleRef}
+              value={title}
+              maxLength={200}
+              required
+              placeholder={p.placeholder}
+              onChange={(event): void => p.onChange(event.target.value)}
+            />
+          </FormField>
+        ),
+      },
+      organizationIds: {
+        // A lookup with chips: its label is the kit `Label`'s, as before; an
+        // override's help sits behind a `HelpTip` beside it.
+        field: (p) => (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <Label id="project-create-organizations-label" htmlFor="project-create-organizations">
+                {p.labelOverride ?? t('field.organizations')}
+              </Label>
+              {p.helpOverride !== undefined ? <HelpTip subjectId="project-create-organizations-label">{p.helpOverride}</HelpTip> : null}
+            </div>
+            <OrganizationsLookup
+              id="project-create-organizations"
+              ariaLabel={p.labelOverride ?? t('field.organizations')}
+              value={organizations}
+              onChange={setOrganizations}
+              max={50}
+              placeholder={t('field.organizationsPlaceholder')}
+              removeLabel={(name): string => t('field.organizationsRemove', { name })}
+            />
+            {organizations.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('create.internalNote')}</p>
+            ) : null}
+            {fieldError('project-create-organizations-error', p.error)}
+          </div>
+        ),
+      },
+      value: {
+        // Two inputs and one hint, three cells of the section's grid; an
+        // override's label or help heads the pair as a row of its own.
+        field: (p) => {
+          const headed = p.labelOverride !== undefined || p.helpOverride !== undefined;
+          const describedBy = headed ? 'project-create-value-label project-create-value-hint' : 'project-create-value-hint';
+          return (
+            <>
+              {headed ? (
+                <div className="flex items-center gap-1.5">
+                  <p id="project-create-value-label" className="text-sm font-medium">
+                    {p.labelOverride ?? t('field.valueAmount')}
+                  </p>
+                  {p.helpOverride !== undefined ? <HelpTip subjectId="project-create-value-label">{p.helpOverride}</HelpTip> : null}
+                </div>
+              ) : null}
+              <div data-grid-cell className="space-y-1">
+                <Label htmlFor="project-create-amount">{t('field.valueAmount')}</Label>
+                <Input
+                  id="project-create-amount"
+                  inputMode="decimal"
+                  value={amount}
+                  aria-invalid={errors.value !== undefined}
+                  aria-describedby={describedBy}
+                  onChange={(event): void => p.onChange({ amount: event.target.value, currency })}
+                />
+              </div>
+              <div data-grid-cell className="space-y-1">
+                <Label htmlFor="project-create-currency">{t('field.valueCurrency')}</Label>
+                <Input
+                  id="project-create-currency"
+                  value={currency}
+                  maxLength={3}
+                  autoCapitalize="characters"
+                  className="uppercase"
+                  aria-invalid={errors.currency !== undefined}
+                  aria-describedby={describedBy}
+                  onChange={(event): void => p.onChange({ amount, currency: event.target.value })}
+                />
+              </div>
+              <div id="project-create-value-hint" data-grid-cell className="space-y-1 md:col-span-2">
+                {errors.value || errors.currency || p.error ? (
+                  <>
+                    {fieldError('project-create-value-error', errors.value)}
+                    {fieldError('project-create-currency-error', errors.currency)}
+                    {fieldError('project-create-value-declared-error', p.error)}
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">{t('field.valueHint')}</p>
+                )}
+              </div>
+            </>
+          );
+        },
+      },
+      startOn: {
+        field: (p) => (
+          <div data-grid-cell className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <Label id="project-create-start-label" htmlFor="project-create-start">
+                {p.labelOverride ?? t('field.startOn')}
+              </Label>
+              {p.helpOverride !== undefined ? <HelpTip subjectId="project-create-start-label">{p.helpOverride}</HelpTip> : null}
+            </div>
+            <Input
+              id="project-create-start"
+              type="date"
+              value={startOn}
+              aria-describedby="project-create-start-hint"
+              onChange={(event): void => p.onChange(event.target.value)}
+            />
+            <p id="project-create-start-hint" className="text-xs text-muted-foreground">
+              {t('field.startOnHint')}
+            </p>
+            {fieldError('project-create-start-error', p.error)}
+          </div>
+        ),
+      },
+      description: {
+        field: (p) => (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <Label id="project-create-description-label" htmlFor="project-create-description">
+                {p.labelOverride ?? t('field.description')}
+              </Label>
+              {p.helpOverride !== undefined ? (
+                <HelpTip subjectId="project-create-description-label">{p.helpOverride}</HelpTip>
+              ) : null}
+            </div>
+            <ReferenceField
+              id="project-create-description"
+              rows={4}
+              value={description}
+              onValueChange={(next): void => p.onChange(next)}
+              kinds={references.kinds}
+              lookups={references.lookups}
+              maxLength={PROJECT_DESCRIPTION_MAX}
+            />
+            {fieldError('project-create-description-error', p.error)}
+          </div>
+        ),
+      },
+      visibility: {
+        // The choice and the people listed, in one control. An override's
+        // label or help draws the heading here and the control none.
+        field: (p) =>
+          p.labelOverride === undefined && p.helpOverride === undefined ? (
+            <VisibilityControl value={visibility} onChange={setVisibility} disabled={busy} />
+          ) : (
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5">
+                <h3 id="project-create-visibility-label" className="text-base font-semibold">
+                  {p.labelOverride ?? t('visibility.section')}
+                </h3>
+                {p.helpOverride !== undefined ? <HelpTip subjectId="project-create-visibility-label">{p.helpOverride}</HelpTip> : null}
+              </div>
+              <VisibilityControl
+                value={visibility}
+                onChange={setVisibility}
+                disabled={busy}
+                labelledBy="project-create-visibility-label"
+              />
+            </div>
+          ),
+      },
+    },
+  });
+
+  /** The Stage list's legend keeps its own asterisk; every field marks itself through `FormField`. */
+  const required = (
+    <span aria-hidden="true" className="text-destructive">
+      {' *'}
+    </span>
+  );
 
   return (
     <>
@@ -339,140 +614,25 @@ export function ProjectCreate(): ReactNode {
       />
 
       <form noValidate onSubmit={(event): void => void submit(event)} className="space-y-4">
+        <DeclaredFormProvider form={PROJECT_FORMS.create} declared={declared}>
         {submitError ? (
           <Alert variant="destructive">
             <AlertDescription>{submitError}</AlertDescription>
           </Alert>
         ) : null}
+        <DeclaredFormNotices />
 
         {/* Issue #1564 (WORK-16): the Template is the first field of the first card, not a card of
             its own (Common Region), and required is the kit FormField's asterisk and aria-required. */}
         <Card>
           <CardContent className="space-y-5">
-            <FormField id="project-create-template" label={t('create.template.label')} hint={t('create.template.hint')}>
-              {(control): ReactNode => (
-                <>
-                  <Select
-                    {...control}
-                    value={templateId}
-                    disabled={busy}
-                    onChange={(event): void => void chooseTemplate(event.target.value)}
-                  >
-                    <option value="">{t('create.template.none')}</option>
-                    {templates.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                      </option>
-                    ))}
-                  </Select>
-                  {templatesFailed ? (
-                    <p role="alert" className="mt-1 text-xs text-destructive">
-                      {t('create.template.loadError')}
-                    </p>
-                  ) : null}
-                  {templateState === 'loading' ? (
-                    <p role="status" className="mt-1 text-xs text-muted-foreground">
-                      {t('create.template.loading')}
-                    </p>
-                  ) : null}
-                  {templateState === 'failed' ? (
-                    <p role="alert" className="mt-1 text-xs text-destructive">
-                      {t('create.template.detailError')}
-                    </p>
-                  ) : null}
-                </>
-              )}
-            </FormField>
-
-            <FormField label={t('field.title')} error={errors.title} required>
-              <Input
-                id="project-create-title"
-                ref={titleRef}
-                value={title}
-                maxLength={200}
-                required
-                onChange={(event): void => setTitle(event.target.value)}
-              />
-            </FormField>
-
-            <div className="space-y-1">
-              <Label htmlFor="project-create-organizations">{t('field.organizations')}</Label>
-              <OrganizationsLookup
-                id="project-create-organizations"
-                ariaLabel={t('field.organizations')}
-                value={organizations}
-                onChange={setOrganizations}
-                max={50}
-                placeholder={t('field.organizationsPlaceholder')}
-                removeLabel={(name): string => t('field.organizationsRemove', { name })}
-              />
-              {organizations.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t('create.internalNote')}</p>
-              ) : null}
-            </div>
-
-            <div className="grid gap-x-4 gap-y-5 md:grid-cols-3">
-              <div className="space-y-1">
-                <Label htmlFor="project-create-amount">{t('field.valueAmount')}</Label>
-                <Input
-                  id="project-create-amount"
-                  inputMode="decimal"
-                  value={amount}
-                  aria-invalid={errors.value !== undefined}
-                  aria-describedby="project-create-value-hint"
-                  onChange={(event): void => setAmount(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="project-create-currency">{t('field.valueCurrency')}</Label>
-                <Input
-                  id="project-create-currency"
-                  value={currency}
-                  maxLength={3}
-                  autoCapitalize="characters"
-                  className="uppercase"
-                  aria-invalid={errors.currency !== undefined}
-                  aria-describedby="project-create-value-hint"
-                  onChange={(event): void => setCurrency(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="project-create-start">{t('field.startOn')}</Label>
-                <Input
-                  id="project-create-start"
-                  type="date"
-                  value={startOn}
-                  aria-describedby="project-create-start-hint"
-                  onChange={(event): void => setStartOn(event.target.value)}
-                />
-                <p id="project-create-start-hint" className="text-xs text-muted-foreground">
-                  {t('field.startOnHint')}
-                </p>
-              </div>
-              <div id="project-create-value-hint" className="space-y-1 md:col-span-2">
-                {errors.value || errors.currency ? (
-                  <>
-                    {fieldError('project-create-value-error', errors.value)}
-                    {fieldError('project-create-currency-error', errors.currency)}
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">{t('field.valueHint')}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="project-create-description">{t('field.description')}</Label>
-              <ReferenceField
-                id="project-create-description"
-                rows={4}
-                value={description}
-                onValueChange={setDescription}
-                kinds={references.kinds}
-                lookups={references.lookups}
-                maxLength={PROJECT_DESCRIPTION_MAX}
-              />
-            </div>
+            {/* One grid: every field and slot spans the row, but the amount, the currency
+                and the start date share one, with the value's hint under the first two
+                (dense flow puts the start date beside the currency, as before). */}
+            <DeclaredFormSection
+              section="details"
+              className="grid grid-flow-row-dense gap-x-4 gap-y-5 space-y-0 md:grid-cols-3 [&>*:not([data-grid-cell])]:col-span-full"
+            />
           </CardContent>
         </Card>
 
@@ -678,7 +838,7 @@ export function ProjectCreate(): ReactNode {
 
         <Card>
           <CardContent>
-            <VisibilityControl value={visibility} onChange={setVisibility} disabled={busy} />
+            <DeclaredFormSection section="visibility" />
           </CardContent>
         </Card>
 
@@ -704,6 +864,7 @@ export function ProjectCreate(): ReactNode {
             </Button>
           }
         />
+        </DeclaredFormProvider>
       </form>
       {confirmDialog}
     </>
