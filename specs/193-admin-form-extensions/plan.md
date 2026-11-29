@@ -136,9 +136,9 @@ docs/docs/architecture/admin-form-extensions.md (+pl), customisation-ladder.md (
 | 5 | **E2** | projects | Two forms; `?extensions=` wire on the detail read | E1 |
 | 5 | **E3** | customers / customer_accounts | `customer_account` field set (owned by `customer_accounts`) and the `customer_account.edit` form (declared by `customers`); wire; render swap | E1, H1 |
 | 5 | **E4** | crm | Two opportunity forms; wire; render swap | E1, H2 |
-| 5 | **P1** | catalog | `PRODUCT_FIELD_SET`, `product.edit`, writers (scoped, rule-check-only `product.bulk_update.item`); record snapshots; paid-layer build script | E1, H3 |
-| 6 | **P2 – P6** | catalog | Section MRs: Content, Availability, Identity, Categories, Media | P1 (in order) |
-| 7 | **P7** | catalog | Attributes family | P6 |
+| 5 | **P1** | catalog | `PRODUCT_FIELD_SET`, `product.edit`, writers (scoped, rule-check-only `product.bulk_update.item`; `urlKey` on create), the unregistered-writer ledger and its derived test (D-300.49); record snapshots; paid-layer build script | E1, H3 |
+| 6 | **P2 – P6** | catalog | Section MRs: Content (registers `product.duplicate` as a scoped `create` writer, `scoped_values.copy_to_channels`, `url_keys.update`; widens `name`, `description`, `urlKey`), Availability (registers `scopes.update`; widens `status`), Identity, Categories, Media (D-300.35) | P1 (in order) |
+| 7 | **P7** | catalog | Attributes family: `ProductUpdateHookData.changedAttributeKeys`, `product.attribute_values.rename_key` writer, language maps projected as arrays; widens `attributeValues.*` (D-300.35) | P6 |
 | 5 | **L1** | custom_fields | Table and migration, entity, Commands (set, reset, rekey), routes, port, cache and invalidation, permission, errors, i18n | B |
 | 6 | **L2** | custom_fields | The operator screen, palette, sidebar | L1, C |
 | 6 | **F** | admin-shell + `_lifecycle` | `/platform/form-extensions` screen and palette action | B |
