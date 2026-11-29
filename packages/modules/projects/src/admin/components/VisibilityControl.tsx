@@ -93,6 +93,11 @@ export interface VisibilityControlProps {
    * choices; given, the control draws no heading of its own.
    */
   labelledBy?: string;
+  /**
+   * Ids of further elements describing the choices — an error drawn outside —
+   * added to the group's `aria-describedby` after its own explanation.
+   */
+  describedBy?: string;
 }
 
 export function VisibilityControl(props: VisibilityControlProps): ReactNode {
@@ -105,7 +110,12 @@ export function VisibilityControl(props: VisibilityControlProps): ReactNode {
 
   return (
     <div className="space-y-3">
-      <div role="radiogroup" aria-labelledby={legendId} aria-describedby={effectId} className="space-y-1">
+      <div
+        role="radiogroup"
+        aria-labelledby={legendId}
+        aria-describedby={props.describedBy ? `${effectId} ${props.describedBy}` : effectId}
+        className="space-y-1"
+      >
         {props.labelledBy ? null : (
           <h3 id={legendId} className="text-base font-semibold">
             {t('visibility.section')}

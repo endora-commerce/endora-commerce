@@ -268,6 +268,12 @@ export interface MultiLookupProps {
   max?: number;
   /** The accessible name of a chip's remove button. */
   removeLabel: (name: string) => string;
+  /** Ids of the elements describing the field — its hint and, while `invalid`, its error. */
+  describedBy?: string | undefined;
+  /** The field is failing validation: `aria-invalid` on the search field. */
+  invalid?: boolean;
+  /** The field must be answered: `aria-required` on the search field. */
+  ariaRequired?: boolean;
 }
 
 /**
@@ -299,6 +305,9 @@ function MultiLookup(props: MultiLookupProps & { remote: RemoteOptions }): React
         disabled={props.disabled ?? false}
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
       {value.length > 0 ? (

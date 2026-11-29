@@ -244,17 +244,123 @@ describe('New project — the declared form project.create', () => {
     expect(postSpy.mock.calls[0]![1]).toMatchObject({ title: 'Showroom fit-out', organizationIds: [] });
   });
 
-  it('places the start date beside the currency and every other field on a row of its own', async () => {
+  it('lays the value and the start date out as two cells in document order, with no dense packing (WCAG 1.3.2, 2.4.3)', async () => {
     renderCreate({ present: ['acme_erp'] });
     await screen.findByLabelText('ERP project code');
     const details = document.querySelector('[data-declared-section="details"]')!;
+    expect(details.className).not.toContain('grid-flow-row-dense');
+    expect(details.className).not.toContain('dense');
     const cells = [...details.children].filter((child) => child.hasAttribute('data-grid-cell'));
-    expect(cells.map((cell) => cell.querySelector('input')?.id ?? cell.id)).toEqual([
-      'project-create-amount',
-      'project-create-currency',
-      'project-create-value-hint',
-      'project-create-start',
-    ]);
+    expect(cells).toHaveLength(2);
+    // The value: one two-column cell holding the amount, the currency and the hint below them.
+    expect(cells[0]!.className).toContain('md:col-span-2');
+    expect([...cells[0]!.querySelectorAll('input')].map((input) => input.id)).toEqual(['project-create-amount', 'project-create-currency']);
+    expect(cells[0]!.querySelector('#project-create-value-hint')).not.toBeNull();
+    // The start date: a cell of its own, after it.
+    expect([...cells[1]!.querySelectorAll('input')].map((input) => input.id)).toEqual(['project-create-start']);
+  });
+
+  it('shows the page’s and the form’s errors on the first submit, and focuses the first invalid control in document order', async () => {
+    const forms: EffectiveFormsResponse = {
+      forms: [{ ...OVERRIDDEN.forms[0]!, fields: OVERRIDDEN.forms[0]!.fields.map((f) => (f.key === 'description' ? { ...f, validation: { required: true } } : { ...f, label: undefined, placeholder: undefined, help: undefined, operatorKinds: [] })) }],
+    };
+    renderCreate({ present: [], forms });
+    const title = await screen.findByLabelText(TITLE);
+    fireEvent.change(screen.getByLabelText(label('stage.name').replace('{position}', '1')), { target: { value: 'Design' } });
+    submit();
+    // Both at once: the title the page requires, and the description a rule requires.
+    await waitFor(() => expect(title).toHaveAttribute('aria-invalid', 'true'));
+    // The description editor carries its id and `aria-invalid` itself.
+    const description = document.getElementById('project-create-description')!;
+    await waitFor(() => expect(description).toHaveAttribute('aria-invalid', 'true'));
+    expect(document.activeElement).toBe(title);
+    expect(postSpy).not.toHaveBeenCalled();
+
+    // With the title given, the first invalid control is the description.
+    fireEvent.change(title, { target: { value: 'Showroom fit-out' } });
+    submit();
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('project-create-description')));
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('wires each field’s server error to its control, and focuses the first in document order', async () => {
+    const details = ['templateId', 'organizationIds', 'startOn', 'description', 'visibility'].map((path) => ({ path, code: 'pattern', message: `Bad ${path}.` }));
+    postSpy.mockRejectedValue(
+      new RealApiError(422, { error: { code: 'FIELD_RULE_VIOLATION', message: 'One or more fields break a rule.', requestId: 'r', details } } as never) as ApiError,
+    );
+    renderCreate({ present: [] });
+    await screen.findByLabelText(TITLE);
+    fillCore();
+    submit();
+    await screen.findByText('Bad startOn.');
+    const describedBy = (element: Element): string[] => (element.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    const describes = (element: Element, message: string): boolean =>
+      describedBy(element).some((id) => document.getElementById(id)?.textContent?.includes(message) === true);
+
+    const template = screen.getByLabelText(label('create.template.label'));
+    expect(template).toHaveAttribute('aria-invalid', 'true');
+    expect(describes(template, 'Bad templateId.')).toBe(true);
+    const start = screen.getByLabelText(label('field.startOn'));
+    expect(start).toHaveAttribute('aria-invalid', 'true');
+    expect(describes(start, 'Bad startOn.')).toBe(true);
+    const organizations = screen.getByRole('combobox', { name: label('field.organizations') });
+    expect(organizations).toHaveAttribute('aria-invalid', 'true');
+    expect(describes(organizations, 'Bad organizationIds.')).toBe(true);
+    const description = document.getElementById('project-create-description')!;
+    expect(description).toHaveAttribute('aria-invalid', 'true');
+    expect(describes(description, 'Bad description.')).toBe(true);
+    const group = screen.getByRole('radiogroup');
+    expect(describes(group, 'Bad visibility.')).toBe(true);
+    // No hand-rolled error paragraphs left behind for these fields.
+    for (const id of ['project-create-start-error', 'project-create-description-error', 'project-create-organizations-error']) {
+      expect(document.getElementById(id)).toBeNull();
+    }
+    await waitFor(() => expect(document.activeElement).toBe(template));
+  });
+
+  it('focuses the slot field a server refusal names', async () => {
+    postSpy.mockRejectedValue(
+      new RealApiError(422, {
+        error: {
+          code: 'FIELD_SLOT_INPUT_INVALID',
+          message: 'A field added by a module is not valid.',
+          requestId: 'r',
+          details: [{ path: 'extensions.acme_erp.erpCode', code: 'too_small', message: 'At least 3 characters.' }],
+        },
+      } as never) as ApiError,
+    );
+    renderCreate({ present: ['acme_erp'] });
+    const erp = await screen.findByLabelText('ERP project code');
+    fillCore();
+    fireEvent.change(erp, { target: { value: 'E' } });
+    submit();
+    await waitFor(() => expect(document.activeElement).toBe(erp));
+  });
+
+  it('announces a refusal no field claims in a region mounted from the first render, and focuses it', async () => {
+    renderCreate({ present: [] });
+    const mounted = await screen.findByTestId('project-create-refusal');
+    expect(mounted).toHaveAttribute('aria-live', 'assertive');
+    expect(mounted).toHaveAttribute('tabindex', '-1');
+    expect(mounted.textContent).toBe('');
+    postSpy.mockRejectedValue(
+      new RealApiError(422, { error: { code: 'PROJECT_TEMPLATE_NOT_FOUND', message: 'The template is gone.', requestId: 'r' } } as never) as ApiError,
+    );
+    fillCore();
+    submit();
+    await waitFor(() => expect(mounted.textContent).toContain('The template is gone.'));
+    await waitFor(() => expect(document.activeElement).toBe(mounted));
+  });
+
+  it('draws no visibility card when nothing is left in its section', async () => {
+    const forms: EffectiveFormsResponse = {
+      forms: [{ ...OVERRIDDEN.forms[0]!, fields: OVERRIDDEN.forms[0]!.fields.map((f) => (f.key === 'visibility' ? { ...f, section: 'details' } : f)) }],
+    };
+    renderCreate({ present: [], forms });
+    await screen.findByLabelText(required('Job name'));
+    expect(document.querySelector('[data-declared-section="visibility"]')).toBeNull();
+    // The choice is still on the form, in the details section.
+    expect(document.querySelector('[data-declared-section="details"] [role="radiogroup"]')).not.toBeNull();
   });
 
   it('says a slot’s refusal at the slot field, and keeps the form', async () => {
