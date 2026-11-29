@@ -2308,3 +2308,475 @@ compose. A root that composes `customers` without `customer_accounts` is reachab
 because `customers` depends on the set's owner (FR-083), so a real composition always has the set.
 The filter is keyed on the set's id, so a form whose set is composed is never dropped, and every
 refusal the seal makes about a composed set still fires.
+
+## R-30: Phase 8 rulings (D-300.59 to D-300.63, architect rulings, 2026-11-29)
+
+WP-E4 (`crm`, branch `feat/193-e4`, head `dca8dc0e7`) raised four points. The code cited is
+`packages/modules/crm/src/backend/services/opportunity-service.ts` and
+`opportunity-auto-create-service.ts` on that branch, and the Opportunity screen of
+`specs/158-crm-opportunity-inline-editing/`.
+
+### R-30.1: Slots on an inline-edit host (D-300.59)
+
+**Measured.** The Opportunity screen saves each fact on its own
+(`specs/158-crm-opportunity-inline-editing/`: `InlineEdit` per fact, each its own request under
+`If-Match`). FR-016 assumed a host with one Save that slot values fold into. WP-E4 adds a **Save
+added fields** button. It sends `PATCH { extensions }` alone under `If-Match`, which runs
+`crm.opportunity.update` with no core change, so the slot hooks write and the one audit entry names
+the slot fields. The button and its status region render only while a slot is present. `InlineEdit`
+has no help slot, so an override's help is a line under the fact.
+
+**Decision (first ruling, superseded below).** Accepted as FR-016's variant for a host with no one
+Save, and FR-016 is amended.
+- The slot values of the form save together through one explicit slot Save, never one request per
+  slot field, so that a slot module's hook sees its slice at once and validates across its keys.
+- The request carries the host's concurrency token. A `409` reloads the record and keeps the staged
+  slot values, as the host does for a fact.
+- The help line under a fact is acceptable presentation, if the control names it with
+  `aria-describedby`.
+
+**A designer review gates WP-E4's merge.** The screen gains a second kind of save affordance, so
+consistency and state are the risk. `endora-commerce-designer` checks the screen against
+`.claude/skills/ux-laws/SKILL.md`:
+1. **Placement and grouping.** The slot fields and **Save added fields** sit together in one
+   bounded region (Common Region, Proximity), and the button reads as that region's action, not
+   the page's.
+2. **One primary action.** The button is a secondary action of its region and is not styled as the
+   page's primary CTA (Von Restorff, §7 item 1).
+3. **States.** The button is disabled with a reason while nothing is staged, shows a pending state
+   while saving (`aria-busy`), and reports success and failure in its status region
+   (`aria-live="polite"`), worded per §6 item 3. A `409` names the conflict and offers reload.
+4. **Unsaved changes.** Leaving the page with staged slot values triggers the existing
+   unsaved-changes prompt (`use-unsaved-changes-prompt.ts`).
+5. **Errors.** A refusal maps onto the slot field by `extensions.<moduleId>.<key>`, and focus moves
+   to the first field in error.
+6. **Help line.** It is tied to its control with `aria-describedby`, has 4.5:1 contrast, and
+   follows the spacing rule (label to input tighter than field to field).
+7. **Keyboard and targets.** The tab order runs fact, fact, slot fields, button. The focus ring is
+   visible, and touch targets are at least 44 × 44 px.
+8. **Copy.** "Save added fields" and its status sentences exist in `en` and `pl`, and the designer
+   may rename the label.
+9. **The alternative.** The designer may instead rule that each slot field inline-edits like a fact,
+   with one request per field. That is consistent with `specs/158-crm-opportunity-inline-editing/`
+   but splits a module's slice. If so, the designer's ruling comes back to the architect before
+   WP-E4 changes course.
+
+**Rejected.**
+- *One request per slot field, by default.* A slot module validates its slice as one object
+  (`fieldSlotHook`'s schema), and per-field writes would partially apply a module's change.
+  *Withdrawn by the re-ruling below: a one-key slice is valid, and cross-key invariants belong in
+  `write`.*
+- *Fold slot values into each fact's save.* A fact's save would then send another module's
+  unrelated values, which the operator did not edit there.
+
+**Re-ruled after the designer review of #2048 (item 9 triggered).** `endora-commerce-designer`
+preferred per-slot inline saving, for three reasons:
+- consistency with `specs/158-crm-opportunity-inline-editing/`, where every other fact on the
+  screen saves inline (Jakob);
+- discoverability: the batch button appeared only after a change, at the sidebar's foot, far from
+  the slots;
+- the label "Save added fields" was internal wording.
+
+The designer rejected a single page Save as well.
+
+**Decision (replaces the batch Save).** Each slot field inline-edits like a fact.
+- **Behaviour.** A slot field shows in display mode, as text, with *Edit*. *Save* sends
+  `PATCH { extensions: { <moduleId>: { <key>: value } } }` alone, under `If-Match`, through the
+  host's update, reusing `useOpportunityUpdate`'s 409 draft handling. *Cancel* drops the draft and
+  sends nothing. The batch button, its status region and the unused `opportunity.extensions.save`,
+  `saving` and `saved` keys are removed.
+- **The earlier constraint, corrected.** It said a slot module validates its slice as one object,
+  so values must not be split per field. That was too strong, and the first re-ruling's ground for
+  dropping it was wrong too. `fieldSlotHook` checks only `safeParse({})` (D-300.17), so a schema
+  with a cross-key `refine` can accept `{}` and still refuse `{ from }`. Hence a rule, in
+  `field-slots.md` §4:
+  - a slot schema MUST accept every one-key slice of its keys;
+  - a cross-key invariant MUST live in the hook's `write`, checked against the stored row merged
+    with the incoming key;
+  - it refuses with `422 FIELD_SLOT_INPUT_INVALID`, `details[].path`
+    `extensions.<moduleId>.<key>`, built with `fieldSlotInputInvalid(moduleId, [{ key, message }])`,
+    which `field-slot-hook.ts` exports so that the shape is the platform's;
+  - values that must always change together are one composite slot field.
+
+  The kit already sends only changed slot keys (`admin-kit/src/lib/forms/submission.ts`), so a
+  one-key slice could already reach any host, and no existing adopter changes.
+- **Concurrency.** A merged-row check in `write` is race-free only if the host serialises the writes
+  of one record. `crm.opportunity.update` takes `PESSIMISTIC_WRITE` and always bumps `version`, so
+  two slot keys saved at once serialise, and the second answers `409`, keeping its draft.
+  `field-slots.md` §4 therefore requires every host that offers the inline mode to lock the row
+  before its hooks run and to advance its concurrency token on every write, an `extensions`-only
+  write included. `organizations`' `admin_patch` takes no lock and checks `updatedAt`, which an
+  `extensions`-only patch never moves, so it is not an inline host as it stands. **UX:** a
+  concurrent save of a different key answers `409`, and the operator's draft is kept with the other
+  writer's value reloaded, as a fact's is.
+- **Fresh values.** The PATCH answered `opportunities.get` without `extensions`, the 409 re-read in
+  `use-opportunity-update.ts` omitted `?extensions=`, and `OpportunityDetail.accept` kept the old
+  `extensions`. A saved slot value, or another writer's, would then not show. Ruled:
+  - the PATCH route honours `?extensions=` as the detail read does (`ExtensionsQuerySchema`);
+  - `useOpportunityUpdate` passes the rendered modules on the PATCH and on the 409 re-read;
+  - `accept` takes `extensions` from the answer.
+
+  The alternative, a `reload()` after every slot save, costs a second round trip for the same
+  result.
+- **The admin-kit addition** is specified in `field-slots.md` §3.1, the inline mode:
+  - display as text, by `type`, or the contribution's optional `display`;
+  - the `InlineEditorProps` to `FormFieldControlProps` mapping;
+  - the help behind a `HelpTip` beside the label (a new `help` prop on `InlineEdit`);
+  - `DeclaredFormNotices` rendered outside the per-slot components;
+  - no client rules;
+  - the mapping of several `details[]` entries and of `403 FIELD_WRITE_FORBIDDEN`;
+  - no unsaved guard, as with every fact.
+
+  The first re-ruling's "display is the slot component with `readOnly: true`" is withdrawn, because
+  it put a control next to a pencil while every fact shows text. The addition is a WP-C follow-up
+  carried in WP-E4's merge request, its only consumer, with a `minor` admin-kit changeset (T135).
+
+**The designer's re-check (T136).** I could not read the review of #2048 myself. The five points
+below are the inline-edit concerns that review raised, as this ruling reconstructs them. The
+coordinator should hold them against the review's own text.
+1. **Display as text, Edit always visible.** `InlineEdit` gives the always-visible pencil named
+   "Edit <label>". New: the text display by `type` (§3.1).
+2. **Save, Cancel and keyboard.** `InlineEdit` gives Enter and Escape, focus into the control and
+   back to *Edit*, and `aria-busy` while saving. Nothing is new.
+3. **Errors.** `InlineEdit` gives one error sentence with `errorId`. New: several `details[]`
+   entries joined in order, a cross-key entry shown on the saved field, and the
+   `403 FIELD_WRITE_FORBIDDEN` sentence.
+4. **Concurrency.** `useOpportunityUpdate` gives the 409 draft handling. New: the reload of slot
+   values with `?extensions=` (above).
+5. **Help and naming.** New: the help behind a `HelpTip` beside the label, its tip id referenced by
+   *Edit* and the control. Help may be 280 characters against an inline budget of 80 (Selective
+   Attention; the #2037 rule). `InlineEdit` gains a `help` prop that renders the `HelpTip`, used by
+   the slot fields and by `OpportunityValue`, `AssigneeSection` and `TagsSection` for an override's
+   help. As with every fact, there is no unsaved guard.
+
+Two more points from the same review, outside the five:
+- **The module notice.** In inline mode, `DeclaredFormNotices` renders outside any per-slot
+  component, which returns nothing once its module is gone. A save refused with
+  `COMMAND_EXTENSION_UNCLAIMED` shows the notice's sentence on the field it came from.
+- **The create form** (`opportunity.create`), which is not an inline concern:
+  - the host's own checks and `declared.validate()` run together, their errors are merged, and focus
+    goes to the first invalid field;
+  - the live region stays mounted, and focus moves to the message when no field claims the
+    refusal;
+  - tags becomes a `FormField`, or its `HelpTip` is linked to the control and `p.placeholder` is
+    honoured.
+
+**Superseded.** The batch-Save checklist above (items 1 to 8) no longer applies.
+
+**Rejected.**
+- *Keep the batch Save with the designer's minimum fixes.* It stays inconsistent with every other
+  fact on the screen.
+- *A single page Save.* The designer rejected it, and it would undo
+  `specs/158-crm-opportunity-inline-editing/`'s model.
+
+### R-30.2: Automatic creation for a document (D-300.60)
+
+**Measured.** `createForDocument` runs `crm.opportunity.create` under the subscriber's system scope
+with a derived title, "`<document number>` — `<organization name>`" cut to 200 characters. A
+deployment's tightened `title` rule binds it, as D-300.31 binds provisioning. A refusal would throw
+out of the subscriber, and the document would never get its Opportunity.
+
+**Decision.** Hold it, and do not lose the refusal.
+- XV binds every bus write, so the automatic create is held. The derived title is held to
+  validation and kept out of `changed`, as D-300.31 does, so `writePermission` never applies to it.
+- `createForDocument` catches `FIELD_RULE_VIOLATION`. It records the outcome
+  `refused-by-field-rule` at warn level with the document kind, the document id and the
+  `details[]`. It notifies the Organization's default Sales Rep (specified below) and returns.
+  The subscriber completes, so nothing retries forever. An operator creates the Opportunity by
+  hand once the rule or the data allows.
+- WP-DOC states that a deployment's `title` rule must admit the derived title: "`<document
+  number>` — `<organization name>`", or the number alone when the Organization has no name
+  (`opportunity-auto-create-service.ts`).
+
+**Rejected.**
+- *A separate rule-check-only action for automatic creation.* It is still a bus write that XV
+  binds, so it changes nothing except the action name.
+- *Narrow `title` to presentation only.* It gives up the most obvious Opportunity tightening to
+  avoid a refusal that only a deployment's own rule can cause.
+- *Exempt automatic creation from rules.* That is an exception XV does not give, and #2039's
+  erasure carve-out does not cover it.
+
+**The notice, specified after review.** `CrmNotification` requires an `opportunityId`, links to
+the Opportunity, and its rule says a notice names only an Opportunity number (`crm-notifier.ts`).
+Here there is no Opportunity, so:
+- **The new kind.** `opportunity_auto_create_refused`, with `{ documentKind, documentId,
+  documentNumber, organizationId }` and no `opportunityId`.
+- **The link.** It goes to the document's admin page: the Order for `order`, the Quote Request for
+  `quote_request`. It is shown only while that module is present.
+- **The rule's widening.** The "only an Opportunity number" rule is widened, for this one kind, to
+  "only a document number". It keeps the rule's intent: a number, never a name or free text.
+- **The copy.** The keys are `notifications.opportunityAutoCreateRefused.title` and `.body`, in
+  `crm`'s `en` and `pl` bundles. The body names `{documentNumber}` and says that a field rule
+  refused the automatic Opportunity.
+- **No recipient.** `pickDefaultAssignee` may return `null`. Then no notice is sent, and the warn
+  log is the record.
+- **Notifications off.** When `admin_notifications` is off, the notice answers `not-present` and
+  is dropped. The warn log is again the record.
+- WP-DOC says both, so that a deployment that tightens `title` knows where to look.
+
+### R-30.3: The additive hook data (D-300.61)
+
+**Decision.** Ratified. `description`, `expectedCloseDate` and `manualValue` are added to
+`OpportunityHookData` so that `crm.opportunity.update` and `create` can project them. Hook data is
+in process and additive-only (`specs/conventions/contract-surface.md`, the *Hook data* row), so
+this follows D-300.26. The outbox type does not change, so nothing new leaves the process.
+
+### R-30.4: Three unregistered writers (D-300.62)
+
+**Decision.** Confirmed. `crm.opportunity.assign` writes `assignedAdminUserId`,
+`crm.opportunity.tag_set` writes `tagIds`, and `crm.opportunity.merge_reassign` writes
+`organizationId`. Those fields accept presentation kinds only, so `field-rules.md` §2 lets the
+writers stay unregistered. WP-E4 adds `crm`'s derived writer test to D-300.49's specification, with
+the three ledgered under that reason. Registering any of them as a rule-check-only writer
+(D-300.27) is the route when a case asks for a rule on its field.
+
+### R-30.5: The create writer's `changed` (D-300.63)
+
+**Measured.** `opportunity-field-set.ts` projects the create with no `changed`. On a create, the
+check then counts every non-empty written key as changed. `valueMode` accepts `writePermission`,
+and every create writes its default `computed`. So under a deployment's `writePermission` on
+`valueMode`, every create, the automatic one included, would answer `403`.
+
+**Decision.** Ratified, as the WP-E4 agent was told. The create projection returns `changed` = the
+non-empty `CREATE_WRITES` minus `valueMode` when it equals its default `computed`, on D-300.31's
+pattern: `changed` names what the actor chose. Writing the default is not a choice the permission
+guards, and choosing `manual` is. The derived title of an automatic create is likewise left out
+(D-300.60). Validation still holds every written key (`touched = isCreate`). Tests:
+- a create with the default `valueMode` and without the permission code answers `201`;
+- a create setting `valueMode` to `manual` without the code answers `403`.
+
+**Rejected.**
+- *A `requestedFields` hook-data member.* It would say exactly what the request named, at the cost
+  of a new member on every create path for one field.
+- *Remove `writePermission` from `valueMode`'s `accepts`.* It takes away the control a deployment
+  is most likely to want on an Opportunity's value.
+
+## R-31: Phase 9 rulings (D-300.64 to D-300.67, architect rulings, 2026-11-29)
+
+WP-E2 (`projects`, T046 and T047) raised two points before writing code. The code cited is on
+`master` at `669dc8fa3`: `packages/contracts/src/project-hooks.ts`,
+`packages/contracts/src/projects.ts` (`CreateProjectBodySchema`, `UpdateProjectBodySchema`),
+`packages/modules/projects/src/backend/services/project-service.ts` (`create`, `updateProject`),
+`packages/modules/projects/src/admin/pages/ProjectCreate.tsx` and
+`packages/modules/projects/src/admin/pages/project-detail/tabs/OverviewTab.tsx`.
+
+### R-31.1: The project field set is presentation only (D-300.64)
+
+**Measured.**
+- `ProjectCreateHookData` is `{ projectId, stageId, templateId, organizationIds,
+  changedCustomFields }` and `ProjectUpdateHookData` is `{ projectId, changedFields }`. Neither
+  carries a value of `title`, `description`, `value`, `startOn` or `visibility`. Every
+  `Project*Outbox` type is an alias of its hook-data type, so the two cannot diverge today without
+  a split.
+- Other bus writes reach the same fields. `projects.project.merge.finalize` writes `title`,
+  `description`, `value`, `startOn` and `visibility`. `projects.project.visibility_set` and
+  `.viewers_set` are not hookable. `organizationIds` is also written by `organization_add`,
+  `organization_remove`, `organizations_set` and `merge_reassign_organization`.
+  `projects.project.merge.structure` writes both `organizationIds` and `viewerIds`: it inserts the
+  loser's `project_organizations` and `project_viewers` rows into the survivor
+  (`project-merge-structure.command.ts`).
+- So under I-5 no field can accept `validation`, `requiredWhen` or `writePermission` without new
+  hook data. A `writePermission` read from `changedFields` alone does not suffice either:
+  `expectFieldSetWriters` asks the projection for every listed key in `after`, and the create's hook
+  data names no core field but `organizationIds` (`project-hooks.ts`), and no value of any.
+- The admin detail edits only `description`, `startOn` and `visibility` (`OverviewTab.tsx`, three
+  facts) plus the custom fields. `title` and `value` are set on create only.
+
+**Decision.** Option (a), as WP-E2 leaned: a presentation-only field set, and no hook-data change.
+- **The set.** `PROJECT_FIELD_SET` in `packages/contracts/src/project-form.ts`, id `project` (the
+  `objectType` of its Commands, D-300.53's rule), owner `projects`. Its keys are the admin write
+  contract's, field by field:
+
+  | Key | Type | Accepts | Note |
+  | --- | --- | --- | --- |
+  | `templateId` | `reference` (`project_template`) | `label`, `help`, `placeholder`, `position` | create only |
+  | `title` | `string`, bounds from `titleSchema` | `label`, `help`, `placeholder`, `position` | required, so never `hidden` |
+  | `organizationIds` | `reference[]` (`organization`) | `label`, `help`, `position` | `[]` is an internal Project, so not required (D-300.40) |
+  | `value` | `composite` | `label`, `help`, `position` | amount and currency; a composite admits no tightening |
+  | `startOn` | `date` | `label`, `help`, `position` | |
+  | `description` | `string`, bound from `descriptionSchema` | `label`, `help`, `position` | the mention editor; no `control`, which would drop mentions |
+  | `visibility` | `enum` (`projectVisibilitySchema`) | `label`, `help`, `position` | |
+  | `viewerIds` | `reference[]` (`admin_user`) | none | edited inside the visibility control; on no form, as `fulfilmentStrategyWarehouseOrder` |
+
+  `required` follows D-300.40, held by `expectFieldSetMatchesSchemas` against both body schemas.
+  `organizationIds` is a key the create body must name, but `[]` is a valid value, so under
+  D-300.40 it is not required. If the helper refuses that, WP-E2 corrects the helper to D-300.40,
+  with a test-kit changeset and a test for an array key with no minimum. The declaration does not
+  flip to `required: true` to satisfy the helper.
+  `stages` and `members` are not keys: they are collection editors with Commands of their own
+  (`stage_*`, `member_set`), not fields. `customFieldValues` is not a key (D0). `accepts` may widen
+  later, additively.
+- **The create form.** `PROJECT_FORMS.create`, id `project.create`, mode `create`, in the page's
+  current order (SC-006):
+  - `details`: `templateId`, `title`, `organizationIds`, `value`, `startOn`, `description` (the
+    first card, the Template first per #1564);
+  - `visibility`: `visibility` (the visibility card).
+
+  The Stages and Members cards stay host JSX outside the declared sections, and a slot is placed in
+  `details` or `visibility` or against one of their keys.
+- **The edit form** is declared in T143, with the detail swap (D-300.67): `project.edit`, one
+  section `overview` with `description`, `startOn` and `visibility`, the order `OverviewTab`
+  renders them. Its contracts entry and its manifest `adminForms` listing land together in the
+  merge request that first renders it, on D-300.37's rule, so that `check:admin-forms` never sees
+  a declared form nobody renders.
+- **The writers.** `projects.project.create` and `projects.project.update` are registered with
+  `writes: []`, projecting `{ after: {}, changed: [] }` on update and `{ after: {} }` on create.
+  They hold nothing. They are registered because slots ride on them, as
+  `organization.set_custom_field_values` is (`organization-field-set.ts`).
+- **Overruled in part: `custom_fields_update` is not registered.** WP-E2 proposed registering it
+  too. No route forwards `extensions` to it (D-300.66): the PATCH sends them to
+  `projects.project.update`, and `projectCommandPort.setCustomFieldValues` carries none. A slot hook
+  that listed it in `on` would never receive a slice, and nothing would say so. It writes the
+  custom-field bag, which is not a field of the set, so the derived test lists it as no write of
+  the set. Organizations registers its custom-field action because its custom-field route does
+  forward `extensions`, which is not the case here.
+- **The derived writer test** (D-300.49), beside the registration, to R-27.8's specification
+  (T141):
+  1. registered: `create`, `update`;
+  2. ledgered, each "writes a field that accepts no server-enforced kind" (D-300.62):
+     `merge.finalize`, `merge.structure`, `visibility_set`, `viewers_set`, `organization_add`,
+     `organization_remove`, `organizations_set`, `merge_reassign_organization` (eight);
+  3. not a write of the set: `custom_fields_update`, `merge.start` (it records the merge's
+     choices and writes no Project field), and the rest the walk finds (the stage, member,
+     attachment, link, note, close, reopen, delete, template and stage-alert Commands), each with
+     its reason.
+
+  The walk decides the final lists. An entry above that the walk shows to be wrong moves, with its
+  reason.
+- **Template-literal actions.** R-27.8 does not cover them, and `projects` has some.
+  `dictionary-service.ts` builds `` `${actionPrefix}.create` ``, `.update`, `.delete` and
+  `` `${actionPrefix}.${archived ? 'archive' : 'restore'}` ``, where `actionPrefix` is destructured
+  from `this.definition`, whose type is `'projects.role' | 'projects.loss_reason'`. The two
+  definitions are object literals in `role-service.ts` and `loss-reason-service.ts`. The walk
+  resolves such an action as the product of every `actionPrefix` found in a definition object
+  literal in the owner's sources and every suffix, with both ternary branches. It is held to the
+  property's literal-union type: a prefix in the type but in no definition, or the reverse, fails
+  the test. Any other template literal still fails as unresolvable. The ten results,
+  `projects.role.{create,update,delete,archive,restore}` and
+  `projects.loss_reason.{create,update,delete,archive,restore}`, are listed as no write of the
+  set: they write dictionary rows, not a Project.
+
+**Rationale.**
+- Nothing in #2006, nor any deployment request on record, asks for a server-enforced rule on a
+  Project field (IV). R-16 planned projects as adoption only.
+- Option (b) is not small. It splits eight outbox aliases from their hook-data types, adds values
+  to the create, update and `merge.start` hook data, registers `merge.finalize` as rule-check-only,
+  and, for `organizationIds`, registers four more Commands. For `visibility` it registers two
+  non-hookable Commands. That is WP-E1's D-300.26 and D-300.28 work again, for no case.
+- O-1 (`specs/conventions/audit-state.md`, *Owner rulings*) does not decide this either way. It
+  governs audit state, and D-300.26 already read that it does not reach in-process hook data. The
+  ground for (a) is IV, not O-1. The doc comment on `project-hooks.ts` stays as it is.
+- Widening is additive (`form-field-declaration.md` §5). The `writes: []` registrations mean a
+  later widening only fills `writes` and the projection once the hook data carries the values.
+
+**Rejected.**
+- *(b) Widen `title` now*, on D-300.26 and D-300.61. That is the full cost above for a rule no one
+  has asked for. It is the route when a case does ask: split the hook-data types from the outbox
+  types, add the values to `create`, `update` and `merge.start`, make `merge.finalize`
+  rule-check-only, and widen `accepts`.
+- *A `writePermission`-only field projected from `changedFields`.* The writer helper asks for
+  values in `after`, and the create's hook data names no core field but `organizationIds`, so a
+  create would escape it.
+- *Leave `create` and `update` unregistered and ledger them.* The slots ride on them, and
+  registering them is the adoption step R-16 lists (item 3). With empty `writes` it costs nothing
+  at runtime.
+
+### R-31.2: An `extensions`-only PATCH runs `projects.project.update` (D-300.65)
+
+**Measured.** `ProjectService.updateProject` runs up to four Commands in this order: `update`,
+`custom_fields_update`, `visibility_set` and `viewers_set`. `update` runs when any of `title`,
+`description`, `value` or `startOn` is *present* in the body (`fieldsChange`), changed or not.
+Inside it, `claim` takes the row lock (`lockProject`), checks `version`, and `bumped` advances it
+unconditionally, and `changedFields` may be `[]`. The hook-data doc comment already says "`[]`
+when a save changed none". A PATCH carrying only `extensions` runs no Command, so no hook runs, no
+lock is taken and no version moves. D-300.59 requires an inline host to lock and to advance its
+token on every write.
+
+**Decision.** Confirmed. `projects.project.update` runs when `fieldsChange` holds **or**
+`body.extensions` is present.
+- An `extensions`-only PATCH runs it with `changedFields: []`. It takes the lock, checks and
+  advances `version`, and the slot hooks write in its transaction. The audit entry names the slot
+  fields through `noteAuditChanges`, and `changedFields` stays among the four core names.
+- An empty envelope (`extensions: {}`) also runs it. That matches crm's
+  `update(id, {}, …, { extensions })` and today's PATCH that names an unchanged `title`: it bumps
+  the version and records an entry with no changed field.
+- The `afterCommit` row of `projects.project.update` is written for such a save, with
+  `changedFields: []`, as the type already admits. No outbox shape changes.
+- The concurrency token is the body's `version` (`409 PROJECT_CHANGED`), not `If-Match`. D-300.59
+  now says "under the host's concurrency token", as FR-016 already words it.
+- This makes `projects.project.update` an inline host under `field-slots.md` §4: it locks before
+  its hooks run and advances `version` on every write.
+
+**Rejected.** *A separate `projects.project.extensions_update` action.* It is a new hookable action
+with an outbox type and its own obligations, and slot modules would have to register on it as
+well as on `update`. One action that already locks and bumps serves both.
+
+### R-31.3: Where `extensions` go (D-300.66)
+
+**Decision.** Confirmed.
+- **On update**, `extensions` go to `projects.project.update` only, whatever else the PATCH
+  carries. The bus refuses an unclaimed key per action, so the envelope must reach one Command.
+  `update` is also the first of the four, so a slot hook's refusal (`422 FIELD_SLOT_INPUT_INVALID`,
+  `403 FIELD_WRITE_FORBIDDEN`) happens before `custom_fields_update`, `visibility_set` or
+  `viewers_set` commits anything. The four run as separate bus runs, so a slot on a later one could
+  leave a partial save.
+- **On create**, `extensions` go to `projects.project.create`, the one Command of `POST /projects`.
+  The slot hooks write in its transaction after the Project row exists.
+- **D-300.56 does not apply.** Both project bodies nest custom fields under `customFieldValues`, as
+  organizations do, so no definition key can collide with `extensions`. No reservation is added
+  for `project`.
+- **FR-013's routes are `POST /api/v1/admin/projects` and `PATCH /api/v1/admin/projects/:id`.**
+  FR-013's "a writer of a declared form's field set" means a registered writer (`ctx.fieldSets`).
+  The routes that run only ledgered Commands (`PUT …/organizations`, the merge routes) take no
+  `extensions`, as crm's `assign` and `tag_set` routes do not (D-300.62).
+- `projectCommandPort.update` and `.setCustomFieldValues` carry no `extensions`, as organizations'
+  port carries none (D-300.27). No port change.
+
+**Rejected.** *Send `extensions` to whichever Command runs first.* The action a slot hook must
+register on would then depend on the body, so a slot module could not know where to register.
+
+### R-31.4: What WP-E2 lands now, and the detail follow-up (D-300.67)
+
+**Measured.** `slotSave: { mode: 'inline' }` (`field-slots.md` §3.1, T135) exists only on
+`feat/193-e4` (#2048, in review). `OverviewTab.tsx` saves each fact through `InlineEdit` and
+`useProjectUpdate`, which sends `{ …body, version }` and shows any refusal, `PROJECT_CHANGED`
+included, as the field's error. It keeps the draft and does not reload.
+
+**Decision.** Confirmed, with two additions.
+- **WP-E2 lands now** (T141, T142, and T046 and T047 as narrowed):
+  - the field set, the `project.create` form and the manifest entry for `project.create`;
+  - the `create` and `update` registrations and the derived writer test;
+  - `extensions` on both body schemas, routed per D-300.66, with the `extensions`-only rule of
+    D-300.65;
+  - the read wire: `?extensions=` on `GET /api/v1/admin/projects/:id` **and, added here, on
+    `PATCH /api/v1/admin/projects/:id`** (`ExtensionsQuerySchema`), with `extensions` added to the
+    project detail response additively. Both are backend, so they belong in WP-E2, and the
+    follow-up then touches only the admin;
+  - the `ProjectCreate.tsx` render swap. Its slots fold into the page's one Create (FR-016's
+    default), and the `POST` body carries `extensions`.
+- **The detail swap is T143**, after #2048 merges:
+  - `project.edit` is declared (D-300.64) and listed in the manifest;
+  - the three facts render through the declared form;
+  - slot fields use the inline mode, whose `save` sends `{ extensions: { <moduleId>: { <key>:
+    value } }, version }` with `?extensions=` for the rendered modules, and the screen takes
+    `extensions` from the answer.
+- **Added here: the 409 re-read.** §3.1 requires that a `409` keep the draft *and* reload the
+  value. `useProjectUpdate` reloads nothing today, so after a `PROJECT_CHANGED` the screen keeps a
+  stale `version` and every later save is refused until the page is reloaded. For the slot save,
+  T143 re-reads `GET /api/v1/admin/projects/:id?extensions=…` on `PROJECT_CHANGED`, hands the
+  result to `onChange` and keeps the draft with the conflict sentence.
+- **The core facts share it.** `useProjectUpdate` has the same defect for the three facts: after a
+  `409`, every later fact save is refused too. T143 therefore puts the re-read in one path, used by
+  the slot save and by `useProjectUpdate`. The existing `OverviewTab` tests stay unedited (SC-006).
+  A test that asserts the stale behaviour would be the one exception, and the merge request names
+  it if it exists. New tests prove a fact saves after a `409`.
+- **The release.** FR-080 (owner ruling D-300.5) requires `project.edit` in the same release, so
+  T143 blocks the release, not WP-E2's merge. The instrument is T080, the release gate. It requires
+  every FR-080 form to be declared and listed (`check:admin-forms`), `project.edit` included. T143
+  is owned as a WP-E2 follow-up, and the dependency graph orders it after E4.
+
+**Rejected.**
+- *Hold WP-E2 until #2048 merges.* The backend, the read wire and the create form do not depend on
+  the kit's inline mode, and holding them only stacks more on #2048.
+- *Render the detail slots with the kit's one-Save mode in the meantime.* That is the batch Save
+  that D-300.59 withdrew, and it would be built only to be removed.

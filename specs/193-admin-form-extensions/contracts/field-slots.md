@@ -96,7 +96,62 @@ const declared = useDeclaredForm({
   no `<fieldset disabled>`. It drops an operator change to a key it renders read-only, so the value
   shown is the value submitted, and warns once per key in development. A change made by the form
   itself (a derivation, a `default`) is not dropped.
-- The host's existing one-Save session is unchanged; slots fold into the host part (FR-016).
+- The host's existing one-Save session is unchanged; slots fold into the host part (FR-016), unless
+  the host opts into the inline mode below.
+
+### §3.1 Inline mode, for a host that saves each fact on its own (D-300.59)
+
+`useDeclaredForm` takes an optional
+`slotSave: { mode: 'inline'; save(moduleId: string, key: string, value: unknown): Promise<void> }`.
+With it, each slot field renders the kit's `InlineEdit` instead of a `FormField`, and its value
+saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
+
+- **Display.** Display mode shows text, as a fact does, never a disabled control. A slot
+  contribution MAY export a `display` component (`ComponentType<{ value: T | undefined }>`).
+  Without one, the kit formats by the contribution's `type`:
+  - `string`: the text;
+  - `integer` and `decimal`: the locale number;
+  - `boolean`: the `core` bundle's yes or no;
+  - `date` and `datetime`: the locale date;
+  - `enum`: the value;
+  - arrays: comma-joined;
+  - empty: the kit's em dash for an empty fact.
+- **Label.** `InlineEdit`'s label is the slot's label, and its `labelId` names the field. The
+  display `<p>` it draws carries `id={labelId}`.
+- **Editor.** The slot component renders as `InlineEdit`'s `editor`. `InlineEditorProps` map onto
+  `FieldSlotProps.control` (`FormFieldControlProps`) as follows:
+  - `id` → `control.id`;
+  - `labelId` → `control['aria-labelledby']` for a group editor;
+  - the help id, then `errorId`, → `control['aria-describedby']`;
+  - `errorId` present → `control['aria-invalid'] = true`.
+
+  `value` is the draft, `onChange` sets the draft, and `readOnly` is false while editing.
+- **Help.** A slot's help (`helpKey`, or an operator override per D-300.17) sits behind a `HelpTip`
+  beside the label, because help may be up to 280 characters and an inline line has an 80-character
+  budget (`specs/conventions/module-i18n.md`). `InlineEdit` gains a `help` prop that renders the
+  `HelpTip`, whose tip id is referenced (`aria-describedby`) by the *Edit* button in display mode
+  and by the control while editing. The same prop serves the host's own facts that carry an
+  override's help.
+- **Module notices.** `DeclaredFormNotices`, the discarded-change notice for a slot module that is
+  unclaimed or switched off, renders outside every per-slot component, because a per-slot component
+  renders nothing once its module is gone. A save refused with `422 COMMAND_EXTENSION_UNCLAIMED`
+  shows that notice's sentence on the field it came from, and the notice lists the field.
+- **Rules.** Slot fields carry no client rules: the effective rules apply to core keys only, and a
+  slot module's schema is server-side. `InlineEdit.validate` is not set, and the server's refusal
+  is the sentence.
+- **Save and its answers.** `save` calls the host's callback, which sends
+  `{ extensions: { <moduleId>: { <key>: draft } } }`.
+  - A rejection carrying `details[]` on `extensions.<moduleId>.<key>` shows its sentences in the
+    inline error, joined in order when there are several.
+  - An entry on another key of the same module, from a cross-key refusal in `write`, is shown on
+    the field that was saved.
+  - `403 FIELD_WRITE_FORBIDDEN` shows the platform sentence "You do not have permission to change
+    this field" and closes nothing.
+  - A `409` keeps the draft (the host's draft handling) and reloads the value.
+- **Edit permission.** `canEdit` is false when the host is read-only or the operator lacks the
+  slot's `writePermission` (FR-061).
+- **No unsaved guard.** As with every fact in `specs/158-crm-opportunity-inline-editing/`, an open
+  draft does not block navigation.
 
 ## §4 Server side
 
@@ -129,6 +184,28 @@ export function fieldSlotHook<S extends z.ZodType>(spec: {
   readonly write: (ctx: CommandHookContext<unknown>, slice: z.infer<S>) => Promise<readonly string[]>;
 }): CommandHookEntry[];
 ```
+
+  **A slice may hold one key (D-300.59).**
+  - A slot schema MUST accept every one-key slice of its keys. `fieldSlotHook` checks only
+    `safeParse({})` (D-300.17), so a cross-key `refine` that accepts `{}` and refuses `{ from }` is
+    possible, and it is forbidden by this rule. The kit already sends only changed keys
+    (`admin-kit/src/lib/forms/submission.ts`), so a one-key slice can reach any host, not only an
+    inline one.
+  - A cross-key invariant MUST live in `write`, checked against the stored row merged with the
+    incoming keys. A violation refuses with `422 FIELD_SLOT_INPUT_INVALID`, `details[].path`
+    `extensions.<moduleId>.<key>`, built with the helper that `field-slot-hook.ts` exports,
+    `fieldSlotInputInvalid(moduleId, [{ key, message }])`, so the shape is the platform's. Values
+    that must always change together are one composite slot field instead.
+  - **Concurrency.** A host that offers the inline mode (§3.1) MUST lock its row before its hooks
+    run (`PESSIMISTIC_WRITE`, as `crm.opportunity.update` does) and MUST advance its concurrency
+    token on every write, an `extensions`-only write included. Two slot keys saved at once
+    therefore serialise, and the second answers `409`. `organizations`' `admin_patch` checks
+    `updatedAt`, which an `extensions`-only patch does not move, so it is not an inline host as it
+    stands. `projects.project.update` is one once an `extensions`-only `PATCH` runs it
+    (D-300.65): it locks the Project and advances `version`, the body's concurrency token.
+  - **Fresh values.** The host's update route honours `?extensions=` as its detail read does, the
+    inline save and its `409` re-read both pass the rendered modules, and the screen takes
+    `extensions` from the answer.
 
   **A slot value is never required (D-300.17).** `fieldSlotHook` refuses, when it is called during
   registration, a `schema` that does not accept `{}` (`schema.safeParse({})` fails). The refusal
