@@ -5843,11 +5843,11 @@ an Organization or a Project reference — an `organizationId`, `*OrganizationId
 `*ProjectId` property — declares what a merge does with it in its manifest's `merge.participates`, and
 registers a participant with `ctx.merge.participate(…)` when the disposition moves records. Until
 every present module covers its references, every Organization merge start is refused
-`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming the module. **An instance with commercial
-modules installed** (the online payment gateways or the Comarch XL integration) upgrades them
-together with core: their releases for `0.113.0` declare their participation, and until those are
-installed every Organization merge start on that instance is refused with this code. Everything else
-works as before. An overlay with a table keyed by an
+`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming the module. **On an instance with commercial
+modules installed** (the online payment gateways or the Comarch XL integration), their next releases
+declare their participation. They are versioned on their own and published after core, so until
+those are installed every Organization merge start on that instance is refused with this code.
+Everything else works as before. An overlay with a table keyed by an
 Organization declares it; the reference overlay module
 `backend/src/apps/example/modules/example_erp_keys/` does, in `manifest.ts` and `merge.ts`:
 
