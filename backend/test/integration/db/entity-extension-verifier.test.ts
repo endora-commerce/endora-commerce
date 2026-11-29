@@ -35,6 +35,13 @@ let instance: AcmeLinksInstance;
 
 beforeAll(async () => {
   instance = await openAcmeLinksInstance();
+  // The package is installed, as this file's every case assumes: since #1982 a
+  // package with no registration row is hard-uninstalled and not judged, which
+  // is `test/integration/_lifecycle/entity-extension-hard-uninstall.integration.test.ts`.
+  await instance.query(
+    `insert into module_registrations ("module_id", "state", "version", "installed_at", "last_state_change_at")
+     values ('acme_links', 'installed', '1.0.0', now(), now())`,
+  );
 }, 180_000);
 
 afterAll(async () => {

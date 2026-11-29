@@ -47,12 +47,27 @@ const owner = (moduleId: string | null, className: string, origin: EntityExtensi
   className,
 });
 
-function fakeDatabase(rows: readonly Row[], existing: readonly string[] = []) {
+/**
+ * `registered` is the `module_registrations` rows, by module id and state;
+ * `'all'` (the default) answers every asked module as `installed` — an
+ * installed package, which is what every test above #1982's describes.
+ */
+function fakeDatabase(
+  rows: readonly Row[],
+  existing: readonly string[] = [],
+  registered: 'all' | Readonly<Record<string, string>> = 'all',
+) {
   const statements: { sql: string; params: unknown[] }[] = [];
   const exec = async (sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> => {
     statements.push({ sql, params });
     if (sql.includes('pg_constraint')) return rows as unknown as Record<string, unknown>[];
     if (sql.includes('to_regclass')) return [{ present: existing.includes(String(params[0])) ? params[0] : null }];
+    if (sql.includes('module_registrations')) {
+      return params
+        .map(String)
+        .filter((id) => registered === 'all' || id in registered)
+        .map((id) => ({ module_id: id, state: registered === 'all' ? 'installed' : registered[id] }));
+    }
     throw new Error(`unexpected statement: ${sql}`);
   };
   return { exec, statements };
@@ -115,7 +130,9 @@ describe('P1 – P4 — a declared table the database does not carry as declared
       expect.objectContaining({ rule: 'table-missing', moduleId: 'acme_links', table: 'acme_links_organization_refs' }),
     ]);
     expect(report.findings[0]!.detail).toContain('migrate up');
-    expect(report.queries).toBe(2);
+    // The catalog, the `to_regclass`, and — a package's finding — whether it is
+    // registered at all (#1982). All three on the failure path only.
+    expect(report.queries).toBe(3);
   });
 
   it('P2 foreign-key-missing when the table exists with no foreign key equal to its primary key', async () => {
@@ -159,6 +176,74 @@ describe('P1 – P4 — a declared table the database does not carry as declared
       'foreign-key-not-cascade',
       'table-missing',
     ]);
+  });
+});
+
+describe('a hard-uninstalled package is not judged (issue #1982, FR-062)', () => {
+  // `uninstall --hard` ran the package's `down()`, which dropped its side
+  // table, and deleted its registration row; the package is still discovered,
+  // so its declaration still resolves.
+  const orderNotes = extension('orders.Order', 'acme_links_order_notes');
+
+  it('accepts a missing table of a package with no registration row, and lists nothing for it', async () => {
+    const db = fakeDatabase([], [], {});
+    const report = await verifyEntityExtensions(db.exec, context([declared, orderNotes]), () => {});
+    expect(report.findings).toEqual([]);
+    expect(report.rows).toEqual([]);
+    expect(db.statements.filter((statement) => statement.sql.includes('module_registrations'))).toHaveLength(1);
+  });
+
+  it('skips every finding of such a package, not only table-missing', async () => {
+    const db = fakeDatabase([row('acme_links_order_notes', 'orders', { on_delete: 'r' })], [], {});
+    const report = await inspectEntityExtensions(db.exec, context([declared, orderNotes]));
+    expect(report.findings).toEqual([]);
+  });
+
+  it('does not report its still-present table as undeclared — it is declared, only not judged', async () => {
+    const db = fakeDatabase([row('acme_links_order_notes', 'orders', { on_delete: 'r' })], [], {});
+    const report = await inspectEntityExtensions(
+      db.exec,
+      context([orderNotes], [['acme_links_order_notes', owner('acme_links', 'AcmeLinksOrderNote')]]),
+      { policy: 'refuse' },
+    );
+    expect(report.findings).toEqual([]);
+    expect(report.warnings).toEqual([]);
+  });
+
+  it.each(['installed', 'disabled', 'uninstalled', 'installing'])(
+    'still refuses a missing table of a package whose row says %s (soft uninstall and off are non-destructive)',
+    async (state) => {
+      const db = fakeDatabase([], [], { acme_links: state });
+      await expect(verifyEntityExtensions(db.exec, context([declared]), () => {})).rejects.toMatchObject({
+        name: 'EntityExtensionDriftError',
+        findings: [expect.objectContaining({ rule: 'table-missing', moduleId: 'acme_links' })],
+      });
+    },
+  );
+
+  it.each(['core', 'overlay'] as const)(
+    'still refuses a missing table of a %s module with no row — the boot converges it back to installed',
+    async (origin) => {
+      const db = fakeDatabase([], [], {});
+      await expect(
+        verifyEntityExtensions(db.exec, context([{ ...declared, origin }]), () => {}),
+      ).rejects.toMatchObject({ findings: [expect.objectContaining({ rule: 'table-missing' })] });
+      expect(db.statements.some((statement) => statement.sql.includes('module_registrations'))).toBe(false);
+    },
+  );
+
+  it('keeps judging an installed package beside the uninstalled one', async () => {
+    const other = extension('organizations.Organization', 'acme_crm_org_flags', 'acme_crm');
+    const db = fakeDatabase([], [], { acme_crm: 'installed' });
+    const report = await inspectEntityExtensions(db.exec, context([declared, other]));
+    expect(report.findings).toEqual([expect.objectContaining({ rule: 'table-missing', moduleId: 'acme_crm' })]);
+    expect(report.rows.map((listed) => listed.moduleId)).toEqual(['acme_crm']);
+  });
+
+  it('asks nothing of the registry on the success path (FR-023)', async () => {
+    const db = fakeDatabase([row('acme_links_organization_refs', 'organizations')], [], {});
+    await inspectEntityExtensions(db.exec, context([declared]));
+    expect(db.statements).toHaveLength(1);
   });
 });
 

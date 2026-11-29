@@ -77,11 +77,13 @@ function runtime(options: {
   const statements: string[] = [];
   const out: string[] = [];
   const err: string[] = [];
-  const execute = async (sql: string): Promise<unknown[]> => {
+  const execute = async (sql: string, params: unknown[] = []): Promise<unknown[]> => {
     statements.push(sql);
     if (sql.includes('from schema_extensions')) return [...(options.ledger ?? [])];
     if (sql.includes('pg_constraint')) return catalog;
     if (sql.includes('to_regclass')) return [{ present: null }];
+    // Every package here is installed: a registration row for each one asked (#1982).
+    if (sql.includes('from module_registrations')) return params.map((id) => ({ module_id: id }));
     throw new Error(`unexpected statement ${sql}`);
   };
   const orm = {

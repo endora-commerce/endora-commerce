@@ -253,6 +253,50 @@ export async function inspectEntityExtensions(
     }
   }
 
+  // Issue #1982 — a hard-uninstalled package is not judged. `uninstall --hard`
+  // runs the package's `down()`, which drops its side table (FR-062), and
+  // deletes its `module_registrations` row; the package is still discovered, so
+  // its declaration still resolves, and judging it would refuse every later boot
+  // with `table-missing`. FR-062 and `verification-rules.md` are silent on the
+  // verifier here, so the declaration is skipped **entirely**: no finding of any
+  // rule and no list row. Its table stays in `declaredTables`, so a table that
+  // survived is not reported as undeclared either — it is declared, not judged.
+  //
+  // "Hard-uninstalled" is read as *a package with no registration row*. A soft
+  // uninstall (`uninstalled`), `disabled`, `installing` and an operator switch-off
+  // all keep the row, and their tables, so they are judged as before
+  // (`module-activation.md`: off is non-destructive). Only `package` origin: a
+  // core or overlay module with no row is converged back to `installed` by this
+  // very boot (`firstBootInsertPopulation`, D-157.6(b)), so skipping it would only
+  // defer the refusal to the next boot. Asked on the failure path only, in one
+  // statement, so the success path stays one statement (FR-023).
+  const packageModules = [
+    ...new Set(
+      context.extensions
+        .filter(
+          (extension) =>
+            extension.origin === 'package' && findings.some((finding) => finding.moduleId === extension.moduleId),
+        )
+        .map((extension) => extension.moduleId),
+    ),
+  ].sort();
+  if (packageModules.length > 0) {
+    const registered = (await exec(
+      `select module_id from module_registrations where module_id in (${packageModules.map(() => '?').join(', ')})`,
+      packageModules,
+    )) as unknown as { module_id: string }[];
+    queries += 1;
+    const present = new Set(registered.map((registration) => registration.module_id));
+    const unregistered = new Set(packageModules.filter((moduleId) => !present.has(moduleId)));
+    if (unregistered.size > 0) {
+      const judged = (moduleId: string | null): boolean => moduleId === null || !unregistered.has(moduleId);
+      const keptFindings = findings.filter((finding) => judged(finding.moduleId));
+      const keptRows = rows.filter((listed) => judged(listed.moduleId));
+      findings.splice(0, findings.length, ...keptFindings);
+      rows.splice(0, rows.length, ...keptRows);
+    }
+  }
+
   rows.sort((a, b) => a.host.localeCompare(b.host) || a.table.localeCompare(b.table));
   return { findings, warnings, rows, queries };
 }
