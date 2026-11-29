@@ -5872,7 +5872,10 @@ Po aktualizacji, zanim instancja znów przyjmie ruch:
    żadnego ekranu nakładek wdrożenia.
    Własny `typecheck` członu panelu potrzebuje typów Reacta, których instancja utworzona przed tym
    wydaniem nie deklaruje (zgłoszenie #1955): uruchom raz
-   `pnpm --filter ./admin add -D @types/react@^19.2.14 @types/react-dom@^19.2.3`.
+   `pnpm --filter ./admin add -D @types/react@^19.2.14 @types/react-dom@^19.2.3`. Typy są odczytywane
+   tylko wtedy, gdy `admin/tsconfig.json` wymienia `@types` jako pierwsze w
+   `compilerOptions.paths['*']`: `["./node_modules/@types/*", "./node_modules/*"]`. Drugie
+   uruchomienie aktualizacji zapisuje to w nieedytowanym pliku; w edytowanym zmień kolejność ręcznie.
 8. **Uruchom ponownie API, jego workery i podgląd panelu.** Scalanie organizacji i projektów działa na
    kolejce BullMQ `platform.record-merge`, którą obsługuje tylko proces uruchamiający workery. Od teraz
    po każdej zmianie w `apps/` uruchom `pnpm run build` przed startem: proces odmawia startu na
