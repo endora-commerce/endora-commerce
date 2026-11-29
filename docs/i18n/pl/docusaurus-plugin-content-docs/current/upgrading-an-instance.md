@@ -6099,7 +6099,11 @@ przechowują odwołanie do organizacji lub projektu — właściwość `organiza
 `projectId` lub `*ProjectId` — deklaruje w `merge.participates` w manifeście, co scalenie z nim robi,
 i rejestruje uczestnika przez `ctx.merge.participate(…)`, gdy dyspozycja przenosi rekordy. Dopóki
 każdy obecny moduł nie pokryje swoich odwołań, każde rozpoczęcie scalania organizacji jest odrzucane z
-kodem `409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, który wymienia moduł. Nakładka z tabelą kluczowaną
+kodem `409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, który wymienia moduł. **Instancja z
+zainstalowanymi modułami komercyjnymi** (bramkami płatności online lub integracją Comarch XL)
+aktualizuje je razem z rdzeniem: ich wydania dla `0.113.0` deklarują udział w scalaniu, a dopóki nie
+zostaną zainstalowane, każde rozpoczęcie scalania organizacji na tej instancji jest odrzucane z tym
+kodem. Wszystko inne działa jak dotąd. Nakładka z tabelą kluczowaną
 organizacją deklaruje ją; referencyjny moduł nakładkowy
 `backend/src/apps/example/modules/example_erp_keys/` robi to w `manifest.ts` i `merge.ts`:
 
