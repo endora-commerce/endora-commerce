@@ -39,6 +39,12 @@ function toHttp(err: unknown): never {
         throw new HttpError(404, ERROR_CODES.CUSTOM_FIELD_NOT_FOUND, err.message);
       case 'duplicate_key':
         throw new HttpError(409, ERROR_CODES.CUSTOM_FIELD_KEY_CONFLICT, err.message);
+      // `specs/193-admin-form-extensions/` D-300.56 — a new customer field keyed `extensions`.
+      case 'key_reserved':
+        throw new HttpError(422, ERROR_CODES.CUSTOM_FIELD_KEY_RESERVED, err.message, {
+          key: err.details?.['key'] ?? '',
+          entityType: err.details?.['entityType'] ?? '',
+        });
       // Feature 157 — each of the three a sentence of its own, naming what it
       // refuses (`details`), rather than one code's English message.
       case 'value_type_locked':

@@ -2424,6 +2424,22 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `admin_feedback` module (issue #379): the relay could not be reached in time, ' +
       'refused the message or redirected. The noun is the feedback, the module\'s one route.',
   },
+  CUSTOM_FIELD_KEY_RESERVED: {
+    to: 'custom_fields',
+    reason:
+      'Minted by `specs/193-admin-form-extensions/` D-300.56 (T126, WP-E3) for creating a customer ' +
+      'definition keyed `extensions`, the key the customer page sends its declared form\'s slot ' +
+      'values under beside its flat custom-field bag. The noun is the custom-field definition, and ' +
+      'the refusal is `custom_fields`\' own create service.',
+  },
+  CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN: {
+    to: 'customers',
+    reason:
+      'Minted by `specs/193-admin-form-extensions/` D-300.56 (T126, WP-E3) for slot values sent to ' +
+      '`PATCH /api/v1/admin/customers/:id/custom-fields` while a stored customer definition is keyed ' +
+      '`extensions`, which on that flat body still means that field. The raiser and the screen are ' +
+      '`customers`\', which owns the route (D-95.2: the noun\'s owner need not be the thrower).',
+  },
   CUSTOM_FIELD_CARRY_INCOMPATIBLE: {
     to: 'custom_fields',
     reason:
