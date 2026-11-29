@@ -201,7 +201,8 @@ export function fieldSlotHook<S extends z.ZodType>(spec: {
     token on every write, an `extensions`-only write included. Two slot keys saved at once
     therefore serialise, and the second answers `409`. `organizations`' `admin_patch` checks
     `updatedAt`, which an `extensions`-only patch does not move, so it is not an inline host as it
-    stands.
+    stands. `projects.project.update` is one once an `extensions`-only `PATCH` runs it (D-300.65): it
+    locks the Project and advances `version`, the body's concurrency token.
   - **Fresh values.** The host's update route honours `?extensions=` as its detail read does, the
     inline save and its `409` re-read both pass the rendered modules, and the screen takes
     `extensions` from the answer.

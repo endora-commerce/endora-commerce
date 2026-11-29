@@ -92,20 +92,22 @@ the merge request that changes their inputs.
 ## Phase 4: First adopter
 
 ### WP-E1 organizations (FR-013, FR-080, FR-081; SC-001, SC-002, SC-004, SC-006)
-- [ ] T042 [T] `expectFieldSetMatchesSchemas(ORGANIZATION_FIELD_SET, …)` and `expectFieldSetWriters` for `create`, `admin_patch`, `set_custom_field_values` and `register`. `register` is listed and skipped for buyer actors.
-- [ ] T043 [T] Contract tests:
+- [x] T042 [T] `expectFieldSetMatchesSchemas(ORGANIZATION_FIELD_SET, …)` and `expectFieldSetWriters` for `create`, `admin_patch`, `set_custom_field_values` and `register`. `register` is listed and skipped for buyer actors.
+- [x] T043 [T] Contract tests:
   - `POST` and `PATCH /api/v1/admin/organizations` with `extensions` produce an atomic create with a fixture side row and one audit entry with `changedFields`;
   - an unclaimed key gives 422;
   - `?extensions=` serves an `adminReads` loader;
   - a hidden field is still writable through the API (I-9).
-- [ ] T044 [T] Admin tests: the existing `OrganizationCreate` and `OrganizationDetail` tests pass unedited after the render swap.
-- [ ] T045 Add `packages/contracts/src/organization-form.ts`, the manifest entries, `ctx.fieldSets`, the body fields, and the render-path swap. Regenerate artefacts.
+- [x] T044 [T] Admin tests: the existing `OrganizationCreate` and `OrganizationDetail` tests pass unedited after the render swap.
+- [x] T045 Add `packages/contracts/src/organization-form.ts`, the manifest entries, `ctx.fieldSets`, the body fields, and the render-path swap. Regenerate artefacts.
+
+T042 to T045 are done in #2037 (merged 2026-11-28).
 
 ## Phase 5: Remaining adopters and the operator layer (in parallel)
 
 ### WP-E2 projects
-- [ ] T046 [T] Field-set, writer and contract tests, including `?extensions=` on the project detail read, and tests showing the existing UI tests are unchanged.
-- [ ] T047 Add `project-form.ts`, the manifest, writers, body fields, the read wire, and the swap of the `ProjectCreate.tsx` and detail editable sections.
+- [ ] T046 [T] Field-set, writer and contract tests, including `?extensions=` on the project detail read and on the `PATCH`, and tests showing the existing `ProjectCreate` tests are unchanged (narrowed by D-300.67; the writer and wire specifics are T141 and T142).
+- [ ] T047 Add `project-form.ts` (the `project` set and `project.create`, D-300.64), the manifest entry for `project.create`, the writers, the body fields, the read wire, and the swap of `ProjectCreate.tsx`. The detail swap and `project.edit` are T143 (D-300.67).
 
 ### WP-E3 customers / customer_accounts (FR-083)
 - [ ] T048 [T] Field-set and writer tests for the `customer_account` set (owner `customer_accounts`) and the `customer_account.edit` form (declared by `customers`), including the dependency check. Contract tests for `PATCH /api/v1/admin/customers/:id/custom-fields` and the profile route with `extensions`. A test that the existing `CustomerDetail` behaviour is unchanged. `expectFieldSetWriters` cases for `customer_account.register_standalone` and `customer_account.register_social` as rule-check-only writers: skipped under `buyerSelfService`, bound for a system caller that omits it (D-300.33, R-26.8).
@@ -260,6 +262,13 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [ ] T135 [T] (WP-C follow-up, in WP-E4's merge request) The inline mode of `field-slots.md` §3.1: `useDeclaredForm`'s optional `slotSave: { mode: 'inline', save }`; `DeclaredSlotField` wraps `InlineEdit` with display as text by `type` (or the contribution's optional `display`), the `InlineEditorProps` → `FormFieldControlProps` mapping, `InlineEdit`'s new `help` prop rendering a `HelpTip` beside the label (its tip id referenced by *Edit* and the control), `DeclaredFormNotices` rendered outside the per-slot components with a `COMMAND_EXTENSION_UNCLAIMED` refusal shown on its field, no client `validate`, several `details[]` joined, a cross-key entry on the saved field, the `403 FIELD_WRITE_FORBIDDEN` sentence, and no unsaved guard; `fieldSlotInputInvalid` exported from `field-slot-hook.ts`; tests for each; a `minor` admin-kit changeset and a platform changeset (D-300.59).
 - [ ] T136 (WP-E4, gate) `endora-commerce-designer` re-checks before merge: the inline slot fields against R-30.1's five points (help behind a `HelpTip`); the module notice outside the per-slot components; and the create form: host checks and `declared.validate()` run together with merged errors and focus on the first invalid field, the live region stays mounted with focus moving to the message when no field claims the refusal, and tags is a `FormField` or its `HelpTip` is linked and `p.placeholder` honoured (D-300.59).
 - [ ] T140 [T] (WP-E4) The opportunity create projection returns `changed` = the non-empty `CREATE_WRITES` minus `valueMode` when it equals `computed`. Tests: a create with the default `valueMode` and without the `writePermission` code answers `201`; a create setting `valueMode` to `manual` without the code answers `403` (D-300.63).
+
+## Phase 9 ruling follow-ups (D-300.64 to D-300.67, R-31)
+
+T141 and T142 go into WP-E2. T143 waits for #2048 and blocks the release (FR-080).
+- [ ] T141 [T] (WP-E2) `PROJECT_FIELD_SET` (id `project`, owner `projects`) with the keys, types and presentation-only `accepts` of R-31.1 (`viewerIds` with none), and `PROJECT_FORMS.create` (`project.create`: `details`, then `visibility`); `expectFieldSetMatchesSchemas` against `CreateProjectBodySchema` and `UpdateProjectBodySchema` (`organizationIds` not required, D-300.40); `projects.project.create` and `.update` registered with `writes: []` and `expectFieldSetWriters` cases for both; `custom_fields_update` not registered. `projects`' derived writer test to R-27.8's specification: registered `create` and `update`; ledgered `merge.finalize`, `visibility_set`, `viewers_set`, `organization_add`, `organization_remove`, `organizations_set` and `merge_reassign_organization`, each as a write of a field that accepts no server-enforced kind (D-300.62); every other action the walk collects, `custom_fields_update` and `merge.start` included, as no write of the set, each with its reason; staleness and the zero floor. A seal test refusing `validation` on `title` with `accepts-unenforceable` (D-300.64).
+- [ ] T142 [T] (WP-E2) `extensions: EntityExtensionsInputSchema.optional()` on `CreateProjectBodySchema` and `UpdateProjectBodySchema`, forwarded to `projects.project.create` and to `projects.project.update` only; `updateProject` runs `update` when `fieldsChange` holds or `body.extensions` is present; `?extensions=` (`ExtensionsQuerySchema`) on `GET` and `PATCH /api/v1/admin/projects/:id`, with `extensions` on the detail response; an additive contracts changeset. Tests: an `extensions`-only `PATCH` advances `version`, writes the fixture side row, records one entry naming the slot field, and hands the hook `changedFields: []`; a second `PATCH` with the old `version` answers `409 PROJECT_CHANGED`; a slot refusal on a `PATCH` that also changes custom fields and visibility leaves both unchanged; a `POST` with `extensions` writes the side row in the create's transaction; an unclaimed key answers `422 COMMAND_EXTENSION_UNCLAIMED`; `?extensions=` serves an `adminReads` loader on both the `GET` and the `PATCH` (D-300.65, D-300.66, D-300.67).
+- [ ] T143 [T] (WP-E2 follow-up, after #2048 merges; blocks the release under FR-080) Declare `PROJECT_FORMS.edit` (`project.edit`, section `overview`: `description`, `startOn`, `visibility`) and list it in the manifest in the same merge request; `OverviewTab` renders the three facts through `DeclaredFormProvider` and the slot fields through `slotSave: { mode: 'inline', save }` (`field-slots.md` §3.1); `save` sends `{ extensions: { <moduleId>: { <key>: value } }, version }` with `?extensions=` for the rendered modules and hands the answer to `onChange`; on `PROJECT_CHANGED` it re-reads `GET /api/v1/admin/projects/:id?extensions=…`, hands that to `onChange`, and keeps the draft with the conflict sentence. Tests: the saved slot value is shown after save; another writer's value and the new `version` are shown after a `409`; the existing `OverviewTab` tests pass unedited (SC-006) (D-300.64, D-300.67).
 
 ## Dependencies (summary)
 
