@@ -5870,6 +5870,9 @@ Po aktualizacji, zanim instancja znów przyjmie ruch:
    `ARG DEPLOYMENT=<deployment>` i `ENV DEPLOYMENT=$DEPLOYMENT` przed `RUN pnpm run build:admin` i
    przekaż `--build-arg DEPLOYMENT=<deployment>`. Bez nich obraz jest czystym rdzeniem i nie zawiera
    żadnego ekranu nakładek wdrożenia.
+   Własny `typecheck` członu panelu potrzebuje typów Reacta, których instancja utworzona przed tym
+   wydaniem nie deklaruje (zgłoszenie #1955): uruchom raz
+   `pnpm --filter ./admin add -D @types/react@^19.2.14 @types/react-dom@^19.2.3`.
 8. **Uruchom ponownie API, jego workery i podgląd panelu.** Scalanie organizacji i projektów działa na
    kolejce BullMQ `platform.record-merge`, którą obsługuje tylko proces uruchamiający workery. Od teraz
    po każdej zmianie w `apps/` uruchom `pnpm run build` przed startem: proces odmawia startu na
