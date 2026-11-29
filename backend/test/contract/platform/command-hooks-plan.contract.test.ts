@@ -13,8 +13,10 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  * registered hook at its position, with its module's live presence.
  *
  * Composed as the `example` deployment, whose `command_hook_fixture` hooks
- * `organization.create` and `organization.register`, so the plan has a
- * population rather than being green over an empty list.
+ * `organization.create` and `organization.register`, and, since
+ * `specs/193-admin-form-extensions/` WP-E2, `projects.project.create` and
+ * `.update`, so the plan has a population rather than being green over an
+ * empty list.
  */
 
 const PLAN = '/api/v1/admin/command-hooks';
@@ -31,7 +33,7 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
     await teardownBackendServer(h);
   });
 
-  it("lists organizations' seven declarations and the fixture's two hooks, in execution order", async () => {
+  it("lists organizations' seven declarations and the fixture's six hooks, in execution order", async () => {
     const res = await h.app.inject({ method: 'GET', url: PLAN, cookies: { b2b_session: 'stub-admin-session' } });
     expect(res.statusCode).toBe(200);
     const body = CommandHookPlanResponseSchema.parse(res.json());
@@ -52,6 +54,9 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
       { action: 'organization.create', phase: 'afterCommit', position: null, module: FIXTURE, id: 'deliver-create', moduleEnabled: true },
       { action: 'organization.register', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-register', moduleEnabled: true },
       { action: 'organization.register', phase: 'afterCommit', position: null, module: FIXTURE, id: 'deliver-register', moduleEnabled: true },
+      // 193 WP-E2 — the Project create and edit, acting only on a slice of the fixture's own.
+      { action: 'projects.project.create', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-project-create', moduleEnabled: true },
+      { action: 'projects.project.update', phase: 'beforeCommit', position: 1, module: FIXTURE, id: 'observe-project-update', moduleEnabled: true },
     ]);
   });
 
@@ -62,7 +67,7 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
       const res = await h.app.inject({ method: 'GET', url: PLAN, cookies: { b2b_session: 'stub-admin-session' } });
       const body = CommandHookPlanResponseSchema.parse(res.json());
       const fixture = body.items.filter((item) => item.module === FIXTURE);
-      expect(fixture).toHaveLength(4);
+      expect(fixture).toHaveLength(6);
       expect(fixture.every((item) => !item.moduleEnabled)).toBe(true);
     } finally {
       registryCache.__setEnabledForTesting([...before]);
