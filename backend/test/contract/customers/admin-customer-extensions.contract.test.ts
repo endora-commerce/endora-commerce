@@ -18,8 +18,8 @@ import { CustomerAccount } from '../../helpers/package-entities.js';
  *   beside the custom-field values and hands it to
  *   `customer.custom_fields.update` unchanged, so a key no present hook module
  *   claims there is refused before anything is written. The body stays the flat
- *   custom-field bag it was; `extensions` is reserved on every custom-field
- *   definition (D-300.56), so it is the slot envelope whatever its value, and a
+ *   custom-field bag it was; with no stored customer field keyed `extensions`
+ *   (D-300.56), `extensions` is the slot envelope whatever its value, and a
  *   value the envelope refuses answers 422.
  * - `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` (the
  *   member profile) carries `extensions` to `customer_account.update_profile`.

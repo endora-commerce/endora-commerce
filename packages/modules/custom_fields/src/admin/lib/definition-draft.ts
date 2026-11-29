@@ -1,4 +1,5 @@
 import {
+  ENTITY_EXTENSIONS_INPUT_KEY,
   customFieldDefinitionSchema,
   type CustomFieldAdminAccess,
   type CustomFieldAudience,
@@ -24,11 +25,10 @@ const SELECT_TYPES: ReadonlySet<CustomFieldValueType> = new Set(['select', 'mult
 
 /**
  * The key a new customer field may not take (`specs/193-admin-form-extensions/`
- * D-300.56): the customer page sends its slot values under it. The backend's
- * `RESERVED_CUSTOMER_KEY` is the same word; the admin layer does not import the
- * backend, so it is stated twice and held equal by `definition-reserved-key.test.ts`.
+ * D-300.56): the customer page sends its slot values under it. One constant
+ * from contracts, shared with the backend's refusal.
  */
-export const RESERVED_CUSTOMER_KEY = 'extensions';
+export const RESERVED_CUSTOMER_KEY = ENTITY_EXTENSIONS_INPUT_KEY;
 
 export function hasOptions(valueType: CustomFieldValueType): boolean {
   return SELECT_TYPES.has(valueType);

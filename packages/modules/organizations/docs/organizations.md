@@ -57,7 +57,7 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/admin/organizations/:id/members` | admin | Direct-create member with password (`roleId?`, Member by default) and the account's custom-field values (`customFieldValues`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | admin | Assign a role (`{ roleId, expectedUpdatedAt? }`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/rollup` | admin | Turn the member's roll-up across descendants on or off (`{ subtreeRollupEnabled, expectedUpdatedAt? }`) |
-| `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Edit a member's `firstName`, `lastName` or `email` (at least one; `expectedUpdatedAt?` → `409 VERSION_CONFLICT` when stale) |
+| `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Edit a member's `firstName`, `lastName` or `email` (at least one; `expectedUpdatedAt?` → `409 VERSION_CONFLICT` when stale). `extensions`, per module id, is handed to `customer_account.update_profile` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nothing is written |
 | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Soft-remove member (last-administrator guard) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | admin | Break-glass — give an existing member the Administrator role |
 

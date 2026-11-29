@@ -15,6 +15,7 @@ import {
   assignCustomerGroupRequestSchema,
   customFieldValuesSchema,
   customFieldFiltersQueryParamSchema,
+  ENTITY_EXTENSIONS_INPUT_KEY,
   EntityExtensionsInputSchema,
   ExtensionsQuerySchema,
   validateCustomerVatRequestSchema,
@@ -69,7 +70,7 @@ const ADMIN_SHADOW_COOKIE = 'admin_shadow_session';
 const CUSTOMER_EXTENSION_HOST = 'customer_accounts';
 
 /** The body key the customer page's declared form sends its slot values under. */
-const SLOT_ENVELOPE_KEY = 'extensions';
+const SLOT_ENVELOPE_KEY = ENTITY_EXTENSIONS_INPUT_KEY;
 
 /**
  * `PATCH …/customers/:id/custom-fields`' body, split into the custom-field bag
@@ -105,7 +106,8 @@ export function splitCustomFieldPatch(
       throw new HttpError(
         422,
         ERROR_CODES.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN,
-        'A customer field is keyed "extensions", so this page cannot save the fields modules add. Retire that field to use them.',
+        'A customer field is keyed "extensions", so this page cannot save the fields modules add. ' +
+          'Undo your changes under Additional details to save the rest. To use those fields, delete the "extensions" field in Custom fields.',
         { key: SLOT_ENVELOPE_KEY },
       );
     }

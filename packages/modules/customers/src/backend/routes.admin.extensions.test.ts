@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomFieldMerge } from '@endora-commerce/contracts';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { registerCustomersAdminRoutes, type CustomersAdminDeps } from './routes.admin.js';
 
 /**
@@ -14,9 +15,10 @@ import { registerCustomersAdminRoutes, type CustomersAdminDeps } from './routes.
  *   nothing and the detail is what it was.
  * - `PATCH …/customers/:id/custom-fields` takes `extensions` off the bag and
  *   hands it to `customerAccountCommandPort.setCustomFieldValues` as the
- *   Command's `extensions`. The key is reserved on every custom-field
- *   definition (D-300.56), so it is the envelope whatever its value, and a
- *   value the envelope schema refuses answers 422 before anything is written.
+ *   Command's `extensions`. With no stored customer field keyed `extensions`
+ *   (D-300.56) it is the envelope whatever its value, and a value the envelope
+ *   schema refuses answers 422 before anything is written; with one, the key
+ *   means that field.
  *
  * The database-backed proof — the Command refusing an unclaimed key — is
  * `backend/test/contract/customers/admin-customer-extensions.contract.test.ts`.
@@ -172,6 +174,26 @@ describe('a stored customer field keyed extensions (D-300.56)', () => {
     });
     expect(res.statusCode).toBe(422);
     expect(res.json().error).toMatchObject({ code: 'CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN', details: { key: 'extensions' } });
+    expect(setCustomFieldValues).not.toHaveBeenCalled();
+  });
+
+  // #2046 review, item 9 — `custom_fields` switched off: its definitions read answers 503 and the
+  // write is not attempted (XVII), rather than reading the key one way or the other.
+  it('answers 503 and writes nothing when custom_fields is switched off', async () => {
+    const { setCustomFieldValues } = await serve({
+      customFieldDefinitions: {
+        listForEntity: async () => {
+          throw new ModuleDisabledError('custom_fields');
+        },
+      } as never,
+    });
+    const res = await app!.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/customers/${ID}/custom-fields`,
+      payload: { extensions: { acme_erp: { erpCode: 'E-1' } } },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error).toMatchObject({ code: 'MODULE_DISABLED' });
     expect(setCustomFieldValues).not.toHaveBeenCalled();
   });
 });

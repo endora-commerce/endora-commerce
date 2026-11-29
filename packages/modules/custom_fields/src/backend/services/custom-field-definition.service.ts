@@ -7,6 +7,7 @@ import type {
   SupportedEntityType,
   UpdateCustomFieldDefinitionRequest,
 } from '@endora-commerce/contracts';
+import { ENTITY_EXTENSIONS_INPUT_KEY } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { CustomFieldDefinition } from '../entities/custom-field-definition.entity.js';
 import { CustomFieldOption } from '../entities/custom-field-option.entity.js';
@@ -83,7 +84,7 @@ function retainHiddenCarryTargets(
  * declared form's slot values (`specs/193-admin-form-extensions/` D-300.56,
  * research R-29.4).
  */
-export const RESERVED_CUSTOMER_KEY = 'extensions';
+export const RESERVED_CUSTOMER_KEY = ENTITY_EXTENSIONS_INPUT_KEY;
 
 /**
  * Refuse a **new** customer definition keyed {@link RESERVED_CUSTOMER_KEY}.

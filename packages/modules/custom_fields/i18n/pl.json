@@ -141,7 +141,7 @@
   "customFields.editor.option.removed": "Usunięto opcję „{label}”.",
   "customFields.validation.keyRequired": "Wpisz klucz.",
   "customFields.validation.keyFormat": "Użyj małych liter, cyfr i podkreśleń, zaczynając od litery — najwyżej 64 znaki.",
-  "customFields.validation.keyReserved": "Użyj innego klucza: „extensions” jest zarezerwowany dla pól klienta, dla pól dodawanych przez moduły na stronie klienta.",
+  "customFields.validation.keyReserved": "Użyj innego klucza: „extensions” jest zarezerwowany w polach klienta na pola, które moduły dodają do strony klienta.",
   "customFields.validation.optionsRequired": "Dodaj co najmniej jedną opcję.",
   "customFields.validation.optionValueRequired": "Wpisz zapisaną wartość.",
   "customFields.validation.optionValueDuplicate": "Inna opcja ma już zapisaną wartość „{value}”.",

@@ -413,11 +413,11 @@ audytuje wartości inaczej z jego powodu.
 | --- | --- | --- | --- |
 | `404` | `CUSTOM_FIELD_NOT_FOUND` | pole nie istnieje | — |
 | `409` | `CUSTOM_FIELD_KEY_CONFLICT` | utworzenie pola z kluczem, którego typ rekordu już używa | — |
-| `422` | `CUSTOM_FIELD_KEY_RESERVED` | utworzenie pola typu **Klient** z kluczem `extensions`, pod którym strona klienta wysyła pola modułów | `key`, `entityType` |
 | `409` | `CUSTOM_FIELD_HOST_MANAGED` | utworzenie, zmiana lub usunięcie pola typu rekordu, którym zarządza inny moduł (produkty, w **Katalog → Atrybuty**), albo typu, którego moduł jest wyłączony | — |
 | `409` | `CUSTOM_FIELD_OPTION_IN_USE` | usunięcie opcji, którą ma jeszcze któryś rekord | `value`, `label` — zapisana wartość i domyślna etykieta opcji |
 | `409` | `CUSTOM_FIELD_VALUE_TYPE_LOCKED` | zmiana typu wartości pola, gdy rekordy mają wartości | `key` |
 | `409` | `CUSTOM_FIELD_STORED_VALUES_EXIST` | utworzenie pola widocznego dla *Klienta* pod kluczem, którego wartości zostawiło na rekordach usunięte pole — najpierw utwórz je jako wewnętrzne | `key` |
+| `422` | `CUSTOM_FIELD_KEY_RESERVED` | utworzenie pola typu **Klient** z kluczem `extensions`, pod którym strona klienta wysyła pola modułów | `key`, `entityType` |
 | `422` | `CUSTOM_FIELD_DEFINITION_INVALID` | niepoprawna definicja, w tym `listFilter` dla typu rekordu, który go nie obsługuje (`list_filter_unsupported`), oraz cztery odmowy dotyczące danych od kupującego i dostępu w panelu: `customer_input_unsupported` (powierzchnia, której typ rekordu nie oferuje), `customer_input_audience` (pole otwarte na powierzchni, a *Wewnętrzne*), `customer_input_value_type` (pole Page Builder otwarte na powierzchni) i `admin_access_required` (pole wymagane, a tylko do odczytu albo ukryte) | `code` i `reason` dla tych czterech oraz `key` |
 | `422` | `CUSTOM_FIELD_CARRY_INCOMPATIBLE` | włączenie elementu `carryTo`, którego typ docelowy nie może przyjąć | `code` — `target_missing`, `value_type_mismatch`, `options_missing`, `audience_mismatch`, `pair_unsupported` (para, która nie jest oferowana, w tym własny typ pola) lub `target_unavailable` (moduł typu docelowego jest wyłączony); `targetEntityType`, `key`; `sourceValueType` i `targetValueType` przy niezgodności typów; `missingOptionValues` (tekst rozdzielony przecinkami) i `missingOptionValueList` (tablica) przy brakujących opcjach |
 

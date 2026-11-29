@@ -225,4 +225,27 @@ describe('the customer page — the declared form customer_account.edit', () => 
     expect((screen.getByLabelText('ERP customer number') as HTMLInputElement).value).toBe('X-1');
     await expectNoAxeViolations(document.body);
   });
+
+  // `specs/193-admin-form-extensions/` D-300.56 (#2046 review, item 4) — a stored customer field
+  // keyed `extensions` takes the key, so the server refuses the slot values. The refusal is said at
+  // the slot that was changed, and "Show" focuses it, not the first custom field.
+  it('says a taken extensions key at the changed slot, and "Show" focuses it', async () => {
+    const message = 'A customer field is keyed “extensions”, so this page cannot save the fields modules add.';
+    patchSpy.mockRejectedValue(
+      new RealApiError(422, {
+        error: { code: 'CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN', message, requestId: 'r', details: { key: 'extensions' } },
+      } as never) as ApiError,
+    );
+    renderDetail(['acme_erp']);
+    const erp = await screen.findByLabelText('ERP customer number');
+    await waitFor(() => expect((erp as HTMLInputElement).value).toBe('E-0'));
+    fireEvent.change(erp, { target: { value: 'E-1' } });
+    await waitFor(() => expect(saveButton()).toHaveTextContent('Save 1 change'));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByLabelText('ERP customer number')).toHaveAttribute('aria-invalid', 'true'));
+    expect(screen.getByLabelText('ERP customer number')).toHaveAccessibleDescription(expect.stringContaining(message));
+    expect(screen.getByLabelText('Loyalty tier')).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(core['saveSession.summary.show']!) }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('ERP customer number')));
+  });
 });

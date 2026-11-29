@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { CUSTOMER_ACCOUNT_FIELD_SET, CUSTOMER_ACCOUNT_FORMS } from '@endora-commerce/contracts';
+import { CUSTOMER_ACCOUNT_FIELD_SET, CUSTOMER_ACCOUNT_FORMS, ERROR_CODES } from '@endora-commerce/contracts';
 import {
   ApiError,
   SaveSessionProvider,
@@ -150,6 +150,21 @@ function changedSlotCount(declared: DeclaredFormSubmission): number {
   return Object.values(declared.extensions ?? {}).reduce((sum, slice) => sum + Object.keys(slice).length, 0);
 }
 
+/**
+ * `specs/193-admin-form-extensions/` D-300.56 — a stored customer field keyed `extensions` takes
+ * the key, so the server refuses the slot values as a whole (`CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`,
+ * which names no slot). Said at every slot this save changed, so the summary's "Show" and
+ * `aria-invalid` point at them rather than at a custom field; any other refusal is the server's own.
+ */
+function refusalAtChangedSlots(err: unknown, submission: DeclaredFormSubmission): unknown {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== ERROR_CODES.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN) return err;
+  const message = err.envelope.error.message;
+  const details = Object.entries(submission.extensions ?? {}).flatMap(([moduleId, slice]) =>
+    Object.keys(slice).map((key) => ({ path: `extensions.${moduleId}.${key}`, message })),
+  );
+  return new ApiError(err.status, { ...err.envelope, error: { ...err.envelope.error, details } } as never);
+}
+
 /** The host part's unsaved changes: one per edited custom field (feature 180, WP-8). */
 function customFieldChangeCount(
   edited: Record<string, unknown> | undefined,
@@ -270,9 +285,10 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   /**
    * `specs/193-admin-form-extensions/` WP-E3 (FR-080, FR-083) — the declared form
    * `customer_account.edit`, which `customers` declares over `customer_accounts`' field set. It
-   * shows no core field: it lays out the slot fields of present modules in the account section,
-   * runs their client rules and splits off their values, which the host part sends as
-   * `extensions` in its one custom-field request (FR-016).
+   * shows no core field: it lays out the slot fields of present modules in its one section,
+   * *Additional details* (shown beside the custom fields only while a slot is in it), and splits
+   * off their values, which the host part sends as `extensions` in its one custom-field request
+   * (FR-016).
    */
   const canManage = hasPermission('customers:manage');
   const declared = useDeclaredForm({
@@ -314,8 +330,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             label: t('detail.save.hostPartLabel'),
             blocking: true,
             count: hostCount,
-            // The slot fields' client rules, inside the session: its summary names them and "Show"
-            // focuses the first (the server holds the same ones).
+            // The declared form's client rules, inside the session, so its summary would name them
+            // and "Show" focus the first. `check()` judges core keys only, and this form shows none:
+            // a slot field is judged on the server by its module's hook, and mapped back below.
             validate: async () => ({ fields: declaredRef.current.check() }),
             save: async () => {
               setCustomFieldErrors({});
@@ -330,8 +347,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                 await apiClient.patch(`/api/v1/admin/customers/${id}/custom-fields`, body);
               } catch (err) {
                 setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
-                // A slot's refusal, said at the slot it names (FR-044).
-                declaredRef.current.applyError(err);
+                // A slot's refusal, said at the slot it names (FR-044); a taken `extensions` key at
+                // every slot this save changed (D-300.56).
+                declaredRef.current.applyError(refusalAtChangedSlots(err, submission));
                 throw err;
               }
               setCustomFieldDraft(undefined);
