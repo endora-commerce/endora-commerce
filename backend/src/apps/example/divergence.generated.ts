@@ -112,6 +112,20 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core creates a Project in one audited Command. This fixture takes part in that write only when the request hands it a slice of its own: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. A Project created without its slice passes through untouched."
     },
     {
+      "key": "command-hook:command_hook_fixture:projects.project.update#observe-project-update",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "projects.project.update",
+      "owner": "projects",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-project-update"
+      },
+      "reason": "The same hook on a Project edit, the admin PATCH and the port. Handed its slice, it writes its own audit entry inside the edit’s transaction, and refuses the edit with its own code when the slice asks it to, so the whole edit rolls back; an edit without its slice passes through untouched."
+    },
+    {
       "key": "command-hook:example_erp_keys:organization.create#fill-erp-key",
       "kind": "command-hook",
       "module": "example_erp_keys",

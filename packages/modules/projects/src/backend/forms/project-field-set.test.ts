@@ -26,9 +26,9 @@ import {
   type FieldSetDeclaration,
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
-import { FormRegistry } from '@endora-commerce/platform/composition';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectFieldSetMatchesSchemas, expectFieldSetWriters } from '@endora-commerce/test-kit/forms';
+import { composeModuleForTest } from '@endora-commerce/test-kit/module';
 import { customFieldWrites, manifest } from '../../manifest.js';
 import { ProjectService, type ProjectServiceDeps } from '../services/project-service.js';
 import { projectFieldSetRegistration } from './project-field-set.js';
@@ -136,21 +136,31 @@ describe('the writers projects registers (T046, I-5)', () => {
 });
 
 describe('the seal holds the registrations to the declaration (I-5, D-300.64)', () => {
-  /** Seal one composition of `projects` alone: the set, the create form, and these writers. */
+  /**
+   * Seal one composition of `projects`' forms alone: the set, the create
+   * form, and these writers, registered through `ctx.fieldSets` as the
+   * module's `registerModule` does — composed by the test kit, which mounts
+   * the form registry a root mounts (D-300.30).
+   */
   function seal(set: FieldSetDeclaration): void {
-    const registry = new FormRegistry();
-    registry.registerFieldSets('projects', [{ ...projectFieldSetRegistration, set }]);
-    registry.seal({
-      fieldSets: [{ moduleId: 'projects', set }],
-      adminForms: [{ moduleId: 'projects', form: PROJECT_FORMS.create }],
-      formOverrides: [],
-      inputControls: [],
-      hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'projects', ...declaration })),
-      moduleDependencies: { projects: [] },
-      permissionCodes: [],
-      origins: { projects: 'core' },
-      installedPackageNames: {},
+    const composed = composeModuleForTest({
+      module: { id: 'projects', registerModule: (ctx) => ctx.fieldSets([{ ...projectFieldSetRegistration, set }]) },
     });
+    try {
+      composed.formRegistry.seal({
+        fieldSets: [{ moduleId: 'projects', set }],
+        adminForms: [{ moduleId: 'projects', form: PROJECT_FORMS.create }],
+        formOverrides: [],
+        inputControls: [],
+        hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'projects', ...declaration })),
+        moduleDependencies: { projects: [] },
+        permissionCodes: [],
+        origins: { projects: 'core' },
+        installedPackageNames: {},
+      });
+    } finally {
+      composed.dispose();
+    }
   }
 
   it('seals the declaration as it is', () => {
