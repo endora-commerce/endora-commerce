@@ -5880,8 +5880,12 @@ form: `useDeclaredForm`, `DeclaredFormProvider` and `DeclaredFormSection`, the p
 controls, and the `EffectiveFormsProvider` that admin-shell mounts once for every screen. These are
 additive. **The organization forms are the first core forms to declare their fields** (#2037):
 *New organization* and the Organization page render through the declared form, so a deployment may
-add a slot field at a declared anchor and adjust a declared field in the ways it accepts. Every other
-core form adopts in a later release, so look for nothing there yet. A Command that sets `buyerSelfService: true`,
+add a slot field at a declared anchor and adjust a declared field in the ways it accepts. `catalog`
+also declares the product field set, `PRODUCT_FIELD_SET` with the form `product.edit` (#2057), so
+the product editor's sections can adopt it from the next releases on. Nothing renders differently
+yet, and an override or a slot cannot target `product.edit` until the editor renders it. Its keys are
+the existing `product.editor.field.after` zone paths, so a contributor to that zone changes nothing.
+Every other core form adopts in a later release, so look for nothing there yet. A Command that sets `buyerSelfService: true`,
 which skips the field-rule check for a buyer's own write, must have its action listed in its module's
 manifest `buyerSelfServiceActions`; the bus refuses any other with
 `UndeclaredBuyerSelfServiceActionError` before anything is written.

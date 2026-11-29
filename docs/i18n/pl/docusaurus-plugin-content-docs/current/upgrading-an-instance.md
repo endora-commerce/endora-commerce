@@ -6137,7 +6137,11 @@ Admin-kit potrafi wyrenderować zadeklarowany formularz: `useDeclaredForm`, `Dec
 dla wszystkich ekranów. To zmiany wyłącznie dodające. **Formularze organizacji jako pierwsze formularze rdzenia deklarują swoje pola** (#2037):
 *New organization* i strona organizacji renderują się przez zadeklarowany formularz, więc wdrożenie
 może dodać pole slotu w zadeklarowanym punkcie zaczepienia i dostosować zadeklarowane pole w sposób,
-na który to pole pozwala. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
+na który to pole pozwala. `catalog` deklaruje też zestaw pól produktu, `PRODUCT_FIELD_SET` z formularzem `product.edit` (#2057),
+więc sekcje edytora produktu mogą przejść na niego od kolejnych wydań. Na razie nic nie renderuje się
+inaczej, a nadpisanie ani pole slotu nie może jeszcze wskazywać `product.edit`, dopóki edytor go nie
+renderuje. Klucze zestawu to istniejące ścieżki strefy `product.editor.field.after`, więc dla modułu,
+który do tej strefy coś dodaje, nic się nie zmienia. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
 wydaniu, więc na razie nie ma tam czego szukać. Polecenie, które ustawia `buyerSelfService: true`, co
 pomija kontrolę reguł pól dla własnego zapisu kupującego, musi mieć swoją akcję wymienioną w
 `buyerSelfServiceActions` w manifeście swojego modułu; każde inne szyna odrzuca błędem
