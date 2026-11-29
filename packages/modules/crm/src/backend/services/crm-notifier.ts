@@ -129,6 +129,8 @@ export interface CrmDocumentNotification extends CrmNotificationText {
   documentId: string;
   documentNumber: string;
   organizationId: string;
+  /** There is no Opportunity: the document has none (stated, so a reader of either kind may ask). */
+  opportunityId?: never;
 }
 
 export type CrmNotification = CrmOpportunityNotification | CrmDocumentNotification;
