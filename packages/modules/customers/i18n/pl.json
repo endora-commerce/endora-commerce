@@ -126,6 +126,7 @@
   "adminSearch.status.blocked": "Zablokowany",
   "actions.openCustomers.keywords": "klienci, klient",
   "actions.onlineCustomers.keywords": "aktywni, klienci online",
+  "errors.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN": "Pole klienta ma klucz „extensions”, więc ta strona nie może zapisać pól dodanych przez moduły. Wycofaj to pole, aby z nich korzystać.",
   "errors.CUSTOMER_ADDRESS_BOOK_RETIRED": "Osobista książka adresowa została wycofana. Adresy są przechowywane w książce adresowej Twojej organizacji.",
   "errors.PREFERRED_LANGUAGE_NOT_OFFERED": "Ten sklep nie oferuje tego języka.",
   "settingGroups.customers.name": "Klienci",

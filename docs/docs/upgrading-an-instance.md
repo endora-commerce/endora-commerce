@@ -5614,6 +5614,28 @@ rendered.
 This entry was written by the pull request that made the change, ahead of the release that carries
 it.
 
+### A customer field keyed `extensions` {#customer-field-extensions-key}
+
+The customer page in the Admin UI now takes fields that modules add to it, and it saves them in its
+existing custom-field request (`PATCH /api/v1/admin/customers/:id/custom-fields`) under the key
+`extensions`, beside the custom fields. That key is therefore **reserved on customer fields**: a new
+*Customer* field keyed `extensions` is refused with `422 CUSTOM_FIELD_KEY_RESERVED`. Nothing on your
+instance is migrated or refused at boot.
+
+- **No customer field is keyed `extensions`** — the usual case. Nothing to do. On that route,
+  `extensions` is always the module fields' values, and a value that is not an object of them is
+  refused with `422 VALIDATION_FAILED`.
+- **A customer field is keyed `extensions`** (created before this release). It keeps working: on that
+  route the key still means that field, and its values stay where they are. While it exists, the
+  customer page cannot save the fields modules add, and a request that sends them is refused with
+  `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. **To use slots on the customer page, retire a customer
+  field keyed `extensions`**: if you need its values, create a new customer field under another key
+  and copy them into it, then delete the `extensions` field on **Custom fields**. A field's key cannot
+  be changed after it is created.
+
+Other record types are not affected: no other screen sends a flat custom-field body beside module
+fields.
+
 ## An instance that is mixed from the start
 
 The installer of `0.101.x` or earlier wrote every package of the release with a `^` except

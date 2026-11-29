@@ -8,3 +8,4 @@
 - `CUSTOMER_ACCOUNT_FORMS.edit` (`customer_account.edit`, section `details`), the customer page's form, declared by `customers` (FR-083). Its section shows no core field: the page edits none of the profile. It is the anchor a module's slot field lands at.
 - `adminCustomerDetailSchema` gains an optional `extensions` member: the slot values of the modules `?extensions=` names on `GET /api/v1/admin/customers/:id`, as the organization detail carries them.
 - `adminPatchMemberProfileRequestSchema` gains an optional `extensions` member, forwarded to `customer_account.update_profile`. The body still needs one of `firstName`, `lastName` or `email`.
+- `ERROR_CODES.CUSTOM_FIELD_KEY_RESERVED` and `ERROR_CODES.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN` (D-300.56): a new customer field keyed `extensions` is refused, and the customer page's custom-field write refuses slot values while a stored customer field is keyed `extensions`.

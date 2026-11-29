@@ -5,6 +5,7 @@ import {
   type CustomFieldOptionDto,
   type CustomFieldValueType,
   type LocalizedLabel,
+  type SupportedEntityType,
 } from '@endora-commerce/contracts';
 
 /**
@@ -20,6 +21,14 @@ import {
  */
 
 const SELECT_TYPES: ReadonlySet<CustomFieldValueType> = new Set(['select', 'multiselect']);
+
+/**
+ * The key a new customer field may not take (`specs/193-admin-form-extensions/`
+ * D-300.56): the customer page sends its slot values under it. The backend's
+ * `RESERVED_CUSTOMER_KEY` is the same word; the admin layer does not import the
+ * backend, so it is stated twice and held equal by `definition-reserved-key.test.ts`.
+ */
+export const RESERVED_CUSTOMER_KEY = 'extensions';
 
 export function hasOptions(valueType: CustomFieldValueType): boolean {
   return SELECT_TYPES.has(valueType);
@@ -40,6 +49,8 @@ export function maxDefaultOptions(valueType: CustomFieldValueType): number {
 
 /** What the form checks: the identity, the default label and the options. */
 export interface DefinitionDraft {
+  /** The entity the field is created on; read by the reserved-key check on create. */
+  entityType?: SupportedEntityType;
   key: string;
   labelDefault: string;
   valueType: CustomFieldValueType;
@@ -91,6 +102,9 @@ export function validateDefinitionDraft(draft: DefinitionDraft, mode: 'create' |
     const key = draft.key.trim();
     if (key === '') issues.key = 'customFields.validation.keyRequired';
     else if (!keySchema.safeParse(key).success) issues.key = 'customFields.validation.keyFormat';
+    // `specs/193-admin-form-extensions/` D-300.56 — the server's create refusal
+    // (`CUSTOM_FIELD_KEY_RESERVED`), said before anything is sent.
+    else if (draft.entityType === 'customer' && key === RESERVED_CUSTOMER_KEY) issues.key = 'customFields.validation.keyReserved';
   }
   if (draft.labelDefault.trim() === '') issues.labelDefault = 'customFields.editor.labelDefaultRequired';
   // An existing field's options are checked one action at a time, as they are saved.

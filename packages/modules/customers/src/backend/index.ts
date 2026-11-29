@@ -18,6 +18,7 @@ import type {
   CartAnonymizationPort,
   CartQueryPort,
   CustomFieldListFilterPort,
+  CustomFieldDefinitionReadPort,
   CustomFieldValuePort,
   CustomerAccountAdminSearchPort,
   CustomerAccountCommandPort,
@@ -344,6 +345,9 @@ export function registerModule(ctx: ModuleContext): void {
             // through it, and the retention sweep anonymizes with it (OD-7).
             addressServicePort: lazyPort<AddressServicePort>(ctx, 'addressServicePort'),
             customFieldValues: lazyPort<CustomFieldValuePort>(ctx, 'customFieldValueService'),
+            // `specs/193-admin-form-extensions/` D-300.56 — the definitions
+            // `validateAndMerge` reads, for what `extensions` means on the write.
+            customFieldDefinitions: lazyPort<CustomFieldDefinitionReadPort>(ctx, 'customFieldDefinitionReadPort'),
             // `specs/193-admin-form-extensions/` FR-015 — `?extensions=` on the
             // customer detail; resolved per call from the kernel registration.
             schemaExtensionReads: {

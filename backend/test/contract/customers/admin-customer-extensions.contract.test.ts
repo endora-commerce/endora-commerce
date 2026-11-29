@@ -18,8 +18,9 @@ import { CustomerAccount } from '../../helpers/package-entities.js';
  *   beside the custom-field values and hands it to
  *   `customer.custom_fields.update` unchanged, so a key no present hook module
  *   claims there is refused before anything is written. The body stays the flat
- *   custom-field bag it was: `extensions` is the slot envelope only when it is
- *   an object, which no customer custom-field value can be.
+ *   custom-field bag it was; `extensions` is reserved on every custom-field
+ *   definition (D-300.56), so it is the slot envelope whatever its value, and a
+ *   value the envelope refuses answers 422.
  * - `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` (the
  *   member profile) carries `extensions` to `customer_account.update_profile`.
  * - `GET /api/v1/admin/customers/:id?extensions=…` answers `extensions`, with
@@ -94,21 +95,15 @@ describe('extensions on the customer page’s writes and read (193 T048)', () =>
       expect((await account())?.customFieldValues ?? {}).not.toHaveProperty('extensions');
     });
 
-    it('refuses a malformed extensions object at the boundary', async () => {
+    it('refuses a malformed envelope, and an extensions value that is not an object, with 422, writing nothing (D-300.56)', async () => {
+      const before = (await entries('customer.custom_fields.update')).length;
       const nine = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`acme_${index}`, {}]));
-      for (const extensions of [nine, { 'Not-A-Module': {} }]) {
+      for (const extensions of [nine, { 'Not-A-Module': {} }, 'a value', ['acme_erp'], null]) {
         const res = await patchCustomFields({ extensions });
-        expect(res.statusCode, JSON.stringify(extensions)).toBe(400);
+        expect(res.statusCode, JSON.stringify(extensions)).toBe(422);
+        expect(res.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
       }
-    });
-
-    it('reads an extensions key that is not an object as the custom field it would name, as before', async () => {
-      // No customer custom field is defined here, so the value port refuses the
-      // unknown key — the same answer a body without the envelope gets.
-      const named = await patchCustomFields({ extensions: 'a value' });
-      const plain = await patchCustomFields({ not_defined_here: 'a value' });
-      expect(named.statusCode, named.body).toBe(plain.statusCode);
-      expect(named.statusCode).not.toBe(400);
+      expect(await entries('customer.custom_fields.update')).toHaveLength(before);
     });
   });
 

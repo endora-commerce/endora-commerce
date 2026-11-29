@@ -224,6 +224,10 @@ export const manifest = defineModuleManifest({
    * `HttpError(status, code, message)` with no `details`.
    */
   errorCodes: [
+    // `specs/193-admin-form-extensions/` D-300.56 — raised by the custom-field
+    // write when a stored customer field is keyed `extensions` and slot values
+    // are sent; `details` are `{ key }`, no `code`.
+    { code: 'CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN' },
     { code: 'CUSTOMER_ADDRESS_BOOK_RETIRED' },
     { code: 'PREFERRED_LANGUAGE_NOT_OFFERED' },
     { code: 'REGISTRATION_REQUIRES_ORGANIZATION' },

@@ -28,6 +28,7 @@ import {
   type CartQueryPort,
   type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
+  type CustomFieldDefinitionReadPort,
   type CustomFieldValuePort,
   type CustomFieldValues,
   type EntityExtensionsInput,
@@ -67,32 +68,60 @@ const ADMIN_SHADOW_COOKIE = 'admin_shadow_session';
  */
 const CUSTOMER_EXTENSION_HOST = 'customer_accounts';
 
-/** A plain object — not an array, not `null`. */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+/** The body key the customer page's declared form sends its slot values under. */
+const SLOT_ENVELOPE_KEY = 'extensions';
 
 /**
  * `PATCH …/customers/:id/custom-fields`' body, split into the custom-field bag
- * and the slot values (`specs/193-admin-form-extensions/` FR-013, FR-016).
+ * and the slot values (`specs/193-admin-form-extensions/` FR-013, FR-016,
+ * D-300.56).
  *
- * The body has always been the flat bag, keyed by custom-field key, and a
- * custom field may be keyed `extensions`. A customer custom-field value is never
- * an object (text, number, boolean, date, select and multiselect values are
- * scalars or arrays; `page_builder` is refused on this entity), so an
- * `extensions` whose value is an object is the slot envelope, parsed as every
- * adopting host's is, and any other value is the custom field it names, as
- * before.
+ * The body has always been the flat bag, keyed by definition key, and a new
+ * customer definition may no longer be keyed `extensions`. Which reading
+ * applies is decided by the customer definitions `validateAndMerge` reads, not
+ * by the value's type:
+ *
+ * - a stored definition keyed `extensions` (made before the key was reserved)
+ *   keeps the key: its value is that field's, as before. Slot values cannot be
+ *   told apart from it, so an object under the key — which no customer field
+ *   value can be — is answered `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`;
+ * - otherwise the key is the slot envelope whatever its value, parsed as every
+ *   adopting host's is; a value the envelope refuses, a non-object included,
+ *   answers `422 VALIDATION_FAILED` naming its path.
+ *
+ * Both refusals come before anything is read or written.
  */
-export function splitCustomFieldPatch(body: CustomFieldValues): {
+export function splitCustomFieldPatch(
+  body: CustomFieldValues,
+  options: { readonly extensionsIsAField: boolean },
+): {
   readonly patch: CustomFieldValues;
   readonly extensions: EntityExtensionsInput | undefined;
 } {
-  if (!Object.prototype.hasOwnProperty.call(body, 'extensions') || !isPlainObject(body['extensions'])) {
+  if (!Object.prototype.hasOwnProperty.call(body, SLOT_ENVELOPE_KEY)) return { patch: body, extensions: undefined };
+  const value = body[SLOT_ENVELOPE_KEY];
+  if (options.extensionsIsAField) {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN,
+        'A customer field is keyed "extensions", so this page cannot save the fields modules add. Retire that field to use them.',
+        { key: SLOT_ENVELOPE_KEY },
+      );
+    }
     return { patch: body, extensions: undefined };
   }
-  const { extensions, ...patch } = body;
-  return { patch, extensions: EntityExtensionsInputSchema.parse(extensions) };
+  const { [SLOT_ENVELOPE_KEY]: envelope, ...patch } = body;
+  const parsed = EntityExtensionsInputSchema.safeParse(envelope);
+  if (!parsed.success) {
+    throw new HttpError(
+      422,
+      ERROR_CODES.VALIDATION_FAILED,
+      'The slot values are invalid.',
+      parsed.error.issues.map((issue) => ({ path: [SLOT_ENVELOPE_KEY, ...issue.path].join('.'), issue: issue.message })),
+    );
+  }
+  return { patch, extensions: parsed.data };
 }
 
 function setSessionCookie(reply: FastifyReply, value: string, expiresAt: Date): void {
@@ -199,6 +228,12 @@ export interface CustomersAdminDeps {
    */
   schemaExtensionReads?: SchemaExtensionReads;
   emFactory?: () => EntityManager;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.56 — `custom_fields`' definitions,
+   * the list `validateAndMerge('customer', …)` reads: whether a stored customer
+   * field is keyed `extensions` decides what that body key means. Absent, none is.
+   */
+  customFieldDefinitions?: Pick<CustomFieldDefinitionReadPort, 'listForEntity'>;
 }
 
 export async function registerCustomersAdminRoutes(
@@ -263,7 +298,14 @@ export async function registerCustomersAdminRoutes(
         // of the customer page's declared form ride on this write, handed to
         // `customer.custom_fields.update` unchanged; a key no present hook
         // module claims is refused before anything is written.
-        const { patch, extensions } = splitCustomFieldPatch(customFieldValuesSchema.parse(request.body));
+        const body = customFieldValuesSchema.parse(request.body);
+        const extensionsIsAField =
+          Object.prototype.hasOwnProperty.call(body, SLOT_ENVELOPE_KEY) && deps.customFieldDefinitions !== undefined
+            ? (await deps.customFieldDefinitions.listForEntity('customer')).some(
+                ({ definition }) => definition.key === SLOT_ENVELOPE_KEY,
+              )
+            : false;
+        const { patch, extensions } = splitCustomFieldPatch(body, { extensionsIsAField });
         const id = request.params.id;
         try {
           await accountWrites.setCustomFieldValues(

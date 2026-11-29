@@ -47,7 +47,10 @@ that later edits it, with the same sections in the same order. The page has its 
      chosen.
    - **Type** — *Text*, *Number*, *Yes / No*, *Date*, *Single choice* or *Multiple choice*.
    - **Key** — the field's identifier: lower-case letters, digits and underscores, starting with a
-     letter, at most 64 characters (`po_number`). It never changes once the field exists.
+     letter, at most 64 characters (`po_number`). It never changes once the field exists. A new
+     **Customer** field cannot be keyed `extensions`: the customer page sends the fields modules add
+     to it under that key, beside the custom fields. A customer field keyed `extensions` made before
+     the key was reserved keeps working, but the page cannot save module fields while it exists.
 2. **Labels** — the **default label** (required) and one label per admin language, today English and
    Polish. A record shows the label in the reader's language and falls back to the default label.
 3. **Options**, for *Single choice* and *Multiple choice* — **Add option** adds a row with:
@@ -395,6 +398,7 @@ The definition and option routes refuse with these codes:
 | --- | --- | --- | --- |
 | `404` | `CUSTOM_FIELD_NOT_FOUND` | the field does not exist | — |
 | `409` | `CUSTOM_FIELD_KEY_CONFLICT` | creating a field under a key the record type already uses | — |
+| `422` | `CUSTOM_FIELD_KEY_RESERVED` | creating a **Customer** field keyed `extensions`, the key the customer page sends module fields under | `key`, `entityType` |
 | `409` | `CUSTOM_FIELD_HOST_MANAGED` | creating, changing or deleting a field of a record type another module manages (products, on **Catalog → Attributes**), or of a type whose module is switched off | — |
 | `409` | `CUSTOM_FIELD_OPTION_IN_USE` | removing an option that a record still holds | `value`, `label` — the option's stored value and default label |
 | `409` | `CUSTOM_FIELD_VALUE_TYPE_LOCKED` | changing the value type of a field while records hold values | `key` |

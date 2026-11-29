@@ -12,10 +12,11 @@ import { registerCustomersAdminRoutes, type CustomersAdminDeps } from './routes.
  *   platform's extension reader on `customer_accounts`' table, once, and
  *   answers what it attached as `extensions`; without the parameter it asks
  *   nothing and the detail is what it was.
- * - `PATCH …/customers/:id/custom-fields` takes `extensions` off the bag when it
- *   is an object and hands it to `customerAccountCommandPort.setCustomFieldValues`
- *   as the Command's `extensions`; any other value stays the custom field it
- *   names.
+ * - `PATCH …/customers/:id/custom-fields` takes `extensions` off the bag and
+ *   hands it to `customerAccountCommandPort.setCustomFieldValues` as the
+ *   Command's `extensions`. The key is reserved on every custom-field
+ *   definition (D-300.56), so it is the envelope whatever its value, and a
+ *   value the envelope schema refuses answers 422 before anything is written.
  *
  * The database-backed proof — the Command refusing an unclaimed key — is
  * `backend/test/contract/customers/admin-customer-extensions.contract.test.ts`.
@@ -31,7 +32,11 @@ afterEach(async () => {
   app = undefined;
 });
 
-async function serve(overrides: Partial<CustomersAdminDeps> = {}) {
+/** A stored customer definition keyed `key`, as `custom_fields`' read port answers it. */
+const stored = (key: string) => ({ definition: { key, entityType: 'customer', valueType: 'text' }, options: [] });
+
+async function serve(overrides: Partial<CustomersAdminDeps> = {}, definitions: readonly string[] = ['loyalty_tier']) {
+  const listForEntity = vi.fn(async () => definitions.map(stored));
   const attach = vi.fn(async () => new Map([[ID, { acme_erp: { erpCode: 'E-0' } }]]));
   const setCustomFieldValues = vi.fn(async (_id: string, merge: CustomFieldMerge) => {
     await merge({ stored: 'kept' });
@@ -41,6 +46,10 @@ async function serve(overrides: Partial<CustomersAdminDeps> = {}) {
   app = Fastify();
   // The composition root's Zod compiler is not this test's subject: bodies reach the handler as sent.
   app.setValidatorCompiler(() => (data) => ({ value: data }));
+  // …nor its error handler: the envelope's code and details, as the platform's carries them.
+  app.setErrorHandler((error: { statusCode?: number; code?: string; details?: unknown }, _request, reply) =>
+    reply.code(error.statusCode ?? 500).send({ error: { code: error.code, details: error.details } }),
+  );
   await registerCustomersAdminRoutes(app, {
     accounts: { findById: async () => ({ id: ID }) } as never,
     accountWrites: { setCustomFieldValues } as never,
@@ -66,9 +75,10 @@ async function serve(overrides: Partial<CustomersAdminDeps> = {}) {
     customFieldValues: { validateAndMerge } as never,
     emFactory: () => EM as never,
     schemaExtensionReads: { attach } as never,
+    customFieldDefinitions: { listForEntity } as never,
     ...overrides,
   });
-  return { attach, setCustomFieldValues, validateAndMerge };
+  return { attach, setCustomFieldValues, validateAndMerge, listForEntity };
 }
 
 describe('the customer detail read wire (FR-015, D-300.1)', () => {
@@ -97,7 +107,7 @@ describe('the customer detail read wire (FR-015, D-300.1)', () => {
 });
 
 describe('the custom-field write carries the slot values (FR-013, FR-016)', () => {
-  it('takes an object extensions off the bag and hands it to the Command', async () => {
+  it('takes extensions off the bag and hands it to the Command', async () => {
     const { setCustomFieldValues, validateAndMerge } = await serve();
     const extensions = { acme_erp: { erpCode: 'E-1' } };
     const res = await app!.inject({
@@ -117,10 +127,51 @@ describe('the custom-field write carries the slot values (FR-013, FR-016)', () =
     expect(validateAndMerge).toHaveBeenCalledWith('customer', { stored: 'kept' }, { loyalty_tier: 'silver' });
   });
 
-  it('leaves an extensions value that is not an object in the bag: it is the custom field it names', async () => {
-    const { setCustomFieldValues, validateAndMerge } = await serve();
-    await app!.inject({ method: 'PATCH', url: `/api/v1/admin/customers/${ID}/custom-fields`, payload: { extensions: 'gold' } });
+  it('reads extensions as the slot envelope whatever its value when no customer field is keyed so: a non-object answers 422 (D-300.56)', async () => {
+    const { setCustomFieldValues, validateAndMerge, listForEntity } = await serve();
+    for (const extensions of ['gold', ['acme_erp'], null, 7]) {
+      const res = await app!.inject({ method: 'PATCH', url: `/api/v1/admin/customers/${ID}/custom-fields`, payload: { extensions } });
+      expect(res.statusCode, JSON.stringify(extensions)).toBe(422);
+      expect(res.json().error).toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(res.json().error.details[0].path).toMatch(/^extensions/u);
+    }
+    expect(listForEntity).toHaveBeenCalledWith('customer');
+    expect(setCustomFieldValues).not.toHaveBeenCalled();
+    expect(validateAndMerge).not.toHaveBeenCalled();
+  });
+
+  it('answers 422 for a malformed envelope, as for a non-object', async () => {
+    const { setCustomFieldValues } = await serve();
+    const res = await app!.inject({ method: 'PATCH', url: `/api/v1/admin/customers/${ID}/custom-fields`, payload: { extensions: { 'Not-A-Module': {} } } });
+    expect(res.statusCode).toBe(422);
+    expect(setCustomFieldValues).not.toHaveBeenCalled();
+  });
+
+  it('asks for the customer definitions only when the body names extensions', async () => {
+    const { listForEntity } = await serve();
+    await app!.inject({ method: 'PATCH', url: `/api/v1/admin/customers/${ID}/custom-fields`, payload: { loyalty_tier: 'gold' } });
+    expect(listForEntity).not.toHaveBeenCalled();
+  });
+});
+
+describe('a stored customer field keyed extensions (D-300.56)', () => {
+  it('keeps meaning that field: its value goes to the bag, and no slot values are sent', async () => {
+    const { setCustomFieldValues, validateAndMerge } = await serve({}, ['loyalty_tier', 'extensions']);
+    const res = await app!.inject({ method: 'PATCH', url: `/api/v1/admin/customers/${ID}/custom-fields`, payload: { extensions: 'gold' } });
+    expect(res.statusCode, res.body).toBe(200);
     expect(setCustomFieldValues).toHaveBeenCalledWith(ID, expect.any(Function), {});
     expect(validateAndMerge).toHaveBeenCalledWith('customer', { stored: 'kept' }, { extensions: 'gold' });
+  });
+
+  it('refuses a slot envelope with 422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN, writing nothing', async () => {
+    const { setCustomFieldValues } = await serve({}, ['extensions']);
+    const res = await app!.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/customers/${ID}/custom-fields`,
+      payload: { extensions: { acme_erp: { erpCode: 'E-1' } } },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatchObject({ code: 'CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN', details: { key: 'extensions' } });
+    expect(setCustomFieldValues).not.toHaveBeenCalled();
   });
 });

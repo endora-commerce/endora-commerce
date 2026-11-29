@@ -48,7 +48,11 @@ otworzyć z palety poleceń (⌘K / CTRL+K, **Nowe pole niestandardowe**):
      zarządzany na tym ekranie.
    - **Typ** — *Tekst*, *Liczba*, *Tak / Nie*, *Data*, *Pojedynczy wybór* lub *Wielokrotny wybór*.
    - **Klucz** — identyfikator pola: małe litery, cyfry i podkreślenia, zaczyna się od litery,
-     najwyżej 64 znaki (`po_number`). Po utworzeniu pola nigdy się nie zmienia.
+     najwyżej 64 znaki (`po_number`). Po utworzeniu pola nigdy się nie zmienia. Nowe pole typu
+     **Klient** nie może mieć klucza `extensions`: strona klienta wysyła pod tym kluczem pola
+     dodane przez moduły, obok pól niestandardowych. Pole klienta z kluczem `extensions` utworzone
+     przed zarezerwowaniem klucza nadal działa, ale dopóki istnieje, strona nie może zapisać pól
+     modułów.
 2. **Etykiety** — **etykieta domyślna** (wymagana) i po jednej etykiecie na każdy język panelu
    administracyjnego, dziś angielski i polski. Rekord pokazuje etykietę w języku czytającego, a gdy
    jej brak — etykietę domyślną.
@@ -409,6 +413,7 @@ audytuje wartości inaczej z jego powodu.
 | --- | --- | --- | --- |
 | `404` | `CUSTOM_FIELD_NOT_FOUND` | pole nie istnieje | — |
 | `409` | `CUSTOM_FIELD_KEY_CONFLICT` | utworzenie pola z kluczem, którego typ rekordu już używa | — |
+| `422` | `CUSTOM_FIELD_KEY_RESERVED` | utworzenie pola typu **Klient** z kluczem `extensions`, pod którym strona klienta wysyła pola modułów | `key`, `entityType` |
 | `409` | `CUSTOM_FIELD_HOST_MANAGED` | utworzenie, zmiana lub usunięcie pola typu rekordu, którym zarządza inny moduł (produkty, w **Katalog → Atrybuty**), albo typu, którego moduł jest wyłączony | — |
 | `409` | `CUSTOM_FIELD_OPTION_IN_USE` | usunięcie opcji, którą ma jeszcze któryś rekord | `value`, `label` — zapisana wartość i domyślna etykieta opcji |
 | `409` | `CUSTOM_FIELD_VALUE_TYPE_LOCKED` | zmiana typu wartości pola, gdy rekordy mają wartości | `key` |

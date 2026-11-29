@@ -79,6 +79,34 @@ function retainHiddenCarryTargets(
 }
 
 /**
+ * The definition key the customer page's custom-field body reserves for its
+ * declared form's slot values (`specs/193-admin-form-extensions/` D-300.56,
+ * research R-29.4).
+ */
+export const RESERVED_CUSTOMER_KEY = 'extensions';
+
+/**
+ * Refuse a **new** customer definition keyed {@link RESERVED_CUSTOMER_KEY}.
+ *
+ * The create path's and the customer entity's alone: the customer page's
+ * custom-field body is the one flat bag beside a declared form (organizations
+ * nest theirs under `customFieldValues`; orders host no form). The shared key
+ * grammar, the `apply*` seam and the connector rename are left alone, and a
+ * stored definition keyed `extensions` keeps working — the route reads the key
+ * as that field. A host that later takes a flat body beside a declared form
+ * joins here in the work package that adopts it.
+ */
+export function assertCustomerKeyNotReserved(entityType: string, key: string): void {
+  if (entityType === 'customer' && key === RESERVED_CUSTOMER_KEY) {
+    throw new CustomFieldDefinitionError(
+      'key_reserved',
+      `"${key}" is reserved on customer fields: the customer page sends its slot values under it.`,
+      { key, entityType },
+    );
+  }
+}
+
+/**
  * CustomFieldDefinitionService (feature 055) — CRUD over definitions and options.
  *
  * All mutations run through the Command Bus (Principle XIII); the bus writes the
@@ -197,6 +225,8 @@ export class CustomFieldDefinitionService implements DefinitionSource, CustomFie
   // ---- Mutations (via Command Bus) ----------------------------------------
 
   async create(input: CreateCustomFieldDefinitionRequest): Promise<CustomFieldDefinition> {
+    // `specs/193-admin-form-extensions/` D-300.56 — before anything else is read.
+    assertCustomerKeyNotReserved(input.entityType, input.key);
     if (!isSupportedEntityType(input.entityType)) {
       throw new CustomFieldDefinitionError('entity_type_unknown', `Unknown entity type "${input.entityType}".`);
     }
