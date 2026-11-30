@@ -21,6 +21,7 @@ sentence this deployment wrote when it made the change.
 | `erp_incumbent_fixture` |
 | `example_erp_keys` |
 | `example_overlay` |
+| `form_extension_fixture` |
 | `ledger_challenger_fixture` |
 | `ledger_vendor_fixture` |
 | `overlay_notes_fixture` |
@@ -57,6 +58,9 @@ rung 2 — run before or after what the owner already serves, or inside a write 
 | `projects.project.create` (beforeCommit, `observe-project-create`) | `command_hook_fixture` | `projects` | Core creates a Project in one audited Command. This fixture takes part in that write only when the request hands it a slice of its own: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. A Project created without its slice passes through untouched. |
 | `projects.project.update` (beforeCommit, `observe-project-update`) | `command_hook_fixture` | `projects` | The same hook on a Project edit, the admin PATCH and the port. Handed its slice, it writes its own audit entry inside the edit’s transaction, and refuses the edit with its own code when the slice asks it to, so the whole edit rolls back; an edit without its slice passes through untouched. |
 | `organization.create` (beforeCommit, `fill-erp-key`) | `example_erp_keys` | `organizations` | Core creates an Organization in one audited Command. When a server-side caller such as an ERP import hands the create an ERP key under `extensions.example_erp_keys`, this module writes the key into its own side table inside that transaction and names the field, never the value, in the core entry; a malformed key or one another Organization holds is refused with its own translated code and the whole create rolls back. A create without the extension, every administrator create included, is untouched. |
+| `organization.admin_patch` (beforeCommit, `dispatch-projection`) | `form_extension_fixture` | `organizations` | Core lets an operator set an Organization’s fulfilment strategy to any of its five walks. This deployment replaces that field on the Organization page with its own dispatch policy, which projects onto it, and refuses with its own translated code an edit that sets the fulfilment strategy to anything but the projection of the policy in force, so an API caller cannot leave the two disagreeing. An edit that leaves the strategy alone is untouched. |
+| `organization.admin_patch` (beforeCommit, `organization-profile-admin-patch`) | `form_extension_fixture` | `organizations` | The same slot write on the operator’s edit of an Organization: the customer number and the dispatch policy its fields add to the Organization page are written to its side table inside the edit’s transaction and named in the edit’s one entry. An edit without its slice is untouched. |
+| `organization.create` (beforeCommit, `organization-profile-create`) | `form_extension_fixture` | `organizations` | Core creates an Organization in one audited Command. When the create hands this fixture a slice of its own — the ERP customer number its slot field adds after the tax ID — it validates the slice, writes it to its own side table inside that transaction and names the field, never the value, in the core entry; a malformed slice is refused with the platform’s slot code and the whole create rolls back. A create without its slice is untouched. |
 
 ### Command middleware this deployment runs on the Command Bus
 
@@ -75,6 +79,10 @@ rung 2 — run before or after what the owner already serves, or inside a write 
 | What | Changed by | Owned by | Why |
 | --- | --- | --- | --- |
 | `organization.orderConfirmationEmails` (hidden) | `command_hook_fixture` | `organizations` | Core shows the order-confirmation e-mails on the Organization page. This fixture hides them there, presentation only, so the contract test can show that a hidden field is still written by the admin API. Switch the fixture off to show the field again. |
+| `organization.fulfilmentStrategy` (hidden) | `form_extension_fixture` | `organizations` | Core shows the fulfilment strategy on the Organization page. This deployment hides it there, presentation only, because its dispatch policy takes the field’s place and projects onto it (the field replacement pattern); the API still writes the field. |
+| `organization.name` (validation) | `form_extension_fixture` | `organizations` | Core accepts an Organization name of up to 255 characters. The ERP this deployment exports to holds 80, so every write of a name — the forms, the admin API, the integration port, an import and a merge — is refused above 80 rather than cut on export. |
+| `organization.orderConfirmationEmails` (requiredWhen) | `form_extension_fixture` | `organizations` | Core makes the order-confirmation e-mails optional. This deployment sends a VAT-exempt customer’s confirmations to its own accounts office, so every write that leaves a VAT-exempt Organization without an address, or clears its list, is refused. |
+| `organization.taxId` (label, help, behaviour) | `form_extension_fixture` | `organizations` | Core labels the field "Tax ID". This deployment’s operators know it as NIP, so the forms say NIP, explain it, and strip spaces and hyphens as it is typed. Presentation only: the mask binds the form, and the API accepts what core accepts. |
 
 ### Ports this deployment publishes
 

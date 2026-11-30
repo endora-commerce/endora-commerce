@@ -1,0 +1,14 @@
+{
+  "errors.FORM_EXTENSION_FIXTURE_PROJECTION_MISMATCH": "The fulfilment strategy must match the dispatch policy: change the dispatch policy instead.",
+  "forms.customerNumber.help": "The number your ERP knows this customer by: capital letters, digits and hyphens, starting with a letter.",
+  "forms.customerNumber.label": "ERP customer number",
+  "forms.dispatchPolicy.help": "How this customer's orders leave the warehouses. It also sets the fulfilment strategy.",
+  "forms.dispatchPolicy.label": "Dispatch policy",
+  "forms.dispatchPolicy.none": "Not set",
+  "forms.dispatchPolicy.options.anyWarehouse": "Any warehouse",
+  "forms.dispatchPolicy.options.clearStock": "Clear low stock first",
+  "forms.dispatchPolicy.options.nearestWarehouse": "Nearest warehouse",
+  "forms.dispatchPolicy.options.preserveStock": "Preserve low stock",
+  "forms.taxId.help": "The tax identification number, as it appears on invoices. Spaces and hyphens are removed as you type.",
+  "forms.taxId.label": "NIP"
+}
