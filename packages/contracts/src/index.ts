@@ -268,6 +268,7 @@ export * from './promotion-hooks.js';
 export * from './quote-request-hooks.js';
 // `specs/193-admin-form-extensions/` FR-111 (#2006) — `crm`'s Opportunity create and edit.
 export * from './opportunity-hooks.js';
+export * from './opportunity-form.js';
 // `specs/193-admin-form-extensions/` FR-112 — `catalog`'s Product writes.
 export * from './product-hooks.js';
 // `specs/193-admin-form-extensions/` WP-P1 (FR-120) — the product field set and its admin form.

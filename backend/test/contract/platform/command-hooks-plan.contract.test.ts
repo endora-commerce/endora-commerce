@@ -14,9 +14,10 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  *
  * Composed as the `example` deployment, whose `command_hook_fixture` hooks
  * `organization.create`, `organization.register` and (since
- * `specs/193-admin-form-extensions/` T139) `customer_account.create`, and
- * (since WP-E2) `projects.project.create` and `.update`, so the plan has a
- * population rather than being green over an empty list.
+ * `specs/193-admin-form-extensions/` T139) `customer_account.create`, (since
+ * WP-E2) `projects.project.create` and `.update`, and (since WP-E4)
+ * `crm.opportunity.create` and `.update`, so the plan has a population rather
+ * than being green over an empty list.
  */
 
 const PLAN = '/api/v1/admin/command-hooks';
@@ -28,6 +29,9 @@ const FIXTURE = 'command_hook_fixture';
  * unexpected row still reds both cases.
  */
 const FIXTURE_HOOKS = [
+  // 193 WP-E4 — its two hooks on crm's Opportunity writes.
+  { action: 'crm.opportunity.create', phase: 'beforeCommit', position: 1, id: 'observe-opportunity-create' },
+  { action: 'crm.opportunity.update', phase: 'beforeCommit', position: 1, id: 'observe-opportunity-update' },
   // 193 T139 — the member create's `extensions` reach this hook.
   { action: 'customer_account.create', phase: 'beforeCommit', position: 1, id: 'observe-account-create' },
   { action: 'organization.create', phase: 'beforeCommit', position: 1, id: 'observe-create' },

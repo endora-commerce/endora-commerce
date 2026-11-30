@@ -7,6 +7,7 @@ import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-
 import type { SupportedLanguage } from './platform-language.js';
 import type { QuoteRequestStatus } from './quote-requests.js';
 import { twoDecimalAmountString } from './money-input.js';
+import { EntityExtensionsInputSchema, ExtensionAttributesSchema } from './schema-extensions.js';
 import {
   RecordReferenceSchema as OpportunityReferenceSchema,
   recordReferenceTypeSchema,
@@ -412,6 +413,33 @@ export const UpdateOpportunityRequestSchema = CreateOpportunityRequestSchema.omi
   .strict();
 export type UpdateOpportunityRequest = z.infer<typeof UpdateOpportunityRequestSchema>;
 
+/**
+ * `POST /api/v1/admin/crm/opportunities` — the create body plus, from
+ * `specs/193-admin-form-extensions/` FR-013, the slot fields' values of the
+ * modules hooked on `crm.opportunity.create`, per module id, forwarded to the
+ * Command unchanged. A key no present hook module claims is refused
+ * `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. Only the admin
+ * route carries it: `opportunityCommandPort` takes `options.extensions`.
+ */
+export const AdminCreateOpportunityBodySchema = CreateOpportunityRequestSchema.extend({
+  extensions: EntityExtensionsInputSchema.optional(),
+});
+export type AdminCreateOpportunityBody = z.infer<typeof AdminCreateOpportunityBodySchema>;
+
+/**
+ * `PATCH /api/v1/admin/crm/opportunities/:id` — the update body plus
+ * `extensions` for the hooks on `crm.opportunity.update` (FR-013), as the
+ * create. Strict, as the update body is.
+ */
+export const AdminUpdateOpportunityBodySchema = CreateOpportunityRequestSchema.omit({
+  organizationId: true,
+  currency: true,
+})
+  .partial()
+  .extend({ extensions: EntityExtensionsInputSchema.optional() })
+  .strict();
+export type AdminUpdateOpportunityBody = z.infer<typeof AdminUpdateOpportunityBodySchema>;
+
 export const OpportunityStatusRefSchema = z.object({
   code: z.string(),
   name: z.string(),
@@ -557,6 +585,13 @@ export const OpportunityDetailSchema = OpportunitySummarySchema.extend({
   // the reader's and nobody else's — two administrators get two numbers — and a
   // caller that is no administrator gets 0.
   unreadMessageCount: z.number().int().nonnegative(),
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — present only when the request
+   * named modules with `?extensions=`: per module serving the Opportunity in
+   * admin reads, its side-table loader's value keyed by field, or `null` for an
+   * Opportunity it holds nothing for. A module not served there is absent.
+   */
+  extensions: ExtensionAttributesSchema.optional(),
 });
 export type OpportunityDetail = z.infer<typeof OpportunityDetailSchema>;
 

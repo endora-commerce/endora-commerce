@@ -6,6 +6,7 @@ import {
   type AdminUserReadPort,
   type AdminUserRecord,
   type OpportunityAssignedEvent,
+  type OpportunityDocumentKind,
   type SalesRepAssignmentPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -147,6 +148,39 @@ export class OpportunityAssignmentService {
    * Organization. The entry names the Opportunity by its number alone: a bell
    * is read outside the tenant scope.
    */
+  /**
+   * `specs/193-admin-form-extensions/` D-300.60 — tell the Organization's
+   * default Sales Rep that a placed document has no Opportunity because a
+   * field rule refused it. Through the assignment notice's channel, after the
+   * refusal: nothing was written, so a notice that cannot be written is
+   * tolerated as one about a committed change is. Nobody to tell (no Sales
+   * Rep, or one who cannot reach the Organization) tells nobody.
+   */
+  async notifyAutomaticCreationRefused(refusal: {
+    organizationId: string;
+    assignedAdminUserId: string | null;
+    document: { kind: OpportunityDocumentKind; id: string; number?: string };
+  }): Promise<void> {
+    const rep = refusal.assignedAdminUserId;
+    // No default Sales Rep: nobody is told, and the warn log is the record.
+    if (rep === null) return;
+    const { document } = refusal;
+    await tellAfterCommit(document.id, async () => {
+      if (!(await this.deps.canReach(rep, refusal.organizationId))) return;
+      // With the bell off the notifier answers `not-present`, and the warn log is again the record.
+      const documentNumber = document.number ?? document.id;
+      await this.deps.notifier.notify({
+        kind: 'opportunity_auto_create_refused',
+        targetAdminUserId: rep,
+        documentKind: document.kind,
+        documentId: document.id,
+        documentNumber,
+        organizationId: refusal.organizationId,
+        ...crmNotificationText.opportunityAutoCreateRefused(documentNumber),
+      });
+    });
+  }
+
   async notifyAssigned(assignment: {
     opportunityId: string;
     organizationId: string;

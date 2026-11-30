@@ -32,7 +32,7 @@ export interface OpportunityAutoCreateServiceDeps {
   /** Creates the Opportunity and links the document in one Command. */
   createForDocument: (
     input: AutomaticOpportunityInput,
-  ) => Promise<{ id: string; number: string } | 'already-linked'>;
+  ) => Promise<{ id: string; number: string } | 'already-linked' | 'refused-by-field-rule'>;
   /** Announces the link — the creating Command has declared its one event already. */
   events: { emit(eventName: string, payload: OpportunityDocumentLinkedEvent): void };
   /**
@@ -63,7 +63,12 @@ export type AutoCreateOutcome =
   | 'document-not-found'
   | 'owner-absent'
   /** The document was not readable yet; it is read again off the bus's chain. */
-  | 'deferred';
+  | 'deferred'
+  /**
+   * A deployment's field rule refused the Opportunity (`specs/193-admin-form-extensions/`
+   * D-300.60): logged, the default Sales Rep told, and the handler completes.
+   */
+  | 'refused-by-field-rule';
 
 /**
  * How long a handler waits for a document its event has announced: the pauses
@@ -167,7 +172,7 @@ export class OpportunityAutoCreateService {
       currency: order.currency,
       salesChannelId: order.salesChannelId,
       source: 'order',
-      document: { kind: 'order', id: order.id },
+      document: { kind: 'order', id: order.id, number: order.businessId },
       // Feature 162 — the Order's values, carried into the new Opportunity.
       carry: { sourceType: 'order', recordId: order.id, sourceValues: order.customFieldValues ?? {} },
     });
@@ -231,7 +236,7 @@ export class OpportunityAutoCreateService {
       currency: quoteRequest.currency,
       salesChannelId: null,
       source: 'quote_request',
-      document: { kind: 'quote_request', id: record.id },
+      document: { kind: 'quote_request', id: record.id, number: record.businessId },
       // Feature 162 — the Quote Request's values, carried into the new Opportunity.
       carry: { sourceType: 'quote_request', recordId: record.id, sourceValues: record.customFieldValues ?? {} },
     });
@@ -253,7 +258,7 @@ export class OpportunityAutoCreateService {
 
   async #create(input: AutomaticOpportunityInput): Promise<AutoCreateOutcome> {
     const created = await this.deps.createForDocument(input);
-    if (created === 'already-linked') return 'already-linked';
+    if (created === 'already-linked' || created === 'refused-by-field-rule') return created;
     this.#announceLink(created.id, input.organizationId, input.document.kind, input.document.id);
     return 'created';
   }
