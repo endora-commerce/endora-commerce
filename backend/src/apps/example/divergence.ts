@@ -61,6 +61,20 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'a marked name it writes its own audit entry inside the registration transaction and may ' +
       'refuse the registration with its own code, so the whole registration — Organization, ' +
       'first account, token — rolls back; any other name passes through untouched.',
+    // `specs/193-admin-form-extensions/` T144 — the hook module the
+    // organizations PATCH `extensions` contract test composes.
+    'command-hook:command_hook_fixture:organization.admin_patch#observe-admin-patch':
+      'Core edits an Organization from the admin in one audited Command. This fixture takes part in ' +
+      'that edit only when the request hands it a slice of its own: inside the same transaction it ' +
+      'records an audit entry of its own and names what it wrote in the core entry, and refuses the ' +
+      'edit with its own code when the slice asks it to, so the whole edit rolls back. An edit ' +
+      'without its slice passes through untouched.',
+    // `specs/193-admin-form-extensions/` T146 (I-9) — the override the
+    // organizations contract test holds the API to.
+    'form-override:command_hook_fixture:organization.orderConfirmationEmails':
+      'Core shows the order-confirmation e-mails on the Organization page. This fixture hides them ' +
+      'there, presentation only, so the contract test can show that a hidden field is still written ' +
+      'by the admin API. Switch the fixture off to show the field again.',
     // `specs/193-admin-form-extensions/` WP-E4 — the hook module the crm
     // `extensions` contract test composes.
     'command-hook:command_hook_fixture:crm.opportunity.create#observe-opportunity-create':
