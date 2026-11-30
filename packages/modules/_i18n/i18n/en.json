@@ -675,6 +675,7 @@
   "pageBuilder.fieldText.richImage.change": "Choose another image",
   "pageBuilder.fieldText.richImage.preview": "Chosen image",
   "pageBuilder.fieldText.richText.fullscreen": "Text editor — full screen",
+  "pageBuilder.fieldText.richText.editor": "Text editor",
   "pageBuilder.fieldText.richText.blockType": "Block type",
   "pageBuilder.fieldText.richText.block.p": "Paragraph",
   "pageBuilder.fieldText.richText.block.h1": "Heading 1",

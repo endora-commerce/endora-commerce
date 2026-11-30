@@ -675,6 +675,7 @@
   "pageBuilder.fieldText.richImage.change": "Wybierz inny obraz",
   "pageBuilder.fieldText.richImage.preview": "Wybrany obraz",
   "pageBuilder.fieldText.richText.fullscreen": "Edytor tekstu — pełny ekran",
+  "pageBuilder.fieldText.richText.editor": "Edytor tekstu",
   "pageBuilder.fieldText.richText.blockType": "Typ bloku",
   "pageBuilder.fieldText.richText.block.p": "Akapit",
   "pageBuilder.fieldText.richText.block.h1": "Nagłówek 1",
