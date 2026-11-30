@@ -15,8 +15,9 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  * Composed as the `example` deployment, whose `command_hook_fixture` hooks
  * `organization.create`, `organization.register` and (since
  * `specs/193-admin-form-extensions/` T139) `customer_account.create`, (since
- * WP-E2) `projects.project.create` and `.update`, and (since WP-E4)
- * `crm.opportunity.create` and `.update`, so the plan has a population rather
+ * WP-E2) `projects.project.create` and `.update`, (since WP-E4)
+ * `crm.opportunity.create` and `.update`, and (since T144)
+ * `organization.admin_patch`, so the plan has a population rather
  * than being green over an empty list.
  */
 
@@ -34,6 +35,8 @@ const FIXTURE_HOOKS = [
   { action: 'crm.opportunity.update', phase: 'beforeCommit', position: 1, id: 'observe-opportunity-update' },
   // 193 T139 — the member create's `extensions` reach this hook.
   { action: 'customer_account.create', phase: 'beforeCommit', position: 1, id: 'observe-account-create' },
+  // 193 T144 — the Organization admin edit, acting only on a slice of the fixture's own.
+  { action: 'organization.admin_patch', phase: 'beforeCommit', position: 1, id: 'observe-admin-patch' },
   { action: 'organization.create', phase: 'beforeCommit', position: 1, id: 'observe-create' },
   // 176 P3 — the fixture's afterCommit handlers, after each action's beforeCommit hooks.
   // 176 P4 — with no position: the outbox promises no order across rows.

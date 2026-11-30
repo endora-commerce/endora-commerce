@@ -269,7 +269,7 @@ const declared = useDeclaredForm({
 // save: if (!declared.validate()) return;
 //       const { core, extensions } = declared.submission();   // merge into the host's own body
 //       catch (error) { if (!declared.applyError(error)) throw error; }
-<DeclaredFormProvider declared={declared}>
+<DeclaredFormProvider form={ORGANIZATION_FORMS.edit} declared={declared}>   {/* the form handed to useDeclaredForm */}
   <DeclaredFormNotices />
   <DeclaredFormSection section="identity" frame={(fields) => <EditorSection …>{fields}</EditorSection>} />
 </DeclaredFormProvider>

@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { GitMerge, Trash2 } from 'lucide-react';
 import type { ProjectDetail as ProjectDetailData } from '@endora-commerce/contracts';
@@ -24,6 +24,7 @@ import { MergedBanner } from '../merge/MergedBanner.js';
 import { ProjectMergeFlow } from '../merge/ProjectMergeFlow.js';
 import { MergedFromSection, ProjectMergeNotices, useProjectMerges } from '../merge/ProjectMergesSection.js';
 import { errorMessage, valueLabel } from '../lib/labels.js';
+import { ProjectExtensionsContext } from '../lib/use-project-update.js';
 import { offeredTabs, searchForTab, tabFromSearch } from './project-detail/tabs.js';
 
 const LIST_PATH = '/projects';
@@ -98,18 +99,70 @@ export function ProjectDetail(): ReactNode {
     [setSearchParams],
   );
 
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1, T143 — the slot fields' values
+   * come with the Project, from exactly the modules whose slots the declared
+   * form `project.edit` renders (`?extensions=`); with none, the read is the
+   * one it always was. Set by the form once it knows them.
+   */
+  const extensionModules = useRef('');
+  /** The same modules, for every save's `?extensions=` (`ProjectExtensionsContext`). */
+  const [renderedModules, setRenderedModules] = useState('');
+  /**
+   * The read that carries the slot values failed: the slots say so, offer no
+   * Edit, and the banner offers to read again — never an empty value an Edit
+   * could overwrite a stored one with (T136).
+   */
+  const [extensionsFailed, setExtensionsFailed] = useState(false);
+
   const reload = useCallback(async (): Promise<void> => {
     const current = ++sequence.current;
+    const withExtensions = extensionModules.current !== '';
     setError(null);
     try {
-      const loaded = await projectsApi.getProject(id);
-      if (current === sequence.current) setProject(loaded);
+      const loaded = await projectsApi.getProject(id, extensionModules.current);
+      if (current === sequence.current) {
+        setProject(loaded);
+        if (withExtensions) setExtensionsFailed(false);
+      }
     } catch (failure) {
-      if (current === sequence.current) setError(errorMessage(failure, t('detail.error')));
+      if (current === sequence.current) {
+        setError(errorMessage(failure, t('detail.error')));
+        if (withExtensions) setExtensionsFailed(true);
+      }
     } finally {
       if (current === sequence.current) setLoading(false);
     }
   }, [id, t]);
+
+  /**
+   * An answer of a write takes its slot values with it: the Project's `PATCH`
+   * answers the rendered modules' `extensions` (`field-slots.md` §4). An answer
+   * that carries none — a Stage move, a Member, a custom field, which write no
+   * slot field — leaves the values on screen until the next read.
+   */
+  const accept = useCallback((next: ProjectDetailData): void => {
+    setProject((previous) =>
+      next.extensions === undefined && previous?.extensions !== undefined && previous.id === next.id
+        ? { ...next, extensions: previous.extensions }
+        : next,
+    );
+  }, []);
+
+  /** A slot module that became present (or left) after the read: read again with the modules the form renders now. */
+  const onExtensionModules = useCallback(
+    (modules: string): void => {
+      if (extensionModules.current === modules) return;
+      extensionModules.current = modules;
+      setRenderedModules(modules);
+      void reload();
+    },
+    [reload],
+  );
+  const extensionReads = useMemo(
+    () => ({ modules: renderedModules, failed: extensionsFailed, onModules: onExtensionModules }),
+    [renderedModules, extensionsFailed, onExtensionModules],
+  );
 
   useEffect(() => {
     setProject(null);
@@ -157,7 +210,9 @@ export function ProjectDetail(): ReactNode {
   const TabComponent = tab?.component;
 
   return (
-    <>
+    // `specs/193-admin-form-extensions/` T143 — the Overview's facts are the
+    // declared form `project.edit`; its slot values are read and saved here.
+    <ProjectExtensionsContext.Provider value={extensionReads}>
       <PageHeader
         className="[&>div:first-child]:min-w-0 [&_h1]:flex-wrap"
         title={
@@ -244,14 +299,19 @@ export function ProjectDetail(): ReactNode {
       {/* A later read that failed leaves the last good one on screen. */}
       {error ? (
         <Alert variant="destructive" className="mb-4">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button className="min-h-11 sm:min-h-8" variant="outline" size="sm" onClick={(): void => void reload()}>
+              {tCore('common.action.retry')}
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
 
       <div className="space-y-6">
         <Card className="min-w-0">
           <CardContent>
-            <StageBar key={project.id} project={project} onChange={setProject} reload={reload} />
+            <StageBar key={project.id} project={project} onChange={accept} reload={reload} />
           </CardContent>
         </Card>
 
@@ -299,7 +359,7 @@ export function ProjectDetail(): ReactNode {
               }
             >
               {TabComponent ? (
-                <TabComponent key={project.id} project={project} onChange={setProject} reload={reload} />
+                <TabComponent key={project.id} project={project} onChange={accept} reload={reload} />
               ) : null}
             </Suspense>
           </RecordTabs>
@@ -309,7 +369,7 @@ export function ProjectDetail(): ReactNode {
             nobody contributing this renders nothing at all. Each is a card of its own. */}
         <AdminZone name="project.detail.after" props={{ projectId: project.id }} chrome="card" />
       </div>
-    </>
+    </ProjectExtensionsContext.Provider>
   );
 }
 

@@ -45,7 +45,7 @@ const settings = defineModuleSettingsManifest({
       code: COMMAND_HOOK_FIXTURE_SETTING_CODES.ACTIVATION,
       name: 'Command hook fixture enabled',
       description:
-        'Switches this example-deployment fixture on or off. It hooks the creation and the self-registration of an Organization whose name carries its marker, the creation and the edit of an Opportunity whose title does, and the creation and the edit of a Project that hands it a slice of its own, to show the command-hook seam end to end; switched off, its hooks are skipped and nothing else changes.',
+        'Switches this example-deployment fixture on or off. It hooks the creation and the self-registration of an Organization whose name carries its marker, the admin edit of an Organization that hands it a slice of its own, the creation and the edit of an Opportunity whose title does, and the creation and the edit of a Project that hands it a slice of its own, to show the command-hook seam end to end; switched off, its hooks are skipped and nothing else changes.',
       groupCode: 'command_hook_fixture',
       valueType: 'boolean',
       defaultValue: true,
@@ -57,7 +57,7 @@ export const manifest = defineModuleManifest({
   id: 'command_hook_fixture',
   name: 'Command hook fixture',
   description:
-    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, and beforeCommit hooks on customer_account.create, crm.opportunity.create, crm.opportunity.update, projects.project.create and projects.project.update, so the command-hook seam and the outbox have a hook module in this repository.',
+    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, and beforeCommit hooks on organization.admin_patch, customer_account.create, crm.opportunity.create, crm.opportunity.update, projects.project.create and projects.project.update, so the command-hook seam and the outbox have a hook module in this repository.',
   version: '1.0.0',
   // The hooks attach to `organizations`', `crm`'s, `customer_accounts`' and
   // `projects`' actions, so all four are dependencies — composition refuses a
@@ -69,4 +69,15 @@ export const manifest = defineModuleManifest({
   settings,
   i18n: { bundlesDir: 'i18n' },
   errorCodes: [{ code: 'COMMAND_HOOK_FIXTURE_REFUSED' }],
+  // `specs/193-admin-form-extensions/` T146 (I-9) — a deployment override that
+  // hides a field of the Organization edit form. Presentation only: the admin
+  // PATCH still writes the field, which the organizations contract test holds.
+  formOverrides: [
+    {
+      target: 'organization.orderConfirmationEmails',
+      forms: ['organization.edit'],
+      hidden: true,
+      reason: 'Fixture: a hidden field that the API must still write (I-9).',
+    },
+  ],
 });

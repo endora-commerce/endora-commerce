@@ -115,6 +115,16 @@ jobs:
       - run: pnpm run build:packages
       # `exec vitest`, not `run test --`: see the same line in `.gitlab-ci.yml`.
       - run: pnpm --filter backend exec vitest run --shard=${{ matrix.shard }}/5
+      # `@endora-commerce/test-kit`'s service-bound tests (issue #2035 item 2):
+      # GitLab's `test:kit`, which the port to Actions dropped. They need
+      # PostgreSQL and Redis, so they cannot join `quality.yml`'s
+      # `test:frontend` (no services) and, under D-198, must not run on a pull
+      # request; this job has both services and runs nightly. Once per suite —
+      # on shard 1 — and even when that shard's backend run failed. The lease
+      # takes its own database under TEST_DATABASE_URL, so it does not meet the
+      # backend run's.
+      - if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: pnpm --filter @endora-commerce/test-kit run test:services
       # The junit report outlives the job, so a failing test is named even when
       # the log is not read to the end. `vitest.config.base.ts` writes it there.
       # actions/upload-artifact v7.0.2

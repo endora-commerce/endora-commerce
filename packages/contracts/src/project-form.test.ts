@@ -80,11 +80,24 @@ describe('PROJECT_FORMS', () => {
   });
 
   it('shows viewerIds on no form', () => {
-    expect(PROJECT_FORMS.create.sections.flatMap((section) => [...section.keys])).not.toContain('viewerIds');
+    for (const form of Object.values(PROJECT_FORMS)) {
+      expect(form.sections.flatMap((section) => [...section.keys]), form.id).not.toContain('viewerIds');
+    }
   });
 
-  it('declares no edit form yet: nothing renders one (T143)', () => {
-    expect(Object.keys(PROJECT_FORMS)).toEqual(['create']);
+  it('declares the edit form project.edit over the project field set (T143, D-300.67)', () => {
+    const form = PROJECT_FORMS.edit;
+    expect(AdminFormDeclarationSchema.safeParse(form).success).toBe(true);
+    expect(form).toMatchObject({ id: 'project.edit', fieldSet: 'project', mode: 'edit' });
+    for (const section of form.sections) for (const key of section.keys) expect(keys.has(key), key).toBe(true);
+  });
+
+  it('lays the edit form out as the Overview tab does: one section, overview, with its three facts (D-300.64)', () => {
+    expect(PROJECT_FORMS.edit.sections).toEqual([{ key: 'overview', keys: ['description', 'startOn', 'visibility'] }]);
+  });
+
+  it('declares the two forms the module renders, and no other', () => {
+    expect(Object.keys(PROJECT_FORMS)).toEqual(['create', 'edit']);
   });
 });
 

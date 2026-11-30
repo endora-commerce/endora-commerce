@@ -172,6 +172,40 @@ that is switched off, not installed or not exposing the host is simply absent fr
 package's admin zone on the organization detail screen is the place to show them — there is no
 new UI slot.
 
+### Serving the same key from a side table
+
+A module that keeps its value in a side table of its own (rung D1: an `extends` entry in its
+manifest and a loader registered with `ctx.entityExtensionLoaders`) can serve the same
+`?extensions=<moduleId>` key on the host's admin reads. It opts in on the loader, with
+`adminReads: true` (the default is `false`):
+
+```ts
+ctx.entityExtensionLoaders([
+  {
+    host: 'organizations.Organization',
+    schema: z.object({ externalRef: z.string() }),
+    adminReads: true,
+    load: async (ids, { em }) => loadRefs(em, ids),
+  },
+]);
+```
+
+The read calls the loader once per response, with the ids of the records it already authorised,
+and parses each value with the loader's `schema`. The answer differs from columns in three ways:
+
+- **A record with no value reads `null`**, not an absent key: `{ "acme_links": null }`.
+- **Each value is an object keyed by field, or `null`.** An array, a string, a number or a
+  boolean fails the read, and so does a class instance nested anywhere inside the value — a
+  `Map`, a `Set` or your own class — rather than being sent as `{}`. A nested `Date` is sent as
+  its ISO string. A failure is an `EntityExtensionLoaderOutputError` naming your module, and
+  the response is `500`.
+- **One source per key.** A module serves a host's key from its columns or from a loader, never
+  both: registering an `adminReads` loader on a host where the same module also declares
+  `adminReads` columns is refused when the platform composes (`loader-and-columns-on-one-host`).
+
+As with columns, a module that is switched off, not installed or not requested is absent from
+`extensions`, its loader is not called, and without the parameter the response is unchanged.
+
 ## Migrating, upgrading and verifying
 
 The platform turns your declarations into one generated migration step,
