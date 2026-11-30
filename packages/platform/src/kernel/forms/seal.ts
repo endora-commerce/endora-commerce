@@ -136,6 +136,11 @@ export interface SealedForms {
   /** Module format id → its registering module and validator. */
   readonly formats: ReadonlyMap<string, { readonly moduleId: string; readonly validate: (value: string) => boolean }>;
   readonly warnings: readonly FormCompositionWarning[];
+  /**
+   * Every composed module, present or not: the modules whose slot keys an
+   * operator row may name (`operator-form-layout.md` §2, D-300.17).
+   */
+  readonly modules: ReadonlySet<string>;
 }
 
 const byModule = <T extends { readonly moduleId: string }>(a: T, b: T): number => byCodePoint(a.moduleId, b.moduleId);
@@ -907,5 +912,6 @@ export function sealForms(input: FormSealInput): SealedForms {
     controls,
     formats,
     warnings,
+    modules: new Set(Object.keys(input.origins)),
   };
 }

@@ -26,7 +26,8 @@ function effectiveFor(vector: (typeof FORM_LAYOUT_VECTORS)[number]) {
     };
     overrides.push({ moduleId: move.moduleId, override: { target: `vector.${move.key}`, position, reason: 'Vector move.' } as FieldOverride });
   }
-  for (const key of vector.hidden ?? []) {
+  // Core keys only: a hidden slot is an operator row on a slot key (D-300.17), served apart.
+  for (const key of (vector.hidden ?? []).filter((hidden) => keys.includes(hidden))) {
     overrides.push({ moduleId: 'acme', override: { target: `vector.${key}`, hidden: true, reason: 'Vector hide.' } as FieldOverride });
   }
   for (const [key, condition] of Object.entries(vector.visibleWhen ?? {})) {
