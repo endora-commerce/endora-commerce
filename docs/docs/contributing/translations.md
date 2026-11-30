@@ -205,6 +205,14 @@ for a button that does not exist.
 | side table                  | tabela poboczna                     | data ladder rung D1; never "tabela boczna"                            |
 | host (extensible host)      | gospodarz; rozszerzalny gospodarz   | the core entity a side table or extension column extends              |
 | loader (extension loader)   | loader                              | inflect: loadera, loaderze; `ctx.entityExtensionLoaders` stays        |
+| admin form extensions       | rozszerzenia formularzy panelu      | declared form → zadeklarowany formularz                               |
+| field set                   | zestaw pól                          | `defineFieldSet` stays                                                |
+| slot field                  | pole slotu                          | anchor → punkt zaczepienia                                            |
+| field override              | nadpisanie pola                     | override kind → rodzaj nadpisania                                     |
+| input control               | kontrolka wejściowa                 | platform control → kontrolka platformy                                |
+| field rule; tighten         | reguła pola; zaostrzyć              | field-rule check → kontrola reguł pól; tightened rule → reguła zaostrzona |
+| writer (of a field set)     | zapisujący                          | rule-check-only writer → zapisujący objęty tylko kontrolą reguł       |
+| operator layer              | warstwa operatora                   | the run-time form layout; **Form layout** stays as the screen's name  |
 | payload; request body       | treść; treść żądania                |                                                                       |
 | specification; spec         | specyfikacja                        |                                                                       |
 | pull request; merge         | pull request; scalenie              |                                                                       |
