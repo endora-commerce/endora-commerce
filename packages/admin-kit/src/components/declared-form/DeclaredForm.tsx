@@ -11,7 +11,9 @@
  *   override applied — label, help and placeholder (code keys from the
  *   declaring module's bundle, operator text in the reader's language), hidden,
  *   read-only, `visibleWhen`, a replacing control — and the slot fields of
- *   present modules the operator may see, at their anchors;
+ *   present modules the operator may see, at their anchors, with the operator
+ *   layer's slot rows (`forms[].slots`: label, help, hidden, position) applied
+ *   (D-300.17);
  * - **client rules** over the server's held set, before the round trip;
  * - a **submission**: `{ core, extensions }`, which the host merges into the
  *   body it already sends — slots fold into the host's one request and take no
@@ -77,7 +79,7 @@ import { useAuth } from '../../lib/auth.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
-import { declaredFormLayout } from '../../lib/forms/layout.js';
+import { declaredFormLayout, type EffectiveForm } from '../../lib/forms/layout.js';
 import { clientFieldViolations, fieldValueChanged, isEffectivelyRequired } from '../../lib/forms/rules.js';
 import { declaredFormSubmission, type DeclaredFormSubmission } from '../../lib/forms/submission.js';
 import { useOptionalModulePresence } from '../../lib/module-presence/ModulePresenceProvider.js';
@@ -211,6 +213,13 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
     readonly mode: 'inline';
     readonly save: (moduleId: string, key: string, value: unknown) => Promise<void>;
   };
+  /**
+   * `specs/193-admin-form-extensions/` WP-L2 — the effective form to lay out in
+   * place of the one the server serves: the operator form layout screen's live
+   * preview of a layout not saved yet (`operator-form-layout.md` §6). `null`
+   * lays out the declaration alone. Absent, the served form, as every host.
+   */
+  readonly effective?: EffectiveForm | null;
 }
 
 export interface DeclaredFormController {
@@ -337,7 +346,8 @@ function behaviourTarget(behaviour: OwnedFieldBehaviour, fieldSet: Pick<FieldSet
 export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDeclaredFormOptions<F>): DeclaredFormController {
   const { form, fieldSet } = options;
   const mode = form.mode;
-  const { form: effective } = useEffectiveForm(form.id);
+  const served = useEffectiveForm(form.id).form;
+  const effective = options.effective === undefined ? served : (options.effective ?? undefined);
   const contributions = useAdminFormContributions();
   const { hasPermission } = useAuth();
   // Without a presence provider no module is present: no slot, no module
@@ -536,7 +546,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     // Never another language's text (FR-092): without the reader's, the host's own.
     return text.text[language];
   };
-  const slotLabel = (slot: OwnedFieldContribution): string => t(slot.module, slot.labelKey);
+  // D-300.17: an operator row on a slot key replaces its label and help in the
+  // reader's language; without it, the contribution's own from its bundle.
+  const slotOverrideOf = (slot: OwnedFieldContribution) => effective?.slots?.find((row) => row.key === wireOf(slot));
+  const slotLabel = (slot: OwnedFieldContribution): string => textOf(slotOverrideOf(slot)?.label) ?? t(slot.module, slot.labelKey);
+  const slotHelp = (slot: OwnedFieldContribution): string | undefined =>
+    textOf(slotOverrideOf(slot)?.help) ?? (slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey));
 
   // --- the submission, the rules, the errors ------------------------------------
   const submission = (): DeclaredFormSubmission =>
@@ -662,7 +677,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           recordId={options.recordId ?? null}
           slot={slot}
           label={slotLabel(slot)}
-          help={slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey)}
+          help={slotHelp(slot)}
           value={own(slotValues, key)}
           readOnly={slotReadOnly(slot)}
           error={errors[key]}

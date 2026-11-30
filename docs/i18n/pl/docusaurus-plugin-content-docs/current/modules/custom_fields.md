@@ -392,6 +392,58 @@ tylko nazwę pola i powód, nigdy wartość; same wartości pól niestandardowyc
 tylko z `custom_fields:read`. Wpis zapisany, zanim nazwy pól zaczęto w nim przechowywać, nazywa pole
 jego kluczem — bieżąca definicja pola nie jest odczytywana.
 
+## Układ formularzy
+
+**Układ formularzy** (`/custom-fields/forms`, w sekcji *Platforma* obok *Pól niestandardowych*, albo
+*Układ formularzy* w palecie poleceń) zmienia wygląd formularzy samego panelu — formularzy
+organizacji, szansy sprzedaży, projektu, klienta i produktu, które deklarują moduły — bez
+wdrożenia. Nie dodaje pól: do tego służą pola niestandardowe. Zmienia pola, które formularz już ma,
+oraz pola dodawane do niego przez inne moduły:
+
+- **Etykieta, pomoc i tekst zastępczy.** Każdy z nich wpisuje się w każdym języku panelu
+  (angielskim i polskim). Tekstu wpisanego w jednym języku i pustego w innym nie można zapisać;
+  zostaw wszystkie języki puste, aby zachować tekst wdrożenia albo rdzenia.
+- **Pozycja.** Przesuń pole w górę lub w dół w obrębie sekcji strzałkami albo wybierz pozycję:
+  koniec sekcji albo miejsce przed innym polem lub za nim.
+- **Ukrycie** i **tylko do odczytu.** Zmieniają wyłącznie wygląd formularza. **Nie** ograniczają
+  API: ukryte pole lub pole tylko do odczytu jest nadal przyjmowane bez zmian przez każde API i
+  import. Do ochrony danych używaj uprawnień.
+
+Ekran pokazuje formularze, liczbę ich pól ze zmianą i to, czy moduł, do którego należy formularz,
+jest włączony. Po otwarciu formularza każde pole widać z jego warstwami: deklaracją rdzenia (sekcja
+i to, czy pole jest wymagane), każdym modułem wdrożenia lub pakietem, który je zmienia, wraz z tym,
+co zmienia, oraz Twoimi zmianami. **Dostosuj** otwiera pole. Wartość wdrożenia jest pokazana jako
+bieżąca wartość domyślna, razem z modułem, który ją ustawił. Twoja zmiana ją zastępuje, a
+*Przywróć wartość wdrożenia* (albo *Przywróć wartość rdzenia*, gdy żaden moduł jej nie ustawia)
+usuwa Twoją zmianę. Podgląd obok pól pokazuje, jak formularz będzie wyglądał po zapisaniu.
+
+Niektóre zmiany są zablokowane, a ekran podaje powód:
+
+- pole, które rdzeń deklaruje jako wymagane, nie ma przełącznika *Ukryte*;
+- pola, które trzeba wypełnić przy tworzeniu rekordu, nie można ukryć ani ustawić tylko do odczytu
+  w formularzu tworzenia;
+- pole ukryte lub ustawione tylko do odczytu przez wdrożenie takie pozostaje — tutaj nie można
+  cofnąć decyzji wdrożenia;
+- zmiana, której właściciel pola na nim nie przewiduje, jest wymieniona jako *nie można tu
+  dostosować*.
+
+Wszystkie zmiany formularza są przygotowywane i zapisywane jednym przyciskiem **Zapisz**, jako
+jedna zmiana. Po zapisaniu i po przywróceniu **Cofnij** odwraca tę zmianę. Jeśli pole zostało w
+międzyczasie zmienione ponownie, cofnięcie pomija to pole i wymienia je wraz z powodem, a
+*Spróbuj cofnąć ponownie* ponawia tylko to, co zostało. *Przywróć formularz* usuwa od razu wszystkie
+zmiany formularza.
+
+Zmiana, której formularz już nie stosuje, jest wymieniona w sekcji *Zmiany, których formularz już
+nie stosuje*, wraz z powodem: pole zostało usunięte (*Osierocone*), nie przyjmuje już tej zmiany
+(*Już nieakceptowane*) albo moduł dodający pole jest wyłączony (*Moduł wyłączony*; zmiana jest
+zachowana do powrotu modułu). **Usuń** kasuje ją od razu i można to cofnąć. Zmiana pola dodanego
+przez inny moduł jest również *Osierocona*, gdy żaden widoczny dla Ciebie moduł nie dodaje już tego
+pola do formularza.
+
+Do przeglądania ekranu potrzebne jest `custom_fields:read`, a do zmiany układu `custom_fields:forms`
+(*Zarządzanie układem formularzy*). Bez niego ekran jest tylko do odczytu. Każde zapisanie,
+przywrócenie i cofnięcie jest audytowaną zmianą z wartościami przed i po.
+
 ## Dla integratorów
 
 | Metoda + ścieżka | Uprawnienie | Cel |
@@ -401,6 +453,10 @@ jego kluczem — bieżąca definicja pola nie jest odczytywana.
 | `POST /api/v1/admin/custom-fields/definitions` | `custom_fields:write` | Tworzy pole; `listFilter` jest opcjonalne, a dla typu, który go nie obsługuje, odrzucane z `422`; `carryTo` jest opcjonalne (domyślnie `[]`); `customerInput` (powierzchnie, na których pole jest otwarte, domyślnie `[]`) i `adminAccess` (`edit`, `read` lub `hidden`, domyślnie `edit`) są opcjonalne. |
 | `PATCH /api/v1/admin/custom-fields/definitions/:id` | `custom_fields:write` | Zmienia `labelDefault`, `label`, `required`, `audience`, `listFilter`, `carryTo` (całą nową listę), `customerInput` (całą nową listę) lub `adminAccess`; nieobecne pola zostają bez zmian. Oceniany jest tylko **nowo dodany** element `carryTo`, więc ponowne wysłanie przenoszenia, które w międzyczasie stało się niezgodne, jest przyjmowane, a element wskazujący wyłączony moduł zostaje zachowany niezależnie od wysłanej listy. |
 | `POST`, `PATCH`, `DELETE …/definitions/:id/options[/:optionId]` | `custom_fields:write` | Dodaje, zmienia (etykiety, `isDefault`, `sortOrder` — nigdy `value`) lub usuwa opcję. `409` dla opcji w użyciu. |
+| `GET /api/v1/admin/custom-fields/forms`, `GET …/forms/:formId` | `custom_fields:read` | Zadeklarowane formularze oraz warstwy, blokady i wiersze operatora jednego formularza (*Układ formularzy*); `404` dla formularza, którego nie deklaruje żaden moduł. |
+| `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | Ustawia układ operatora dla wybranych pól formularza; każdy wpis to cały stan operatora pola z odczytaną `version` (`0`, gdy brak wiersza); odpowiada wierszami formularza i `operationId` do cofnięcia. `422` `FORM_LAYOUT_OVERRIDE_INVALID` z `details[].path` i `code`, `409` `FORM_LAYOUT_VERSION_CONFLICT`. |
+| `POST …/forms/:formId/reset` | `custom_fields:forms` | Usuwa układ operatora wybranych pól (`keys`) albo całego formularza; odpowiada `operationId` do cofnięcia. |
+| `POST …/forms/operations/:operationId/undo` | `custom_fields:forms` | Cofa ustawienie albo przywrócenie, pole po polu; odpowiada `undoStatus` i pominiętymi `conflicts`. `409` `FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. |
 | `GET /api/v1/custom-fields/input-surfaces/:surface` | brak — anonimowo, także w sklepie zamkniętym dla anonimowych odwiedzających | Pola otwarte na powierzchni danych od kupującego, dla każdego typu encji w ich kolejności: `key`, `valueType`, `required`, `label` i `label` opcji w języku żądania (z etykietą domyślną, gdy brak tłumaczenia), `options` i `sortOrder`. Nigdy zapisana wartość, widoczność, dostęp w panelu ani pole wewnętrzne. Nieznana powierzchnia daje `200` z `entities: {}`. |
 
 Każda definicja zwraca `customerInput` i `adminAccess`. `adminAccess` odczytują wyłącznie panele

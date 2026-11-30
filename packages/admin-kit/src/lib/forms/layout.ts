@@ -15,6 +15,7 @@ import {
   formLayout,
   type AdminFormDeclaration,
   type EffectiveFormsResponse,
+  type EffectiveSlotOverride,
   type FieldCondition,
   type FormLayoutSection,
   type FormLayoutSectionKeys,
@@ -73,8 +74,27 @@ export interface DeclaredFormLayoutInput {
 }
 
 /**
+ * A slot's anchor after the operator row the effective form serves for it
+ * (D-300.17): `before` or `after` k is `{ field: k, position }` — it wins over
+ * a section, whose key the anchor implies — and a section alone is
+ * `{ section, position: 'end' }`. The server already dropped a position the
+ * form cannot honour (`position-fallback`), so what arrives is applied as is.
+ */
+function operatorAnchor(position: EffectiveSlotOverride['position']): FormLayoutSlot['anchor'] | null {
+  if (position === undefined) return null;
+  if (position.before !== undefined) return { field: position.before, position: 'before' };
+  if (position.after !== undefined) return { field: position.after, position: 'after' };
+  if (position.section !== undefined) return { section: position.section, position: 'end' };
+  return null;
+}
+
+/**
  * `formLayout` over the server's order: hidden keys and `visibleWhen` from the
- * effective form, the slots as given, no moves (D-300.14).
+ * effective form, the slots as given, no moves (D-300.14). The operator rows on
+ * slot keys (`forms[].slots`, D-300.17) apply here: a hidden one goes into
+ * `hidden` by its wire key, so its own module's slots anchored on it keep their
+ * place, and a position becomes the slot's anchor, its `weight` kept. An entry
+ * for a slot not in `slots` is ignored.
  */
 export function declaredFormLayout(input: DeclaredFormLayoutInput): FormLayoutSection[] {
   const hidden: string[] = [];
@@ -83,11 +103,19 @@ export function declaredFormLayout(input: DeclaredFormLayoutInput): FormLayoutSe
     if (field.hidden) hidden.push(field.key);
     if (field.visibleWhen !== undefined) visibleWhen[field.key] = field.visibleWhen;
   }
+  const operatorSlots = new Map((input.effective?.slots ?? []).map((slot) => [slot.key, slot]));
+  const slots = input.slots.map((slot): FormLayoutSlot => {
+    const row = operatorSlots.get(`${slot.moduleId}.${slot.key}`);
+    if (row === undefined) return slot;
+    if (row.hidden) hidden.push(`${slot.moduleId}.${slot.key}`);
+    const anchor = operatorAnchor(row.position);
+    return anchor === null ? slot : { ...slot, anchor };
+  });
   return formLayout({
     sections: declaredFormSections(input.form, input.effective),
     hidden,
     visibleWhen,
-    slots: input.slots,
+    slots,
     values: input.values,
   });
 }
