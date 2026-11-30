@@ -188,16 +188,16 @@ it is a separate issue (to be filed, D-295 item 7).
 
 **Goal**: every participant can be listed by an operator and by an upgrader.
 
-- [ ] T025 [P] [US5] Failing contract test in
+- [x] T025 [P] [US5] Failing contract test in
   `backend/test/contract/_lifecycle/policy-points-plan.test.ts`:
   - the `platform.modules.read` gate gives 403 without the permission;
   - the response matches the schema, with sorted points and items, `chain` positions, live
-    `moduleEnabled`, `origin` and `granted`.
-- [ ] T026 [P] [US5] Failing tests in `packages/cli/src/lib/divergence.test.ts`:
+    `moduleEnabled`, `origin` and `granted`. — ADAPTED: written as the DB-free route test `packages/platform/src/lifecycle/routes.admin.policies.test.ts` over a bare `buildServer`, after `routes.admin.forms.test.ts` (193), because the test services were down for this whole session; same assertions (403, schema, sorting, positions, live `moduleEnabled`, `origin`, `granted`). No `backend/test/contract/_lifecycle/policy-points-plan.test.ts`.
+- [x] T026 [P] [US5] Failing tests in `packages/cli/src/lib/divergence.test.ts`:
   - `policyParticipants` is classified at rung 3, and `policyPoint` as not-a-seam;
   - an overlay participation yields the documented key and detail;
-  - an unknown point yields `unowned-policy-point`.
-- [ ] T069 [P] [US5] Failing tests for grants in the same file
+  - an unknown point yields `unowned-policy-point`. — Co-located as `packages/cli/src/lib/divergence.policy.test.ts` (there is no `divergence.test.ts`); the shared SC-008 fixture in `backend/test/helpers/divergence-fixture.ts` now covers both kinds too.
+- [x] T069 [P] [US5] Failing tests for grants in the same file
   (`packages/cli/src/lib/divergence.test.ts`), FR-016:
   - a grant yields `policy-participant-grant:<moduleId>:<pointId>` at rung 3, owner the point's
     owner, with the grant's inline reason, and never reads `reasons`;
@@ -205,32 +205,32 @@ it is a separate issue (to be filed, D-295 item 7).
   - a grant for a point no manifest declares is `unowned-policy-point`, and a grant naming a core or
     overlay module of the tree is `policy-grant-not-a-package`, both through `check:divergence`;
   - `runtimeOnly` names "a granted package's policy participants".
-- [ ] T027 [P] [US5] Failing test for `module:status`: the policy blocks in the text form and in
-  `--json`, and the module-granularity `chain` position or `unordered with`.
-- [ ] T028 [US5] Implement `PolicyPointPlanResponseSchema` (contracts), `PolicyRegistry.plan()`, and
-  `registerPolicyPointAdminRoutes` in `packages/platform/src/lifecycle/routes.admin.ts`.
-- [ ] T029 [US5] Off-state test (XVII) in `backend/test/contract/_lifecycle/policy-points-off-state.test.ts`:
+- [x] T027 [P] [US5] Failing test for `module:status`: the policy blocks in the text form and in
+  `--json`, and the module-granularity `chain` position or `unordered with`. — `packages/platform/src/lifecycle/commands/status.policies.test.ts`.
+- [x] T028 [US5] Implement `PolicyPointPlanResponseSchema` (contracts), `PolicyRegistry.plan()`, and
+  `registerPolicyPointAdminRoutes` in `packages/platform/src/lifecycle/routes.admin.ts`. — `PolicyPointPlanResponseSchema` landed in `policy-points.ts` with T005; `PolicyRegistry.plan()` with T015.
+- [x] T029 [US5] Off-state test (XVII) in `backend/test/contract/_lifecycle/policy-points-off-state.test.ts`:
   - deactivate a fixture contributor;
   - its participant is skipped in evaluation and shown `moduleEnabled: false` on the plan;
   - reactivate it and it takes part again with no restart;
   - an absent (never composed) owner's participation is dropped at boot without error;
   - a granted package switched off is skipped and shown `moduleEnabled: false`; its grant stays
-    valid and the next composition does not refuse.
-- [ ] T030 [US5] Implement the divergence derivation in `packages/cli/src/lib/divergence.ts` and
+    valid and the next composition does not refuse. — ADAPTED: written as `packages/platform/src/kernel/policies/presence.test.ts` (the file the plan's FR-012 row names) through `composeModules`, for the reason given at T025; no `backend/test/contract/_lifecycle/policy-points-off-state.test.ts`.
+- [x] T030 [US5] Implement the divergence derivation in `packages/cli/src/lib/divergence.ts` and
   `backend/scripts/generate-divergence.ts`, grants included, and the two grant findings in
   `backend/scripts/check-divergence.ts`. Add a fixture participant to `backend/src/apps/example/` if
   the example deployment is the derivation's fixture. Regenerate and commit
-  `divergence.*.generated.{ts,md}`. T069 goes green.
-- [ ] T031 [US5] Add the `module:status` blocks in `packages/platform/src/lifecycle/` (the
-  `runStatusCommand` renderer).
-- [ ] T032 [P] [US5] Admin shell: build `PolicyPointsPage.tsx` and `policy-points-api.ts` in
+  `divergence.*.generated.{ts,md}`. T069 goes green. — No fixture participant added to `backend/src/apps/example/`: the derivation's fixtures are `divergence-fixture.ts` and the CLI test, and no core module declares a point until WP-B. `check:divergence` reports the two grant findings through the derivation. Artefacts regenerated for core, `acceptance` and `example` (boundary lines only).
+- [x] T031 [US5] Add the `module:status` blocks in `packages/platform/src/lifecycle/` (the
+  `runStatusCommand` renderer). — Module-granularity position from origin tiers (`moduleOriginOf(discovery, false)`) and the dependency closure; `policyOrder` is not read, because the command composes and reads no declaration (D-157.2).
+- [x] T032 [P] [US5] Admin shell: build `PolicyPointsPage.tsx` and `policy-points-api.ts` in
   `packages/admin-shell/src/modules/platform/`, the route in `App.tsx`, and the AppShell entry in
   `components/AppShell.tsx`, with a jsdom test covering the loading, empty, error, switched-off
-  and observed-override states, and the origin badge with the "Granted by the deployment" label.
-- [ ] T033 [P] [US5] Add the `_lifecycle` palette action `open-policy-points` in
+  and observed-override states, and the origin badge with the "Granted by the deployment" label. — The test is `admin/test/modules/platform/PolicyPointsPage.test.tsx`, beside `CommandHooksPage.test.tsx` (admin-shell has no tests of its own). Origin is a `Badge` through `defineEnumLabels` (the kit has no `StatusBadge`); help text through `HelpTip`. The nav label `appShell.nav.platformPolicyPoints` is in `_i18n`'s bundles, where every AppShell nav label lives; every screen string is in `_lifecycle`'s.
+- [x] T033 [P] [US5] Add the `_lifecycle` palette action `open-policy-points` in
   `packages/platform/src/lifecycle/manifest.ts`, and translate its keys and the screen's labels in
   English and Polish in `_lifecycle`'s bundles. Then run the permission inventory and the palette
-  checks.
+  checks. — `check:action-route-permissions`: violations=0.
 
 ## Phase 6: WP-A polish (MR-1)
 

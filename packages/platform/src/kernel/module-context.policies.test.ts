@@ -44,7 +44,7 @@ describe('ModuleContext policy seams (188 T014)', () => {
     const registry = new PolicyRegistry();
     context('widgets', registry).policyPoint(POINT, { default: () => ({ ok: true }) });
     context('acme_rules', registry).policyParticipants([
-      { id: 'refine', point: POINT, decide: (_i, previous) => previous, moduleId: 'widgets' } as never,
+      { id: 'refine', point: POINT, decide: (_i: unknown, previous: { ok: boolean }) => previous, moduleId: 'widgets' } as never,
     ]);
     registry.seal(POLICIES, { origins: { widgets: 'core', acme_rules: 'deployment' }, installedPackageNames: {} });
     expect(registry.plan().items.map((item) => `${item.module}#${item.participantId}`)).toEqual([

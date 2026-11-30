@@ -181,9 +181,13 @@ export class PolicyRegistry {
   }
 
   /** Register `moduleId`'s participants. Called by `ctx.policyParticipants`, which stamps the id. */
-  registerParticipants(moduleId: string, entries: readonly PolicyParticipantEntry[], log?: PlatformLogger): void {
+  registerParticipants<const T extends readonly AnyPolicyPointRef[]>(
+    moduleId: string,
+    entries: { readonly [K in keyof T]: PolicyParticipantEntry<T[K]> },
+    log?: PlatformLogger,
+  ): void {
     this.#refuseIfSealed(moduleId, 'a policy participant');
-    for (const entry of entries) {
+    for (const entry of entries as readonly PolicyParticipantEntry[]) {
       if (!POLICY_PARTICIPANT_ID_RE.test(entry.id)) {
         throw new Error(
           `[policies] module '${moduleId}' registers participant '${entry.id}' on '${entry.point.id}'; a participant id ` +
