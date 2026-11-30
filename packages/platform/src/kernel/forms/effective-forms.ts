@@ -6,9 +6,9 @@ import {
   type EffectiveFormsResponse,
   type EffectiveSlotOverride,
   type EffectiveText,
+  type EffectiveValidation,
   type FieldCondition,
   type FieldOverrideKind,
-  type FieldValidationTightening,
   type FormLayoutOverrideRow,
   type OperatorKind,
 } from '@endora-commerce/contracts';
@@ -64,31 +64,32 @@ function rowInForce(
   return { row, kinds };
 }
 
-/**
- * Several modules' patterns as one ECMAScript source that holds when all of
- * them do — each tested anywhere in the value, as the check tests them.
- */
-function conjoinPatterns(patterns: readonly string[]): string {
-  if (patterns.length === 1) return patterns[0]!;
-  return `^${patterns.map((pattern) => `(?=[\\s\\S]*?(?:${pattern}))`).join('')}`;
-}
-
 function effectiveValidation(set: SealedFieldSet, key: string, isPresent: (moduleId: string) => boolean): {
-  validation?: FieldValidationTightening;
+  validation?: EffectiveValidation;
   requiredWhen?: FieldCondition;
   writePermission?: string;
 } {
   const contributions = (set.rules.get(key) ?? []).filter((contribution) => contribution.requires.every(isPresent));
   const merged = mergeValidation(contributions.flatMap((c) => (c.validation === undefined ? [] : [{ moduleId: c.moduleId, validation: c.validation }])));
-  const validation: { -readonly [K in keyof FieldValidationTightening]: FieldValidationTightening[K] } = {};
+  const validation: { -readonly [K in keyof EffectiveValidation]: EffectiveValidation[K] } = {};
   if (merged.required !== undefined) validation.required = true;
   if (merged.minLength !== undefined) validation.minLength = merged.minLength.value;
   if (merged.maxLength !== undefined) validation.maxLength = merged.maxLength.value;
   if (merged.min !== undefined) validation.min = merged.min.value;
   if (merged.max !== undefined) validation.max = merged.max.value;
-  if (merged.patterns.length > 0) validation.pattern = conjoinPatterns(merged.patterns.map((pattern) => pattern.value));
+  // Every pattern and every format, each held on its own as the check holds
+  // it (issue #2030): one expression joined from several modules' sources
+  // re-binds a backreference and cannot declare a group name twice. The
+  // single keys are the deprecated wire, served only when one is in force.
+  if (merged.patterns.length > 0) {
+    validation.patterns = merged.patterns.map((pattern) => pattern.value);
+    if (merged.patterns.length === 1) validation.pattern = merged.patterns[0]!.value;
+  }
   if (merged.options !== undefined) validation.options = [...merged.options.value];
-  if (merged.formats.length > 0) validation.format = merged.formats[0]!.value;
+  if (merged.formats.length > 0) {
+    validation.formats = merged.formats.map((format) => format.value);
+    if (merged.formats.length === 1) validation.format = merged.formats[0]!.value;
+  }
   // One contributor's message key is that contributor's sentence for its own rule.
   const keys = new Set(contributions.flatMap((c) => (c.validation?.messageKey === undefined ? [] : [c.validation.messageKey])));
   if (keys.size === 1 && contributions.filter((c) => c.validation !== undefined).length === 1) validation.messageKey = [...keys][0]!;

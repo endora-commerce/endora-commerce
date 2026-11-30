@@ -17,6 +17,8 @@ export const FORM_COMPOSITION_CODES = [
   'duplicate-field-set-registration',
   'writer-not-hookable',
   'rule-check-only-writer-hookable',
+  /** A writer's action is neither the owner's nor a dependency's (field-rules.md §2, issue #2030). */
+  'writer-owner-not-a-dependency',
   'accepts-unenforceable',
   // Both sides.
   'unknown-field',

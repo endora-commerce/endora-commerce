@@ -106,7 +106,8 @@ export function contradictionOf(field: FieldDeclaration, merged: MergedValidatio
     if (!fits) return `an option of ${minLength} to ${maxLength} characters, and every allowed option is outside that`;
   }
   if (merged.options !== undefined && merged.options.value.length === 0) return 'no option every module allows';
-  if (merged.formats.length > 1) return `two formats at once (${merged.formats.map((format) => format.value).join(', ')})`;
+  // Several formats are no contradiction: each holds (issue #2030), as several
+  // patterns do. Whether any value passes them all is the validators' to say.
   return null;
 }
 
