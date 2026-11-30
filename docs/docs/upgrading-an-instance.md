@@ -5752,6 +5752,10 @@ Entries recorded before the upgrade are not rewritten.
   `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. The rows reach the forms through
   `GET /api/v1/admin/effective-forms`, whose forms may now carry `slots`; the key is absent, and the
   body and its `ETag` unchanged, where no row is set on a slot.
+- **A project `PATCH` carrying `extensions`** (#2059) runs the update even when it names no core
+  field, `extensions: {}` included: it needs the body's `version` (`409 PROJECT_CHANGED`), advances
+  it and records one `projects.project.update` entry. A `PATCH` without `extensions` behaves as
+  before.
 - **New refusals that no core write raises yet**: `422 FIELD_RULE_VIOLATION`,
   `403 FIELD_WRITE_FORBIDDEN` and `422 FIELD_SLOT_INPUT_INVALID` (admin form extensions), and
   `503 COMMAND_ADMISSION_TIMEOUT` / `COMMAND_ADMISSION_FAILED` (command middleware). They reach a client
@@ -5914,7 +5918,12 @@ take `extensions` too, and `GET /api/v1/admin/customers/:id` answers them for
 `?extensions=<moduleId>`. The key `extensions` is therefore reserved on customer fields, which is
 breaking for a deployment that uses it: see
 [A customer field keyed `extensions`](#customer-field-extensions-key). With no slot module present,
-the page is unchanged. Every other core form adopts in a later release, so look for nothing there
+the page is unchanged. **New project** renders the declared form `project.create` (#2059), whose field
+set `PROJECT_FIELD_SET` accepts presentation only (label, help, position, and placeholder on the
+template and title): a module's slot fields are saved in the create's one request,
+`POST /api/v1/admin/projects` and `PATCH /api/v1/admin/projects/:id` take `extensions`, and the
+project detail and the `PATCH` answer serve them for `?extensions=<moduleId>`. The Project page
+follows in a later release. Every other core form adopts in a later release, so look for nothing there
 yet. **The operator layer** sits on top of the declared forms: `custom_fields` stores an operator's
 labels, positions, `hidden` and `readOnly` per form and field, and the form registry serves them
 through the `formLayoutOverrideSource` port it reads; `FormLayoutRegistry` (on `./kernel`) and the
@@ -5943,6 +5952,12 @@ What the organization adoption changes for code of your own (`.changeset/193-e1-
   storefront registration passes it, so a deployment's tightened rule does not refuse a visitor.
 - `OrganizationConvertToCompanyHookData` gains `organization`, and `OrganizationMergeStartHookData`
   gains `survivor`. Both are additive.
+- **Behaviour change, for a caller of `projectCommandPort`:** `update(id, {}, …, { extensions })` used
+  to write nothing and refuse nothing. It now runs `projects.project.update`, as the admin `PATCH`
+  does: it takes the row lock, advances `version`, records one audit entry and refuses a key no
+  present module claims with `422 COMMAND_EXTENSION_UNCLAIMED`. An empty patch without `extensions`
+  still runs nothing. `create` refuses an `extensions` key inside its input (`422 VALIDATION_FAILED`):
+  pass slot values in `options.extensions`.
 - **Breaking, for a module that registers a `fieldSlotHook`:** its schema must accept `{}`, because an
   operator may hide the slot and a hidden slot is never submitted. One with a required key throws
   while the module registers, naming the hook; make every key optional.

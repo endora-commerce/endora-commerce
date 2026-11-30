@@ -6003,6 +6003,10 @@ Wpisy zapisane przed aktualizacją nie są przepisywane.
   `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. Wiersze trafiają do formularzy przez
   `GET /api/v1/admin/effective-forms`, którego formularze mogą teraz zawierać `slots`; klucza nie ma,
   a treść i jej `ETag` się nie zmieniają, gdy żaden wiersz nie dotyczy slotu.
+- **`PATCH` projektu z `extensions`** (#2059) uruchamia aktualizację nawet wtedy, gdy nie wskazuje
+  żadnego pola rdzenia, także przy `extensions: {}`: wymaga `version` z treści żądania
+  (`409 PROJECT_CHANGED`), podnosi ją i zapisuje jeden wpis `projects.project.update`. `PATCH` bez
+  `extensions` działa jak dotąd.
 - **Nowe odmowy, których żaden zapis rdzenia jeszcze nie zgłasza**: `422 FIELD_RULE_VIOLATION`,
   `403 FIELD_WRITE_FORBIDDEN` i `422 FIELD_SLOT_INPUT_INVALID` (rozszerzenia formularzy panelu) oraz
   `503 COMMAND_ADMISSION_TIMEOUT` / `COMMAND_ADMISSION_FAILED` (middleware poleceń). Dotrą do klienta
@@ -6170,7 +6174,12 @@ details* i zapisuje je jedno Save strony: `PATCH /api/v1/admin/customers/:id/cus
 `GET /api/v1/admin/customers/:id` zwraca je dla `?extensions=<moduleId>`. Klucz `extensions` jest więc
 zarezerwowany w polach klienta, co jest zmianą łamiącą dla wdrożenia, które go używa: zob.
 [Pole klienta z kluczem `extensions`](#customer-field-extensions-key). Bez modułu ze slotem strona się
-nie zmienia. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
+nie zmienia. **New project** renderuje zadeklarowany formularz `project.create` (#2059), którego
+zestaw pól `PROJECT_FIELD_SET` dopuszcza wyłącznie prezentację (etykieta, pomoc, pozycja oraz
+placeholder szablonu i tytułu): pola slotów modułu zapisuje jedno żądanie tworzenia,
+`POST /api/v1/admin/projects` i `PATCH /api/v1/admin/projects/:id` przyjmują `extensions`, a szczegóły
+projektu i odpowiedź `PATCH` zwracają je dla `?extensions=<moduleId>`. Strona projektu przejdzie na
+ten mechanizm w kolejnym wydaniu. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
 wydaniu, więc na razie nie ma tam czego szukać. **Warstwa operatora** leży nad zadeklarowanymi
 formularzami: `custom_fields` przechowuje etykiety, pozycje, `hidden` i `readOnly` operatora dla
 formularza i pola, a rejestr formularzy serwuje je przez port `formLayoutOverrideSource`, który
@@ -6203,6 +6212,12 @@ Co wdrożenie w organizacjach zmienia dla własnego kodu (`.changeset/193-e1-*.m
   przekazuje je rejestracja w storefroncie, więc zaostrzona reguła wdrożenia nie odrzuca odwiedzającego.
 - `OrganizationConvertToCompanyHookData` zyskuje `organization`, a `OrganizationMergeStartHookData`
   zyskuje `survivor`. Obie zmiany są wyłącznie dodające.
+- **Zmiana zachowania dla wywołującego `projectCommandPort`:** `update(id, {}, …, { extensions })`
+  dotąd niczego nie zapisywało i niczego nie odrzucało. Teraz uruchamia `projects.project.update`, tak
+  jak `PATCH` panelu: bierze blokadę wiersza, podnosi `version`, zapisuje jeden wpis audytu i odrzuca
+  klucz, którego nie przejmuje żaden obecny moduł, z kodem `422 COMMAND_EXTENSION_UNCLAIMED`. Pusta
+  zmiana bez `extensions` nadal niczego nie uruchamia. `create` odrzuca klucz `extensions` w swoich
+  danych wejściowych (`422 VALIDATION_FAILED`): wartości slotów przekaż w `options.extensions`.
 - **Zmiana łamiąca dla modułu, który rejestruje `fieldSlotHook`:** jego schemat musi przyjmować `{}`,
   bo operator może ukryć slot, a ukryty slot nigdy nie jest wysyłany. Schemat z wymaganym kluczem
   zgłasza błąd podczas rejestracji modułu, wskazując hook; ustaw każdy klucz jako opcjonalny.
