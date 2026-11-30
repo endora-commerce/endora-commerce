@@ -216,6 +216,8 @@ const SUBJECTS: readonly Subject[] = [
       ['/organizations/convert-to-company', 'organizations:convert-to-company'],
       // Issue #1040 — the tax-ID correction screen.
       ['/organizations/change-tax-id', 'organizations:change-tax-id'],
+      // `specs/188-policy-points/` — the moderation queue: the roster filtered to pending.
+      ['/organizations/moderation', ['customers:read', 'customers:manage']],
       // `specs/192-organization-merge/` — the merge flow, the merges list and one merge's progress.
       ['/organizations/merge', 'organizations:merge'],
       ['/organizations/merges', 'organizations:merge'],

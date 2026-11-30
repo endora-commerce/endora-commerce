@@ -318,7 +318,7 @@ export class OrganizationModerationService {
      * as deliberately absent. Nor is the request's language usable — this runs
      * `afterCommit`, and on the two paths that reach it the request either
      * belongs to the moderating **administrator**, whose language is not the
-     * recipient's, or does not exist at all, `handleNewlyRegistered` being
+     * recipient's, or does not exist at all, `evaluateModeration` being
      * driven by an event subscriber.
      *
      * `trySend` answers `false` only for a code with no definition, and then
