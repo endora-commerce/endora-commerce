@@ -10203,6 +10203,22 @@
         }
       }
     },
+    "/api/v1/organizations/mine/custom-fields": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/organizations/mine/invitations": {
       "get": {
         "responses": {

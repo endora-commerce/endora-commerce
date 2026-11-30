@@ -68,6 +68,8 @@ that later edits it, with the same sections in the same order. The page has its 
      the admin panels where records are edited. See [Admin access](#admin-access).
    - **Collect from the buyer at registration** — offered for Organization and Customer fields
      only. See [Collecting a field from the buyer](#collecting-a-field-from-the-buyer).
+   - **Buyer can edit on their account** — offered for Organization fields only. See
+     [Collecting a field from the buyer](#collecting-a-field-from-the-buyer).
 5. **Behaviour**
    - **Use as list filter** — offered for the record types the table above marks *yes*. See
      [List filters](#list-filters).
@@ -115,8 +117,8 @@ and the type are shown as fixed text; the rest can be changed:
   fields are edited. Nothing is filled in for you.
 - **Who can see the value** — the same choice the table's *Visible to* column offers. A change that
   would stop a carry from working asks first, as it does from the table.
-- **Admin access** and **Collect from the buyer at registration**, with the same rules as when the
-  field is created.
+- **Admin access**, **Collect from the buyer at registration** and **Buyer can edit on their
+  account**, with the same rules as when the field is created.
 - **Use as list filter**, where the record type offers it.
 - **Carry value to …**, where the record type offers it — one checkbox per target, each with its
   own help line.
@@ -184,7 +186,8 @@ registration** on the field:
   read back — and for a Page Builder field. Changing a collected field to *Internal* is refused
   until the option is unticked.
 - A collected field may be read-only or hidden in the admin panel, unless it is required.
-- The definitions table marks collected fields with a *Registration* badge.
+- The definitions table marks collected fields with a *Registration* badge, and fields the buyer can
+  edit on their account with a *Buyer account* badge.
 
 **What the buyer may send, and what is refused.** The registration accepts values only for fields
 ticked for it — any other key, an internal field, a field of the other record type or one that
@@ -200,9 +203,17 @@ A collected value is personal data like the rest of the account: anonymising a c
 their custom-field values, and the registration's audit entry records which fields were filled in,
 never their values.
 
-Collecting from the buyer is offered on one form today, the B2B registration. A storefront
-scaffolded before this option existed needs a small change to show the fields; the `organizations`
-module documentation describes it.
+**Editing on the buyer's account.** An Organization field can also be opened on the buyer's company
+page: tick **Buyer can edit on their account**, with the same rules (visible to customers, not Page
+Builder). Every member of the organization reads the fields visible to customers there; the members
+whose role allows editing the organization's additional fields — its administrators — change the
+ones ticked. Only the fields sent are checked, so a required field the buyer did not touch, and an
+internal one, never block their save. A field can be open at registration, on the account, or on
+both.
+
+Collecting from the buyer is offered on these two forms, both for Organizations; Customer fields are
+collected at registration only. A storefront scaffolded before an option existed needs a small change
+to show the fields; the `organizations` module documentation describes both.
 
 ## List filters
 
@@ -381,7 +392,7 @@ with it names the field by its key — the field's current definition is not loo
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/admin/custom-fields/entity-types` | `custom_fields:read` | The entity types offered now, each with `listFilter`: whether its fields may be list filters, `carryTargets`: the types its fields may carry to, leaving out a type whose module is switched off, and `customerInputSurfaces`: the buyer input surfaces its fields may be opened on (`organization.register` for `organization` and `customer`, `[]` otherwise). |
+| `GET /api/v1/admin/custom-fields/entity-types` | `custom_fields:read` | The entity types offered now, each with `listFilter`: whether its fields may be list filters, `carryTargets`: the types its fields may carry to, leaving out a type whose module is switched off, and `customerInputSurfaces`: the buyer input surfaces its fields may be opened on (`organization.register` and `organization.account` for `organization`, `organization.register` for `customer`, `[]` otherwise). |
 | `GET /api/v1/admin/custom-fields/definitions?entityType=…` | `custom_fields:read` | The fields of a type, each with `listFilter` and `carryTo`, the types it carries to (a type whose module is switched off is left out). |
 | `POST /api/v1/admin/custom-fields/definitions` | `custom_fields:write` | Create a field; `listFilter` is optional and refused with `422` for a type that does not offer it; `carryTo` is optional (default `[]`); `customerInput` (the surfaces the field is open on, default `[]`) and `adminAccess` (`edit`, `read` or `hidden`, default `edit`) are optional. |
 | `PATCH /api/v1/admin/custom-fields/definitions/:id` | `custom_fields:write` | Change `labelDefault`, `label`, `required`, `audience`, `listFilter`, `carryTo` (the whole new list), `customerInput` (the whole new list) or `adminAccess`; absent members are left as they are. Only a **newly added** `carryTo` entry is judged, so re-sending a carry that has since become incompatible is accepted, and an entry naming a switched-off module is kept whatever the list sent. |
@@ -441,4 +452,6 @@ codes exist only there: `not_open_for_input` (the field is not open on the surfa
 exist) and `too_many_keys` (more than 50 fields of one record type). The others — `missing_required`,
 `wrong_type`, `out_of_range`, `unknown_option`, `duplicate_option` — are the ones an administrator's
 values are refused with. Which route carries the values, and how it names each field in `details`,
-is the host's: for registration, the `organizations` module documentation.
+is the host's: for registration and the buyer's account, the `organizations` module documentation.
+On the account (`organization.account`) only the fields sent are judged, `required` included, and
+every value not sent is kept.

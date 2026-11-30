@@ -20,7 +20,7 @@ import coreEn from '../../../../packages/modules/_i18n/i18n/en.json';
  */
 
 const ENTITY_TYPES: CustomFieldEntityTypeInfo[] = [
-  { entityType: 'organization', labelKey: 'customFields.entity.organization', listFilter: false, carryTargets: [], customerInputSurfaces: ['organization.register'] },
+  { entityType: 'organization', labelKey: 'customFields.entity.organization', listFilter: false, carryTargets: [], customerInputSurfaces: ['organization.register', 'organization.account'] },
   { entityType: 'order', labelKey: 'customFields.entity.order', listFilter: true, carryTargets: [], customerInputSurfaces: [] },
 ];
 
@@ -49,6 +49,8 @@ function definition(overrides: Partial<CustomFieldDefinitionDto>): CustomFieldDe
 
 const OPEN = definition({ customerInput: ['organization.register'] });
 const READ_ONLY = definition({ id: '00000000-0000-4000-8000-00000000c176', key: 'erp_customer_code', labelDefault: 'ERP code', adminAccess: 'read', audience: 'internal' });
+// Open only on the buyer's account page: an *Account* badge, never *Registration*.
+const ACCOUNT_ONLY = definition({ id: '00000000-0000-4000-8000-00000000c178', key: 'ksef_invoice_type', labelDefault: 'KSeF invoice type', customerInput: ['organization.account'] });
 const HIDDEN = definition({ id: '00000000-0000-4000-8000-00000000c177', key: 'sync_checksum', labelDefault: 'Sync checksum', adminAccess: 'hidden', audience: 'internal' });
 
 const client = vi.hoisted(() => ({
@@ -84,9 +86,9 @@ beforeEach(() => {
   for (const fn of Object.values(client)) fn.mockReset();
   client.listEntityTypes.mockResolvedValue(ENTITY_TYPES);
   client.list.mockImplementation(async (entityType?: string) =>
-    entityType === 'organization' ? [OPEN, READ_ONLY, HIDDEN] : [],
+    entityType === 'organization' ? [OPEN, READ_ONLY, HIDDEN, ACCOUNT_ONLY] : [],
   );
-  client.get.mockImplementation(async (id: string) => [OPEN, READ_ONLY, HIDDEN].find((d) => d.id === id));
+  client.get.mockImplementation(async (id: string) => [OPEN, READ_ONLY, HIDDEN, ACCOUNT_ONLY].find((d) => d.id === id));
   client.create.mockResolvedValue(OPEN);
   client.update.mockResolvedValue(OPEN);
 });
@@ -109,6 +111,7 @@ describe('definition editor — buyer input (FR-035)', () => {
     const keys = [
       'customFields.customerInput.legend',
       'customFields.customerInput.surface.organization.register',
+      'customFields.customerInput.surface.organization.account',
       'customFields.customerInput.help',
       'customFields.customerInput.disabledAudience',
       'customFields.customerInput.disabledPageBuilder',
@@ -120,6 +123,7 @@ describe('definition editor — buyer input (FR-035)', () => {
       'customFields.adminAccess.requiredReason',
       'customFields.form.requiredAccessReason',
       'customFields.badge.registration',
+      'customFields.badge.account',
       'customFields.badge.read',
       'customFields.badge.hidden',
     ];
@@ -259,5 +263,29 @@ describe('definitions list — badges (FR-035, FR-036)', () => {
     expect(within(row('erp_customer_code')).getByText(COPY['customFields.badge.read']!)).toBeTruthy();
     expect(within(row('sync_checksum')).getByText(COPY['customFields.badge.hidden']!)).toBeTruthy();
     expect(within(row('acquisition_source')).queryByText(COPY['customFields.badge.read']!)).toBeNull();
+    expect(within(row('acquisition_source')).queryByText(COPY['customFields.badge.account']!)).toBeNull();
+  });
+
+  it('names a field open on the buyer\'s account with its own badge, not as collected at registration', async () => {
+    renderPage();
+    await screen.findByText('ksef_invoice_type');
+    const row = screen.getByText('ksef_invoice_type').closest('tr')!;
+    expect(within(row).getByText(COPY['customFields.badge.account']!)).toBeTruthy();
+    expect(within(row).queryByText(COPY['customFields.badge.registration']!)).toBeNull();
+  });
+});
+
+describe('definition editor — the account surface (organization.account)', () => {
+  it('offers one checkbox per surface the record type declares, and sends the account one on its own', async () => {
+    const editor = await openCreate('organization');
+    expect(within(editor).getByLabelText(COPY['customFields.customerInput.surface.organization.register']!)).toBeTruthy();
+    fireEvent.change(within(editor).getByLabelText(COPY['customFields.form.key']!), { target: { value: 'ksef_invoice_type' } });
+    fireEvent.change(within(editor).getByLabelText(COPY['customFields.editor.labelDefault']!), { target: { value: 'KSeF invoice type' } });
+    fireEvent.change(within(editor).getByLabelText(COPY['customFields.audience.label']!), { target: { value: 'customer' } });
+    fireEvent.click(within(editor).getByLabelText(COPY['customFields.customerInput.surface.organization.account']!));
+    fireEvent.click(within(editor).getByRole('button', { name: COPY['customFields.form.submit']! }));
+
+    await waitFor(() => expect(client.create).toHaveBeenCalledTimes(1));
+    expect(client.create.mock.calls[0]?.[0]).toMatchObject({ customerInput: ['organization.account'] });
   });
 });
