@@ -2,10 +2,13 @@ import {
   CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   OPPORTUNITY_HOOKABLE_ACTIONS,
   ORGANIZATION_HOOKABLE_ACTIONS,
+  PRODUCT_HOOKABLE_ACTIONS,
   PROJECT_HOOKABLE_ACTIONS,
   type CustomerAccountCreateHookData,
   type OpportunityHookData,
   type OrganizationUpdateHookData,
+  type ProductCreateHookData,
+  type ProductUpdateHookData,
   type ProjectCreateHookData,
   type ProjectUpdateHookData,
 } from '@endora-commerce/contracts';
@@ -186,6 +189,40 @@ function observeProject(hookId: string) {
 }
 
 /**
+ * `specs/193-admin-form-extensions/` WP-P2 (FR-127) — the same "row" on a
+ * product's create and Global edit (`product.create` / `product.update`), so
+ * the admin product bodies' `extensions` have a hook module to reach. It acts
+ * only when it is handed a slice of its own (`ctx.extension`), which nothing
+ * but a request naming this module sends: `example` is composed by many
+ * catalog suites, and every other product write passes through untouched. The
+ * slice's value is never recorded, only that one came — and, on the edit, the
+ * names of what the edit changed. A slice carrying `veto: true` is refused
+ * with the fixture's own code, so the whole write rolls back.
+ */
+function observeProduct(hookId: string) {
+  return async (ctx: CommandHookContext<ProductCreateHookData | ProductUpdateHookData>): Promise<void> => {
+    if (ctx.extension === undefined) return;
+    const changedFields = 'changedFields' in ctx.data ? [...ctx.data.changedFields] : null;
+    await ctx.run({
+      action: 'command_hook_fixture.observe',
+      objectType: 'product',
+      objectId: ctx.data.product.id,
+      async run() {
+        return { result: null, before: null, after: { hookId, extension: true, changedFields } };
+      },
+    });
+    ctx.noteAuditChanges(['x_command_hook_fixture_observed']);
+    if ((ctx.extension as { readonly veto?: unknown } | null)?.veto === true) {
+      throw new CommandHookRefusal(
+        409,
+        commandHookFixtureErrorCodes.COMMAND_HOOK_FIXTURE_REFUSED,
+        'The command hook fixture refused this product.',
+      );
+    }
+  };
+}
+
+/**
  * `specs/193-admin-form-extensions/` T139 — a `beforeCommit` hook on
  * `customer_account.create`, so the member create's `extensions` have a hook
  * module to reach (a key is claimed by a present module hooked on the action).
@@ -277,6 +314,18 @@ export function registerModule(ctx: ModuleContext): void {
       on: PROJECT_HOOKABLE_ACTIONS.update,
       phase: 'beforeCommit',
       handler: observeProject('observe-project-update'),
+    },
+    {
+      id: 'observe-product-create',
+      on: PRODUCT_HOOKABLE_ACTIONS.create,
+      phase: 'beforeCommit',
+      handler: observeProduct('observe-product-create'),
+    },
+    {
+      id: 'observe-product-update',
+      on: PRODUCT_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: observeProduct('observe-product-update'),
     },
     {
       id: 'observe-account-create',

@@ -34,6 +34,9 @@ const KEYS = [
   'attributeValues.*',
 ] as const;
 
+/** The keys a section work package has widened past presentation, with its writers registered (D-300.35). */
+const WIDENED = new Set<string>(['name', 'urlKey', 'description']);
+
 describe('PRODUCT_FIELD_SET (FR-120)', () => {
   it('declares the keys of contract §1, in order, owned by catalog', () => {
     expect(PRODUCT_FIELD_SET.id).toBe('product');
@@ -53,10 +56,21 @@ describe('PRODUCT_FIELD_SET (FR-120)', () => {
     expect(FieldSetDeclarationSchema.safeParse(PRODUCT_FIELD_SET).success).toBe(true);
   });
 
-  it('invites presentation kinds only: no server-enforced kind until every writer of the field projects it (I-5)', () => {
+  it('invites presentation kinds only on a field not widened yet: no server-enforced kind until every writer of the field projects it (I-5)', () => {
     const presentation = new Set<string>(PRESENTATION_OVERRIDES);
     for (const field of PRODUCT_FIELD_SET.fields as readonly FieldDeclaration[]) {
+      if (WIDENED.has(field.key)) continue;
       expect(field.accepts.filter((kind) => !presentation.has(kind)), field.key).toEqual([]);
+      expect(field.writePermission, field.key).toBeUndefined();
+    }
+  });
+
+  it('widens the Content fields, and only them, to validation and writePermission (WP-P2, T110, D-300.35)', () => {
+    const presentation = new Set<string>(PRESENTATION_OVERRIDES);
+    for (const field of PRODUCT_FIELD_SET.fields as readonly FieldDeclaration[]) {
+      if (!WIDENED.has(field.key)) continue;
+      expect(field.accepts.filter((kind) => !presentation.has(kind)), field.key).toEqual(['validation', 'writePermission']);
+      // The owner guards none of them itself: a deployment may.
       expect(field.writePermission, field.key).toBeUndefined();
     }
   });

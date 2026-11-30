@@ -31,7 +31,7 @@ import {
   BULK_OPERATION_JOB_NAME,
 } from './services/bulk-operation-queue.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
-import type { SalesChannelMembershipPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { SalesChannelMembershipPort, SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
 import {
   CatalogAdminService,
@@ -113,6 +113,12 @@ export interface CatalogModuleOptions {
    */
   categoryRevalidator?: StorefrontRevalidator;
   requireAdmin?: RequireAdminFactory;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1, FR-127 — the platform's admin-read
+   * attachment, for `?extensions=` on the admin product detail and `PATCH`. Absent, those
+   * answer an empty `extensions` when one is asked for.
+   */
+  schemaExtensionReads?: Pick<SchemaExtensionReads, 'attach'>;
   /** Audit-log writer; if provided, mutations land an AuditLogEntry. */
   auditLogService?: AuditPort;
   /** Resolver for who's acting — used for audit attribution. */
@@ -714,6 +720,7 @@ export function catalogModule(options: CatalogModuleOptions) {
         ? { resolveAdminAuditContext: options.resolveAdminAuditContext }
         : {}),
       ...(options.auditLogService ? { auditLogService: options.auditLogService } : {}),
+      ...(options.schemaExtensionReads ? { schemaExtensionReads: options.schemaExtensionReads, emFactory: options.emFactory } : {}),
       productEditorPreferencesService: editorPreferencesService,
       productListViewService: listViewService,
       ...(valueResolverService ? { productValueResolverService: valueResolverService } : {}),

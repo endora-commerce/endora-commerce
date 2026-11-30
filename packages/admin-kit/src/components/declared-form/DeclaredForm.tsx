@@ -190,6 +190,14 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   /** The whole form is read-only for this operator. */
   readonly readOnly?: boolean;
   /**
+   * Every slot field is read-only, while the host's own fields follow
+   * `readOnly` — for a host whose slot values are written at one level of its
+   * record alone (the product editor below Global,
+   * `specs/193-admin-form-extensions/` FR-127), or whose read of them has not
+   * answered. A read-only slot is never submitted.
+   */
+  readonly slotsReadOnly?: boolean;
+  /**
    * The host's read of the slot values failed (`extensions` still `null`). In
    * inline mode each slot then says it could not be loaded, offers no Edit,
    * and is not loading — never an empty value an Edit could overwrite a
@@ -239,6 +247,12 @@ export interface DeclaredFormController {
   /** Map a refused save onto the fields. `false` when the error is not one the form can place. */
   applyError(error: unknown): boolean;
   clearErrors(): void;
+  /**
+   * Drops every staged slot value and its error, so the slots show the host
+   * read's values again — the host's Discard, or a context switch whose guard
+   * the operator answered with Discard.
+   */
+  discardSlots(): void;
   /** @internal — read by `DeclaredFormSection`. */
   readonly sections: readonly FormLayoutSection[];
   /** @internal */
@@ -446,7 +460,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     return options.readOnly === true || effectiveOf.get(key)?.readOnly === true || (permission !== undefined && !hasPermission(permission));
   };
   const slotReadOnly = (slot: OwnedFieldContribution): boolean =>
-    options.readOnly === true || (slot.writePermission !== undefined && !hasPermission(slot.writePermission));
+    options.readOnly === true ||
+    options.slotsReadOnly === true ||
+    (slot.writePermission !== undefined && !hasPermission(slot.writePermission));
 
   // --- writes ---------------------------------------------------------------------
   const masked = (key: string, next: unknown): unknown => {
@@ -731,6 +747,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     check,
     applyError,
     clearErrors: () => setErrors({}),
+    discardSlots: () => {
+      setStaged({});
+      const wires = new Set(formSlots.map(wireOf));
+      for (const wire of wires) touched.current.delete(wire);
+      setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !wires.has(key))));
+    },
     sections,
     renderItem,
   };

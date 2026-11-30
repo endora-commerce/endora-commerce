@@ -55,7 +55,10 @@ export async function registerCatalogApiKeyRoutes(
     },
     async (request, reply) => {
       const sku = request.params.sku;
-      const body = createProductRequestSchema.parse(request.body);
+      // `extensions` (`specs/193-admin-form-extensions/` FR-127) is the admin form's slot
+      // values; this integration upsert is no admin form, so it hands no module a slice — the
+      // member is dropped, as it was stripped before the body schema had it.
+      const { extensions: _formSlots, ...body } = createProductRequestSchema.parse(request.body);
       // The path SKU wins over body SKU (path is the resource identifier).
       const payload = { ...body, sku };
 
