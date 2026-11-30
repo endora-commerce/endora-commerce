@@ -41,5 +41,9 @@
   "theme.SearchPage.searchContext.everywhere": {
     "message": "Wszędzie",
     "description": "The label of the unscoped search context"
+  },
+  "navbar.latestRelease.ariaLabel": {
+    "message": "Noty aktualizacyjne najnowszego wydania, {version}",
+    "description": "The accessible name of the navbar link to the latest release upgrade notes"
   }
 }

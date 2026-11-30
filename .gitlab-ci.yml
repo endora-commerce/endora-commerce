@@ -2441,7 +2441,8 @@ acceptance:instance:
 # not.
 #
 # **The `changes:` list is every input the build reads**, which is wider than
-# "the docs tree": the site's own tree and its translation state, every module
+# "the docs tree": the site's own tree and its translation state, the platform
+# manifest whose version the navbar shows as the latest release, every module
 # package's `docs/` layer, the generator that writes the sidebar fragment, the
 # artefact helper the generator shares with the CLI, the verifier that judges
 # the emitted build and the two records it judges it against (the URL inventory
@@ -2461,6 +2462,7 @@ acceptance:instance:
         - docs/i18n/**/*
         - docs/locales.config.json
         - docs/translation-skip.json
+        - packages/platform/package.json
         - packages/modules/*/docs/**/*
         - backend/scripts/generate-composer.ts
         - backend/scripts/check-docs-translations.ts
