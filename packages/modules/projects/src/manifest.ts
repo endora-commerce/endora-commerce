@@ -1,4 +1,6 @@
 import {
+  PROJECT_FIELD_SET,
+  PROJECT_FORMS,
   PROJECT_HOOKABLE_ACTIONS,
   defineModuleManifest,
   defineModuleSettingsManifest,
@@ -532,6 +534,16 @@ export const manifest = defineModuleManifest({
    * `project-hookable-actions.test.ts` holds each to its ref.
    */
   hookableActions: Object.values(PROJECT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  /**
+   * `specs/193-admin-form-extensions/` WP-E2 (FR-001, FR-080) — the project
+   * field set, whose writers the backend registers with `ctx.fieldSets`, and
+   * the form *New project* renders through the admin kit's declared form. A
+   * module may add a slot field to it at an anchor, and a deployment may
+   * override what each field's `accepts` invites (`PROJECT_FIELD_SET`):
+   * presentation only, as a Project's hook data carries no values.
+   */
+  fieldSets: [PROJECT_FIELD_SET],
+  adminForms: [PROJECT_FORMS.create],
   i18n: { bundlesDir: 'i18n' },
   // `docs/projects.md` at the package root: users' and developers' page.
   docs: { dir: 'docs' },

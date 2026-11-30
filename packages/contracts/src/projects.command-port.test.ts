@@ -38,8 +38,10 @@ describe('ProjectCommandPort (186 US7)', () => {
   });
 
   it('takes the admin bodies and ends every method in the aggregate ports’ options', () => {
+    // The admin body's `extensions` is not the port's: a port caller passes
+    // `options.extensions` (`specs/193-admin-form-extensions/` FR-013).
     expectTypeOf<ProjectCommandPort['create']>().toEqualTypeOf<
-      (input: CreateProjectBody, options?: AggregateCommandOptions) => Promise<ProjectRecord>
+      (input: Omit<CreateProjectBody, 'extensions'>, options?: AggregateCommandOptions) => Promise<ProjectRecord>
     >();
     expectTypeOf<ProjectCommandPort['setCustomFieldValues']>().toEqualTypeOf<
       (id: string, merge: CustomFieldMerge, options?: AggregateCommandOptions) => Promise<ProjectRecord>

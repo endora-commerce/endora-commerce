@@ -129,6 +129,12 @@ export interface LookupPickerProps {
   clearable?: boolean;
   /** The label of `value` when it was chosen elsewhere (an address, a stored value). */
   selectedLabel?: string;
+  /** Ids of the elements describing the field — its hint and, while `invalid`, its error. */
+  describedBy?: string | undefined;
+  /** The field is failing validation: `aria-invalid` on the search field. */
+  invalid?: boolean;
+  /** The field must be answered: `aria-required` on the search field. */
+  ariaRequired?: boolean;
 }
 
 /** The name of one row by its id, or `null` when it cannot be read. */
@@ -181,6 +187,9 @@ export function AdminUserLookup(props: LookupPickerProps): ReactNode {
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
         selectedLabel={known || resolved}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
     </>
@@ -211,6 +220,9 @@ export function OrganizationLookup(props: LookupPickerProps): ReactNode {
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
         selectedLabel={known || resolved}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
     </>
@@ -250,6 +262,9 @@ export function ProjectLookup(props: LookupPickerProps & { excludeId?: string | 
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
         selectedLabel={remote.labelOf(props.value) || (props.selectedLabel ?? '')}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
     </>
@@ -268,6 +283,12 @@ export interface MultiLookupProps {
   max?: number;
   /** The accessible name of a chip's remove button. */
   removeLabel: (name: string) => string;
+  /** Ids of the elements describing the field — its hint and, while `invalid`, its error. */
+  describedBy?: string | undefined;
+  /** The field is failing validation: `aria-invalid` on the search field. */
+  invalid?: boolean;
+  /** The field must be answered: `aria-required` on the search field. */
+  ariaRequired?: boolean;
 }
 
 /**
@@ -299,6 +320,9 @@ function MultiLookup(props: MultiLookupProps & { remote: RemoteOptions }): React
         disabled={props.disabled ?? false}
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
       {value.length > 0 ? (

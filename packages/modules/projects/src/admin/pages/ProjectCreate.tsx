@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import {
   PROJECT_DESCRIPTION_MAX,
+  PROJECT_FIELD_SET,
+  PROJECT_FORMS,
   type CreateProjectBody,
   type ProjectRole,
   type ProjectTemplateDetail,
@@ -18,12 +20,21 @@ import {
   Checkbox,
   ColorPicker,
   FormField,
+  HelpTip,
   Input,
   Label,
   PageHeader,
   Select,
 } from '@endora-commerce/admin-kit/ui';
-import { ReferenceField, StickyFormActions, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import {
+  DeclaredFormNotices,
+  DeclaredFormProvider,
+  DeclaredFormSection,
+  ReferenceField,
+  StickyFormActions,
+  useConfirmDialog,
+  useDeclaredForm,
+} from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { projectsApi } from '../api.js';
 import { errorMessage, normaliseAmount, parseDuration } from '../lib/labels.js';
@@ -89,13 +100,24 @@ type FieldErrors = Partial<Record<'title' | 'stageName' | 'stageDuration' | 'val
  * operator defined on `/custom-fields`, drawn by the kit's values panel for a
  * person holding `custom_fields:read`. A refusal of one of them is shown at
  * that field and in the form's error alike.
+ *
+ * `specs/193-admin-form-extensions/` WP-E2 — the Project's own fields are the
+ * declared form `project.create` (`PROJECT_FORMS.create`, D-300.64): they
+ * render through the admin kit's `DeclaredFormSection`, so a module may add a
+ * slot field at an anchor and a deployment or an operator may relabel, explain
+ * or move what the field set invites — presentation only. Each field keeps its own markup (`field` renderers),
+ * so with no override and no slot the form is the form it was. The slot values
+ * travel in the create's one request as `extensions`. The Stages, the Members
+ * and the custom fields are not fields of the set and stay as they are.
  */
 export function ProjectCreate(): ReactNode {
   const t = useTranslation('projects');
   const tCore = useTranslation('core');
   const navigate = useNavigate();
   const nextKey = useRef(1);
-  const titleRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  /** The refusal region: mounted empty from the first render, so what it is given is announced. */
+  const refusalRef = useRef<HTMLDivElement>(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -128,6 +150,12 @@ export function ProjectCreate(): ReactNode {
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, unknown> | null>(null);
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  /**
+   * Where focus goes once the errors a submit found are on screen: the first
+   * invalid control in document order — a slot field's included — or, for a
+   * refusal no field claims, the refusal region (WCAG 2.4.3, 3.3.1).
+   */
+  const [focusRequest, setFocusRequest] = useState<{ readonly target: 'invalid' | 'refusal'; readonly at: number } | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
   /** The description typed before a Template filled it in — brought back by "no Template". */
   const handDescription = useRef<string | null>(null);
@@ -255,6 +283,14 @@ export function ProjectCreate(): ReactNode {
       ),
     );
 
+  useEffect(() => {
+    if (focusRequest === null) return;
+    const firstInvalid =
+      focusRequest.target === 'invalid' ? formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
+    if (firstInvalid) firstInvalid.focus();
+    else if (refusalRef.current?.textContent) refusalRef.current.focus();
+  }, [focusRequest]);
+
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     const trimmedTitle = title.trim();
@@ -271,10 +307,16 @@ export function ProjectCreate(): ReactNode {
     if (hasValue && !/^[A-Z]{3}$/.test(currencyCode)) next.currency = t('create.error.currency');
     if (members.some((row) => row.adminUserId === null)) next.member = t('create.error.member');
     setErrors(next);
-    if (Object.keys(next).length > 0) {
-      if (next.title) titleRef.current?.focus();
+    // The page's own checks and a deployment's rules together, so every error
+    // shows on the first submit; the server holds what it enforces whatever
+    // the form showed (FR-062).
+    const declaredErrors = declared.check();
+    if (Object.keys(next).length > 0 || Object.keys(declaredErrors).length > 0) {
+      setFocusRequest({ target: 'invalid', at: Date.now() });
       return;
     }
+    // The slots' values; every core field is the page's own to send.
+    const { extensions } = declared.submission();
 
     const body: CreateProjectBody = {
       title: trimmedTitle,
@@ -298,6 +340,7 @@ export function ProjectCreate(): ReactNode {
         ? { members: members.map((row) => ({ adminUserId: row.adminUserId as string, roleIds: row.roleIds })) }
         : {}),
       ...(customFieldValues ? { customFieldValues } : {}),
+      ...(extensions ? { extensions } : {}),
     };
 
     setBusy(true);
@@ -306,6 +349,8 @@ export function ProjectCreate(): ReactNode {
       const created = await projectsApi.createProject(body);
       void navigate(`/projects/${created.id}`);
     } catch (failure) {
+      // A slot's or a field's refusal, said at the field it names.
+      const placed = declared.applyError(failure);
       const issues = customFieldIssues(failure);
       setCustomFieldErrors(issues ?? {});
       // The server's sentence, and what it said about each field — shown here
@@ -313,8 +358,283 @@ export function ProjectCreate(): ReactNode {
       // not read their definitions.
       setSubmitError([errorMessage(failure, t('create.error.generic')), ...Object.values(issues ?? {})].join(' '));
       setBusy(false);
+      // A refusal a field claims moves focus to that field; any other, to the refusal.
+      setFocusRequest({ target: placed || (issues !== null && Object.keys(issues).length > 0) ? 'invalid' : 'refusal', at: Date.now() });
     }
   };
+
+  /** An error drawn by the page itself, as `FormField` draws its own: the icon, then the message. */
+  const fieldError = (id: string, message: string | undefined): ReactNode =>
+    message ? (
+      <p id={id} className="mt-1 flex items-start gap-1 text-xs font-medium text-destructive">
+        <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+        <span>{message}</span>
+      </p>
+    ) : null;
+
+  /**
+   * The declared form's values: the field set's keys, in the shapes the create
+   * sends. The Organizations and who sees the Project are held as the pickers
+   * hold them; the form reads their keys from here.
+   */
+  const declaredValues = {
+    templateId: templateId === '' ? null : templateId,
+    title,
+    organizationIds: organizations.map((organization) => organization.id),
+    value: { amount, currency },
+    startOn,
+    description,
+    visibility: visibility.visibility,
+  };
+
+  const declared = useDeclaredForm({
+    form: PROJECT_FORMS.create,
+    fieldSet: PROJECT_FIELD_SET,
+    recordId: null,
+    values: declaredValues,
+    // What the kit writes — the operator's typing, through a present mask, or
+    // a derivation. The Template, the Organizations and who sees the Project
+    // are changed by their own controls, which hold more than the key.
+    onChange: (key, next) => {
+      if (key === 'title') setTitle(String(next ?? ''));
+      else if (key === 'description') setDescription(String(next ?? ''));
+      else if (key === 'startOn') setStartOn(String(next ?? ''));
+      else if (key === 'value') {
+        const parts = (next ?? {}) as { amount?: string; currency?: string };
+        setAmount(parts.amount ?? '');
+        setCurrency(parts.currency ?? '');
+      }
+    },
+    render: {
+      templateId: {
+        field: (p) => (
+          <FormField
+            id="project-create-template"
+            label={p.labelOverride ?? t('create.template.label')}
+            help={p.helpOverride}
+            hint={t('create.template.hint')}
+            error={p.error}
+          >
+            {(control): ReactNode => (
+              <>
+                <Select
+                  {...control}
+                  value={templateId}
+                  disabled={busy}
+                  onChange={(event): void => void chooseTemplate(event.target.value)}
+                >
+                  <option value="">{p.placeholder ?? t('create.template.none')}</option>
+                  {templates.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </Select>
+                {templatesFailed ? (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {t('create.template.loadError')}
+                  </p>
+                ) : null}
+                {templateState === 'loading' ? (
+                  <p role="status" className="mt-1 text-xs text-muted-foreground">
+                    {t('create.template.loading')}
+                  </p>
+                ) : null}
+                {templateState === 'failed' ? (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {t('create.template.detailError')}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </FormField>
+        ),
+      },
+      title: {
+        field: (p) => (
+          <FormField label={p.labelOverride ?? t('field.title')} help={p.helpOverride} error={errors.title ?? p.error} required>
+            <Input
+              id="project-create-title"
+              value={title}
+              maxLength={200}
+              required
+              placeholder={p.placeholder}
+              onChange={(event): void => p.onChange(event.target.value)}
+            />
+          </FormField>
+        ),
+      },
+      organizationIds: {
+        // A lookup with chips; `FormField` wires its label, hint, help and error.
+        field: (p) => (
+          <FormField
+            id="project-create-organizations"
+            label={p.labelOverride ?? t('field.organizations')}
+            help={p.helpOverride}
+            error={p.error}
+            {...(organizations.length === 0 ? { hint: t('create.internalNote') } : {})}
+          >
+            {(control): ReactNode => (
+              <OrganizationsLookup
+                id={control.id}
+                ariaLabel={p.labelOverride ?? t('field.organizations')}
+                value={organizations}
+                onChange={setOrganizations}
+                max={50}
+                placeholder={t('field.organizationsPlaceholder')}
+                removeLabel={(name): string => t('field.organizationsRemove', { name })}
+                describedBy={control['aria-describedby']}
+                invalid={control['aria-invalid'] === true}
+                ariaRequired={control['aria-required'] === true}
+              />
+            )}
+          </FormField>
+        ),
+      },
+      value: {
+        // One cell two columns wide: the amount and the currency side by side,
+        // the hint or the errors under them, and an override's label or help
+        // heading the pair. One cell, so the reading order is the Tab order
+        // wherever the cell is placed (WCAG 1.3.2, 2.4.3).
+        field: (p) => {
+          const headed = p.labelOverride !== undefined || p.helpOverride !== undefined;
+          const describedBy = headed ? 'project-create-value-label project-create-value-hint' : 'project-create-value-hint';
+          const invalid = errors.value !== undefined || errors.currency !== undefined || p.error !== undefined;
+          return (
+            <div data-grid-cell className="space-y-1 md:col-span-2">
+              {headed ? (
+                <div className="flex items-center gap-1.5">
+                  <p id="project-create-value-label" className="text-sm font-medium">
+                    {p.labelOverride ?? t('field.valueAmount')}
+                  </p>
+                  {p.helpOverride !== undefined ? <HelpTip subjectId="project-create-value-label">{p.helpOverride}</HelpTip> : null}
+                </div>
+              ) : null}
+              <div className="grid grid-cols-2 gap-x-4">
+                <div className="space-y-1">
+                  <Label htmlFor="project-create-amount">{t('field.valueAmount')}</Label>
+                  <Input
+                    id="project-create-amount"
+                    inputMode="decimal"
+                    value={amount}
+                    aria-invalid={errors.value !== undefined || p.error !== undefined}
+                    aria-describedby={describedBy}
+                    onChange={(event): void => p.onChange({ amount: event.target.value, currency })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="project-create-currency">{t('field.valueCurrency')}</Label>
+                  <Input
+                    id="project-create-currency"
+                    value={currency}
+                    maxLength={3}
+                    autoCapitalize="characters"
+                    className="uppercase"
+                    aria-invalid={errors.currency !== undefined || p.error !== undefined}
+                    aria-describedby={describedBy}
+                    onChange={(event): void => p.onChange({ amount, currency: event.target.value })}
+                  />
+                </div>
+              </div>
+              <div id="project-create-value-hint" className="space-y-1">
+                {invalid ? (
+                  <>
+                    {fieldError('project-create-value-error', errors.value)}
+                    {fieldError('project-create-currency-error', errors.currency)}
+                    {fieldError('project-create-value-declared-error', p.error)}
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">{t('field.valueHint')}</p>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      startOn: {
+        field: (p) => (
+          // Level with the amount and the currency when the value has a heading row.
+          <div data-grid-cell className="self-end">
+            <FormField
+              id="project-create-start"
+              label={p.labelOverride ?? t('field.startOn')}
+              help={p.helpOverride}
+              hint={t('field.startOnHint')}
+              error={p.error}
+            >
+              {(control): ReactNode => (
+                <Input {...control} type="date" value={startOn} onChange={(event): void => p.onChange(event.target.value)} />
+              )}
+            </FormField>
+          </div>
+        ),
+      },
+      description: {
+        field: (p) => (
+          <FormField
+            id="project-create-description"
+            label={p.labelOverride ?? t('field.description')}
+            help={p.helpOverride}
+            error={p.error}
+          >
+            {(control): ReactNode => (
+              <ReferenceField
+                id={control.id}
+                rows={4}
+                value={description}
+                onValueChange={(next): void => p.onChange(next)}
+                kinds={references.kinds}
+                lookups={references.lookups}
+                maxLength={PROJECT_DESCRIPTION_MAX}
+                {...(control['aria-describedby'] !== undefined ? { 'aria-describedby': control['aria-describedby'] } : {})}
+                {...(control['aria-invalid'] ? { 'aria-invalid': true } : {})}
+              />
+            )}
+          </FormField>
+        ),
+      },
+      visibility: {
+        // The choice and the people listed, in one control. An override's
+        // label or help draws the heading here and the control none; an error
+        // is drawn under the choices and describes the group.
+        field: (p) => {
+          const errorId = p.error !== undefined ? 'project-create-visibility-error' : undefined;
+          const error = fieldError('project-create-visibility-error', p.error);
+          if (p.labelOverride === undefined && p.helpOverride === undefined) {
+            return (
+              <div className="space-y-1">
+                <VisibilityControl
+                  value={visibility}
+                  onChange={setVisibility}
+                  disabled={busy}
+                  {...(errorId ? { describedBy: errorId, invalid: true } : {})}
+                />
+                {error}
+              </div>
+            );
+          }
+          return (
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5">
+                <h3 id="project-create-visibility-label" className="text-base font-semibold">
+                  {p.labelOverride ?? t('visibility.section')}
+                </h3>
+                {p.helpOverride !== undefined ? <HelpTip subjectId="project-create-visibility-label">{p.helpOverride}</HelpTip> : null}
+              </div>
+              <VisibilityControl
+                value={visibility}
+                onChange={setVisibility}
+                disabled={busy}
+                labelledBy="project-create-visibility-label"
+                {...(errorId ? { describedBy: errorId, invalid: true } : {})}
+              />
+              {error}
+            </div>
+          );
+        },
+      },
+    },
+  });
 
   /** The Stage list's legend keeps its own asterisk; every field marks itself through `FormField`. */
   const required = (
@@ -322,13 +642,6 @@ export function ProjectCreate(): ReactNode {
       {' *'}
     </span>
   );
-
-  const fieldError = (id: string, message: string | undefined): ReactNode =>
-    message ? (
-      <p id={id} className="text-xs text-destructive">
-        {message}
-      </p>
-    ) : null;
 
   return (
     <>
@@ -338,141 +651,40 @@ export function ProjectCreate(): ReactNode {
         back={{ label: t('create.back'), to: LIST_PATH }}
       />
 
-      <form noValidate onSubmit={(event): void => void submit(event)} className="space-y-4">
-        {submitError ? (
-          <Alert variant="destructive">
-            <AlertDescription>{submitError}</AlertDescription>
-          </Alert>
-        ) : null}
+      <form ref={formRef} noValidate onSubmit={(event): void => void submit(event)} className="space-y-4">
+        <DeclaredFormProvider form={PROJECT_FORMS.create} declared={declared}>
+        {/* The refusal region, mounted from the first render and focused when it takes a
+            refusal no field claims: focus announces it, as an error summary does, so it is
+            no live region and nothing is read twice. */}
+        <div
+          ref={refusalRef}
+          tabIndex={-1}
+          // A named group, so a screen reader says what it focused on: VoiceOver
+          // reads a focused role-less `div` unevenly.
+          role="group"
+          aria-label={t('create.error.generic')}
+          data-testid="project-create-refusal"
+          className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring empty:sr-only"
+        >
+          {submitError ? (
+            <Alert variant="destructive" live="off">
+              <AlertDescription>{submitError}</AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+        <DeclaredFormNotices />
 
         {/* Issue #1564 (WORK-16): the Template is the first field of the first card, not a card of
             its own (Common Region), and required is the kit FormField's asterisk and aria-required. */}
         <Card>
           <CardContent className="space-y-5">
-            <FormField id="project-create-template" label={t('create.template.label')} hint={t('create.template.hint')}>
-              {(control): ReactNode => (
-                <>
-                  <Select
-                    {...control}
-                    value={templateId}
-                    disabled={busy}
-                    onChange={(event): void => void chooseTemplate(event.target.value)}
-                  >
-                    <option value="">{t('create.template.none')}</option>
-                    {templates.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                      </option>
-                    ))}
-                  </Select>
-                  {templatesFailed ? (
-                    <p role="alert" className="mt-1 text-xs text-destructive">
-                      {t('create.template.loadError')}
-                    </p>
-                  ) : null}
-                  {templateState === 'loading' ? (
-                    <p role="status" className="mt-1 text-xs text-muted-foreground">
-                      {t('create.template.loading')}
-                    </p>
-                  ) : null}
-                  {templateState === 'failed' ? (
-                    <p role="alert" className="mt-1 text-xs text-destructive">
-                      {t('create.template.detailError')}
-                    </p>
-                  ) : null}
-                </>
-              )}
-            </FormField>
-
-            <FormField label={t('field.title')} error={errors.title} required>
-              <Input
-                id="project-create-title"
-                ref={titleRef}
-                value={title}
-                maxLength={200}
-                required
-                onChange={(event): void => setTitle(event.target.value)}
-              />
-            </FormField>
-
-            <div className="space-y-1">
-              <Label htmlFor="project-create-organizations">{t('field.organizations')}</Label>
-              <OrganizationsLookup
-                id="project-create-organizations"
-                ariaLabel={t('field.organizations')}
-                value={organizations}
-                onChange={setOrganizations}
-                max={50}
-                placeholder={t('field.organizationsPlaceholder')}
-                removeLabel={(name): string => t('field.organizationsRemove', { name })}
-              />
-              {organizations.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t('create.internalNote')}</p>
-              ) : null}
-            </div>
-
-            <div className="grid gap-x-4 gap-y-5 md:grid-cols-3">
-              <div className="space-y-1">
-                <Label htmlFor="project-create-amount">{t('field.valueAmount')}</Label>
-                <Input
-                  id="project-create-amount"
-                  inputMode="decimal"
-                  value={amount}
-                  aria-invalid={errors.value !== undefined}
-                  aria-describedby="project-create-value-hint"
-                  onChange={(event): void => setAmount(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="project-create-currency">{t('field.valueCurrency')}</Label>
-                <Input
-                  id="project-create-currency"
-                  value={currency}
-                  maxLength={3}
-                  autoCapitalize="characters"
-                  className="uppercase"
-                  aria-invalid={errors.currency !== undefined}
-                  aria-describedby="project-create-value-hint"
-                  onChange={(event): void => setCurrency(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="project-create-start">{t('field.startOn')}</Label>
-                <Input
-                  id="project-create-start"
-                  type="date"
-                  value={startOn}
-                  aria-describedby="project-create-start-hint"
-                  onChange={(event): void => setStartOn(event.target.value)}
-                />
-                <p id="project-create-start-hint" className="text-xs text-muted-foreground">
-                  {t('field.startOnHint')}
-                </p>
-              </div>
-              <div id="project-create-value-hint" className="space-y-1 md:col-span-2">
-                {errors.value || errors.currency ? (
-                  <>
-                    {fieldError('project-create-value-error', errors.value)}
-                    {fieldError('project-create-currency-error', errors.currency)}
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">{t('field.valueHint')}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="project-create-description">{t('field.description')}</Label>
-              <ReferenceField
-                id="project-create-description"
-                rows={4}
-                value={description}
-                onValueChange={setDescription}
-                kinds={references.kinds}
-                lookups={references.lookups}
-                maxLength={PROJECT_DESCRIPTION_MAX}
-              />
-            </div>
+            {/* One grid in document order: every field and slot spans the row, but the
+                value (two columns) and the start date (one) share one. No dense packing,
+                so what is read first is reached first (WCAG 1.3.2, 2.4.3). */}
+            <DeclaredFormSection
+              section="details"
+              className="grid gap-x-4 gap-y-5 space-y-0 md:grid-cols-3 [&>*:not([data-grid-cell])]:col-span-full"
+            />
           </CardContent>
         </Card>
 
@@ -508,6 +720,7 @@ export function ProjectCreate(): ReactNode {
                               value={row.name}
                               maxLength={80}
                               aria-invalid={nameInvalid}
+                              {...(nameInvalid ? { 'aria-describedby': 'project-create-stage-name-error' } : {})}
                               onChange={(event): void => updateStage(index, { name: event.target.value })}
                             />
                           </div>
@@ -532,6 +745,7 @@ export function ProjectCreate(): ReactNode {
                               inputMode="numeric"
                               value={row.duration}
                               aria-invalid={durationInvalid}
+                              {...(durationInvalid ? { 'aria-describedby': 'project-create-stage-duration-error' } : {})}
                               onChange={(event): void => updateStage(index, { duration: event.target.value })}
                             />
                           </div>
@@ -625,6 +839,10 @@ export function ProjectCreate(): ReactNode {
                             value={row.adminUserId}
                             onChange={(adminUserId): void => updateMember(index, { adminUserId })}
                             placeholder={t('field.personPlaceholder')}
+                            ariaRequired
+                            {...(errors.member !== undefined && row.adminUserId === null
+                              ? { invalid: true, describedBy: 'project-create-member-error' }
+                              : {})}
                           />
                         </div>
                         <Button
@@ -676,11 +894,15 @@ export function ProjectCreate(): ReactNode {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardContent>
-            <VisibilityControl value={visibility} onChange={setVisibility} disabled={busy} />
-          </CardContent>
-        </Card>
+        {/* Framed by the section, so a section with nothing in it draws no card. */}
+        <DeclaredFormSection
+          section="visibility"
+          frame={(content): ReactNode => (
+            <Card>
+              <CardContent>{content}</CardContent>
+            </Card>
+          )}
+        />
 
         <NewProjectCustomFields onChange={setCustomFieldValues} fieldErrors={customFieldErrors} />
 
@@ -704,6 +926,7 @@ export function ProjectCreate(): ReactNode {
             </Button>
           }
         />
+        </DeclaredFormProvider>
       </form>
       {confirmDialog}
     </>
