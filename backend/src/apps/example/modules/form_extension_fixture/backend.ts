@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ORGANIZATION_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
-import type { BeforeCommitHook, CommandBus } from '@endora-commerce/platform/commands';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { fieldSlotHook, type ModuleContext, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 
@@ -50,17 +50,9 @@ export function registerModule(ctx: ModuleContext): void {
 
   // `fieldSlotHook` builds the slot's handler — the `{}` check at registration,
   // the slice's validation, the write, the `writePermission` question and the
-  // audit note — and that one handler serves both writers. The entries are
-  // written out as literals because the divergence walk reads each hook's
-  // action and id off a literal entry, and has no reading of the helper's
-  // returned array (`check:divergence`, `computed-subject`).
-  const profileSlot = fieldSlotHook({
-    id: 'organization-profile',
-    on: [ORGANIZATION_HOOKABLE_ACTIONS.create],
-    schema: ProfileSliceSchema,
-    write: writeProfile,
-  })[0]!.handler as BeforeCommitHook<unknown>;
-
+  // audit note — one entry per writer, ids `organization-profile-<action>`. It is
+  // spread after the projection check, which runs first so a refusal costs
+  // nothing; the divergence walk reads the helper call itself (#2081).
   ctx.commandHooks([
     {
       id: 'dispatch-projection',
@@ -68,13 +60,12 @@ export function registerModule(ctx: ModuleContext): void {
       phase: 'beforeCommit',
       handler: checkDispatchProjection,
     },
-    { id: 'organization-profile-create', on: ORGANIZATION_HOOKABLE_ACTIONS.create, phase: 'beforeCommit', handler: profileSlot },
-    {
-      id: 'organization-profile-admin-patch',
-      on: ORGANIZATION_HOOKABLE_ACTIONS.adminPatch,
-      phase: 'beforeCommit',
-      handler: profileSlot,
-    },
+    ...fieldSlotHook({
+      id: 'organization-profile',
+      on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
+      schema: ProfileSliceSchema,
+      write: writeProfile,
+    }),
   ]);
 
   ctx.entityExtensionLoaders([
