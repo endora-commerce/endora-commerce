@@ -34,3 +34,9 @@ moves.
   `richText.editor` ("Text editor" / "Edytor tekstu") and marked `aria-multiline`. TipTap 3.35
   keeps the editor's `role="textbox"` where 3.31 dropped it on an options update, and a text box
   must have an accessible name.
+- `@endora-commerce/platform` (error envelope): a request body that is a union of shapes again
+  names the failing field in `details[].path` (e.g. `lines` for one line past
+  `REQUEST_LINE_ITEMS_MAX` on `POST /api/v1/returns`) instead of `''`. Zod 4.6 aborts a union
+  branch on an oversized array, so every branch failed and the union reported itself; the envelope
+  now answers with the one branch whose shape the request has, when exactly one failed only on
+  values.
