@@ -5943,6 +5943,13 @@ zadeklarowanego formularza oraz cofnąć taką zmianę. Zmienia to wyłącznie t
 wydaniu; do tego czasu na instancji, na której nikt nie wywołuje tych tras, nic się nie zmienia
 ([Dla klientów API i integratorów](#after-0-113-0-api)).
 
+**Odrzucona przez regułę pola automatyczna szansa jest zgłaszana** (#2048). Dotyczy tylko wdrożenia,
+które zaostrza regułę pól szansy: gdy szansa, którą utworzyłoby złożone zamówienie lub zapytanie
+ofertowe, ją narusza, dokument zostaje bez szansy, API zapisuje w logu `refused-by-field-rule` na
+poziomie warn, a domyślny opiekun handlowy organizacji dostaje powiadomienie
+`opportunity_auto_create_refused` z odnośnikiem do dokumentu. Bez domyślnego opiekuna albo przy
+wyłączonych powiadomieniach jedynym śladem jest log.
+
 **PDF zapytania ofertowego** drukuje nazwy produktów w języku układu, odczytywane z katalogu w chwili
 tworzenia PDF-a, a kolumna tabeli pozycji może **Print as a link** do strony produktu w storefroncie
 kanału (zgłoszenie #1904). Istniejące szablony drukują się jak dotąd, dopóki kolumna nie zostanie
@@ -6003,6 +6010,10 @@ Wpisy zapisane przed aktualizacją nie są przepisywane.
   `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. Wiersze trafiają do formularzy przez
   `GET /api/v1/admin/effective-forms`, którego formularze mogą teraz zawierać `slots`; klucza nie ma,
   a treść i jej `ETag` się nie zmieniają, gdy żaden wiersz nie dotyczy slotu.
+- **`extensions` szansy** (#2048): `POST /api/v1/admin/crm/opportunities` i
+  `PATCH …/opportunities/:id` je przyjmują, a klucz, którego nie przejmuje żaden obecny moduł,
+  odrzucają kodem `422 COMMAND_EXTENSION_UNCLAIMED`; `GET` i `PATCH …/opportunities/:id` zwracają je
+  dla `?extensions=<moduleId>`. Bez nich nic się nie zmienia.
 - **`PATCH` projektu z `extensions`** (#2059) uruchamia aktualizację nawet wtedy, gdy nie wskazuje
   żadnego pola rdzenia, także przy `extensions: {}`: wymaga `version` z treści żądania
   (`409 PROJECT_CHANGED`), podnosi ją i zapisuje jeden wpis `projects.project.update`. `PATCH` bez
@@ -6179,7 +6190,18 @@ zestaw pól `PROJECT_FIELD_SET` dopuszcza wyłącznie prezentację (etykieta, po
 placeholder szablonu i tytułu): pola slotów modułu zapisuje jedno żądanie tworzenia,
 `POST /api/v1/admin/projects` i `PATCH /api/v1/admin/projects/:id` przyjmują `extensions`, a szczegóły
 projektu i odpowiedź `PATCH` zwracają je dla `?extensions=<moduleId>`. Strona projektu przejdzie na
-ten mechanizm w kolejnym wydaniu. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
+ten mechanizm w kolejnym wydaniu. **New opportunity i strona szansy** renderują zadeklarowane
+formularze `opportunity.create` i `opportunity.edit` (#2048), oparte na `OPPORTUNITY_FIELD_SET`. Na
+stronie szansy, której fakty zapisują się każdy osobno, pole slotu edytuje się w miejscu, z własnym
+*Save*, które wysyła tę jedną wartość jako `extensions` edycji z nagłówkiem `If-Match`; robi to
+`useDeclaredForm({ slotSave: { mode: 'inline', save } })` z admin-kit, ze stanami wczytywania i
+nieudanego odczytu (`extensionsFailed`). `POST` i `PATCH /api/v1/admin/crm/opportunities[/:id]`
+przyjmują `extensions`, a szczegóły i odpowiedź `PATCH` zwracają je dla `?extensions=<moduleId>`.
+`fieldSlotInputInvalid(moduleId, [{ key, message }])` z `@endora-commerce/platform/kernel` odrzuca
+kontrolę między kluczami modułu slotu kodem `422 FIELD_SLOT_INPUT_INVALID`, przy zapisanym kluczu.
+Zaostrzona przez wdrożenie reguła zestawu pól szansy wiąże każdy zapis, także automatyczne tworzenie
+dla złożonego zamówienia lub zapytania ofertowego: reguła `title` musi dopuszczać tytuł wyprowadzony,
+`<numer dokumentu> — <nazwa organizacji>`. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
 wydaniu, więc na razie nie ma tam czego szukać. **Warstwa operatora** leży nad zadeklarowanymi
 formularzami: `custom_fields` przechowuje etykiety, pozycje, `hidden` i `readOnly` operatora dla
 formularza i pola, a rejestr formularzy serwuje je przez port `formLayoutOverrideSource`, który

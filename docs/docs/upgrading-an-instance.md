@@ -5693,6 +5693,12 @@ undo such a change. It changes only what the form shows: no API accepts or answe
 differently. The screen that edits it comes in a later release; until then nothing changes on an
 instance where nobody calls the routes ([For API clients and integrators](#after-0-113-0-api)).
 
+**An automatic Opportunity a field rule refuses is reported** (#2048). Only on a deployment that
+tightens a rule on the opportunity fields: when the Opportunity a placed Order or Quote Request would
+create breaks it, the document is left without one, the API logs `refused-by-field-rule` at warn, and
+the Organization's default Sales Rep gets the bell notice `opportunity_auto_create_refused`, linking to
+the document. Without a default Sales Rep, or with the bell off, the log is the only record.
+
 **The quote request PDF** prints product names in the layout's language, read from the catalogue
 when the PDF is produced, and a Line items table column can **Print as a link** to the product's
 page on the channel's storefront (issue #1904). Existing templates print as before until a column is
@@ -5752,6 +5758,10 @@ Entries recorded before the upgrade are not rewritten.
   `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. The rows reach the forms through
   `GET /api/v1/admin/effective-forms`, whose forms may now carry `slots`; the key is absent, and the
   body and its `ETag` unchanged, where no row is set on a slot.
+- **Opportunity `extensions`** (#2048): `POST /api/v1/admin/crm/opportunities` and
+  `PATCH …/opportunities/:id` take them, refusing a key no present module claims with
+  `422 COMMAND_EXTENSION_UNCLAIMED`; `GET` and `PATCH …/opportunities/:id` answer them for
+  `?extensions=<moduleId>`. Without them nothing changes.
 - **A project `PATCH` carrying `extensions`** (#2059) runs the update even when it names no core
   field, `extensions: {}` included: it needs the body's `version` (`409 PROJECT_CHANGED`), advances
   it and records one `projects.project.update` entry. A `PATCH` without `extensions` behaves as
@@ -5923,7 +5933,18 @@ set `PROJECT_FIELD_SET` accepts presentation only (label, help, position, and pl
 template and title): a module's slot fields are saved in the create's one request,
 `POST /api/v1/admin/projects` and `PATCH /api/v1/admin/projects/:id` take `extensions`, and the
 project detail and the `PATCH` answer serve them for `?extensions=<moduleId>`. The Project page
-follows in a later release. Every other core form adopts in a later release, so look for nothing there
+follows in a later release. **New opportunity and the Opportunity page** render the declared forms
+`opportunity.create` and `opportunity.edit` (#2048), over `OPPORTUNITY_FIELD_SET`. On the Opportunity
+page, whose facts each save on their own, a slot field is edited inline with its own *Save*, which
+sends that one value as the edit's `extensions` under `If-Match`; the admin kit's
+`useDeclaredForm({ slotSave: { mode: 'inline', save } })` is what does it, with loading and
+failed-read states (`extensionsFailed`). `POST` and `PATCH /api/v1/admin/crm/opportunities[/:id]` take
+`extensions`, and the detail and the `PATCH` answer serve them for `?extensions=<moduleId>`.
+`fieldSlotInputInvalid(moduleId, [{ key, message }])` on `@endora-commerce/platform/kernel` refuses a
+slot module's cross-key check with `422 FIELD_SLOT_INPUT_INVALID`, at the key that was saved. A
+deployment's tightened rule on the opportunity field set binds every writer, the automatic creation
+for a placed Order or Quote Request included: a `title` rule must admit the derived title,
+`<document number> — <organization name>`. Every other core form adopts in a later release, so look for nothing there
 yet. **The operator layer** sits on top of the declared forms: `custom_fields` stores an operator's
 labels, positions, `hidden` and `readOnly` per form and field, and the form registry serves them
 through the `formLayoutOverrideSource` port it reads; `FormLayoutRegistry` (on `./kernel`) and the
