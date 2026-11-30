@@ -9,7 +9,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command, CommandActor, CommandBus } from '@endora-commerce/platform/commands';
 import { FormRegistry } from '@endora-commerce/platform/composition';
-import { manifest } from '../../../../packages/modules/catalog/src/manifest.js';
+import { manifest } from '../../manifest.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
   duplicateHookScopes,
@@ -17,11 +17,11 @@ import {
   productDuplicateHookData,
   productUpdateHookData,
   scopedValuesHookScope,
-} from '../../../../packages/modules/catalog/src/backend/commands/product-hook-data.js';
-import { Product } from '../../../../packages/modules/catalog/src/backend/entities/product.entity.js';
-import { productFieldSetRegistration } from '../../../../packages/modules/catalog/src/backend/forms/product-field-set.js';
-import type { ScopedSavePlan } from '../../../../packages/modules/catalog/src/backend/services/scoped-values-save.service.js';
-import { UrlKeyService, type UrlKeySideEffects } from '../../../../packages/modules/catalog/src/backend/services/url-key.service.js';
+} from '../commands/product-hook-data.js';
+import { Product } from '../entities/product.entity.js';
+import { productFieldSetRegistration } from './product-field-set.js';
+import type { ScopedSavePlan } from '../services/scoped-values-save.service.js';
+import { UrlKeyService, type UrlKeySideEffects } from '../services/url-key.service.js';
 
 /**
  * `specs/193-admin-form-extensions/` WP-P2, T110 — invariant P-5 of
