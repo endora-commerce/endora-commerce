@@ -46,6 +46,9 @@ const storedProfile = (em: EntityManager, organizationId: string) =>
  * Organization's one audit entry — names, never values.
  */
 export async function writeProfile(ctx: CommandHookContext<unknown>, slice: ProfileSlice): Promise<readonly string[]> {
+  // command-coverage-ignore: a `fieldSlotHook` write, run only inside the host Command
+  // (`organization.create` / `organization.admin_patch`) on its `em`; that Command's one
+  // audit entry names the changed slot fields.
   const organizationId = (ctx.data as OrganizationHookData).organization.id;
   const existing = await storedProfile(ctx.em, organizationId);
   const next = {
