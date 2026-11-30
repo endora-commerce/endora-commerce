@@ -53,9 +53,11 @@ Data has three rungs below "ask the owner", and you start at the bottom:
 | Data your module owns about a core record: its own constraints (a key unique across the shop), its own types, rows your module alone writes, a table that goes away when the module does | **D1** — a side table (this page) |
 | A value that belongs **on** the core row: read with it, indexed with it, unique across it | **D2** — [declared extension columns](./schema-extensions.md) |
 
-A side table has a few things D2 columns do not. Any of the nine extensible hosts can carry
-one: `organizations`, `customer_accounts`, `orders`, `quote_requests`, `products`, `categories`,
-`crm_opportunities`, `projects` and `tasks`. D2 opens `organizations` only. The host table is
+A side table has a few things D2 columns do not. The custom-field host tables can carry one:
+`organizations`, `customer_accounts`, `orders`, `quote_requests`, `products`, `categories`,
+`crm_opportunities`, `projects`, `tasks` and `project_comments`. The CRM opportunity notes table,
+`crm_opportunity_comments`, is a host too, but its tenancy admits no side table. D2 opens
+`organizations` only. The host table is
 not touched, apart from the foreign key that points at it. A hard uninstall drops the table
 with your module.
 
@@ -312,7 +314,8 @@ export async function loadErpKeys(
 A consumer asks for the module by name:
 `organizationDetailsPort.findByIds(ids, { include: ['extensions.example_erp_keys'] })`. Each
 record then carries `extensions: { example_erp_keys: { erpKey: 'SAP-42' } }`, or
-`{ example_erp_keys: null }` when the organization has no key. The nine hosts' read ports accept
+`{ example_erp_keys: null }` when the organization has no key. The read ports of the nine aggregates
+(every host above except the two note tables, which have no read port of their own) accept
 `include` on the methods that return records.
 
 - **One call per read.** The loader is called once with the ids of every record the port is

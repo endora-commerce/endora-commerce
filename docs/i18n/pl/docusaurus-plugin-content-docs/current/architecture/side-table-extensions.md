@@ -55,10 +55,11 @@ Dane mają trzy stopnie poniżej „poproś właściciela”. Zaczynasz od dołu
 | Danych należących do twojego modułu, dotyczących rekordu rdzenia: z własnymi ograniczeniami (klucz unikalny w całym sklepie), własnymi typami, wierszami zapisywanymi wyłącznie przez twój moduł, w tabeli, która znika razem z modułem | **D1** — tabela poboczna (ta strona) |
 | Wartości, która należy **do** wiersza rdzenia: jest z nim odczytywana, indeksowana i unikalna w jego obrębie | **D2** — [zadeklarowane kolumny rozszerzeń](./schema-extensions.md) |
 
-Tabela poboczna ma kilka cech, których nie mają kolumny D2. Może ją mieć każdy z dziewięciu
-rozszerzalnych gospodarzy: `organizations`, `customer_accounts`, `orders`, `quote_requests`,
-`products`, `categories`, `crm_opportunities`, `projects` i `tasks`. D2 otwiera tylko
-`organizations`. Tabela gospodarza pozostaje nietknięta, poza wskazującym na nią kluczem obcym.
+Tabela poboczna ma kilka cech, których nie mają kolumny D2. Mogą ją mieć tabele gospodarzy pól
+niestandardowych: `organizations`, `customer_accounts`, `orders`, `quote_requests`, `products`,
+`categories`, `crm_opportunities`, `projects`, `tasks` i `project_comments`. Tabela notatek szans
+CRM, `crm_opportunity_comments`, też jest gospodarzem, ale jej przynależność do tenanta nie
+dopuszcza tabeli pobocznej. D2 otwiera tylko `organizations`. Tabela gospodarza pozostaje nietknięta, poza wskazującym na nią kluczem obcym.
 Twarde odinstalowanie usuwa tabelę razem z twoim modułem.
 
 ## Deklaracja
@@ -320,8 +321,9 @@ export async function loadErpKeys(
 Konsument prosi o moduł po nazwie:
 `organizationDetailsPort.findByIds(ids, { include: ['extensions.example_erp_keys'] })`. Każdy
 rekord ma wtedy `extensions: { example_erp_keys: { erpKey: 'SAP-42' } }` albo
-`{ example_erp_keys: null }`, gdy organizacja nie ma klucza. Porty odczytu wszystkich dziewięciu
-gospodarzy przyjmują `include` w metodach zwracających rekordy.
+`{ example_erp_keys: null }`, gdy organizacja nie ma klucza. Porty odczytu dziewięciu agregatów
+(wszystkich gospodarzy powyżej poza dwiema tabelami notatek, które nie mają własnego portu odczytu)
+przyjmują `include` w metodach zwracających rekordy.
 
 - **Jedno wywołanie na odczyt.** Loader jest wywoływany raz, z identyfikatorami wszystkich
   rekordów, które port zaraz zwróci, niezależnie od ich liczby. Bez `include` nie jest wywoływany

@@ -371,7 +371,7 @@ samo: zacznij od dołu.
 
 **D1 jest deklarowany.** Tabela poboczna to tabela twojego modułu, której jednokolumnowy klucz
 główny jest kaskadowym kluczem obcym do identyfikatora rozszerzalnego gospodarza. Może ją mieć
-każda z dziewięciu tabel gospodarzy pól niestandardowych. Twój manifest wymienia ją w `extends`.
+tabela gospodarza pól niestandardowych, jeśli dopuszcza to jej przynależność do tenanta. Twój manifest wymienia ją w `extends`.
 Platforma odrzuca przy `migrate` i przy starcie zły klucz, brak kaskady albo dekorator zakresu
 tenanta, którego gospodarz nie dopuszcza. Twój moduł zapisuje jej wiersze wyłącznie własnymi poleceniami
 (Command), a gdy używa hooka `beforeCommit`, robi to w transakcji gospodarza. Inne moduły czytają

@@ -123,7 +123,7 @@ number", never pick a number, never edit an execution list.
    (`specs/187-side-table-extensions/`, D-294; rung D1 of the data ladder). A *side table* is a
    table of your module whose primary key is exactly one column, and that column is a foreign key
    to an extensible host's primary key. The extensible hosts are the custom-field host bindings
-   (`CUSTOM_FIELD_HOST_BINDINGS` in `@endora-commerce/contracts`, nine of them, all open), each named
+   (`CUSTOM_FIELD_HOST_BINDINGS` in `@endora-commerce/contracts`; read the list there, D-100), each named
    `<ownerModuleId>.<EntityClassName>` — `organizations.Organization`, `orders.Order`. The rules
    are the same for a core module, an installed package and an overlay module. The origin appears
    in messages and list rows only.
@@ -151,7 +151,8 @@ number", never pick a number, never edit an execution list.
      | global, the tenant root | `organizations` | `@GlobalEntity()`, or `@OrgScoped()` whose tenant key is the primary-key property |
      | global | `products`, `categories` | `@GlobalEntity()` |
      | org | `orders`, `customer_accounts`, `quote_requests`, `crm_opportunities` | `@TransitivelyScoped('<HostClass>', '<pkProperty>')` |
-     | rule | `projects`, `tasks` | `@RuleScoped()` |
+     | rule | `projects`, `tasks`, `project_comments` | `@RuleScoped()` |
+     | transitive | `crm_opportunity_comments` | none: `host-scope-not-offered`, so this host takes no side table |
 
    - **Create it in your own migration**, with a foreign key from the primary-key column to the
      host's `id`, `on delete cascade`. The foreign-schema guard reads `references` as no write

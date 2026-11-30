@@ -392,8 +392,8 @@ it is ordered the same way: start at the bottom.
 | D3 | **A variant the owning module provides** — a type, a status, a configurable shape the owner already models | the owner decides; you configure it | it is the owner's own schema |
 
 **D1 is declared.** A side table is a table of your module whose one-column primary key is a
-cascading foreign key to an extensible host's id. Any of the nine custom-field host tables can
-carry one. Your manifest names it in `extends`. The platform refuses a wrong key, a missing
+cascading foreign key to an extensible host's id. A custom-field host table can carry one
+when its tenancy admits it. Your manifest names it in `extends`. The platform refuses a wrong key, a missing
 cascade or a tenancy decorator the host does not admit, at `migrate` and at boot. Your module
 writes its rows only through its own Commands, in the host's transaction when it uses a
 `beforeCommit` hook. Other modules read them by passing `include: ['extensions.<moduleId>']` to
