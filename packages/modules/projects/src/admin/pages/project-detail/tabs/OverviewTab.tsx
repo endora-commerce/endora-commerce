@@ -1,14 +1,22 @@
-import type { ReactNode } from 'react';
+import { useContext, useEffect, type ReactNode } from 'react';
 import {
   PROJECT_DESCRIPTION_MAX,
+  PROJECT_FIELD_SET,
+  PROJECT_FORMS,
   type ProjectDetail,
   type ProjectMember,
-  type UpdateProjectBody,
 } from '@endora-commerce/contracts';
-import { InlineEdit, ReferenceField, ReferenceText } from '@endora-commerce/admin-kit/components';
+import {
+  DeclaredFormNotices,
+  DeclaredFormProvider,
+  DeclaredFormSection,
+  InlineEdit,
+  ReferenceField,
+  ReferenceText,
+  useDeclaredForm,
+} from '@endora-commerce/admin-kit/components';
 import { Input } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { projectsApi } from '../../../api.js';
 import {
   VisibilityControl,
   VisibilityEffect,
@@ -16,8 +24,9 @@ import {
   type VisibilityValue,
 } from '../../../components/VisibilityControl.js';
 import { ProjectCustomFields } from '../../../components/ProjectCustomFields.js';
-import { calendarDateLabel, errorMessage } from '../../../lib/labels.js';
+import { calendarDateLabel } from '../../../lib/labels.js';
 import { useProjectReferences } from '../../../lib/references.js';
+import { ProjectExtensionsContext, useProjectUpdate } from '../../../lib/use-project-update.js';
 import type { ProjectTabProps } from '../tabs.js';
 
 interface RoleGroup {
@@ -63,24 +72,14 @@ function sameValue(a: VisibilityValue, b: VisibilityValue): boolean {
   );
 }
 
-/**
- * One fact of the Project saved where it is shown: one `PATCH` naming that
- * fact and the version on screen. A refusal — `PROJECT_CHANGED` included — is
- * the server's sentence, shown under the field, which keeps the draft.
- */
-function useProjectUpdate(
-  project: ProjectDetail,
-  onChange: (next: ProjectDetail) => void,
-): (body: Omit<UpdateProjectBody, 'version'>, fallback: string) => Promise<void> {
-  return async (body, fallback): Promise<void> => {
-    let next: ProjectDetail;
-    try {
-      next = await projectsApi.updateProject(project.id, { ...body, version: project.version });
-    } catch (failure) {
-      throw new Error(errorMessage(failure, fallback));
-    }
-    onChange(next);
-  };
+/** What every editable fact of the Overview is drawn with. */
+interface FactProps extends Pick<ProjectTabProps, 'project' | 'onChange'> {
+  /** The operator may write the Project, and no override locks the fact. */
+  readonly canEdit: boolean;
+  /** An override's label, in place of the tab's own. */
+  readonly label?: string | undefined;
+  /** An override's help: behind a help tip beside the fact, describing its *Edit* button and its control. */
+  readonly help?: string | undefined;
 }
 
 /**
@@ -88,14 +87,15 @@ function useProjectUpdate(
  * what it means now and who is listed; a writer's pencil opens the three
  * choices with *Save* and *Cancel* (issue #1525, WORK-03).
  */
-function VisibilityFact({ project, onChange }: Pick<ProjectTabProps, 'project' | 'onChange'>): ReactNode {
+function VisibilityFact({ project, onChange, canEdit, label, help }: FactProps): ReactNode {
   const t = useTranslation('projects');
   const update = useProjectUpdate(project, onChange);
   return (
     <InlineEdit<VisibilityValue>
-      label={t('visibility.section')}
+      label={label ?? t('visibility.section')}
       group
-      canEdit={project.permissions.canWrite}
+      canEdit={canEdit}
+      {...(help === undefined ? {} : { help })}
       display={
         <div className="space-y-1">
           <p>{t(`visibility.option.${project.visibility}`)}</p>
@@ -114,8 +114,15 @@ function VisibilityFact({ project, onChange }: Pick<ProjectTabProps, 'project' |
       initial={(): VisibilityValue => valueOf(project)}
       unchanged={(draft): boolean => sameValue(draft, valueOf(project))}
       save={(draft): Promise<void> => update(visibilityBody(draft), t('visibility.error'))}
-      editor={({ id, labelId, draft, setDraft, busy }): ReactNode => (
-        <VisibilityControl id={id} labelledBy={labelId} value={draft} disabled={busy} onChange={setDraft} />
+      editor={({ id, labelId, draft, setDraft, busy, describedBy }): ReactNode => (
+        <VisibilityControl
+          id={id}
+          labelledBy={labelId}
+          value={draft}
+          disabled={busy}
+          onChange={setDraft}
+          {...(describedBy === undefined ? {} : { describedBy })}
+        />
       )}
     />
   );
@@ -128,7 +135,7 @@ function VisibilityFact({ project, onChange }: Pick<ProjectTabProps, 'project' |
  * document, `@@@` a Product; Ctrl/Cmd + Enter saves). A person newly
  * mentioned is told by the server.
  */
-function DescriptionFact({ project, onChange }: Pick<ProjectTabProps, 'project' | 'onChange'>): ReactNode {
+function DescriptionFact({ project, onChange, canEdit, label, help }: FactProps): ReactNode {
   const t = useTranslation('projects');
   const update = useProjectUpdate(project, onChange);
   const { kinds, lookups } = useProjectReferences({
@@ -137,8 +144,9 @@ function DescriptionFact({ project, onChange }: Pick<ProjectTabProps, 'project' 
   });
   return (
     <InlineEdit<string>
-      label={t('overview.description')}
-      canEdit={project.permissions.canWrite}
+      label={label ?? t('overview.description')}
+      canEdit={canEdit}
+      {...(help === undefined ? {} : { help })}
       display={
         project.description.trim() ? (
           <ReferenceText text={project.description} references={project.references} />
@@ -149,7 +157,7 @@ function DescriptionFact({ project, onChange }: Pick<ProjectTabProps, 'project' 
       initial={(): string => project.description}
       unchanged={(draft): boolean => draft === project.description}
       save={(draft): Promise<void> => update({ description: draft }, t('overview.descriptionError'))}
-      editor={({ id, draft, setDraft, busy, errorId, submit }): ReactNode => (
+      editor={({ id, draft, setDraft, busy, errorId, describedBy, submit }): ReactNode => (
         <ReferenceField
           id={id}
           value={draft}
@@ -161,7 +169,8 @@ function DescriptionFact({ project, onChange }: Pick<ProjectTabProps, 'project' 
           disabled={busy}
           rows={5}
           autoFocus
-          {...(errorId ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
+          {...(errorId ? { 'aria-invalid': true } : {})}
+          {...(describedBy ? { 'aria-describedby': describedBy } : {})}
           onSubmitShortcut={submit}
         />
       )}
@@ -170,20 +179,21 @@ function DescriptionFact({ project, onChange }: Pick<ProjectTabProps, 'project' 
 }
 
 /** The start date, edited in place; a Project always has one, so it cannot be cleared. */
-function StartDateFact({ project, onChange }: Pick<ProjectTabProps, 'project' | 'onChange'>): ReactNode {
+function StartDateFact({ project, onChange, canEdit, label, help }: FactProps): ReactNode {
   const t = useTranslation('projects');
   const { language } = useAppLanguage();
   const update = useProjectUpdate(project, onChange);
   return (
     <InlineEdit<string>
-      label={t('overview.startOn')}
-      canEdit={project.permissions.canWrite}
+      label={label ?? t('overview.startOn')}
+      canEdit={canEdit}
+      {...(help === undefined ? {} : { help })}
       display={calendarDateLabel(project.startOn, language)}
       initial={(): string => project.startOn}
       validate={(draft): string | null => (draft === '' ? t('overview.startOnRequired') : null)}
       unchanged={(draft): boolean => draft === project.startOn}
       save={(draft): Promise<void> => update({ startOn: draft }, t('overview.startOnError'))}
-      editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
+      editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
         <Input
           id={id}
           type="date"
@@ -191,7 +201,7 @@ function StartDateFact({ project, onChange }: Pick<ProjectTabProps, 'project' | 
           value={draft}
           disabled={busy}
           aria-invalid={errorId !== undefined}
-          aria-describedby={errorId}
+          aria-describedby={describedBy}
           onChange={(event): void => setDraft(event.target.value)}
         />
       )}
@@ -200,9 +210,109 @@ function StartDateFact({ project, onChange }: Pick<ProjectTabProps, 'project' | 
 }
 
 /**
+ * The Overview's facts as the declared form `project.edit`
+ * (`specs/193-admin-form-extensions/` T143; FR-016, FR-080, D-300.64,
+ * D-300.67).
+ *
+ * The tab edits each fact **where it is shown, on its own** (issue #1525,
+ * WORK-03): there is no form and no one Save. The declared form lays the
+ * facts out with the effective overrides — a relabelled, explained, moved,
+ * hidden or locked fact — and the slot fields of present modules at their
+ * anchors, and each fact keeps its own `InlineEdit` and its own `PATCH`, as
+ * before. With no override and no slot, every fact is the one it was.
+ *
+ * Each slot field is edited like a fact too (D-300.59, the kit's inline mode,
+ * `field-slots.md` §3.1): its own *Save* sends its one value as the `PATCH`'s
+ * `extensions` (`projects.project.update` with no field of the Project
+ * changed, D-300.65) under the `version` on screen, and the answer, read with
+ * the rendered modules (`?extensions=`), is put on screen. A refusal is the
+ * slot's inline error; a conflict reads the Project again and keeps the draft.
+ */
+function OverviewFacts({ project, onChange }: Pick<ProjectTabProps, 'project' | 'onChange'>): ReactNode {
+  const tCore = useTranslation('core');
+  const { failed, onModules } = useContext(ProjectExtensionsContext);
+  const canWrite = project.permissions.canWrite;
+  // `useProjectUpdate`'s 409 handling — the Project read again, the conflict
+  // sentence, the draft kept — with any other refusal kept whole, so the kit
+  // says it at the slot field its `details[]` names.
+  const update = useProjectUpdate(project, onChange, { keepRefusal: true });
+  const stored = { description: project.description, startOn: project.startOn, visibility: project.visibility };
+  const declared = useDeclaredForm({
+    form: PROJECT_FORMS.edit,
+    fieldSet: PROJECT_FIELD_SET,
+    recordId: project.id,
+    values: stored,
+    initialValues: stored,
+    // Each fact saves itself; nothing is staged in the form.
+    onChange: () => undefined,
+    extensions: project.extensions ?? null,
+    ...(failed ? { extensionsFailed: true } : {}),
+    readOnly: !canWrite,
+    slotSave: {
+      mode: 'inline',
+      save: (moduleId, key, value) =>
+        update({ extensions: { [moduleId]: { [key]: value } } }, tCore('common.inlineEdit.error')),
+    },
+    render: {
+      description: {
+        field: (p) => (
+          <DescriptionFact
+            project={project}
+            onChange={onChange}
+            canEdit={canWrite && !p.readOnly}
+            label={p.labelOverride}
+            help={p.helpOverride}
+          />
+        ),
+      },
+      startOn: {
+        field: (p) => (
+          <StartDateFact
+            project={project}
+            onChange={onChange}
+            canEdit={canWrite && !p.readOnly}
+            label={p.labelOverride}
+            help={p.helpOverride}
+          />
+        ),
+      },
+      visibility: {
+        field: (p) => (
+          <VisibilityFact
+            project={project}
+            onChange={onChange}
+            canEdit={canWrite && !p.readOnly}
+            label={p.labelOverride}
+            help={p.helpOverride}
+          />
+        ),
+      },
+    },
+  });
+
+  // The modules whose slots the form renders: the page reads the Project with them.
+  const modules = declared.extensionModules.join(',');
+  useEffect(() => {
+    onModules(modules);
+  }, [modules, onModules]);
+
+  return (
+    <DeclaredFormProvider form={PROJECT_FORMS.edit} declared={declared}>
+      <div className="space-y-4">
+        {/* A slot change discarded with its module, said outside the slot that left. */}
+        <DeclaredFormNotices />
+        {/* Each fact edited where it is shown, as on an Opportunity and a Task (issue #1525, WORK-03). */}
+        <DeclaredFormSection section="overview" />
+      </div>
+    </DeclaredFormProvider>
+  );
+}
+
+/**
  * A Project's *Overview* tab (`contracts/admin-surfaces.md` §2): the
- * description, the start date, who sees the Project, the Members by Role and
- * the custom fields (User Story 9) — for somebody who may read their
+ * description, the start date, who sees the Project — the declared form
+ * `project.edit`, with the slot fields of present modules — the Members by
+ * Role and the custom fields (User Story 9) — for somebody who may read their
  * definitions, editable by a writer.
  */
 export function OverviewTab({ project, onChange }: ProjectTabProps): ReactNode {
@@ -212,12 +322,7 @@ export function OverviewTab({ project, onChange }: ProjectTabProps): ReactNode {
   return (
     <div className="space-y-6">
       <div className="grid gap-6 md:grid-cols-2">
-        <div className="space-y-4">
-          {/* Each fact edited where it is shown, as on an Opportunity and a Task (issue #1525, WORK-03). */}
-          <DescriptionFact project={project} onChange={onChange} />
-          <StartDateFact project={project} onChange={onChange} />
-          <VisibilityFact project={project} onChange={onChange} />
-        </div>
+        <OverviewFacts project={project} onChange={onChange} />
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">{t('overview.members')}</h3>
           {groups.length === 0 ? (

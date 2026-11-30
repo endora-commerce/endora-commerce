@@ -138,7 +138,7 @@ describe('the writers projects registers (T046, I-5)', () => {
 describe('the seal holds the registrations to the declaration (I-5, D-300.64)', () => {
   /**
    * Seal one composition of `projects`' forms alone: the set, the create
-   * form, and these writers, registered through `ctx.fieldSets` as the
+   * and edit forms, and these writers, registered through `ctx.fieldSets` as the
    * module's `registerModule` does — composed by the test kit, which mounts
    * the form registry a root mounts (D-300.30).
    */
@@ -149,7 +149,7 @@ describe('the seal holds the registrations to the declaration (I-5, D-300.64)', 
     try {
       composed.formRegistry.seal({
         fieldSets: [{ moduleId: 'projects', set }],
-        adminForms: [{ moduleId: 'projects', form: PROJECT_FORMS.create }],
+        adminForms: Object.values(PROJECT_FORMS).map((form) => ({ moduleId: 'projects', form })),
         formOverrides: [],
         inputControls: [],
         hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'projects', ...declaration })),
@@ -176,10 +176,10 @@ describe('the seal holds the registrations to the declaration (I-5, D-300.64)', 
   });
 });
 
-describe('the manifest declares the field set and the create form (FR-080)', () => {
-  it('declares the field set and the form the create page renders', () => {
+describe('the manifest declares the field set and both forms (FR-080)', () => {
+  it('declares the field set, the form the create page renders and the form the Project page renders (T143)', () => {
     expect(manifest.fieldSets).toEqual([PROJECT_FIELD_SET]);
-    expect(manifest.adminForms).toEqual([PROJECT_FORMS.create]);
+    expect(manifest.adminForms).toEqual([PROJECT_FORMS.create, PROJECT_FORMS.edit]);
   });
 
   it('keeps the create and update bodies as the custom-field writes the routes take', () => {

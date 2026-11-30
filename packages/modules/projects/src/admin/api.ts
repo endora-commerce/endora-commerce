@@ -161,6 +161,11 @@ function listQuery(params: ProjectListParams): string {
   return tail ? `?${tail}` : '';
 }
 
+/** `?extensions=<moduleId>[,…]` for a list of modules, nothing for none. */
+function extensionsQuery(extensions: string): string {
+  return extensions === '' ? '' : `?extensions=${encodeURIComponent(extensions)}`;
+}
+
 function data<T>(promise: Promise<{ data: T }>): Promise<T> {
   return promise.then((envelope) => envelope.data);
 }
@@ -172,8 +177,13 @@ export const projectsApi = {
     return apiClient.get<ProjectListResponse>(`${BASE}${listQuery(params)}`);
   },
 
-  getProject(id: string): Promise<ProjectDetail> {
-    return data(apiClient.get<{ data: ProjectDetail }>(`${BASE}/${id}`));
+  /**
+   * `extensions` — the modules whose slot fields the Project page renders,
+   * comma-separated (`specs/193-admin-form-extensions/` D-300.1); empty or
+   * absent, the read is the one it always was.
+   */
+  getProject(id: string, extensions = ''): Promise<ProjectDetail> {
+    return data(apiClient.get<{ data: ProjectDetail }>(`${BASE}/${id}${extensionsQuery(extensions)}`));
   },
 
   createProject(body: CreateProjectBody): Promise<ProjectDetail> {
@@ -183,9 +193,11 @@ export const projectsApi = {
   /**
    * Title, description, value, start date and who sees the Project, against
    * the `version` read; 409 `PROJECT_CHANGED` when somebody changed it since.
+   * `extensions`, as on {@link getProject}: the answer then carries the
+   * rendered modules' values (`field-slots.md` §4).
    */
-  updateProject(id: string, body: UpdateProjectBody): Promise<ProjectDetail> {
-    return data(apiClient.patch<{ data: ProjectDetail }>(`${BASE}/${id}`, body));
+  updateProject(id: string, body: UpdateProjectBody, extensions = ''): Promise<ProjectDetail> {
+    return data(apiClient.patch<{ data: ProjectDetail }>(`${BASE}/${id}${extensionsQuery(extensions)}`, body));
   },
 
   /** 409 `PROJECT_HAS_LINKS` while records are linked; the Project's Tasks go with it. */
