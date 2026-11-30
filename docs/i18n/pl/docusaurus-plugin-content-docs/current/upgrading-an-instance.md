@@ -5840,7 +5840,6 @@ Sama aktualizacja:
    gdy pakiety są już w `0.113.0`, usuń przyczynę, a potem uruchom `pnpm install` i
    `pnpm run setup`: ponowne `pnpm run upgrade` zastaje instancję w `0.113.0` i nie instaluje
    pakietów ponownie.
-   <!-- TODO(release): repeat the 0.112.0 → 0.113.0 run of 2026-11-28 on the release branch before the tag. -->
    `setup` stosuje migracje moduł po module, w kolejności zależności modułów, a migracje każdego
    modułu w kolejności ich znaczników czasu:
 
@@ -6383,14 +6382,17 @@ zostają. Blok dokumentacji każdego wycofanego elementu brzmi `@deprecated sinc
 instead`, więc edytor przekreśla każde wywołanie; aby je wypisać, przeszukaj kod pod kątem jedenastu
 nazw portów z lewej kolumny. Zobacz [Powierzchnia kontraktu](./architecture/contract-surface.md).
 
-Ta sekcja została napisana 28 listopada 2026 r. na `master` w `cd124eff0`, przed utworzeniem gałęzi
-wydania, na podstawie changesetów wydania porównanych z jego migracjami, manifestami i kodem; wpisy
+Ta sekcja powstawała od 28 do 30 listopada 2026 r., od `master` w `cd124eff0` do końcowego `master` w
+`8f9c2fc98`, na podstawie changesetów wydania porównanych z jego migracjami, manifestami i kodem; wpisy
 *CLI MikroORM nie jest obsługiwane* i *MikroORM 7* napisały wcześniej pull requesty, które wprowadziły
-każdą zmianę. 28 listopada 2026 r. jedną instancję utworzoną przez `create-endora-commerce@0.112.0`
-zaktualizowano według tych kroków do kandydata 0.113.0 spakowanego z `master` i serwowanego z
-lokalnego rejestru. Oba uruchomienia zakończyły się kodem 0, pięć migracji zostało zastosowanych, a
-API, worker i podgląd panelu się uruchomiły. Edytowane pliki okablowania, moduły nakładkowe,
-storefront i obraz panelu nie były częścią tego przebiegu.
+każdą zmianę. 30 listopada 2026 r. jedną instancję utworzoną przez `create-endora-commerce@0.112.0`
+zaktualizowano według tych kroków do gałęzi wydania `release/version-0.113.0-r2` w `4f1a29eb4`,
+spakowanej i serwowanej z lokalnego rejestru. Oba uruchomienia zakończyły się kodem 0, siedem migracji
+zostało zastosowanych w kolejności z tabeli w kroku 4, drugie uruchomienie przepisało nieedytowane
+okablowanie i usunęło `refuseOverlaySchema`, członek panelu przeszedł kontrolę typów i zbudował się po
+kroku 7, a API, po nim worker, oraz podgląd panelu uruchomiły się bez żadnego ostrzeżenia ani błędu w logu.
+Edytowane pliki okablowania, moduły nakładkowe, storefront i obraz panelu nie były częścią tego
+przebiegu.
 
 #### CLI MikroORM nie jest obsługiwane {#mikro-orm-cli-removed}
 

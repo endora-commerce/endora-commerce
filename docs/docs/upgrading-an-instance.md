@@ -5592,7 +5592,6 @@ The upgrade itself:
    `setup` once the packages are at `0.113.0`, correct the cause, then run `pnpm install` and
    `pnpm run setup`: running `pnpm run upgrade` again finds the instance at `0.113.0` and does not
    install again.
-   <!-- TODO(release): repeat the 0.112.0 → 0.113.0 run of 2026-11-28 on the release branch before the tag. -->
    `setup` applies the migrations module by module, in the order of the modules' dependencies, and
    each module's own in the order of their stamps:
 
@@ -6117,14 +6116,16 @@ kept. The doc block of each deprecated member reads `@deprecated since 0.113.0; 
 your editor strikes each call through; to list them, search your code for the eleven port names in the
 left column. See [The contract surface](./architecture/contract-surface.md).
 
-This section was written on 2026-11-28 against `master` at `cd124eff0`, before the release branch was
-cut, read from the changesets of the release against its migrations, manifests and code; the entries
-*The MikroORM CLI is not supported* and *MikroORM 7* were written earlier, by the pull requests that
-made each change. On 2026-11-28 one instance created from `create-endora-commerce@0.112.0` was
-upgraded with these steps to a 0.113.0 candidate packed from `master` and served from a local
-registry. Both runs exited 0, the five migrations applied, and the API, the worker and the admin
-preview started. Edited wiring files, overlay modules, the storefront and the admin image were not
-part of that run.
+This section was written from 2026-11-28 to 2026-11-30, from `master` at `cd124eff0` to the final
+`master` at `8f9c2fc98`, read from the changesets of the release against its migrations, manifests and
+code; the entries *The MikroORM CLI is not supported* and *MikroORM 7* were written earlier, by the
+pull requests that made each change. On 2026-11-30 one instance created from
+`create-endora-commerce@0.112.0` was upgraded with these steps to the release branch
+`release/version-0.113.0-r2` at `4f1a29eb4`, packed and served from a local registry. Both runs exited
+0, the seven migrations applied in the order of step 4's table, the second run rewrote the unedited
+wiring and removed `refuseOverlaySchema`, the admin member type-checked and built after step 7, and the
+API, then the worker, and the admin preview started with no warning or error logged. Edited wiring files,
+overlay modules, the storefront and the admin image were not part of that run.
 
 #### The MikroORM CLI is not supported {#mikro-orm-cli-removed}
 
