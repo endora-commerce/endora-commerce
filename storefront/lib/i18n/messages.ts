@@ -16,7 +16,7 @@ import type { NamespaceKey } from './messages/define';
  * theme's own keys go in a namespace file of its own under `./messages/`,
  * added to `MESSAGE_NAMESPACES` below; do not replace this file — the
  * release's components name keys only the release's namespaces carry
- * (`docs/docs/upgrading-an-instance.md`, "the message catalogue is split
+ * (`docs/docs/upgrading-an-instance/0.109.0.md`, "the message catalogue is split
  * into namespaces").
  */
 
