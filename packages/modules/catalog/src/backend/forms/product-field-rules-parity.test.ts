@@ -8,7 +8,7 @@ import {
   type ScopeRef,
 } from '@endora-commerce/contracts';
 import type { Command, CommandActor, CommandBus } from '@endora-commerce/platform/commands';
-import { FormRegistry } from '@endora-commerce/platform/composition';
+import { sealedFormRegistry } from '@endora-commerce/test-kit/forms';
 import { manifest } from '../../manifest.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
@@ -39,11 +39,11 @@ import { UrlKeyService, type UrlKeySideEffects } from '../services/url-key.servi
  *
  * Composed the way `composeModules` composes it: `catalog`'s real field set,
  * writer registration and manifest, and a deployment override, sealed into a
- * `FormRegistry`; each writer's check is the one the bus runs first in the
- * action's `beforeCommit` phase, handed the hook data each Command supplies
+ * form registry by the test kit's `sealedFormRegistry`; each writer's check is
+ * the one the bus runs first in the action's `beforeCommit` phase, handed the hook data each Command supplies
  * (built by the Command's own builder; `product-field-set.test.ts` proves the
  * Commands supply it, and the duplicate's copied scopes are read on a real
- * database in `test/contract/catalog/duplicate-field-rules.test.ts`).
+ * database in `backend/test/contract/catalog/duplicate-field-rules.test.ts`).
  */
 
 const P1 = '00000000-0000-4000-8000-0000001931a1';
@@ -67,20 +67,16 @@ const LONG_TEXT = 'A cordless drill with two batteries, a charger and a case.';
 const hookableActions = (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'catalog', ...declaration }));
 
 function ruled(overrides: readonly FieldOverride[], granted: readonly string[] = []) {
-  const forms = new FormRegistry({
+  const forms = sealedFormRegistry({
     permissionChecker: () => ({ hasPermission: async (_admin: string, code: string) => granted.includes(code) }) as never,
-  });
-  forms.registerFieldSets('catalog', [productFieldSetRegistration]);
-  forms.seal({
+    writers: [{ moduleId: 'catalog', registration: productFieldSetRegistration }],
     fieldSets: [{ moduleId: 'catalog', set: PRODUCT_FIELD_SET }],
     adminForms: (manifest.adminForms ?? []).map((form) => ({ moduleId: 'catalog', form })),
     formOverrides: overrides.map((override) => ({ moduleId: 'acme', override })),
-    inputControls: [],
     hookableActions,
     moduleDependencies: { catalog: [], acme: ['catalog'] },
     permissionCodes: [...(manifest.permissions ?? []).map((permission) => permission.code), 'catalog:configure'],
     origins: { catalog: 'core', acme: 'deployment' },
-    installedPackageNames: {},
   });
   /** What the check answers the write: `null` when it lets it through, else the refusal. */
   return async (action: string, data: unknown, actor: CommandActor = ADMIN): Promise<{ statusCode?: number; code?: string; details?: unknown } | null> => {
