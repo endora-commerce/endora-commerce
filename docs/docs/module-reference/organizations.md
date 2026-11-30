@@ -76,6 +76,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `convert-personal-organization` | `/organizations/convert-to-company` | `organizations:convert-to-company` |
 | `merge-organizations` | `/organizations/merge` | `organizations:merge` |
 | `new-organization` | `/organizations/new` | `customers:manage` |
+| `open-moderation-queue` | `/organizations/moderation` | `customers:read` |
 | `open-organizations` | `/organizations` | `customers:read` |
 | `open-record-merges` | `/organizations/merges` | `organizations:merge` |
 | `open-registration-registry-lookup-settings` | `/settings` | `settings:read` |

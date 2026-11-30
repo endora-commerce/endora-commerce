@@ -362,14 +362,14 @@ it is a separate issue (to be filed, D-295 item 7).
 
 ## Phase 10: WP-B polish (MR-2)
 
-- [ ] T060 [P] Document the moderation policy in `packages/modules/organizations/docs/organizations.md`
+- [x] T060 [P] Document the moderation policy in `packages/modules/organizations/docs/organizations.md`
   § *Commercial party and moderation*: the default rule, hold wins, no reject, writing a rule as a
   hold condition (`manual` never approves, D-295 item 6), the worked example from T055, how a
   deployment grants a third-party package's rule, and reasons in the queue. Write it in English and
-  Polish.
-- [ ] T061 Off-state test (XVII) for moderation in `moderation-policy.test.ts`. With the fixture
+  Polish. — The section is *Moderation policy* under *Commercial party and moderation*, with *Writing a rule* and *Granting a third-party package's rule*; the public surface, entities, events, extension points, settings and migrations entries are updated too. Polish twin `docs/i18n/pl/.../modules/organizations.md` re-pinned, and the regenerated module reference (`generated:module-reference/organizations`) translated and re-pinned; `check:docs-translations` findings=0, `check:module-docs` findings=0.
+- [x] T061 Off-state test (XVII) for moderation in `moderation-policy.test.ts`. With the fixture
   contributor switched off, its rule is skipped and listed in `skipped`, and the remaining rules
-  decide. Switched back on, the rule takes part again.
+  decide. Switched back on, the rule takes part again. — In `moderation-policy.test.ts` (`switched off, the rules are skipped and listed; …`), through `registryCache.__setEnabledForTesting`, as 189's off-state test does; the audit entry's `skippedParticipants` is asserted too.
 - [ ] T062 Add a changeset for contracts and organizations. Regenerate the artefacts and run the
   T037 gate. Also run `check:text-budget`, `i18n:hardcoded`, the permission inventory and
   `check:error-translations`.
