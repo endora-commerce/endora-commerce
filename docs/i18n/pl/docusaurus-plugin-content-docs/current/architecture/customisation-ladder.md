@@ -244,14 +244,6 @@ nakładkowy może go pobrać przez `lazyPort` — importując od właściciela w
 `import type`, i wymieniając właściciela w `dependencies` swojego manifestu. Wdrożenie nie może
 natomiast podstawić portu, którego właścicielem jest moduł rdzenia albo pakiet.
 
-:::note Punkty decyzyjne (policy points) jeszcze nie istnieją
-*Punkt decyzyjny* — decyzja zadeklarowana przez właściciela, w której inne moduły biorą udział jako
-uczestnicy — jest wyspecyfikowany na jedno z kolejnych wydań i w tym wydaniu nie istnieje. Gdy się
-pojawi, znajdzie się na tym stopniu: uczestnikami mogą być moduł rdzenia i twoje moduły nakładkowe,
-a zainstalowany pakiet tylko wtedy, gdy twój `divergence.ts` przyzna mu to dla tego jednego punktu.
-Do tego czasu nic na tej stronie się do niego nie odwołuje.
-:::
-
 :::note Jeśli jesteś autorem modułu, który publikuje port
 Kształt opublikowanego portu jest typem kontraktu, nigdy twoją własną klasą; nazwa w kontenerze
 podana w jego bloku dokumentacji jest częścią kontraktu i pilnuje jej kontrola; a **opcjonalna
@@ -263,6 +255,84 @@ publikować port skrojony pod jedno żądanie (zobacz [przewodnik po jądrze](./
 metoda opublikowanego portu należy do [powierzchni kontraktu](./contract-surface.md): zanim zostanie
 usunięta albo zmieniona, jest wycofywana na jedno wydanie.
 :::
+
+### 3b — zadeklarowany punkt decyzyjny {#3b--a-declared-policy-point}
+
+**Mechanizm.** Właściciel deklaruje decyzję jako *punkt decyzyjny* (policy point): publikuje
+referencję punktu z `@endora-commerce/contracts` (`definePolicyPoint`), wpisuje ją do `policyPoints`
+w swoim manifeście i wiąże swoją regułę domyślną przez `ctx.policyPoint`. Ty bierzesz udział przez
+`ctx.policyParticipants([{ id, point, decide }])`, zadeklarowane w `policyContributions` twojego
+manifestu z tym samym punktem i identyfikatorem, z kodami powodów, które mogą nieść twoje werdykty,
+i z jednym zdaniem o tym, o czym uczestnik decyduje.
+
+```ts
+// manifest.ts
+policyContributions: [{
+  point: 'organizations.moderation', id: 'registry-confirmed',
+  reasonCodes: ['registry_confirmed', 'registry_not_confirmed'],
+  reason: 'Holds a new business whose tax ID the public registry did not confirm, so a person checks it.',
+}],
+
+// backend.ts
+ctx.policyParticipants([{
+  id: 'registry-confirmed',
+  point: ORGANIZATION_POLICY_POINTS.moderation,
+  decide: (input) =>
+    input.registryLookup.outcome === 'validated'
+      ? { verdict: 'approve', reasonCode: 'registry_confirmed' }
+      : { verdict: 'hold', reasonCode: 'registry_not_confirmed' },
+}]);
+```
+
+Sposób łączenia wybrał właściciel. Punkt **`commutative`** ocenia każdego uczestnika niezależnie i
+łączy werdykty opublikowaną regułą właściciela, więc kolejność nie ma znaczenia. Punkt **`chain`**
+uruchamia najpierw regułę domyślną właściciela, a potem każdego uczestnika z poprzednim werdyktem.
+
+**Koszty.** Twoja reguła podlega kontraktowi właściciela: schematom wejścia, werdyktu i decyzji,
+limitowi czasu na uczestnika (500 ms, o ile właściciel nie ustalił inaczej) i kodom powodów, które
+zadeklarowałeś. Uczestnik, który rzuci wyjątek, przekroczy czas, zwróci nieprawidłowy werdykt albo
+spróbuje coś zapisać, liczy się jako nieudany, a punkt traktuje go tak, jak zadeklarował właściciel —
+werdyktem zastępczym albo odmową decyzji. Dołącz `expectPolicyParticipantConformance` z
+`@endora-commerce/test-kit/policies` razem ze swoimi pakietami tłumaczeń, żeby aktualizacja zmieniająca
+kontrakt właściciela czerwieniła twoje testy, a nie produkcję.
+
+**Tracisz.** Zapis. Uczestnik decyduje i nigdy niczego nie zapisuje: `CommandBus.run` i
+`EventBus.emit` odmawiają w jego trakcie, a decyzję stosuje właściciel własnym poleceniem, audytowanym
+jak zawsze.
+
+**Kto.** Moduł rdzenia i moduły nakładkowe twojego wdrożenia. Zainstalowany pakiet zewnętrzny tylko
+dla punktu, który przyzna mu twój `divergence.ts` — po identyfikatorze modułu **i** nazwie
+zainstalowanego pakietu, z uzasadnieniem:
+
+```ts
+policyParticipantGrants: {
+  'organizations.moderation': [{
+    moduleId: 'acme_credit_check',
+    packageName: '@acme/endora-credit-check',
+    reason:
+      'Holds a new business whose credit score from the bureau this shop contracts is below the ' +
+      'threshold agreed with finance, so a person reviews it before it can order on terms.',
+  }],
+},
+```
+
+Bez tego wpisu kompozycja odmawia i wskazuje pole. Wpis dopuszcza pakiet do tego jednego punktu i
+niczego więcej nie zmienia: pakiet nadal jest pakietem, nadal nie może dekorować i nadal może
+dostarczać tylko middleware `observe`. Wpis, który niczego nie opisuje — punkt, którego nie deklaruje
+żaden skomponowany moduł, moduł niezainstalowany albo niebędący pakietem zewnętrznym, inna nazwa
+zainstalowanego pakietu albo pakiet, który już nie bierze udziału w punkcie — **zatrzymuje start**, dopóki
+go nie usuniesz, żeby nieaktualny wpis nie mógł później po cichu dopuścić innego pakietu.
+
+**Kolejność w punkcie `chain`.** Najpierw według warstwy pochodzenia: uczestnicy rdzenia, potem
+dopuszczone pakiety, potem uczestnicy twojego wdrożenia, którzy mają ostatnie słowo. W obrębie warstwy
+moduł działa po każdym module, od którego zależy; dwa moduły, których nic nie porządkuje, zatrzymują
+kompozycję, dopóki twój `divergence.ts` nie uszereguje ich w `policyOrder['<punkt>']`. Uczestnik
+wyłączonego modułu jest pomijany przy każdej ocenie i bierze udział znowu po włączeniu, bez restartu.
+
+**Gdzie to przeczytasz.** Każdy udział to wpis `policy-participant` w twoim raporcie rozbieżności, a
+każde dopuszczenie — wpis `policy-participant-grant`, oba na tym stopniu; ekran platformy *Punkty
+decyzyjne* i `module:status` wymieniają każdego uczestnika z jego pochodzeniem. Zobacz
+[przewodnik po jądrze](./kernel.md#policy-points).
 
 ---
 

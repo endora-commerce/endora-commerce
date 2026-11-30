@@ -234,18 +234,18 @@ it is a separate issue (to be filed, D-295 item 7).
 
 ## Phase 6: WP-A polish (MR-1)
 
-- [ ] T034 Amend `.specify/memory/constitution.md` Principle XV, adding declared policy
+- [x] T034 Amend `.specify/memory/constitution.md` Principle XV, adding declared policy
   participants to the bounded overridable surface (FR-020), with a third-party package admitted only
   by a per-point grant in the deployment's declaration. Include the Sync Impact Report and the
   version bump. Rebase on 189's XIII and XV sentences (owner answer 9: 189 adds them, 190 rewrites
-  XV around them). Update dependent templates if their text names the surface.
-- [ ] T035 [P] Add *Rung 3b — a declared policy point* to `docs/docs/architecture/customisation-ladder.md`,
+  XV around them). Update dependent templates if their text names the surface. — 4.8.0 → 4.9.0 (the plan's 4.3.0 → 4.4.0 predates 189, 193 and 187's amendments; master held 4.8.0 after #2091). Status PROPOSED, awaiting the owner. 189's XIII/XV sentences were already in the text; the "Trust follows origin" bullet already covers a per-point grant and is not edited. No template names the surface.
+- [x] T035 [P] Add *Rung 3b — a declared policy point* to `docs/docs/architecture/customisation-ladder.md`,
   and add a *Policy points* section to `docs/docs/architecture/kernel.md`, both in English and
   Polish (`docs/docs/contributing/documentation-i18n.md`). Both explain the origin tiers and the
   package grant, with the §9 example and the stale-grant refusal. Add a short pointer in
-  `specs/conventions/module-composition.md`, which is the one home for composing a module.
-- [ ] T036 Add changesets for contracts, platform, test-kit, cli and admin-shell
-  (`specs/conventions/release-intent.md`).
+  `specs/conventions/module-composition.md`, which is the one home for composing a module. — Rung 3b replaces the ladder's "Policy points are not built yet" note, after rung 3's port-author note. Both pages re-pinned; `check:docs-translations` findings=0.
+- [x] T036 Add changesets for contracts, platform, test-kit, cli and admin-shell
+  (`specs/conventions/release-intent.md`). — Also `@endora-commerce/mod-i18n` (minor), whose manifest and bundles changed. All minor: every package is in `0.x` (D-225).
 - [ ] T037 Regenerate the artefacts: `composer:generate`, `manifests:generate` and
   `pnpm install --lockfile-only`. Run the gate: `pnpm -r run typecheck`, `pnpm -r run lint`,
   `pnpm --filter backend run test:unit:fast`, `pnpm --filter '!backend' run test`,

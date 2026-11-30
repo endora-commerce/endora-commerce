@@ -259,15 +259,6 @@ nothing of the owner but `ports.ts`, with `import type`, and naming the owner in
 its manifest `dependencies`. What a deployment cannot do is substitute a port a
 core module or a package owns.
 
-:::note Policy points are not built yet
-A *policy point* — a decision an owner declares, which other modules take part in
-as participants — is specified for a later release and does not exist in this
-one. When it lands, it sits on this rung: a core module and your overlay modules
-may be participants, and an installed package only with a grant your
-`divergence.ts` gives it for that one point. Until then, nothing on this page
-refers to it.
-:::
-
 :::note If you are the module author publishing one
 A published port's shape is a contract type, never your own class; the container
 name in its doc block is contract and a check holds you to it; and an **optional
@@ -281,6 +272,88 @@ A **write** port is the port of its aggregate — extend the aggregate's
 the [contract surface](./contract-surface.md): it is deprecated for a release
 before it is removed or changed.
 :::
+
+### 3b — a declared policy point {#3b--a-declared-policy-point}
+
+**Mechanism.** The owner declares a decision as a *policy point*: it publishes the
+point's ref from `@endora-commerce/contracts` (`definePolicyPoint`), lists it in
+its manifest's `policyPoints`, and binds its default rule with `ctx.policyPoint`.
+You take part with `ctx.policyParticipants([{ id, point, decide }])`, declared in
+your manifest's `policyContributions` with the same point and id, the reason codes
+your verdicts may carry and one sentence on what the participant decides.
+
+```ts
+// manifest.ts
+policyContributions: [{
+  point: 'organizations.moderation', id: 'registry-confirmed',
+  reasonCodes: ['registry_confirmed', 'registry_not_confirmed'],
+  reason: 'Holds a new business whose tax ID the public registry did not confirm, so a person checks it.',
+}],
+
+// backend.ts
+ctx.policyParticipants([{
+  id: 'registry-confirmed',
+  point: ORGANIZATION_POLICY_POINTS.moderation,
+  decide: (input) =>
+    input.registryLookup.outcome === 'validated'
+      ? { verdict: 'approve', reasonCode: 'registry_confirmed' }
+      : { verdict: 'hold', reasonCode: 'registry_not_confirmed' },
+}]);
+```
+
+The owner chose the combiner. A **`commutative`** point evaluates every
+participant independently and combines the verdicts with the owner's published
+rule, so order means nothing. A **`chain`** point runs the owner's default first,
+then each participant with the previous verdict.
+
+**Costs.** Your rule is held to the owner's contract: its input, verdict and
+decision schemas, a time budget per participant (500 ms unless the owner says
+otherwise), and the reason codes you declared. A participant that throws, runs out
+of time, returns an invalid verdict or tries to write counts as failed, and the
+point treats it as its owner declared — a substitute verdict, or a refused
+decision. Ship `expectPolicyParticipantConformance` from
+`@endora-commerce/test-kit/policies` with your bundles, so an upgrade that changes
+the owner's contract turns your tests red instead of your production.
+
+**Loses.** Writing. A participant decides and never writes: `CommandBus.run` and
+`EventBus.emit` refuse inside it, and the owner applies the decision with its own
+Command, audited as always.
+
+**Who.** A core module and your deployment's overlay modules. An installed
+third-party package only for a point your `divergence.ts` grants it, by module id
+**and** installed package name, with a reason:
+
+```ts
+policyParticipantGrants: {
+  'organizations.moderation': [{
+    moduleId: 'acme_credit_check',
+    packageName: '@acme/endora-credit-check',
+    reason:
+      'Holds a new business whose credit score from the bureau this shop contracts is below the ' +
+      'threshold agreed with finance, so a person reviews it before it can order on terms.',
+  }],
+},
+```
+
+Without the grant, composition refuses and names the field. The grant admits the
+package to that one point and changes nothing else: it is still a package, still
+cannot decorate, and is still `observe`-only for command middleware. A grant that
+describes nothing — a point no composed module declares, a module that is not
+installed or is not a third-party package, a different installed package name, or
+a package that no longer takes part in the point — **refuses the boot** until you
+remove it, so a stale grant cannot quietly admit a different package later.
+
+**Order on a `chain` point.** By origin tier first: core participants, then
+granted packages, then your deployment's, which have the last word. Within a
+tier, a module runs after every module it depends on; two modules nothing orders
+refuse composition until your `divergence.ts` ranks them in
+`policyOrder['<point>']`. A switched-off module's participant is skipped at each
+evaluation and takes part again when it is switched on, with no restart.
+
+**Where you read it.** Each participation is a `policy-participant` entry of your
+divergence report and each grant a `policy-participant-grant` entry, both on this
+rung; the platform's *Policy points* screen and `module:status` list every
+participant with its origin. See [the kernel guide](./kernel.md#policy-points).
 
 ---
 
