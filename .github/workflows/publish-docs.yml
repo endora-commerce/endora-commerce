@@ -1,4 +1,10 @@
-# The documentation site, published from `master` after an approval.
+# The documentation site, published from the release tag after an approval.
+#
+# The live site is the latest release, never `master` between two: the version
+# the navbar shows (read from `packages/platform/package.json` at build time)
+# and the pages under it describe the same tree. It used to run on every push
+# to `master`, and the owner approved only the run of the release merge; the
+# trigger now says what those approvals already did.
 #
 # 129 T046b: the Actions twin of GitLab's `publish:docs`, whose reasoning is
 # above that job in `.gitlab-ci.yml` and in
@@ -29,13 +35,33 @@
 # The host layout is the one `deploy/README.md` § The documentation site
 # describes: the web server's root is `$DOCS_DEPLOY_PATH/current`.
 #
+# ## When it runs
+#
+# On the push of a release tag — `vX.Y.Z`, the pattern `release.yml` keys the
+# GitHub release on — and on a manual dispatch **started from such a tag**
+# ("Use workflow from" → Tags → `vX.Y.Z`). The dispatch takes no input: a
+# `tag` input would put a second ref in the run, checked out and validated by
+# steps, beside the `github.ref` the job guard and the environment's
+# deployment rule both judge. With one ref, all three judge the same thing.
+#
+# A dispatch re-publishes the **latest** release (a lost host, a failed
+# transfer). It cannot roll back: `publish-docs.sh` declines an older commit
+# than the live one, and a tag cut before this file changed carries a version
+# of it whose guard admits only `master`. A rollback is the host-side swap in
+# `deploy/README.md` § Rolling back a publication.
+#
 # ## Why no fork can reach the key
 #
-#   * the only triggers are a push to `master` and a manual dispatch, and every
-#     job runs only when the ref is `master`;
+#   * the only triggers are the push of a release tag and a manual dispatch,
+#     and every job runs only when the ref is a tag starting `v`; the build
+#     job's first step then refuses a name that is not `vX.Y.Z` and a commit
+#     `origin/master` does not contain, so a tag on an unmerged branch
+#     publishes nothing. That step lives in the file the tag carries, so it
+#     stops a mistake, not an adversary: pushing a tag already takes write
+#     access, and what no tag can rewrite is the next point;
 #   * the key and the host coordinates are secrets of the `docs` environment,
-#     whose required reviewer is the owner and whose deployment branch is
-#     `master`; only the deploy job names it;
+#     whose required reviewer is the owner and whose deployment tag rule is
+#     `v*`; only the deploy job names it;
 #   * the build job runs the repository's own scripts and every dependency's
 #     install hooks, so it holds no secret at all;
 #   * top-level permissions are empty and each job reads the repository only;
@@ -44,41 +70,29 @@
 #
 # ## What the owner configures before the first run
 #
-# Environment `docs` — required reviewer, deployment branch `master`, and five
-# secrets: `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `DEPLOY_HOST`, `DEPLOY_USER`,
-# `DOCS_DEPLOY_PATH`. No hostname or path is written in this file.
+# Environment `docs` — required reviewer, deployment tag rule `v*` (Settings →
+# Environments → docs → Deployment branches and tags → Selected branches and
+# tags → Add rule → Ref type: Tag, pattern `v*`; the former `master` branch rule
+# admits no run now and is removed), and five secrets: `SSH_PRIVATE_KEY`,
+# `SSH_KNOWN_HOSTS`, `DEPLOY_HOST`, `DEPLOY_USER`, `DOCS_DEPLOY_PATH`. Without
+# the tag rule GitHub rejects the deploy job before the reviewer sees it. No
+# hostname or path is written in this file.
 
 name: publish:docs
 
 on:
   push:
-    branches: [master]
-    # `build-docs.yml`'s pull_request list, with this file in its own place.
-    paths:
-      - 'docs/**/*'
-      - 'docs/static/**/*'
-      - 'docs/translation-cache/**/*'
-      - 'docs/i18n/**/*'
-      - 'docs/locales.config.json'
-      - 'docs/translation-skip.json'
-      - 'packages/modules/*/docs/**/*'
-      - 'backend/scripts/generate-composer.ts'
-      - 'backend/scripts/check-docs-translations.ts'
-      - 'backend/scripts/verify-docs-build.ts'
-      - 'specs/133-docs-site-publication/url-inventory.txt'
-      - 'specs/133-docs-site-publication/redirect-map.txt'
-      - 'backend/scripts/lib/docs-*.ts'
-      - 'packages/cli/src/lib/module-docs.ts'
-      - 'packages/cli/src/lib/docs-artefacts.ts'
-      - 'deploy/publish-docs.sh'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/publish-docs.yml'
+    # `release.yml`'s pattern: the tag that cuts the GitHub release. No branch
+    # and no path filter — a release publishes whatever its tree holds.
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
 
 permissions: {}
 
 # One publication at a time, and one in flight is never cancelled. A newer
-# commit queued behind it still wins: the host script orders by commit time.
+# release queued behind it still wins: the host script orders by commit time,
+# and every release tag is on `master`, so a later release is a later commit.
 concurrency:
   group: publish-docs
   cancel-in-progress: false
@@ -86,7 +100,7 @@ concurrency:
 jobs:
   build:
     name: publish:docs:build
-    if: github.ref == 'refs/heads/master'
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -95,7 +109,22 @@ jobs:
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          # `origin/master`, so the next step can ask whether it holds the tag.
+          fetch-depth: 0
           persist-credentials: false
+      - name: refuse anything but a release tag on master
+        # An expression has no regex, so the job guard can only say "a tag
+        # starting with v"; this is the exact shape, and the ancestry. Before
+        # the install, so a refused ref runs no dependency's code.
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is not a release tag (vX.Y.Z); the documentation site publishes releases only"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::$GITHUB_REF_NAME ($(git rev-parse HEAD)) is not on master; a tag on an unmerged commit does not publish"
+            exit 1
+          fi
       # actions/setup-node v7.0.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -124,7 +153,7 @@ jobs:
 
   deploy:
     name: publish:docs
-    if: github.ref == 'refs/heads/master'
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
