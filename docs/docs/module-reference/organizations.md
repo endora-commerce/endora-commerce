@@ -86,7 +86,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Name | Type |
 | --- | --- | --- |
 | `organizations.hierarchy.credit_inheritance_mode` | Credit inheritance mode (organization hierarchy) | `string` |
-| `organizations.moderation.mode` | Moderation mode for new Organizations | `string` |
+| `organizations.moderation.mode` | Moderation default rule for new Organizations | `string` |
 | `organizations.notifications.new_registration_recipients` | New Organization registration — email recipients | `json` |
 | `organizations.registration.gus_credentials` | Registration — GUS REGON credentials | `credential_ref` |
 | `organizations.registration.registry_lookup_enabled` | Registration — company registry lookup | `boolean` |

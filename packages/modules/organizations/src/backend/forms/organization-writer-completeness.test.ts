@@ -389,6 +389,8 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization.tax_id_scope.set': 'The platform’s tax-ID scope policy row, not an Organization.',
   'organization.merge.cancel': 'The merge record’s state; nothing on either Organization changes (192 FR-011).',
   'organization.merge.resume': 'The merge record’s state and its failed step; nothing on either Organization changes (192 FR-008).',
+  'organization.moderation.record_evaluation':
+    'A moderation evaluation row, another entity; the approval it may apply is its child `organization.approved`, ledgered above (188).',
   'organization_invitation.create': 'An invitation row, another entity.',
   'organization_invitation.revoke': 'An invitation row, another entity.',
   'organization_role.create': 'An Organization role definition, another entity.',

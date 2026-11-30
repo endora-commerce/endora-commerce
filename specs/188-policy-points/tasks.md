@@ -257,47 +257,47 @@ it is a separate issue (to be filed, D-295 item 7).
 
 **Goal**: with no contributed rule, outcomes are identical to the previous release.
 
-- [ ] T038 [P] [US2] Failing tests in `packages/contracts/src/organizations.moderation-policy.test.ts`:
+- [x] T038 [P] [US2] Failing tests in `packages/contracts/src/organizations.moderation-policy.test.ts`:
   - schemas, and no `reject` value;
   - `combine` (hold wins, reasons of the winners, `codeOwner` for substitutes);
-  - `expectCommutativeCombine` over the sample sets.
-- [ ] T039 [P] [US2] Failing tests in
+  - `expectCommutativeCombine` over the sample sets. — ADAPTED: the schemas and `combine` are tested in `packages/contracts/src/organizations.moderation-policy.test.ts`; the `expectCommutativeCombine` proof is in `packages/modules/organizations/src/backend/services/organization-moderation-service.test.ts`, because `@endora-commerce/contracts` cannot depend on `@endora-commerce/test-kit` (the kit depends on it). The helper permutes the outcomes it is given, so `combine` now sorts its winners itself instead of relying on the evaluator's order: the contract's combine was order-independent only behind the evaluator.
+- [x] T039 [P] [US2] Failing tests in
   `packages/modules/organizations/src/backend/services/organization-moderation-service.test.ts`.
   The default rule maps `auto` to `mode_auto`, `manual` to `mode_manual`, and an unreadable setting
   to `default_unreadable`. The reactor skips missing organizations and organizations that are not
-  pending.
-- [ ] T040 [P] [US2] Failing tests in
+  pending. — The file also holds the reactor's input-building tests and the commutativity proof (T038).
+- [x] T040 [P] [US2] Failing tests in
   `packages/modules/organizations/src/backend/commands/record-moderation-evaluation.command.test.ts`:
   - one transaction;
   - the child approve on `approve`, and no approve on `hold`;
   - FR-039 nothing written when the status or version changed;
   - the audit state keys a subset of `ORGANIZATIONS_AUDIT_KEYS`;
-  - the sentinel test with `expectNoAuditValues`.
-- [ ] T041 [P] [US2] Failing integration test in
+  - the sentinel test with `expectNoAuditValues`. — Uses `expectNoAuditValues` from `@endora-commerce/test-kit/audit` and the module's `ORGANIZATION_AUDIT_KEYS` (the task's `ORGANIZATIONS_AUDIT_KEYS`).
+- [x] T041 [P] [US2] Failing integration test in
   `backend/test/integration/organizations/moderation-policy.test.ts`:
   - parity for `auto` (approved by the `system` actor with source `organizations.moderation`,
     approval mail, `status_changed`) and for `manual` (pending);
   - one evaluation row each;
-  - no rejection under any configuration.
-- [ ] T042 [US2] Add `ORGANIZATION_POLICY_POINTS.moderation` and the moderation schemas to
-  `packages/contracts/src/organizations.ts`.
-- [ ] T043 [US2] Declare `policyPoints` in `packages/modules/organizations/src/manifest.ts`.
+  - no rejection under any configuration. — `setupBackendServer()` on bare core; the approval mail is asserted on the `email_deliveries` row whose message id is `organization.approved.<id>.<version>`.
+- [x] T042 [US2] Add `ORGANIZATION_POLICY_POINTS.moderation` and the moderation schemas to
+  `packages/contracts/src/organizations.ts`. — ADAPTED: the ref, the moderation schemas, the admin read schemas and the resolved-event type are in a new `packages/contracts/src/organizations.moderation-policy.ts`, exported from the barrel (the contract says "beside `ORGANIZATION_HOOKABLE_ACTIONS`", which lives in its own `organization-hooks.ts`; `organizations.ts` is 2 200 lines). Only `adminOrganizationSchema.moderation` is added to `organizations.ts`.
+- [x] T043 [US2] Declare `policyPoints` in `packages/modules/organizations/src/manifest.ts`.
   Rewrite `settingLabels.organizations.moderation.mode.*` in English and Polish within the text
-  budget (FR-043).
-- [ ] T044 [US2] Create `OrganizationModerationEvaluation` in
+  budget (FR-043). — Also declares `OrganizationModerationEvaluation` as a `kept` reference in the manifest's `merge.participates` (192): a loser's moderation history stays its own. Text budget: en 102, pl 110 characters.
+- [x] T044 [US2] Create `OrganizationModerationEvaluation` in
   `packages/modules/organizations/src/backend/entities/organization-moderation-evaluation.entity.ts`
-  (`@OrgScoped`, `data-model.md` §5). Register it where the module registers entities.
-- [ ] T045 [US2] Create the migration with `pnpm --filter backend run migration:new` in
+  (`@OrgScoped`, `data-model.md` §5). Register it where the module registers entities. — Registered in the `entities` array of `backend/index.ts`; class-level index `organization_moderation_evaluations_latest_idx`.
+- [x] T045 [US2] Create the migration with `pnpm --filter backend run migration:new` in
   `packages/modules/organizations/src/migrations/`, **after #1073 has merged**, following
-  `specs/conventions/module-migrations.md`. Run `composer:generate`.
-- [ ] T046 [US2] Create `record-moderation-evaluation.command.ts`. It runs 186's approve Command as
+  `specs/conventions/module-migrations.md`. Run `composer:generate`. — `20261130T221738_organizations_moderation_evaluations.ts`, scaffolded by `migration:new`; added by hand to the module's `migrations/index.ts` barrel (not generated); `composer:generate` registered it and regenerated `docs/docs/module-reference/organizations.md`.
+- [x] T046 [US2] Create `record-moderation-evaluation.command.ts`. It runs 186's approve Command as
   a child with `source: 'organizations.moderation'` (`contracts/organization-moderation-policy.md`
-  §4).
-- [ ] T047 [US2] Replace `handleNewlyRegistered` with `evaluateModeration(orgId, trigger)` in
+  §4). — The child is `withCallerOptions(makeApproveOrganizationCommand(…), { source })`, the wrapper the port uses. Classified in `organization-writer-completeness.test.ts` as writing no field of the set.
+- [x] T047 [US2] Replace `handleNewlyRegistered` with `evaluateModeration(orgId, trigger)` in
   `organization-moderation-service.ts`. In `index.ts`, wire `ctx.policyPoint`, drop the
   `resolveModerationMode` argument, and run the reactor under
-  `withSystemScope('organizations: evaluate the moderation policy', …)`.
-- [ ] T048 [US2] Translate `organizations.moderation.reason.{mode_auto,mode_manual,default_unreadable,participant_failed}`
+  `withSystemScope('organizations: evaluate the moderation policy', …)`. — The reactor is `evaluateOrganizationModeration` in `services/organization-moderation-policy.ts`; `OrganizationModerationService.evaluateModeration` delegates to it. The constructor's fifth argument is now `ModerationPolicyCollaborators | undefined` (evaluator, channel reader, log); the four tests that passed a mode resolver pass `undefined`. "First binding": the bridge stores no binding order, so the lowest channel id of `listChannelsForEntity` is taken (a registration binds one).
+- [x] T048 [US2] Translate `organizations.moderation.reason.{mode_auto,mode_manual,default_unreadable,participant_failed}`
   in `packages/modules/organizations/i18n/{en,pl}.json`.
 
 ## Phase 8: User Story 3 — contributed rules, reasons in the queue (P1)

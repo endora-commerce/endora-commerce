@@ -42,7 +42,8 @@ function harness(options: { mailerFails?: boolean } = {}) {
     { run: async () => { throw new Error('not used'); } },
     mailer,
     accounts,
-    async () => 'manual',
+    // No moderation policy: this test drives the transitions, not the reactor.
+    undefined,
   );
   return { service, sent, reads };
 }

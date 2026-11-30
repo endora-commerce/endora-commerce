@@ -365,8 +365,8 @@
   "members.error.passwordShort": "Użyj co najmniej 12 znaków.",
   "list.toolbar.label": "Filtruj organizacje",
   "list.emptyTitle": "Nie ma jeszcze organizacji",
-  "settingLabels.organizations.moderation.mode.name": "Tryb moderacji nowych organizacji",
-  "settingLabels.organizations.moderation.mode.description": "Czy nowe organizacje czekają na ręczną moderację, czy od razu stają się aktywne.",
+  "settingLabels.organizations.moderation.mode.name": "Domyślna reguła moderacji nowych organizacji",
+  "settingLabels.organizations.moderation.mode.description": "Domyślna reguła moderacji: auto zatwierdza nowe organizacje, manual je wstrzymuje. Wstrzymanie zawsze wygrywa.",
   "settingLabels.organizations.notifications.new_registration_recipients.name": "Odbiorcy powiadomień o rejestracji organizacji",
   "settingLabels.organizations.notifications.new_registration_recipients.description": "Do 50 adresów powiadamianych o każdej nowej organizacji. Pusta lista: tylko powiadomienie w panelu.",
   "settingLabels.organizations.hierarchy.credit_inheritance_mode.name": "Tryb dziedziczenia limitu kredytowego",
@@ -535,5 +535,9 @@
   "merge.warning.INVOICE_LEDGER_CLIENT_MAP_KEPT": "Zostaje mapowanie kontrahenta w rejestrze faktur organizacji, która zostaje; mapowanie duplikatu jest wykazane, a nie przenoszone.",
   "merge.conflict.CREDIT_LIMIT_MERGE_SURVIVOR_KEPT": "Obie organizacje mają limit kredytowy. Zostaje limit organizacji, która zostaje.",
   "merge.warning.CREDIT_LIMIT_MERGE_OVER_LIMIT": "Po scaleniu łączne zadłużenie przekroczy limit kredytowy organizacji, która zostaje.",
-  "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "Organizacje różnie wyświetlają ceny. Zostaje ustawienie organizacji, która zostaje."
+  "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "Organizacje różnie wyświetlają ceny. Zostaje ustawienie organizacji, która zostaje.",
+  "organizations.moderation.reason.mode_auto": "Tryb moderacji jest automatyczny",
+  "organizations.moderation.reason.mode_manual": "Tryb moderacji jest ręczny",
+  "organizations.moderation.reason.default_unreadable": "Nie udało się odczytać ustawienia moderacji",
+  "organizations.moderation.reason.participant_failed": "Reguła moderacji nie zadziałała"
 }

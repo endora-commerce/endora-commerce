@@ -16,6 +16,7 @@ import {
   vatValidationProviderSchema,
 } from './organization-registry-lookup.js';
 import { EntityExtensionsInputSchema, ExtensionAttributesSchema } from './schema-extensions.js';
+import { organizationModerationSummarySchema } from './organizations.moderation-policy.js';
 import { customFieldValuesSchema } from './custom-fields.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -174,6 +175,14 @@ export const adminOrganizationSchema = organizationSchema.extend({
   mergedAt: isoDateTimeSchema.nullable().optional(),
   mergeId: uuidSchema.nullable().optional(),
   extensions: ExtensionAttributesSchema.optional(),
+  /**
+   * `specs/188-policy-points/` FR-040, FR-044 — on the list, for a
+   * `pending_verification` Organization: the latest applied moderation
+   * evaluation, its reasons labelled in the reader's language; `null` when none
+   * was recorded ("No automatic evaluation"). Absent on every other status and
+   * on every other read.
+   */
+  moderation: organizationModerationSummarySchema.nullable().optional(),
 });
 export type AdminOrganization = z.infer<typeof adminOrganizationSchema>;
 
