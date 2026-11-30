@@ -5840,6 +5840,15 @@
         }
       }
     },
+    "/api/v1/admin/policy-points": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/price-books": {
       "get": {
         "responses": {
