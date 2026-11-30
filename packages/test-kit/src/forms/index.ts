@@ -472,10 +472,26 @@ export interface SealedFormRegistryInput {
   readonly isPresent?: (moduleId: string) => boolean;
   readonly presenceVersion?: () => number;
   readonly operatorLayer?: () => FormLayoutOverrideSource | undefined;
+  /**
+   * The permission codes the composed manifests declare, which a
+   * `writePermission` override may name. Absent, none.
+   */
+  readonly permissionCodes?: readonly string[];
+  /**
+   * The permission checker a `writePermission` is held against
+   * (`field-rules.md` §5). Absent, the platform's default: the one the current
+   * scope resolves, which a bare test has none of, so a guarded write fails
+   * closed.
+   */
+  readonly permissionChecker?: NonNullable<ConstructorParameters<typeof FormRegistry>[0]>['permissionChecker'];
 }
 
-/** What a sealed registry answers a module's test: the operator layer's questions and the effective forms. */
-export interface SealedFormRegistry extends FormLayoutRegistry {
+/**
+ * What a sealed registry answers a module's test: the operator layer's
+ * questions, the effective forms, and the field-rule check the Command Bus runs
+ * first for an action (`specs/193-admin-form-extensions/` WP-P2).
+ */
+export interface SealedFormRegistry extends FormLayoutRegistry, Pick<FormRegistry, 'fieldRuleCheck'> {
   effectiveForms(): Promise<{ readonly response: EffectiveFormsResponse; readonly etag: string }>;
 }
 
@@ -483,7 +499,8 @@ export interface SealedFormRegistry extends FormLayoutRegistry {
  * A form registry sealed over the given declarations, as `composeModules`
  * seals the root's (`specs/193-admin-form-extensions/` WP-L1). A module's own
  * test judges what it asks of `formRegistry` — the operator layer's
- * validation, list, detail and rekeys, and the effective forms over its rows —
+ * validation, list, detail and rekeys, the effective forms over its rows, and
+ * the field-rule check its writers are held to —
  * against the platform's one implementation, without naming the host's
  * `./composition`. Throws what composition would throw.
  */
@@ -492,6 +509,7 @@ export function sealedFormRegistry(input: SealedFormRegistryInput): SealedFormRe
     ...(input.isPresent === undefined ? {} : { isPresent: input.isPresent }),
     ...(input.presenceVersion === undefined ? {} : { presenceVersion: input.presenceVersion }),
     ...(input.operatorLayer === undefined ? {} : { operatorLayer: input.operatorLayer }),
+    ...(input.permissionChecker === undefined ? {} : { permissionChecker: input.permissionChecker }),
   });
   for (const { moduleId, registration } of input.writers ?? []) registry.registerFieldSets(moduleId, [registration]);
   const moduleDependencies: Record<string, readonly string[]> = {};
@@ -503,7 +521,7 @@ export function sealedFormRegistry(input: SealedFormRegistryInput): SealedFormRe
     inputControls: [],
     hookableActions: input.hookableActions ?? [],
     moduleDependencies,
-    permissionCodes: [],
+    permissionCodes: input.permissionCodes ?? [],
     origins: input.origins,
     installedPackageNames: {},
   });

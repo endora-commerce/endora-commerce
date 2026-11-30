@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { defineAdminForm, defineFieldSet, type FormLayoutOverrideRow } from '@endora-commerce/contracts';
+import { defineAdminForm, defineFieldSet, hookableAction, type FormLayoutOverrideRow } from '@endora-commerce/contracts';
+import type { CommandActor } from '@endora-commerce/platform/commands';
+import type { FieldSetRegistration } from '@endora-commerce/platform/kernel';
 import { sealedFormRegistry } from './index.js';
 
 /**
@@ -61,5 +63,41 @@ describe('sealedFormRegistry (193 WP-L1)', () => {
         origins: { widgets: 'core' },
       }),
     ).toThrowError(/unknown-field/u);
+  });
+});
+
+describe('sealedFormRegistry — the field-rule check (193 WP-P2)', () => {
+  const RULED = defineFieldSet({
+    id: 'widget',
+    ownerModuleId: 'widgets',
+    fields: [{ key: 'code', type: 'string', required: false, bounds: { maxLength: 32 }, accepts: ['validation', 'writePermission'] }],
+  });
+  const UPDATE = hookableAction<{ code: string }>('widget.update', 'widget', ['beforeCommit']);
+  const registration: FieldSetRegistration = {
+    set: RULED,
+    writers: [{ on: UPDATE, mode: 'update', writes: ['code'], project: (data) => ({ after: data as Record<string, unknown>, changed: ['code'] }) }],
+  };
+  const ADMIN = { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } as CommandActor;
+
+  function check(granted: readonly string[]) {
+    const registry = sealedFormRegistry({
+      fieldSets: [{ moduleId: 'widgets', set: RULED }],
+      adminForms: [],
+      formOverrides: [{ moduleId: 'acme', override: { target: 'widget.code', writePermission: 'widgets:configure', reason: 'Codes are set by the team.' } }],
+      origins: { widgets: 'core', acme: 'deployment' },
+      moduleDependencies: { acme: ['widgets'] },
+      writers: [{ moduleId: 'widgets', registration }],
+      hookableActions: [{ moduleId: 'widgets', action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] }],
+      permissionCodes: ['widgets:configure'],
+      permissionChecker: () => ({ hasPermission: async (_admin: string, code: string) => granted.includes(code) }) as never,
+    });
+    const ruleCheck = registry.fieldRuleCheck('widget.update');
+    expect(ruleCheck).toBeTypeOf('function');
+    return ruleCheck!({ action: 'widget.update', objectType: 'widget', objectId: 'w-1', data: { code: 'A' }, actor: ADMIN, buyerSelfService: false });
+  }
+
+  it('answers the check the bus runs, holding a writePermission against the given checker', async () => {
+    await expect(check([])).rejects.toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+    await expect(check(['widgets:configure'])).resolves.toBeUndefined();
   });
 });
