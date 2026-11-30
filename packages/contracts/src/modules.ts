@@ -1333,6 +1333,20 @@ export const ModuleManifestSchema = z.object({
    */
   buyerSelfServiceActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
+   * This module's rule-check-only actions (`specs/193-admin-form-extensions/`
+   * `contracts/field-rules.md` §2, issue #2030): Commands it runs that are
+   * never hookable and that a field set may list as a `ruleCheckOnly` writer.
+   * A listed action belongs to this module, whatever its namespace; an action
+   * no manifest lists belongs to the module that declares hookable actions in
+   * its namespace (the segment before the first dot).
+   *
+   * {@link defineModuleManifest} refuses one action listed twice, or listed
+   * here and in this manifest's `hookableActions`; two modules listing one
+   * action, or one module listing another's hookable action, is the form
+   * registry's refusal. Absent means none.
+   */
+  ruleCheckActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
+  /**
    * The record merge (`specs/192-organization-merge/`,
    * `contracts/merge-mechanism.md` §1): `hosts` — the record types this module
    * owns and lets the platform merge; `participates` — every reference this
@@ -1925,6 +1939,19 @@ function assertHookableActionRules(m: ModuleManifest): void {
       );
     }
     buyer.add(action);
+  }
+  const ruleCheck = new Set<string>();
+  for (const action of m.ruleCheckActions ?? []) {
+    if (ruleCheck.has(action)) {
+      throw new Error(`[contracts/modules] manifest "${m.id}" lists rule-check action "${action}" twice. List each action once.`);
+    }
+    if (seen.has(action)) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" lists rule-check action "${action}", which it also declares hookable. ` +
+          'A rule-check-only action is never hookable (FR-113): drop it from one of the two lists.',
+      );
+    }
+    ruleCheck.add(action);
   }
 }
 

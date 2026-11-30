@@ -301,6 +301,50 @@ describe('sealForms — the owner side (193 T019, form-field-declaration.md §2 
     it('refuses a rule-check-only writer in a namespace no composed module declares', () => {
       expect(refusal(owned({ writers: [writer(ORDER_PLACE, { ruleCheckOnly: true })] })).code).toBe('writer-owner-not-a-dependency');
     });
+
+    describe('ruleCheckActions: the explicit owner (#2030 ruling on #2086)', () => {
+      const GADGET_REINDEX = hookableAction<unknown>('gadget.reindex.item', 'gadget', ['beforeCommit']);
+      const listed = (...entries: [string, string][]) => entries.map(([moduleId, action]) => ({ moduleId, action }));
+
+      it('admits a rule-check-only writer on an action a dependency lists, in another module’s namespace', () => {
+        expect(() =>
+          sealForms(
+            input({
+              ...owned({ hookable: [declared('nodeps', 'gadget.update')], writers: [writer(GADGET_REINDEX, { ruleCheckOnly: true })] }),
+              ruleCheckActions: listed(['widget_base', 'gadget.reindex.item']),
+            }),
+          ),
+        ).not.toThrow();
+      });
+
+      it('refuses a rule-check-only writer in the owner’s own namespace when another module lists the action', () => {
+        const error = refusal({ ...owned({ writers: [writer(WIDGET_BULK, { ruleCheckOnly: true })] }), ruleCheckActions: listed(['nodeps', 'widget.bulk_update.item']) });
+        expect(error).toMatchObject({ code: 'writer-owner-not-a-dependency', moduleId: 'widgets', fieldSet: 'widget' });
+        expect(error.message).toContain('nodeps');
+      });
+
+      it('keeps the namespace fallback for an action no manifest lists', () => {
+        expect(() =>
+          sealForms(input({ ...owned({ writers: [writer(WIDGET_BULK, { ruleCheckOnly: true })] }), ruleCheckActions: listed(['nodeps', 'gadget.reindex.item']) })),
+        ).not.toThrow();
+      });
+
+      it('duplicate-rule-check-action: two modules list one action', () => {
+        const error = refusal({ ruleCheckActions: listed(['widgets', 'widget.bulk_update.item'], ['acme', 'widget.bulk_update.item']) });
+        expect(error.code).toBe('duplicate-rule-check-action');
+        expect(error.message).toMatch(/acme.*widgets|widgets.*acme/);
+      });
+
+      it('rule-check-action-hookable: a listed action some module declares hookable', () => {
+        expect(refusal({ ruleCheckActions: listed(['acme', 'widget.update']) })).toMatchObject({ code: 'rule-check-action-hookable', moduleId: 'acme' });
+      });
+    });
+
+    it('shared-action-namespace: two modules declare hookable actions in one namespace', () => {
+      const error = refusal({ hookableActions: [...input().hookableActions, declared('acme', 'widget.sync')] });
+      expect(error.code).toBe('shared-action-namespace');
+      expect(error.message).toMatch(/'widget'/);
+    });
   });
 
   it('accepts-unenforceable: a field accepting a server-enforced kind no writer writes', () => {

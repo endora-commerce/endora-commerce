@@ -48,6 +48,8 @@ export interface FormDeclarationsInput {
   readonly inputControls: readonly { readonly moduleId: string; readonly control: InputControlDeclaration }[];
   /** Every composed module's `hookableActions`, with its owner. */
   readonly hookableActions: readonly HookableActionOwnership[];
+  /** Every composed module's `ruleCheckActions`, with its owner (field-rules.md §2). Absent: none. */
+  readonly ruleCheckActions?: readonly { readonly moduleId: string; readonly action: string }[] | undefined;
   /** Each module's transitive manifest dependencies. */
   readonly moduleDependencies: Readonly<Record<string, readonly string[]>>;
   /** Every permission code a composed manifest declares. */
@@ -276,6 +278,109 @@ function controlFits(field: FieldDeclaration, control: InputControlDeclaration, 
 const NON_CONFLICTING: ReadonlySet<FieldOverrideKind> = new Set(['hidden', 'readOnly']);
 const SERVER_KINDS: ReadonlySet<FieldOverrideKind> = new Set(SERVER_ENFORCED_OVERRIDES);
 
+/** The namespace of an action: the segment before its first dot. */
+function namespaceOf(action: string): string {
+  return action.slice(0, action.indexOf('.'));
+}
+
+/** Who owns an action, and how that was decided (`field-rules.md` §2, issue #2030). */
+interface ActionOwner {
+  readonly via: 'hookable' | 'listed' | 'namespace';
+  /** `null` only for a namespace no composed module declares a hookable action in. */
+  readonly moduleId: string | null;
+}
+
+const byModuleThenAction = (a: { moduleId: string; action: string }, b: { moduleId: string; action: string }): number =>
+  byCodePoint(a.moduleId, b.moduleId) || byCodePoint(a.action, b.action);
+
+/**
+ * The owner of every action a writer may name (`field-rules.md` §2, issue
+ * #2030, owner ruling on #2086), refusing the declarations that would make it
+ * ambiguous. A hookable action is its declaring module's; a rule-check-only
+ * action is the module's whose manifest lists it in `ruleCheckActions`; any
+ * other action is the module's that declares hookable actions in its
+ * namespace. Two modules in one namespace, one action listed twice, and a
+ * listed action that is hookable are refused, so every answer is one module.
+ */
+function actionOwnership(
+  hookableActions: FormDeclarationsInput['hookableActions'],
+  ruleCheckActions: NonNullable<FormDeclarationsInput['ruleCheckActions']>,
+): (action: string) => ActionOwner {
+  const hookable = new Map(hookableActions.map((declaration) => [declaration.action, declaration.moduleId]));
+  const namespaces = new Map<string, string>();
+  for (const { moduleId, action } of [...hookableActions].sort(byModuleThenAction)) {
+    const namespace = namespaceOf(action);
+    const other = namespaces.get(namespace);
+    if (other !== undefined && other !== moduleId) {
+      throw new FormCompositionError(
+        'shared-action-namespace',
+        { moduleId },
+        `'${other}' and '${moduleId}' both declare hookable actions in namespace '${namespace}' ('${action}')`,
+        'A namespace is one module’s: name the module’s actions in a namespace of its own, never in another module’s (field-rules.md §2).',
+      );
+    }
+    namespaces.set(namespace, moduleId);
+  }
+  const listed = new Map<string, string>();
+  for (const { moduleId, action } of [...ruleCheckActions].sort(byModuleThenAction)) {
+    const other = listed.get(action);
+    if (other !== undefined && other !== moduleId) {
+      throw new FormCompositionError(
+        'duplicate-rule-check-action',
+        { moduleId },
+        `'${other}' and '${moduleId}' both list '${action}' in ruleCheckActions`,
+        'An action is the module’s that runs it: only that module lists it in ruleCheckActions.',
+      );
+    }
+    const declarer = hookable.get(action);
+    if (declarer !== undefined) {
+      throw new FormCompositionError(
+        'rule-check-action-hookable',
+        { moduleId },
+        `ruleCheckActions lists '${action}', which '${declarer}' declares hookable`,
+        'A rule-check-only action is never hookable (FR-113): drop it from ruleCheckActions, or run the write under an action of its own.',
+      );
+    }
+    listed.set(action, moduleId);
+  }
+  return (action) => {
+    const declarer = hookable.get(action);
+    if (declarer !== undefined) return { via: 'hookable', moduleId: declarer };
+    const lister = listed.get(action);
+    if (lister !== undefined) return { via: 'listed', moduleId: lister };
+    return { via: 'namespace', moduleId: namespaces.get(namespaceOf(action)) ?? null };
+  };
+}
+
+/**
+ * A writer's action is the field set owner's, or a dependency's (issue #2030):
+ * otherwise the owner would attach its field-rule check to a write of a module
+ * it does not know.
+ */
+function assertWriterOwnedByDependency(
+  ownerModuleId: string,
+  fieldSet: string,
+  action: string,
+  owner: ActionOwner,
+  dependsOn: (moduleId: string, on: string) => boolean,
+): void {
+  if (owner.moduleId !== null && dependsOn(ownerModuleId, owner.moduleId)) return;
+  const whose =
+    owner.via === 'hookable'
+      ? `a hookable action of '${owner.moduleId}'`
+      : owner.via === 'listed'
+        ? `a rule-check action '${owner.moduleId}' lists in ruleCheckActions`
+        : owner.moduleId === null
+          ? `listed in no ruleCheckActions, in namespace '${namespaceOf(action)}', where no composed module declares a hookable action`
+          : `listed in no ruleCheckActions, in namespace '${namespaceOf(action)}' of '${owner.moduleId}'`;
+  throw new FormCompositionError(
+    'writer-owner-not-a-dependency',
+    { moduleId: ownerModuleId, fieldSet },
+    `writer '${action}' is ${whose}, and '${ownerModuleId}', the field set’s owner, does not depend on that module`,
+    `List only actions of '${ownerModuleId}' or of a module it depends on (field-rules.md §2), and list a rule-check-only action in its module’s ruleCheckActions. Another module writes the field set through the owner’s port, or adds its own fields with fieldSlotHook.`,
+  );
+}
+
 export function sealForms(input: FormSealInput): SealedForms {
   const warnings: FormCompositionWarning[] = [];
   const dependsOn = (moduleId: string, owner: string): boolean =>
@@ -375,16 +480,7 @@ export function sealForms(input: FormSealInput): SealedForms {
 
   // ---- Writers (owner side, field-rules.md §2) --------------------------------
   const declarations = new Map(input.hookableActions.map((declaration) => [declaration.action, declaration]));
-  // A rule-check-only action is declared nowhere, so its module is read from
-  // its namespace — the segment before the first dot — and the modules that
-  // declare hookable actions in it (issue #2030, field-rules.md §2).
-  const namespaceOf = (action: string): string => action.slice(0, action.indexOf('.'));
-  const namespaceModules = new Map<string, Set<string>>();
-  for (const declaration of input.hookableActions) {
-    const modules = namespaceModules.get(namespaceOf(declaration.action)) ?? new Set<string>();
-    modules.add(declaration.moduleId);
-    namespaceModules.set(namespaceOf(declaration.action), modules);
-  }
+  const actionOwner = actionOwnership(input.hookableActions, input.ruleCheckActions ?? []);
   const registered = new Map<string, readonly FieldSetWriter[]>();
   for (const { moduleId, set, writers } of input.writers) {
     const declared = sets.get(set.id);
@@ -432,25 +528,7 @@ export function sealForms(input: FormSealInput): SealedForms {
           'Declare the action in the manifest’s hookableActions with beforeCommit, or — for a write an undo reverses — register it with ruleCheckOnly: true (FR-081, FR-113).',
         );
       }
-      // The writer's action is the owner's, or a dependency's (issue #2030):
-      // otherwise the owner would attach its field-rule check to a write of a
-      // module it does not know.
-      const actionModules =
-        declaration !== undefined ? [declaration.moduleId] : [...(namespaceModules.get(namespaceOf(action)) ?? [])].sort(byCodePoint);
-      if (!actionModules.some((actionModule) => dependsOn(moduleId, actionModule))) {
-        const whose =
-          declaration !== undefined
-            ? `an action of '${declaration.moduleId}'`
-            : actionModules.length === 0
-              ? `rule-check-only, in namespace '${namespaceOf(action)}', where no composed module declares a hookable action`
-              : `rule-check-only, in namespace '${namespaceOf(action)}' of ${actionModules.map((id) => `'${id}'`).join(', ')}`;
-        throw new FormCompositionError(
-          'writer-owner-not-a-dependency',
-          { moduleId, fieldSet: set.id },
-          `writer '${action}' is ${whose}, and '${moduleId}', the field set’s owner, does not depend on it`,
-          `List only actions of '${moduleId}' or of a module it depends on (field-rules.md §2); a rule-check-only action is named in the namespace of its module’s hookable actions. Another module writes the field set through the owner’s port, or adds its own fields with fieldSlotHook.`,
-        );
-      }
+      assertWriterOwnedByDependency(moduleId, set.id, action, actionOwner(action), dependsOn);
       for (const key of writer.writes) {
         const resolved = declared.resolve(key);
         if (resolved === undefined || resolved.alias) {

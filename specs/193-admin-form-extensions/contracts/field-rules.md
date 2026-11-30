@@ -63,15 +63,30 @@ fieldSets(entries: readonly {
 - **A writer's action is the owner's, or a dependency's** (issue #2030, owner ruling of
   2026-11-30). Its action must belong to the field set's owner or to a module the owner depends
   on (the transitive manifest dependencies). Otherwise the seal refuses with
-  `writer-owner-not-a-dependency`. A hookable action belongs to the module whose manifest
-  declares it in `hookableActions`. A rule-check-only action is declared nowhere, so it belongs to
-  the modules that declare hookable actions in its namespace, the segment before its first dot
-  (`organization.update` is in `organization`, where `organizations` declares
-  `organization.create`). A namespace where no composed module declares a hookable action
-  belongs to nobody, and a rule-check-only writer in it is refused. Without this rule, an owner
-  could attach its field-rule check to the write of a module it does not know, including one
-  that admits no hook. Another module writes the field set through the owner's port, or adds
-  fields of its own with `fieldSlotHook`.
+  `writer-owner-not-a-dependency`. Without this rule, an owner could attach its field-rule check
+  to the write of a module it does not know, including one that admits no hook. Another module
+  writes the field set through the owner's port, or adds fields of its own with `fieldSlotHook`.
+  Who owns an action (owner ruling on #2086, 2026-11-30):
+  - A hookable action belongs to the module whose manifest declares it in `hookableActions`.
+  - **A rule-check-only action belongs to the module whose manifest lists it in
+    `ruleCheckActions`** (`readonly string[]`, optional). The explicit listing wins over the
+    namespace. A module lists every rule-check-only action it runs: `organizations` lists
+    `organization.merge.finalize`, `organization.personal.provision` and `organization.update`;
+    `customer_accounts` lists `customer_account.register_standalone` and
+    `customer_account.register_social`; `catalog` lists `product.bulk_update.item`.
+    `defineModuleManifest` refuses an action listed twice in one manifest, or listed there and in
+    the same manifest's `hookableActions`.
+  - **Fallback.** An action no manifest lists belongs to the module that declares hookable actions
+    in its namespace, the segment before its first dot (`organization.update` is in `organization`,
+    where `organizations` declares `organization.create`). A namespace where no composed module
+    declares a hookable action belongs to nobody, and a writer on an unlisted action in it is
+    refused.
+  - **A namespace is one module's.** The seal refuses two modules that declare hookable actions in
+    one namespace (`shared-action-namespace`), so the fallback always names one module. An overlay
+    module, or any other module, does not name its actions in another module's namespace.
+  - Two modules listing one action in `ruleCheckActions` are refused
+    (`duplicate-rule-check-action`), and so is a listed action that any composed module declares
+    hookable (`rule-check-action-hookable`, FR-113).
 - A field is **projected** when every writer listing it in `writes` returns it in `after` (and
   `before` on update). `accepts-unenforceable` (form-field-declaration §3) is decided from `writes`.
 - Where hook data carries no `before` (e.g. `OrganizationUpdateHookData` has the after-state and

@@ -1043,6 +1043,9 @@ export const manifest = defineModuleManifest({
    * `specs/193-admin-form-extensions/contracts/hookable-writers.md` §3.1).
    */
   hookableActions: Object.values(PRODUCT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
+  // bulk edit's per-product write, a rule-check-only writer of the product set.
+  ruleCheckActions: ['product.bulk_update.item'],
   /**
    * `specs/193-admin-form-extensions/` WP-P1 (FR-120, R-23) — the product field
    * set, declared before the editor renders it: the backend registers its

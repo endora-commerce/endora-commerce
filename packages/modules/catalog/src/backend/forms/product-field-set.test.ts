@@ -286,3 +286,11 @@ describe('the manifest declares the field set, and no form yet (T055)', () => {
     expect(manifest.adminForms ?? []).toEqual([]);
   });
 });
+
+describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
+  it('lists exactly the rule-check-only writers this module registers', () => {
+    const ruleCheckOnly = productFieldSetRegistration.writers.filter((writer) => writer.ruleCheckOnly === true).map((writer) => writer.on.action);
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
+    expect(manifest.ruleCheckActions).toEqual(['product.bulk_update.item']);
+  });
+});
