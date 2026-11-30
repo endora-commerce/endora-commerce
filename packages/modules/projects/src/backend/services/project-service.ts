@@ -355,9 +355,13 @@ function recordValueChange(
 export class ProjectService {
   constructor(private readonly deps: ProjectServiceDeps) {}
 
-  /** `POST /projects` — the Project in its first Stage, with Organizations, Members and workflow. */
-  async create(body: CreateProjectBody, language: string): Promise<ProjectDetail> {
-    return this.deps.read.afterWrite(await this.createProject(body), language);
+  /**
+   * `POST /projects` — the Project in its first Stage, with Organizations,
+   * Members and workflow. `caller.extensions` (`specs/193-admin-form-extensions/`
+   * FR-013) reaches `projects.project.create`'s hooks unchanged.
+   */
+  async create(body: CreateProjectBody, language: string, caller: CallerOptions = {}): Promise<ProjectDetail> {
+    return this.deps.read.afterWrite(await this.createProject(body, caller), language);
   }
 
   /**
@@ -597,6 +601,12 @@ export class ProjectService {
     }
     const fieldsChange =
       body.title !== undefined || body.description !== undefined || body.value !== undefined || body.startOn !== undefined;
+    // `specs/193-admin-form-extensions/` D-300.65, D-300.66 — the slot fields'
+    // values go to `projects.project.update` alone, the first of this edit's
+    // Commands, so a slot's refusal leaves nothing written. Present, even
+    // empty, they run it when no core field is named: it takes the lock, holds
+    // the body's `version` and advances it, with `changedFields: []`.
+    const updateCaller: CallerOptions = body.extensions === undefined ? caller : { ...caller, extensions: body.extensions };
     const visibilityChange = body.visibility !== undefined && body.visibility !== visible.visibility;
 
     let expected = version;
@@ -619,7 +629,7 @@ export class ProjectService {
       expected = project.version;
     };
 
-    if (fieldsChange) {
+    if (fieldsChange || body.extensions !== undefined) {
       // Hookable (#1845): the names of the fields whose value changed, set by `run`.
       let changedFields: string[] = [];
       const hooked = (): ProjectUpdateHookData => ({ projectId: visible.id, changedFields });
@@ -671,7 +681,7 @@ export class ProjectService {
             },
           };
         },
-      }, caller));
+      }, updateCaller));
     }
     if (customFieldsChange) {
       // The version is what holds the bag to the one merged above: every

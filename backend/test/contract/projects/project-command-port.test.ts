@@ -413,11 +413,44 @@ describe('projectCommandPort — the admin routes’ Commands (#1828)', () => {
     expect(await entries(project.id)).toHaveLength(count);
     expect((await getProject(h, project.id)).title).toBe('With a source');
 
-    // The named exception (#1986): an empty patch runs no Command, so the bus
-    // never sees the key — nothing is refused, and nothing is written.
-    const read = await asAdmin(() => port.update(project.id, {}, { extensions: { acme_erp: { code: 'x' } } }));
-    expect(read).toMatchObject({ id: project.id, title: 'With a source' });
+    // `specs/193-admin-form-extensions/` D-300.65 — an empty patch carrying
+    // `extensions` runs `projects.project.update`, as the route's PATCH does,
+    // so the bus sees the key: an unclaimed one is refused, nothing written.
+    expect(
+      await refusal(asAdmin(() => port.update(project.id, {}, { extensions: { acme_erp: { code: 'x' } } }))),
+    ).toMatchObject({ statusCode: 422, code: 'COMMAND_EXTENSION_UNCLAIMED' });
     expect(await entries(project.id)).toHaveLength(count);
+    // An empty patch with no `extensions` still runs no Command.
+    const unchanged = await asAdmin(() => port.update(project.id, {}));
+    expect(await entries(project.id)).toHaveLength(count);
+
+    // …and an empty envelope runs it too: the lock taken, the version advanced,
+    // one entry recorded (D-300.65).
+    const advanced = await asAdmin(() => port.update(project.id, {}, { extensions: {}, expectedVersion: unchanged.version }));
+    expect(advanced.version).toBe(unchanged.version + 1);
+    const after = await entries(project.id);
+    expect(after).toHaveLength(count + 1);
+    expect(after.at(-1)).toMatchObject({ action: 'projects.project.update' });
+    expect((await getProject(h, project.id)).title).toBe('With a source');
+  });
+
+  it('refuses extensions inside the create input — the port takes them as options.extensions (#2059 review)', async () => {
+    expect(
+      await refusal(
+        // The input type refuses the key already; an untyped caller is held at run time.
+        asAdmin(() =>
+          port.create({
+            title: 'Extensions in the input',
+            organizationIds: [],
+            stages: [{ name: 'S', color: '#3b82f6' }],
+            extensions: { acme_erp: {} },
+          } as unknown as Parameters<typeof port.create>[0]),
+        ),
+      ),
+    ).toMatchObject({ statusCode: 422, code: ERROR_CODES.VALIDATION_FAILED });
+    expect(
+      await h.em().getConnection().execute(`select "id" from "projects" where "title" = ?`, ['Extensions in the input']),
+    ).toEqual([]);
   });
 
   it('honours expectedVersion as the token each route checks, and answers both on the record', async () => {

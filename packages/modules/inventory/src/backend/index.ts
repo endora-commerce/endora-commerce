@@ -168,11 +168,12 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.di.register({
     inventory: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService }: InventoryCradle) =>
+      .asFunction(({ emFactory, eventBus, auditLogService, commandBus }: InventoryCradle) =>
         inventoryModule({
           emFactory,
           eventBus,
           auditLogService,
+          commandBus,
           settingsService: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           channelResolver: lazyPort<SalesChannelResolutionPort>(
             ctx,

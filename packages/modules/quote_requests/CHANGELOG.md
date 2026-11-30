@@ -1,5 +1,152 @@
 # @endora-commerce/mod-quote-requests
 
+## 0.113.0
+
+### Minor Changes
+
+- 1837f4d: **`quoteRequestCommandPort` — server-side writes on a quote request** (issue #1824). Another module, an overlay or an integration worker creates, revises, assigns, approves and cancels a quote request, sets its custom-field values alone and e-mails its PDF through the published port, with the ambient actor (the system actor under `withSystemScope`) and an optional `source` code recorded in the audit entry. With `quote_requests` off, resolving the port answers `503 MODULE_DISABLED`; a consumer declares `quote_requests` in `dependencies` or as a `refuses-without` `nonBindingDependencies` edge.
+
+  The operator's writes are now Commands run on the Command Bus (Principle XIII), and the admin routes and the port run the same ones: `quote_request.create_on_behalf`, `.modify`, `.approve`, `.cancel` and `.assign` (previously hand-audited inside their transaction), plus the new `quote_request.custom_fields.update` for the port's values-only write. The admin endpoints answer, audit, notify and emit exactly as before; command hooks now see these writes, though none is declared hookable yet. `quote_request.send_document` accepts a `source` and command-hook `extensions` too.
+
+- ca23912: `QuoteRequestReadPort.findById`, `findByBusinessId` and `findByIds` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<QuoteRequestRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `quote_requests.QuoteRequest` to the quotes found under the caller's scope, through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- 3a15aa6: The quote request PDF prints product names in the layout's language and can link them to the product page (issue #1904). The product name is now read from the catalogue when the PDF is produced — `catalogProductAvailabilityPort.effectiveTexts` at the quote's sales channel (the system default channel's for a quote without one) in the layout's language — as SKU and attributes already were; the name stored on the line is printed where the channel does not offer that language, the catalogue answers none, or the product was deleted. A new line field, **Product page URL** (`productUrl`), holds the product's page on the channel's storefront (`sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`, plus `productPath` over the effective URL key from `catalogProductUrlKeyReadPort`), empty for a deleted product or one the channel does not carry; the product name field declares it as its link, so the Line items table's _Print as a link_ applies.
+- 85bc834: **Route a buyer's quote request to a representative inside the submission** (issue #1906). The buyer's create-and-submit (`POST /api/v1/quote-requests` and every `RfqCustomerPort.createForCustomer` caller) and _Submit again_ (`POST /api/v1/quote-requests/:id/resubmit`) are now Commands, `quote_request.create` and `quote_request.resubmit`, run on the Command Bus (Principle XIII), and are declared hookable for both phases as `QUOTE_REQUEST_HOOKABLE_ACTIONS.create` and `.resubmit`. Their audit entries are the ones the hand audit recorded — same action, actor (impersonation included) and `{ status, itemCount, salesChannelId }` state — and the request, its lines, revision, history entries and notification records still commit together; `rfq.created.v1` is announced once on the create's commit, and a resubmit still announces nothing. Without a registered hook nothing changes.
+
+  A `beforeCommit` hook sets the assignee with `data.assign(adminUserId)`: the module checks the administrator, runs its own `quote_request.assign` as a child Command — a second audit entry, `source` the hook's module id — and records the operators' notifications of the submission again, so they go to that assignee. The outbox row names the assignee at commit.
+
+  **One assignee rule everywhere.** An administrator named as a quote request's assignee must be active, hold `rfqs:handle` and reach the request's Organization (their admin scope; for a sales representative the representative rule). `POST /api/v1/admin/quote-requests/:id/assign` and `quoteRequestCommandPort.assign` now refuse anyone else with `422 RFQ_ASSIGNEE_NOT_ELIGIBLE` before writing (previously any id was stored); clearing with `null` stays allowed. Inside a buyer's submission the refusal carries the token `submission`, worded for the buyer. Saving an offer, approving and cancelling still make the acting administrator the assignee, as before. The module now reads `organizations`' `adminTenantScopePort` for the assignee's reach. The buyer's other writes (`patch_draft`, `respond_to_revision`, `convert_to_order`) keep their hand audit and are not hookable.
+
+- 533f9f8: Quote requests take part in an Organization merge (issue #1907): the duplicate's quote requests and
+  their notification rows follow the organization that stays, and its negotiation policy fills the
+  survivor's only when the survivor has none, through the audited, irreversible Command
+  `quote_request.merge_reassign`.
+
+### Patch Changes
+
+- a0ffaf8: The module's manifest declares its two negotiation-policy side tables, `quote_request_org_policies` on `organizations.Organization` and `quote_request_account_policies` on `customer_accounts.CustomerAccount` (issue #1834, `specs/187-side-table-extensions/`), so the platform verifies their keys, cascades and tenancy at `migrate` and at boot. No schema or behaviour change.
+- 9f8567e: Raw SQL no longer goes through `getKnex()` (issue #1864, preparing MikroORM 7). The modules'
+  knex query builders and `getKnex().raw(…)` calls are now `em.execute(sql, params)` statements
+  with `?` / `??` placeholders, which MikroORM 6 fills in client-side with escaping
+  (`Platform.formatQuery`); a JavaScript array given to one `?` expands to a comma-separated list,
+  so id sets use one placeholder per id or a PostgreSQL array literal. The two order-lock
+  transactions (`invoices`' issuing lock and `returns`' settlement lock) use the connection API
+  (`getConnection().transactional` with `execute(…, trx)`). Results are unchanged; reads that used
+  to take a pooled connection of their own now run on the EntityManager's transaction context when
+  one is open.
+
+  `@endora-commerce/platform`: the foreign-schema guard now judges a package migration's
+  `execute(sql, params)` as the ORM renders it (`Platform.formatQuery`), so a table named through
+  a parameter is refused like a literal one.
+
+- 9a4b898: `quoteRequestCommandPort.sendDocument` with an `input.templateId` that differs from the remembered
+  template now refuses an unclaimed `extensions` key with `422 COMMAND_EXTENSION_UNCLAIMED` before
+  the template is written (issue #1922). Before, it remembered and audited the new template first and
+  then refused the send. The `quote_request.set_document_template` Command it runs first now receives
+  the call's `source` and `extensions`, so both audit entries record `source`. The admin routes are
+  unchanged: they give neither, so their entries stay as they were. The `sendDocument` JSDoc in
+  `@endora-commerce/contracts` documents this, including that a template-changing call needs each
+  key claimed on both actions should either become hookable.
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+  - @endora-commerce/page-builder-core@0.113.0
+  - @endora-commerce/email-components@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes

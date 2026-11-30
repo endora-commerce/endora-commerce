@@ -1,7 +1,7 @@
 import type { ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort, AuditRedactionPort } from '@endora-commerce/platform/kernel';
+import type { AuditPort, AuditRedactionPort, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { CustomerRegistrationService } from './services/customer-registration-service.js';
 import { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import { CustomerDefaultsService } from './services/customer-defaults-service.js';
@@ -23,6 +23,7 @@ import type {
   CartAnonymizationPort,
   CartQueryPort,
   EmailDeliveryAnonymizationPort,
+  CustomFieldDefinitionReadPort,
   CustomFieldValuePort,
   CustomerAccountAdminSearchPort,
   CustomFieldListFilterPort,
@@ -253,6 +254,17 @@ export interface CustomersModuleOptions {
    */
   customFieldValues?: CustomFieldValuePort;
   /**
+   * `specs/193-admin-form-extensions/` FR-015 — the platform's
+   * extension-attribute reader, for `?extensions=` on the customer detail.
+   * Optional so a composition without it serves the read unchanged.
+   */
+  schemaExtensionReads?: SchemaExtensionReads;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.56 — `custom_fields`' definitions,
+   * which decide what `extensions` means on the custom-field write.
+   */
+  customFieldDefinitions?: Pick<CustomFieldDefinitionReadPort, 'listForEntity'>;
+  /**
    * Issue #1903 — `custom_fields`' list-filter port: the Customer
    * custom fields the admin list offers as filters, and their condition.
    * Absent, the list offers none and refuses any it is sent.
@@ -390,6 +402,9 @@ export function customersModule(options: CustomersModuleOptions): {
       storefrontBaseUrl: options.storefrontBaseUrl,
       ...(options.linkChannel ? { linkChannel: options.linkChannel } : {}),
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
+      ...(options.schemaExtensionReads ? { schemaExtensionReads: options.schemaExtensionReads } : {}),
+      ...(options.customFieldDefinitions ? { customFieldDefinitions: options.customFieldDefinitions } : {}),
+      emFactory: options.emFactory,
     });
   };
 

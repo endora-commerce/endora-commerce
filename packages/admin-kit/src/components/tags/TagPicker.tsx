@@ -84,6 +84,10 @@ export type TagMultiSelectProps = TagMultiSelectName & {
   /** The trigger's id — what an `InlineEdit` editor puts its focus on. */
   id?: string;
   disabled?: boolean;
+  /** What the trigger says while nothing is chosen, in place of the kit's own — a form override's placeholder. */
+  placeholder?: string | undefined;
+  /** Ids of lines that describe the choice (a hint, a help line), for the trigger's `aria-describedby`. */
+  ariaDescribedBy?: string | undefined;
   className?: string;
 };
 
@@ -103,7 +107,7 @@ export function TagMultiSelect(props: TagMultiSelectProps): ReactNode {
     ? t('tags.picker.loading')
     : tags.length === 0
       ? t('tags.picker.none')
-      : t('tags.picker.placeholder');
+      : (props.placeholder ?? t('tags.picker.placeholder'));
   return (
     <>
       <MultiSelect
@@ -115,6 +119,7 @@ export function TagMultiSelect(props: TagMultiSelectProps): ReactNode {
           props.onChange(tags.filter((tag) => chosen.has(tag.id)).map((tag) => tag.id));
         }}
         placeholder={placeholder}
+        {...(props.ariaDescribedBy !== undefined ? { ariaDescribedBy: props.ariaDescribedBy } : {})}
         {...(props.ariaLabelledBy !== undefined
           ? { ariaLabelledBy: props.ariaLabelledBy }
           : { ariaLabel: props.ariaLabel })}

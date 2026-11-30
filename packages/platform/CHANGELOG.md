@@ -1,5 +1,451 @@
 # @endora-commerce/platform
 
+## 0.113.0
+
+### Minor Changes
+
+- 96cdc66: `SalesChannelMembershipService.replaceChannelsForEntity` (`salesChannelMembershipPort`) now answers `previousChannelIds`: the entity's channel ids before the replacement, sorted, from the writer's own read on the manager it writes on (inside the caller's transaction when it passes `em`). It is set both when the set changed and when it was already in place. `MembershipMutationResult` gains it as an optional field; the other mutations do not set it, and existing callers are unaffected (issue #1821).
+- 16901b6: **Side-table entity extensions: declared, verified at `migrate` and at boot** (issue #1834, `specs/187-side-table-extensions/`). A module that keeps a table of its own whose single-column primary key is a cascading foreign key to an extensible host's primary key declares it in its manifest's `extends` (see `@endora-commerce/contracts`), and the platform holds it on identical terms for core modules, installed packages and overlay modules:
+
+  - **Composition** — `resolveEntityExtensions` (on `./db`) refuses a host that is not extensible (`host-not-extensible`, listing the nine), a host owner outside the module's dependency closure (`host-not-a-dependency`), a module declaring on its own aggregate (`self-extension`) and a table declared twice (`duplicate-table`). The manifest registry, the static registry every `module:*` command builds (`module:install` exits 65) and the migration merge all ask it. `ENTITY_EXTENSION_HOSTS` maps each `<ownerModuleId>.<EntityClassName>` to its `EntityExtensionHost`.
+  - **ORM discovery** — after the declared-columns rule, every ORM initialisation holds each custom-field host binding to the class mapping its table (`host-binding-mismatch`) and each declared table to an entity of the declaring module (`table-not-owned`), keyed by exactly one property (`primary-key-not-single`) of the host key's type (`primary-key-type-mismatch`), with the tenancy its host admits (`tenancy-mismatch`): a side table of `organizations` is `@GlobalEntity()` or `@OrgScoped()` keyed by its primary key; of an `@OrgScoped` host, `@TransitivelyScoped('<HostClass>', '<pkProperty>')` — never a copied `organization_id`; of a global host, `@GlobalEntity()`; of a rule-scoped host, `@RuleScoped()`. `mikroOrmConfigFrom` takes `entityExtensions` (defaulting to what the merge resolved) and `coreEntityOwners`.
+  - **The database** — one catalog query, inside the `migrateUpVerified` transaction after D2's verifier and read-only in `composeApp` after the ORM opens: a declared table must exist (`table-missing`) with a foreign key equal to its primary key referencing its host's primary key (`foreign-key-missing`) and `on delete cascade` (`foreign-key-not-cascade`). A finding rolls the `migrate` run back, or stops the boot, with `EntityExtensionDriftError` naming every finding.
+  - **Undeclared side tables** — a table whose primary key is a foreign key to a host's and which nothing declares is logged at `warn`: `undeclared-entity-extension` when a composed module's entity maps it (naming the `extends` entry to add), `unowned-entity-extension` when none does. **In this release `ENTITY_EXTENSION_UNDECLARED_POLICY` is `'warn'`; from the next release an undeclared side table a composed module owns is refused at `migrate` and at boot.** Add the declaration now. An unowned one stays a warning.
+  - **`module:schema-extensions`** — `list` prints an `Entity extensions (side tables)` section (and `--json` an `entityExtensions` key) with each side table's module, origin, host, table, constraint and status (`verified`, `violation:<rule>`, `undeclared`, `unowned`), derived on each run and never written to the ledger; `audit-packages` prints one verdict per installed package's `extends` entry without a database; `drop` on a module with only side tables says they go with `module:uninstall --hard`.
+
+  A composition that declares nothing and keeps no such table pays one catalog query at `migrate` and at boot, and nothing changes for it.
+
+- 76b51f4: **Breaking change** (issue #1835, owner ruling on #1983): `ModuleContext` gains a new **required** member, `entityExtensionLoaders(entries)`. Code that only calls a context the platform builds needs no change; code that constructs a `ModuleContext` object of its own (a hand-written test double) fails to type-check until it adds the method.
+
+  **Side-table extensions on host read ports** (`specs/187-side-table-extensions/` B1). A module whose manifest `extends` a host registers one bulk loader per host with `ctx.entityExtensionLoaders([{ host: 'organizations.Organization', schema, load: async (ids, { em }) => Map }])` (new `EntityExtensionLoaderEntry` on `./kernel`). The module id is stamped by the context; registration is refused as `EntityExtensionInvalidError` for a host the manifest does not extend (`loader-without-extension`), a second loader for one host (`duplicate-loader`) or a call after composition (`registration-after-seal`).
+
+  The kernel registers `entityExtensionReads` (`EntityExtensionReads` on `./kernel`): a host read port hands it the records it authorised with the caller's `include` and its own entity manager. Without `include` the records come back as given and nothing runs. With it: at most 8 distinct includes (`422 VALIDATION_FAILED` past that or for anything but `extensions.<moduleId>`); an include no composed loader serves for the host is `422 ENTITY_EXTENSION_UNCLAIMED` before any loader runs; a switched-off module is skipped (key absent); each present module's loader is called once, in include order, with the records' ids, its values parsed with its schema (`EntityExtensionLoaderOutputError`, 500, on a refusal) and attached as `extensions.<moduleId>` (`null` without a value). `lazyEntityExtensionReads(resolve)` (on `./kernel`) is how a host module holds it, so a read without `include` resolves nothing.
+
+  New on `./composition`: `EntityExtensionLoaderRegistry`, `entityExtensionDeclarationsFrom(manifests)` and `createEntityExtensionReads`; `ComposeModulesOptions` gains `entityExtensionLoaderRegistry`, sealed after the command-middleware registry. `composeApp` builds the registry from the composed manifests and registers `entityExtensionReads`.
+
+- 8f34079: **Breaking change** (issue #1848): an instance's overlay code is compiled, and a compiled tree that no
+  longer matches `apps/` refuses to start.
+
+  Overlay modules under `apps/<deployment>/modules/` used to be loaded as TypeScript with the types
+  stripped, which strips decorators with them. They are now compiled like the rest of the backend:
+
+  - `endora build overlays [--watch]` (new) refuses a broken layout, compiles `apps/` with the
+    instance's own `tsc -p backend/tsconfig.apps.json` into `backend/dist/apps`, and copies each
+    module's `i18n/` beside the code. The backend member's `build` is
+    `tsc -p tsconfig.json && endora build overlays`, and `dev` runs `endora build overlays --watch`.
+  - The compiled entry points (`index`, `worker`, `cli`, `module-commands/runtime`) compose from
+    `backend/dist` and pass the instance root as `deploymentSourceRoot`. Before importing any overlay
+    code, the platform compares every compiled unit with its source. An edit that was not rebuilt
+    (`stale`), a module that was never built (`unbuilt`) or a compiled file whose source is gone
+    (`orphan`) is refused with both paths and `Rebuild: pnpm run build`.
+  - An overlay module is flat and is not a package. A `manifest.ts` below a module's root
+    (`nested-module`) and a `package.json`, `tsconfig*.json` or bundler or test configuration inside
+    a module (`package-in-disguise`) are refused by the build and by every process that resolves
+    overlay modules.
+  - `ComposeAppOptions`, `RunCliOptions` and `InstanceOperatorRuntimeOptions` take an optional
+    `deploymentSourceRoot`. Without it, one line at boot says that freshness was not compared.
+  - `@endora-commerce/cli` is declared in every new instance, because `build` runs it.
+
+  **Upgrading an instance from 0.112.0 takes two runs of `pnpm run upgrade`.** The first run is made
+  by the 0.112.0 CLI. It moves every release package to 0.113.0 and runs `setup`, and the instance
+  keeps starting on its old wiring: overlay code is not compiled, and one line at boot says nothing
+  was compared. The second run is made by the 0.113.0 CLI. It finds the instance at 0.113.0 and
+  brings the wiring to the new rendering:
+
+  - `backend/src/index.ts`, `backend/src/worker.ts`, `backend/src/cli.ts` and
+    `backend/src/module-commands/runtime.ts` are rewritten;
+  - `backend/tsconfig.apps.json` is written if it is absent;
+  - the backend member's `build`, `dev` and `typecheck` scripts, the root `typecheck`, and the
+    `typecheck` term of `setup` are moved.
+
+  A file is rewritten only while it is exactly what 0.112.0 wrote. A file you edited is reported and
+  left as it is. Re-apply your edit to the new rendering, which `endora new instance` shows, and run
+  `pnpm run build`. From 0.113.0 on, one run of `pnpm run upgrade` does both halves: it hands the
+  rest to the CLI it just installed (`endora upgrade --finish`).
+
+- 4ec838b: Principle XI at boot (issue #1849, `specs/190-overlay-full-modules/` FR-020 – FR-021). The platform
+  refuses to configure the ORM when a persisted entity carries no tenancy classification
+  (`@OrgScoped`, `@CustomerScoped`, `@TransitivelyScoped`, `@RuleScoped` or `@GlobalEntity`), or more
+  than one. The refusal is `UnclassifiedEntityError`, raised by `configuredEntitiesFrom` before any
+  connection opens. It names every such class and who contributed it (`core` or the npm package name),
+  in every process that configures the ORM: the API, the worker, `migrate`, `module:*` and the test
+  harness. Embeddables and abstract bases are exempt, as MikroORM's own metadata records them.
+
+  **Upgrade note.** An installed third-party package whose entity has no classification, or two, now
+  stops the boot instead of running untenanted. Add exactly one classification decorator to each such
+  entity. No package in this repository is affected.
+
+- 223cec6: An overlay module may own database tables (issue #1850, `specs/190-overlay-full-modules/`
+  FR-030 – FR-038). The platform reads the active deployment's overlay schema at runtime, as it reads
+  an installed package's, and the refusals that stopped it are removed.
+
+  - **Entities.** `backend.ts` exports `entities`, an array of classes. Each class needs exactly one
+    tenancy classification and decorators from `@mikro-orm/decorators/legacy`. Every class under the
+    module's `entities/` that carries entity metadata must be in that export.
+  - **Migrations.** The module's `migrations/` directory is read one file at a time, with no barrel.
+    Each file is named `<YYYYMMDDTHHmmss>_<module-segment>_<slug>` and exports exactly one class
+    whose name the filename derives (`Migration<STAMP><PascalCaseTail>`), scoped by the module id.
+    The migrations are ordered by the manifest's `dependencies` and owned by the module, so
+    `module:uninstall --hard` reverts them. Each one runs inside the foreign-schema guard with the
+    module's own entities as its owned set and no exemption. A write to another module's table is
+    refused at `migrate` and the run rolls back.
+  - **Refusals.** A schema that breaks these rules stops the API, the worker, `migrate` and every
+    `module:*` command before anything opens. The refusal is `OverlaySchemaError`, and its `verdict`
+    is `entities-not-array`, `entity-not-class`, `migration-file-shape` or
+    `overlay-entity-unexported`. Each is printed as one sentence naming the file.
+  - **API.** `configuredEntitiesFrom({ coreEntities, env, deploymentRoot })` and
+    `discoverConfiguredMigrations(sources, env, deploymentRoot)` take the directory that holds
+    `apps/`. Without it, or with `DEPLOYMENT` unset, the result is unchanged. `MigrationOrigin` gains
+    `'overlay'`, and `ConfiguredMigrations` gains `overlays`. `composeApp`'s ORM reads the overlay
+    schema from its `deploymentRoot`.
+  - **Deprecated.** `refuseOverlaySchema` in `@endora-commerce/platform/composition` no longer
+    refuses anything and is removed in 0.114.0. It is kept as a no-op so the 0.112.0 `migrate.ts`
+    still loads on an upgrade's first run. `endora generate` no longer refuses a `migrations/` or
+    `entities/` directory under an overlay module.
+  - **Not yet scaffolded.** `endora new module --entities` and `--tenant-scope` still refuse for an
+    overlay module, and say to write the entity and the migration by hand.
+
+  **Upgrading an instance.** `backend/src/migrate.ts` imports `refuseOverlaySchema`, which now does
+  nothing; delete the import and the call before 0.114.0, which removes it.
+  `backend/src/mikro-orm.config.ts` does not yet pass the deployment root, so without it overlay
+  migrations are not applied. `endora upgrade` rewrites both files while
+  they are still exactly what 0.112.0 rendered. The new `mikro-orm.config.ts` passes
+  `deploymentRoot` (`backend/dist`), and `migrate.ts` catches a refusal with `exitOnRefusal`. A file
+  you edited is reported and left as it is. In that case, delete the `refuseOverlaySchema` import and
+  call, and pass `deploymentRoot: fileURLToPath(new URL('.', import.meta.url))` to
+  `configuredEntitiesFrom` and as the third argument of `discoverConfiguredMigrations`.
+
+- 9ba6c77: An overlay module that owns tables now has a visible lifecycle and a place in the divergence
+  report (issue #1851, `specs/190-overlay-full-modules/` FR-045 – FR-047).
+
+  - **`module:status` lists a module's migrations.** `module:status <id>` prints the migrations the
+    module owns under its row. Each one shows its class name, its origin (`core`, `external` for an
+    installed package, `overlay`, `generated`) and whether the database has applied it or it is
+    still pending. With `--json`, every row carries the same list as `migrations`. The listing comes
+    from the order `migrate` runs and the ownership `module:uninstall --hard` reverts by, so it shows
+    exactly what a hard uninstall would revert. A host passes that order through the new optional
+    `OperatorRuntime.migrations`. `instanceOperatorRuntime` passes the instance's own order, so an
+    instance's `module:status` lists its overlay modules' migrations with no change to its wiring.
+    A runtime without it lists no migrations, as before.
+  - **`column-extension` divergence kind.** `DivergenceKind` in `@endora-commerce/contracts` gains
+    `'column-extension'`. `DivergenceDetail` gains its detail, which carries `dataRung: 'D2'` and
+    the physical `x_*` columns. `endora generate` records one entry for each
+    `defineColumnExtension(…)` call in an overlay module, keyed
+    `column-extension:<module>:<host>`. The entry's subject is the host table and its owner is the
+    module that owns the host. Like every other kind, it needs a sentence in the deployment's
+    `divergence.ts` `reasons`. A host it cannot read as a literal is reported as `computed-subject`,
+    and a table that is not an extensible host as `unowned-subject`. An exhaustive `switch` over
+    `DivergenceKind` needs one more case.
+  - **An overlay module's own tables are not a divergence.** The report's `notRecorded` boundary
+    now names "an overlay module's own entities and migrations". After upgrading, run
+    `endora generate` to re-render `divergence.generated.md` and `.json`. The re-rendered files
+    carry the new boundary line and the new kind in `recorded`.
+
+- 0de7d8b: An overlay module's `x_*` columns are checked against the whole composed module graph (issue
+  #1853, `specs/190-overlay-full-modules/` FR-065 – FR-066).
+
+  - **V10 follows dependencies through core and the installed packages.** An overlay module that
+    exports `schemaExtensions` passes V10 (`host-not-a-dependency`) when the host's owning module
+    is anywhere in its dependency closure. That closure now runs through core modules and the
+    installed packages as well as the deployment's other overlay modules. So an overlay that
+    depends on `customers` can declare columns on `organizations` without naming `organizations`
+    directly. `discoverConfiguredMigrations` builds the graph for you. If you call
+    `overlaySchemaContributionsUnder` or `discoverOverlaySchema` yourself, pass the edges of the
+    modules outside the overlay root in the new option `OverlaySchemaOptions.composedDependencies`.
+    Without it, a dependency outside the root counts as a direct edge only, as before.
+  - **`configuredEntitiesFrom` no longer checks overlay `schemaExtensions`.** It builds the entity
+    set without the composed graph, so it could refuse a declaration that the migration merge
+    accepts. It now reads overlay modules with the new option
+    `OverlaySchemaOptions.schemaExtensions: false`, which skips V9 – V11 and contributes no
+    declarations. The merge and the ORM configuration built from it still check and use every
+    declaration.
+  - Nothing else changes for an overlay declarer. The generated step at the head of its block, the
+    `schema_extensions` ledger rows under its id, the verifier, `module:schema-extensions list` and
+    `drop`, and the `orphaned` rows a hard uninstall leaves all work as they do for an installed
+    package.
+
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- dae6119: MikroORM 7 changes in `@endora-commerce/platform`'s own exports (issue #1866):
+
+  - `migrateUpVerified(orm, …)` (`./db`) resolves to MikroORM 7's `MigrationInfo[]` (`{ name, path? }`)
+    instead of 6's `UmzugMigration[]`; `runMigrationCommand` drives `orm.migrator`.
+  - A guarded package migration is offered no query builder: MikroORM 6's connection-less
+    `this.getKnex()` is gone with knex, and `getKysely()` is refused on its entity manager.
+  - `queryText(query, platform?)` (`./db`) renders a `raw()` fragment and a native query builder with
+    their own parameters, and throws on a statement of a shape it cannot render instead of judging
+    `[object …]` text.
+  - The excluded-set tenant predicate is a `raw()` subquery instead of a connection-less knex builder;
+    the rows it lets through are unchanged.
+  - The demo reset's "no second connection" guard now holds the `pg` pool
+    (`getConnection().getNativeClient()`), and refuses to start a reset when the connection offers no
+    pool, rather than running unguarded.
+  - The schema-extension accessor queries the projection's entity rather than its name, which
+    MikroORM 7 refuses on the entity manager.
+
+- 8c4cf3b: MikroORM 7 (issue #1866). The platform declares `reflect-metadata` (`^0.2.2`) as a peer, and
+  `endora new instance` writes it beside `@mikro-orm/decorators`. `@mikro-orm/decorators/legacy`
+  imports it at load time while its own manifest calls that peer optional, so an instance that
+  installed the platform's other peers and not this one could not import the platform's kernel.
+- d47ec87: Declared command middleware on the Command Bus (`specs/189-command-middleware/`, issue #1840). A module declares `commandMiddleware` in its manifest and registers the code with the new `ctx.commandMiddleware([{ id, phase: 'admit', admit }, { id, phase: 'observe', observe }])`. The bus runs every present, matching `admit` before a Command does anything — the root before its transaction opens, and every child Command, hook-started ones included, at entry — with metadata only (`CommandAdmissionMeta`: action, object, actor, organisation, request metadata, lineage). An `admit` refuses by throwing `CommandRefusedError` with a code its module declares; a timeout or any other throw refuses with `503 COMMAND_ADMISSION_TIMEOUT` / `COMMAND_ADMISSION_FAILED`. `module.activation.set` is never admitted. After the run commits, rolls back or is refused, each present, matching `observe` receives a names-only `CommandRunOutcome`, detached from the caller, time-limited and capped in flight; an installed package's observer gets the request id and no IP address or user agent. A middleware calling `CommandBus.run` is refused with `500 COMMAND_MIDDLEWARE_REENTRY`. Switching a module off skips its middleware on the next Command. An installed package may contribute `observe` only (`CommandMiddlewareOriginError`). Two overlapping `admit` middlewares from modules no dependency orders refuse composition unless the deployment's `divergence.ts` declares `commandMiddlewareOrder`. With no middleware composed the bus behaves exactly as before.
+
+  New on `./commands`: `CommandRefusedError`, the handler and outcome types, the composition refusals and `currentCommandMiddlewareOrigin`. New on `./composition`: `CommandMiddlewareRegistry` and `commandMiddlewareFrom`; `ComposeAppOptions` gains `commandMiddlewareOrder`, and `composeApp` builds the registry and passes it to the bus and to `composeModules`. `ModuleEntry` gains `origin` and `installedPackageName`, stamped by the overlay and package loaders: an installed package is `core` only when its own package name and module id are one of this release's first-party module packages (the new generated `FIRST_PARTY_MODULE_PACKAGES`), and `package` otherwise. The boot log gains one `kernel.command-middleware` line when any middleware is composed.
+
+- 130825d: Deprecates an overlay module's decoration of the four guard seams (`specs/189-command-middleware/`, issue #1841; D-296, narrowing D-156.4). `ctx.di.decorate('commandBus' | 'auditLogService' | 'eventBus' | 'emFactory', …)` from a deployment's overlay module still composes and keeps its wrap in this release, and now logs `kernel.decoration.deprecated` at `warn` once per (module, name), with `{ overlay, registration, replacement, refusedFrom: '0.114.0', ruling: 'D-296' }`. The decoration's `DecorationRecord` and its `kernel.decorations` line carry `deprecated: true`. **From 0.114.0 composition refuses it with `GuardSeamDecorationError`.** Replace the wrap before then:
+
+  | Wrapped name      | Replacement                                                                                                                            |
+  | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+  | `commandBus`      | command middleware: `admit` to refuse, `observe` to measure; a command hook for one declared action                                    |
+  | `auditLogService` | `observe` middleware for an extra sink, or a read of `audit_log_entries` for a durable one; the audit writer itself is not replaceable |
+  | `eventBus`        | `ctx.subscribe` for a reaction; an `afterCommit` hook for durable delivery                                                             |
+  | `emFactory`       | none. Tenant scoping is not overridable (Principle XI). Ask the owning module for a port                                               |
+
+  Nothing else changes: an overlay may still decorate another overlay module's registration, a workspace module's, and any other root-supplied registration (`redis`, `orm`, `requireAdmin`, …) with no warning. Core modules and installed packages are refused exactly as before.
+
+- 3086641: The record merge runner tells the host when a merge stops in `needs_attention` or completes, by
+  calling the host's optional `MergeHostImplementation.onStateChanged` after the state is committed
+  and announced (issue #1907). A host that throws is logged and changes nothing.
+- 9c4ffea: The record merge mechanism (issue #1907, `specs/192-organization-merge/`).
+
+  - `ModuleContext.merge` — `ctx.merge.host(type, impl)` for the module that declares
+    `merge.hosts`, and `ctx.merge.participate(host, key, participant)` for every module whose
+    `merge.participates` entry moves records. Composition seals the registry and refuses a
+    registration without a declaration, a declaration without a registration, and a host declared
+    by two modules. In a context built by hand for one module both calls are no-ops.
+  - `./kernel` publishes the `RecordMergeService` and `RecordMergeBeginInput` types: what a host's
+    Commands call through the root-registered `recordMergeService`.
+  - `./tenancy` publishes `mergeWriteRefusal(hostType, id)`. The org write guard and the request
+    scope now refuse a write naming the loser of a running merge (`409 RECORD_MERGE_IN_PROGRESS`,
+    except inside that merge's own `record-merge:<id>` system scope) and a write naming a merged
+    Organization (`409 ORGANIZATION_MERGED` with `details.survivorId`).
+  - A cross-cutting migration adds `record_merges`, `record_merge_steps`, `record_merge_locks` and a
+    partial index on `audit_log_entries ((state_after ->> 'mergeId'))`.
+  - The runner consumes the BullMQ queue `platform.record-merge`, started by `_lifecycle` where the
+    process runs workers, with a repeatable catch-up every fifteen minutes and on every module
+    presence change, so a participant that was off runs its deferred step when it is back.
+  - `./composition` (host-internal) gains `RecordMergeRegistry`, `mergeDeclarationsFrom`,
+    `createRecordMergeRuntime`, `KERNEL_MERGE_PARTICIPATIONS` and the three entity classes; a root
+    that composes by hand passes `mergeRegistry` and `mergeDeclarations` to `composeModules` and
+    registers `recordMergeService` and `recordMergeRuntime`.
+  - The freeze holds every declared reference, not only an `@OrgScoped` row's `organizationId`: a new
+    ORM subscriber refuses a create, upsert or update that sets any declared, not `kept`, reference —
+    a `@GlobalEntity` row, an id array, a text key, a polymorphic id — to a frozen or archived record.
+    `./tenancy` publishes `assertMergeWritable(hostType, ids)`, which a module calls before setting
+    one in SQL or a native ORM call.
+  - A merge is refused `409 RECORD_MERGE_ALREADY_RUNNING` while its loser is the survivor of a
+    completed merge with a step left to catch up, and a write naming a record merged twice over
+    carries its last survivor.
+  - The runtime coverage twin reads the ORM's metadata `Map` (MikroORM 7); it read nothing before, so
+    a start was never refused for an uncovered module.
+
+- 2206909: `@endora-commerce/platform`: new `EventBus.afterScope(fn)` (issue #1926). Inside an
+  `EventBus.run` scope it queues `fn`; when the scope's function resolves, the queued functions
+  run in order, each awaited, and only then do the scope's buffered events dispatch. When the
+  scope throws, they are discarded with the events. Outside any scope `fn` runs and is awaited
+  immediately. `CommandBus.run` wraps its transaction in a scope, so for a Command `fn` runs after
+  the commit. A deferred function that throws is logged the way a failing event handler is; the
+  remaining deferred functions still run, the events still dispatch, and the scope does not reject.
+
+  `SalesChannelMembershipService` (`salesChannelMembershipPort`) now enlists in the caller's
+  transaction when `options.em` has one open. Each `sales_channel.membership.changed` audit entry is
+  recorded with `AuditPort.recordWithin(options.em, …)`, so it rolls back with the caller. Before,
+  a vetoed `organization.create` or a failed `organization.register` left entries behind for an
+  Organization that was never created. The Organization access-cache drop is deferred with
+  `EventBus.afterScope`, so it runs after the commit and before `sales_channels.membership_changed`
+  is dispatched. Before, it ran before the commit, and a request in that gap could re-cache the old
+  channel set for up to five minutes. Callers that pass no `em`, or an `em` with no transaction
+  open, behave as before. If you call the writer with `em` from a plain `em.transactional(...)`
+  outside a Command, wrap that transaction in `eventBus.run(...)` to get the post-commit drop.
+  Without that wrapper the drop runs at once.
+
+  `@endora-commerce/mod-customer-accounts`: standalone registration and the federated sign-in's
+  account creation run their transaction inside an `EventBus.run` scope, so the personal
+  organisation's access-cache drop follows the commit.
+
+  `@endora-commerce/contracts` and `@endora-commerce/mod-sales-channels`: documentation only. The
+  `SALES_CHANNEL_AUDIT_ACTIONS` header and the `sales_channels` developer guide say when a
+  membership entry is co-transactional.
+
+- 7150080: **Side-table loaders on the admin `?extensions=` read** (`specs/193-admin-form-extensions/` WP-B2, FR-015, ruling D-300.1; 187 R-17).
+
+  - `EntityExtensionLoaderEntry` gains an optional `adminReads?: boolean`. A loader registered with `ctx.entityExtensionLoaders([{ host, schema, load, adminReads: true }])` is also served by `schemaExtensionReads` on its host's admin detail and list reads under `extensions.<moduleId>`: called once per response with the records' ids on the route's entity manager, every value parsed with its schema (`EntityExtensionLoaderOutputError` on a refusal), `null` on a record without a value. Each value must be an object keyed by field, or `null` (ruling D-300.24); anything else — an array, a string, a number, a boolean — fails the read with `EntityExtensionLoaderOutputError`. A loader without `adminReads` keeps any value type on the read ports. Without `adminReads`, or while the module is switched off, the key is omitted and the loader is not called; a key no module serves is omitted, never `422`. A loader without `adminReads` behaves exactly as before.
+  - New loader-registration refusal `loader-and-columns-on-one-host` (`EntityExtensionInvalidError`): a loader with `adminReads: true` from a module that also declares `adminReads` D2 columns on the same host table. `EntityExtensionLoaderRegistryOptions` gains `columnExtensions`, the column declarations it is judged against; `RegisteredEntityExtensionLoader` gains `adminReads`.
+  - `createSchemaExtensionReads` takes an optional `loaders` (the loader registry); `composeApp` passes it, and the column declarations to the loader registry.
+  - New on `./db`: `recordedSchemaExtensions()`, the column declarations the ORM configuration recorded, throwing when none has recorded them yet (D-300.23). It is the reader `composeApp` hands the loader registry, so a composition that registers modules before configuring its ORM fails loudly on its first `adminReads` loader instead of skipping `loader-and-columns-on-one-host`.
+  - **Type widening**: `ExtensionAttributeMap`'s per-module value is now `Record<string, ExtensionJsonValue> | null` — `null` for a served module with no value for the record (D-300.25). Code that indexes into a module's attributes checks for `null` first.
+
+- 8c2920c: `FormRegistry.seal` refuses a deployment tightening that rejects one of a field's declared `systemValues` with the composition code `rule-excludes-system-value` (`specs/193-admin-form-extensions/` D-300.31). The refusal names the declaring module, the field and the value. A value is checked against the merged rule as the field-rule check would check it, and an empty value against a tightened `required`. A configuration that would make an owner's own system write fail at run time is therefore refused at boot. It is additive: a field without `systemValues` is sealed as before.
+- 24ed8a1: **`fieldSlotInputInvalid(moduleId, [{ key, message }])`** on `@endora-commerce/platform/kernel` (`specs/193-admin-form-extensions/` `contracts/field-slots.md` §4, D-300.59). A slot module's cross-key invariant lives in its hook's `write`, checked against the stored row merged with the incoming keys; the builder refuses it with the platform's `422 FIELD_SLOT_INPUT_INVALID`, one `details[]` entry per key at `extensions.<moduleId>.<key>`, so an inline-edit host says it at the field that was saved. Additive.
+- c947da0: **The operator form layout, the platform half** (`specs/193-admin-form-extensions/` WP-L1, rulings D-300.6, D-300.12, D-300.17, D-300.45, D-300.51 and D-300.52).
+
+  - **Slot rows on the effective forms.** `GET /api/v1/admin/effective-forms` now serves, per form, `slots`: each operator row on a slot key (`<moduleId>.<localKey>`, neither a core key nor a declared family member) whose module is effectively present, on a form whose field set's owner and declaring module are present. A row holding a kind outside `SLOT_OPERATOR_KINDS` is not served (`no-longer-accepted`); a `before` or `after` wins over `section`, and an anchor the form does not show or an undeclared section is dropped (`position-fallback`). The key is absent when a form has no such row, so the body and its `ETag` are unchanged for every deployment without one.
+  - **`FormLayoutRegistry`** (type, on `./kernel`; implemented by `FormRegistry` and resolved as `formRegistry`) is what the owner of the operator layer asks of the sealed form model: `validateLayout(formId, fields)` (the `FORM_LAYOUT_OVERRIDE_INVALID` details of one batch — `override-not-accepted`, `hidden-required-field`, `required-not-fillable` with no exemption, `unknown-field`, `unknown-section`, `unknown-form`, `language-missing`, `too-long`), `layoutForms(rows)` and `layoutForm(formId, rows)` (the screen's list and detail, with `code-hidden`, `code-read-only`, `not-fillable`, `required` and `not-accepted` locks, the `active` / `owner-absent` / `orphaned` / `no-longer-accepted` statuses and the `position-fallback` notice), `layoutRekeys(rows)` (rows on a live deprecated alias) and `bumpLayoutGeneration()`. Before the seal every form is unknown.
+  - **Required after the fact** (D-300.51). An operator `hidden` or `readOnly` on a create-form field that a present module makes required is no longer served: the effective forms ignore that row while the module is present (and the detail lists it `no-longer-accepted`), and apply it again when the module is off. A batch's refusals carry one code per path: `hidden-required-field` first, then `override-not-accepted`, then `required-not-fillable` (D-300.45).
+  - **Freshness** (SC-008). `FormRegistry.effectiveForms()` asks the operator layer on every read and memoises over the array it answers, so a change reaches every process within the provider's own TTL, once. `FormRegistryOptions` loses `ttlMs` and `now`, which only bounded the memo's own TTL.
+  - **`fieldSlotHook` refuses a schema that does not accept `{}`** (D-300.17): a slot value is never required, because an operator may hide the slot and a hidden slot is never submitted. The call throws while the module registers, naming the hook and the remedy (make every key optional); composition names the module. Every slot schema whose keys are all optional is unaffected.
+
+- a7ef81c: **Admin form extensions, the platform half** (`specs/193-admin-form-extensions/` WP-B, ruling D-300).
+
+  **Breaking change** (`specs/193-admin-form-extensions/` ruling D-300.13, as for #1835): `ModuleContext` gains two new **required** members, `fieldSets(entries)` and `fieldFormats(entries)`. Code that only calls a context the platform builds needs no change; code that constructs a `ModuleContext` object of its own (a hand-written test double) fails to type-check until it adds both methods.
+
+  - **Field sets' writers** — `ctx.fieldSets([{ set, writers: [{ on, mode, writes, project, ruleCheckOnly?, scoped? }] }])` lists the actions that write an owner's own field set, each with a pure projection from its hook data to the field values (`FieldSetRegistration`, `FieldSetWriter`, `FieldProjection`, `FieldScopedProjection` on `./kernel`). `ctx.fieldFormats([{ id: '<moduleId>.<name>', validate }])` registers a module format's server validator (`FieldFormatRegistration`).
+  - **Composition** — `ComposeModulesOptions` gains `formRegistry` and `forms`; the registry is sealed after the side-table loader registry and before the boot phase, and refuses, naming the module, field set, field and remedy: duplicate field sets and forms, unknown field sets, fields, forms, sections and controls, a form declared by a module that does not depend on the set's owner, writers registered by another module or on an action that is not hookable with `beforeCommit` (or a rule-check-only writer on a hookable one), `accepts-unenforceable`, unknown permissions, and every override refusal of `contracts/field-overrides.md` §3 — `override-not-accepted`, `hidden-required-field`, `default-on-hidden`, `default-type-mismatch`, `required-not-fillable` (a hidden field effectively required on a create form, D-300.12), `override-loosens-rule`, `override-contradiction`, `override-conflict`, `control-type-mismatch`, `control-format-conflict` (a `validation.format` other than the control's own, so the API and the form hold one format), `format-without-validator`, `condition-foreign-field`, `foreign-override`, `override-owner-not-a-dependency`, `PackageFormOverrideNotGrantedError` and `InvalidFormOverrideGrantError`. An override naming a deprecated alias is warned (`deprecated-target`).
+  - **The field-rule check** — the Command Bus runs it first in a writer's `beforeCommit` phase, before every module hook and outside hook ordering, also on a rule-check-only writer no module may hook. It holds the present modules' tightened `validation`, `requiredWhen`, control formats and `writePermission` over the projection, skips buyer self-service writes — a customer acting for itself, or a Command that declares the new `buyerSelfService: true` (inherited by its children) run by a `system` or `customer` actor with no acting admin (D-300.3, D-300.10) — and is not retroactive: on an update only the fields the write set or cleared are held, and `requiredWhen` also when the write changed a field its condition reads (D-300.4, D-300.11). A violation is `422 FIELD_RULE_VIOLATION`, a forbidden change `403 FIELD_WRITE_FORBIDDEN`; the Command rolls back with no audit entry and no outbox row. A control's or module format lapses while the module that validates it is off; the override's other rules keep binding. `platform.integer` on a decimal field holds the value to a whole number on the server too. An action no rule applies to is unchanged — its hook data is not even computed. `CommandHookRegistry` gains `useFieldRuleCheck` and `fieldRuleCheck`.
+  - **Buyer self-service is declared (issue #2027).** `Command` gains `buyerSelfService?: true`. Only an action a composed manifest lists in the new `buyerSelfServiceActions` may carry it: `CommandHookCompositionInput` gains `buyerSelfServiceActions` (derived by `buyerSelfServiceActionsFrom(manifests)` on `./composition`), two modules listing one action refuse the composition (`DuplicateBuyerSelfServiceActionError`), and the bus throws `UndeclaredBuyerSelfServiceActionError` before `run` for a flagged Command of any other action, so nothing is written. A worker, an import or a callback cannot opt out of field rules by setting the flag.
+  - **`fieldSlotHook(spec)`** on `./kernel` builds a slot module's `beforeCommit` hooks: no-op without a slice, `422 FIELD_SLOT_INPUT_INVALID` with paths under `extensions.<moduleId>`, `403 FIELD_WRITE_FORBIDDEN` for a changed key the actor may not write, and the changed names noted on the owner's audit entry.
+  - **`GET /api/v1/admin/effective-forms`** (`_lifecycle`, `requireAdmin()` with no code) serves every present form's effective fields, layered core → deployment code → operator (`formLayoutOverrideSource`, when registered), with an `ETag` and `304` on a matching `If-None-Match`, memoised per presence snapshot and operator-layout generation; `b2b:form-layout:changed` drops the memo, and a 60-second TTL bounds a lost subscription.
+  - `_lifecycle` declares `FIELD_RULE_VIOLATION`, `FIELD_WRITE_FORBIDDEN` and `FIELD_SLOT_INPUT_INVALID`, with `fieldRules.*` sentences in `en` and `pl`. The error envelope translates a `details[]` entry marked with the sentence it carries into the response language; unmarked entries are unchanged.
+  - New on `./composition`: `FormRegistry` and `formDeclarationsFrom(manifests, grants)`; `composeApp` gains `formOverrideGrants`, builds the registry and registers it as `formRegistry`.
+
+### Patch Changes
+
+- 9f8567e: Raw SQL no longer goes through `getKnex()` (issue #1864, preparing MikroORM 7). The modules'
+  knex query builders and `getKnex().raw(…)` calls are now `em.execute(sql, params)` statements
+  with `?` / `??` placeholders, which MikroORM 6 fills in client-side with escaping
+  (`Platform.formatQuery`); a JavaScript array given to one `?` expands to a comma-separated list,
+  so id sets use one placeholder per id or a PostgreSQL array literal. The two order-lock
+  transactions (`invoices`' issuing lock and `returns`' settlement lock) use the connection API
+  (`getConnection().transactional` with `execute(…, trx)`). Results are unchanged; reads that used
+  to take a pooled connection of their own now run on the EntityManager's transaction context when
+  one is open.
+
+  `@endora-commerce/platform`: the foreign-schema guard now judges a package migration's
+  `execute(sql, params)` as the ORM renders it (`Platform.formatQuery`), so a table named through
+  a parameter is refused like a literal one.
+
+- abf09ea: The foreign-schema guard now covers the raw database handles a package migration can reach
+  (issue #1889). These are the migration's own `this.driver`, `this.ctx` and `this.getKnex()`,
+  the entity manager's `getDriver()` and `getConnection()`, the connection's client, `begin()`,
+  and the transaction a `getConnection().transactional(cb)` callback receives. Each of these
+  handles answers only the members it lists. Any other member is refused with
+  `ForeignSchemaWriteError`.
+
+  - The members that run SQL (`execute`) judge the statement first.
+  - A transaction is handed out sealed. It works only as the transaction context passed back to
+    `execute(…, trx)`, `commit`, `rollback`, `begin({ ctx })` or the entity manager.
+  - `this.getKnex()` is a connectionless builder. It can still build SQL for `addSql`, but running
+    a statement on it is refused.
+
+  What a migration may no longer do:
+
+  - run SQL directly through `getKnex().raw(…)`, a transaction object, the connection's `client`
+    or `loadFile()`;
+  - call a driver's `native*`, `find*` or `createQueryBuilder` members (use the entity manager,
+    which is guarded).
+
+  A migration that ran its own statements this way must move them to `this.execute(sql, params)`
+  or `addSql`. `dryRunStatements` seals the driver it offers in the same way.
+
+- b6bb058: The merge freeze answers a write naming an archived Project with the Project host's own
+  `409 PROJECT_MERGED` (with `survivorId`), instead of `RECORD_MERGE_RECORD_UNAVAILABLE` (issue #1907,
+  `specs/192-organization-merge/` US6).
+- a610930: `GET /api/v1/admin/effective-forms` now answers `Cache-Control: private, no-cache` beside its `ETag` (`specs/193-admin-form-extensions/` D-300.21). A browser may keep the body but must revalidate it on every fetch, and no shared cache may hold it. The admin kit's plain GET relies on that revalidation and sets no `If-None-Match` itself.
+- 17a4fe7: **The side-table verifier no longer refuses to boot after `module:uninstall --hard` of a package that declares `extends`** (issue #1982). A hard uninstall runs the package's `down()`, which drops its side tables, and deletes its `module_registrations` row. The package was still discovered, so its declaration still resolved, and the next boot stopped with `table-missing`.
+
+  `table-missing` is now exempt for a package whose schema is absent by design. The package must have no registration row, and none of its own migrations may be recorded in `mikro_orm_migrations`. The verifier reads the migration ownership from the ORM configuration. Every other rule still applies to every package: a broken foreign key, a missing cascade and an undeclared side table are refused as before. A package that is migrated but not yet installed is fully checked, and so is a module whose registration row is in any state. A core or overlay module is never exempt. The `module:schema-extensions list` row keeps its status. The exemption is looked up only when a package's table is missing, so the success path is still one catalog query.
+
+- c197958: A record-merge step now runs once even when BullMQ redelivers a stalled merge job (issue #2012).
+  The merge runner claims a step only from `pending`, `failed` or `deferred`. It refuses a step that
+  another runner holds (`running`) and a step that is already `done`. The one exception is the
+  finalize residue sweep, which re-opens a `done` step explicitly. Before this fix, a redelivered job
+  could claim the same step again after the first runner committed, so the step's batches ran twice.
+
+  A step left `running` by a runner that died is recovered when its claim stalls. The claim's
+  `started_at` is renewed by every committed batch and every failed attempt. Once it is older than
+  10 minutes, which is twice the worker's lock duration, the next run claims the step again. The
+  15-minute catch-up sweep is what re-enqueues that run. A step that its runner stops because the merge left its state is released back to
+  `pending`. That happens when a sibling sent the merge to `needs_attention`, or when the merge was
+  cancelled. A resume therefore claims the step at once and completes the merge. A run whose claim
+  finds the step already `done` treats it as done and carries on to finalize. Nothing changes in the schema, and nothing
+  changes for merge hosts or participants.
+
+- a99e377: Every `em.persistAndFlush(x)` and `em.removeAndFlush(x)` in the platform and the modules is now
+  written `em.persist(x).flush()` and `em.remove(x).flush()`. MikroORM 6 implements the two methods as
+  exactly that chain, so nothing behaves differently; MikroORM 7, which a coming release moves to
+  (issue #1073), removes them.
+
+  Your own overlay modules can be rewritten the same way now, while the instance is still on
+  MikroORM 6, with the codemod this repository uses for its own tree. It is one file that needs
+  nothing but the instance's own `typescript` and Node 22.18 or later. From the instance root, with
+  `<version>` the release this changeset ships in:
+
+  ```bash
+  curl -fsSL -o backend/persist-and-flush.ts \
+    https://raw.githubusercontent.com/endora-commerce/endora-commerce/v<version>/backend/scripts/codemods/persist-and-flush.ts
+  cd backend && node persist-and-flush.ts ../apps && rm persist-and-flush.ts
+  ```
+
+  It rewrites every call site, on any receiver, keeping `await` and the arguments, and turns a test
+  double that stood in for `persistAndFlush` (`persistAndFlush: vi.fn()`, `async persistAndFlush(x)
+{ … }`) into a `persist(x)` returning an object whose `flush()` does what the double did. A double
+  it cannot rewrite without guessing — one whose object already has a `persist` that does something,
+  one assigned onto an object, a spy — is listed as `path:line:column` with a reason, and the run
+  exits 1; fix those by hand and run it again. `--dry-run` reports without writing.
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [3b6b9cc]
+  - @endora-commerce/contracts@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes

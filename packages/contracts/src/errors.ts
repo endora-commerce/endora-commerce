@@ -1054,6 +1054,21 @@ export const ERROR_CODES = {
   // Feature 055 — Custom Fields Layer.
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',
+  /**
+   * `specs/193-admin-form-extensions/` D-300.56 — a new customer definition may
+   * not be keyed `extensions`: the customer page sends its declared form's slot
+   * values under that key beside the flat custom-field bag. `details.key`,
+   * `details.entityType`. Raised at definition create only.
+   */
+  CUSTOM_FIELD_KEY_RESERVED: 'CUSTOM_FIELD_KEY_RESERVED',
+  /**
+   * `specs/193-admin-form-extensions/` D-300.56 — the customer page's
+   * custom-field write was sent slot values while a stored customer definition
+   * is keyed `extensions`: on that body the key means that field, so slot
+   * values cannot be told apart from it and are refused. Retire the field to
+   * use slots on the customer page.
+   */
+  CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN: 'CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN',
   CUSTOM_FIELD_DEFINITION_INVALID: 'CUSTOM_FIELD_DEFINITION_INVALID',
   CUSTOM_FIELD_VALUE_INVALID: 'CUSTOM_FIELD_VALUE_INVALID',
   // Feature 061 — the entity type's registry entry declares `managedBy`, so
@@ -1077,6 +1092,14 @@ export const ERROR_CODES = {
   // missing options, an internal value into a customer-visible field, a pair the
   // registry does not offer, or a target whose module is off (`details.code`).
   CUSTOM_FIELD_CARRY_INCOMPATIBLE: 'CUSTOM_FIELD_CARRY_INCOMPATIBLE',
+  // `specs/193-admin-form-extensions/` WP-L1 — the operator form layout
+  // (`operator-form-layout.md` §2), declared by `custom_fields`.
+  /** 422 — an operator layout write sets what the field does not admit; `details: FormLayoutOverrideInvalidDetail[]`. Nothing was written. */
+  FORM_LAYOUT_OVERRIDE_INVALID: 'FORM_LAYOUT_OVERRIDE_INVALID',
+  /** 409 — a row changed since the screen read it (`version`); `details.keys` names them. Nothing was written. */
+  FORM_LAYOUT_VERSION_CONFLICT: 'FORM_LAYOUT_VERSION_CONFLICT',
+  /** 409 — `custom_fields.form_layout.undo` of an operation already reverted; nothing was recorded. */
+  FORM_LAYOUT_OPERATION_ALREADY_REVERTED: 'FORM_LAYOUT_OPERATION_ALREADY_REVERTED',
 
   // Feature 058 — Credentials (reusable credential configurations).
   CREDENTIAL_NOT_FOUND: 'CREDENTIAL_NOT_FOUND',

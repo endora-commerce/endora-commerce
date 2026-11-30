@@ -1,6 +1,8 @@
 import {
   defineModuleManifest,
   defineModuleSettingsManifest,
+  OPPORTUNITY_FIELD_SET,
+  OPPORTUNITY_FORMS,
   OPPORTUNITY_HOOKABLE_ACTIONS,
   toHookableActionDeclaration,
   type CustomFieldWriteDeclaration,
@@ -130,14 +132,14 @@ export const customFieldWrites = [
     kind: 'create',
     method: 'POST',
     path: '/api/v1/admin/crm/opportunities',
-    body: 'CreateOpportunityRequestSchema',
+    body: 'AdminCreateOpportunityBodySchema',
   },
   {
     entityType: 'opportunity',
     kind: 'update',
     method: 'PATCH',
     path: '/api/v1/admin/crm/opportunities/:id',
-    body: 'UpdateOpportunityRequestSchema',
+    body: 'AdminUpdateOpportunityBodySchema',
   },
   // Issue #2005 — a note on an Opportunity: written with the note, and edited with its text.
   {
@@ -555,6 +557,17 @@ export const manifest = defineModuleManifest({
    * `opportunity-hookable-actions.test.ts` holds each to its ref.
    */
   hookableActions: Object.values(OPPORTUNITY_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  /**
+   * `specs/193-admin-form-extensions/` WP-E4 (FR-001, FR-080) — the
+   * opportunity field set, whose writers the backend registers with
+   * `ctx.fieldSets`, and the two forms this module's screens render through the
+   * admin kit's declared form: *New opportunity* and the fields the
+   * Opportunity screen edits in place. A module may add a slot field to either
+   * at an anchor, and a deployment may override what each field's `accepts`
+   * invites (`OPPORTUNITY_FIELD_SET`).
+   */
+  fieldSets: [OPPORTUNITY_FIELD_SET],
+  adminForms: [OPPORTUNITY_FORMS.create, OPPORTUNITY_FORMS.edit],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   demo,

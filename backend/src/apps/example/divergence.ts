@@ -61,6 +61,35 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'a marked name it writes its own audit entry inside the registration transaction and may ' +
       'refuse the registration with its own code, so the whole registration — Organization, ' +
       'first account, token — rolls back; any other name passes through untouched.',
+    // `specs/193-admin-form-extensions/` WP-E4 — the hook module the crm
+    // `extensions` contract test composes.
+    'command-hook:command_hook_fixture:crm.opportunity.create#observe-opportunity-create':
+      'Core creates an Opportunity in one audited Command. This fixture takes part in that write ' +
+      'only for an Opportunity whose title carries its marker: inside the same transaction it ' +
+      'records an audit entry of its own and names what it wrote in the core entry, so the admin ' +
+      'form’s slot values have a hook module to reach. Any other title passes through untouched.',
+    'command-hook:command_hook_fixture:crm.opportunity.update#observe-opportunity-update':
+      'The same hook on an Opportunity edit — every inline save, the admin PATCH and the port. On a ' +
+      'marked title it writes its own audit entry inside the edit’s transaction; any other title ' +
+      'passes through untouched.',
+    // `specs/193-admin-form-extensions/` T139 — the member create's `extensions` need a hook module.
+    'command-hook:command_hook_fixture:customer_account.create#observe-account-create':
+      'Core creates a customer account in one audited Command, the admin member create among its ' +
+      'callers. This fixture takes part in it only for an account whose first name carries its ' +
+      'marker and whose write handed the fixture its own `extensions` slice: it names a field in ' +
+      'the account\'s one audit entry, so the contract test can see the slice arrive. It writes ' +
+      'nothing and changes nothing for any other account.',
+    // `specs/193-admin-form-extensions/` WP-E2 — the hook module the projects
+    // `extensions` contract test composes.
+    'command-hook:command_hook_fixture:projects.project.create#observe-project-create':
+      'Core creates a Project in one audited Command. This fixture takes part in that write only ' +
+      'when the request hands it a slice of its own: inside the same transaction it records an ' +
+      'audit entry of its own and names what it wrote in the core entry, so the admin form’s slot ' +
+      'values have a hook module to reach. A Project created without its slice passes through untouched.',
+    'command-hook:command_hook_fixture:projects.project.update#observe-project-update':
+      'The same hook on a Project edit, the admin PATCH and the port. Handed its slice, it writes its ' +
+      'own audit entry inside the edit’s transaction, and refuses the edit with its own code when the ' +
+      'slice asks it to, so the whole edit rolls back; an edit without its slice passes through untouched.',
     // 176 P3 — the fixture's two `afterCommit` handlers, delivered through the
     // transactional outbox.
     'command-hook:command_hook_fixture:organization.create#deliver-create':

@@ -1,5 +1,237 @@
 # @endora-commerce/mod-organizations
 
+## 0.113.0
+
+### Minor Changes
+
+- d6ef074: **`organizationCommandPort` — every server-side write on an Organization** (issue #1821, `specs/186-aggregate-ports/` US1). Another module, an overlay or an integration worker creates, updates, places in the tree, approves, rejects, blocks, unblocks and deletes an Organization, sets its custom-field values, sales channels, allow-lists, credit-inheritance mode and sales representatives through the published port, with the ambient actor (the system actor under `withSystemScope`) and an optional `source` code recorded in the audit entry. Each method runs the Command its admin endpoint runs, with the same refusals; `create` and `setSalesChannels` answer an unknown sales channel `422 UNKNOWN_SALES_CHANNEL` as `organizationWritePort.create` always has. `organizationWritePort` and `organizationCustomFieldWritePort` are deprecated and delegate to it, writing the same entries as before.
+
+  The allow-list writes (`organization.allow_lists_replace`, `organization.allow_list_patch`) and the sales-representative assignment (`organization.sales_rep_assign`, `organization.sales_rep_unassign`) are now Commands: the change and its audit entry commit together, command hooks can see them, and the action strings and audit state are unchanged. Assigning a representative already assigned records nothing, as before. Two changes on the published `organizationSalesRepScopePort.assign`: called without `assignedByAdminUserId` it now records the ambient administrator (it recorded `null`), and an unknown Organization is now refused `404` instead of failing in the database. The allow-list and sales-representative endpoints keep their requests, responses and audit entries.
+
+  Replacing an Organization's sales channels (`PUT /api/v1/admin/organizations/:id/sales-channels`, `organizationCommandPort.setSalesChannels`) is now the Command `organization.sales_channels.set`. Besides the one `sales_channel.membership.changed` entry per channel added or removed, which are kept and now commit in the same transaction, it records one `organization` entry with the channel ids before and after; the same set again still records nothing. The endpoint's request, status codes and response are unchanged; the extra `organization` audit entry is the one change it makes.
+
+  The customer's approval and rejection e-mails are now sent by this module's subscriber of `organization.status_changed.v1`, after the change commits, so they also go out when an approval runs inside another Command. The event gains `notifyCustomer: boolean` (`false` for a rejection with `notifyCustomerEmail: false`, and for a block or unblock).
+
+  For code that builds the services by hand: `OrganizationRestrictionService` and `SalesRepAssignmentService` take the Command Bus as their second constructor argument, in place of the audit port; `OrganizationWriteService` takes `{ commands, lookup }` and `OrganizationCustomFieldWriteService` the aggregate port; `OrganizationModerationService.approve` / `reject` / `block` / `unblock` take `expectedVersion` as optional, and no longer send the notice themselves — subscribe `notifyStatusChanged` to the event to send it.
+
+- 4f23016: Approving, rejecting, blocking and unblocking an Organization are now Commands (issue #1821,
+  `specs/186-aggregate-ports/` T026): `organization.approved`, `organization.rejected`,
+  `organization.blocked` and `organization.unblocked`, the same action strings as before. The status
+  change and its audit entry now commit in one transaction. Before, the entry was written after the
+  commit, and a failed audit write left a transition nobody had recorded. The entry's actor is the
+  ambient one: the administrator of the request, or the `system` actor for the approval that `auto`
+  moderation makes on registration. `organization.status_changed.v1` is dispatched once, on commit.
+  The customer e-mail is still sent after the commit, best effort. The HTTP API, the refusals
+  (`404`, `409 VERSION_CONFLICT` with `currentVersion`, `422 ORGANIZATION_STATUS_INVALID`) and the
+  audit state are unchanged.
+
+  `OrganizationModerationService` changes for code that builds it by hand. Its second constructor
+  argument is now the Command Bus (`Pick<CommandBus, 'run'>`), in place of the audit port and the
+  event bus. `ApproveOptions`, `RejectOptions`, `BlockOptions` and `UnblockOptions` no longer take
+  `actorAdminUserId` or `requestId`; the bus takes both from the ambient scope. A caller outside a
+  request runs the service under `withSystemScope`, or the bus refuses to run. The three moderation
+  error classes now live in `organization-moderation-errors.ts`, and the service module still
+  re-exports them.
+
+- 76b51f4: `OrganizationDetailsPort.findById`, `findByIds`, `searchByName` and `findByTaxId` accept a trailing `options?: EntityExtensionReadOptions` (`findByTaxId` merges it with `includeDeleted`) and return `WithEntityExtensions<OrganizationRecord>` (`specs/187-side-table-extensions/` B1, FR-058). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `organizations.Organization` through the platform's `entityExtensionReads`, on the port's own entity manager. Additive: without `include` every method answers exactly what it answered before.
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- a3e5547: Organization and Customer custom fields can now be list filters (issue #1903), as order, quote
+  request, opportunity, project and task fields already could.
+
+  - `custom_fields`: the `organization` and `customer` entity types offer the _Use as list filter_
+    option (`listFilter: true` in `GET /api/v1/admin/custom-fields/entity-types`); a definition of
+    either type may set `listFilter`, which was refused with `422 list_filter_unsupported` before.
+  - `organizations`: `GET /api/v1/admin/organizations` takes `customFieldFilters` (the JSON shape
+    of `customFieldFiltersQueryParamSchema`), and the new
+    `GET /api/v1/admin/organizations/custom-field-filters` (`customers:read` or `customers:manage`)
+    answers the offered fields. The Organizations list screen shows them behind _More filters_ to
+    an administrator holding `custom_fields:read`.
+  - `customers`: `GET /api/v1/admin/customers` takes `customFieldFilters`, and the new
+    `GET /api/v1/admin/customers/custom-field-filters` (`customers:read`) answers the offered
+    fields. The Customers list screen shows them the same way.
+  - `customer_accounts`: `customerAccountAdminSearchPort.search()` applies the new
+    `customFieldCondition` criterion.
+
+  A filter narrows the list within the caller's reach — a sales representative still sees only the
+  Organizations and customers of their book — and the total and the pages are those of the narrowed
+  set. A field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it.
+  `organizationsModule()` and `customersModule()` take an optional `customFieldListFilter` option;
+  a composition that leaves it out offers no fields and refuses any filter it is sent.
+
+- 3086641: The Organization merge in the Admin UI (issue #1907, `specs/192-organization-merge/`), under
+  `organizations:merge`.
+
+  - **Merge flow.** _More → Merge a duplicate into this organization…_ on a company organization's
+    page opens three steps: choose the duplicate (company organizations you reach), review the
+    preview — every refusal in words, a _Merging is not available yet_ notice naming the modules
+    while a start would be refused with `RECORD_MERGE_PARTICIPATION_INCOMPLETE`, the records that
+    would move per module, conflicts and warnings, a choice per differing value — then confirm
+    with an explicit _cannot be undone_ tick and start.
+  - **New screens:** `/organizations/merge` (the flow from ⌘K, choosing the organization to keep
+    first), `/organizations/merges` (merges, _needs attention_ first, with **Resume**) and
+    `/organizations/merges/:mergeId` (progress by phase and step, **Resume**, and **Cancel** before
+    any record moved).
+  - **Palette actions** `merge-organizations` and `open-record-merges`, both under
+    `organizations:merge`.
+  - An archived (merged) organization's page is read-only and says _Merged into … on … by …_,
+    linking to the organization that stays; a running merge shows a notice on both organizations'
+    pages, and the survivor lists _Merged organizations_ on its Overview tab.
+  - **Bell entries:** when a merge needs attention, every active holder of `organizations:merge`
+    who reaches both organizations is notified; when it completes, the administrator who started
+    it. Nothing is recorded while `admin_notifications` is off.
+  - The merge routes now answer each merge with `survivorName`, `loserName` and `actorName` beside
+    the ids (`OrganizationMergeView`).
+  - New page in the module's docs: _Merging duplicate organizations_ (English and Polish).
+
+- 9c4ffea: Organizations can be merged (issue #1907, `specs/192-organization-merge/`): this module hosts the
+  `organization` record type in the platform's merge mechanism.
+
+  - New admin routes under the new permission `organizations:merge` (not granted to the predefined
+    sales-representative role): `POST /api/v1/admin/organizations/:id/merge-preview`,
+    `POST /api/v1/admin/organizations/:id/merges`, `GET /api/v1/admin/organization-merges`,
+    `GET /api/v1/admin/organization-merges/:mergeId`, and `…/:mergeId/resume` and `…/:mergeId/cancel`.
+    The actor must reach both Organizations.
+  - New audited, irreversible Commands `organization.merge.start` (hookable), `.cancel`, `.resume`,
+    `.structure` and `.finalize`; every entry carries the merge id, and field choices are recorded as
+    codes only.
+  - `organizationDetailsPort` gains `previewMerge`, `resolveMerged` and `getMerge`.
+  - A merged Organization is archived (soft-deleted, with `merged_into_organization_id`, `merged_at`
+    and `merge_id`); its detail still answers with the survivor's id, and a write naming it is
+    refused with `409 ORGANIZATION_MERGED`. A migration adds the columns and relaxes the company
+    tax-ID presence check for merged rows only.
+  - `organization.merged.v1` is published once per merge and offered as a webhook event type.
+  - An Organization merged into the loser earlier is re-pointed to the survivor at finalize, so a
+    pointer is never more than one hop. The conversion to a company asks the freeze before it writes
+    its roles.
+  - Until every module holding an Organization reference declares its participation, a start is
+    refused with `409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`; the preview works.
+
+- 8b80bd6: **Organizations is the first adopter of admin form extensions** (`specs/193-admin-form-extensions/` WP-E1, FR-013, FR-080, FR-081).
+
+  - The manifest declares `fieldSets: [ORGANIZATION_FIELD_SET]` and `adminForms` (`organization.create`, `organization.edit`). The backend registers the field set's writers with `ctx.fieldSets`: `organization.create`, `organization.register`, `organization.admin_patch`, `organization.set_custom_field_values` and `organization.convert_to_company`. The conversion's hook data now carries the converted Organization (`organization`), from which the check projects its name, address and VAT status, so a deployment may tighten `name` and the rule binds a conversion too. A deployment's tightened field rule therefore binds the admin form, the admin API, the integration port and a worker alike. `organization.update` (the integration port's `update`) also registers, as a rule-check-only writer: it now supplies hook data, it stays non-hookable, and a hook registered on it is refused at composition.
+  - `POST /api/v1/admin/organizations` and `PATCH /api/v1/admin/organizations/:id` accept `extensions`, per module id, and hand it to `organization.create` and `organization.admin_patch` unchanged. A hook module on the action receives its own slice inside the one transaction. A key no present hook module claims is answered `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. Without `extensions` both routes behave as before.
+  - _New organization_ and the Organization page render their fields through the admin kit's declared form. A module may add a slot field at an anchor, and the field's value is saved in the host's one request. The page reads it back on `?extensions=`, asking only for the modules whose slots it renders. Effective overrides (label, help, placeholder, position, hidden, read-only) apply. With no slot and no override, both screens are unchanged.
+  - `organization.register` declares `buyerSelfService: true`, and the manifest lists it in `buyerSelfServiceActions` (D-300.10). A storefront self-registration, which runs as the anonymous system actor, is not bound by a deployment's tightened rule (D-300.3). An operator's create is. The invitation acceptance asks the account owner to create the invitee as a buyer's write.
+
+- f182877: **The merge and personal-organisation provisioning are held to a deployment's field rules** (`specs/193-admin-form-extensions/` D-300.28, D-300.31).
+
+  - `organization.merge.start` is a writer of the organization field set. A chosen value that breaks a tightened rule is refused at start with `422 FIELD_RULE_VIOLATION`. A changed field whose `writePermission` the admin lacks is refused with `403 FIELD_WRITE_FORBIDDEN`. In both cases `details[].path` names the field and nothing is recorded, frozen or enqueued. The order-confirmation e-mail union is held like any changed field. A system actor is held to validation only. The start's hook data carries the outcome (`survivor`), computed by the same function the finalize applies.
+  - `organization.merge.finalize` is a rule-check-only writer (validation only, in the merge runner's system scope), the backstop for a rule deployed mid-merge. Such a refusal is a new cause of _needs attention_, and resume completes the merge once the rule admits the value.
+  - The merge screen marks a refused value on its choice row with the rule's message, or that the admin may not change the field, and offers _Keep the survivor's value_. A refused e-mail union is shown on a read-only _Order confirmation e-mails (combined)_ row with its remedy. After a refused start, focus moves to the refusal's summary. _Keep the survivor's value_ leaves focus on the value it chose. A permission is named by its label. A refused union says on screen that nothing there fixes it. A refusal that names no row the screen shows is reported where the start failed. The new strings are in `en` and `pl`.
+  - Every provisioning path runs one Command, `organization.personal.provision`, a rule-check-only `create` writer. It writes `name`, `status`, `vatStatus`, `registeredAddress` and `taxId`, and reports only the derived `name` as chosen, so `writePermission` never refuses the fixed `vat_exempt`. It runs as the caller's child Command in the standalone registration and the federated sign-in, and as a root Command on the repair (`personalOrganizationPort.ensureForCustomerAccount`) and the detach-to-personal. Those two record one names-only entry each.
+
+  **Breaking change** for a consumer of `@endora-commerce/mod-organizations/ports`: `PersonalOrganizationProvisionApi.provisionFor(em, input)` is now `provisionFor({ em, run }, input)`. `run` is the caller Command's `ctx.run`, through which the provisioning runs as its child, on its transaction. Old: `await port.provisionFor(em, input)` inside your Command's `run`. New: `await port.provisionFor({ em, run }, input)` with the `em` and `run` of your `CommandContext`. `customer_accounts` is the one caller in this repository. `PersonalOrganizationService` takes the command bus as an optional fifth constructor argument; the repair and the detach refuse without it. `PersonalOrganizationService.provisionFor(em, input)`, which ran the write off the bus, with no rule check and no audit, is removed (D-300.34); `provisionCommand` is the one way in.
+
+  A re-found personal organisation is not held as if it were created. The repair and the detach look the account's personal organisation up before they run `organization.personal.provision`, and answer an existing one without running it. The Command's own look-up remains as the race guard, held to the row's stored values. Without this, a tightened `required` that the seal admits (for example on `vatStatus`) refused the detach of an account that already had one. The Command's object is now the organisation it creates, whose id it chooses, rather than the account.
+
+- c18ca59: **The member profile edit carries `extensions`** (`specs/193-admin-form-extensions/` WP-E3, FR-013). `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` accepts `extensions`, per module id, and hands it to `customer_account.update_profile` unchanged. A key no present hook module claims is answered `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. Without `extensions` the route behaves as before.
+
+  **The member create carries `extensions` too** (D-300.57 as amended, T139). `POST /api/v1/admin/organizations/:id/members` runs `customer_account.create`, a writer of the `customer_account` field set, and now accepts `extensions`, per module id, handed to that Command unchanged. A key no present hook module claims is answered `422 COMMAND_EXTENSION_UNCLAIMED` and nobody is created. Without `extensions` the route behaves as before.
+
+### Patch Changes
+
+- e8cfcf6: The operator's member panel (`/api/v1/admin/organizations/:id/members…` — create, role, roll-up, profile, removal and the recover-admin-access promotion) now writes through `customer_accounts`' `customerAccountCommandPort` (issue #1822, `specs/186-aggregate-ports/`), the port a server-side caller uses. Requests, responses and audit entries are unchanged. The module's options gain `customerAccountCommandPort`, and the admin routes' deps take it in place of `customerAccountWrite`, `customerAccountRoles` and `roleService`.
+- 7c3bcf5: Verifying the first user's e-mail address no longer activates the Organization (issue #1893). It used to set the status to `active` whatever `organizations.moderation.mode` said and whatever the current status was, so under `manual` moderation a self-registered organization could trade before an operator approved it, and a click within the token's 48 hours revived an organization the operator had rejected or blocked. The verification now stamps the account and consumes the token only; moderation is the status's one writer, so `auto` still approves on registration and `manual` waits for the operator. The `organization.email_verified` audit entry no longer records a status change: its `stateAfter` carries the `customerAccountId` alone.
+- af719ba: **`Migration20261125T082019OrganizationsMergePointer` rolls back on a database that holds a merged organization** (issue #2014). Its `down()` restored `organizations_tax_id_presence` (`is_personal = (tax_id is null)`) and failed with a check violation once a merge had moved the loser's tax ID to the survivor. `down()` now gives each such archived loser a placeholder tax ID first (its own id without dashes, upper-cased) and then restores the rule, validated. The survivor keeps the tax ID it took, and the loser stays archived. Running `up()` again after the rollback succeeds.
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+  - @endora-commerce/email-components@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes

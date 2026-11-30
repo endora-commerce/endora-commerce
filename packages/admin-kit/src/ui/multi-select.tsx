@@ -26,6 +26,8 @@ export interface MultiSelectProps {
    * copy of it.
    */
   ariaLabelledBy?: string;
+  /** Ids of lines that describe the choice, for the trigger's `aria-describedby`. */
+  ariaDescribedBy?: string;
   /** The trigger's id — what an `InlineEdit` editor puts its focus on. */
   id?: string;
   className?: string;
@@ -53,6 +55,7 @@ export function MultiSelect({
   placeholder,
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
   id,
   className,
   disabled = false,
@@ -112,6 +115,7 @@ export function MultiSelect({
         type="button"
         aria-label={ariaLabelledBy ? undefined : (ariaLabel ?? placeholder)}
         aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}

@@ -2,16 +2,20 @@ import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { OpportunityDetail } from '@endora-commerce/contracts';
 import { formatDateTime } from '@endora-commerce/admin-kit/lib';
-import { Card, CardContent, Input } from '@endora-commerce/admin-kit/ui';
+import { Card, CardContent } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import { AssigneeSection } from '../../components/AssigneeSection.js';
-import { InlineEdit } from '@endora-commerce/admin-kit/components';
-import { ContactLookup, SalesChannelLookup } from '../../components/LookupPickers.js';
 import { OpportunityValue } from '../../components/OpportunityValue.js';
 import { TagsSection } from '../../components/TagsSection.js';
-import { calendarDateLabel, NO_VALUE } from '../../lib/labels.js';
-import { useOpportunityUpdate } from '../../lib/use-opportunity-update.js';
+import { NO_VALUE } from '../../lib/labels.js';
+import {
+  ContactFact,
+  ExpectedCloseDateFact,
+  OpportunityFormNotices,
+  OpportunityFormSection,
+  SalesChannelFact,
+} from './edit-form.js';
 
 /** The dash every CRM screen shows for a fact with no value — and says "not set". */
 function NotSet(): ReactNode {
@@ -85,13 +89,17 @@ export interface OpportunitySidebarProps {
  *
  * Nothing is behind a hover, and an empty fact is shown as empty instead of
  * being left out, so the column has the same shape for every Opportunity.
+ *
+ * `specs/193-admin-form-extensions/` WP-E4 — each group's editable facts are a
+ * section of the declared form `opportunity.edit` (`edit-form.tsx`), so a
+ * deployment may relabel, move, hide or lock them and a module may add a slot
+ * field among them; the read-only facts stay where they are. Rendered outside
+ * the form, the facts are drawn as they were.
  */
 export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
   const { opportunity, canWrite, salesChannelName, onChange, reload, className } = props;
   const t = useTranslation('crm');
   const { language } = useAppLanguage();
-  const contact = opportunity.customerAccount;
-  const update = useOpportunityUpdate(opportunity, onChange);
   // Issues #1452 / #1526 (UX audit DS-20, WORK-12) — the panels other modules add about the
   // Opportunity. The wrapper is drawn only while something fills the zone, so with every
   // contributor off the sidebar is the one it was, with no rule over nothing.
@@ -102,30 +110,16 @@ export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
       <Card>
         <CardContent className="divide-y divide-border">
       <FactGroup title={t('opportunity.facts.valueAndDeadline')}>
-        <OpportunityValue
-          opportunity={opportunity}
-          canWrite={canWrite}
-          onChange={onChange}
-          reload={reload}
-        />
-        <InlineEdit<string>
-          label={t('opportunity.field.expectedCloseDate')}
-          canEdit={canWrite}
-          display={opportunity.expectedCloseDate ? calendarDateLabel(opportunity.expectedCloseDate, language) : <NotSet />}
-          initial={(): string => opportunity.expectedCloseDate ?? ''}
-          unchanged={(draft): boolean => draft === (opportunity.expectedCloseDate ?? '')}
-          save={(draft): Promise<void> => update({ expectedCloseDate: draft === '' ? null : draft })}
-          editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
-            <Input
-              id={id}
-              type="date"
-              value={draft}
-              disabled={busy}
-              aria-invalid={errorId !== undefined}
-              aria-describedby={errorId}
-              onChange={(event): void => setDraft(event.target.value)}
-            />
-          )}
+        {/* `specs/193-admin-form-extensions/` WP-E4 — each group's editable facts are a section of `opportunity.edit`. */}
+        <OpportunityFormSection
+          section="valueAndDeadline"
+          className="space-y-3"
+          fallback={
+            <>
+              <OpportunityValue opportunity={opportunity} canWrite={canWrite} onChange={onChange} reload={reload} />
+              <ExpectedCloseDateFact opportunity={opportunity} canEdit={canWrite} onChange={onChange} />
+            </>
+          }
         />
       </FactGroup>
 
@@ -140,65 +134,41 @@ export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
             </Link>
           </Fact>
         </dl>
-        <InlineEdit<string | null>
-          label={t('opportunity.field.contact')}
-          canEdit={canWrite}
-          display={
-            contact ? (
-              <>
-                <span>{contact.name}</span>
-                <span className="block text-xs text-muted-foreground">{contact.email}</span>
-              </>
-            ) : (
-              <NotSet />
-            )
+        <OpportunityFormSection
+          section="customer"
+          className="space-y-3"
+          fallback={
+            <>
+              <ContactFact opportunity={opportunity} canEdit={canWrite} onChange={onChange} />
+              <AssigneeSection opportunity={opportunity} canWrite={canWrite} onChange={onChange} />
+            </>
           }
-          initial={(): string | null => contact?.id ?? null}
-          unchanged={(draft): boolean => draft === (contact?.id ?? null)}
-          save={(draft): Promise<void> => update({ customerAccountId: draft })}
-          editor={({ id, draft, setDraft, busy }): ReactNode => (
-            <ContactLookup
-              id={id}
-              ariaLabel={t('opportunity.field.contact')}
-              organizationId={opportunity.organization.id}
-              value={draft}
-              disabled={busy}
-              onChange={setDraft}
-              placeholder={t('opportunity.picker.contactPlaceholder')}
-              emptyMessage={t('opportunity.picker.contactEmpty')}
-              {...(contact && draft === contact.id ? { selectedLabel: contact.name } : {})}
-            />
-          )}
         />
-        <AssigneeSection opportunity={opportunity} canWrite={canWrite} onChange={onChange} />
       </FactGroup>
 
       <FactGroup title={t('opportunity.facts.classification')}>
-        <InlineEdit<string | null>
-          label={t('opportunity.field.salesChannel')}
-          canEdit={canWrite}
-          display={salesChannelName ?? <NotSet />}
-          initial={(): string | null => opportunity.salesChannelId}
-          unchanged={(draft): boolean => draft === opportunity.salesChannelId}
-          save={(draft): Promise<void> => update({ salesChannelId: draft })}
-          editor={({ id, draft, setDraft, busy }): ReactNode => (
-            <SalesChannelLookup
-              id={id}
-              ariaLabel={t('opportunity.field.salesChannel')}
-              value={draft}
-              disabled={busy}
-              onChange={setDraft}
-              placeholder={t('opportunity.picker.salesChannelPlaceholder')}
-              emptyMessage={t('opportunity.picker.salesChannelEmpty')}
+        <OpportunityFormSection
+          section="channel"
+          className="space-y-3"
+          fallback={
+            <SalesChannelFact
+              opportunity={opportunity}
+              canEdit={canWrite}
+              onChange={onChange}
+              salesChannelName={salesChannelName}
             />
-          )}
+          }
         />
         <dl className="space-y-3">
           <Fact label={t('opportunity.field.source')}>
             {t(`opportunity.source.${opportunity.source}`)}
           </Fact>
         </dl>
-        <TagsSection opportunity={opportunity} canWrite={canWrite} onChange={onChange} />
+        <OpportunityFormSection
+          section="tags"
+          className="space-y-3"
+          fallback={<TagsSection opportunity={opportunity} canWrite={canWrite} onChange={onChange} />}
+        />
       </FactGroup>
 
       <FactGroup title={t('opportunity.facts.record')}>
@@ -217,6 +187,11 @@ export function OpportunitySidebar(props: OpportunitySidebarProps): ReactNode {
           ) : null}
         </dl>
       </FactGroup>
+
+      {/* `specs/193-admin-form-extensions/` §3.1 — a slot change discarded with its module, said where it stays. */}
+      <div className="pt-5 empty:hidden">
+        <OpportunityFormNotices />
+      </div>
 
       {zoneShown ? (
         <div className="space-y-(--section-gap) pt-5">

@@ -307,6 +307,17 @@ describe('#1855 — the admin member builds one deployment’s overlay admin lay
     expect((JSON.parse(fileOf(APPS_CONFIG).content) as AppsConfig).exclude).toContain('../apps/*/modules/*/admin/**');
   });
 
+  it('looks in @types before a package’s own files for a bare import, so the React types are found (#1955)', () => {
+    // `react` and `react-dom` ship no types: `./node_modules/*` first resolves
+    // their untyped `.js` and the compiler never reaches `@types`, which is
+    // TS7016 on `react/jsx-runtime` and `react-dom/client`. A package that
+    // ships its own types has no `@types` entry and falls through to the second.
+    const admin = JSON.parse(fileOf('admin/tsconfig.json', withAdmin).content) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    };
+    expect(admin.compilerOptions.paths['*']).toEqual(['./node_modules/@types/*', './node_modules/*']);
+  });
+
   it('declares the React types the admin shell builds against, so the admin typecheck passes (#1955)', () => {
     const typed = planInput({
       adminShellVersion: '1.2.3',

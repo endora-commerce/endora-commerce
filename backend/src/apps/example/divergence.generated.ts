@@ -42,6 +42,48 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core keeps an Organization’s columns its own. This fixture adds one nullable column to `organizations`, for when the organization’s last note was written, through the generated schema-extension step an installed package would use: ledgered under the fixture’s id, never exposed on an admin read, and kept as orphaned with its values when the fixture is hard-uninstalled. No core column is changed, and nothing core runs reads it."
     },
     {
+      "key": "command-hook:command_hook_fixture:crm.opportunity.create#observe-opportunity-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "crm.opportunity.create",
+      "owner": "crm",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-opportunity-create"
+      },
+      "reason": "Core creates an Opportunity in one audited Command. This fixture takes part in that write only for an Opportunity whose title carries its marker: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. Any other title passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:crm.opportunity.update#observe-opportunity-update",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "crm.opportunity.update",
+      "owner": "crm",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-opportunity-update"
+      },
+      "reason": "The same hook on an Opportunity edit — every inline save, the admin PATCH and the port. On a marked title it writes its own audit entry inside the edit’s transaction; any other title passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:customer_account.create#observe-account-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "customer_account.create",
+      "owner": "customer_accounts",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-account-create"
+      },
+      "reason": "Core creates a customer account in one audited Command, the admin member create among its callers. This fixture takes part in it only for an account whose first name carries its marker and whose write handed the fixture its own `extensions` slice: it names a field in the account's one audit entry, so the contract test can see the slice arrive. It writes nothing and changes nothing for any other account."
+    },
+    {
       "key": "command-hook:command_hook_fixture:organization.create#deliver-create",
       "kind": "command-hook",
       "module": "command_hook_fixture",
@@ -96,6 +138,34 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "id": "observe-register"
       },
       "reason": "The same hook on storefront self-registration, which is one Command since spec 176 P1. On a marked name it writes its own audit entry inside the registration transaction and may refuse the registration with its own code, so the whole registration — Organization, first account, token — rolls back; any other name passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:projects.project.create#observe-project-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "projects.project.create",
+      "owner": "projects",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-project-create"
+      },
+      "reason": "Core creates a Project in one audited Command. This fixture takes part in that write only when the request hands it a slice of its own: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. A Project created without its slice passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:projects.project.update#observe-project-update",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "projects.project.update",
+      "owner": "projects",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-project-update"
+      },
+      "reason": "The same hook on a Project edit, the admin PATCH and the port. Handed its slice, it writes its own audit entry inside the edit’s transaction, and refuses the edit with its own code when the slice asks it to, so the whole edit rolls back; an edit without its slice passes through untouched."
     },
     {
       "key": "command-hook:example_erp_keys:organization.create#fill-erp-key",

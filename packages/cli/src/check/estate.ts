@@ -1125,6 +1125,19 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'A',
   },
   {
+    id: 'check-paid-admin-layers',
+    script: 'scripts/check-paid-admin-layers.sh',
+    scope: 'repository-only',
+    reason:
+      "its subject is this repository's own built packages read by the paid PIM modules of a " +
+      'private sibling checkout (`specs/193-admin-form-extensions/` FR-126) — a compatibility ' +
+      "question about the platform's next release, asked from its own tree. A module package " +
+      'consumes those packages and publishes none of them, so it has nothing for the rule to build.',
+    subjectDeclaration: null,
+    readsArtefact: true,
+    tier: 'C',
+  },
+  {
     id: 'check:pdfmake-footprint',
     script: 'scripts/check-pdfmake-footprint.sh',
     scope: 'repository-only',

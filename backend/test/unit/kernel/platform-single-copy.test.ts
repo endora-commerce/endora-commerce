@@ -440,6 +440,10 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // **97 -> 98 is the same event, on `./tenancy`:** the merge reference guard
     // (`specs/192-organization-merge/` FR-047) published `assertMergeWritable`,
     // what a module's own SQL asks before setting a declared reference.
+    // **98 -> 99 is the same event, on `./kernel`:** admin form extensions
+    // (`specs/193-admin-form-extensions/` D-300.59, `field-slots.md` §4)
+    // published `fieldSlotInputInvalid`, what a slot hook's `write` refuses a
+    // cross-key invariant with.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -450,7 +454,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(98);
+    expect(total).toBe(99);
   });
 
   /**

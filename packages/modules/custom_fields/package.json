@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-custom-fields",
-  "version": "0.112.0",
+  "version": "0.113.0",
   "type": "module",
   "sideEffects": false,
   "description": "Entity-agnostic runtime custom fields for core entities.",
@@ -89,6 +89,7 @@
     "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
+    "@endora-commerce/test-kit": "workspace:*",
     "@mikro-orm/core": "^7.2.11",
     "@mikro-orm/decorators": "^7.2.11",
     "@mikro-orm/migrations": "^7.2.11",

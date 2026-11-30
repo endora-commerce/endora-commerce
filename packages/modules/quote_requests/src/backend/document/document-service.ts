@@ -143,14 +143,25 @@ export class QuoteRequestDocumentService {
     ctx: Pick<QuoteRequestOperator, 'adminUserId'>,
     id: string,
     input: { readonly templateId?: string | undefined; readonly language?: string | undefined },
+    options: { source?: string | undefined; extensions?: Readonly<Record<string, unknown>> | undefined } = {},
   ): Promise<RenderedQuotePdf & { quote: QuoteRequest; language: string; data: QuoteRequestDocumentData }> {
     const em = this.deps.emFactory();
     const quote = await this.findVisible(em, ctx, id);
     const choices = await this.listChoices(quote.salesChannelId ?? null);
     if (input.templateId !== undefined && input.templateId !== (quote.documentTemplateId ?? null)) {
+      // Issue #1922 — the send's `source` and `extensions` go to this first
+      // Command too, so an unclaimed key is refused before the template is
+      // written. The consequence: should `quote_request.set_document_template`
+      // or `quote_request.send_document` become hookable, a send that changes
+      // the template needs each key claimed on both actions.
       await this.deps.commandBus.run(
         makeSetDocumentTemplateCommand(
-          { quoteRequestId: id, documentTemplateId: input.templateId },
+          {
+            quoteRequestId: id,
+            documentTemplateId: input.templateId,
+            ...(options.source !== undefined ? { source: options.source } : {}),
+            ...(options.extensions ? { extensions: options.extensions } : {}),
+          },
           this.commandDeps(choices),
         ),
       );
@@ -210,10 +221,15 @@ export class QuoteRequestDocumentService {
     body: QuoteRequestPdfSendRequest,
     options: { source?: string | undefined; extensions?: Readonly<Record<string, unknown>> | undefined } = {},
   ): Promise<QuoteRequestPdfSendResult> {
-    const rendered = await this.render(ctx, id, {
-      ...(body.templateId !== undefined ? { templateId: body.templateId } : {}),
-      ...(body.language !== undefined ? { language: body.language } : {}),
-    });
+    const rendered = await this.render(
+      ctx,
+      id,
+      {
+        ...(body.templateId !== undefined ? { templateId: body.templateId } : {}),
+        ...(body.language !== undefined ? { language: body.language } : {}),
+      },
+      options,
+    );
     const limit = this.deps.maxAttachmentBytes?.() ?? QUOTE_REQUEST_PDF_LIMITS.maxAttachmentBytes;
     if (rendered.result.bytes.byteLength > limit) {
       throw new HttpError(422, ERROR_CODES.QUOTE_REQUEST_PDF_TOO_LARGE, 'The quote PDF is too large to send by e-mail.', {

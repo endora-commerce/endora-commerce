@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { Pencil } from 'lucide-react';
 import { Button } from '../../ui/button.js';
+import { HelpTip } from '../../ui/help-tip.js';
 import { cn } from '../../lib/utils.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 
@@ -19,6 +20,12 @@ export interface InlineEditorProps<T> {
   busy: boolean;
   /** The id of the line that says what is wrong, while something is. */
   errorId: string | undefined;
+  /**
+   * Every id that describes the control — the field's
+   * {@link InlineEditProps.help}, then the line that says what is wrong — for
+   * its `aria-describedby`; `undefined` when there is none.
+   */
+  describedBy: string | undefined;
   /** Save now — for a control whose own key saves (a formatted field's Ctrl/Cmd + Enter). */
   submit: () => void;
 }
@@ -52,6 +59,14 @@ export interface InlineEditProps<T> {
    * them. The editor still puts `id` on the control the focus should land on.
    */
   group?: boolean;
+  /**
+   * Help for the field (`specs/193-admin-form-extensions/` D-300.59 — an
+   * override's help on a fact, a slot's help): behind a help tip beside the
+   * label, as `FormField`'s help is, because it may be longer than a line. Its
+   * text, `<labelId>-help`, describes the *Edit* button and, through the
+   * editor's `describedBy`, the open control.
+   */
+  help?: ReactNode;
   className?: string;
 }
 
@@ -91,6 +106,7 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
     unchanged,
     labelVisible = true,
     group = false,
+    help,
     className,
   } = props;
   const t = useTranslation('core');
@@ -98,6 +114,8 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
   const controlId = `${baseId}-control`;
   const labelId = `${baseId}-label`;
   const errorId = `${baseId}-error`;
+  const helpId = `${labelId}-help`;
+  const hasHelp = help !== undefined && help !== null && help !== false;
   // A draft may itself be `null` — a cleared contact, no Sales Channel — so
   // whether the field is open is its own state.
   const [editing, setEditing] = useState(false);
@@ -162,6 +180,10 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       setNotice(t('common.inlineEdit.saved', { field: label }));
     } catch (failure) {
       setProblem(failure instanceof Error && failure.message ? failure.message : t('common.inlineEdit.error'));
+      // *Save* was disabled under the focus while it saved: the focus goes back
+      // to the control, where the sentence of what went wrong is tied
+      // (WCAG 2.4.3) — a conflict included, whose draft is kept.
+      setTimeout(() => region.current?.ownerDocument.getElementById(controlId)?.focus(), 0);
     } finally {
       setBusy(false);
     }
@@ -179,12 +201,34 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       </label>
     )
   ) : labelVisible ? (
-    <p className="text-xs text-muted-foreground">{label}</p>
+    <p id={labelId} className="text-xs text-muted-foreground">
+      {label}
+    </p>
+  ) : hasHelp ? (
+    // The tip's subject, when no label is drawn: what the field is.
+    <span id={labelId} className="sr-only">
+      {label}
+    </span>
+  ) : null;
+  const helpTip = hasHelp ? <HelpTip subjectId={labelId}>{help}</HelpTip> : null;
+  // The help's text, what the Edit button and the control are described by.
+  const helpText = hasHelp ? (
+    <span id={helpId} className="sr-only">
+      {help}
+    </span>
   ) : null;
 
   return (
     <div ref={region} className={className}>
-      {labelElement}
+      {hasHelp && labelVisible ? (
+        <div className="flex items-center gap-1.5">
+          {labelElement}
+          {helpTip}
+        </div>
+      ) : (
+        labelElement
+      )}
+      {helpText}
       {editing ? (
         <form
           ref={form}
@@ -211,13 +255,13 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
             },
             busy,
             errorId: problem ? errorId : undefined,
+            describedBy: [hasHelp ? helpId : null, problem ? errorId : null].filter(Boolean).join(' ') || undefined,
             submit: () => void submit(),
           })}
-          {problem ? (
-            <p id={errorId} role="alert" className="text-xs text-destructive">
-              {problem}
-            </p>
-          ) : null}
+          {/* Mounted with the editor, empty, so a refusal is announced (WCAG 4.1.3); named by the control only while it says something. */}
+          <p id={errorId} role="alert" className="text-xs text-destructive empty:sr-only">
+            {problem ?? ''}
+          </p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -237,11 +281,13 @@ export function InlineEdit<T>(props: InlineEditProps<T>): ReactNode {
       ) : (
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{display}</div>
+          {hasHelp && !labelVisible ? helpTip : null}
           {canEdit ? (
             <InlineEditPencil
               ref={pencil}
               className="-my-1"
               label={t('common.inlineEdit.edit', { field: label })}
+              {...(hasHelp ? { describedBy: helpId } : {})}
               onClick={open}
             />
           ) : null}
@@ -261,6 +307,8 @@ export function InlineEditPencil(props: {
   onClick: () => void;
   ref?: Ref<HTMLButtonElement>;
   disabled?: boolean;
+  /** Ids of the lines that describe the field it edits. */
+  describedBy?: string;
   className?: string;
 }): ReactNode {
   return (
@@ -274,6 +322,7 @@ export function InlineEditPencil(props: {
         props.className,
       )}
       aria-label={props.label}
+      aria-describedby={props.describedBy}
       title={props.label}
       disabled={props.disabled ?? false}
       onClick={props.onClick}

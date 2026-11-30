@@ -27,6 +27,10 @@ export interface OpportunityValueProps {
   canWrite: boolean;
   onChange: (next: OpportunityDetail) => void;
   reload: () => Promise<void>;
+  /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
+  label?: string;
+  /** A form override's help (D-300.59): behind a help tip beside the fact; its text describes its *Edit* button and its control. */
+  help?: string;
 }
 
 /**
@@ -150,13 +154,14 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
       <div className="space-y-2">
         <div className="space-y-0.5">
           <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
-            {t('value.title')}
+            {props.label ?? t('value.title')}
           </h3>
           {/* A typed estimate is edited where it is read; a computed one is the documents'. */}
           <InlineEdit<string>
-            label={t('value.title')}
+            label={props.label ?? t('value.title')}
             labelVisible={false}
             canEdit={canWrite && !computed}
+            {...(props.help === undefined ? {} : { help: props.help })}
             display={figure}
             initial={(): string => opportunity.manualValue ?? ''}
             validate={(draft): string | null =>
@@ -170,7 +175,7 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
             save={(draft): Promise<void> =>
               update({ manualValue: draft.trim() === '' ? null : normaliseAmount(draft.trim()) })
             }
-            editor={({ id, draft, setDraft, busy, errorId }): ReactNode => (
+            editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
               <div className="space-y-1">
                 <Input
                   id={id}
@@ -178,7 +183,7 @@ export function OpportunityValue(props: OpportunityValueProps): ReactNode {
                   value={draft}
                   disabled={busy}
                   aria-invalid={errorId !== undefined}
-                  aria-describedby={[`${id}-hint`, errorId].filter(Boolean).join(' ')}
+                  aria-describedby={[`${id}-hint`, describedBy].filter(Boolean).join(' ')}
                   onChange={(event): void => setDraft(event.target.value)}
                 />
                 <p id={`${id}-hint`} className="text-xs text-muted-foreground">

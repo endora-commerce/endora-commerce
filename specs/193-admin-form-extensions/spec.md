@@ -3,8 +3,8 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-30); the
-phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 8 rulings D-300.17 to D-300.63
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-31); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29) are architect rulings too, recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
 merged in #2007, and XV 4.7.0 (the erasure and reversal sentences, R-29.2) on 2026-11-29, recorded
@@ -315,8 +315,9 @@ The reasoning and the rejected alternatives are in R-27.
   - WP-P3 (Availability) registers `product.scopes.update` (scoped), and `status` then accepts
     `validation` and `writePermission`.
   - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only.
-    So `catalog.product.merge_reassign`, `product.media.update` and `gallery.create` are ledgered
-    as unregistered, as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay
+    So `catalog.product.merge_reassign`, `product.media.update`, `gallery_item.*` and
+    `product_attachment.*` are ledgered as unregistered (`gallery.create` is a route's `auditEmit`
+    row, not a bus write), as `field-rules.md` §2 allows. `attributeSetId` and `categories` stay
     presentation only until a case asks.
   - WP-P7 (attributes):
     - `ProductUpdateHookData` gains `changedAttributeKeys: readonly string[]` (additive), filled by
@@ -530,7 +531,8 @@ alternatives are in R-30.
   On an inline-edit host, each slot field saves inline like a fact, as the designer's review chose
   under R-30.1 item 9. The batch **Save added fields** is withdrawn.
   - A slot field shows in display mode, as text, with *Edit*. *Save* sends
-    `PATCH { extensions: { <moduleId>: { <key>: value } } }` alone, under `If-Match`, through the
+    `PATCH { extensions: { <moduleId>: { <key>: value } } }` alone, under the host's concurrency
+    token (`If-Match` on the Opportunity, the body's `version` on a Project), through the
     host's update and its 409 draft handling. *Cancel* sends nothing.
   - **A slot schema MUST accept every one-key slice**, and a cross-key refinement MUST live in the
     hook's `write`, which refuses with `422 FIELD_SLOT_INPUT_INVALID` through the builder that
@@ -579,6 +581,42 @@ alternatives are in R-30.
   equals its default (`computed`), on D-300.31's pattern. Without it, every create would meet a
   deployment's `writePermission` on `valueMode` and answer `403`. Writing the default is not a
   choice that needs the permission. Choosing `manual` is (R-30.5).
+
+### Phase 9 architect rulings *(D-300.64 to D-300.67, 2026-11-29, raised by WP-E2)*
+
+None of these changes an owner answer, so none needs one. The reasoning and the rejected
+alternatives are in R-31.
+
+- **D-300.64** *(architect ruling, raised by WP-E2)*: The `project` field set (owner `projects`)
+  accepts presentation kinds only, and no project hook data changes. Its keys are `templateId`,
+  `title`, `organizationIds`, `value`, `startOn`, `description`, `visibility` and `viewerIds`
+  (the last on no form). `stages`, `members` and `customFieldValues` are not keys.
+  - `project.create` has two sections: `details` (`templateId`, `title`, `organizationIds`,
+    `value`, `startOn`, `description`) and `visibility` (`visibility`).
+  - `project.edit` has one section, `overview` (`description`, `startOn`, `visibility`). It is
+    declared with the detail swap (D-300.67).
+  - `projects.project.create` and `.update` are registered with empty `writes`, so slots ride on
+    them. `custom_fields_update` is not registered, because no route forwards `extensions` to it.
+  - `projects`' derived writer test (D-300.49) ledgers the other writers of the set's fields as
+    writes of fields that accept no server-enforced kind (D-300.62). Those are the eight
+    `merge.finalize`, `merge.structure`, `visibility_set`, `viewers_set`, `organization_add`,
+    `organization_remove`, `organizations_set` and `merge_reassign_organization`.
+  - Widening a field on D-300.26's pattern is the route when a case asks (R-31.1).
+- **D-300.65** *(architect ruling, raised by WP-E2)*: A PATCH that carries `extensions` runs
+  `projects.project.update` even when it names no core field. Its `changedFields` is then `[]`. It
+  takes the row lock and advances `version`, so `projects.project.update` is an inline host under
+  `field-slots.md` §4. The host's concurrency token is the body's `version` (R-31.2).
+- **D-300.66** *(architect ruling, raised by WP-E2)*: On update, `extensions` go to
+  `projects.project.update` only, the first of the PATCH's four Commands, so a slot refusal leaves
+  nothing written. On create, they go to `projects.project.create`. D-300.56's reservation does not
+  apply, because both bodies nest custom fields under `customFieldValues`. FR-013's routes here are
+  the admin `POST` and `PATCH`, the two that run a registered writer (R-31.3).
+- **D-300.67** *(architect ruling, raised by WP-E2)*: WP-E2 lands the backend, `?extensions=` on
+  the project detail `GET` and on the `PATCH`, the `project.create` declaration and the
+  `ProjectCreate.tsx` swap. The detail swap, with `project.edit` and the inline slot fields, is a
+  follow-up (T143) that waits for #2048. On `PROJECT_CHANGED`, its slot save re-reads the detail
+  with `?extensions=` and keeps the draft. FR-080 requires `project.edit` in the same release, so
+  T143 blocks the release, not WP-E2's merge (R-31.4).
 
 ## User Scenarios & Testing *(mandatory)*
 
