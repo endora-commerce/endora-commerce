@@ -51,7 +51,7 @@
     "@endora-commerce/email-components": "workspace:^",
     "@endora-commerce/page-builder-core": "workspace:^",
     "@puckeditor/core": "*",
-    "lucide-react": "^1.11.0",
+    "lucide-react": "^1.82.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
@@ -61,13 +61,13 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/email-components": "workspace:^",
     "@endora-commerce/page-builder-core": "workspace:^",
-    "@puckeditor/core": "^0.23.0",
+    "@puckeditor/core": "^0.24.2",
     "@types/node": "^22.9.0",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "lucide-react": "^1.11.0",
-    "react": "^19.2.5",
-    "react-dom": "^19.2.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^1.82.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.9.3",
     "vite": "^8.3.8"
   }

@@ -50,10 +50,10 @@
   "peerDependencies": {
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.11",
-    "@mikro-orm/decorators": "^7.2.11",
-    "@mikro-orm/migrations": "^7.2.11",
-    "@mikro-orm/postgresql": "^7.2.11",
+    "@mikro-orm/core": "^7.2.12",
+    "@mikro-orm/decorators": "^7.2.12",
+    "@mikro-orm/migrations": "^7.2.12",
+    "@mikro-orm/postgresql": "^7.2.12",
     "fastify": "^5.11.0",
     "meilisearch": "^0",
     "zod": "^4"
@@ -61,15 +61,15 @@
   "devDependencies": {
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.11",
-    "@mikro-orm/decorators": "^7.2.11",
-    "@mikro-orm/migrations": "^7.2.11",
-    "@mikro-orm/postgresql": "^7.2.11",
+    "@mikro-orm/core": "^7.2.12",
+    "@mikro-orm/decorators": "^7.2.12",
+    "@mikro-orm/migrations": "^7.2.12",
+    "@mikro-orm/postgresql": "^7.2.12",
     "@types/node": "^22.9.0",
     "fastify": "^5.12.8",
-    "meilisearch": "^0.57.0",
+    "meilisearch": "^0.63.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
-    "zod": "^4.2.0"
+    "zod": "^4.6.7"
   }
 }

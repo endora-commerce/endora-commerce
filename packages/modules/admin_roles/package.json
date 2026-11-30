@@ -53,9 +53,9 @@
     "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.11",
-    "@mikro-orm/decorators": "^7.2.11",
-    "@mikro-orm/postgresql": "^7.2.11"
+    "@mikro-orm/core": "^7.2.12",
+    "@mikro-orm/decorators": "^7.2.12",
+    "@mikro-orm/postgresql": "^7.2.12"
   },
   "peerDependenciesMeta": {
     "@endora-commerce/admin-kit": {
@@ -66,9 +66,9 @@
     "@endora-commerce/admin-kit": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.11",
-    "@mikro-orm/decorators": "^7.2.11",
-    "@mikro-orm/postgresql": "^7.2.11",
+    "@mikro-orm/core": "^7.2.12",
+    "@mikro-orm/decorators": "^7.2.12",
+    "@mikro-orm/postgresql": "^7.2.12",
     "@types/node": "^22.9.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
