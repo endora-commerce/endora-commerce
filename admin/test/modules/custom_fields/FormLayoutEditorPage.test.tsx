@@ -288,6 +288,32 @@ describe('slot rows (T095, D-300.17)', () => {
   });
 });
 
+describe('the live preview (operator-form-layout.md §6)', () => {
+  const preview = (): HTMLElement => screen.getByRole('region', { name: tr('formLayout.editor.preview.title') });
+  const previewLabels = (): string[] =>
+    within(preview())
+      .getAllByRole('textbox')
+      .map((input) => input.getAttribute('aria-label') ?? (document.querySelector(`label[for="${input.id}"]`)?.textContent ?? '').replace(/\s*\*$/u, '').trim());
+
+  it('lays out the unsaved layout: operator labels, code labels, hidden fields and slots in place', async () => {
+    await open();
+    // Operator labels (taxId, parentId), acme_erp's slot after taxId, each section in order.
+    expect(previewLabels()).toEqual(['name', 'VAT number', 'ERP code', 'phone', 'Parent']);
+    fireEvent.click(within(adjust('parentId')).getByRole('switch', { name: tr('formLayout.input.hidden') }));
+    fireEvent.click(within(adjust('taxId')).getByRole('button', { name: `${tr('formLayout.reset.toDeployment')} (label)` }));
+    fireEvent.click(within(fieldRow('taxId')).getByRole('button', { name: CORE_EN['reorder.moveRowUp']!.replace('{name}', 'taxId') }));
+    expect(previewLabels()).toEqual(['NIP', 'ERP code', 'name', 'phone']);
+    for (const input of within(preview()).getAllByRole('textbox')) expect(input).toHaveAttribute('readonly');
+  });
+
+  it('mounts no declared form: the preview is not a host render (check:admin-forms)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const source = readFileSync(resolve(process.cwd(), '../packages/modules/custom_fields/src/admin/components/FormLayoutPreview.tsx'), 'utf8');
+    expect(source).not.toMatch(/<DeclaredForm(?:Provider|Section)\b|\buseDeclaredForm\(|import[^;]*DeclaredForm/u);
+  });
+});
+
 describe('the screen’s states', () => {
   it('says a form nobody declares, with the way back', async () => {
     client.get.mockRejectedValueOnce(new ApiError(404, { error: { code: 'NOT_FOUND' as never, message: 'No such form.' } }));

@@ -519,7 +519,7 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
             ) : null}
           </div>
 
-          <FormLayoutPreview detail={detail} draft={draft} />
+          <FormLayoutPreview detail={detail} draft={draft} slots={contributed} />
         </div>
       </div>
 

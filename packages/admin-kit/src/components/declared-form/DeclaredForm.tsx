@@ -79,7 +79,7 @@ import { useAuth } from '../../lib/auth.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
-import { declaredFormLayout, type EffectiveForm } from '../../lib/forms/layout.js';
+import { declaredFormLayout } from '../../lib/forms/layout.js';
 import { clientFieldViolations, fieldValueChanged, isEffectivelyRequired } from '../../lib/forms/rules.js';
 import { declaredFormSubmission, type DeclaredFormSubmission } from '../../lib/forms/submission.js';
 import { useOptionalModulePresence } from '../../lib/module-presence/ModulePresenceProvider.js';
@@ -213,13 +213,6 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
     readonly mode: 'inline';
     readonly save: (moduleId: string, key: string, value: unknown) => Promise<void>;
   };
-  /**
-   * `specs/193-admin-form-extensions/` WP-L2 — the effective form to lay out in
-   * place of the one the server serves: the operator form layout screen's live
-   * preview of a layout not saved yet (`operator-form-layout.md` §6). `null`
-   * lays out the declaration alone. Absent, the served form, as every host.
-   */
-  readonly effective?: EffectiveForm | null;
 }
 
 export interface DeclaredFormController {
@@ -346,8 +339,7 @@ function behaviourTarget(behaviour: OwnedFieldBehaviour, fieldSet: Pick<FieldSet
 export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDeclaredFormOptions<F>): DeclaredFormController {
   const { form, fieldSet } = options;
   const mode = form.mode;
-  const served = useEffectiveForm(form.id).form;
-  const effective = options.effective === undefined ? served : (options.effective ?? undefined);
+  const { form: effective } = useEffectiveForm(form.id);
   const contributions = useAdminFormContributions();
   const { hasPermission } = useAuth();
   // Without a presence provider no module is present: no slot, no module

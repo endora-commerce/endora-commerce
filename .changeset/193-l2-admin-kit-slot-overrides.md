@@ -11,5 +11,3 @@ The effective forms carry an operator row on a slot field as `forms[].slots`. `u
 - **position** — `before` / `after` k becomes the slot's anchor `{ field: k, position }`, and a section alone `{ section, position: 'end' }`; the slot keeps its `weight`.
 
 An entry for a slot the form does not render is ignored. A form with no `slots` entry renders as before.
-
-`UseDeclaredFormBaseOptions` gains an optional `effective?: EffectiveForm | null`: an effective form to lay out in place of the served one (the operator form layout screen's live preview of an unsaved layout); `null` lays out the declaration alone. Absent, the served form is used, as before.
