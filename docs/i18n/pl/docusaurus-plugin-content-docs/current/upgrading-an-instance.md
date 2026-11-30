@@ -5791,8 +5791,8 @@ aktualizowana przez `pnpm run upgrade 0.112.0`; kolejność kroków nie jest spr
 
 ### Po aktualizacji do wydania 0.113.0 {#after-0-113-0}
 
-`pnpm run upgrade 0.113.0` przenosi pakiety wydania z `0.112.0` i stosuje jego migracje — pięć,
-dla scalania rekordów i pól niestandardowych w notatkach. **Żadna migracja nie odmawia działania na
+`pnpm run upgrade 0.113.0` przenosi pakiety wydania z `0.112.0` i stosuje jego migracje — siedem,
+dla scalania rekordów, pól niestandardowych w notatkach i operatorskiego układu formularzy. **Żadna migracja nie odmawia działania na
 istniejących danych i żadna nie przepisuje tabeli.** To wydanie dotyczy przede wszystkim kodu, który
 instancja pisze sama, a trzy jego zmiany dotykają każdej instancji, która taki kod ma: platforma i
 wszystkie moduły działają na **MikroORM 7**, więc własne zakresy `@mikro-orm/*` instancji trzeba
@@ -5847,6 +5847,8 @@ Sama aktualizacja:
    | Migracja | Moduł | Co robi |
    | --- | --- | --- |
    | `Migration20261125T082017CoreRecordMerges` | `core` | Tabele `record_merges`, `record_merge_steps` i `record_merge_locks`, puste, oraz indeks częściowy na `audit_log_entries ((state_after ->> 'mergeId'))` — zob. krok 3 |
+   | `Migration20261128T190224CustomFieldsFormLayoutOverrides` | `custom_fields` | Tabela `custom_field_form_layout_overrides`, pusta, unikalna na formularzu i kluczu pola |
+   | `Migration20261128T220617CustomFieldsFormLayoutOperations` | `custom_fields` | Tabela `custom_field_form_layout_operations`, pusta, i sekwencja `custom_field_form_layout_version_seq`; `version` nadpisań staje się `bigint` |
    | `Migration20261125T082019OrganizationsMergePointer` | `organizations` | Kolumny `merged_into_organization_id`, `merged_at` i `merge_id` dopuszczające pustą wartość; scalony wiersz musi być zarchiwizowany; warunek obecności NIP-u firmy jest złagodzony tylko dla scalonych wierszy |
    | `Migration20261127T091624CrmOpportunityCommentCustomFieldValues` | `crm` | `crm_opportunity_comments.custom_field_values`, `jsonb not null default '{}'` |
    | `Migration20261125T124200ProjectsMergePointer` | `projects` | Kolumny `merged_into_project_id`, `merged_at` i `merge_id` dopuszczające pustą wartość |
@@ -5933,6 +5935,14 @@ notatki*, z jego opcjami: od razu pojawi się w formularzu notatki, bez kodu i b
 widzą administratorzy, których rola ma uprawnienie `custom_fields:read`, bo formularz odczytuje ich
 definicje; nadaj je każdej roli, która pisze notatki.
 
+**Układ formularza panelu można dostosować, na razie przez API** (`specs/193-admin-form-extensions/`
+WP-L1). Administrator z nowym uprawnieniem `custom_fields:forms` (*Manage form layout*, obok
+`custom_fields:read`) może zmienić etykietę, przenieść, ukryć lub ustawić jako tylko do odczytu pole
+zadeklarowanego formularza oraz cofnąć taką zmianę. Zmienia to wyłącznie to, co formularz pokazuje:
+żadne API nie przyjmuje ani nie zwraca niczego inaczej. Ekran do tej edycji pojawi się w kolejnym
+wydaniu; do tego czasu na instancji, na której nikt nie wywołuje tych tras, nic się nie zmienia
+([Dla klientów API i integratorów](#after-0-113-0-api)).
+
 **PDF zapytania ofertowego** drukuje nazwy produktów w języku układu, odczytywane z katalogu w chwili
 tworzenia PDF-a, a kolumna tabeli pozycji może **Print as a link** do strony produktu w storefroncie
 kanału (zgłoszenie #1904). Istniejące szablony drukują się jak dotąd, dopóki kolumna nie zostanie
@@ -5985,6 +5995,14 @@ Wpisy zapisane przed aktualizacją nie są przepisywane.
   (`customFieldFilters`), z oferowanymi polami pod `…/organizations/custom-field-filters` i
   `…/customers/custom-field-filters`; pole, którego lista nie oferuje, jest odrzucane z kodem
   `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`.
+- **Operatorski układ formularzy** (`specs/193-admin-form-extensions/` WP-L1): `GET
+  /api/v1/admin/custom-fields/forms` i `GET …/forms/:formId` z uprawnieniem `custom_fields:read` oraz
+  `PUT …/forms/:formId`, `POST …/forms/:formId/reset` i `POST …/forms/operations/:operationId/undo`
+  z uprawnieniem `custom_fields:forms`. Odrzucony wpis to `422 FORM_LAYOUT_OVERRIDE_INVALID`, wiersz
+  zmieniony od odczytu to `409 FORM_LAYOUT_VERSION_CONFLICT`, a operacja już cofnięta to
+  `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. Wiersze trafiają do formularzy przez
+  `GET /api/v1/admin/effective-forms`, którego formularze mogą teraz zawierać `slots`; klucza nie ma,
+  a treść i jej `ETag` się nie zmieniają, gdy żaden wiersz nie dotyczy slotu.
 - **Nowe odmowy, których żaden zapis rdzenia jeszcze nie zgłasza**: `422 FIELD_RULE_VIOLATION`,
   `403 FIELD_WRITE_FORBIDDEN` i `422 FIELD_SLOT_INPUT_INVALID` (rozszerzenia formularzy panelu) oraz
   `503 COMMAND_ADMISSION_TIMEOUT` / `COMMAND_ADMISSION_FAILED` (middleware poleceń). Dotrą do klienta
@@ -6153,7 +6171,13 @@ details* i zapisuje je jedno Save strony: `PATCH /api/v1/admin/customers/:id/cus
 zarezerwowany w polach klienta, co jest zmianą łamiącą dla wdrożenia, które go używa: zob.
 [Pole klienta z kluczem `extensions`](#customer-field-extensions-key). Bez modułu ze slotem strona się
 nie zmienia. Pozostałe formularze rdzenia przechodzą na ten mechanizm w kolejnym
-wydaniu, więc na razie nie ma tam czego szukać. Polecenie, które ustawia `buyerSelfService: true`, co
+wydaniu, więc na razie nie ma tam czego szukać. **Warstwa operatora** leży nad zadeklarowanymi
+formularzami: `custom_fields` przechowuje etykiety, pozycje, `hidden` i `readOnly` operatora dla
+formularza i pola, a rejestr formularzy serwuje je przez port `formLayoutOverrideSource`, który
+odczytuje; `FormLayoutRegistry` (w `./kernel`) i `sealedFormRegistry` z test-kit
+(`@endora-commerce/test-kit/forms`) pozwalają testowi modułu zapytać o to, o co moduł pyta
+`formRegistry`. Ustawienie `hidden` lub `readOnly` operatora na polu, które obecny moduł czyni
+wymaganym, nie jest stosowane, dopóki ten moduł jest włączony. Polecenie, które ustawia `buyerSelfService: true`, co
 pomija kontrolę reguł pól dla własnego zapisu kupującego, musi mieć swoją akcję wymienioną w
 `buyerSelfServiceActions` w manifeście swojego modułu; każde inne szyna odrzuca błędem
 `UndeclaredBuyerSelfServiceActionError`, zanim cokolwiek zostanie zapisane.
@@ -6179,6 +6203,9 @@ Co wdrożenie w organizacjach zmienia dla własnego kodu (`.changeset/193-e1-*.m
   przekazuje je rejestracja w storefroncie, więc zaostrzona reguła wdrożenia nie odrzuca odwiedzającego.
 - `OrganizationConvertToCompanyHookData` zyskuje `organization`, a `OrganizationMergeStartHookData`
   zyskuje `survivor`. Obie zmiany są wyłącznie dodające.
+- **Zmiana łamiąca dla modułu, który rejestruje `fieldSlotHook`:** jego schemat musi przyjmować `{}`,
+  bo operator może ukryć slot, a ukryty slot nigdy nie jest wysyłany. Schemat z wymaganym kluczem
+  zgłasza błąd podczas rejestracji modułu, wskazując hook; ustaw każdy klucz jako opcjonalny.
 - W admin-kit `DeclaredFormProvider` wymaga `form`, czyli deklaracji, którą renderuje. `overrideControl`
   renderera `field` jest teraz funkcją, `(control) => ReactNode`, albo `null`. `Combobox` i
   `OrganizationPicker` przyjmują `ariaRequired`.

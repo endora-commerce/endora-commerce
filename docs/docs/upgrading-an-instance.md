@@ -5545,7 +5545,8 @@ was written; the order of the steps is untried.
 ### After upgrading to 0.113.0 {#after-0-113-0}
 
 `pnpm run upgrade 0.113.0` moves the packages of the release from `0.112.0` and applies its
-migrations — five, for the record merge and for custom fields on notes. **No migration refuses on
+migrations — seven, for the record merge, for custom fields on notes and for the operator form
+layout. **No migration refuses on
 existing data and none rewrites a table.** This release is mostly about the code an instance writes
 itself, and three of its changes reach every instance that has any: the platform and every module run
 on **MikroORM 7**, so the instance's own `@mikro-orm/*` ranges have to move by hand before the upgrade;
@@ -5598,6 +5599,8 @@ The upgrade itself:
    | Migration | Module | What it does |
    | --- | --- | --- |
    | `Migration20261125T082017CoreRecordMerges` | `core` | Tables `record_merges`, `record_merge_steps` and `record_merge_locks`, empty, and a partial index on `audit_log_entries ((state_after ->> 'mergeId'))` — see step 3 |
+   | `Migration20261128T190224CustomFieldsFormLayoutOverrides` | `custom_fields` | Table `custom_field_form_layout_overrides`, empty, unique on form and field key |
+   | `Migration20261128T220617CustomFieldsFormLayoutOperations` | `custom_fields` | Table `custom_field_form_layout_operations`, empty, and the sequence `custom_field_form_layout_version_seq`; the overrides' `version` becomes a `bigint` |
    | `Migration20261125T082019OrganizationsMergePointer` | `organizations` | Nullable `merged_into_organization_id`, `merged_at` and `merge_id`; a merged row must be archived; the company tax-ID presence check is relaxed for merged rows only |
    | `Migration20261127T091624CrmOpportunityCommentCustomFieldValues` | `crm` | `crm_opportunity_comments.custom_field_values`, `jsonb not null default '{}'` |
    | `Migration20261125T124200ProjectsMergePointer` | `projects` | Nullable `merged_into_project_id`, `merged_at` and `merge_id` |
@@ -5683,6 +5686,13 @@ record type: it appears in the note form at once, with no code and no deployment
 shown to admins whose role grants `custom_fields:read`, because the form reads their definitions;
 give it to every role that writes notes.
 
+**The layout of an admin form can be adjusted, through the API for now** (`specs/193-admin-form-extensions/`
+WP-L1). An administrator holding the new permission `custom_fields:forms` (*Manage form layout*,
+beside `custom_fields:read`) may relabel, move, hide or make read-only a field of a declared form, and
+undo such a change. It changes only what the form shows: no API accepts or answers anything
+differently. The screen that edits it comes in a later release; until then nothing changes on an
+instance where nobody calls the routes ([For API clients and integrators](#after-0-113-0-api)).
+
 **The quote request PDF** prints product names in the layout's language, read from the catalogue
 when the PDF is produced, and a Line items table column can **Print as a link** to the product's
 page on the channel's storefront (issue #1904). Existing templates print as before until a column is
@@ -5734,6 +5744,14 @@ Entries recorded before the upgrade are not rewritten.
   (`customFieldFilters`), with the offered fields at `…/organizations/custom-field-filters` and
   `…/customers/custom-field-filters`; a field the list does not offer is refused
   `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`.
+- **The operator form layout** (`specs/193-admin-form-extensions/` WP-L1): `GET
+  /api/v1/admin/custom-fields/forms` and `GET …/forms/:formId` under `custom_fields:read`, and
+  `PUT …/forms/:formId`, `POST …/forms/:formId/reset` and `POST …/forms/operations/:operationId/undo`
+  under `custom_fields:forms`. A refused entry is `422 FORM_LAYOUT_OVERRIDE_INVALID`, a row changed
+  since it was read `409 FORM_LAYOUT_VERSION_CONFLICT`, and an operation already undone
+  `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`. The rows reach the forms through
+  `GET /api/v1/admin/effective-forms`, whose forms may now carry `slots`; the key is absent, and the
+  body and its `ETag` unchanged, where no row is set on a slot.
 - **New refusals that no core write raises yet**: `422 FIELD_RULE_VIOLATION`,
   `403 FIELD_WRITE_FORBIDDEN` and `422 FIELD_SLOT_INPUT_INVALID` (admin form extensions), and
   `503 COMMAND_ADMISSION_TIMEOUT` / `COMMAND_ADMISSION_FAILED` (command middleware). They reach a client
@@ -5897,7 +5915,12 @@ take `extensions` too, and `GET /api/v1/admin/customers/:id` answers them for
 breaking for a deployment that uses it: see
 [A customer field keyed `extensions`](#customer-field-extensions-key). With no slot module present,
 the page is unchanged. Every other core form adopts in a later release, so look for nothing there
-yet. A Command that sets `buyerSelfService: true`,
+yet. **The operator layer** sits on top of the declared forms: `custom_fields` stores an operator's
+labels, positions, `hidden` and `readOnly` per form and field, and the form registry serves them
+through the `formLayoutOverrideSource` port it reads; `FormLayoutRegistry` (on `./kernel`) and the
+test kit's `sealedFormRegistry` (on `@endora-commerce/test-kit/forms`) let a module's own test ask what
+the module asks of `formRegistry`. An operator's `hidden` or `readOnly` on a field a present module
+makes required is not applied while that module is on. A Command that sets `buyerSelfService: true`,
 which skips the field-rule check for a buyer's own write, must have its action listed in its module's
 manifest `buyerSelfServiceActions`; the bus refuses any other with
 `UndeclaredBuyerSelfServiceActionError` before anything is written.
@@ -5920,6 +5943,9 @@ What the organization adoption changes for code of your own (`.changeset/193-e1-
   storefront registration passes it, so a deployment's tightened rule does not refuse a visitor.
 - `OrganizationConvertToCompanyHookData` gains `organization`, and `OrganizationMergeStartHookData`
   gains `survivor`. Both are additive.
+- **Breaking, for a module that registers a `fieldSlotHook`:** its schema must accept `{}`, because an
+  operator may hide the slot and a hidden slot is never submitted. One with a required key throws
+  while the module registers, naming the hook; make every key optional.
 - In the admin kit, `DeclaredFormProvider` requires `form`, the declaration it renders. A `field`
   renderer's `overrideControl` is now a function, `(control) => ReactNode`, or `null`. `Combobox` and
   `OrganizationPicker` take `ariaRequired`.
