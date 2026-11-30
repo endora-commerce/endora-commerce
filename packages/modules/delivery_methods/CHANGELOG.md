@@ -1,5 +1,110 @@
 # @endora-commerce/mod-delivery-methods
 
+## 0.113.0
+
+### Minor Changes
+
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+### Patch Changes
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+
 ## 0.112.0
 
 ### Patch Changes

@@ -1,5 +1,123 @@
 # @endora-commerce/mod-tasks
 
+## 0.113.0
+
+### Minor Changes
+
+- dd7395d: `tasks` registers `taskCommandPort` (issue #1829, `specs/186-aggregate-ports/`). Another module, an overlay or an integration worker can now do what the admin can: create a Task, edit it (fields, context, parent, priority, tags, assignees, privacy), move its status, set its custom-field values, publish a draft, relate it to another Task, link and unlink records, and add a reminder or a comment. It can also delete a Task. Each method runs exactly one of the Commands its admin route runs, through the same service and the same checks (the `PATCH`'s several Commands are separate methods), so the checks, the audit trail, the assignment, mention and comment notices, the relative reminders and the module's events are the same for both. The port is gated: while Tasks is off it answers `503 MODULE_DISABLED` and writes nothing.
+
+  `taskWritePort` is deprecated and delegates to `taskCommandPort.createMany` and `.deleteInContext`. Its `createMany` called with no administrator behind it is now refused `403 FORBIDDEN` before anything is read, where it failed with a 500 inside its first Command. `taskReadPort` now answers `customFieldValues` on every record. Audit entries of a port call carry the caller's `source` code. No admin route changes.
+
+- 21c6326: `TaskReadPort.findById`, `findByIds`, `search`, `listInContext` and `listOpenInContext` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<TaskRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `tasks.Task` to the Tasks the caller may see — after the whole visibility predicate, so another administrator's private Task never reaches a loader — through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- b6bb058: Tasks take part in a Project merge (issue #1907, `specs/192-organization-merge/` US6): a new
+  participant (`project-tasks`, `records` phase) moves the Tasks of the merged-away Project to the
+  survivor's context, each into the survivor's Stage of the same name or else its current Stage (the
+  Stage map the Project host writes into the merge's host context), and re-points the Task references naming it, through the
+  new audited Command `task.merge_move_context`. A mention of a merged Project in a Task's text now
+  renders as, and links to, the survivor.
+
+### Patch Changes
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+  - @endora-commerce/email-components@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes

@@ -1,5 +1,95 @@
 # @endora-commerce/admin-kit
 
+## 0.113.0
+
+### Minor Changes
+
+- bc3c341: `OrganizationPicker` takes an optional `excludeIds`: organizations it never offers. The Organization
+  merge flow (issue #1907) uses it so the organization that stays is not offered as its own duplicate.
+- 18c3122: Declared forms in the admin kit (issue #2006, `specs/193-admin-form-extensions/` WP-C). Additive only: no existing export changes.
+
+  - `./components`: `useDeclaredForm(options)`, `DeclaredFormProvider`, `DeclaredFormSection`, `DeclaredFormNotices` and `useDeclaredFormSubmission()`. A host renders the fields of a form declared with `defineAdminForm` through them. They apply the effective overrides (label, help and placeholder, hidden, read-only, `visibleWhen`, a replacing control), place the slot fields of present modules the operator may see, run the browser-side field rules over the server's held set, split the submission into `{ core, extensions }` and map a refused save onto the fields with `applyError(error)`. Also `PLATFORM_CONTROL_COMPONENTS`, `PlatformControl`, `isPlatformControlId` and the `DeclaredControlProps` type: the components behind the contracts' `PLATFORM_INPUT_CONTROLS`.
+  - `./lib`: `EffectiveFormsProvider`, `useEffectiveForms`, `useEffectiveForm` and `getEffectiveForms` (`GET /api/v1/admin/effective-forms`, fetched once a declared form mounts and again on every presence refresh). Also the pure half: `declaredFormLayout` and `declaredFormSections` (the contracts' `formLayout` over the server's order), `clientFieldViolations`, `isEffectivelyRequired`, `fieldValueChanged`, `checkPlatformFieldFormat`, `declaredFormSubmission` and `mapDeclaredFormError`.
+  - `./zones`: `AdminContributionsProvider` also carries an entry's `fields`, `controls` and `fieldBehaviours`, read with `useAdminFormContributions()`.
+  - `@endora-commerce/admin-shell` mounts `EffectiveFormsProvider` inside `ModulePresenceProvider`. It fetches nothing until a declared form renders.
+  - `@endora-commerce/mod-i18n` adds the `core` keys `declaredForm.control.choose` and `declaredForm.control.customColor` in `en` and `pl`.
+  - Additive props for the pickers the platform controls wrap: `CountrySelect` takes `ariaDescribedBy` and `invalid`, and `ColorPicker` takes `labelledBy`. A multiselect or colour field is a `FormField` group (`PLATFORM_GROUP_CONTROLS`), and its trigger is named by the label through `DeclaredControlProps.labelledBy`.
+
+- 8b80bd6: Declared forms (`specs/193-admin-form-extensions/` WP-E1).
+
+  - `DeclaredFormProvider` takes a **required** `form`: the declaration its controller was built for, named where the form renders (D-300.29). `check:admin-forms` and `endora generate` read it to know which forms a host renders (`unrendered-form`, `undeclared-form`). A `form` that is not the controller's throws in development and in tests, and logs a `console.error` in production, where the screen keeps working on the controller's form: `check:admin-forms` reads the provider's `form` but not the hook's, so it cannot catch every mismatch. The provider is unreleased (it shipped after 0.112.0), so no published caller has to change; a host written against the unreleased shape adds `form={…}`.
+  - `useDeclaredForm` renders without a `ModulePresenceProvider` above it. No module is then present: the declaration is laid out with no slot, no module control and no behaviour. Before this change it threw.
+  - `DeclaredFormController.check()` runs the browser-side field rules, shows them and returns them as field key → message. A host can return them from its save session's host part (`SavePart.validate`), so the session summary names them and "Show" opens the tab that holds the field.
+  - `OrganizationPicker` takes `describedBy`, `invalid` and `ariaRequired`, which it forwards to its input; `Combobox` takes `ariaRequired` (`aria-required` on its input). `FulfilmentStrategyPicker` takes the same two and puts them on its strategy select. A caller's hint and error can now be tied to the control.
+  - A `field` renderer's `overrideControl` is a function, `(control: FormFieldControlProps) => ReactNode`, or `null` when no replacing control applies. Call it inside the renderer's own `FormField` with the control wiring that `FormField` hands its child, so a replacing control gets the same id, `aria-describedby`, `aria-invalid` and `aria-required` as the host's input. Old: `{p.overrideControl ?? <Textarea {...control} />}`. New: `{p.overrideControl?.(control) ?? <Textarea {...control} />}`. The declared form is unreleased, so no published caller changes.
+
+- ee5c111: **Inline slot fields for a host that saves each fact on its own** (`specs/193-admin-form-extensions/` D-300.59, `contracts/field-slots.md` §3.1, T135). Additive only.
+
+  - `useDeclaredForm` takes an optional `slotSave: { mode: 'inline', save(moduleId, key, value) }`. With it, each slot field renders in the kit's `InlineEdit`: display mode shows the value as text, formatted by the slot's `type` (or through the contribution's optional `display` component), never a read-only control; the editor is the slot component on the draft, wired as `FormField` wires a control. No client rule runs on a slot. A refusal is the inline error: every `details[]` entry of the slot's module joined in order (a cross-key entry shown on the saved field), the platform sentence for `403 FIELD_WRITE_FORBIDDEN`, otherwise the rejection's own message; the draft is kept. A save answered `COMMAND_EXTENSION_UNCLAIMED` leaves the module-off notice in the field's place and among `DeclaredFormNotices`. Without `slotSave`, slot values fold into the host's one request as before.
+  - `InlineEdit` gains `help`: a help tip beside the label whose text, `<labelId>-help`, describes the _Edit_ button and — through the editor's new `describedBy` (help first, then the error) — the open control. `InlineEditPencil` gains `describedBy`; the idle label carries `labelId`.
+  - `FormFieldControlProps` gains an optional `aria-labelledby`, for a group editor.
+  - `TagMultiSelect` gains `placeholder` and `ariaDescribedBy`; `MultiSelect` gains `ariaDescribedBy`.
+  - Accessibility, from the designer re-check (T136): a failed inline save — a refusal or a `409` — gives the focus back to the control; the inline error region is mounted empty with the editor and named by the control only while it says something; the module-off notice that replaces a slot whose save found its module gone takes the focus; an empty slot is a hidden dash with "not set" said; a composite without a `display` component is said as `key: value` pairs; a slot is shown loading, with no _Edit_, while the host has not read its values (`extensions` is `null`).
+  - `useDeclaredForm` takes an optional `extensionsFailed`: in inline mode, while the slot values could not be read (`extensions` still `null`), each slot says "Couldn't load this value", is not loading and offers no _Edit_ — never an empty value an Edit could overwrite a stored one with. A loading slot also says "Loading…" to assistive technology; a slot's control is read-only while its save is under way; a composite slot without `display` warns once in development.
+
+- c57db86: **`CommentThread` shows a note's custom fields** (issue #2005). New optional prop `customFieldEntityType`: on a note thread it reads that type's definitions once, offers them in the composer and in a note's edit form with `CustomFieldValuesPanel`'s inputs (a `422 CUSTOM_FIELD_VALUE_INVALID` shown at its field), and shows a line of each note's stored values. A message thread ignores it. `CommentThreadApi.add` and `.update` gain an optional trailing `customFieldValues` argument, sent only when a value was chosen or changed; `RecordComment` gains an optional `customFieldValues`; `CommentComposer` takes `children`, drawn above its button. `CustomFieldValuesPanel` takes optional `definitions` (the panel then asks for none) and `fieldIdPrefix` (default `cf`). All additive: existing callers need no change.
+
+### Patch Changes
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [3b6b9cc]
+  - @endora-commerce/contracts@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes

@@ -1,5 +1,373 @@
 # @endora-commerce/cli
 
+## 0.113.0
+
+### Minor Changes
+
+- fa407b3: `endora new instance` / `endora install`: overlay code under `apps/` is now type-checked (issue
+  #1847). Until now Node's type stripping was the only thing that read it, so an `enum` crashed the
+  boot with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` and a type error after an upgrade appeared only at
+  run time.
+
+  A new instance gets:
+
+  - `backend/tsconfig.apps.json` — extends `backend/tsconfig.json`, includes
+    `apps/*/modules/**/*.ts` and `apps/*/*.ts` (admin layers and `*.test.ts` excluded), sets
+    `erasableSyntaxOnly: true` and `noEmit: true`. Bare specifiers resolve through the instance's
+    `node_modules` to the installed packages' `dist` declarations.
+  - `typecheck` in `backend/package.json`:
+    `tsc -p tsconfig.json --noEmit && tsc -p tsconfig.apps.json --noEmit`, and a root `typecheck`
+    that runs it (`pnpm -C backend run typecheck`).
+  - `setup` runs `typecheck` after `generate` and `build` and before `migrate`:
+    `pnpm run generate && pnpm run build && pnpm run typecheck && pnpm run migrate && pnpm run module:install --all`.
+
+  An existing instance gets the file and the scripts from `endora upgrade` (the second run from
+  0.112.0, see the #1848 entry of this release); a script you edited is reported, and then you add
+  it by hand. The first run can report an `enum`, a `namespace` or a constructor
+  parameter property your overlay code already has; replace an `enum` with a union of string
+  literals and a parameter property with a declared field assigned in the constructor.
+
+- 8f34079: **Breaking change** (issue #1848): an instance's overlay code is compiled, and a compiled tree that no
+  longer matches `apps/` refuses to start.
+
+  Overlay modules under `apps/<deployment>/modules/` used to be loaded as TypeScript with the types
+  stripped, which strips decorators with them. They are now compiled like the rest of the backend:
+
+  - `endora build overlays [--watch]` (new) refuses a broken layout, compiles `apps/` with the
+    instance's own `tsc -p backend/tsconfig.apps.json` into `backend/dist/apps`, and copies each
+    module's `i18n/` beside the code. The backend member's `build` is
+    `tsc -p tsconfig.json && endora build overlays`, and `dev` runs `endora build overlays --watch`.
+  - The compiled entry points (`index`, `worker`, `cli`, `module-commands/runtime`) compose from
+    `backend/dist` and pass the instance root as `deploymentSourceRoot`. Before importing any overlay
+    code, the platform compares every compiled unit with its source. An edit that was not rebuilt
+    (`stale`), a module that was never built (`unbuilt`) or a compiled file whose source is gone
+    (`orphan`) is refused with both paths and `Rebuild: pnpm run build`.
+  - An overlay module is flat and is not a package. A `manifest.ts` below a module's root
+    (`nested-module`) and a `package.json`, `tsconfig*.json` or bundler or test configuration inside
+    a module (`package-in-disguise`) are refused by the build and by every process that resolves
+    overlay modules.
+  - `ComposeAppOptions`, `RunCliOptions` and `InstanceOperatorRuntimeOptions` take an optional
+    `deploymentSourceRoot`. Without it, one line at boot says that freshness was not compared.
+  - `@endora-commerce/cli` is declared in every new instance, because `build` runs it.
+
+  **Upgrading an instance from 0.112.0 takes two runs of `pnpm run upgrade`.** The first run is made
+  by the 0.112.0 CLI. It moves every release package to 0.113.0 and runs `setup`, and the instance
+  keeps starting on its old wiring: overlay code is not compiled, and one line at boot says nothing
+  was compared. The second run is made by the 0.113.0 CLI. It finds the instance at 0.113.0 and
+  brings the wiring to the new rendering:
+
+  - `backend/src/index.ts`, `backend/src/worker.ts`, `backend/src/cli.ts` and
+    `backend/src/module-commands/runtime.ts` are rewritten;
+  - `backend/tsconfig.apps.json` is written if it is absent;
+  - the backend member's `build`, `dev` and `typecheck` scripts, the root `typecheck`, and the
+    `typecheck` term of `setup` are moved.
+
+  A file is rewritten only while it is exactly what 0.112.0 wrote. A file you edited is reported and
+  left as it is. Re-apply your edit to the new rendering, which `endora new instance` shows, and run
+  `pnpm run build`. From 0.113.0 on, one run of `pnpm run upgrade` does both halves: it hands the
+  rest to the CLI it just installed (`endora upgrade --finish`).
+
+- 223cec6: An overlay module may own database tables (issue #1850, `specs/190-overlay-full-modules/`
+  FR-030 – FR-038). The platform reads the active deployment's overlay schema at runtime, as it reads
+  an installed package's, and the refusals that stopped it are removed.
+
+  - **Entities.** `backend.ts` exports `entities`, an array of classes. Each class needs exactly one
+    tenancy classification and decorators from `@mikro-orm/decorators/legacy`. Every class under the
+    module's `entities/` that carries entity metadata must be in that export.
+  - **Migrations.** The module's `migrations/` directory is read one file at a time, with no barrel.
+    Each file is named `<YYYYMMDDTHHmmss>_<module-segment>_<slug>` and exports exactly one class
+    whose name the filename derives (`Migration<STAMP><PascalCaseTail>`), scoped by the module id.
+    The migrations are ordered by the manifest's `dependencies` and owned by the module, so
+    `module:uninstall --hard` reverts them. Each one runs inside the foreign-schema guard with the
+    module's own entities as its owned set and no exemption. A write to another module's table is
+    refused at `migrate` and the run rolls back.
+  - **Refusals.** A schema that breaks these rules stops the API, the worker, `migrate` and every
+    `module:*` command before anything opens. The refusal is `OverlaySchemaError`, and its `verdict`
+    is `entities-not-array`, `entity-not-class`, `migration-file-shape` or
+    `overlay-entity-unexported`. Each is printed as one sentence naming the file.
+  - **API.** `configuredEntitiesFrom({ coreEntities, env, deploymentRoot })` and
+    `discoverConfiguredMigrations(sources, env, deploymentRoot)` take the directory that holds
+    `apps/`. Without it, or with `DEPLOYMENT` unset, the result is unchanged. `MigrationOrigin` gains
+    `'overlay'`, and `ConfiguredMigrations` gains `overlays`. `composeApp`'s ORM reads the overlay
+    schema from its `deploymentRoot`.
+  - **Deprecated.** `refuseOverlaySchema` in `@endora-commerce/platform/composition` no longer
+    refuses anything and is removed in 0.114.0. It is kept as a no-op so the 0.112.0 `migrate.ts`
+    still loads on an upgrade's first run. `endora generate` no longer refuses a `migrations/` or
+    `entities/` directory under an overlay module.
+  - **Not yet scaffolded.** `endora new module --entities` and `--tenant-scope` still refuse for an
+    overlay module, and say to write the entity and the migration by hand.
+
+  **Upgrading an instance.** `backend/src/migrate.ts` imports `refuseOverlaySchema`, which now does
+  nothing; delete the import and the call before 0.114.0, which removes it.
+  `backend/src/mikro-orm.config.ts` does not yet pass the deployment root, so without it overlay
+  migrations are not applied. `endora upgrade` rewrites both files while
+  they are still exactly what 0.112.0 rendered. The new `mikro-orm.config.ts` passes
+  `deploymentRoot` (`backend/dist`), and `migrate.ts` catches a refusal with `exitOnRefusal`. A file
+  you edited is reported and left as it is. In that case, delete the `refuseOverlaySchema` import and
+  call, and pass `deploymentRoot: fileURLToPath(new URL('.', import.meta.url))` to
+  `configuredEntitiesFrom` and as the third argument of `discoverConfiguredMigrations`.
+
+- 9ba6c77: An overlay module that owns tables now has a visible lifecycle and a place in the divergence
+  report (issue #1851, `specs/190-overlay-full-modules/` FR-045 – FR-047).
+
+  - **`module:status` lists a module's migrations.** `module:status <id>` prints the migrations the
+    module owns under its row. Each one shows its class name, its origin (`core`, `external` for an
+    installed package, `overlay`, `generated`) and whether the database has applied it or it is
+    still pending. With `--json`, every row carries the same list as `migrations`. The listing comes
+    from the order `migrate` runs and the ownership `module:uninstall --hard` reverts by, so it shows
+    exactly what a hard uninstall would revert. A host passes that order through the new optional
+    `OperatorRuntime.migrations`. `instanceOperatorRuntime` passes the instance's own order, so an
+    instance's `module:status` lists its overlay modules' migrations with no change to its wiring.
+    A runtime without it lists no migrations, as before.
+  - **`column-extension` divergence kind.** `DivergenceKind` in `@endora-commerce/contracts` gains
+    `'column-extension'`. `DivergenceDetail` gains its detail, which carries `dataRung: 'D2'` and
+    the physical `x_*` columns. `endora generate` records one entry for each
+    `defineColumnExtension(…)` call in an overlay module, keyed
+    `column-extension:<module>:<host>`. The entry's subject is the host table and its owner is the
+    module that owns the host. Like every other kind, it needs a sentence in the deployment's
+    `divergence.ts` `reasons`. A host it cannot read as a literal is reported as `computed-subject`,
+    and a table that is not an extensible host as `unowned-subject`. An exhaustive `switch` over
+    `DivergenceKind` needs one more case.
+  - **An overlay module's own tables are not a divergence.** The report's `notRecorded` boundary
+    now names "an overlay module's own entities and migrations". After upgrading, run
+    `endora generate` to re-render `divergence.generated.md` and `.json`. The re-rendered files
+    carry the new boundary line and the new kind in `recorded`.
+
+- 5a8bf7e: The CLI scaffolds an overlay module's schema (issue #1852, `specs/190-overlay-full-modules/`
+  FR-055 – FR-058).
+
+  - **`endora new module --entities [--tenant-scope org-scoped|customer-scoped|global]`** now works
+    inside an instance. It writes `entities/<slug>-item.entity.ts`, with decorators from
+    `@mikro-orm/decorators/legacy` and exactly one tenancy decorator (`org-scoped` by default). It
+    adds `export const entities = [...]` to `backend.ts` and writes a first migration,
+    `migrations/<STAMP>_<module>_init.ts`, with no barrel. The next steps now include `pnpm run
+build` and `pnpm run migrate`. `--tenant-scope` without `--entities` is refused.
+  - **`endora new migration <moduleId> --name <slug> [--dry-run]`** is new. It writes the next
+    migration of an overlay module of the selected deployment (`.env`'s `DEPLOYMENT`, else the only
+    directory under `apps/`). The file is `<YYYYMMDDTHHmmss>_<module>_<slug>.ts`, its UTC stamp is
+    above `BASELINE_THROUGH`, and its class `Migration<STAMP><PascalCaseTail>` has empty `up()` and
+    `down()`. An id that is not an overlay module of that deployment is refused, and so is the id
+    of an installed package. The command exits 1 on a refusal and 2 outside an instance.
+  - **`endora generate`** adds the selected deployment's overlay modules to the test entity index
+    (`backend/test/entities.generated.ts`). Each module whose sources declare an `@Entity` class is
+    keyed by its id and imports its `backend.ts`. An overlay id that an installed package already
+    holds is refused.
+  - **API.** `@endora-commerce/cli/lib/migration-naming.js` is new and exports `BASELINE_THROUGH`,
+    `MIGRATION_FILE_RE`, `segmentFor`, `classNameFromFile`, `normalizeSlug`, `formatStamp`,
+    `parseStamp`, `nextFreeStamp`, `migrationFileName` and `buildMigrationScaffold`. The root export
+    adds `runNewMigration`, `emitOverlayModuleFiles`, `planOverlayModule`, `resolveOverlayHost`,
+    `entitySource` and `initMigrationSource`. `collectEntityIndexEntries` takes an optional second
+    argument with the overlay entries, and `collectOverlayEntityIndexEntries` is new.
+  - **Fixed.** An entity scaffolded with `--tenant-scope global` no longer imports `Index`
+    without using it. That unused import failed a type-check with `noUnusedLocals`.
+
+- fae3dc5: Overlay modules can publish port types to each other, and the CLI holds the one import that may
+  cross between them (issue #1854, `specs/190-overlay-full-modules/` FR-059, FR-070 – FR-072).
+
+  - **`endora new module --ports`** now works inside an instance. It writes `ports.ts`, holding the
+    port interface `<Pascal>ReadPort`, and a `ctx.di.providePort('<camel>ReadPort', …)` call in
+    `backend.ts`. The next steps say how a sibling overlay module consumes it and name the
+    `port-provided` reason the published port needs in `divergence.ts`.
+  - **`endora generate` reports the overlay boundary.** An overlay module may import another
+    overlay module only with `import type`, only from its `ports.ts`, only in the same deployment,
+    and only when its manifest `dependencies` name that module (transitively). Every other import
+    between two overlay modules is printed as `[overlay-boundary]` with each clause it fails. The
+    run then exits 1, after writing its artefacts, as it does for a divergence finding.
+    `GenerateResult` gains `overlayBoundary`.
+  - **A port consumed from a sibling overlay module is not a divergence.** The report no longer
+    records a `port-consumed` entry for it, and asks for no reason; the provider's `port-provided`
+    entry stays. The report's `notRecorded` boundary names it. After upgrading, run
+    `endora generate` to re-render `divergence.generated.md` and `.json`, and delete a
+    `port-consumed:<module>:<port>` reason for such a port, which the report now flags as describing
+    no divergence.
+  - **API.** `@endora-commerce/cli/lib/overlay-boundary.js` is new. It exports
+    `analyzeOverlayBoundary`, `analyzeOverlaySource`, `overlayEdgeOf`, `overlayBoundaryInputUnder`,
+    `overlayDependenciesOf`, `readManifestDependencies`, `overlayModuleOf`,
+    `describeOverlayBoundaryFinding` and `OVERLAY_BOUNDARY_CLAUSES`, with the types
+    `OverlayBoundaryClause`, `OverlayBoundaryInput`, `OverlayBoundaryEdge`,
+    `OverlayBoundaryFinding`, `OverlayBoundaryResult` and `OverlayModuleRef`.
+
+- f73084f: **Breaking change** (issue #1855): an overlay module can ship an admin screen, and an instance's
+  admin is built for one deployment.
+
+  An overlay module under `apps/<deployment>/modules/<id>/` may now ship `admin/index.tsx`, exporting
+  `contributions` like a package's `./admin` layer.
+
+  - **`endora generate`** writes one registry per deployment under `apps/`, plus bare core's:
+    `admin/src/deployments/<deployment>.generated.ts` and `admin/src/deployments/none.generated.ts`.
+    They are not committed. The stylesheet enumeration gets one `@source` per overlay admin layer.
+    The command also checks palette coverage per deployment. If an overlay admin page has no
+    command-palette action of its own, or a landing route or sidebar entry no action targets, it
+    writes everything and then exits 1, naming the manifest to fix. An admin layer saved as
+    `admin/index.ts` rather than `admin/index.tsx` is refused before anything is written.
+  - **The admin build selects one registry.** `admin/vite.config.ts` reads `DEPLOYMENT` from the
+    environment, then from the root `.env`. Unset or blank builds bare core (`none`). A deployment
+    with no registry stops the build with the file and `pnpm run generate`. React, React DOM, the
+    admin kit and the admin shell resolve to the admin member's single copies, from overlay code too.
+    `admin/src/main.tsx` renders the installed packages' screens, then that deployment's.
+    `admin/tsconfig.json` type-checks `../apps/*/modules/*/admin/**/*`. `backend/tsconfig.apps.json`
+    already left these files out.
+  - **`endora new module --admin <section>` and `--action <id>=<route>`** now work inside an instance.
+    `--admin` writes `admin/index.tsx` and `admin/pages/<Module>Page.tsx`. `--action` adds the
+    manifest's palette action, gated by the module's first permission, with its keys in both
+    bundles. `backend.ts` registers one gated admin route per action target.
+  - **API.** `@endora-commerce/cli/lib/admin-artefacts.js` adds `emitDeploymentAdminRegistry`,
+    `renderDeploymentAdminRegistriesInto`, `collectDeploymentAdminLayers`,
+    `collectOverlayAdminSources`, `adminSourceRootIn`, `deploymentRegistryFileName` and
+    `DeploymentAdminLayerError`. `emitTailwindRegistry` takes a fourth argument, the overlay
+    `@source` paths. `@endora-commerce/cli/lib/admin-deployment.js` (`selectDeploymentAdminRegistry`,
+    `adminSingletons`, `DEPLOYMENT_ADMIN_ALIAS`) and `@endora-commerce/cli/lib/palette-coverage.js`
+    are new. `GenerateResult` gains `palette`, and `generatePaletteRefusal` is new.
+
+  **Upgrading an instance from 0.112.0.** The second run of `pnpm run upgrade`, the one made by the
+  0.113.0 CLI, also brings the admin member to the new rendering:
+
+  - `admin/src/main.tsx`, `admin/vite.config.ts` and `admin/tsconfig.json` are rewritten. The new
+    `vite.config.ts` imports `@endora-commerce/cli/lib/admin-deployment.js`, which the admin member
+    already declares;
+  - `admin/src/deployments/*.generated.ts` is added to `.gitignore`. Nothing else in that file
+    changes.
+
+  A file is rewritten only while it is exactly what 0.112.0 wrote. A file you edited is reported
+  and left as it is. Re-apply your edit to the new rendering, which `endora new instance` shows,
+  and run `pnpm run generate`. An instance with no admin member is not changed.
+
+  **The admin image takes the deployment too.** `deploy/Dockerfile.admin` is an example the upgrade
+  does not touch. A new instance's copy declares `ARG DEPLOYMENT=<deployment>` and
+  `ENV DEPLOYMENT=$DEPLOYMENT` before `RUN pnpm run build:admin`. Add both lines to your copy, and
+  pass `--build-arg DEPLOYMENT=<deployment>` where you build the image. Without them the image is
+  bare core, and none of the deployment's overlay screens is in it.
+
+- dae6119: MikroORM 7 (issue #1866). New rule `check:entity-decorators` (`@endora-commerce/cli/rules/entity-decorators.js`,
+  and in `endora check` over a module package): a MikroORM decorator imported from anywhere but
+  `@mikro-orm/decorators/legacy` — `@mikro-orm/core`, a driver package, `@mikro-orm/decorators/es`, or
+  applied through a namespace import — is a finding. `endora new module` scaffolds entities with
+  decorators from `@mikro-orm/decorators/legacy`, and `endora new instance` writes
+  `@mikro-orm/decorators` beside the other `@mikro-orm/*` packages, from the platform's declared range,
+  and no longer sets `emitDecoratorMetadata` in the backend's `tsconfig.json`.
+- 8c4cf3b: MikroORM 7 (issue #1866). The platform declares `reflect-metadata` (`^0.2.2`) as a peer, and
+  `endora new instance` writes it beside `@mikro-orm/decorators`. `@mikro-orm/decorators/legacy`
+  imports it at load time while its own manifest calls that peer optional, so an instance that
+  installed the platform's other peers and not this one could not import the platform's kernel.
+- d47ec87: The divergence report records command middleware (`specs/189-command-middleware/`, issue #1840). An overlay module's `commandMiddleware` manifest declaration becomes a `command-middleware:<module>:<id>` entry on rung 2, with its phase and action filter, and needs a reason in `divergence.ts` like any other divergence; a declaration that is not written as literals is a `computed-subject` finding. Two new findings check `commandMiddlewareOrder`: `stale-middleware-order` (an entry naming no `admit` contributor of the deployment) and `incomplete-middleware-order` (an entry naming one module of a tie and not the other). `endora generate` now refuses an instance in which an installed package that is not one of the release's first-party module packages declares `admit` middleware, which the platform would refuse at boot.
+- 130825d: The divergence report flags an overlay module's decoration of a guard seam (`specs/189-command-middleware/`, issue #1841; D-296, narrowing D-156.4). `DivergenceFinding` gains an optional `severity: 'error' | 'warning'`; absent means `'error'`, so every existing finding still fails. The new `deprecated-decoration` finding, of severity `'warning'`, is raised for each decoration of `commandBus`, `auditLogService`, `eventBus` or `emFactory` that a composition root supplies, names the overlay module's `backend.ts` and the replacement to use, and carries a `DIVERGENCE_REMEDIES` entry. A decoration of any other root-supplied name raises nothing new. `endora generate` prints warnings under `warnings:` and refuses a run only over an error finding. New exports from `lib/divergence`: `isDivergenceError`, `divergenceFindingCounts` and `divergenceExitCode`. **The finding becomes an error from 0.114.0**, when the platform refuses the decoration; the replacements are the platform changeset's table.
+- 9c4ffea: `endora check` runs the new `check:merge-participation` rule over a module package
+  (issue #1907): every persisted `organizationId` / `*OrganizationId(s)` / `projectId` / `*ProjectId`
+  property of the package's own entities must be declared, with a disposition, by its manifest's
+  `merge.participates`. New rule module `@endora-commerce/cli/rules/merge-participation.js`.
+
+  `check:divergence` classifies the two record-merge members of `ModuleContext`, `ctx.merge.host` and
+  `ctx.merge.participate`, as `own-surface`: a module making its own record type mergeable, or moving
+  its own records after a merge, is not a divergence from core.
+
+  The rule also reports `unguarded-reference-write`: a module file that sets a declared, not `kept`,
+  reference in SQL (`insert into` / `update … set`) or a native ORM call, while its participation is not
+  `freeze: 'guarded'` or the file never asks the freeze (`assertMergeWritable`, `mergeWriteRefusal`).
+  New exports `entityTablesFromSource` and `referenceWriteFindings`.
+
+- 6b4b37d: **Admin form extensions: the `admin-forms` analysis** (issue #2006, `specs/193-admin-form-extensions/` WP-D).
+
+  - `endora generate` judges the admin forms of the installed packages and of each deployment under `apps/`: field slots, admin forms and input controls (`field-slots.md` §6). It refuses `unknown-field-set`, `unknown-form`, `unknown-anchor`, `foreign-slot-anchor`, `position-anchor-mismatch`, `duplicate-slot-key`, `slot-owner-not-a-dependency`, `required-not-fillable`, `undeclared-form`, `unrendered-form`, `control-without-declaration`, `declaration-without-control`, and any slot, control or rendered form it cannot read as literals. It warns on `ambiguous-slot-order` and `deprecated-anchor`. As with the divergence report, every artefact is written first and the run exits 1 after a refusal. Warnings refuse nothing. An installed package's own forms are not reported as unrendered: its host screens shipped in its release.
+  - `required-not-fillable` (ruling D-300.12) refuses a `readOnly` override on a create form. It applies to a field required by core or by a tightened `required: true`, when no `fieldBehaviours` entry of the same module derives the field on that form.
+  - `duplicate-slot-key` also fires when one key is declared on disjoint forms with a different `type` or `writePermission` (D-300.15). An `unknown-anchor` cycle names every slot in it, and a field-family member counts as shown where the form shows the family.
+  - Placement is decided per form by `formLayout` itself (D-300.14), so a slot anchored on an own key declared once per form is placed on each form, and an own-anchor cycle is judged per form. A slot that only leads into a cycle is reported as leading into it.
+  - In an instance, an overlay's render site that imports its form declaration as `./forms.js` from an unbuilt `forms.ts` now resolves under plain `node`, which strips the types. A `.tsx` declaration file, or a relative import inside the declaration file, is still reported unreadable.
+  - The analysis is published as `@endora-commerce/cli/lib/admin-forms.js`. It re-exports `formLayout` and `applyFieldMoves` from `@endora-commerce/contracts`, where the layout lives (D-300.14).
+  - The divergence report records `form-override` and `form-override-grant` entries, and names slot fields as the module's own surface (`notRecorded`). A `form-override` entry asks the deployment for a reason in `reasons`. A grant carries its own reason. An override is `computed-subject` when its target is not a literal. An instance report shows a field set's owner as a composition root's, and its boundary notes say so.
+  - The CLI now reads `formOverrideGrants` from `apps/<deployment>/divergence.ts`. Before this release it dropped them silently (issue #2020).
+  - `endora check`'s estate gains `check:admin-forms` (package scope, pending with the admin phase).
+
+### Patch Changes
+
+- 385d6ff: `module:divergence` classifies the new `ctx.entityExtensionLoaders` seam (`specs/187-side-table-extensions/` B1) as the module's own surface: a side-table loader reads the extending module's own declared table and is attached to a host read only when the caller names that module in `include`, so it changes nothing core answers. Without the entry every deployment reported an `unclassified-seam` finding.
+- a7ef81c: `module:divergence` classifies the new `ctx.fieldSets` and `ctx.fieldFormats` seams (`specs/193-admin-form-extensions/` WP-B) as the module's own surface: the first lists the writers of a field set only its owner may register, the second validates a format in the module's own namespace. Without the entries every deployment reported an `unclassified-seam` finding.
+- de08084: `endora check`'s estate lists `check-paid-admin-layers` (`specs/193-admin-form-extensions/` FR-126) as `repository-only`: it builds the paid PIM modules' admin layers against this repository's own built packages, which a module package has none of. `endora check` in a package runs nothing new.
+- f382055: `endora generate`'s divergence report no longer under-reports overlay column extensions
+  (issue #1941).
+
+  - A `defineColumnExtension` imported under another name
+    (`import { defineColumnExtension as extend }`) is recorded as a `column-extension` entry, as the
+    unaliased call is.
+  - A declaration whose columns are not literal keys of an object literal — a spread inside
+    `columns`, a spread beside it, or a `columns` value held in a variable — is reported as
+    `computed-subject` instead of being recorded with a partial or empty column list.
+  - When the resolved `@endora-commerce/contracts` exports no usable `CUSTOM_FIELD_HOST_BINDINGS`,
+    the derivation stops with an error naming the mismatch. Before, it read as an empty owner map and
+    reported every column extension as `unowned-subject`.
+
+- 2f14bfe: `endora new storefront`'s tracked-file mapping is now `storefrontRelativePaths`, with a regression
+  test that proves the Windows case with `path.win32` (issue #1951). No behaviour change.
+- d6d4b1f: Fix `endora new storefront` on Windows by normalizing tracked storefront paths before classifying files and packaging the reference.
+- 66f08c6: `endora new instance` declares `@types/react` and `@types/react-dom` in the admin member's
+  `devDependencies`, at the ranges the admin shell is built against (issue #1955). Without them the
+  admin `typecheck` failed on the template's own `admin/src/main.tsx` with TS7016. An existing instance
+  adds the two by hand: `pnpm --filter ./admin add -D @types/react@^19.2.14 @types/react-dom@^19.2.3`.
+- 3073c13: The admin member's `tsconfig.json` that `endora new instance` writes looks in `@types` before a
+  package's own files for a bare import (issue #1955). `react` and `react-dom` ship no types, so with
+  `./node_modules/*` first their untyped `.js` matched and the React types declared beside them were
+  never read: the admin `typecheck` failed with TS7016 on `react/jsx-runtime` and `react-dom/client`.
+  `endora upgrade` rewrites the file while it is still as 0.112.0 rendered it; in an edited one, change
+  `compilerOptions.paths['*']` to `["./node_modules/@types/*", "./node_modules/*"]`.
+- a196cc5: The MikroORM CLI is not a supported entry point (issue #1865). The platform no longer installs
+  `@mikro-orm/cli` or carries a `mikro-orm` configuration block, and `endora new instance` is now held
+  by a test to never write either into an instance's manifests — it never did. An instance that added
+  `@mikro-orm/cli` itself loses `mikro-orm debug`, `mikro-orm migration:*` and `mikro-orm schema:*`:
+  remove it and use `pnpm run migrate`, `pnpm run setup` and `pnpm run module:status`. See
+  _The MikroORM CLI is not supported_ in _Upgrading an instance_.
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [3b6b9cc]
+  - @endora-commerce/contracts@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes
