@@ -1,6 +1,55 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 4.6.0 → 4.7.0
+Status: APPROVED by the owner on 2026-11-29 (Governance step 4), recorded on
+issue #2039. Drafted in `specs/193-admin-form-extensions/` R-29.2 (D-300.54).
+Takes effect in the release after 0.113.0, as the owner set the timing.
+
+Rationale: MINOR. Principle XV's enforcement sentence ("A rule that narrows
+validation MUST be enforced on every write the Command Bus runs for that
+entity") gains two stated limits. First, an erasure that the module owning the
+entity declares is not refused by a narrowed rule (validation, requiredWhen,
+writePermission), and it stays a Command Bus write, audited under XIII.
+Second, a Command that restores a state the rule admitted (an undo) or moves
+stored values to a new key without changing them (a re-key) is a reversal,
+not a write of new values. Both change what a MUST covers, which the versioning
+policy treats as guidance materially changed, so this is not a PATCH; PATCH
+4.6.1, first proposed, is rejected. It is not MAJOR: no compliant work becomes
+non-compliant, and no obligation is added.
+
+Modified sections:
+  - XV. Untouched Core & Per-Deployment Overlay: the "Core forms" bullet gains
+    the erasure sentence and the reversal sentence, inserted after its
+    enforcement sentence. Every other sentence of 4.6.0 is kept verbatim.
+  - XIII: reviewed and not edited. An erasure and a reversal remain Command
+    Bus writes, audited as before.
+
+Added sections:
+  - (none)
+
+Removed sections:
+  - (none)
+
+Templates / artifacts requiring alignment:
+  - ✅ .specify/templates/*: checked with grep. No template restates XV's
+       enforcement sentence, erasure or reversal.
+  - ✅ AGENTS.md: the XV summary ("a deployment customises through an
+       overlay module, never by editing core") stays true. Not edited.
+  - ⏳ specs/193-admin-form-extensions/ T128 (customer erasure declared,
+       profile fields widened) and T134 (the organization scrub onto the bus):
+       after this amendment merges.
+  - ⏳ docs/docs/architecture/admin-form-extensions.md (+ Polish twin):
+       spec 193 WP-DOC states the two limits.
+
+Deferred items / TODOs:
+  - `specs/188-policy-points/` FR-020 still carries its own XV amendment.
+    Whichever merges after this one re-bumps the version and keeps this text.
+
+--- The 4.6.0 report follows unchanged.
+
+SYNC IMPACT REPORT
+==================
 Version change: 4.5.0 → 4.6.0
 Status: APPROVED by the owner on 2026-11-27 (Governance step 4). Drafted by
 `specs/193-admin-form-extensions/` on the owner's instruction of 2026-11-27
@@ -1275,12 +1324,17 @@ capability meant to be per-deployment overridable:
   declared anchors, stored by the module that adds them, and MAY adjust a declared field only in the
   ways that field accepts: its presentation, an input control whose output fits the field's value
   type, and validation that only narrows the core rule. A rule that narrows validation MUST be
-  enforced on every write the Command Bus runs for that entity, never only in the form. No module
-  may change a field's value type, loosen a core rule, or hide a field core requires; a different
-  type is a new field beside the core one, or a versioned core change. Hiding a field or making it
-  read-only is presentation, never access control. A business operator MAY change a form's
-  presentation at run time, within what each field accepts, through audited Commands. Such a change
-  never alters what any API accepts.
+  enforced on every write the Command Bus runs for that entity, never only in the form. The one
+  exception is an erasure: a Command that the module owning the entity declares as removing or
+  overwriting personal data to meet a legal or retention obligation. Narrowed validation,
+  conditional required-ness and per-field write permissions never refuse an erasure, and the erasure
+  still runs through the Command Bus and is audited (Principle XIII). A Command that restores a
+  state this rule admitted, or moves stored values to a new key without changing them, is a
+  reversal and not a write of new values. No module may change a field's value type, loosen a core
+  rule, or hide a field core requires; a different type is a new field beside the core one, or a
+  versioned core change. Hiding a field or making it read-only is presentation, never access
+  control. A business operator MAY change a form's presentation at run time, within what each field
+  accepts, through audited Commands. Such a change never alters what any API accepts.
 - **Trust follows origin.** What a module may contribute across owners is decided by where the
   platform discovered it (core, the deployment's overlay, or an installed package), never by
   anything the module declares about itself. A deployment may grant an installed package one named
@@ -1785,4 +1839,4 @@ corrective issues for any drift.
 to constitutional weight lives in `README.md` and the generated project
 documentation site.
 
-**Version**: 4.6.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-11-27
+**Version**: 4.7.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-11-29
