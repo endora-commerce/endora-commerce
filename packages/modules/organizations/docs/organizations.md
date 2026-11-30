@@ -54,10 +54,10 @@ writes need `customers:manage`, unless a row names another code.
 | `DELETE /api/v1/admin/organizations/:id` | admin (`customers:manage`) | Soft-delete (`204`); refused `409 ORGANIZATION_HAS_CHILDREN` while it has a sub-organization (see *Organization hierarchy*) |
 | `GET /api/v1/admin/organizations/:id/addresses` | admin | The Organization's address book |
 | `POST /api/v1/admin/organizations/:id/members/invite` | admin | Invite by email (`{ email, roleId? }`, Member by default; platform-scope) |
-| `POST /api/v1/admin/organizations/:id/members` | admin | Direct-create member with password (`roleId?`, Member by default) and the account's custom-field values (`customFieldValues`) |
+| `POST /api/v1/admin/organizations/:id/members` | admin | Direct-create member with password (`roleId?`, Member by default) and the account's custom-field values (`customFieldValues`). `extensions`, per module id, is handed to `customer_account.create` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nobody is created |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | admin | Assign a role (`{ roleId, expectedUpdatedAt? }`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/rollup` | admin | Turn the member's roll-up across descendants on or off (`{ subtreeRollupEnabled, expectedUpdatedAt? }`) |
-| `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Edit a member's `firstName`, `lastName` or `email` (at least one; `expectedUpdatedAt?` → `409 VERSION_CONFLICT` when stale) |
+| `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Edit a member's `firstName`, `lastName` or `email` (at least one; `expectedUpdatedAt?` → `409 VERSION_CONFLICT` when stale). `extensions`, per module id, is handed to `customer_account.update_profile` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nothing is written |
 | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Soft-remove member (last-administrator guard) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | admin | Break-glass — give an existing member the Administrator role |
 
@@ -144,7 +144,7 @@ page.
 | `organization.register` | `ORGANIZATION_HOOKABLE_ACTIONS.register` | `POST /api/v1/organizations/register` | `organization`, `customerAccountId`, `salesChannelId`, `registryLookupOutcome` |
 | `organization.admin_patch` | `ORGANIZATION_HOOKABLE_ACTIONS.adminPatch` | `PATCH /api/v1/admin/organizations/:id` | `organization`, `changedFields`, `changedCustomFields` |
 | `organization.set_custom_field_values` | `ORGANIZATION_HOOKABLE_ACTIONS.setCustomFieldValues` | `organizationCommandPort.setCustomFieldValues` | `organization`, `changedFields`, `changedCustomFields` |
-| `organization.convert_to_company` | `ORGANIZATION_HOOKABLE_ACTIONS.convertToCompany` | `POST /api/v1/admin/organizations/:id/convert-to-company`, `organizationCommandPort.convertToCompany` | `organizationId`, `status`, `vatStatus`, `changedFields`, `approvalStamped` |
+| `organization.convert_to_company` | `ORGANIZATION_HOOKABLE_ACTIONS.convertToCompany` | `POST /api/v1/admin/organizations/:id/convert-to-company`, `organizationCommandPort.convertToCompany` | `organization`, `organizationId`, `status`, `vatStatus`, `changedFields`, `approvalStamped` |
 | `organization.tax_id.change` | `ORGANIZATION_HOOKABLE_ACTIONS.changeTaxId` | `POST /api/v1/admin/organizations/:id/change-tax-id`, `organizationCommandPort.changeTaxId` | `organizationId`, `changedFields`, `vatValidationReset` |
 
 All six offer both phases. An `afterCommit` handler is delivered through the
@@ -155,8 +155,11 @@ plus `customerAccountId` and `status` on registration, `status` on create,
 `changedFields` on a conversion, and `changedFields` on a tax-ID correction. A
 hook's noted changes appear in the Organization's single audit entry as names,
 under `extensions.<moduleId>.changedFields`. The registration hook never sees
-the e-mail verification token. The conversion and tax-ID hooks are handed ids,
-codes and field names only — never the tax ID, the name or the address. A
+the e-mail verification token. The conversion's hooks are also handed the
+converted Organization (`organization`, its after-state), so the tax ID, the name
+and the address now reach its `beforeCommit` hooks, as they already reach
+`admin_patch`'s; its outbox data stays ids, codes and field names. The tax-ID
+correction's hooks are handed ids, codes and field names only — never the tax ID. A
 tax-ID correction to the same value changes nothing, and its hooks still run
 with an empty `changedFields`: no audit entry is recorded unless a hook noted a
 write, and then the one entry names only the hook's fields. Extension input
@@ -1587,6 +1590,99 @@ the roles and the sales representatives.
   needs `customers:manage`, applies immediately and is recorded in the audit log. The VAT status
   decides the tax on every order the organization places from then on; orders, invoices and quote
   documents already issued keep theirs. Validating the tax ID does not change the VAT status.
+
+## Merging duplicate organizations {#merging-duplicate-organizations}
+
+A **merge** declares that two organizations were always one: the duplicate (the *loser*) is
+archived with a pointer to the organization that stays (the *survivor*), and everything the
+loser holds follows the survivor. A merge is **forward-only** — there is no unmerge, and the
+Command Bus undo is not offered for any merge Command.
+
+The mechanism belongs to the platform; this module is the host of the `organization` record
+type in it. Every other module moves its own rows that reference the loser, in its own step and
+its own audited Commands. Until every module that holds such a reference has declared how its
+rows follow, the preview works and a start is refused with
+`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming the modules in `details.modules`.
+
+How an operator merges, follows and resumes a merge in the Admin UI is the
+[merge guide](./organization-merge.md).
+
+### Who may merge, and which pairs {#merge-who-and-which-pairs}
+
+- The permission is `organizations:merge`. It is not part of the predefined
+  sales-representative role. The actor must also reach **both** organizations under the
+  sales-representative reach rule; an unreachable one answers `404`, as if it did not exist.
+- A personal (B2C) organization is never merged: `409 ORGANIZATION_MERGE_PERSONAL`.
+- Two roots, or two members of the same tree, may merge. The loser may never be above the
+  survivor (`409 ORGANIZATION_MERGE_TREE_INVALID`, `details.code: ancestor`), and non-roots of
+  two different trees are refused (`different_trees`). The loser's children move under the
+  survivor.
+- A deleted, rejected or already merged organization is refused
+  (`RECORD_MERGE_RECORD_UNAVAILABLE`), and so is a pair one of whose records is in another
+  running merge (`RECORD_MERGE_ALREADY_RUNNING`). So is a loser that absorbed another
+  organization in a merge whose part for a switched-off module has not caught up yet
+  (`RECORD_MERGE_ALREADY_RUNNING`, with that merge's id): switch the module back on first.
+
+### The admin API {#merge-admin-api}
+
+| Method and path | Permission | What it does |
+| --- | --- | --- |
+| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — refusals, per area how many records would follow, and the values that differ. Writes nothing. |
+| `POST /api/v1/admin/organizations/:id/merges` | `organizations:merge` | `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true }` — re-checks the preview and starts the merge (`202`). The deployment's field rules hold the outcome on the survivor: a chosen value that breaks a tightened rule is `422 FIELD_RULE_VIOLATION`, and a changed field whose `writePermission` you lack is `403 FIELD_WRITE_FORBIDDEN`; `details[].path` names the field, and nothing is recorded, frozen or enqueued. |
+| `GET /api/v1/admin/organization-merges` | `organizations:merge` | `?state=&organizationId=` — merges both of whose organizations you reach. |
+| `GET /api/v1/admin/organization-merges/:mergeId` | `customers:read` | One merge with its steps. |
+| `POST /api/v1/admin/organization-merges/:mergeId/resume` | `organizations:merge` | `{ expectedVersion }` — a merge that needs attention runs again; finished steps are not repeated. |
+| `POST /api/v1/admin/organization-merges/:mergeId/cancel` | `organizations:merge` | `{ expectedVersion }` — only before any record has moved. |
+
+Every route that answers a merge answers it with `survivorName`, `loserName` and `actorName`
+beside the ids (`OrganizationMergeView`), so the merge screens read no organization per row; the
+loser's name is answered after it is archived too, and a name that cannot be read is `null`.
+
+`fieldChoices` takes, per field, `survivor` or `loser` for the name, legal name, tax ID, VAT
+status, registered address, customer group, credit inheritance mode and fulfilment strategy.
+The survivor's value wins by default, and a field the survivor left empty takes the loser's.
+Order confirmation e-mails are always the union of both. Custom-field values follow the same
+rule per field and are validated against the current definitions. Status, moderation stamps and
+the tree position are never offered. When the survivor takes the loser's tax ID, the loser
+releases it in the same write, and the loser's latest VAT validation result comes with it.
+
+### While a merge runs, and after {#merge-during-and-after}
+
+- From the start until completion the loser is **frozen**: a write naming it — from an
+  operator, a buyer, an API key or another module — is refused with
+  `409 RECORD_MERGE_IN_PROGRESS`. Writes to the survivor continue.
+- The merge runs as a background job in phases (structure, configuration, addresses, members,
+  records, finalize). A failed step is retried; when the retries are exhausted the merge stops
+  in *needs attention* and can be resumed. A field rule deployed while the merge runs is a new
+  cause of that: the finalize is held to validation again, and a value the new rule refuses
+  stops it there; *resume* completes once the rule admits the value. A module that is switched off when the merge reaches
+  it is skipped, and its part runs automatically once it is switched back on.
+- After completion the loser is archived: it is soft-deleted, carries
+  `mergedIntoOrganizationId`, `mergedAt` and `mergeId`, and appears in no list, picker or
+  search. `GET /api/v1/admin/organizations/:id` still answers it, with the survivor's id; a
+  write naming it is refused with `409 ORGANIZATION_MERGED` and `details.survivorId`.
+  Server code resolves an old id with `organizationDetailsPort.resolveMerged(id)`. An
+  organization merged into the loser earlier now points at the survivor too, so a pointer is
+  never more than one hop.
+- For module authors: the freeze and the refusal hold every reference your manifest declares
+  in `merge.participates`, except one kept on the loser as history, whatever the entity's tenancy
+  classification — the platform checks each ORM write. A write that sets such a reference in
+  SQL or a native ORM call (`nativeUpdate`, `nativeInsert`, `upsert`) is not seen there: declare
+  the participation `freeze: 'guarded'` and call `assertMergeWritable(host, ids)` from
+  `@endora-commerce/platform/tenancy` before it. `check:merge-participation` finds every such
+  site.
+- `organization.merged.v1` is published once, with `organizationId` (the survivor),
+  `mergedOrganizationId`, `mergeId`, `mergedAt` and `source`. It is offered for outbound
+  webhooks. `organization.merge.start` is a hookable action, so a deployment can veto a merge
+  before it starts. Its hook data carries the outcome it fixes on the survivor (`survivor`:
+  the values after the choices and the e-mail union, and the keys that change); the outbox
+  data stays ids and codes.
+- Every audit entry a merge writes carries its `mergeId`, with field names and codes, never the
+  values.
+- When a merge stops in *needs attention*, every active administrator holding
+  `organizations:merge` who reaches both organizations gets a bell entry linking to the merge;
+  when it completes, the administrator who started it gets one. With `admin_notifications`
+  switched off nobody is told, and the merge is unaffected.
 
 ## Audit entries
 

@@ -293,5 +293,7 @@
   "share.modify.note": "The customer is told nothing until you share the quote.",
   "share.modify.saved": "Saved. The customer sees it once you share the quote.",
   "share.cancel.placeholder": "Why is this quote canceled? The customer never sees it.",
-  "module.description": "Customer-initiated RFQ workflow with admin pricing, approvals, and expiry."
+  "module.description": "Customer-initiated RFQ workflow with admin pricing, approvals, and expiry.",
+  "merge.participation.organization-policy": "settings",
+  "merge.participation.organization-records": "quote requests"
 }

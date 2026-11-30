@@ -21,6 +21,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { assertMergeWritable, mergeWriteRefusal } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 import { enterStage, todayIn } from '../domain/deadline.js';
 import { defaultLinearMoves, type StageMoveDef } from '../domain/stage-graph.js';
@@ -144,7 +145,29 @@ export async function lockProject(
 ): Promise<Project> {
   const project = await lockProjectRow(em, id);
   await access.assertVisibleUnderLock(em, id, rule);
+  assertNotMerging(project);
   return project;
+}
+
+/**
+ * `specs/192-organization-merge/` US6, FR-053, OQ-6 — a write naming a Project
+ * that is being merged away (`409 RECORD_MERGE_IN_PROGRESS`, outside its own
+ * merge's steps) or that was merged into another one (`409 PROJECT_MERGED`,
+ * with the survivor's id) is refused, never redirected. The platform's freeze
+ * set answers first; the row's own pointer answers for a process that has not
+ * heard of the merge yet.
+ */
+export function assertNotMerging(project: Pick<Project, 'id' | 'mergedIntoProjectId' | 'mergeId'>): void {
+  const refusal = mergeWriteRefusal('project', project.id);
+  if (refusal !== null) throw refusal;
+  if (project.mergedIntoProjectId) {
+    throw new HttpError(
+      409,
+      ERROR_CODES.PROJECT_MERGED,
+      'This project was merged into another one; make the change on the project it was merged into.',
+      { survivorId: project.mergedIntoProjectId, mergeId: project.mergeId ?? null },
+    );
+  }
 }
 
 /**
@@ -284,7 +307,7 @@ function editableFields(project: Project): Record<'description' | 'startOn' | 't
 }
 
 /** Sorted keys whose value differs between two custom-field bags. */
-function changedCustomFieldKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
+export function changedCustomFieldKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .filter((key) => !isDeepStrictEqual(before[key], after[key]))
     .sort();
@@ -332,9 +355,13 @@ function recordValueChange(
 export class ProjectService {
   constructor(private readonly deps: ProjectServiceDeps) {}
 
-  /** `POST /projects` — the Project in its first Stage, with Organizations, Members and workflow. */
-  async create(body: CreateProjectBody, language: string): Promise<ProjectDetail> {
-    return this.deps.read.afterWrite(await this.createProject(body), language);
+  /**
+   * `POST /projects` — the Project in its first Stage, with Organizations,
+   * Members and workflow. `caller.extensions` (`specs/193-admin-form-extensions/`
+   * FR-013) reaches `projects.project.create`'s hooks unchanged.
+   */
+  async create(body: CreateProjectBody, language: string, caller: CallerOptions = {}): Promise<ProjectDetail> {
+    return this.deps.read.afterWrite(await this.createProject(body, caller), language);
   }
 
   /**
@@ -574,6 +601,12 @@ export class ProjectService {
     }
     const fieldsChange =
       body.title !== undefined || body.description !== undefined || body.value !== undefined || body.startOn !== undefined;
+    // `specs/193-admin-form-extensions/` D-300.65, D-300.66 — the slot fields'
+    // values go to `projects.project.update` alone, the first of this edit's
+    // Commands, so a slot's refusal leaves nothing written. Present, even
+    // empty, they run it when no core field is named: it takes the lock, holds
+    // the body's `version` and advances it, with `changedFields: []`.
+    const updateCaller: CallerOptions = body.extensions === undefined ? caller : { ...caller, extensions: body.extensions };
     const visibilityChange = body.visibility !== undefined && body.visibility !== visible.visibility;
 
     let expected = version;
@@ -596,7 +629,7 @@ export class ProjectService {
       expected = project.version;
     };
 
-    if (fieldsChange) {
+    if (fieldsChange || body.extensions !== undefined) {
       // Hookable (#1845): the names of the fields whose value changed, set by `run`.
       let changedFields: string[] = [];
       const hooked = (): ProjectUpdateHookData => ({ projectId: visible.id, changedFields });
@@ -648,7 +681,7 @@ export class ProjectService {
             },
           };
         },
-      }, caller));
+      }, updateCaller));
     }
     if (customFieldsChange) {
       // The version is what holds the bag to the one merged above: every
@@ -906,6 +939,9 @@ export class ProjectService {
               hookData: hooked,
               outboxData: hooked,
               run: async ({ em: tx }) => {
+                // `specs/192-organization-merge/` FR-047: SQL the flush guard cannot see.
+                assertMergeWritable('project', visible.id);
+                assertMergeWritable('organization', organizationId);
                 const inserted = (await tx.execute(
                   `insert into "project_organizations" ("project_id", "organization_id") values (?, ?)
                    on conflict do nothing returning "organization_id"`,

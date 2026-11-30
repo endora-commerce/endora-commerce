@@ -10,6 +10,8 @@
   "customFields.entity.opportunity": "Opportunity",
   "customFields.entity.project": "Project",
   "customFields.entity.task": "Task",
+  "customFields.entity.opportunityNote": "Opportunity note",
+  "customFields.entity.projectNote": "Project note",
   "customFields.managedBy.catalogAttributes": "Managed on Catalog → Attributes",
   "customFields.managedBy.notice": "Definitions for this entity type are managed by another module and are read-only here.",
   "customFields.audience.label": "Who can see the value",
@@ -23,6 +25,7 @@
   "nav.customFields.label": "Custom fields",
   "errors.CUSTOM_FIELD_FILTER_UNAVAILABLE": "The filter on the custom field \"{key}\" is not available on this list. Remove it and try again.",
   "errors.CUSTOM_FIELD_VALUE_INVALID": "Some fields are missing or invalid. Correct them and try again.",
+  "errors.CUSTOM_FIELD_KEY_RESERVED": "The key “extensions” is reserved on customer fields: the customer page uses it for fields that modules add. Choose another key.",
   "customFields.form.entity": "Record type",
   "customFields.form.key": "Key",
   "customFields.form.keyPlaceholder": "po_number",
@@ -138,6 +141,7 @@
   "customFields.editor.option.removed": "Option “{label}” removed.",
   "customFields.validation.keyRequired": "Enter a key.",
   "customFields.validation.keyFormat": "Use lower-case letters, digits and underscores, starting with a letter — at most 64 characters.",
+  "customFields.validation.keyReserved": "Use another key: “extensions” is reserved on customer fields for the fields modules add to the customer page.",
   "customFields.validation.optionsRequired": "Add at least one option.",
   "customFields.validation.optionValueRequired": "Enter a stored value.",
   "customFields.validation.optionValueDuplicate": "Another option already uses the stored value “{value}”.",
@@ -169,5 +173,9 @@
   "customFields.saved.updated": "Field “{label}” saved.",
   "module.name": "Custom fields",
   "module.description": "Entity-agnostic runtime custom fields for core entities.",
-  "module.nonDeactivatableReason": "The platform's extensibility mechanism; the custom values already stored against every host entity become unreachable without it."
+  "module.nonDeactivatableReason": "The platform's extensibility mechanism; the custom values already stored against every host entity become unreachable without it.",
+  "adminRoles.permission.custom_fields:forms": "Manage form layout",
+  "errors.FORM_LAYOUT_OVERRIDE_INVALID": "Some of the form layout changes cannot be applied to this form. Correct the marked fields and save again.",
+  "errors.FORM_LAYOUT_VERSION_CONFLICT": "The form layout was changed by someone else since you opened it. Reload it and apply your change again.",
+  "errors.FORM_LAYOUT_OPERATION_ALREADY_REVERTED": "This change to the form layout has already been undone."
 }

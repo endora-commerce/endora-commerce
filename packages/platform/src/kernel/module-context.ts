@@ -13,6 +13,9 @@ import {
   guardSeamReplacementFor,
   isGuardSeamRegistration,
   type HookableActionRef,
+  type MergeHostImplementation,
+  type MergeParticipant,
+  type RecordMergeHostType,
 } from '@endora-commerce/contracts';
 import type { Worker } from 'bullmq';
 import type { ModulePlugin } from '../http/server.js';
@@ -21,10 +24,13 @@ import type { ApiInterceptorRegistry } from '../http/interceptors/index.js';
 import type { InterceptorRegistration } from '../http/interceptors/types.js';
 import type { CommandHookRegistry } from '../commands/hooks/registry.js';
 import type { CommandHookEntry } from '../commands/hooks/types.js';
+import type { RecordMergeRegistry } from './merge/registry.js';
 import type { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import type { CommandMiddlewareEntry } from '../commands/middleware/types.js';
 import type { EntityExtensionLoaderEntry } from './entity-extensions/loaders.js';
 import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry.js';
+import type { FormRegistry } from './forms/registry.js';
+import type { FieldFormatRegistration, FieldSetRegistration } from './forms/types.js';
 import {
   defineModuleRoutes,
   defineModuleWorker,
@@ -754,6 +760,29 @@ export interface ModuleContext {
   ): void;
 
   /**
+   * The record merge (`specs/192-organization-merge/`,
+   * `contracts/merge-mechanism.md` §2). Registration only — nothing resolves,
+   * and the runner calls the implementation later, per merge, inside the
+   * merge's own system scope.
+   *
+   *  - `host` — the module that declares `merge.hosts` for a record type
+   *    registers what the runner calls for that type's own phases;
+   *  - `participate` — every module whose manifest declares a
+   *    `merge.participates` entry that moves records registers its participant
+   *    under the same key. The runner never calls it while this module is off;
+   *    its step is deferred and caught up when the module is back (D-299).
+   *
+   * Composition seals the registry and refuses a registration without a
+   * declaration, a declaration without a registration, and a host declared by
+   * two modules. In a context built without a registry (one module composed
+   * for a unit test) both are no-ops: there is no merge runner to call them.
+   */
+  readonly merge: {
+    host<H extends RecordMergeHostType>(type: H, implementation: MergeHostImplementation<H>): void;
+    participate<H extends RecordMergeHostType>(host: H, key: string, participant: MergeParticipant<H>): void;
+  };
+
+  /**
    * Command middleware owned by this module (`specs/189-command-middleware/`
    * FR-002, `contracts/command-middleware-api.md` §2): code the Command Bus
    * runs for **every** Command whose action matches the filter the manifest
@@ -790,6 +819,11 @@ export interface ModuleContext {
    * loader for one host (`duplicate-loader`) and any call after composition
    * (`registration-after-seal`).
    *
+   * `adminReads: true` also serves the value on the host's admin
+   * `?extensions=<this module id>` read (`specs/193-admin-form-extensions/`
+   * FR-015); refused as `loader-and-columns-on-one-host` when this module
+   * serves `adminReads` columns on that host too.
+   *
    * ```ts
    * ctx.entityExtensionLoaders([
    *   { host: 'organizations.Organization', schema: OrgRefSchema,
@@ -798,6 +832,47 @@ export interface ModuleContext {
    * ```
    */
   entityExtensionLoaders(entries: readonly EntityExtensionLoaderEntry<unknown>[]): void;
+
+  /**
+   * The writers of this module's own field sets (`specs/193-admin-form-extensions/`
+   * FR-041, `contracts/field-rules.md` §2): for each field set the manifest
+   * declares in `fieldSets`, every action that writes the entity, with a pure
+   * projection from its hook data to the field values. The platform's
+   * field-rule check runs first in each writer's `beforeCommit` phase over that
+   * projection, so a deployment's tightened rule binds the admin UI, the API,
+   * imports, ports and workers alike.
+   *
+   * The module id is stamped here. Registration resolves nothing. Refused at
+   * composition: a field set another module owns (`foreign-field-set-registration`),
+   * a writer on an action that is not hookable with `beforeCommit` (unless
+   * `ruleCheckOnly`, which in turn must not be hookable), a key outside the
+   * set, and a field that accepts a server-enforced kind no writer writes
+   * (`accepts-unenforceable`). Calling this after composition throws.
+   *
+   * ```ts
+   * ctx.fieldSets([
+   *   { set: ORGANIZATION_FIELD_SET, writers: [
+   *     { on: ORGANIZATION_HOOKABLE_ACTIONS.create, mode: 'create', writes: [...],
+   *       project: (data) => ({ before: null, after: … }) },
+   *   ] },
+   * ]);
+   * ```
+   */
+  fieldSets(entries: readonly FieldSetRegistration[]): void;
+
+  /**
+   * Server validators of this module's own field formats
+   * (`specs/193-admin-form-extensions/` FR-033, `contracts/input-controls.md`
+   * §1): the format a control in the manifest's `inputControls` declares, as
+   * `<this module id>.<name>`. A control whose format nobody validates refuses
+   * the composition (`format-without-validator`); while this module is off,
+   * the format is not enforced, as its control is not offered (R-14).
+   *
+   * ```ts
+   * ctx.fieldFormats([{ id: 'acme_erp.nip', validate: (value) => isNip(value) }]);
+   * ```
+   */
+  fieldFormats(entries: readonly FieldFormatRegistration[]): void;
 
   /**
    * The explicit boot phase (FR-021). Runs once every module has registered,
@@ -874,6 +949,12 @@ export interface ModuleContextOptions {
    */
   readonly commandHookRegistry?: CommandHookRegistry;
   /**
+   * The composition's record-merge registry (`specs/192-organization-merge/`).
+   * Absent in a context built by hand for one module; `ctx.merge` is then a
+   * no-op, because there is no runner to call what it would register.
+   */
+  readonly mergeRegistry?: RecordMergeRegistry;
+  /**
    * The composition's command-middleware registry (189 P1). Absent in a root
    * that wires no middleware into its Command Bus; `commandMiddleware` then
    * refuses.
@@ -884,6 +965,12 @@ export interface ModuleContextOptions {
    * that serves no extension includes; `entityExtensionLoaders` then refuses.
    */
   readonly entityExtensionLoaderRegistry?: EntityExtensionLoaderRegistry;
+  /**
+   * The composition's form registry (`specs/193-admin-form-extensions/` WP-B).
+   * Absent in a root that composes no form extensions; `fieldSets` and
+   * `fieldFormats` then refuse.
+   */
+  readonly formRegistry?: FormRegistry;
   /**
    * Shared across every module of one composition, so a name registered twice
    * is caught naming both modules (T042). Absent for a hand-built context — a
@@ -950,6 +1037,7 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
     commandHookRegistry,
     commandMiddlewareRegistry,
     entityExtensionLoaderRegistry,
+    formRegistry,
     ownership,
   } = options;
   const isRegistering = options.isRegistering ?? ((): boolean => false);
@@ -1297,6 +1385,21 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
       );
     },
 
+    merge: {
+      host(type, implementation) {
+        if (implementation.host !== type) {
+          throw new Error(
+            `[kernel] module '${module.id}' registers merge host '${type}' with an implementation for ` +
+              `'${implementation.host}'.`,
+          );
+        }
+        options.mergeRegistry?.registerHost(module.id, implementation as MergeHostImplementation);
+      },
+      participate(host, key, participant) {
+        options.mergeRegistry?.registerParticipant(module.id, host, key, participant);
+      },
+    },
+
     commandMiddleware(entries) {
       if (!commandMiddlewareRegistry) {
         throw new Error(
@@ -1324,10 +1427,41 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
         );
       }
       // Rebuilt rather than spread, so nothing an entry carries besides its
-      // three fields — a `moduleId` in particular — reaches the registry.
+      // declared fields — a `moduleId` in particular — reaches the registry.
       entityExtensionLoaderRegistry.register(
         module.id,
-        entries.map((entry) => ({ host: entry.host, schema: entry.schema, load: entry.load })),
+        entries.map((entry) => ({
+          host: entry.host,
+          schema: entry.schema,
+          load: entry.load,
+          ...(entry.adminReads === undefined ? {} : { adminReads: entry.adminReads }),
+        })),
+      );
+    },
+
+    fieldSets(entries) {
+      if (!formRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' registered a field set, but this composition root mounts no form registry.`,
+        );
+      }
+      // Rebuilt rather than spread, so nothing an entry carries besides its two
+      // fields reaches the registry.
+      formRegistry.registerFieldSets(
+        module.id,
+        entries.map((entry) => ({ set: entry.set, writers: entry.writers })),
+      );
+    },
+
+    fieldFormats(entries) {
+      if (!formRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' registered a field format, but this composition root mounts no form registry.`,
+        );
+      }
+      formRegistry.registerFormats(
+        module.id,
+        entries.map((entry) => ({ id: entry.id, validate: entry.validate })),
       );
     },
 

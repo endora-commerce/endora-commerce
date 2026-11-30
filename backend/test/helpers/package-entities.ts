@@ -84,6 +84,8 @@ import type { CartItem as CartItemRow } from '../../../packages/modules/carts/sr
 import type { CartAuditEntry as CartAuditEntryRow } from '../../../packages/modules/carts/src/backend/entities/cart-audit-entry.entity.js';
 import type { CustomFieldDefinition as CustomFieldDefinitionRow } from '../../../packages/modules/custom_fields/src/backend/entities/custom-field-definition.entity.js';
 import type { CustomFieldOption as CustomFieldOptionRow } from '../../../packages/modules/custom_fields/src/backend/entities/custom-field-option.entity.js';
+import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-override.entity.js';
+import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
 import type { CustomerAddress as CustomerAddressRow } from '../../../packages/modules/customers/src/backend/entities/customer-address.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
@@ -123,6 +125,7 @@ import type { Megamenu as MegamenuRow } from '../../../packages/modules/megamenu
 import type { MegamenuItem as MegamenuItemRow } from '../../../packages/modules/megamenu/src/backend/entities/megamenu-item.entity.js';
 import type { MegamenuBinding as MegamenuBindingRow } from '../../../packages/modules/megamenu/src/backend/entities/megamenu-binding.entity.js';
 import type { Organization as OrganizationRow } from '../../../packages/modules/organizations/src/backend/entities/organization.entity.js';
+import type { OrganizationInvitation as OrganizationInvitationRow } from '../../../packages/modules/organizations/src/backend/entities/organization-invitation.entity.js';
 import type { OrganizationSalesRepAssignment as OrganizationSalesRepAssignmentRow } from '../../../packages/modules/organizations/src/backend/entities/organization-sales-rep-assignment.entity.js';
 import type { PriceList as PriceListRow } from '../../../packages/modules/price_lists/src/backend/entities/price-list.entity.js';
 import type { PriceListMatrixEntry as PriceListMatrixEntryRow } from '../../../packages/modules/price_lists/src/backend/entities/price-list-matrix-entry.entity.js';
@@ -785,6 +788,16 @@ export const CustomFieldOption = classNamed<CustomFieldOptionRow>(
   'custom_fields',
   'CustomFieldOption',
 );
+export const FormLayoutOverride = classNamed<FormLayoutOverrideRow>(
+  installedModuleEntities,
+  'custom_fields',
+  'FormLayoutOverride',
+);
+export const FormLayoutOperation = classNamed<FormLayoutOperationRow>(
+  installedModuleEntities,
+  'custom_fields',
+  'FormLayoutOperation',
+);
 export const CustomerAddress = classNamed<CustomerAddressRow>(
   installedModuleEntities,
   'customers',
@@ -1020,6 +1033,11 @@ export const Organization = classNamed<OrganizationRow>(
   installedModuleEntities,
   'organizations',
   'Organization',
+);
+export const OrganizationInvitation = classNamed<OrganizationInvitationRow>(
+  installedModuleEntities,
+  'organizations',
+  'OrganizationInvitation',
 );
 export const OrganizationSalesRepAssignment = classNamed<OrganizationSalesRepAssignmentRow>(
   installedModuleEntities,

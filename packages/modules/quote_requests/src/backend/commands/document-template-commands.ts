@@ -62,15 +62,29 @@ async function findVisible(
   return quote;
 }
 
-/** `quote_request.set_document_template` — remember (or forget, `null`) a quote's PDF template. */
+/**
+ * `quote_request.set_document_template` — remember (or forget, `null`) a quote's PDF template.
+ *
+ * `source` and `extensions` are given only by `quoteRequestCommandPort.sendDocument`
+ * when its send changes the template (issue #1922): the bus then refuses an
+ * unclaimed extension here, before the template is written, and the entry
+ * records the caller's `source` as the send's does. The route gives neither,
+ * so its entry is unchanged.
+ */
 export function makeSetDocumentTemplateCommand(
-  input: { quoteRequestId: string; documentTemplateId: string | null },
+  input: {
+    quoteRequestId: string;
+    documentTemplateId: string | null;
+    source?: string;
+    extensions?: Readonly<Record<string, unknown>>;
+  },
   deps: DocumentCommandDeps,
 ): Command<{ documentTemplateId: string | null }> {
   return {
     action: 'quote_request.set_document_template',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
+    ...(input.extensions ? { extensions: input.extensions } : {}),
     run: async ({ em, actor }) => {
       const quote = await findVisible(em, actor, deps, input.quoteRequestId);
       const before = quote.documentTemplateId ?? null;
@@ -95,7 +109,10 @@ export function makeSetDocumentTemplateCommand(
       return {
         result: { documentTemplateId: input.documentTemplateId },
         before: { documentTemplateId: before },
-        after: { documentTemplateId: input.documentTemplateId },
+        after: {
+          documentTemplateId: input.documentTemplateId,
+          ...(input.source !== undefined ? { source: input.source } : {}),
+        },
       };
     },
   };

@@ -52,6 +52,7 @@ import {
   PUBLISHED_SUBPATHS,
 } from '../../../scripts/lib/platform-surface.js';
 import { nodeWorkspaceFs, workspaceMembers } from '../../../scripts/lib/workspace-packages.js';
+import { previousBackendWiring } from '../../helpers/previous-wiring.js';
 import {
   platformPackageNameOf,
   platformSourceRootOf,
@@ -126,6 +127,12 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'admin-base-url.js': ['configuredAdminBaseUrl'],
   /** Row 11. */
   'lifecycle/effective-state.js': ['effectiveState', 'toModulePresenceDto'],
+  /**
+   * `specs/192-organization-merge/` — the service a merge host's Commands call,
+   * resolved as `recordMergeService`. Types only: the implementation, the
+   * registry and the runner are the host's (`./composition`).
+   */
+  'merge/service.js': ['RecordMergeService', 'RecordMergeBeginInput'],
   /**
    * Feature 132 — the three shapes `effectiveState`'s capability readers answer
    * in. Types only, and published for the reason the group header states: a
@@ -325,6 +332,20 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * factory is the root's, on `./composition`.
    */
   'entity-extensions/reads.js': ['EntityExtensionReads', 'lazyEntityExtensionReads'],
+  /**
+   * `specs/193-admin-form-extensions/` WP-B (T025) — what an owner hands
+   * `ctx.fieldSets` and `ctx.fieldFormats`, and the helper a slot module builds
+   * its `beforeCommit` hooks with. The registry, its seal and the effective
+   * forms are the host's (`./composition`).
+   */
+  'forms/types.js': ['FieldFormatRegistration', 'FieldProjection', 'FieldScopedProjection', 'FieldSetRegistration', 'FieldSetWriter'],
+  'forms/field-slot-hook.js': ['FieldSlotHookSpec', 'fieldSlotHook', 'fieldSlotInputInvalid'],
+  /**
+   * WP-L1 — what `custom_fields`, the owner of the operator layout layer, asks
+   * of the root's form registry (resolved as `formRegistry`). Types only: the
+   * registry class stays the host's.
+   */
+  'forms/registry.js': ['FormLayoutRegistry', 'FormLayoutRekey'],
   'schema-extensions/errors.js': [
     'ExtensionHostRowNotFoundError',
     'ExtensionProjectionWriteError',
@@ -404,6 +425,16 @@ const PUBLISHED_TENANCY_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'assignedOrganizationIdsForRanking',
     'orgConstraintForAdminScope',
   ],
+  /**
+   * `specs/192-organization-merge/` — what a write naming a merging or merged
+   * record is answered: a host module asks it on its own routes.
+   */
+  'merge-freeze.js': ['mergeWriteRefusal'],
+  /**
+   * `specs/192-organization-merge/` FR-047 — the same answer for a module's own
+   * SQL setting a reference its manifest declares `freeze: 'guarded'`.
+   */
+  'merge-reference-guard.js': ['assertMergeWritable'],
 };
 
 /**
@@ -748,9 +779,11 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // What an entry point does with a refusal the platform wrote for the
   // operator: `exitOnRefusal` on `composeApp`'s promise in the API and the
   // worker. A scaffolded instance's wiring names it; a module has no process to
-  // exit. `refuseOverlaySchema`, which `migrate` called, went with the schema
-  // refusal it carried (`specs/190-overlay-full-modules/` FR-037).
-  'overlay/overlay-schema.ts': ['exitOnRefusal'],
+  // exit. `refuseOverlaySchema`, which `migrate` called, lost the schema
+  // refusal it carried (`specs/190-overlay-full-modules/` FR-037) and stays one
+  // release as a deprecated no-op, so the 0.112.0 `migrate` wiring still loads
+  // on the upgrade's first run (`test/unit/cli/previous-wiring-imports.test.ts`).
+  'overlay/overlay-schema.ts': ['exitOnRefusal', 'refuseOverlaySchema'],
   'http/server.ts': ['buildServer', 'ModulePlugin'],
   'http/interceptors/index.ts': ['ApiInterceptorRegistry'],
   // T119b. `./http` carries `HttpError` — what a module *raises* — and not the
@@ -818,7 +851,7 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // sealed against. Beside `requiredModulesFrom` for its reason; the test kit's
   // `composeTestServer` and its `command-hooks` helper are the consumers.
   'commands/hooks/registry.ts': ['CommandHookRegistry'],
-  'kernel/lifecycle/command-hook-inputs.ts': ['commandMiddlewareFrom', 'hookableActionsFrom', 'moduleDependencyClosureFrom'],
+  'kernel/lifecycle/command-hook-inputs.ts': ['buyerSelfServiceActionsFrom', 'commandMiddlewareFrom', 'hookableActionsFrom', 'moduleDependencyClosureFrom'],
   // `specs/189-command-middleware/` P1 — the command-middleware registry, beside
   // the hook registry for its reason; the test kit's `composeTestServer` and
   // its `command-middleware` helpers are the consumers.
@@ -828,6 +861,12 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // for its reason; the test kit's `composeTestServer` is the consumer.
   'kernel/entity-extensions/registry.ts': ['EntityExtensionLoaderRegistry', 'entityExtensionDeclarationsFrom'],
   'kernel/entity-extensions/reads.ts': ['createEntityExtensionReads'],
+  // `specs/193-admin-form-extensions/` WP-B — the form registry a root builds
+  // once and hands `composeModules`, and the declarations it is sealed against,
+  // beside the loader registry for its reason; the test kit's
+  // `composeTestServer` is the consumer.
+  'kernel/forms/registry.ts': ['FormRegistry'],
+  'kernel/forms/inputs.ts': ['formDeclarationsFrom'],
   // `specs/176-command-hooks-outbox/` P3 — the outbox's host half. Both roots
   // build the wake-up they hand their `CommandBus`; the generated entity
   // registry names the entity class (`ModuleRegistration`'s reason, below);
@@ -838,6 +877,18 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'commands/outbox/store.ts': ['PostgresOutboxStore'],
   'commands/outbox/drain.ts': ['drainCommandOutbox'],
   'commands/outbox/drain-worker.ts': ['runCommandOutboxDrainTick'],
+  // `specs/192-organization-merge/` — the record merge's host half: the registry
+  // a root hands `composeModules`, the declarations it is sealed against, the
+  // runtime both roots build (the test kit's `composeTestServer` and the
+  // backend harness are the consumers), the entity classes the generated
+  // registry names, and the kernel's own participations the static check reads.
+  'kernel/merge/registry.ts': ['RecordMergeRegistry'],
+  'kernel/merge/declarations.ts': ['mergeDeclarationsFrom'],
+  'kernel/merge/runtime.ts': ['createRecordMergeRuntime', 'RecordMergeRuntime'],
+  'kernel/merge/completeness.ts': ['KERNEL_MERGE_PARTICIPATIONS'],
+  'kernel/merge/record-merge.entity.ts': ['RecordMerge'],
+  'kernel/merge/record-merge-step.entity.ts': ['RecordMergeStep'],
+  'kernel/merge/record-merge-lock.entity.ts': ['RecordMergeLock'],
   // Feature 132. The derivation and its refusal sit beside the two above for the
   // same reason: a root calls them once, before the first module registers, and a
   // module never does — it reads the result through `effectiveState`, which is on
@@ -1107,6 +1158,13 @@ function consumerSourcesOutsideThePlatform(): ReadonlyMap<string, string> {
       '`subpathNamesIn` reads, or the wiring itself has moved',
   ).not.toEqual([]);
   for (const [path, text] of generated) sources.set(path, text);
+  // An instance upgraded from an earlier release runs its first `setup` on that
+  // release's wiring, so what a recorded rendering imports is still consumed
+  // (`helpers/previous-wiring.ts`). Derived, not listed: a name kept only for
+  // it leaves the population with the entry that recorded it.
+  for (const rendering of previousBackendWiring()) {
+    sources.set(`previous-wiring:${rendering.release}:${rendering.path}`, rendering.content);
+  }
   return sources;
 }
 

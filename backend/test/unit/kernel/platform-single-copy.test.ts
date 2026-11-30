@@ -427,6 +427,23 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // (`specs/187-side-table-extensions/` B1) published `lazyEntityExtensionReads`,
     // how a host read port holds `entityExtensionReads`; `EntityExtensionReads`
     // and `EntityExtensionLoaderEntry` are types and carry no identity.
+    // **95 -> 96 is the same event, on `./kernel`:** admin form extensions
+    // (`specs/193-admin-form-extensions/` WP-B) published `fieldSlotHook`, the
+    // helper a slot module builds its `beforeCommit` hooks with; the field-set,
+    // writer, projection and format registration shapes are types and carry no
+    // identity.
+    // **96 -> 97 is the same event, on `./tenancy`:** the record merge
+    // (`specs/192-organization-merge/`) published `mergeWriteRefusal`, what a
+    // host module asks before a write naming a merging or merged record; the
+    // `RecordMergeService` it added to `./kernel` is a type and carries no
+    // identity.
+    // **97 -> 98 is the same event, on `./tenancy`:** the merge reference guard
+    // (`specs/192-organization-merge/` FR-047) published `assertMergeWritable`,
+    // what a module's own SQL asks before setting a declared reference.
+    // **98 -> 99 is the same event, on `./kernel`:** admin form extensions
+    // (`specs/193-admin-form-extensions/` D-300.59, `field-slots.md` §4)
+    // published `fieldSlotInputInvalid`, what a slot hook's `write` refuses a
+    // cross-key invariant with.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -437,7 +454,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(95);
+    expect(total).toBe(99);
   });
 
   /**

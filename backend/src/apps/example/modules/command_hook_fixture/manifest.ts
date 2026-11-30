@@ -45,7 +45,7 @@ const settings = defineModuleSettingsManifest({
       code: COMMAND_HOOK_FIXTURE_SETTING_CODES.ACTIVATION,
       name: 'Command hook fixture enabled',
       description:
-        'Switches this example-deployment fixture on or off. It hooks the creation and the self-registration of an Organization whose name carries its marker, to show the command-hook seam end to end; switched off, its hooks are skipped and nothing else changes.',
+        'Switches this example-deployment fixture on or off. It hooks the creation and the self-registration of an Organization whose name carries its marker, the creation and the edit of an Opportunity whose title does, and the creation and the edit of a Project that hands it a slice of its own, to show the command-hook seam end to end; switched off, its hooks are skipped and nothing else changes.',
       groupCode: 'command_hook_fixture',
       valueType: 'boolean',
       defaultValue: true,
@@ -57,12 +57,14 @@ export const manifest = defineModuleManifest({
   id: 'command_hook_fixture',
   name: 'Command hook fixture',
   description:
-    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, so the command-hook seam and the outbox have a hook module in this repository.',
+    'Example-deployment fixture: beforeCommit hooks and afterCommit handlers on organization.create and organization.register, and beforeCommit hooks on customer_account.create, crm.opportunity.create, crm.opportunity.update, projects.project.create and projects.project.update, so the command-hook seam and the outbox have a hook module in this repository.',
   version: '1.0.0',
-  // The hooks attach to `organizations`' actions, so `organizations` is a
-  // dependency — composition refuses a hook module whose dependencies do not
-  // reach the owner. `settings` carries the activation control.
-  dependencies: ['organizations', 'settings'],
+  // The hooks attach to `organizations`', `crm`'s, `customer_accounts`' and
+  // `projects`' actions, so all four are dependencies — composition refuses a
+  // hook module whose dependencies do not reach the owner (`customer_accounts`'
+  // since `specs/193-admin-form-extensions/` T139, `projects`' since WP-E2,
+  // `crm`'s since WP-E4). `settings` carries the activation control.
+  dependencies: ['crm', 'customer_accounts', 'organizations', 'projects', 'settings'],
   activation: { settingCode: COMMAND_HOOK_FIXTURE_SETTING_CODES.ACTIVATION, default: true },
   settings,
   i18n: { bundlesDir: 'i18n' },

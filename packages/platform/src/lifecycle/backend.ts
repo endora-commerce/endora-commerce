@@ -10,9 +10,11 @@ import type { FastifyInstance } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { CommandHookRegistry } from '../commands/hooks/registry.js';
+import type { FormRegistry } from '../kernel/forms/registry.js';
 import type { CommandBus } from '../commands/command-bus.js';
 import { startCommandOutboxDrain } from '../commands/outbox/drain-worker.js';
 import { PostgresOutboxStore } from '../commands/outbox/store.js';
+import type { RecordMergeRuntime } from '../kernel/merge/runtime.js';
 import { registerApiDescriptionRoutes } from './routes.api-description.js';
 import { registerPlatformInfoRoutes } from '../http/platform-info.js';
 import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
@@ -20,10 +22,12 @@ import {
   registerApiInterceptorAdminRoutes,
   registerCommandHookAdminRoutes,
   registerCommandOutboxAdminRoutes,
+  registerEffectiveFormsRoutes,
   registerLifecycleAdminRoutes,
   registerModulePresenceRoutes,
   type LifecycleAdminDeps,
   type ModulePresenceAdminDeps,
+  watchFormLayoutChanges,
 } from './routes.admin.js';
 import { registerModulePresenceStorefrontRoutes } from './routes.storefront.js';
 
@@ -67,6 +71,13 @@ export interface LifecycleCradle {
    * that wires no hooks serves no execution plan.
    */
   readonly commandHookRegistry?: CommandHookRegistry;
+  /**
+   * The composition's form registry (`specs/193-admin-form-extensions/` WP-B),
+   * registered by both roots. Read only when the root registered it.
+   */
+  readonly formRegistry?: FormRegistry;
+  /** The subscriber-mode connection every root registers; read only when it is there. */
+  readonly redisSubscriber?: Redis;
   /** The Command Bus every root registers; the outbox retry runs through it. */
   readonly commandBus: CommandBus;
   /**
@@ -91,6 +102,11 @@ export interface LifecycleCradle {
   readonly processRunsWorkers?: boolean;
   /** The connection a consumer is built on; read only when the root registered it. */
   readonly moduleQueueRedis?: Redis | undefined;
+  /**
+   * The record merge's runtime (`specs/192-organization-merge/`), registered by
+   * a root that composes the merge mechanism; read only when it did.
+   */
+  readonly recordMergeRuntime?: RecordMergeRuntime;
 }
 
 /**
@@ -118,6 +134,27 @@ async function startOutboxDrain(ctx: ModuleContext, app: FastifyInstance): Promi
     store: new PostgresOutboxStore(cradle.emFactory),
     handlers: cradle.commandHookRegistry as CommandHookRegistry,
     log: ctx.log,
+    attach: (worker) => ctx.worker(worker, { logger: app.log }),
+    onClose: (close) => {
+      app.addHook('onClose', close);
+    },
+  });
+}
+
+/**
+ * Start the record-merge runner (`specs/192-organization-merge/` research R-2,
+ * R-10) where this process runs workers: the consumer of `platform.record-merge`,
+ * the repeatable catch-up and the presence-driven catch-up. `_lifecycle` for
+ * the outbox drain's reason — the platform's resident, non-deactivatable
+ * module, whose `ctx.worker` gives the consumer the platform's shutdown path.
+ * Per-step presence is the participant's own, decided by the runner.
+ */
+async function startRecordMergeRunner(ctx: ModuleContext, app: FastifyInstance): Promise<void> {
+  const cradle = ctx.cradle<LifecycleCradle>();
+  if (!('recordMergeRuntime' in cradle) || !('processRunsWorkers' in cradle)) return;
+  const runtime = cradle.recordMergeRuntime as RecordMergeRuntime;
+  await runtime.startWorker({
+    processRunsWorkers: cradle.processRunsWorkers === true,
     attach: (worker) => ctx.worker(worker, { logger: app.log }),
     onClose: (close) => {
       app.addHook('onClose', close);
@@ -199,7 +236,26 @@ export function registerModule(ctx: ModuleContext): void {
   // `BACKEND_ROLE=worker` process reaches too.
   ctx.routes(async (app) => {
     await startOutboxDrain(ctx, app);
+    await startRecordMergeRunner(ctx, app);
   });
+
+  ctx.ungatedRoutes(
+    'The effective admin forms (specs/193-admin-form-extensions/ FR-023): what every present ' +
+      "module changes about a core form, read by every admin screen that renders one, on the " +
+      "module-presence projection's terms. Gating it on this module would leave every form " +
+      'without its overrides exactly when an operator is repairing presence; what each module ' +
+      'contributes is already filtered by its own presence.',
+    async (app) => {
+      const cradle = ctx.cradle<LifecycleCradle>();
+      // Asked of the container rather than resolved: a root that composes no
+      // form registry serves no effective forms.
+      if (!('formRegistry' in cradle)) return;
+      const registry = cradle.formRegistry as FormRegistry;
+      registerEffectiveFormsRoutes(app, { registry, requireAdmin: cradle.requireAdmin });
+      // FR-024 — every process drops its memo on an operator layout write.
+      if ('redisSubscriber' in cradle) await watchFormLayoutChanges(cradle.redisSubscriber as Redis, registry, ctx.log);
+    },
+  );
 
   ctx.ungatedRoutes(
     'Which release this platform is: a fact about the platform itself, read by the admin ' +

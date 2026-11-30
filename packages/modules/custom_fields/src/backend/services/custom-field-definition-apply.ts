@@ -57,7 +57,9 @@ export class CustomFieldDefinitionError extends Error {
       | 'customer_input_unsupported'
       | 'customer_input_audience'
       | 'customer_input_value_type'
-      | 'admin_access_required',
+      | 'admin_access_required'
+      // `specs/193-admin-form-extensions/` D-300.56 — a new customer definition keyed `extensions`.
+      | 'key_reserved',
     message: string,
     /**
      * What a refusal's sentence names (feature 157): the field `key`, an

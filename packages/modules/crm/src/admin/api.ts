@@ -5,7 +5,7 @@ import type {
   OpportunityContactOption,
   OpportunityOrganizationOption,
   OpportunitySalesChannelOption,
-  CreateOpportunityRequest,
+  AdminCreateOpportunityBody,
   CreateOpportunityStatusRequest,
   CreateOpportunityTagRequest,
   OpportunityAttachment,
@@ -31,7 +31,7 @@ import type {
   RecordDocumentLookupResponse,
   SetOpportunityTransitionsRequest,
   SetValueCountingStatusesRequest,
-  UpdateOpportunityRequest,
+  AdminUpdateOpportunityBody,
   UpdateOpportunityStatusRequest,
   UpdateOpportunityTagRequest,
 } from '@endora-commerce/contracts';
@@ -181,11 +181,17 @@ export const crmApi = {
     return apiClient.get<OpportunityListPage>(`${BASE}/opportunities${listQuery(params)}`);
   },
 
-  getOpportunity(id: string): Promise<OpportunityDetail> {
-    return data(apiClient.get<{ data: OpportunityDetail }>(`${BASE}/opportunities/${id}`));
+  /**
+   * `extensions` — the modules whose slot fields the declared form renders,
+   * comma-separated (`specs/193-admin-form-extensions/` D-300.1); empty or
+   * absent, the read is the one it always was.
+   */
+  getOpportunity(id: string, extensions = ''): Promise<OpportunityDetail> {
+    const query = extensions === '' ? '' : `?extensions=${encodeURIComponent(extensions)}`;
+    return data(apiClient.get<{ data: OpportunityDetail }>(`${BASE}/opportunities/${id}${query}`));
   },
 
-  createOpportunity(body: CreateOpportunityRequest): Promise<OpportunityDetail> {
+  createOpportunity(body: AdminCreateOpportunityBody): Promise<OpportunityDetail> {
     return data(apiClient.post<{ data: OpportunityDetail }>(`${BASE}/opportunities`, body));
   },
 
@@ -196,11 +202,19 @@ export const crmApi = {
    */
   updateOpportunity(
     id: string,
-    body: UpdateOpportunityRequest,
+    body: AdminUpdateOpportunityBody,
     version: number,
+    /**
+     * The modules whose slot fields the screen renders, comma-separated: the
+     * answer then carries their values, as the detail read does
+     * (`specs/193-admin-form-extensions/` `field-slots.md` §4). Empty, the
+     * request is the one it always was.
+     */
+    extensions = '',
   ): Promise<OpportunityDetail> {
+    const query = extensions === '' ? '' : `?extensions=${encodeURIComponent(extensions)}`;
     return data(
-      apiClient.patch<{ data: OpportunityDetail }>(`${BASE}/opportunities/${id}`, body, {
+      apiClient.patch<{ data: OpportunityDetail }>(`${BASE}/opportunities/${id}${query}`, body, {
         headers: { 'If-Match': `"${version}"` },
       }),
     );
@@ -361,21 +375,33 @@ export const crmApi = {
     );
   },
 
-  addComment(id: string, kind: OpportunityCommentKind, body: string): Promise<OpportunityComment> {
+  /** `customFieldValues` — a note's values (issue #2005); a message sends none. */
+  addComment(
+    id: string,
+    kind: OpportunityCommentKind,
+    body: string,
+    customFieldValues?: Record<string, unknown>,
+  ): Promise<OpportunityComment> {
     return data(
       apiClient.post<{ data: OpportunityComment }>(`${BASE}/opportunities/${id}/comments`, {
         kind,
         body,
+        ...(customFieldValues === undefined ? {} : { customFieldValues }),
       }),
     );
   },
 
   /** A note, by its author. A message answers 409 `CRM_MESSAGE_IMMUTABLE` whoever asks. */
-  updateComment(id: string, commentId: string, body: string): Promise<OpportunityComment> {
+  updateComment(
+    id: string,
+    commentId: string,
+    body: string,
+    customFieldValues?: Record<string, unknown>,
+  ): Promise<OpportunityComment> {
     return data(
       apiClient.patch<{ data: OpportunityComment }>(
         `${BASE}/opportunities/${id}/comments/${commentId}`,
-        { body },
+        { body, ...(customFieldValues === undefined ? {} : { customFieldValues }) },
       ),
     );
   },

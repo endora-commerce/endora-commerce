@@ -247,20 +247,38 @@ export * from './command-middleware.js';
 // `specs/187-side-table-extensions/` B1 — `include: ['extensions.<moduleId>']` on host read ports.
 export * from './entity-extensions.js';
 export * from './organization-hooks.js';
+export * from './organization-form.js';
+export * from './project-form.js';
 // `specs/186-aggregate-ports/` — the options and the custom-field merge every aggregate write port shares.
 export * from './aggregate-ports.js';
+// `specs/192-organization-merge/` — the platform's merge vocabulary and the Organization host's shapes.
+export * from './record-merge.js';
+export * from './organizations.merge.js';
+// US6 — the Project host's shapes.
+export * from './projects.merge.js';
 // Issue #1845 — `projects`' hookable actions.
 export * from './project-hooks.js';
-// `specs/192-quote-request-draft-share/` — `quote_requests`' share of an operator quote.
-export * from './quote-request-hooks.js';
+// `specs/193-admin-form-extensions/` FR-110 — `customer_accounts`' account writes.
+export * from './customer-account-hooks.js';
+// `specs/193-admin-form-extensions/` WP-E3 — the customer-account field set and the customer page's form.
+export * from './customer-account-form.js';
 // Issue #1844 — `promotions`' promotion and coupon writes.
 export * from './promotion-hooks.js';
 // Issue #1906 — `quote_requests`' buyer create-and-submit.
 export * from './quote-request-hooks.js';
+// `specs/193-admin-form-extensions/` FR-111 (#2006) — `crm`'s Opportunity create and edit.
+export * from './opportunity-hooks.js';
+export * from './opportunity-form.js';
+// `specs/193-admin-form-extensions/` FR-112 — `catalog`'s Product writes.
+export * from './product-hooks.js';
+// `specs/193-admin-form-extensions/` WP-P1 (FR-120) — the product field set and its admin form.
+export * from './product-form.js';
 export * from './platform-info.js';
 export * from './admin-feedback.js';
 export * from './admin-actions.js';
 export * from './admin-contributions.js';
+// `specs/193-admin-form-extensions/` WP-A — field sets, admin forms, overrides, controls and conditions.
+export * from './admin-forms.js';
 // Feature 164 — per-admin Admin UI preferences (pins, folded groups, rail mode, page sizes).
 export * from './admin-preferences.js';
 export * from './product-scope-overrides.js';
@@ -309,6 +327,7 @@ export * from './organization-registry-lookup.js';
 // contracts file of their own.
 export * from './auth.js';
 export * from './customer-accounts.js';
+export * from './customer-accounts.membership.js';
 export * from './email.js';
 export * from './languages.js';
 export * from './currencies.js';

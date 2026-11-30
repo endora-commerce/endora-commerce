@@ -53,10 +53,10 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `DELETE /api/v1/admin/organizations/:id` | administrator (`customers:manage`) | Usunięcie miękkie (`204`); odrzucane z `409 ORGANIZATION_HAS_CHILDREN`, dopóki organizacja ma organizację podrzędną (zob. *Hierarchia organizacji*) |
 | `GET /api/v1/admin/organizations/:id/addresses` | administrator | Książka adresowa organizacji |
 | `POST /api/v1/admin/organizations/:id/members/invite` | administrator | Zaproszenie e-mailem (`{ email, roleId? }`, domyślnie rola Członek; z poziomu platformy) |
-| `POST /api/v1/admin/organizations/:id/members` | administrator | Bezpośrednie utworzenie członka z hasłem (`roleId?`, domyślnie rola Członek) i wartościami pól niestandardowych konta (`customFieldValues`) |
+| `POST /api/v1/admin/organizations/:id/members` | administrator | Bezpośrednie utworzenie członka z hasłem (`roleId?`, domyślnie rola Członek) i wartościami pól niestandardowych konta (`customFieldValues`). `extensions`, według identyfikatora modułu, jest przekazywane bez zmian do `customer_account.create`; klucz, którego nie przejmuje żaden obecny moduł z hookiem, daje `422 COMMAND_EXTENSION_UNCLAIMED` i nikt nie zostaje utworzony |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | administrator | Przypisanie roli (`{ roleId, expectedUpdatedAt? }`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/rollup` | administrator | Włączenie lub wyłączenie wglądu członka w organizacje podrzędne (`{ subtreeRollupEnabled, expectedUpdatedAt? }`) |
-| `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | administrator | Edycja `firstName`, `lastName` lub `email` członka (co najmniej jednego; `expectedUpdatedAt?` → `409 VERSION_CONFLICT`, gdy nieaktualne) |
+| `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | administrator | Edycja `firstName`, `lastName` lub `email` członka (co najmniej jednego; `expectedUpdatedAt?` → `409 VERSION_CONFLICT`, gdy nieaktualne). `extensions`, według identyfikatora modułu, jest przekazywane bez zmian do `customer_account.update_profile`; klucz, którego nie przejmuje żaden obecny moduł z hookiem, daje `422 COMMAND_EXTENSION_UNCLAIMED` i nic nie jest zapisywane |
 | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | administrator | Usunięcie miękkie członka (z ochroną ostatniego administratora) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | administrator | Procedura awaryjna — nadanie istniejącemu członkowi roli Administrator |
 
@@ -136,7 +136,7 @@ architektury *Command Bus*.
 | `organization.register` | `ORGANIZATION_HOOKABLE_ACTIONS.register` | `POST /api/v1/organizations/register` | `organization`, `customerAccountId`, `salesChannelId`, `registryLookupOutcome` |
 | `organization.admin_patch` | `ORGANIZATION_HOOKABLE_ACTIONS.adminPatch` | `PATCH /api/v1/admin/organizations/:id` | `organization`, `changedFields`, `changedCustomFields` |
 | `organization.set_custom_field_values` | `ORGANIZATION_HOOKABLE_ACTIONS.setCustomFieldValues` | `organizationCommandPort.setCustomFieldValues` | `organization`, `changedFields`, `changedCustomFields` |
-| `organization.convert_to_company` | `ORGANIZATION_HOOKABLE_ACTIONS.convertToCompany` | `POST /api/v1/admin/organizations/:id/convert-to-company`, `organizationCommandPort.convertToCompany` | `organizationId`, `status`, `vatStatus`, `changedFields`, `approvalStamped` |
+| `organization.convert_to_company` | `ORGANIZATION_HOOKABLE_ACTIONS.convertToCompany` | `POST /api/v1/admin/organizations/:id/convert-to-company`, `organizationCommandPort.convertToCompany` | `organization`, `organizationId`, `status`, `vatStatus`, `changedFields`, `approvalStamped` |
 | `organization.tax_id.change` | `ORGANIZATION_HOOKABLE_ACTIONS.changeTaxId` | `POST /api/v1/admin/organizations/:id/change-tax-id`, `organizationCommandPort.changeTaxId` | `organizationId`, `changedFields`, `vatValidationReset` |
 
 Wszystkie sześć oferuje obie fazy. Odbiorca `afterCommit` jest obsługiwany przez kolejkę dostarczeń platformy
@@ -147,8 +147,10 @@ aktualizacjach, `status` i `changedFields` przy zamianie na firmę oraz `changed
 NIP-u. Zmiany
 zgłoszone przez hook trafiają do jedynego wpisu audytu organizacji jako nazwy, w
 `extensions.<moduleId>.changedFields`. Hook rejestracji nigdy nie widzi tokenu weryfikacji e-mail.
-Hooki zamiany na firmę i korekty NIP dostają wyłącznie identyfikatory, kody i nazwy pól — nigdy
-NIP-u, nazwy ani adresu. Korekta NIP-u na tę samą wartość niczego nie zmienia, a jej hooki i tak
+Hooki zamiany na firmę dostają też przekształconą organizację (`organization`, jej stan po zmianie),
+więc NIP, nazwa i adres trafiają teraz do ich hooków `beforeCommit`, tak jak już trafiają do hooków
+`admin_patch`; dane outboxa nadal zawierają tylko identyfikatory, kody i nazwy pól. Hooki korekty NIP
+dostają wyłącznie identyfikatory, kody i nazwy pól — nigdy NIP-u. Korekta NIP-u na tę samą wartość niczego nie zmienia, a jej hooki i tak
 są uruchamiane z pustym `changedFields`: wpis audytu powstaje tylko wtedy, gdy hook zgłosił zapis, i
 wtedy ten jeden wpis wymienia wyłącznie pola hooka. Dane rozszerzeń (`extensions`) może przekazać
 tylko kod po stronie serwera, w ostatnim argumencie każdej metody `organizationCommandPort` — a
@@ -1521,6 +1523,105 @@ blokada, odblokowanie), walidacja VAT, kanały sprzedaży, role i opiekunowie ha
   audytu. Status VAT decyduje o podatku w każdym zamówieniu, które organizacja złoży od tej chwili;
   wystawione już zamówienia, faktury i dokumenty ofert zachowują swój. Weryfikacja numeru
   podatkowego nie zmienia statusu VAT.
+
+## Scalanie zduplikowanych organizacji {#merging-duplicate-organizations}
+
+**Scalenie** oznacza, że dwie organizacje od początku były jedną: duplikat (organizacja
+*scalana*) zostaje zarchiwizowany ze wskazaniem organizacji, która zostaje (organizacji
+*docelowej*), a wszystko, co należało do duplikatu, przechodzi do organizacji docelowej.
+Scalenie działa **tylko w przód** — nie można go cofnąć, a dla żadnego polecenia scalania nie
+jest dostępne cofnięcie przez Command Bus.
+
+Mechanizm scalania należy do platformy, a ten moduł obsługuje w nim typ rekordu
+`organization`. Każdy inny moduł przenosi własne rekordy wskazujące na duplikat, we własnym
+kroku i własnymi audytowanymi poleceniami. Dopóki każdy moduł z takim odwołaniem nie zadeklaruje,
+co dzieje się z jego rekordami, podgląd działa, a rozpoczęcie scalania jest odrzucane kodem
+`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE` z listą modułów w `details.modules`.
+
+Jak operator scala organizacje, śledzi scalanie i je wznawia w panelu administracyjnym, opisuje
+[przewodnik po scalaniu](./organization-merge.md).
+
+### Kto może scalać i jakie pary {#merge-who-and-which-pairs}
+
+- Wymagane uprawnienie to `organizations:merge`. Nie należy ono do predefiniowanej roli
+  handlowca. Użytkownik musi też mieć dostęp do **obu** organizacji według reguły dostępu
+  handlowców; organizacja poza zasięgiem daje `404`, tak jakby nie istniała.
+- Organizacji osobistej (B2C) nigdy się nie scala: `409 ORGANIZATION_MERGE_PERSONAL`.
+- Scalić można dwie organizacje główne albo dwie organizacje z tego samego drzewa. Duplikat nie
+  może leżeć w drzewie nad organizacją docelową (`409 ORGANIZATION_MERGE_TREE_INVALID`,
+  `details.code: ancestor`), a organizacje podrzędne z dwóch różnych drzew są odrzucane
+  (`different_trees`). Organizacje podrzędne duplikatu przechodzą pod organizację docelową.
+- Organizacja usunięta, odrzucona albo już scalona jest odrzucana
+  (`RECORD_MERGE_RECORD_UNAVAILABLE`), podobnie jak para, której rekord bierze udział w innym
+  trwającym scalaniu (`RECORD_MERGE_ALREADY_RUNNING`). Tak samo jest z duplikatem, który
+  wchłonął inną organizację w scalaniu, którego część dla wyłączonego modułu nie została jeszcze
+  nadrobiona (`RECORD_MERGE_ALREADY_RUNNING`, z identyfikatorem tamtego scalania): najpierw
+  włącz ten moduł.
+
+### API panelu administracyjnego {#merge-admin-api}
+
+| Metoda i ścieżka | Uprawnienie | Działanie |
+| --- | --- | --- |
+| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — odmowy, liczba rekordów do przeniesienia w każdym obszarze i różniące się wartości. Niczego nie zapisuje. |
+| `POST /api/v1/admin/organizations/:id/merges` | `organizations:merge` | `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true }` — ponownie sprawdza podgląd i rozpoczyna scalanie (`202`). Reguły pól wdrożenia obowiązują wynik w organizacji docelowej: wybrana wartość, która łamie zaostrzoną regułę, daje `422 FIELD_RULE_VIOLATION`, a zmieniane pole, do którego `writePermission` nie masz, daje `403 FIELD_WRITE_FORBIDDEN`; `details[].path` wskazuje pole i nic nie zostaje zapisane, zamrożone ani zakolejkowane. |
+| `GET /api/v1/admin/organization-merges` | `organizations:merge` | `?state=&organizationId=` — scalenia, do których obu organizacji masz dostęp. |
+| `GET /api/v1/admin/organization-merges/:mergeId` | `customers:read` | Jedno scalenie wraz z krokami. |
+| `POST /api/v1/admin/organization-merges/:mergeId/resume` | `organizations:merge` | `{ expectedVersion }` — scalenie wymagające uwagi rusza ponownie; zakończone kroki nie są powtarzane. |
+| `POST /api/v1/admin/organization-merges/:mergeId/cancel` | `organizations:merge` | `{ expectedVersion }` — tylko zanim jakikolwiek rekord został przeniesiony. |
+
+Każda trasa zwracająca scalenie podaje obok identyfikatorów także `survivorName`, `loserName`
+i `actorName` (`OrganizationMergeView`), dzięki czemu ekrany scalania nie odczytują organizacji
+osobno dla każdego wiersza. Nazwa duplikatu jest zwracana także po jego zarchiwizowaniu, a nazwa,
+której nie da się odczytać, ma wartość `null`.
+
+`fieldChoices` przyjmuje dla każdego pola `survivor` albo `loser`: dla nazwy, nazwy prawnej,
+NIP-u, statusu VAT, adresu rejestrowego, grupy klientów, sposobu dziedziczenia limitu kredytowego
+i strategii realizacji. Domyślnie wygrywa wartość organizacji docelowej, a puste pole organizacji
+docelowej przejmuje wartość duplikatu. Adresy do potwierdzeń zamówień są zawsze sumą obu list.
+Wartości pól niestandardowych podlegają tej samej zasadzie dla każdego pola i są sprawdzane
+względem aktualnych definicji. Status, znaczniki moderacji i miejsce w drzewie nigdy nie są do
+wyboru. Gdy organizacja docelowa przejmuje NIP duplikatu, duplikat zwalnia go w tym samym zapisie,
+a razem z NIP-em przechodzi ostatni wynik walidacji VAT duplikatu.
+
+### W trakcie scalania i po nim {#merge-during-and-after}
+
+- Od rozpoczęcia do zakończenia duplikat jest **zamrożony**: każdy zapis, który go wskazuje — od
+  operatora, kupującego, klucza API czy innego modułu — jest odrzucany kodem
+  `409 RECORD_MERGE_IN_PROGRESS`. Zapisy do organizacji docelowej działają bez zmian.
+- Scalanie działa jako zadanie w tle, w fazach (struktura, konfiguracja, adresy, członkowie,
+  rekordy, finalizacja). Nieudany krok jest ponawiany; gdy próby się wyczerpią, scalanie
+  zatrzymuje się w stanie *wymaga uwagi* i można je wznowić. Nową przyczyną jest reguła pola
+  wdrożona w trakcie scalania: finalizacja jest ponownie sprawdzana pod kątem walidacji, a wartość
+  odrzucona przez nową regułę zatrzymuje ją w tym miejscu; *wznowienie* kończy scalanie, gdy
+  reguła dopuści wartość. Moduł wyłączony w chwili, gdy
+  scalanie do niego dochodzi, jest pomijany, a jego część wykonuje się automatycznie po
+  ponownym włączeniu modułu.
+- Po zakończeniu duplikat jest zarchiwizowany: jest miękko usunięty, ma
+  `mergedIntoOrganizationId`, `mergedAt` i `mergeId` i nie pojawia się na żadnej liście, w żadnym
+  polu wyboru ani w wyszukiwaniu. `GET /api/v1/admin/organizations/:id` nadal go zwraca, z
+  identyfikatorem organizacji docelowej; zapis, który go wskazuje, jest odrzucany kodem
+  `409 ORGANIZATION_MERGED` z `details.survivorId`. Kod serwerowy rozwiązuje stary identyfikator
+  przez `organizationDetailsPort.resolveMerged(id)`. Organizacja scalona wcześniej z duplikatem
+  wskazuje teraz na organizację docelową, więc wskaźnik nigdy nie ma więcej niż jednego kroku.
+- Dla autorów modułów: zamrożenie i odmowa obejmują każde odwołanie, które manifest deklaruje w
+  `merge.participates`, poza odwołaniem zostawianym przy duplikacie jako historia, bez względu na
+  klasyfikację encji — platforma sprawdza każdy zapis przez ORM. Zapis ustawiający takie
+  odwołanie w SQL albo natywnym wywołaniu ORM (`nativeUpdate`, `nativeInsert`, `upsert`) jest
+  tam niewidoczny: zadeklaruj uczestnictwo z `freeze: 'guarded'` i przed nim wywołaj
+  `assertMergeWritable(host, ids)` z `@endora-commerce/platform/tenancy`.
+  `check:merge-participation` znajduje każde takie miejsce.
+- Zdarzenie `organization.merged.v1` jest publikowane jeden raz, z polami `organizationId`
+  (organizacja docelowa), `mergedOrganizationId`, `mergeId`, `mergedAt` i `source`. Jest dostępne
+  dla webhooków wychodzących. `organization.merge.start` jest akcją dostępną dla hooków, więc
+  wdrożenie może zablokować scalanie, zanim się rozpocznie. Jej dane hooka zawierają wynik, który
+  ustala w organizacji docelowej (`survivor`: wartości po wyborach i sumie e-maili oraz zmieniane
+  klucze); dane outboxa nadal zawierają tylko identyfikatory i kody.
+- Każdy wpis audytu zapisany przez scalanie zawiera jego `mergeId`, z nazwami pól i kodami, nigdy
+  z wartościami.
+- Gdy scalanie zatrzyma się w stanie *wymaga uwagi*, każdy aktywny administrator z uprawnieniem
+  `organizations:merge`, który ma dostęp do obu organizacji, otrzymuje powiadomienie z odnośnikiem
+  do scalania; po zakończeniu powiadomienie dostaje administrator, który je rozpoczął. Przy
+  wyłączonym module `admin_notifications` nikt nie jest powiadamiany, a scalanie przebiega bez zmian.
 
 ## Wpisy audytu
 

@@ -116,6 +116,8 @@ function placeRefusal(
   if (code === ERROR_CODES.CUSTOM_FIELD_KEY_CONFLICT) {
     return { place: 'key', sentence: t('customFields.form.keyTaken', { key: shownKey(key) }) };
   }
+  // `specs/193-admin-form-extensions/` D-300.56 — a reserved key, at the key, as the form's own check says it.
+  if (code === ERROR_CODES.CUSTOM_FIELD_KEY_RESERVED) return { place: 'key', sentence: t('customFields.validation.keyReserved') };
   if (code === ERROR_CODES.CUSTOM_FIELD_STORED_VALUES_EXIST) return { place: 'audience', sentence: message };
   if (code === ERROR_CODES.VALIDATION_FAILED && Array.isArray(details)) {
     for (const issue of details) {

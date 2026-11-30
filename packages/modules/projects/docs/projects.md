@@ -459,6 +459,7 @@ on again.
 | `projects:see_all` | See every project within your reach, whatever the module setting and each project's own choice (see *Who sees a project*). Requires `projects:read`; it never widens Organization reach. |
 | `projects:configure` | Create, edit, duplicate, archive and restore templates; add, rename, archive, restore and delete project roles and loss reasons. Requires `projects:read`; anybody who may view projects can read the templates, roles and loss reasons, to use them on a project. |
 | `projects:analytics` | View project analytics (see *Analytics*) — every figure over the projects you may see. Requires `projects:read`. |
+| `projects:merge` | Merge a duplicate project into another one, and resume or cancel such a merge (see *Merging duplicate projects*). You must also see both projects and hold `projects:write`. Requires `projects:write`; no predefined role holds it. |
 
 A project role is not one of these: holding one grants no permission (see
 *Project roles*).
@@ -588,6 +589,38 @@ templates screen (*Stage deadline alert*). While Projects is switched off no
 alert is sent, and none is used up: an alert due that day still goes out once
 the module is back on the same day.
 
+### Custom fields on a note
+
+An operator adds fields of their own to notes — a **Type** with the choices
+*call*, *meeting* and *e-mail*, say — on the **Custom fields** screen
+(`/custom-fields`), where *Project note* is one of the record types. Each field
+has a type (text, number, yes/no, date, a choice or several choices) and may be
+required. No code is needed.
+
+- The fields are under the text when you write a note, and in a note's form
+  when you edit your own. Each note shows its values in one line under its
+  text. The fields are offered to, and their values shown to, an administrator
+  who may also view custom fields (`custom_fields:read`).
+- A value that breaks its field — a required field left empty, a number that
+  is not one, a choice that is not offered — is refused, and the field is
+  named; the note is not saved. A required field is asked for on every new
+  note, also one written through the API or by an integration.
+- Editing a note changes only the fields you changed; the others keep their
+  values.
+- A **message** has no fields: a message sent with values is refused.
+- The project's change history names the fields a note was given or changed,
+  never their values — the platform's audit log is not kept per Organization.
+- While Projects is switched off, *Project note* is not offered on the
+  custom-fields screen; its fields and every value are kept, and are back when
+  the module is.
+
+For developers: the entity type is `project_note`. The values are
+`customFieldValues` on `POST` and `PATCH /api/v1/admin/projects/:id/comments…`
+and on every comment the admin API answers; `projectCommandPort.addComment`
+takes them as the route does, and `projectReadPort.listNotes` answers them on
+each note. Because a note is a custom-field host, an installed module may also
+extend `projects.ProjectComment` with a side table.
+
 ## Custom fields
 
 An operator adds fields of their own to projects — a site region, a contract
@@ -670,6 +703,55 @@ so around midnight a preset means the same days the figures are counted over.
 While Projects is switched off the screen and its sidebar entry are gone, and
 the figures are not served.
 
+## Merging duplicate projects
+
+When two representatives opened the same tender as two projects, merge the
+duplicate into the one that stays. Open the project that stays and choose
+**Merge a duplicate…**, or use **Merge projects** in the command palette
+(⌘K / CTRL+K) and choose the project to keep first. You need the
+**Merge duplicate projects** permission (`projects:merge`), and you must be
+able to see and edit both projects.
+
+The flow has three steps:
+
+1. **Choose the duplicate.** The picker lists the projects you can see, other
+   than this one; an already merged project is never offered.
+2. **Review and choose values.** The preview says what moves to the project
+   that stays, per area — comments, attachments, links, tasks, references — and
+   shows each value that differs: title, description, value, start date and
+   who sees the project. The value of the project that stays is chosen by
+   default; an empty one takes the duplicate's. Custom fields are offered the
+   same way. The stages, the state and the workflow of the project that stays
+   are never offered: a merge does not merge two workflows.
+3. **Confirm.** Tick that a merge cannot be undone, then start it. When the
+   duplicate is attached to organizations the project that stays is not, they
+   gain access to it — their users will see it. The preview lists them, and
+   you confirm that as well, apart.
+
+What happens to the duplicate's records:
+
+| Records | What happens |
+| --- | --- |
+| Comments (notes and messages) and their references | Move to the project that stays and appear in its thread in the order they were written. Messages you had read stay read. |
+| Attachments | Move; a file the project that stays already holds is not attached twice. |
+| Linked Orders, Quote requests and Opportunities | Move — a record stays in one project. |
+| Organizations, members and listed people | Added to the project that stays where missing; a person who is a member of both keeps their role on the project that stays. |
+| Tasks | Move to the project that stays, into its stage of the same name; a task whose stage has no namesake there goes to its current stage. |
+| References to the duplicate in other projects', tasks' and opportunities' texts | Lead to the project that stays. The texts themselves are not rewritten: a mention of the duplicate is shown as the project that stays. |
+| Stages, stage history, moves, value changes and deadline alerts | Stay with the duplicate. |
+
+While the merge runs the duplicate cannot be changed. When it completes, the
+duplicate is **archived**: it no longer appears in the list, in pickers, in
+search or in analytics, and its page — still readable, with its own stage
+history — says *Merged into …* and leads to the project that stays. Any change
+to an archived project is refused. Each merge has its own page
+(**Project merges** in the palette, `/projects/merges`) with its progress; a
+merge that **needs attention** is listed there first, with **Resume**. A merge
+can be cancelled only before any record has moved.
+
+While Projects is switched off, project merge does not exist: no action, no
+screen and no API.
+
 ## For developers
 
 ### The API
@@ -691,9 +773,9 @@ project `version`. Re-read the project after a `409`.
 | `GET /api/v1/admin/projects` | `projects:read` | A page of projects and how many the caller may see: `{ items, nextCursor, total }`. Filters: `state` (repeatable), `organizationId`, `memberId` (an administrator's id or `me`), `roleId`, `templateId`, `stageName` (the current stage's name), `q` (number or title), `sort` (`createdAt` — the default, `value`, or `deadline` — the current stage's; projects without one come last either way), `order` (`asc` or `desc`, default `desc`), `cursor`, `limit` (at most 100), and `customFieldFilters` — custom fields marked as list filters, as JSON, the shape the Orders, Quote Requests and Opportunities lists take; a field the list does not offer is `400` `CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it. |
 | `GET /api/v1/admin/projects/custom-field-filters` | `projects:read` | `{ data: CustomFieldListFilterField[] }` — the project custom fields marked as list filters. |
 | `GET`, `POST /api/v1/admin/projects/list-views`; `PATCH`, `DELETE …/list-views/:id` | `projects:read` | The list's saved views: your own and every shared one. A view is `{ name, shared, filters, sort }`; `filters` holds the list's address parameters. `409` `PROJECT_SAVED_VIEW_NAME_TAKEN` for a name you already use. |
-| `POST /api/v1/admin/projects` | `projects:write` | `201` `{ data: ProjectDetail }`. Without a `templateId`, `stages` is required; with one, the template's structure is copied and `stages` is refused (`422`), and an unknown or archived template is `422` `PROJECT_TEMPLATE_NOT_FOUND`. `customFieldValues` is held to the project's custom fields even when absent — a required one missing is `422` `CUSTOM_FIELD_VALUE_INVALID`, one issue per field, its `path` the field's key. |
-| `GET /api/v1/admin/projects/:id` | `projects:read` | `{ data: ProjectDetail }`, or `404` `PROJECT_NOT_FOUND` — for a project that does not exist and for one the caller may not see alike. |
-| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Title, description, value, start date, `visibility` (`inherit`, `everyone` or `members_and_listed`) and `viewerIds` (the whole list of people listed — who see the project whatever its `visibility`; the Admin UI lists people only with `members_and_listed`), with `version`; `409` `PROJECT_CHANGED` when the project changed since it was read, `422` `PROJECT_MEMBER_INVALID` for a newly listed person who is not an active administrator. A change of who sees the project is audited apart from an edit of its text (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` names the fields it changes — the others keep their values, `null` clears one — and is refused like the create's; it is audited on its own (`projects.project.custom_fields_update`). |
+| `POST /api/v1/admin/projects` | `projects:write` | `201` `{ data: ProjectDetail }`. Without a `templateId`, `stages` is required; with one, the template's structure is copied and `stages` is refused (`422`), and an unknown or archived template is `422` `PROJECT_TEMPLATE_NOT_FOUND`. `customFieldValues` is held to the project's custom fields even when absent — a required one missing is `422` `CUSTOM_FIELD_VALUE_INVALID`, one issue per field, its `path` the field's key. `extensions` carries the values of fields other modules add to the form (*Fields on the project forms* below). |
+| `GET /api/v1/admin/projects/:id` | `projects:read` | `{ data: ProjectDetail }`, or `404` `PROJECT_NOT_FOUND` — for a project that does not exist and for one the caller may not see alike. `?extensions=<moduleId>[,…]` adds `extensions`: per requested module that serves the project in admin reads, its values, or `null`; a module that is off or serves nothing here is left out. |
+| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Title, description, value, start date, `visibility` (`inherit`, `everyone` or `members_and_listed`) and `viewerIds` (the whole list of people listed — who see the project whatever its `visibility`; the Admin UI lists people only with `members_and_listed`), with `version`; `409` `PROJECT_CHANGED` when the project changed since it was read, `422` `PROJECT_MEMBER_INVALID` for a newly listed person who is not an active administrator. A change of who sees the project is audited apart from an edit of its text (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` names the fields it changes — the others keep their values, `null` clears one — and is refused like the create's; it is audited on its own (`projects.project.custom_fields_update`). `extensions` goes to `projects.project.update` alone; a body carrying it runs that command even when it names no other field, which advances `version`. `?extensions=` works as on the `GET`. |
 | `DELETE /api/v1/admin/projects/:id` | `projects:write` | `204`; `409` `PROJECT_HAS_LINKS` while records are linked. |
 | `GET /api/v1/admin/projects/lookups/organizations` | `projects:read` | `{ data: { id, name }[] }` — the Organizations the caller can reach, by name (`q`), or one by `id`; at most `limit` (50). |
 | `GET /api/v1/admin/projects/lookups/admin-users` | `projects:read` | `{ data: { id, name, email }[] }` — active administrators by name or e-mail (`q`), or one by `id`; at most `limit` (50). |
@@ -716,9 +798,9 @@ project `version`. Re-read the project after a `409`.
 | `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED` while the kind's module is off; `403` without its owner's read code; `404` `PROJECT_RECORD_NOT_FOUND` for a record that does not exist or is out of the caller's reach; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` for a record of an Organization the project does not have; `409` `PROJECT_RECORD_ALREADY_LINKED`, whose `details.project` (`{ id, number, title }`) names the project holding it only to a caller who may see that project. |
 | `DELETE /api/v1/admin/projects/:id/links/:linkId` | `projects:write` | `204`; `404` for a link of another project or one that does not exist. |
 | `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary }` — the project an `order`, `quote_request`, `opportunity` or `task` (through its context) belongs to; `404` `PROJECT_NOT_FOUND` alike for a record in no project and one in a project the caller may not see. Needs the kind's read code as well (`403`), and its module on (`503`). |
-| `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, oldest first, deleted notes left out; each with `references` — what its tokens name for the reader. |
-| `POST /api/v1/admin/projects/:id/comments` | `projects:write` | `{ kind, body }` → `201` `{ data: ProjectComment }`. A message notifies every member who may see the project except its author; a newly mentioned person who may see it is notified once. |
-| `PATCH /api/v1/admin/projects/:id/comments/:commentId`, `DELETE …` | `projects:write` | A note, by its author only — `403` `PROJECT_NOTE_NOT_AUTHOR` for anybody else; a message never — `409` `PROJECT_MESSAGE_IMMUTABLE`. `DELETE` keeps the row, marked. |
+| `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, oldest first, deleted notes left out; each with `references` — what its tokens name for the reader — and `customFieldValues` (`{}` on a message). |
+| `POST /api/v1/admin/projects/:id/comments` | `projects:write` | `{ kind, body, customFieldValues? }` → `201` `{ data: ProjectComment }`; the values for a note only. A message notifies every member who may see the project except its author; a newly mentioned person who may see it is notified once. |
+| `PATCH /api/v1/admin/projects/:id/comments/:commentId`, `DELETE …` | `projects:write` | `PATCH` takes `{ body, customFieldValues? }`, the values merged key by key. A note, by its author only — `403` `PROJECT_NOTE_NOT_AUTHOR` for anybody else; a message never — `409` `PROJECT_MESSAGE_IMMUTABLE`. `DELETE` keeps the row, marked. |
 | `POST /api/v1/admin/projects/:id/messages/read` | `projects:read` | `{ throughMessageId }` → `{ data: { unreadMessageCount } }`; the caller's own read marker, which only moves forward. Not audited. |
 | `GET /api/v1/admin/projects/:id/attachments` | `projects:read` | `{ data: ProjectAttachment[] }`, each with a download link valid for minutes. |
 | `POST /api/v1/admin/projects/:id/attachments/upload` | `projects:write` | `multipart/form-data` with one `file` part → `201`; stored private, then attached — a file that could not be attached is taken back. `415` for active content or a type the library refuses, `413` `PROJECT_ATTACHMENT_TOO_LARGE` beyond 25 MB, and the library's own size limit. |
@@ -835,10 +917,35 @@ Three things to know when you hook these writes:
   owning Organization, and seeing it takes all of its Organizations, so a
   handler pinned to one of them could not read the project back. Every project
   `afterCommit` handler runs in system scope.
-- **Extension input comes from server-side callers only.** No route body
-  carries `extensions`; the last argument of every `projectCommandPort` method
-  does (see *Writing projects from another module*). On `setOrganizations` it
-  reaches each `organization_add` and `organization_remove`.
+- **Extension input.** The admin `POST` and `PATCH` bodies carry `extensions`,
+  the values of fields other modules add to the forms: the `POST` hands it to
+  `projects.project.create`, the `PATCH` to `projects.project.update` alone.
+  A `PATCH` that carries `extensions` runs `projects.project.update` even when
+  it names no other field: it takes the project's lock, holds and advances
+  `version`, and hands the hooks `changedFields: []`. The last argument of every
+  `projectCommandPort` method carries `extensions` too (see *Writing projects
+  from another module*); on `setOrganizations` it reaches each
+  `organization_add` and `organization_remove`.
+
+### Fields on the project forms
+
+*New project* is a declared admin form, `project.create`, over the field set
+`project` (`PROJECT_FIELD_SET` and `PROJECT_FORMS` in
+`@endora-commerce/contracts`). Another module can add a field of its own to it,
+and a deployment or an operator can relabel, explain or move a project field,
+without editing this module.
+
+- **Keys**: `templateId`, `title`, `organizationIds`, `value`, `startOn`,
+  `description` and `visibility`, in two sections: `details` (all but the last)
+  and `visibility`. `viewerIds` is a key on no form. The stages, the members
+  and the custom fields are not keys.
+- **Presentation only.** Every field accepts a label, help text and a position;
+  `templateId` and `title` a placeholder too. None accepts a validation rule, a
+  condition or a write permission: the project's hook data carries no values
+  for the server to check them against.
+- **Writers**: a field added to the form saves through `projects.project.create`
+  and `projects.project.update`; hook one of them. The project page's own fields
+  are not declared yet.
 
 Every other write of the module is a command too, and is **not** declared
 hookable — a hook registered on one of these actions is refused at startup:
@@ -873,7 +980,7 @@ of its tasks need that permission as well as `tasks:write`; moving a task
 between the project's stages does not.
 
 The module reads and writes tasks only through `taskReadPort` and
-`taskWritePort`, after deciding that Tasks is present (`degrades-without`
+`taskCommandPort`, after deciding that Tasks is present (`degrades-without`
 edges). Stage tasks are created after the move's own transaction has
 committed, one audited `tasks.task.create` command each, each carrying the
 stage's own stage-task definition id as its `sourceKey`: `createMany` creates a
@@ -1026,8 +1133,15 @@ It is gated: resolving it while Projects is off throws, and the call answers
 | `findByIds(ids)` | The projects of `ids`, in no particular order; an id the caller may not see, or that does not exist, is left out. |
 | `search({ q, limit })` | The projects whose number or title contains `q`, newest first, at most `limit` (20 at most). |
 | `listNotes({ organizationId?, authorAdminUserId?, createdFrom?, createdBefore?, cursor?, limit })` | The notes written on projects, oldest first, as `{ items, nextCursor }`, at most `limit` (100 at most) per page. Each item is a `ProjectNoteRecord` — `id`, `projectId`, `organizationIds`, `author` (`id`, `name`), `body`, `createdAt`, `editedAt`. |
+| `previewMerge(survivorId, { loserId })` | What merging `loserId` into `survivorId` would do: every refusal, what each module would move, and the values that differ. Writes nothing. Both projects must be visible to the caller, or it is refused `404` `PROJECT_NOT_FOUND`. |
+| `resolveMerged(id)` | The id of the project `id` was merged into, else `id` itself — what a renderer of `[[project:<id>]]` asks before it reads the project. |
+| `getMerge(mergeId)` | One project merge with its steps, or `null` — also when the caller does not see both projects. |
 
-All five answer for the caller, through `ProjectAccess` under the caller's own
+A merged (archived) project is answered by `findById` only, with
+`mergedIntoProjectId`, `mergedAt` and `mergeId` set; every other method leaves
+it out.
+
+All of them answer for the caller, through `ProjectAccess` under the caller's own
 tenant context: a project that does not exist, one out of the caller's reach
 and one the caller may not see are the same `null` — or are left out. The answer is a plain
 object, never an entity.
@@ -1051,6 +1165,47 @@ not issue, or an invalid date, is refused with `422 VALIDATION_FAILED`.
 number sequence — the next `PRJ-…` number, for code that writes projects
 without a Command, such as the demo composition; one format and one sequence,
 whoever creates the project.
+
+### Project merge
+
+`projects` is the **host** of the `project` record type in the platform's merge
+mechanism (`specs/192-organization-merge/`, the Organization merge's
+mechanism). Its manifest declares `merge.hosts: [{ type: 'project' }]`; the
+platform runs the phases `structure` → `records` → `finalize`.
+
+| Route | Permission | What it does |
+| --- | --- | --- |
+| `POST /api/v1/admin/projects/:id/merge-preview` `{ loserId }` | `projects:merge` | The preview; `:id` is the project that stays. |
+| `POST /api/v1/admin/projects/:id/merges` `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true, acknowledgedOrganizationIds? }` | `projects:merge` | Starts the merge; `202` with the merge. Without the acknowledgement `422` `RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED`. Every organization the preview's `organizationsGainingAccess` lists must be in `acknowledgedOrganizationIds`, as they are at the start, or `422` `PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED` with `details.organizationIds`. |
+| `GET /api/v1/admin/project-merges[?state=&projectId=]` | `projects:merge` | The merges both of whose projects the caller sees. |
+| `GET /api/v1/admin/project-merges/:mergeId` | `projects:read` | One merge with its steps. |
+| `POST /api/v1/admin/project-merges/:mergeId/resume` / `cancel` `{ expectedVersion }` | `projects:merge` | Resume a merge that needs attention; cancel one before any record moved. |
+
+Every route also asks the caller to see both projects and to hold
+`projects:write`; a project they may not see answers `404`
+`PROJECT_NOT_FOUND`. A write naming an archived project answers `409`
+`PROJECT_MERGED` with `details.survivorId`; a write naming a project being
+merged away answers `409` `RECORD_MERGE_IN_PROGRESS`. A project merged into the
+loser earlier points at the survivor once the merge completes, so a pointer is
+never more than one hop.
+
+The audited Commands, each against the project that stays and carrying the
+merge id, never a value: `projects.project.merge.start` (hookable — a
+deployment may veto a merge), `projects.project.merge.cancel`,
+`projects.project.merge.resume`, `projects.project.merge.structure`
+(Organizations, members and viewers unioned), `projects.project.merge_reassign`
+(links, comments, attachments, references, read markers) and
+`projects.project.merge.finalize` (the chosen values, the archive pointer and
+the event). Two other modules move their own rows in the `records` phase, in
+their own Commands: `tasks` (`task.merge_move_context` — a task's context,
+without its stage, and task references) and `crm`
+(`crm.opportunity_reference.merge_reassign` — references in opportunities'
+texts).
+
+`project.merged.v1` — `{ projectId, mergedProjectId, mergeId, mergedAt, source }`,
+ids only — is published once per completed merge and offered as a webhook
+event type. A project belongs to no single Organization, so it reaches
+platform-wide webhook subscriptions.
 
 ### Writing projects from another module
 
@@ -1081,7 +1236,7 @@ that follows the write are the same:
 | `reopen(id, options?)` | `projects.project.reopen` | `POST /api/v1/admin/projects/:id/reopen` |
 | `link(id, { kind, recordId }, options?)` | `projects.project.link_add` | `POST /api/v1/admin/projects/:id/links` |
 | `unlink(id, linkId, options?)` | `projects.project.link_remove` | `DELETE /api/v1/admin/projects/:id/links/:linkId` |
-| `addComment(id, { kind, body }, options?)` | `projects.project.note_add`, `.message_add` | `POST /api/v1/admin/projects/:id/comments` |
+| `addComment(id, { kind, body, customFieldValues? }, options?)` | `projects.project.note_add`, `.message_add` | `POST /api/v1/admin/projects/:id/comments` |
 | `delete(id, options?)` | `projects.project.delete` | `DELETE /api/v1/admin/projects/:id` |
 
 Most methods answer the project as a `ProjectRecord`, read after the write.
@@ -1156,3 +1311,9 @@ place — the `ProjectAccess` service. Every list, count and read by id in the
 module either carries its SQL predicate or starts from a project it returned,
 and a test of the module's own refuses a read of a project table anywhere else.
 Code added to this module reads projects through it.
+
+## When organizations are merged {#when-organizations-are-merged}
+
+Projects the duplicate takes part in list the organization that stays instead, without
+duplicates, and links to the duplicate's orders, quote requests and opportunities move with it.
+See *Merging duplicate organizations* in the Organizations documentation.

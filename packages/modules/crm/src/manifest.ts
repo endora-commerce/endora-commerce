@@ -1,6 +1,10 @@
 import {
   defineModuleManifest,
   defineModuleSettingsManifest,
+  OPPORTUNITY_FIELD_SET,
+  OPPORTUNITY_FORMS,
+  OPPORTUNITY_HOOKABLE_ACTIONS,
+  toHookableActionDeclaration,
   type CustomFieldWriteDeclaration,
   type ModuleDemoManifest,
 } from '@endora-commerce/contracts';
@@ -119,7 +123,7 @@ const demo: ModuleDemoManifest<ModuleContext> = {
 
 /**
  * Feature 175 (`specs/175-buyer-input-custom-fields/` research R-11) — the
- * admin writes of this module's custom-field host, for `check:custom-field-writes`.
+ * admin writes of this module's custom-field hosts, for `check:custom-field-writes`.
  * Read as a literal by the check: keep every entry a literal object.
  */
 export const customFieldWrites = [
@@ -128,14 +132,29 @@ export const customFieldWrites = [
     kind: 'create',
     method: 'POST',
     path: '/api/v1/admin/crm/opportunities',
-    body: 'CreateOpportunityRequestSchema',
+    body: 'AdminCreateOpportunityBodySchema',
   },
   {
     entityType: 'opportunity',
     kind: 'update',
     method: 'PATCH',
     path: '/api/v1/admin/crm/opportunities/:id',
-    body: 'UpdateOpportunityRequestSchema',
+    body: 'AdminUpdateOpportunityBodySchema',
+  },
+  // Issue #2005 — a note on an Opportunity: written with the note, and edited with its text.
+  {
+    entityType: 'opportunity_note',
+    kind: 'create',
+    method: 'POST',
+    path: '/api/v1/admin/crm/opportunities/:id/comments',
+    body: 'CreateOpportunityCommentRequestSchema',
+  },
+  {
+    entityType: 'opportunity_note',
+    kind: 'update',
+    method: 'PATCH',
+    path: '/api/v1/admin/crm/opportunities/:id/comments/:commentId',
+    body: 'UpdateOpportunityCommentRequestSchema',
   },
 ] satisfies CustomFieldWriteDeclaration[];
 
@@ -529,7 +548,57 @@ export const manifest = defineModuleManifest({
       ],
     },
   ],
+  /**
+   * Command hooks (`specs/193-admin-form-extensions/` FR-111, issue #2006;
+   * the mechanism is `specs/176-command-hooks-outbox/`): creating and editing
+   * an Opportunity, the two writes of its editor's field set. Each Command
+   * supplies `hookData` (the uncommitted record and the changed names) and
+   * `outboxData` of ids and field names only;
+   * `opportunity-hookable-actions.test.ts` holds each to its ref.
+   */
+  hookableActions: Object.values(OPPORTUNITY_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  /**
+   * `specs/193-admin-form-extensions/` WP-E4 (FR-001, FR-080) — the
+   * opportunity field set, whose writers the backend registers with
+   * `ctx.fieldSets`, and the two forms this module's screens render through the
+   * admin kit's declared form: *New opportunity* and the fields the
+   * Opportunity screen edits in place. A module may add a slot field to either
+   * at an anchor, and a deployment may override what each field's `accepts`
+   * invites (`OPPORTUNITY_FIELD_SET`).
+   */
+  fieldSets: [OPPORTUNITY_FIELD_SET],
+  adminForms: [OPPORTUNITY_FORMS.create, OPPORTUNITY_FORMS.edit],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   demo,
+  /**
+   * `specs/192-organization-merge/` T062 (`contracts/participant-dispositions.md`
+   * §A) — the loser's Opportunities follow the survivor of an Organization
+   * merge, in the `records` phase, through `crm.opportunity.merge_reassign`.
+   */
+  merge: {
+    participates: [
+      {
+        host: 'organization',
+        key: 'organization-opportunities',
+        phase: 'records',
+        references: [{ entity: 'CrmOpportunity', property: 'organizationId', disposition: 're_point' }],
+      },
+      // US6, T085 — references naming a merged-away Project name the survivor
+      // (`crm.opportunity_reference.merge_reassign`); the texts are not rewritten.
+      {
+        host: 'project',
+        key: 'project-references',
+        phase: 'records',
+        references: [
+          {
+            entity: 'CrmOpportunityReference',
+            property: 'targetId',
+            polymorphic: { discriminator: 'targetType', value: 'project' },
+            disposition: 're_point',
+          },
+        ],
+      },
+    ],
+  },
 });

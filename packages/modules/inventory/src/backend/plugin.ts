@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { AvailabilityNotificationService } from './services/availability-notification-service.js';
 import { AvailabilityWorker } from './services/availability-worker.js';
 import { CsvStockImporter } from './services/csv-stock-importer.js';
@@ -17,7 +18,7 @@ import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type {
   CatalogCategoryReadPort,
-  CatalogCategoryWritePort,
+  CatalogCategoryCommandPort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
   CustomerAccountReadPort,
@@ -52,7 +53,7 @@ export interface InventoryModuleOptions {
    */
   catalogProducts: CatalogProductReadPort;
   catalogCategories: CatalogCategoryReadPort;
-  catalogCategoryWrites: CatalogCategoryWritePort;
+  catalogCategoryCommands: CatalogCategoryCommandPort;
   customerAccounts: CustomerAccountReadPort;
   /**
    * `catalogProductAvailabilityPort`, owned by `catalog` (feature 163) — the
@@ -102,6 +103,11 @@ export interface InventoryModuleOptions {
    *  threshold / CSV-import mutations land in the audit log. Tests that
    *  don't care about audit can omit it. */
   auditLogService?: AuditPort;
+  /**
+   * Issue #1973 — the Command Bus the `low_stock_threshold.update` write runs
+   * on (Principle XIII). Required: the write has no unaudited path.
+   */
+  commandBus: CommandBus;
   /** Feature 024 — resolves the admin actor identity for audit entries. */
   resolveAdminAuditContext?: (request: FastifyRequest) => {
     actorAdminUserId: string;
@@ -197,9 +203,9 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     const thresholdAdminService = new ThresholdAdminService(
       options.emFactory,
       options.catalogCategories,
-      options.catalogCategoryWrites,
+      options.catalogCategoryCommands,
       options.catalogProducts,
-      options.auditLogService,
+      options.commandBus,
     );
     await registerInventoryRoutes(app, {
       emFactory: options.emFactory,

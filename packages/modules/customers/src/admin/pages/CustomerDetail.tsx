@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { CUSTOMER_ACCOUNT_FIELD_SET, CUSTOMER_ACCOUNT_FORMS, ERROR_CODES } from '@endora-commerce/contracts';
 import {
   ApiError,
   SaveSessionProvider,
@@ -10,6 +11,7 @@ import {
   useDetailResource,
   useSaveSession,
   useUnsavedChangesPrompt,
+  type DeclaredFormSubmission,
   type SavePart,
 } from '@endora-commerce/admin-kit/lib';
 import {
@@ -35,6 +37,9 @@ import {
 import {
   ConfirmDialog,
   CustomFieldValuesPanel,
+  DeclaredFormNotices,
+  DeclaredFormProvider,
+  DeclaredFormSection,
   DetailHeaderActions,
   RowActionMenuItem,
   RowActionMenuSeparator,
@@ -42,6 +47,7 @@ import {
   SaveSessionSummary,
   customFieldErrorsOf,
   ImmediateBadge,
+  useDeclaredForm,
 } from '@endora-commerce/admin-kit/components';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { History, UserRound } from 'lucide-react';
@@ -64,6 +70,11 @@ interface AdminCustomerDetail {
   block: { blockedAt: string; blockReason: string | null } | null;
   deletion: { deletedAt: string; anonymizedAt: string | null } | null;
   customFieldValues?: Record<string, unknown>;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — the slot values of the modules the read named
+   * with `?extensions=`; absent when it named none.
+   */
+  extensions?: Record<string, Record<string, unknown> | null>;
 }
 
 /**
@@ -126,6 +137,32 @@ type CustomerTab = 'profile' | 'activity';
 /** The tab `?tab=` names; Profile for anything else. */
 export function customerTabOf(value: string | null): CustomerTab {
   return value === 'activity' ? 'activity' : 'profile';
+}
+
+/**
+ * `specs/193-admin-form-extensions/` WP-E3 — the declared form `customer_account.edit` shows no
+ * core field (the page edits none of the profile), so its values never change.
+ */
+const NO_CORE_VALUES: Readonly<Record<string, unknown>> = Object.freeze({});
+
+/** The slot fields the declared form would submit changed values of. */
+function changedSlotCount(declared: DeclaredFormSubmission): number {
+  return Object.values(declared.extensions ?? {}).reduce((sum, slice) => sum + Object.keys(slice).length, 0);
+}
+
+/**
+ * `specs/193-admin-form-extensions/` D-300.56 — a stored customer field keyed `extensions` takes
+ * the key, so the server refuses the slot values as a whole (`CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`,
+ * which names no slot). Said at every slot this save changed, so the summary's "Show" and
+ * `aria-invalid` point at them rather than at a custom field; any other refusal is the server's own.
+ */
+function refusalAtChangedSlots(err: unknown, submission: DeclaredFormSubmission): unknown {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== ERROR_CODES.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN) return err;
+  const message = err.envelope.error.message;
+  const details = Object.entries(submission.extensions ?? {}).flatMap(([moduleId, slice]) =>
+    Object.keys(slice).map((key) => ({ path: `extensions.${moduleId}.${key}`, message })),
+  );
+  return new ApiError(err.status, { ...err.envelope, error: { ...err.envelope.error, details } } as never);
 }
 
 /** The host part's unsaved changes: one per edited custom field (feature 180, WP-8). */
@@ -211,8 +248,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   // Issue #1447 (DS-14) — a skeleton on the first load only; every re-read after
   // an account action or a panel change keeps the customer on screen, marked
   // `aria-busy`.
+  // `specs/193-admin-form-extensions/` D-300.1 — the slot fields' values come with the customer,
+  // from exactly the modules whose slots the declared form renders (`?extensions=`); with none,
+  // the read is the one it always was. Set below, once the declared form knows them.
+  const extensionQuery = useRef('');
   const resource = useDetailResource<AdminCustomerDetail>(id, async () => {
-    const res = await apiClient.get<{ data: AdminCustomerDetail }>(`/api/v1/admin/customers/${id}`);
+    const query = extensionQuery.current === '' ? '' : `?extensions=${extensionQuery.current}`;
+    const res = await apiClient.get<{ data: AdminCustomerDetail }>(`/api/v1/admin/customers/${id}${query}`);
     return res.data;
   });
   const c = resource.data;
@@ -239,26 +281,75 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const storedValues = c?.customFieldValues ?? {};
-  const hostCount = customFieldChangeCount(customFieldDraft, storedValues);
+
+  /**
+   * `specs/193-admin-form-extensions/` WP-E3 (FR-080, FR-083) — the declared form
+   * `customer_account.edit`, which `customers` declares over `customer_accounts`' field set. It
+   * shows no core field: it lays out the slot fields of present modules in its one section,
+   * *Additional details* (shown beside the custom fields only while a slot is in it), and splits
+   * off their values, which the host part sends as `extensions` in its one custom-field request
+   * (FR-016).
+   */
+  const canManage = hasPermission('customers:manage');
+  const declared = useDeclaredForm({
+    form: CUSTOMER_ACCOUNT_FORMS.edit,
+    fieldSet: CUSTOMER_ACCOUNT_FIELD_SET,
+    recordId: id,
+    values: NO_CORE_VALUES,
+    initialValues: NO_CORE_VALUES,
+    onChange: () => undefined,
+    extensions: c?.extensions ?? null,
+    readOnly: !canManage,
+    render: {},
+  });
+  extensionQuery.current = declared.extensionModules.join(',');
+  // A slot module that became present (or left) after the customer was read: read it again with
+  // the modules the form now renders.
+  const extensionModulesKey = extensionQuery.current;
+  const readWith = useRef(extensionModulesKey);
+  useEffect(() => {
+    if (readWith.current === extensionModulesKey) return;
+    readWith.current = extensionModulesKey;
+    void reread();
+  }, [extensionModulesKey, reread]);
+  const declaredRef = useRef(declared);
+  declaredRef.current = declared;
+
+  const customFieldCount = customFieldChangeCount(customFieldDraft, storedValues);
+  const hostCount = customFieldCount + changedSlotCount(declared.submission());
   // Leaving the page — an in-app link, a reload, closing the tab — asks once for every part.
   useUnsavedChangesPrompt(hostCount + session.dirtyCount > 0);
 
   const save = async (): Promise<void> => {
     const bag = customFieldDraft;
+    const submission = declared.submission();
     const host: SavePart | null =
-      bag !== undefined && hostCount > 0
+      hostCount > 0
         ? {
             id: 'host',
             label: t('detail.save.hostPartLabel'),
             blocking: true,
             count: hostCount,
-            validate: async () => ({ fields: {} }),
+            // The declared form's client rules, inside the session, so its summary would name them
+            // and "Show" focus the first. `check()` judges core keys only, and this form shows none:
+            // a slot field is judged on the server by its module's hook, and mapped back below.
+            validate: async () => ({ fields: declaredRef.current.check() }),
             save: async () => {
               setCustomFieldErrors({});
+              declaredRef.current.clearErrors();
+              // The bag as the screen has always sent it, and the slot values beside it
+              // (`specs/193-admin-form-extensions/` FR-016): one request, one Command.
+              const body: Record<string, unknown> = {
+                ...(bag !== undefined && customFieldCount > 0 ? bag : {}),
+                ...(submission.extensions !== undefined ? { extensions: submission.extensions } : {}),
+              };
               try {
-                await apiClient.patch(`/api/v1/admin/customers/${id}/custom-fields`, bag);
+                await apiClient.patch(`/api/v1/admin/customers/${id}/custom-fields`, body);
               } catch (err) {
                 setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
+                // A slot's refusal, said at the slot it names (FR-044); a taken `extensions` key at
+                // every slot this save changed (D-300.56).
+                declaredRef.current.applyError(refusalAtChangedSlots(err, submission));
                 throw err;
               }
               setCustomFieldDraft(undefined);
@@ -276,12 +367,19 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     }
   };
 
-  /** The summary's "Show": the custom fields' first marked field, else the page head. */
+  /**
+   * The summary's "Show": the host part's first marked field — a slot field or a custom field —
+   * else its first custom field, on the Profile tab, which is opened first (a hidden control
+   * cannot take focus).
+   */
   const showPart = (partId: string): void => {
+    if (partId !== 'host') return;
+    selectTab('profile');
     setTimeout(() => {
-      if (partId === 'host') {
-        document.querySelector<HTMLElement>('[id^="cf-"][aria-invalid="true"], [id^="cf-"]')?.focus();
-      }
+      const target =
+        document.querySelector<HTMLElement>('[data-declared-section] [aria-invalid="true"], [id^="cf-"][aria-invalid="true"]') ??
+        document.querySelector<HTMLElement>('[id^="cf-"]');
+      target?.focus();
     }, 0);
   };
 
@@ -413,7 +511,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const unsaved = hostCount + session.dirtyCount > 0;
 
   return (
-    <>
+    <DeclaredFormProvider form={CUSTOMER_ACCOUNT_FORMS.edit} declared={declared}>
       <PageHeader
         title={fullName}
         description={c.email}
@@ -465,7 +563,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               primary={
                 <SaveSessionActions
                   hostCount={hostCount}
-                  canSave={hasPermission('customers:manage')}
+                  canSave={canManage}
                   saving={saving}
                   onSave={(): void => void save()}
                 />
@@ -523,6 +621,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
       <div className="mb-4 empty:hidden">
         <SaveSessionSummary outcome={session.lastOutcome} notices={session.notices} onShow={showPart} />
       </div>
+
+      {/* A slot field's module switched off with an unsaved value: said, once (FR-052). */}
+      <DeclaredFormNotices />
 
       {(error ?? loadError) ? (
         <Alert variant="destructive" className="mb-4">
@@ -622,6 +723,17 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               Issue #1517 — inside the Profile card, so its sections are sections, not cards. */}
           <AdminZone name="customer.detail.after" props={{ customerId: id, saveSession: session.handle }} />
 
+          {/* `specs/193-admin-form-extensions/` WP-E3 — the declared form's one section: the slot
+              fields present modules add to the customer. They save with the page Save, in the
+              custom fields' request, so they sit beside the custom fields rather than in the
+              immediate account section; the section is shown only while a slot is in it. */}
+          {declared.extensionModules.length > 0 ? (
+            <DeclaredFormSection
+              section="details"
+              frame={(content) => <EditorSection title={t('detail.details.title')}>{content}</EditorSection>}
+            />
+          ) : null}
+
           {/* Feature 055 — operator-defined custom fields for this customer. Embedded (feature 180,
               WP-8): the bag is the host part of the page Save, one `PATCH …/custom-fields`, blocking,
               so a refused custom field writes no panel. */}
@@ -689,7 +801,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
           onCancel={(): void => setConfirming(null)}
         />
       ) : null}
-    </>
+    </DeclaredFormProvider>
   );
 }
 

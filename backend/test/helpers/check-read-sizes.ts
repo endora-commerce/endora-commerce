@@ -6933,6 +6933,31 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     sites: 38,
     sources: ['manifest-index', 'contracts-barrel'],
   },
+  'backend/scripts/check-admin-forms.ts': {
+    prefix: '[admin-forms]',
+    run: { kind: 'tsx', path: 'scripts/check-admin-forms.ts', args: [] },
+    // **`specs/193-admin-form-extensions/` T033, measured 2026-11-27 in the
+    // branch's own worktree, cut from `origin/master` that day and holding none
+    // of its files in the walked roots (`git status --ignored` empty there).**
+    // `files` is every module admin layer's index the generated registry names,
+    // every host source under those layers and under the admin application's
+    // host roots (tests excluded: a fixture rendering a form is not a host), and
+    // each deployment's overlay manifests and admin sources. `sites` is the
+    // declarations judged — field sets, forms, input controls, slots, controls
+    // and renders — and is **0** because no module declares a field set until
+    // the first adopter (WP-E1), whose merge request moves it by design.
+    // `deployment-admin` counts the overlay layers the generated deployment
+    // registries import, and is omitted rather than printed `0/0` when no
+    // deployment ships one.
+    // `specs/193-admin-form-extensions/` WP-E1: the first adopter's field set and two forms (re-recorded on a fresh worktree).
+    // `specs/193-admin-form-extensions/` WP-P1: catalog's product field set and one host source (fresh worktree).
+    // `specs/193-admin-form-extensions/` WP-E3 + WP-E2: the customer_account and project field sets and their forms (fresh worktree).
+    // `specs/193-admin-form-extensions/` WP-E4: crm's field set, two forms, two renders and `edit-form.tsx` (fresh detached worktree of 5ff6afa62).
+    files: 915,
+    sites: 17,
+    sources: ['manifest-index', 'module-admin'],
+    conditionalSources: ['deployment-admin'],
+  },
   'backend/scripts/check-admin-zones.ts': {
     prefix: '[admin-zones]',
     run: { kind: 'tsx', path: 'scripts/check-admin-zones.ts', args: [] },
@@ -12170,6 +12195,20 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     files: 139,
     sites: 949,
     sources: ['extensible-owners'],
+  },
+  // **New with `specs/192-organization-merge/` (T008, T011).** Its walk is the
+  // estate's source roots (every module root and the platform), so `files`
+  // moves with every `.ts` file the tree gains or loses. `sites` is the finer
+  // number: the persisted properties that name an Organization or a Project by
+  // the population rule, so a module gaining such a column moves it while
+  // `files` barely notices. Measured on `feat/1907-organization-merge` after
+  // `build:packages`, with `git status --porcelain` showing only the change.
+  'backend/scripts/check-merge-participation.ts': {
+    prefix: '[merge-participation]',
+    run: { kind: 'tsx', path: 'scripts/check-merge-participation.ts', args: [] },
+    files: 3046,
+    sites: 56,
+    sources: ['manifest-index'],
   },
   'backend/scripts/check-queue-names.ts': {
     prefix: '[queue-names]',

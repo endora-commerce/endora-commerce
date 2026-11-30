@@ -279,6 +279,21 @@ describe('defineModuleManifest — organization permission declarations (feature
   });
 });
 
+describe('defineModuleManifest — buyer self-service actions (193 D-300.10, #2027)', () => {
+  it('accepts a list of actions and keeps it', () => {
+    const m = manifest({ id: 'widgets', buyerSelfServiceActions: ['widget.register'] });
+    expect(m.buyerSelfServiceActions).toEqual(['widget.register']);
+  });
+
+  it('refuses a malformed action through the schema', () => {
+    expect(() => manifest({ id: 'widgets', buyerSelfServiceActions: ['register'] })).toThrow();
+  });
+
+  it('refuses one action listed twice, naming the module and the action', () => {
+    expect(() => manifest({ id: 'widgets', buyerSelfServiceActions: ['widget.register', 'widget.register'] })).toThrow(/widgets.*widget\.register/);
+  });
+});
+
 describe('defineModuleManifest — hookable actions (176 T020, FR-010)', () => {
   const declaration = { action: 'widget.create', objectType: 'widget', phases: ['beforeCommit' as const] };
 
@@ -454,6 +469,20 @@ describe('DeploymentDivergenceDeclarationSchema — commandMiddlewareOrder (189 
   });
 });
 
+describe('DivergenceDetail — form-override and form-override-grant (193 T031, FR-070)', () => {
+  it('carries the kinds an override sets and whether they are presentation only', () => {
+    const detail: DivergenceDetail = { kind: 'form-override', kinds: ['label', 'validation'], presentationOnly: false };
+    const kind: DivergenceKind = detail.kind;
+    expect(kind).toBe('form-override');
+  });
+
+  it('carries the package name a grant matches', () => {
+    const detail: DivergenceDetail = { kind: 'form-override-grant', packageName: '@acme/pim-tax' };
+    const kind: DivergenceKind = detail.kind;
+    expect(kind).toBe('form-override-grant');
+  });
+});
+
 describe('DivergenceDetail — command-middleware (189 T005, FR-034)', () => {
   it('carries the phase, id and filter', () => {
     const detail: DivergenceDetail = { kind: 'command-middleware', phase: 'observe', id: 'timing', actions: '*' };
@@ -492,5 +521,108 @@ describe('GUARD_SEAM_REGISTRATIONS (189 T068, FR-055)', () => {
     }
     // Total over the four names, and typed so that it takes nothing else.
     expectTypeOf(guardSeamReplacementFor).parameter(0).toEqualTypeOf<GuardSeamRegistration>();
+  });
+});
+
+/**
+ * `specs/193-admin-form-extensions/` T014 — the four manifest fields
+ * (`contracts/form-field-declaration.md` §2, `field-overrides.md` §1,
+ * `input-controls.md` §1), the deployment's `formOverrideGrants`
+ * (`field-overrides.md` §4) and the two divergence kinds (§5, FR-070). Every
+ * field is optional, so a manifest that declares none of them is unchanged.
+ */
+describe('defineModuleManifest — admin form extensions (193 T014)', () => {
+  const fieldSet = {
+    id: 'widget',
+    ownerModuleId: 'widgets',
+    fields: [{ key: 'name', type: 'string' as const, required: true, accepts: ['label' as const] }],
+  };
+  const form = {
+    id: 'widget.edit',
+    fieldSet: 'widget',
+    mode: 'edit' as const,
+    sections: [{ key: 'main', keys: ['name'] }],
+  };
+  const override = { target: 'widget.name', labelKey: 'forms.name.label', reason: 'Our customers call it a title.' };
+  const control = { id: 'widgets.code', outputType: 'string' as const, format: 'widgets.code' };
+
+  it('leaves all four fields absent when nothing is declared', () => {
+    const m = manifest({ id: 'widgets' });
+    expect(m.fieldSets).toBeUndefined();
+    expect(m.adminForms).toBeUndefined();
+    expect(m.formOverrides).toBeUndefined();
+    expect(m.inputControls).toBeUndefined();
+  });
+
+  it('accepts and keeps each field', () => {
+    const m = manifest({ id: 'widgets', fieldSets: [fieldSet], adminForms: [form], inputControls: [control] });
+    expect(m.fieldSets).toEqual([fieldSet]);
+    expect(m.adminForms).toEqual([form]);
+    expect(m.inputControls).toEqual([control]);
+    expect(manifest({ id: 'acme', dependencies: ['widgets'], formOverrides: [override] }).formOverrides).toEqual([override]);
+  });
+
+  it('refuses a field set owned by another module, naming both', () => {
+    expect(() => manifest({ id: 'acme', fieldSets: [fieldSet] })).toThrow(/acme.*widget.*widgets/);
+  });
+
+  it('refuses one field set or one form declared twice in one manifest', () => {
+    expect(() => manifest({ id: 'widgets', fieldSets: [fieldSet, fieldSet] })).toThrow(/widgets.*duplicate-field-set.*widget/);
+    expect(() => manifest({ id: 'widgets', adminForms: [form, form] })).toThrow(/widgets.*duplicate-form.*widget\.edit/);
+  });
+
+  it('accepts a form over another module\'s field set (FR-083)', () => {
+    const m = manifest({ id: 'widget_screens', dependencies: ['widgets'], adminForms: [form] });
+    expect(m.adminForms).toEqual([form]);
+  });
+
+  it('refuses an input control outside the declaring module\'s namespace, and one declared twice', () => {
+    expect(() => manifest({ id: 'acme', inputControls: [control] })).toThrow(/acme.*widgets\.code/);
+    expect(() => manifest({ id: 'widgets', inputControls: [{ id: 'platform.text', outputType: 'string' }] })).toThrow(/widgets.*platform\.text/);
+    expect(() => manifest({ id: 'widgets', inputControls: [control, control] })).toThrow(/widgets.*widgets\.code.*twice/);
+  });
+
+  it('refuses malformed declarations through the schemas', () => {
+    expect(() => manifest({ id: 'widgets', fieldSets: [{ ...fieldSet, fields: [] }] })).toThrow();
+    expect(() => manifest({ id: 'widgets', adminForms: [{ ...form, mode: 'view' } as never] })).toThrow();
+    expect(() => manifest({ id: 'acme', formOverrides: [{ target: 'widget.name', reason: 'x' } as never] })).toThrow();
+    expect(() => manifest({ id: 'widgets', inputControls: [{ id: 'code', outputType: 'string' }] })).toThrow();
+  });
+
+  it('caps formOverrides at 200', () => {
+    const overrides = (n: number) => Array.from({ length: n }, () => override);
+    expect(manifest({ id: 'acme', formOverrides: overrides(200) }).formOverrides).toHaveLength(200);
+    expect(() => manifest({ id: 'acme', formOverrides: overrides(201) })).toThrow();
+  });
+});
+
+describe('DeploymentDivergenceDeclarationSchema — formOverrideGrants (193 T014, field-overrides.md §4)', () => {
+  const grant = { moduleId: 'acme_forms', packageName: '@acme/forms', reason: 'Vendor-supplied labels for our tax forms.' };
+
+  it('is optional, so an existing declaration still parses and types', () => {
+    expect(DeploymentDivergenceDeclarationSchema.parse({}).formOverrideGrants).toBeUndefined();
+  });
+
+  it('accepts a reason of exactly 280 characters (D-300.16)', () => {
+    const reason = 'x'.repeat(280);
+    expect(DeploymentDivergenceDeclarationSchema.parse({ formOverrideGrants: { organization: [{ ...grant, reason }] } }).formOverrideGrants?.['organization']?.[0]?.reason).toBe(reason);
+  });
+
+  it('accepts grants per field set', () => {
+    expect(DeploymentDivergenceDeclarationSchema.parse({ formOverrideGrants: { organization: [grant] } }).formOverrideGrants).toEqual({
+      organization: [grant],
+    });
+  });
+
+  it.each([
+    ['an empty grant list', { organization: [] }],
+    ['a grant without a reason', { organization: [{ moduleId: 'acme_forms', packageName: '@acme/forms' }] }],
+    ['an empty reason', { organization: [{ ...grant, reason: '' }] }],
+    ['a malformed module id', { organization: [{ ...grant, moduleId: 'Acme' }] }],
+    ['an empty package name', { organization: [{ ...grant, packageName: '' }] }],
+    // D-300.16 (#2020): the same cap as `FieldOverride.reason`.
+    ['a reason of 281 characters', { organization: [{ ...grant, reason: 'x'.repeat(281) }] }],
+  ])('refuses %s', (_name, formOverrideGrants) => {
+    expect(() => DeploymentDivergenceDeclarationSchema.parse({ formOverrideGrants })).toThrow();
   });
 });

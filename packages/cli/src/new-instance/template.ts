@@ -2021,6 +2021,17 @@ function adminMemberPackages(input: PlanInput): {
     const declared = range(name);
     if (declared !== null) devDependencies.push([name, declared]);
   }
+  // #1955 — the React types the shell is built against (its own
+  // devDependencies), so the member's `typecheck` resolves `react` in the
+  // template's `.tsx` and in every overlay admin layer. Read off the shell, as
+  // every other range here is. They are not a build input, so a shell that
+  // declares none leaves them out rather than omitting the member.
+  for (const name of ['@types/react', '@types/react-dom'] as const) {
+    const declared = input.adminRanges.get(name);
+    if (declared !== undefined && declared.length > 0 && !declared.startsWith('workspace:')) {
+      devDependencies.push([name, declared]);
+    }
+  }
   return {
     dependencies: [...dependencies].sort(([a], [b]) => a.localeCompare(b)),
     devDependencies: devDependencies.sort(([a], [b]) => a.localeCompare(b)),
@@ -2360,13 +2371,17 @@ function adminFiles(
           // for, and the type-check reads bare core's. A file under `apps/` is
           // outside this member, so its bare imports are pointed at this
           // member's own packages: the kit's subpaths by their emitted layout, and
-          // anything else through this member's `node_modules`.
+          // anything else through this member's `node_modules`. `@types` is tried
+          // first (#1955): `react` and `react-dom` ship no types, so their own
+          // untyped `.js` would match first and the compiler would never reach
+          // `@types`; a package with its own types has no `@types` entry and
+          // falls through to the second.
           paths: {
             '@/*': ['./src/*'],
             '@endora-commerce-deployment/admin': ['./src/deployments/none.generated.ts'],
             [`${input.scope}admin-kit/*`]: [`./node_modules/${input.scope}admin-kit/dist/*/index.d.ts`],
             [`${input.scope}admin-shell`]: [`./node_modules/${input.scope}admin-shell/dist/index.d.ts`],
-            '*': ['./node_modules/*', './node_modules/@types/*'],
+            '*': ['./node_modules/@types/*', './node_modules/*'],
           },
         },
         include: ['src', '../apps/*/modules/*/admin/**/*'],

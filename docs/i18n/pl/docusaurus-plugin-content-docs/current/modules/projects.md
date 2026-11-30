@@ -475,6 +475,7 @@ sprzed wyłączenia.
 | `projects:see_all` | Wgląd we wszystkie projekty w granicach swojego dostępu, niezależnie od ustawienia modułu i wyboru samego projektu (zob. *Kto widzi projekt*). Wymaga `projects:read`; nigdy nie poszerza dostępu do organizacji. |
 | `projects:configure` | Tworzenie, edycja, duplikowanie, archiwizacja i przywracanie szablonów; dodawanie, zmiana nazwy, archiwizacja, przywracanie i usuwanie ról projektowych i powodów utraty. Wymaga `projects:read`; każdy, kto może przeglądać projekty, może odczytać szablony, role i powody utraty, aby użyć ich w projekcie. |
 | `projects:analytics` | Przeglądanie analityki projektów (zob. *Analityka*) — każdy wskaźnik liczony spośród projektów, które możesz zobaczyć. Wymaga `projects:read`. |
+| `projects:merge` | Scalanie zduplikowanego projektu z innym oraz wznawianie i anulowanie takiego scalania (zob. *Scalanie zduplikowanych projektów*). Musisz też widzieć oba projekty i mieć `projects:write`. Wymaga `projects:write`; nie ma go żadna predefiniowana rola. |
 
 Rola projektowa nie jest jednym z tych uprawnień: jej pełnienie nie nadaje
 żadnego uprawnienia (zob. *Role projektowe*).
@@ -609,6 +610,40 @@ e-maili (*Stage deadline alert*). Gdy moduł Projekty jest wyłączony, żaden
 alert nie jest wysyłany ani zużywany: alert przypadający na ten dzień wyjdzie,
 gdy moduł zostanie włączony ponownie tego samego dnia.
 
+### Pola niestandardowe notatki
+
+Operator dodaje do notatek własne pola — na przykład **Typ** z wyborem
+*telefon*, *spotkanie* i *e-mail* — na ekranie **Pola niestandardowe**
+(`/custom-fields`), gdzie *Notatka projektu* jest jednym z typów rekordów.
+Każde pole ma typ (tekst, liczba, tak/nie, data, jeden wybór albo kilka) i może
+być wymagane. Nie trzeba niczego programować.
+
+- Pola są pod treścią, gdy piszesz notatkę, i w formularzu notatki, gdy
+  edytujesz własną. Każda notatka pokazuje swoje wartości w jednym wierszu pod
+  treścią. Pola są oferowane, a ich wartości pokazywane, administratorowi,
+  który może też przeglądać pola niestandardowe (`custom_fields:read`).
+- Wartość niezgodna z polem — puste pole wymagane, liczba, która nie jest
+  liczbą, wybór spoza listy — jest odrzucana, a pole zostaje wskazane; notatka
+  nie jest zapisywana. Pole wymagane jest wymagane przy każdej nowej notatce,
+  także napisanej przez API albo przez integrację.
+- Edycja notatki zmienia tylko te pola, które zmieniłeś; pozostałe zachowują
+  swoje wartości.
+- **Wiadomość** nie ma pól: wiadomość wysłana z wartościami jest odrzucana.
+- Historia zmian projektu podaje nazwy pól, które notatka otrzymała albo
+  zmieniła, nigdy ich wartości — dziennik audytu platformy nie jest prowadzony
+  osobno dla każdej organizacji.
+- Gdy moduł Projekty jest wyłączony, *Notatka projektu* nie jest oferowana na
+  ekranie pól niestandardowych; jej pola i wszystkie wartości są zachowane i
+  wracają razem z modułem.
+
+Dla programistów: typ encji to `project_note`. Wartości to `customFieldValues`
+w `POST` i `PATCH /api/v1/admin/projects/:id/comments…` oraz w każdym
+komentarzu zwracanym przez API administracyjne; `projectCommandPort.addComment`
+przyjmuje je tak samo jak trasa, a `projectReadPort.listNotes` zwraca je przy
+każdej notatce. Ponieważ notatka jest hostem pól niestandardowych,
+zainstalowany moduł może też rozszerzyć `projects.ProjectComment` tabelą
+poboczną.
+
 ## Pola niestandardowe
 
 Operator dodaje do projektów własne pola — region budowy, numer umowy,
@@ -694,6 +729,57 @@ oznacza te same dni, za które liczone są wskaźniki.
 Gdy moduł Projekty jest wyłączony, ekranu i jego pozycji w menu bocznym nie
 ma, a wskaźniki nie są udostępniane.
 
+## Scalanie zduplikowanych projektów
+
+Gdy dwóch handlowców otworzyło ten sam przetarg jako dwa projekty, scal
+duplikat z projektem, który zostaje. Otwórz projekt, który zostaje, i wybierz
+**Scal duplikat…** albo użyj akcji **Scal projekty** w palecie poleceń
+(⌘K / CTRL+K) i najpierw wybierz projekt do zachowania. Potrzebujesz
+uprawnienia **Scalanie zduplikowanych projektów** (`projects:merge`) i musisz
+widzieć oba projekty oraz móc je edytować.
+
+Scalanie ma trzy kroki:
+
+1. **Wybierz duplikat.** Lista pokazuje projekty, które widzisz, poza tym
+   projektem; projekt już scalony nigdy nie jest proponowany.
+2. **Przejrzyj i wybierz wartości.** Podgląd pokazuje, co przejdzie do
+   projektu, który zostaje, z podziałem na obszary — komentarze, załączniki,
+   powiązania, zadania, odwołania — oraz każdą różniącą się wartość: tytuł,
+   opis, wartość, datę rozpoczęcia i to, kto widzi projekt. Domyślnie wybrana
+   jest wartość projektu, który zostaje; pusta przyjmuje wartość duplikatu. Pola
+   niestandardowe są proponowane w ten sam sposób. Etapy, stan i przebieg
+   projektu, który zostaje, nigdy nie są proponowane: scalanie nie łączy dwóch
+   przebiegów.
+3. **Potwierdź.** Zaznacz, że scalenia nie można cofnąć, i rozpocznij je. Gdy
+   duplikat jest przypisany do organizacji, do których projekt, który zostaje,
+   nie jest, uzyskają one do niego dostęp — ich użytkownicy będą go widzieć.
+   Podgląd je wymienia, a ty potwierdzasz to osobno.
+
+Co dzieje się z rekordami duplikatu:
+
+| Rekordy | Co się dzieje |
+| --- | --- |
+| Komentarze (notatki i wiadomości) i ich odwołania | Przechodzą do projektu, który zostaje, i pojawiają się w jego wątku w kolejności napisania. Przeczytane wiadomości pozostają przeczytane. |
+| Załączniki | Przechodzą; plik, który projekt, który zostaje, już ma, nie jest dołączany drugi raz. |
+| Podpięte zamówienia, zapytania ofertowe i szanse sprzedaży | Przechodzą — dokument należy do jednego projektu. |
+| Organizacje, członkowie i osoby z dostępem | Dodawane do projektu, który zostaje, tam gdzie ich brakuje; osoba będąca członkiem obu zachowuje rolę z projektu, który zostaje. |
+| Zadania | Przechodzą do projektu, który zostaje, do jego etapu o tej samej nazwie; zadanie z etapu, którego tam nie ma, trafia do bieżącego etapu. |
+| Odwołania do duplikatu w tekstach innych projektów, zadań i szans sprzedaży | Prowadzą do projektu, który zostaje. Same teksty nie są zmieniane: wzmianka o duplikacie jest wyświetlana jako projekt, który zostaje. |
+| Etapy, historia etapów, przejścia, zmiany wartości i alerty o terminach | Zostają przy duplikacie. |
+
+W trakcie scalania duplikatu nie można zmieniać. Po zakończeniu duplikat jest
+**zarchiwizowany**: nie pojawia się na liście, w polach wyboru, w wyszukiwaniu
+ani w analityce, a jego strona — nadal dostępna do odczytu, z własną historią
+etapów — informuje *Scalono z …* i prowadzi do projektu, który zostaje. Każda
+zmiana zarchiwizowanego projektu jest odrzucana. Każde scalanie ma własną
+stronę (**Scalenia projektów** w palecie, `/projects/merges`) z postępem;
+scalanie, które **wymaga uwagi**, jest tam na początku listy, z przyciskiem
+**Wznów**. Scalanie można anulować tylko, zanim jakikolwiek rekord zostanie
+przeniesiony.
+
+Gdy moduł Projekty jest wyłączony, scalanie projektów nie istnieje: nie ma
+akcji, ekranu ani API.
+
 ## Dla programistów
 
 ### API
@@ -716,9 +802,9 @@ odczytaj projekt ponownie.
 | `GET /api/v1/admin/projects` | `projects:read` | Strona projektów oraz liczba projektów widocznych dla wywołującego: `{ items, nextCursor, total }`. Filtry: `state` (powtarzalny), `organizationId`, `memberId` (identyfikator administratora lub `me`), `roleId`, `templateId`, `stageName` (nazwa bieżącego etapu), `q` (numer lub tytuł), `sort` (`createdAt` — domyślnie, `value` albo `deadline` — termin bieżącego etapu; projekty bez wartości lub terminu są zawsze na końcu), `order` (`asc` lub `desc`, domyślnie `desc`), `cursor`, `limit` (najwyżej 100) oraz `customFieldFilters` — pola niestandardowe oznaczone jako filtry listy, jako JSON, w kształcie przyjmowanym przez listy zamówień, zapytań ofertowych i szans sprzedażowych; pole, którego lista nie oferuje, to `400` `CUSTOM_FIELD_FILTER_UNAVAILABLE` z jego nazwą. |
 | `GET /api/v1/admin/projects/custom-field-filters` | `projects:read` | `{ data: CustomFieldListFilterField[] }` — pola niestandardowe projektów oznaczone jako filtry listy. |
 | `GET`, `POST /api/v1/admin/projects/list-views`; `PATCH`, `DELETE …/list-views/:id` | `projects:read` | Zapisane widoki listy: twoje własne i każdy udostępniony. Widok to `{ name, shared, filters, sort }`; `filters` zawiera parametry adresu listy. `409` `PROJECT_SAVED_VIEW_NAME_TAKEN` dla nazwy, której już używasz. |
-| `POST /api/v1/admin/projects` | `projects:write` | `201` `{ data: ProjectDetail }`. Bez `templateId` pole `stages` jest wymagane; z nim struktura szablonu jest kopiowana, a `stages` jest odrzucane (`422`), zaś nieznany lub zarchiwizowany szablon to `422` `PROJECT_TEMPLATE_NOT_FOUND`. `customFieldValues` jest sprawdzane względem pól niestandardowych projektu także wtedy, gdy go brak — brak pola wymaganego to `422` `CUSTOM_FIELD_VALUE_INVALID`, po jednym problemie na pole, z kluczem pola w `path`. |
-| `GET /api/v1/admin/projects/:id` | `projects:read` | `{ data: ProjectDetail }` albo `404` `PROJECT_NOT_FOUND` — tak samo dla projektu, który nie istnieje, jak dla takiego, którego wywołujący nie może zobaczyć. |
-| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Tytuł, opis, wartość, data rozpoczęcia, `visibility` (`inherit`, `everyone` albo `members_and_listed`) i `viewerIds` (cała lista dopisanych osób — widzą one projekt bez względu na `visibility`; panel administracyjny dopisuje osoby tylko przy `members_and_listed`), razem z `version`; `409` `PROJECT_CHANGED`, gdy projekt zmienił się od odczytu, `422` `PROJECT_MEMBER_INVALID` dla nowo dopisanej osoby, która nie jest aktywnym administratorem. Zmiana tego, kto widzi projekt, trafia do dziennika zdarzeń osobno od zmiany treści (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` wymienia pola, które zmienia — pozostałe zachowują wartości, `null` czyści pole — i jest odrzucane tak jak przy tworzeniu; trafia do dziennika zdarzeń osobno (`projects.project.custom_fields_update`). |
+| `POST /api/v1/admin/projects` | `projects:write` | `201` `{ data: ProjectDetail }`. Bez `templateId` pole `stages` jest wymagane; z nim struktura szablonu jest kopiowana, a `stages` jest odrzucane (`422`), zaś nieznany lub zarchiwizowany szablon to `422` `PROJECT_TEMPLATE_NOT_FOUND`. `customFieldValues` jest sprawdzane względem pól niestandardowych projektu także wtedy, gdy go brak — brak pola wymaganego to `422` `CUSTOM_FIELD_VALUE_INVALID`, po jednym problemie na pole, z kluczem pola w `path`. `extensions` niesie wartości pól, które inne moduły dodają do formularza (*Pola na formularzach projektu* niżej). |
+| `GET /api/v1/admin/projects/:id` | `projects:read` | `{ data: ProjectDetail }` albo `404` `PROJECT_NOT_FOUND` — tak samo dla projektu, który nie istnieje, jak dla takiego, którego wywołujący nie może zobaczyć. `?extensions=<moduleId>[,…]` dodaje `extensions`: dla każdego wskazanego modułu, który udostępnia projekt w odczytach administracyjnych, jego wartości albo `null`; moduł wyłączony lub nieudostępniający tu niczego jest pomijany. |
+| `PATCH /api/v1/admin/projects/:id` | `projects:write` | Tytuł, opis, wartość, data rozpoczęcia, `visibility` (`inherit`, `everyone` albo `members_and_listed`) i `viewerIds` (cała lista dopisanych osób — widzą one projekt bez względu na `visibility`; panel administracyjny dopisuje osoby tylko przy `members_and_listed`), razem z `version`; `409` `PROJECT_CHANGED`, gdy projekt zmienił się od odczytu, `422` `PROJECT_MEMBER_INVALID` dla nowo dopisanej osoby, która nie jest aktywnym administratorem. Zmiana tego, kto widzi projekt, trafia do dziennika zdarzeń osobno od zmiany treści (`projects.project.visibility_set`, `projects.project.viewers_set`). `customFieldValues` wymienia pola, które zmienia — pozostałe zachowują wartości, `null` czyści pole — i jest odrzucane tak jak przy tworzeniu; trafia do dziennika zdarzeń osobno (`projects.project.custom_fields_update`). `extensions` trafia wyłącznie do `projects.project.update`; body, które je zawiera, uruchamia to polecenie także wtedy, gdy nie wymienia żadnego innego pola, co przesuwa `version`. `?extensions=` działa jak przy `GET`. |
 | `DELETE /api/v1/admin/projects/:id` | `projects:write` | `204`; `409` `PROJECT_HAS_LINKS`, dopóki są podpięte dokumenty. |
 | `GET /api/v1/admin/projects/lookups/organizations` | `projects:read` | `{ data: { id, name }[] }` — organizacje, do których wywołujący ma dostęp, według nazwy (`q`) albo jedna według `id`; najwyżej `limit` (50). |
 | `GET /api/v1/admin/projects/lookups/admin-users` | `projects:read` | `{ data: { id, name, email }[] }` — aktywni administratorzy według imienia i nazwiska lub adresu e-mail (`q`) albo jeden według `id`; najwyżej `limit` (50). |
@@ -741,9 +827,9 @@ odczytaj projekt ponownie.
 | `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED`, gdy moduł danego rodzaju jest wyłączony; `403` bez kodu odczytu właściciela; `404` `PROJECT_RECORD_NOT_FOUND` dla dokumentu, który nie istnieje lub jest poza zasięgiem wywołującego; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` dla dokumentu organizacji, której projekt nie ma; `409` `PROJECT_RECORD_ALREADY_LINKED`, którego `details.project` (`{ id, number, title }`) wskazuje projekt zawierający dokument tylko wywołującemu, który może ten projekt zobaczyć. |
 | `DELETE /api/v1/admin/projects/:id/links/:linkId` | `projects:write` | `204`; `404` dla powiązania innego projektu albo nieistniejącego. |
 | `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary }` — projekt, do którego należy `order`, `quote_request`, `opportunity` lub `task` (przez swój kontekst); `404` `PROJECT_NOT_FOUND` jednakowo dla dokumentu spoza projektów i dla dokumentu z projektu, którego wywołujący nie może zobaczyć. Wymaga też kodu odczytu danego rodzaju (`403`) i włączonego modułu (`503`). |
-| `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, od najstarszych, bez usuniętych notatek; każdy z `references` — tym, co jego tokeny oznaczają dla czytającego. |
-| `POST /api/v1/admin/projects/:id/comments` | `projects:write` | `{ kind, body }` → `201` `{ data: ProjectComment }`. Wiadomość powiadamia każdego członka, który może widzieć projekt, oprócz autora; nowo wspomniana osoba, która może go widzieć, dostaje jedno powiadomienie. |
-| `PATCH /api/v1/admin/projects/:id/comments/:commentId`, `DELETE …` | `projects:write` | Notatka — tylko przez autora; dla kogokolwiek innego `403` `PROJECT_NOTE_NOT_AUTHOR`; wiadomość — nigdy, `409` `PROJECT_MESSAGE_IMMUTABLE`. `DELETE` zachowuje wiersz, oznaczony. |
+| `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, od najstarszych, bez usuniętych notatek; każdy z `references` — tym, co jego tokeny oznaczają dla czytającego — i z `customFieldValues` (`{}` dla wiadomości). |
+| `POST /api/v1/admin/projects/:id/comments` | `projects:write` | `{ kind, body, customFieldValues? }` → `201` `{ data: ProjectComment }`; wartości tylko dla notatki. Wiadomość powiadamia każdego członka, który może widzieć projekt, oprócz autora; nowo wspomniana osoba, która może go widzieć, dostaje jedno powiadomienie. |
+| `PATCH /api/v1/admin/projects/:id/comments/:commentId`, `DELETE …` | `projects:write` | `PATCH` przyjmuje `{ body, customFieldValues? }`, wartości scalane klucz po kluczu. Notatka — tylko przez autora; dla kogokolwiek innego `403` `PROJECT_NOTE_NOT_AUTHOR`; wiadomość — nigdy, `409` `PROJECT_MESSAGE_IMMUTABLE`. `DELETE` zachowuje wiersz, oznaczony. |
 | `POST /api/v1/admin/projects/:id/messages/read` | `projects:read` | `{ throughMessageId }` → `{ data: { unreadMessageCount } }`; znacznik przeczytania wywołującego, który przesuwa się tylko do przodu. Nie trafia do dziennika zmian. |
 | `GET /api/v1/admin/projects/:id/attachments` | `projects:read` | `{ data: ProjectAttachment[] }`, każdy z odnośnikiem do pobrania ważnym przez kilka minut. |
 | `POST /api/v1/admin/projects/:id/attachments/upload` | `projects:write` | `multipart/form-data` z jedną częścią `file` → `201`; zapisany jako prywatny, potem dołączony — plik, którego nie udało się dołączyć, jest wycofywany. `415` dla treści aktywnej lub typu odrzucanego przez bibliotekę, `413` `PROJECT_ATTACHMENT_TOO_LARGE` powyżej 25 MB oraz własny limit rozmiaru biblioteki. |
@@ -862,11 +948,36 @@ Trzy rzeczy, o których warto wiedzieć, podpinając się pod te zapisy:
   wszystkich jego organizacji, więc odbiorca przypięty do jednej z nich nie
   mógłby odczytać projektu. Każdy odbiorca `afterCommit` projektu działa w
   zakresie systemowym.
-- **Dane rozszerzeń przekazuje tylko kod po stronie serwera.** Żadne body
-  ścieżki nie zawiera `extensions`; zawiera je ostatni argument każdej metody
-  `projectCommandPort` (zob. *Zapis projektów z innego modułu*). W
+- **Dane rozszerzeń.** Body administracyjnych `POST` i `PATCH` zawierają
+  `extensions` — wartości pól, które inne moduły dodają do formularzy: `POST`
+  przekazuje je do `projects.project.create`, a `PATCH` wyłącznie do
+  `projects.project.update`. `PATCH` z `extensions` uruchamia
+  `projects.project.update` także wtedy, gdy nie wymienia żadnego innego pola:
+  bierze blokadę projektu, sprawdza i przesuwa `version` i przekazuje hookom
+  `changedFields: []`. `extensions` zawiera też ostatni argument każdej metody
+  `projectCommandPort` (zob. *Zapis projektów z innego modułu*); w
   `setOrganizations` trafiają one do każdego `organization_add` i
   `organization_remove`.
+
+### Pola na formularzach projektu
+
+*Nowy projekt* jest zadeklarowanym formularzem administracyjnym,
+`project.create`, nad zestawem pól `project` (`PROJECT_FIELD_SET` i
+`PROJECT_FORMS` w `@endora-commerce/contracts`). Inny moduł może dodać do niego
+własne pole, a wdrożenie lub operator może zmienić etykietę, objaśnienie lub
+położenie pola projektu, bez edycji tego modułu.
+
+- **Klucze**: `templateId`, `title`, `organizationIds`, `value`, `startOn`,
+  `description` i `visibility`, w dwóch sekcjach: `details` (wszystkie poza
+  ostatnim) i `visibility`. `viewerIds` jest kluczem, którego nie ma na żadnym
+  formularzu. Etapy, członkowie i pola niestandardowe nie są kluczami.
+- **Tylko prezentacja.** Każde pole przyjmuje etykietę, tekst pomocy i
+  położenie; `templateId` i `title` także tekst zastępczy. Żadne nie przyjmuje
+  reguły walidacji, warunku ani uprawnienia do zapisu: dane hooków projektu nie
+  niosą wartości, względem których serwer mógłby je sprawdzić.
+- **Zapis**: pole dodane do formularza zapisuje się przez
+  `projects.project.create` i `projects.project.update`; podepnij hook pod jedno
+  z nich. Pola samej strony projektu nie są jeszcze zadeklarowane.
 
 Każdy inny zapis modułu też jest poleceniem i **nie** jest zadeklarowany jako
 dostępny dla hooków — hook zarejestrowany na jednej z tych akcji jest odrzucany
@@ -903,7 +1014,7 @@ jego zadań wymagają tego uprawnienia obok `tasks:write`; przeniesienie zadania
 między etapami projektu — nie.
 
 Moduł odczytuje i zapisuje zadania wyłącznie przez `taskReadPort` i
-`taskWritePort`, po ustaleniu, że moduł Zadania jest obecny (krawędzie
+`taskCommandPort`, po ustaleniu, że moduł Zadania jest obecny (krawędzie
 `degrades-without`). Zadania etapu są tworzone po zatwierdzeniu własnej
 transakcji przejścia, każde przez osobne audytowane polecenie
 `tasks.task.create`, każde z identyfikatorem definicji zadania etapu jako
@@ -1070,8 +1181,14 @@ przez `lazyPort` i deklaruj krawędź jako `degrades-without` ze zdaniem
 | `findByIds(ids)` | Projekty o podanych `ids`, w dowolnej kolejności; identyfikator projektu, którego wywołujący nie może zobaczyć albo który nie istnieje, jest pomijany. |
 | `search({ q, limit })` | Projekty, których numer lub tytuł zawiera `q`, od najnowszych, najwyżej `limit` (nie więcej niż 20). |
 | `listNotes({ organizationId?, authorAdminUserId?, createdFrom?, createdBefore?, cursor?, limit })` | Notatki zapisane przy projektach, od najstarszej, jako `{ items, nextCursor }`, najwyżej `limit` (nie więcej niż 100) na stronę. Każdy element to `ProjectNoteRecord` — `id`, `projectId`, `organizationIds`, `author` (`id`, `name`), `body`, `createdAt`, `editedAt`. |
+| `previewMerge(survivorId, { loserId })` | Co zrobiłoby scalenie `loserId` z `survivorId`: każda odmowa, co przeniósłby każdy moduł i różniące się wartości. Niczego nie zapisuje. Wywołujący musi widzieć oba projekty, inaczej odpowiedź to `404` `PROJECT_NOT_FOUND`. |
+| `resolveMerged(id)` | Identyfikator projektu, z którym scalono `id`, albo samo `id` — o to pyta kod wyświetlający `[[project:<id>]]`, zanim odczyta projekt. |
+| `getMerge(mergeId)` | Jedno scalanie projektów z jego krokami albo `null` — także gdy wywołujący nie widzi obu projektów. |
 
-Wszystkie pięć metod odpowiada w imieniu wywołującego, przez `ProjectAccess` w jego
+Scalony (zarchiwizowany) projekt zwraca tylko `findById`, z ustawionymi
+`mergedIntoProjectId`, `mergedAt` i `mergeId`; pozostałe metody go pomijają.
+
+Wszystkie metody odpowiadają w imieniu wywołującego, przez `ProjectAccess` w jego
 własnym kontekście dzierżawy: projekt, który nie istnieje, projekt poza
 zasięgiem wywołującego i projekt, którego nie może on zobaczyć, to ten sam
 `null` — albo zostają pominięte. Odpowiedź jest zwykłym obiektem, nigdy encją.
@@ -1097,6 +1214,47 @@ albo niepoprawna data kończą się odmową `422 VALIDATION_FAILED`.
 sekwencji numerów: kolejny numer `PRJ-…` dla kodu, który zapisuje projekty bez
 polecenia (Command), na przykład dla kompozycji demo; jeden format i jedna
 sekwencja, niezależnie od tego, kto tworzy projekt.
+
+### Scalanie projektów
+
+`projects` jest **gospodarzem** typu rekordu `project` w platformowym
+mechanizmie scalania (`specs/192-organization-merge/`, ten sam mechanizm co
+przy scalaniu organizacji). Manifest deklaruje `merge.hosts: [{ type: 'project' }]`;
+platforma wykonuje fazy `structure` → `records` → `finalize`.
+
+| Trasa | Uprawnienie | Co robi |
+| --- | --- | --- |
+| `POST /api/v1/admin/projects/:id/merge-preview` `{ loserId }` | `projects:merge` | Podgląd; `:id` to projekt, który zostaje. |
+| `POST /api/v1/admin/projects/:id/merges` `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true, acknowledgedOrganizationIds? }` | `projects:merge` | Rozpoczyna scalanie; `202` ze scalaniem. Bez potwierdzenia `422` `RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED`. Każda organizacja z `organizationsGainingAccess` w podglądzie musi być w `acknowledgedOrganizationIds`, w stanie z chwili startu, inaczej `422` `PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED` z `details.organizationIds`. |
+| `GET /api/v1/admin/project-merges[?state=&projectId=]` | `projects:merge` | Scalenia, których oba projekty wywołujący widzi. |
+| `GET /api/v1/admin/project-merges/:mergeId` | `projects:read` | Jedno scalanie z krokami. |
+| `POST /api/v1/admin/project-merges/:mergeId/resume` / `cancel` `{ expectedVersion }` | `projects:merge` | Wznawia scalanie wymagające uwagi; anuluje scalanie, zanim jakikolwiek rekord został przeniesiony. |
+
+Każda trasa wymaga też, aby wywołujący widział oba projekty i miał
+`projects:write`; projekt, którego nie widzi, daje `404` `PROJECT_NOT_FOUND`.
+Zapis dotyczący zarchiwizowanego projektu daje `409` `PROJECT_MERGED` z
+`details.survivorId`; zapis dotyczący projektu w trakcie scalania daje `409`
+`RECORD_MERGE_IN_PROGRESS`. Projekt scalony wcześniej z duplikatem po
+zakończeniu scalania wskazuje na projekt, który zostaje, więc wskaźnik nigdy nie
+ma więcej niż jednego kroku.
+
+Audytowane polecenia (Command), każde zapisywane przy projekcie, który
+zostaje, z identyfikatorem scalania i nigdy z wartością:
+`projects.project.merge.start` (z hookami — wdrożenie może zawetować
+scalanie), `projects.project.merge.cancel`, `projects.project.merge.resume`,
+`projects.project.merge.structure` (suma organizacji, członków i osób z
+dostępem), `projects.project.merge_reassign` (powiązania, komentarze,
+załączniki, odwołania, znaczniki przeczytania) i
+`projects.project.merge.finalize` (wybrane wartości, wskaźnik archiwum i
+zdarzenie). Dwa inne moduły przenoszą własne wiersze w fazie `records`, własnymi
+poleceniami: `tasks` (`task.merge_move_context` — kontekst zadania, bez etapu,
+oraz odwołania w zadaniach) i `crm` (`crm.opportunity_reference.merge_reassign`
+— odwołania w tekstach szans sprzedaży).
+
+`project.merged.v1` — `{ projectId, mergedProjectId, mergeId, mergedAt, source }`,
+same identyfikatory — jest publikowane raz dla każdego zakończonego scalania i
+dostępne jako typ zdarzenia webhooka. Projekt nie należy do jednej organizacji,
+więc trafia do subskrypcji webhooków obejmujących całą platformę.
 
 ### Zapis projektów z innego modułu
 
@@ -1128,7 +1286,7 @@ audytu, hooki poleceń i wszystko, co następuje po zapisie, jest takie samo:
 | `reopen(id, options?)` | `projects.project.reopen` | `POST /api/v1/admin/projects/:id/reopen` |
 | `link(id, { kind, recordId }, options?)` | `projects.project.link_add` | `POST /api/v1/admin/projects/:id/links` |
 | `unlink(id, linkId, options?)` | `projects.project.link_remove` | `DELETE /api/v1/admin/projects/:id/links/:linkId` |
-| `addComment(id, { kind, body }, options?)` | `projects.project.note_add`, `.message_add` | `POST /api/v1/admin/projects/:id/comments` |
+| `addComment(id, { kind, body, customFieldValues? }, options?)` | `projects.project.note_add`, `.message_add` | `POST /api/v1/admin/projects/:id/comments` |
 | `delete(id, options?)` | `projects.project.delete` | `DELETE /api/v1/admin/projects/:id` |
 
 Większość metod zwraca projekt jako `ProjectRecord`, odczytany po zapisie.
@@ -1208,3 +1366,10 @@ liczba i odczyt po identyfikatorze w module albo zawiera jej predykat SQL, albo
 zaczyna od projektu, który ona zwróciła, a własny test modułu odrzuca odczyt
 tabeli projektu w każdym innym miejscu. Kod dodawany do tego modułu odczytuje
 projekty przez nią.
+
+## Po scaleniu organizacji {#when-organizations-are-merged}
+
+Projekty, w których uczestniczy duplikat, wymieniają w zamian organizację, która zostaje, bez
+powtórzeń, a powiązania z zamówieniami, zapytaniami ofertowymi i szansami sprzedaży duplikatu
+przechodzą razem z nią. Zobacz *Scalanie zduplikowanych organizacji* w dokumentacji modułu
+Organizacje.

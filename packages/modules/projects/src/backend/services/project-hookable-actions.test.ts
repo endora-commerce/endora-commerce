@@ -44,6 +44,7 @@ import { Project } from '../entities/project.entity.js';
 import { ProjectOrganization } from '../entities/project-organization.entity.js';
 import { ProjectStage } from '../entities/project-stage.entity.js';
 import { ProjectStageMove } from '../entities/project-stage-move.entity.js';
+import { makeProjectMergeStartCommand } from '../commands/project-merge-start.command.js';
 import { MoveService, type MoveServiceDeps } from './move-service.js';
 import { PROJECTS_AUDIT_KEYS } from './project-audit-state.js';
 import { ProjectService, type ProjectServiceDeps } from './project-service.js';
@@ -314,7 +315,7 @@ const createBody: CreateProjectBody = {
 } as CreateProjectBody;
 
 describe('projects lists its hookable actions in its manifest', () => {
-  it('lists the eight refs, for both phases', () => {
+  it('lists the eight refs and the merge start, for both phases', () => {
     expect(manifest.hookableActions?.map((declaration) => declaration.action)).toEqual(
       Object.values(PROJECTS).map((ref) => ref.action),
     );
@@ -430,6 +431,96 @@ describe('a present hook runs on each declared action, with ids, codes and field
     expect(recording.calls.map((call) => [call.action, call.data])).toEqual([
       ['projects.project.reopen', { projectId: PROJECT_ID, stageId: STAGE_A, previousState: 'lost' }],
     ]);
+  });
+});
+
+describe('extensions on the edit go to projects.project.update alone (`specs/193-admin-form-extensions/` D-300.65, D-300.66)', () => {
+  const slice = { erpCode: `${SENTINEL}ERP` };
+
+  it('an extensions-only edit runs the update: changedFields [], the lock taken and the version advanced', async () => {
+    const { recording, hooks } = onEveryAction((ctx) => ctx.noteAuditChanges(['x_acme_erp_erp_code']));
+    const h = harness(hooks);
+
+    await asAdmin(() => h.projects.update(PROJECT_ID, { version: 3, extensions: { [HOOK_MODULE]: slice } }, 'en'));
+
+    expectDeclared(h.commands, PROJECTS.update);
+    expect(recording.calls.map((call) => [call.action, call.data, call.extension])).toEqual([
+      ['projects.project.update', { projectId: PROJECT_ID, changedFields: [] }, slice],
+    ]);
+    expect(h.w.project.version).toBe(4);
+    // One entry, the update's: nothing else ran.
+    expect(h.audits).toHaveLength(1);
+    const entry = h.audits.find((candidate) => candidate['action'] === 'projects.project.update');
+    expect(entry?.['stateAfter']).toMatchObject({ extensions: { [HOOK_MODULE]: { changedFields: ['x_acme_erp_erp_code'] } } });
+  });
+
+  it('an empty envelope runs the update too, and advances the version', async () => {
+    const { recording, hooks } = onEveryAction();
+    const h = harness(hooks);
+    await asAdmin(() => h.projects.update(PROJECT_ID, { version: 3, extensions: {} }, 'en'));
+    expect(recording.calls.map((call) => call.action)).toEqual(['projects.project.update']);
+    expect(h.w.project.version).toBe(4);
+  });
+
+  it('holds the body’s version: a stale one is refused before any hook runs', async () => {
+    const { recording, hooks } = onEveryAction();
+    const h = harness(hooks);
+    const error = await asAdmin(() => h.projects.update(PROJECT_ID, { version: 2, extensions: { [HOOK_MODULE]: slice } }, 'en')).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ statusCode: 409, code: 'PROJECT_CHANGED' });
+    expect(recording.calls).toEqual([]);
+    expect(h.w.project.version).toBe(3);
+  });
+
+  it('hands the envelope to the update only, never to the custom-field write that follows it', async () => {
+    const { recording, hooks } = onEveryAction();
+    const h = harness(hooks);
+    await asAdmin(() =>
+      h.projects.update(PROJECT_ID, { version: 3, customFieldValues: { investor: 'x' }, extensions: { [HOOK_MODULE]: slice } }, 'en'),
+    );
+    expect(recording.calls.map((call) => [call.action, call.extension])).toEqual([
+      ['projects.project.update', slice],
+      ['projects.project.custom_fields_update', undefined],
+    ]);
+    expect(h.commands.find((command) => command.action === 'projects.project.custom_fields_update')?.extensions).toBeUndefined();
+  });
+
+  it('a slot hook’s refusal on the update leaves the custom fields and the visibility as they were', async () => {
+    const vetoed = Object.assign(new Error('The ERP code is taken.'), { statusCode: 422, code: 'FIELD_SLOT_INPUT_INVALID' });
+    const recording = recordingCommandHooks();
+    const h = harness([
+      {
+        moduleId: HOOK_MODULE,
+        entries: [
+          recording.on(PROJECTS.update, {
+            then: () => {
+              throw vetoed;
+            },
+          }),
+        ],
+      },
+    ]);
+    const error = await asAdmin(() =>
+      h.projects.update(
+        PROJECT_ID,
+        { version: 3, customFieldValues: { investor: 'changed' }, visibility: 'everyone', extensions: { [HOOK_MODULE]: slice } },
+        'en',
+      ),
+    ).catch((e: unknown) => e);
+    expect(error).toBe(vetoed);
+    expect(h.w.project.customFieldValues).toEqual({ investor: `${SENTINEL}CF` });
+    expect(h.w.project.visibility).toBe('inherit');
+    expect(h.w.project.version).toBe(3);
+    expect(h.audits).toEqual([]);
+  });
+
+  it('runs no Command for an edit that names nothing and carries no extensions, as before', async () => {
+    const { recording, hooks } = onEveryAction();
+    const h = harness(hooks);
+    await asAdmin(() => h.projects.update(PROJECT_ID, { version: 3 }, 'en'));
+    expect(recording.calls).toEqual([]);
+    expect(h.w.project.version).toBe(3);
   });
 });
 
@@ -558,7 +649,9 @@ describe('an afterCommit handler is delivered through the outbox', () => {
     await asAdmin(() => h.moves.close(PROJECT_ID, { outcome: 'completed', version: 6 }, 'en'));
     await asAdmin(() => h.moves.reopen(PROJECT_ID, { version: 7 }, 'en'));
 
-    expect(new Set(h.outbox.map((row) => row['action']))).toEqual(new Set(Object.values(PROJECTS).map((ref) => ref.action)));
+    // The merge start is the merge's own Command, held below (`specs/192-organization-merge/` FR-061).
+    const written = Object.values(PROJECTS).filter((ref) => ref !== PROJECTS.mergeStart);
+    expect(new Set(h.outbox.map((row) => row['action']))).toEqual(new Set(written.map((ref) => ref.action)));
     for (const row of h.outbox) expect(row['organizationId'], String(row['action'])).toBeNull();
   });
 
@@ -582,5 +675,31 @@ describe('an afterCommit handler is delivered through the outbox', () => {
 
     expect(h.outbox).toEqual([]);
     expect(h.w.project.state).toBe('completed');
+  });
+});
+
+describe('projects.project.merge.start is hookable (`specs/192-organization-merge/` FR-061)', () => {
+  it('declares its data and outbox data, ids and a source code only — none pinned to an Organization', () => {
+    const command = makeProjectMergeStartCommand(
+      { recordMerge: () => ({}) as never, assertVisibleUnderLock: async () => undefined },
+      {
+        mergeId: '00000000-0000-4000-8000-000000192f11',
+        survivorId: PROJECT_ID,
+        loserId: '00000000-0000-4000-8000-000000192f12',
+        fieldChoices: { title: 'loser' },
+        customFieldChoices: {},
+        source: 'erp_connector',
+        participantCounts: {},
+        acknowledgedOrganizationIds: [],
+      },
+    );
+    expectHookableCommand(command, PROJECTS.mergeStart, { result: {} as never, sentinels: [SENTINEL] });
+    expect(command.hookData?.({} as never)).toEqual({
+      projectId: PROJECT_ID,
+      mergeId: '00000000-0000-4000-8000-000000192f11',
+      survivorId: PROJECT_ID,
+      loserId: '00000000-0000-4000-8000-000000192f12',
+      source: 'erp_connector',
+    });
   });
 });

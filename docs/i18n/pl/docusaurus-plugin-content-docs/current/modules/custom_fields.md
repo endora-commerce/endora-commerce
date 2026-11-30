@@ -21,6 +21,8 @@ rodzaju.
 | Szanse sprzedażowe | gdy moduł `crm` jest włączony | tak — lista szans sprzedażowych |
 | Projekty | gdy moduł `projects` jest włączony | tak — lista projektów |
 | Zadania | gdy moduł `tasks` jest włączony | tak — lista zadań |
+| Notatki szans sprzedażowych | gdy moduł `crm` jest włączony | nie |
+| Notatki projektów | gdy moduł `projects` jest włączony | nie |
 | Organizacje | zawsze | tak — lista organizacji |
 | Klienci | zawsze | tak — lista klientów |
 | Kategorie | zawsze | nie |
@@ -29,7 +31,8 @@ rodzaju.
 **Typ, który podąża za modułem, znika razem z nim.** Gdy moduł `quote_requests` jest wyłączony,
 pola zapytań ofertowych nie są wyświetlane, nie można ich tworzyć ani edytować i nie zwraca ich API
 definicji — dokładnie tak, jak pola szans sprzedażowych przy wyłączonym `crm`, pola projektów przy
-wyłączonym `projects` i pola zadań przy wyłączonym `tasks`. Nic nie jest usuwane: pola, ich opcje i wszystkie zapisane wartości wracają bez zmian po ponownym włączeniu
+wyłączonym `projects` i pola zadań przy wyłączonym `tasks`; pola notatek szans sprzedażowych i notatek
+projektów również podążają za `crm` i `projects`. Nic nie jest usuwane: pola, ich opcje i wszystkie zapisane wartości wracają bez zmian po ponownym włączeniu
 modułu.
 
 ## Tworzenie pola
@@ -45,7 +48,11 @@ otworzyć z palety poleceń (⌘K / CTRL+K, **Nowe pole niestandardowe**):
      zarządzany na tym ekranie.
    - **Typ** — *Tekst*, *Liczba*, *Tak / Nie*, *Data*, *Pojedynczy wybór* lub *Wielokrotny wybór*.
    - **Klucz** — identyfikator pola: małe litery, cyfry i podkreślenia, zaczyna się od litery,
-     najwyżej 64 znaki (`po_number`). Po utworzeniu pola nigdy się nie zmienia.
+     najwyżej 64 znaki (`po_number`). Po utworzeniu pola nigdy się nie zmienia. Nowe pole typu
+     **Klient** nie może mieć klucza `extensions`: strona klienta wysyła pod tym kluczem pola
+     dodane przez moduły, obok pól niestandardowych. Pole klienta z kluczem `extensions` utworzone
+     przed zarezerwowaniem klucza nadal działa, ale dopóki istnieje, strona nie może zapisać pól
+     modułów.
 2. **Etykiety** — **etykieta domyślna** (wymagana) i po jednej etykiecie na każdy język panelu
    administracyjnego, dziś angielski i polski. Rekord pokazuje etykietę w języku czytającego, a gdy
    jej brak — etykietę domyślną.
@@ -410,6 +417,7 @@ audytuje wartości inaczej z jego powodu.
 | `409` | `CUSTOM_FIELD_OPTION_IN_USE` | usunięcie opcji, którą ma jeszcze któryś rekord | `value`, `label` — zapisana wartość i domyślna etykieta opcji |
 | `409` | `CUSTOM_FIELD_VALUE_TYPE_LOCKED` | zmiana typu wartości pola, gdy rekordy mają wartości | `key` |
 | `409` | `CUSTOM_FIELD_STORED_VALUES_EXIST` | utworzenie pola widocznego dla *Klienta* pod kluczem, którego wartości zostawiło na rekordach usunięte pole — najpierw utwórz je jako wewnętrzne | `key` |
+| `422` | `CUSTOM_FIELD_KEY_RESERVED` | utworzenie pola typu **Klient** z kluczem `extensions`, pod którym strona klienta wysyła pola modułów | `key`, `entityType` |
 | `422` | `CUSTOM_FIELD_DEFINITION_INVALID` | niepoprawna definicja, w tym `listFilter` dla typu rekordu, który go nie obsługuje (`list_filter_unsupported`), oraz cztery odmowy dotyczące danych od kupującego i dostępu w panelu: `customer_input_unsupported` (powierzchnia, której typ rekordu nie oferuje), `customer_input_audience` (pole otwarte na powierzchni, a *Wewnętrzne*), `customer_input_value_type` (pole Page Builder otwarte na powierzchni) i `admin_access_required` (pole wymagane, a tylko do odczytu albo ukryte) | `code` i `reason` dla tych czterech oraz `key` |
 | `422` | `CUSTOM_FIELD_CARRY_INCOMPATIBLE` | włączenie elementu `carryTo`, którego typ docelowy nie może przyjąć | `code` — `target_missing`, `value_type_mismatch`, `options_missing`, `audience_mismatch`, `pair_unsupported` (para, która nie jest oferowana, w tym własny typ pola) lub `target_unavailable` (moduł typu docelowego jest wyłączony); `targetEntityType`, `key`; `sourceValueType` i `targetValueType` przy niezgodności typów; `missingOptionValues` (tekst rozdzielony przecinkami) i `missingOptionValueList` (tablica) przy brakujących opcjach |
 

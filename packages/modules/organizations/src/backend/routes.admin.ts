@@ -317,6 +317,14 @@ export async function registerOrganizationsAdminRoutes(
     salesRepScope: deps.salesRepScope,
     param: 'id',
   });
+  // `specs/192-organization-merge/` FR-052 — the detail answers an archived
+  // (merged) Organization, with its survivor's id; every other route 404s it.
+  const organizationOrArchivedInReach = organizationInReachPreHandler({
+    emFactory,
+    salesRepScope: deps.salesRepScope,
+    param: 'id',
+    allowMerged: true,
+  });
 
   /**
    * `specs/178-extensible-columns/` FR-051, FR-052 — attach the requested
@@ -518,14 +526,17 @@ export async function registerOrganizationsAdminRoutes(
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/organizations/:id',
-    { preHandler: [customersRead, organizationInReach] },
+    { preHandler: [customersRead, organizationOrArchivedInReach] },
     async (request): Promise<{ data: AdminOrganizationDetail }> => {
       const { extensions } = ExtensionsQuerySchema.parse(request.query);
       const em = emFactory();
       if (!isUuidShape(request.params.id)) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
       }
-      const org = await em.findOne(Organization, { id: request.params.id, deletedAt: null });
+      const org = await em.findOne(Organization, {
+        id: request.params.id,
+        $or: [{ deletedAt: null }, { mergedIntoOrganizationId: { $ne: null } }],
+      });
       if (!org) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
       }
@@ -597,7 +608,9 @@ export async function registerOrganizationsAdminRoutes(
     },
     async (request) => {
       const body = adminPatchOrganizationRequestSchema.parse(request.body);
-      const { customFieldValues: patchValues, expectedUpdatedAt, ...changes } = body;
+      // `specs/193-admin-form-extensions/` FR-013 — `extensions` is the slot
+      // fields' values, handed to the Command's hooks unchanged.
+      const { customFieldValues: patchValues, expectedUpdatedAt, extensions, ...changes } = body;
       // One Command, `organization.admin_patch`: the version check, the column
       // changes and the custom-field merge on one transaction, with the one
       // audit entry this edit has always recorded — naming what changed, never
@@ -636,6 +649,7 @@ export async function registerOrganizationsAdminRoutes(
           changes,
           assertCurrent: (current) => assertVersion(current.updatedAt, expectedUpdatedAt),
           mergeCustomFieldValues,
+          extensions,
         }),
       );
       return { data: serializeOrg(org) };
@@ -755,7 +769,9 @@ export async function registerOrganizationsAdminRoutes(
           schema: { body: AdminOrganizationCreateBodySchema },
         },
         async (request, reply) => {
-          const body = AdminOrganizationCreateBodySchema.parse(request.body);
+          // `specs/193-admin-form-extensions/` FR-013 — `extensions` is the
+          // slot fields' values, handed to the Command's hooks unchanged.
+          const { extensions, ...body } = AdminOrganizationCreateBodySchema.parse(request.body);
           // `specs/177-tax-id-scope/` FR-018 — naming a parent is parentage, the
           // tenancy graph: an unscoped administrator only (D-260, as the parent
           // route below).
@@ -771,6 +787,7 @@ export async function registerOrganizationsAdminRoutes(
                 ...(customFieldValues ? { customFieldValues } : {}),
               },
               body,
+              extensions ? { extensions } : {},
             ),
             () => taxIdExistsRefusal(),
           );
@@ -1159,17 +1176,23 @@ export async function registerOrganizationsAdminRoutes(
       // The duplicate check and the argon2 hash both moved to the owner's side
       // of the port with the write; `create` raises the same 409
       // `EMAIL_ALREADY_REGISTERED`.
-      const customer = await deps.customerAccountCommandPort.create({
-        organizationId: org.id,
-        // Handed over as typed: the write port folds it, so this surface
-        // cannot disagree with the one the buyer registers through.
-        email: body.email,
-        password: body.password,
-        firstName: body.firstName,
-        lastName: body.lastName,
-        organizationRoleId: role.id,
-        customFieldValues: memberValues,
-      });
+      // `specs/193-admin-form-extensions/` FR-013 (D-300.57, T139) — `extensions`
+      // is the slot values of the modules hooked on `customer_account.create`,
+      // handed to the Command unchanged.
+      const customer = await deps.customerAccountCommandPort.create(
+        {
+          organizationId: org.id,
+          // Handed over as typed: the write port folds it, so this surface
+          // cannot disagree with the one the buyer registers through.
+          email: body.email,
+          password: body.password,
+          firstName: body.firstName,
+          lastName: body.lastName,
+          organizationRoleId: role.id,
+          customFieldValues: memberValues,
+        },
+        body.extensions ? { extensions: body.extensions } : {},
+      );
       if (deps.eventBus) {
         emitCustomerAccountCreated(deps.eventBus, customer.id, org.id);
       }
@@ -1265,11 +1288,18 @@ export async function registerOrganizationsAdminRoutes(
       // The uniqueness check, the lower-casing and the "a changed address is
       // no longer verified" rule all went with the write: they are properties
       // of the column, not of this screen.
-      const updated = await deps.customerAccountCommandPort.updateProfile(member.id, {
-        ...(body.email !== undefined ? { email: body.email } : {}),
-        ...(body.firstName !== undefined ? { firstName: body.firstName } : {}),
-        ...(body.lastName !== undefined ? { lastName: body.lastName } : {}),
-      });
+      // `specs/193-admin-form-extensions/` FR-013 — `extensions` is the slot
+      // values of the modules hooked on `customer_account.update_profile`,
+      // handed to the Command unchanged.
+      const updated = await deps.customerAccountCommandPort.updateProfile(
+        member.id,
+        {
+          ...(body.email !== undefined ? { email: body.email } : {}),
+          ...(body.firstName !== undefined ? { firstName: body.firstName } : {}),
+          ...(body.lastName !== undefined ? { lastName: body.lastName } : {}),
+        },
+        body.extensions ? { extensions: body.extensions } : {},
+      );
       // The names of what changed, never the address or the names (D-288).
       const state = memberUpdatedAuditState(member, updated);
       await audit(request, 'customer_account.admin_profile_update', 'customer_account', updated.id, state.before, state.after);
@@ -1501,6 +1531,10 @@ function serializeOrg(o: Organization): AdminOrganization {
       validatedAt: o.vatValidatedAt?.toISOString() ?? null,
     },
     customFieldValues: o.customFieldValues ?? {},
+    // `specs/192-organization-merge/` FR-051, FR-052 — set on an archived loser.
+    mergedIntoOrganizationId: o.mergedIntoOrganizationId ?? null,
+    mergedAt: o.mergedAt?.toISOString() ?? null,
+    mergeId: o.mergeId ?? null,
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
   };

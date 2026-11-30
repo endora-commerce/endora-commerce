@@ -217,6 +217,10 @@ no new package or module (R-1, R-8).
 
 ## Delivery and implementation order
 
+**Release update (owner, 2026-11-28):** this feature moves to the release after 0.113.0, which ships on
+2026-11-30 without it; only the slice of its port the organization merge needs (`detachToPersonal`)
+ships in 0.113.0, with #1907.
+
 Release **0.113.0**. Preconditions: #1866 (MikroORM 7) merged for any entity task; 186 merged for
 the actor kind and the aggregate ports; 188 merged for WP-3's point (else its interim, R-9).
 

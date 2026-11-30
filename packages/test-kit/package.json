@@ -37,9 +37,17 @@
       "types": "./dist/command-middleware/index.d.ts",
       "default": "./dist/command-middleware/index.js"
     },
+    "./forms": {
+      "types": "./dist/forms/index.d.ts",
+      "default": "./dist/forms/index.js"
+    },
     "./module": {
       "types": "./dist/module/index.d.ts",
       "default": "./dist/module/index.js"
+    },
+    "./merge": {
+      "types": "./dist/merge/index.d.ts",
+      "default": "./dist/merge/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -88,6 +96,7 @@
     "ioredis": "^5.10.1",
     "pg": "^8.20.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "zod": "^4.2.0"
   }
 }

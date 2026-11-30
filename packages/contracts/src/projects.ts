@@ -6,7 +6,9 @@ import { dataEnvelope } from './envelopes.js';
 import { customFieldFiltersQueryParamSchema, customFieldValuesSchema } from './custom-fields.js';
 import { twoDecimalAmountString } from './money-input.js';
 import { RecordReferenceSchema } from './record-references.js';
+import { EntityExtensionsInputSchema, ExtensionAttributesSchema } from './schema-extensions.js';
 import { TaskSummarySchema } from './tasks.js';
+import type { ProjectMergePreview, ProjectMergeRecord } from './projects.merge.js';
 
 /**
  * Projects (`specs/163-projects-and-tasks/`).
@@ -268,6 +270,14 @@ export const CreateProjectBodySchema = z
     visibility: projectVisibilitySchema.optional(),
     viewerIds: distinctIds(200).optional(),
     customFieldValues: customFieldValuesSchema.optional(),
+    /**
+     * `specs/193-admin-form-extensions/` FR-013, D-300.66 — the slot fields'
+     * values of the modules hooked on `projects.project.create`, per module
+     * id, forwarded to that Command unchanged. A key no present hook module
+     * claims is refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is
+     * written. `projectCommandPort.create` takes `options.extensions` instead.
+     */
+    extensions: EntityExtensionsInputSchema.optional(),
   })
   .strict();
 export type CreateProjectBody = z.infer<typeof CreateProjectBodySchema>;
@@ -285,6 +295,15 @@ export const UpdateProjectBodySchema = z
     visibility: projectVisibilitySchema.optional(),
     viewerIds: distinctIds(200).optional(),
     customFieldValues: customFieldValuesSchema.optional(),
+    /**
+     * `specs/193-admin-form-extensions/` FR-013, D-300.65, D-300.66 — the
+     * slot fields' values of the modules hooked on `projects.project.update`,
+     * handed to that Command alone, the first of the edit's Commands, so a
+     * slot's refusal leaves nothing written. Present — even empty — it runs
+     * `projects.project.update` when no core field is named, which takes the
+     * lock and advances `version`.
+     */
+    extensions: EntityExtensionsInputSchema.optional(),
     version: z.number().int().positive(),
   })
   .strict();
@@ -431,13 +450,30 @@ const commentBodySchema = z.string().min(1).max(PROJECT_COMMENT_BODY_MAX);
 export const ProjectCommentListQuerySchema = z.object({ kind: projectCommentKindSchema });
 export type ProjectCommentListQuery = z.infer<typeof ProjectCommentListQuerySchema>;
 
+/**
+ * `POST /projects/:id/comments`. `customFieldValues` (issue #2005) are the
+ * note's values, keyed by `project_note` definition key and validated with the
+ * administrator's rules; a `required` definition is enforced on every note
+ * create, also when none are sent. A message is not a custom-field host: a
+ * message with a non-empty bag is refused `422 VALIDATION_FAILED`.
+ */
 export const CreateProjectCommentBodySchema = z
-  .object({ kind: projectCommentKindSchema, body: commentBodySchema })
+  .object({
+    kind: projectCommentKindSchema,
+    body: commentBodySchema,
+    customFieldValues: customFieldValuesSchema.optional(),
+  })
   .strict();
 export type CreateProjectCommentBody = z.infer<typeof CreateProjectCommentBodySchema>;
 
-/** `PATCH /projects/:id/comments/:commentId` — a note, by its author; a message never changes. */
-export const UpdateProjectCommentBodySchema = z.object({ body: commentBodySchema }).strict();
+/**
+ * `PATCH /projects/:id/comments/:commentId` — a note, by its author; a message
+ * never changes. `customFieldValues` (issue #2005) are merged key by key into
+ * what the note holds; absent leaves them as they are.
+ */
+export const UpdateProjectCommentBodySchema = z
+  .object({ body: commentBodySchema, customFieldValues: customFieldValuesSchema.optional() })
+  .strict();
 export type UpdateProjectCommentBody = z.infer<typeof UpdateProjectCommentBodySchema>;
 
 /**
@@ -735,6 +771,21 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
   /** What the Project's sets — Stages added or reordered, workflow, Organizations, Members — name (issue #449). */
   configurationVersion: z.number().int().positive(),
   permissions: z.object({ canWrite: z.boolean(), canConfigure: z.boolean() }),
+  /**
+   * `specs/192-organization-merge/` FR-051, FR-052 — set on an archived
+   * (merged) Project only: the Project it was merged into, when, and by which
+   * merge. Such a Project is read-only; its screen leads to the survivor.
+   */
+  mergedIntoProjectId: uuid.nullable().optional(),
+  mergedAt: isoTimestampSchema.nullable().optional(),
+  mergeId: uuid.nullable().optional(),
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — present only when the request
+   * named modules with `?extensions=`: per module serving the Project in admin
+   * reads, its side-table loader's value keyed by field, or `null` for a
+   * Project it holds nothing for. A module not served there is absent.
+   */
+  extensions: ExtensionAttributesSchema.optional(),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -819,6 +870,8 @@ export const ProjectCommentSchema = z.object({
   references: z.array(RecordReferenceSchema),
   editedAt: isoTimestampSchema.nullable(),
   createdAt: isoTimestampSchema,
+  /** A note's `project_note` values (issue #2005); always `{}` on a message. */
+  customFieldValues: customFieldValuesSchema,
 });
 export type ProjectComment = z.infer<typeof ProjectCommentSchema>;
 
@@ -1057,6 +1110,13 @@ export const PROJECTS_ERROR_CODES = [
   'PROJECT_ATTACHMENT_TOO_LARGE',
   /** A saved view of the Projects list named as one its owner already has, case-insensitively (#1734). */
   'PROJECT_SAVED_VIEW_NAME_TAKEN',
+  /** A write names a Project merged into another one; `details.survivorId` (`specs/192-organization-merge/` OQ-6). */
+  'PROJECT_MERGED',
+  /**
+   * A Project merge start that does not confirm every Organization gaining
+   * access to the survivor; `details.organizationIds` (FR-090).
+   */
+  'PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED',
 ] as const;
 export type ProjectsErrorCode = (typeof PROJECTS_ERROR_CODES)[number];
 
@@ -1151,6 +1211,14 @@ export interface ProjectRecord {
   closedAt: Date | null;
   createdAt: Date;
   /**
+   * `specs/192-organization-merge/` FR-051, FR-052 — set on an archived
+   * (merged) Project, which only {@link ProjectReadPort.findById} answers: the
+   * Project it was merged into, when, and by which merge. `null` otherwise.
+   */
+  mergedIntoProjectId: string | null;
+  mergedAt: Date | null;
+  mergeId: string | null;
+  /**
    * The custom-field values as stored on the Project (`specs/186-aggregate-ports/`
    * FR-015) — every key the bag holds, `internal` fields included: the reader is
    * code, and what an administrator's screen hides is the screen's affair.
@@ -1229,6 +1297,24 @@ export interface ProjectReadPort {
    * issue, or an invalid `Date`, is refused with 422 `VALIDATION_FAILED`.
    */
   listNotes(query: ProjectNoteQuery): Promise<ProjectNotePage>;
+  /**
+   * `specs/192-organization-merge/` FR-002, FR-062 — what merging `loserId`
+   * into `survivorId` would do: every refusal (the host's, the participants'
+   * and the completeness twin's), per present participant the rows that would
+   * follow, and the values that differ. Writes nothing. Both Projects must be
+   * visible to the caller, or it is refused `404 PROJECT_NOT_FOUND` as for a
+   * missing one.
+   */
+  previewMerge(survivorId: string, input: { readonly loserId: string }): Promise<ProjectMergePreview>;
+  /**
+   * The survivor's id when `id` was merged into it, else `id` itself — what a
+   * renderer of `[[project:<id>]]` tokens asks before it reads the Project, so
+   * a mention of a merged Project leads to its survivor (FR-093). One hop by
+   * construction: an archived Project can never be merged again.
+   */
+  resolveMerged(id: string): Promise<string>;
+  /** One Project merge with its steps, or `null` — also when either Project is not visible to the caller. */
+  getMerge(mergeId: string): Promise<ProjectMergeRecord | null>;
 }
 
 /** What `ProjectReadPort.search` is asked. */
@@ -1254,6 +1340,8 @@ export interface ProjectNoteRecord {
   createdAt: Date;
   /** When its author last edited it; `null` for a note never edited. */
   editedAt: Date | null;
+  /** Its `project_note` custom-field values (issue #2005), every key as stored; `{}` for none. */
+  customFieldValues: Record<string, unknown>;
 }
 
 /** What `ProjectReadPort.listNotes` is asked. */
@@ -1348,11 +1436,12 @@ export type ProjectCloseInput =
  * an action is refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is
  * written, so every key is refused on `setMembers`, `link`, `unlink`,
  * `addComment` and `delete`, whose actions are not hookable
- * (`PROJECT_HOOKABLE_ACTIONS`). Two calls run no Command, so an unclaimed
- * `extensions` key is not refused on them: a `setOrganizations` that changes
- * nothing, and an `update` whose patch is empty (no title, description, value
- * or start date) — the claim is checked per Command, against a hook registry
- * the owner cannot read.
+ * (`PROJECT_HOOKABLE_ACTIONS`). One call runs no Command, so an unclaimed
+ * `extensions` key is not refused on it: a `setOrganizations` that changes
+ * nothing — the claim is checked per Command, against a hook registry the
+ * owner cannot read. An `update` whose patch is empty runs
+ * `projects.project.update` when it carries `extensions`, as the admin PATCH
+ * does (`specs/193-admin-form-extensions/` D-300.65).
  *
  * **Answers.** A {@link ProjectRecord} read after the write under the
  * Organization rule alone, so a write that took the Project out of the
@@ -1371,12 +1460,19 @@ export type ProjectCloseInput =
  * written.
  */
 export interface ProjectCommandPort {
-  /** `POST /projects` — `projects.project.create`. Needs an administrator behind the call. */
-  create(input: CreateProjectBody, options?: AggregateCommandOptions): Promise<ProjectRecord>;
+  /**
+   * `POST /projects` — `projects.project.create`. Needs an administrator
+   * behind the call. The admin body's `extensions` member is not part of the
+   * input, and is refused there: a caller hands them as `options.extensions`.
+   */
+  create(input: Omit<CreateProjectBody, 'extensions'>, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**
    * `PATCH /projects/:id` (title, description, value, start date) —
-   * `projects.project.update`. An empty patch runs no Command: it writes
-   * nothing, answers the record, and refuses no `extensions` key.
+   * `projects.project.update`. An empty patch runs no Command — it writes
+   * nothing and answers the record — unless `options.extensions` is given:
+   * then it runs `projects.project.update` with `changedFields: []`, which
+   * takes the lock, advances `version` and hands the slice to the hooks
+   * (`specs/193-admin-form-extensions/` D-300.65).
    */
   update(id: string, patch: ProjectUpdatePatch, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**
@@ -1416,7 +1512,11 @@ export interface ProjectCommandPort {
   /**
    * `POST /projects/:id/comments` — `projects.project.note_add` or
    * `.message_add`; answers the comment's id. Needs an administrator behind the
-   * call, who is its author.
+   * call, who is its author. A note's `customFieldValues` (issue #2005) are
+   * validated as the route validates them — the administrator's rules,
+   * `required` included —, refused `422 CUSTOM_FIELD_VALUE_INVALID`, and
+   * written with the note; on a message a non-empty bag is `422
+   * VALIDATION_FAILED`.
    */
   addComment(id: string, input: CreateProjectCommentBody, options?: AggregateCommandOptions): Promise<{ commentId: string }>;
   /** `DELETE /projects/:id` — `projects.project.delete`, refused while records are linked. */

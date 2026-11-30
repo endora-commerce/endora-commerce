@@ -52,17 +52,23 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Redis } from 'ioredis';
+import type { DeploymentDivergenceDeclaration, FormLayoutOverrideSource } from '@endora-commerce/contracts';
 
 import {
   ApiInterceptorRegistry,
   AuditLogService,
   CommandHookRegistry,
+  RecordMergeRegistry,
   CommandMiddlewareRegistry,
   createEntityExtensionReads,
   EntityExtensionLoaderRegistry,
   entityExtensionDeclarationsFrom,
+  FormRegistry,
+  formDeclarationsFrom,
   commandMiddlewareFrom,
   createCommandOutboxWake,
+  createRecordMergeRuntime,
+  mergeDeclarationsFrom,
   AuditRedactionService,
   activationDeclarationsFrom,
   capabilityRegistryFrom,
@@ -76,6 +82,7 @@ import {
   forkScopedEm,
   healthRoutePlugin,
   hookableActionsFrom,
+  buyerSelfServiceActionsFrom,
   moduleDependencyClosureFrom,
   platformLogger,
   registerOrm,
@@ -94,6 +101,7 @@ import {
   activeEntityExtensionContext,
   activeSchemaExtensionContext,
   createSchemaExtensionReads,
+  recordedSchemaExtensions,
   verifyEntityExtensions,
   verifySchemaExtensions,
 } from '@endora-commerce/platform/db';
@@ -287,6 +295,12 @@ export interface ComposeTestServerOptions {
    */
   readonly commandMiddlewareOrder?: readonly string[] | undefined;
   /**
+   * The field-set override grants the deployment declares
+   * (`specs/193-admin-form-extensions/` FR-051), forwarded to `composeModules`
+   * as `composeApp` forwards them, for `commandHookOrder`'s reason.
+   */
+  readonly formOverrideGrants?: DeploymentDivergenceDeclaration['formOverrideGrants'];
+  /**
    * Which module ids presence reports as enabled.
    *
    * Defaults to every module the composition's manifests declare, which is what
@@ -437,12 +451,45 @@ export async function composeTestServer(
     // against the composed manifests' `extends`, sealed by `composeModules`.
     const entityExtensionLoaderRegistry = new EntityExtensionLoaderRegistry({
       declarations: entityExtensionDeclarationsFrom(manifests),
+      // 193 D-300.23 — the reader refuses before the ORM recorded them, as in `composeApp`.
+      columnExtensions: recordedSchemaExtensions,
+    });
+    // `specs/193-admin-form-extensions/` WP-B — as `composeApp` builds it: one
+    // registry, shared by every module context and `_lifecycle`'s route,
+    // sealed by `composeModules` and attached to the hook registry there.
+    const formRegistry = new FormRegistry({
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+      presenceVersion: () => effectiveState.presenceVersion(),
+      operatorLayer: () =>
+        container.hasRegistration('formLayoutOverrideSource')
+          ? (container.cradle as unknown as { formLayoutOverrideSource: FormLayoutOverrideSource }).formLayoutOverrideSource
+          : undefined,
+      log: platformLogger(),
     });
     const commandBus = new CommandBus(orm, auditLogService, eventBus, {
       hooks: commandHookRegistry,
       outboxWake: commandOutboxWake,
       middleware: commandMiddlewareRegistry,
     });
+
+    // `specs/192-organization-merge/` — as `composeApp` builds it. A harness
+    // runs no worker, so nothing consumes the queue: a test drives a merge with
+    // `recordMergeRuntime.run(mergeId)`, which is what the worker would call.
+    const recordMergeRegistry = new RecordMergeRegistry({ warn: (message) => platformLogger().warn({}, message) });
+    const recordMergeRuntime = createRecordMergeRuntime({
+      orm,
+      emFactory: em,
+      registry: recordMergeRegistry,
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+      // No Redis on purpose: every test process shares the queues, so a
+      // harness enqueues nothing and announces nothing.
+      log: platformLogger(),
+    });
+    const closeRecordMerge = closeOutboxWake;
+    closeOutboxWake = async () => {
+      await closeRecordMerge();
+      await recordMergeRuntime.close();
+    };
 
     const salesChannels = composeSalesChannelsKernel({
       emFactory: em,
@@ -503,6 +550,11 @@ export async function composeTestServer(
       commandBus,
       // 176 P2 — as `composeApp` registers it, for the execution-plan route.
       commandHookRegistry,
+      // 193 WP-B — as `composeApp` registers it, for the effective-forms route.
+      formRegistry,
+      // `specs/192-organization-merge/` — as `composeApp` registers them.
+      recordMergeService: recordMergeRuntime.service,
+      recordMergeRuntime,
       auditLogService,
       // Issue #844 — as `composeApp` registers it.
       auditRedactionService: new AuditRedactionService(em, auditLogService),
@@ -511,6 +563,8 @@ export async function composeTestServer(
       schemaExtensionReads: createSchemaExtensionReads({
         declarations: () => activeSchemaExtensionContext().declarations,
         state: effectiveState,
+        // 193 FR-015 — as `composeApp` passes it.
+        loaders: entityExtensionLoaderRegistry,
       }),
       // `specs/187-side-table-extensions/` FR-054 — as `composeApp` registers it.
       entityExtensionReads: createEntityExtensionReads({
@@ -548,8 +602,13 @@ export async function composeTestServer(
       commandHooks: {
         hookableActions: hookableActionsFrom(manifests),
         moduleDependencies: moduleDependencyClosureFrom(manifests),
+        // 193 D-300.10, #2027 — the actions whose Commands may declare buyerSelfService.
+        buyerSelfServiceActions: buyerSelfServiceActionsFrom(manifests),
         commandHookOrder: options.commandHookOrder,
       },
+      // `specs/192-organization-merge/` — sealed at the end of the call, against the same manifest set.
+      mergeRegistry: recordMergeRegistry,
+      mergeDeclarations: mergeDeclarationsFrom(manifests),
       // 189 P1 — sealed after the hook registry, against the same manifest set.
       commandMiddlewareRegistry,
       commandMiddleware: {
@@ -559,7 +618,11 @@ export async function composeTestServer(
       },
       // 187 B1 — sealed after the middleware registry.
       entityExtensionLoaderRegistry,
+      // 193 WP-B — sealed after the loader registry, against the same manifest set.
+      formRegistry,
+      forms: formDeclarationsFrom(manifests, options.formOverrideGrants),
     });
+    await recordMergeRuntime.loadFreeze();
 
     const composedContext: ComposedPlatformContext = { ...platform, composed };
 

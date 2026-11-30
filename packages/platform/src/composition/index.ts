@@ -92,8 +92,9 @@ export { createCursorSeal } from './cursor-seal.js';
 // --- http ---------------------------------------------------------------
 // What an entry point does with a refusal: print the sentence, exit 1
 // (`overlay/overlay-schema.ts`). Here because the wiring files that call it
-// already import this barrel.
-export { exitOnRefusal } from '../overlay/overlay-schema.js';
+// already import this barrel. `refuseOverlaySchema` is the 0.112.0 `migrate`
+// wiring's, kept as a deprecated no-op for the upgrade's first run.
+export { exitOnRefusal, refuseOverlaySchema } from '../overlay/overlay-schema.js';
 
 export { buildServer, type ModulePlugin } from '../http/server.js';
 export { ApiInterceptorRegistry } from '../http/interceptors/index.js';
@@ -182,6 +183,7 @@ export { requiredModulesFrom } from '../kernel/lifecycle/required-modules.js';
 // it registers through `ctx.commandHooks`.
 export { CommandHookRegistry } from '../commands/hooks/registry.js';
 export {
+  buyerSelfServiceActionsFrom,
   commandMiddlewareFrom,
   hookableActionsFrom,
   moduleDependencyClosureFrom,
@@ -200,6 +202,13 @@ export {
   entityExtensionDeclarationsFrom,
 } from '../kernel/entity-extensions/registry.js';
 export { createEntityExtensionReads } from '../kernel/entity-extensions/reads.js';
+// `specs/193-admin-form-extensions/` WP-B — the form registry a root builds once
+// and hands `composeModules` (which seals it and attaches it to the hook
+// registry), and the declarations it is sealed against, derived from the
+// manifests beside `hookableActionsFrom`. The test kit's `composeTestServer` is
+// the consumer outside this package.
+export { FormRegistry } from '../kernel/forms/registry.js';
+export { formDeclarationsFrom } from '../kernel/forms/inputs.js';
 // `specs/176-command-hooks-outbox/` P3 — the outbox's host half. The wake-up
 // is what both roots hand their `CommandBus`; the entity class is here for
 // `ModuleRegistration`'s reason (the generated entity registry names it, and no
@@ -212,6 +221,19 @@ export { CommandOutboxEntry } from '../commands/outbox/command-outbox-entry.enti
 export { PostgresOutboxStore } from '../commands/outbox/store.js';
 export { drainCommandOutbox } from '../commands/outbox/drain.js';
 export { runCommandOutboxDrainTick } from '../commands/outbox/drain-worker.js';
+// `specs/192-organization-merge/` — the record merge's host half: the registry
+// a root hands `composeModules`, the declarations it seals against, the runtime
+// it builds and registers, the entity classes the generated registry names, and
+// the kernel's own (kept) participations the static check reads beside the
+// modules' declarations. A module reaches none of these; a host resolves
+// `recordMergeService` and a participant registers through `ctx.merge`.
+export { RecordMergeRegistry } from '../kernel/merge/registry.js';
+export { mergeDeclarationsFrom } from '../kernel/merge/declarations.js';
+export { createRecordMergeRuntime, type RecordMergeRuntime } from '../kernel/merge/runtime.js';
+export { KERNEL_MERGE_PARTICIPATIONS } from '../kernel/merge/completeness.js';
+export { RecordMerge } from '../kernel/merge/record-merge.entity.js';
+export { RecordMergeStep } from '../kernel/merge/record-merge-step.entity.js';
+export { RecordMergeLock } from '../kernel/merge/record-merge-lock.entity.js';
 // `specs/110-instance-repository/` T119c. The platform-availability row itself —
 // the entity class `module_registrations` is mapped by. It is here and **not** on
 // `./kernel`, and that is `host-package.md` §1.3's **A** classification applied

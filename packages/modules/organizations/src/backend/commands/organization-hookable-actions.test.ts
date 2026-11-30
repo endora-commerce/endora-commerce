@@ -27,6 +27,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectHookableCommand, recordingCommandHooks, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { Organization as OrganizationEntity } from '../entities/organization.entity.js';
+import { MERGE_FIELD_SET_WRITES } from '../merge/organization-merge-rules.js';
 import type { Organization } from '../entities/organization.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import { ORGANIZATION_AUDIT_KEYS } from '../services/organization-audit-state.js';
@@ -36,6 +37,7 @@ import { makeAdminPatchOrganizationCommand } from './admin-patch-organization.co
 import { makeChangeTaxIdCommand } from './change-tax-id.command.js';
 import { makeConvertToCompanyCommand } from './convert-to-company.command.js';
 import { makeCreateOrganizationCommand } from './create-organization.command.js';
+import { makeMergeStartCommand } from './merge-start.command.js';
 import { makeRegisterOrganizationCommand } from './register-organization.command.js';
 import { makeSetCustomFieldValuesCommand } from './set-custom-field-values.command.js';
 
@@ -90,6 +92,8 @@ function harness(hooks: ReadonlyArray<{ moduleId: string; entries: readonly Comm
     hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'organizations', ...declaration })),
     moduleDependencies: { acme_erp: ['organizations'] },
     hooks,
+    // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` sets `buyerSelfService`.
+    buyerSelfServiceActions: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })),
   });
   const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks: registry });
   return { bus, audits, stored, em: em as unknown as EntityManager };
@@ -110,14 +114,57 @@ function expectNamesOnly(entries: ReadonlyArray<Record<string, unknown>>): void 
 }
 
 describe('organizations declares six hookable actions (176 T028, FR-024; #1057)', () => {
-  it('lists the six refs in its manifest, for both phases', () => {
+  it('lists the seven refs in its manifest, for both phases', () => {
     expect(manifest.hookableActions).toEqual(
-      [ORG.create, ORG.register, ORG.adminPatch, ORG.setCustomFieldValues, ORG.convertToCompany, ORG.changeTaxId].map((ref) => ({
+      [
+        ORG.create,
+        ORG.register,
+        ORG.adminPatch,
+        ORG.setCustomFieldValues,
+        ORG.convertToCompany,
+        ORG.changeTaxId,
+        ORG.mergeStart,
+      ].map((ref) => ({
         action: ref.action,
         objectType: ref.objectType,
         phases: ['beforeCommit', 'afterCommit'],
       })),
     );
+  });
+});
+
+describe('organization.merge.start is hookable (`specs/192-organization-merge/` FR-061)', () => {
+  it('declares its data and outbox data: ids and a source code, plus the survivor outcome in-process', () => {
+    const command = makeMergeStartCommand(
+      { recordMerge: () => ({}) as never },
+      {
+        mergeId: '00000000-0000-4000-8000-000000192f01',
+        survivorId: ORG_ID,
+        loserId: '00000000-0000-4000-8000-000000192f02',
+        fieldChoices: { name: 'loser' },
+        customFieldChoices: {},
+        source: 'erp_connector',
+        participantCounts: {},
+      },
+    );
+    expectHookableCommand(command, ORG.mergeStart, { result: {} as never, sentinels: ['S176-'] });
+    expect(command.hookData?.({} as never)).toEqual({
+      mergeId: '00000000-0000-4000-8000-000000192f01',
+      survivorId: ORG_ID,
+      loserId: '00000000-0000-4000-8000-000000192f02',
+      source: 'erp_connector',
+      // `specs/193-admin-form-extensions/` D-300.28 — the in-process hook data
+      // also carries the outcome the start fixes on the survivor, which `run`
+      // computes; the outbox data stays ids and codes.
+      survivor: expect.anything(),
+    });
+    // Before `run`, every key the start writes is declared and none is set or
+    // changed (`run` computes it; the composed field-rule test runs it).
+    expect((command.hookData?.({} as never) as { survivor: unknown }).survivor).toStrictEqual({
+      after: Object.fromEntries(MERGE_FIELD_SET_WRITES.map((key) => [key, undefined])),
+      changed: [],
+    });
+    expect(Object.keys(command.outboxData!({} as never) as object).sort()).toEqual(['loserId', 'mergeId', 'organizationId', 'source', 'survivorId']);
   });
 });
 
@@ -388,6 +435,8 @@ function taxIdHarness(
     hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'organizations', ...declaration })),
     moduleDependencies: { acme_erp: ['organizations'] },
     hooks,
+    // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` sets `buyerSelfService`.
+    buyerSelfServiceActions: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })),
   });
   const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks: registry });
   const accounts = { listByOrganization: async () => [{ id: ACCOUNT_ID, organizationRoleId: ADMIN_ROLE }] as never };
@@ -402,7 +451,7 @@ const conversionInput = {
   vatStatus: 'vat_payer' as const,
 };
 
-/** Neither tax ID, name nor address reaches what a hook is handed. */
+/** Neither tax ID, name nor address reaches what a hook is handed, or what is stored for an `afterCommit` handler. */
 function expectNoValuesHanded(data: unknown): void {
   const serialised = JSON.stringify(data);
   for (const sentinel of TAX_SENTINELS) expect(serialised, sentinel).not.toContain(sentinel);
@@ -415,10 +464,13 @@ describe('organization.convert_to_company is hookable (#1057)', () => {
     const converted = { ...company(), convertedToCompanyAt: new Date() } as unknown as Organization;
     const command = makeConvertToCompanyCommand(deps, { organizationId: ORG_ID, input: conversionInput });
     expectHookableCommand(command, ORG.convertToCompany, { result: converted, sentinels: TAX_SENTINELS });
-    expectNoValuesHanded(command.hookData!(converted));
+    // `specs/193-admin-form-extensions/` D-300.26 — the in-process hook data carries the
+    // after-state; the stored outbox data stays ids, codes and field names.
+    expect(command.hookData!(converted)).toMatchObject({ organization: { id: ORG_ID } });
+    expectNoValuesHanded(command.outboxData!(converted));
   });
 
-  it('hands a hook ids, codes and the names of what changed — never the tax ID — and merges its notes', async () => {
+  it('hands a hook the after-state, ids, codes and the names of what changed, and merges its notes', async () => {
     const recording = recordingCommandHooks();
     const h = taxIdHarness(personal(), [
       {
@@ -439,13 +491,14 @@ describe('organization.convert_to_company is hookable (#1057)', () => {
     expect(recording.calls).toHaveLength(1);
     const data = recording.calls[0]!.data as OrganizationConvertToCompanyHookData;
     expect(data).toEqual({
+      // D-300.26 — the converted Organization, which the field-rule check projects.
+      organization: expect.objectContaining({ id: ORG_ID, name: conversionInput.name, isPersonal: false }),
       organizationId: ORG_ID,
       status: 'active',
       vatStatus: 'vat_payer',
       changedFields: ['isPersonal', 'legalName', 'name', 'registeredAddress', 'taxId', 'vatStatus'],
       approvalStamped: true,
     });
-    expectNoValuesHanded(data);
     expect(recording.calls[0]!.extension).toEqual({ creditLimitCode: 'C-1' });
     expect(h.audits).toHaveLength(1);
     expect(h.audits[0]!['stateAfter']).toMatchObject({ extensions: { acme_erp: { changedFields: ['kyc_status'] } } });

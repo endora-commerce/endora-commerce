@@ -262,6 +262,33 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'B',
   },
   {
+    id: 'check:admin-forms',
+    script: 'backend/scripts/check-admin-forms.ts',
+    scope: 'package',
+    // `specs/193-admin-form-extensions/` §6. The admin half, beside
+    // `check:admin-zones`: a package's slots and controls are judged against its
+    // own manifest and against the field sets and forms of the modules it
+    // depends on — peers' manifests, which is tier B — and its forms against the
+    // hosts that render them. The analysis is relocated already and its other
+    // reader is `endora generate`, so the package host is a population, not a
+    // rewrite.
+    host: pending('Phase 4'),
+    partial: [
+      {
+        signal: 'unrendered-form',
+        reason:
+          "a form a package lists may be rendered by a peer's screen (FR-083: the module whose " +
+          'screen renders it declares it), and a lone package supplies no peer host',
+      },
+    ],
+    subjectDeclaration: {
+      kind: 'exports-subpath',
+      declaration: '`exports` subpath publishing an admin layer',
+    },
+    readsArtefact: false,
+    tier: 'B',
+  },
+  {
     id: 'check:admin-surface',
     script: 'backend/scripts/check-admin-surface.ts',
     scope: 'package',
@@ -716,6 +743,26 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'A',
   },
   {
+    id: 'check:merge-participation',
+    script: 'backend/scripts/check-merge-participation.ts',
+    scope: 'package',
+    /**
+     * `specs/192-organization-merge/` FR-045. The subject is the package's own
+     * persisted entities and its own manifest's `merge.participates`, both of
+     * which a module package holds whole: one module's references are declared
+     * by that module or by nobody. Read from the emitted manifest, as the
+     * platform composes it. The repository's pending ledger does not travel —
+     * a reference it lets stand is a finding about the package here.
+     */
+    host: 'built',
+    subjectDeclaration: {
+      kind: 'exports-subpath',
+      declaration: '`exports` subpath publishing entity classes',
+    },
+    readsArtefact: true,
+    tier: 'A',
+  },
+  {
     id: 'check:extensible-tables',
     script: 'backend/scripts/check-extensible-tables.ts',
     scope: 'package',
@@ -1076,6 +1123,19 @@ export const ESTATE: readonly EstateEntry[] = [
     },
     readsArtefact: false,
     tier: 'A',
+  },
+  {
+    id: 'check-paid-admin-layers',
+    script: 'scripts/check-paid-admin-layers.sh',
+    scope: 'repository-only',
+    reason:
+      "its subject is this repository's own built packages read by the paid PIM modules of a " +
+      'private sibling checkout (`specs/193-admin-form-extensions/` FR-126) — a compatibility ' +
+      "question about the platform's next release, asked from its own tree. A module package " +
+      'consumes those packages and publishes none of them, so it has nothing for the rule to build.',
+    subjectDeclaration: null,
+    readsArtefact: true,
+    tier: 'C',
   },
   {
     id: 'check:pdfmake-footprint',

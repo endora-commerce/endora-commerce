@@ -642,6 +642,8 @@
   "origin.quote.notLinked": "Zapytanie ofertowe zostało utworzone, ale nie jest powiązane z tą szansą — być może należy do innej organizacji.",
   "origin.quote.open": "Otwórz zapytanie ofertowe",
   "notifications.assigned.title": "Szansa sprzedażowa {number} została przypisana do Ciebie",
+  "notifications.opportunityAutoCreateRefused.title": "Nie utworzono szansy sprzedażowej dla {documentNumber}",
+  "notifications.opportunityAutoCreateRefused.body": "Reguła pola odrzuciła szansę sprzedażową utworzoną automatycznie dla {documentNumber}. Utwórz ją ręcznie, gdy reguła na to pozwoli.",
   "notifications.message.title": "Nowa wiadomość w szansie sprzedażowej {number}",
   "notifications.mention.title": "Wspomniano o Tobie w szansie sprzedażowej {number}",
   "notifications.mentionByAuthor.title": "{author} wspomina o Tobie w szansie sprzedażowej {number}",

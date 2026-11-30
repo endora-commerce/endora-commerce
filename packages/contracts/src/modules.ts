@@ -26,11 +26,22 @@ import { transactionalEmailManifestEntrySchema } from './transactional-emails.js
 import { BlockCategorySchema, BlockDefinitionSchema, blockNameRe } from './cms.js';
 import { EnvironmentInputSchema } from './environment-inputs.js';
 import { HookableActionDeclarationSchema, hookableActionRe } from './command-hooks.js';
+import { moduleMergeDeclarationSchema } from './record-merge.js';
 import {
   CommandMiddlewareDeclarationSchema,
   assertCommandMiddlewareRules,
   type CommandMiddlewarePhase,
 } from './command-middleware.js';
+import {
+  AdminFormDeclarationSchema,
+  FieldOverrideSchema,
+  FieldSetDeclarationSchema,
+  InputControlDeclarationSchema,
+  MAX_FORM_OVERRIDES_PER_MODULE,
+  assertAdminFormManifestRules,
+  fieldSetIdRe,
+  type FieldOverrideKind,
+} from './admin-forms.js';
 
 // ---------------------------------------------------------------------------
 // Identifier / version regexes
@@ -615,8 +626,39 @@ export const DeploymentDivergenceDeclarationSchema = z.object({
    * Absent means `[]`.
    */
   commandMiddlewareOrder: z.array(z.string().regex(moduleIdRe)).min(2).optional(),
+  // `specs/193-admin-form-extensions/` — kept last, in its own block.
+  /**
+   * Which installed packages (origin `package`) may override fields of which
+   * field set (`specs/193-admin-form-extensions/` FR-051, ruling D-300.2,
+   * `contracts/field-overrides.md` §4): field-set id → grants.
+   *
+   * A permission, not an origin: the package stays `package`, nothing carries
+   * over to another field set, and a grant matches on the module id **and** the
+   * installed package name (`specs/189-command-middleware/contracts/module-origin.md`
+   * §5). Composition refuses a grant naming an unknown field set or module, a
+   * module that is not a package, a mismatched package name, or one no override
+   * uses (`InvalidFormOverrideGrantError`).
+   *
+   * Optional rather than defaulted, for the reason `commandHookOrder` gives.
+   * Absent means `{}`.
+   */
+  formOverrideGrants: z
+    .record(
+      z.string().regex(fieldSetIdRe),
+      z
+        .array(
+          z.strictObject({
+            moduleId: z.string().regex(moduleIdRe),
+            packageName: z.string().min(1),
+            // The same cap as `FieldOverride.reason` (D-300.16).
+            reason: z.string().min(1).max(280),
+          }),
+        )
+        .min(1),
+    )
+    .optional(),
 })
-  // Five fields are the whole vocabulary, so a sixth is a typo — and a
+  // These fields are the whole vocabulary, so another is a typo — and a
   // mistyped field name under a lenient object is silently stripped, which
   // reads as "this deployment declares nothing" for a file whose author wrote
   // a declaration. Refusing it names the key. A deployment that writes a field
@@ -631,7 +673,7 @@ export type DeploymentDivergenceDeclaration = z.infer<
  * One kind of divergence a deployment's tree can hold
  * (`specs/107-override-report-and-ladder/data-model.md` §2.3).
  *
- * Twelve. Eleven are one seam of `ModuleContext` each — nine read off the
+ * Fourteen. Eleven are one seam of `ModuleContext` each — nine read off the
  * members themselves (`command-middleware`, `ctx.commandMiddleware`, is the
  * ninth: `specs/189-command-middleware/` FR-034), plus `port-consumed` (which is
  * `lazyPort` over the cradle rather than a member) and `omission` (which comes
@@ -640,6 +682,11 @@ export type DeploymentDivergenceDeclaration = z.infer<
  * (`specs/190-overlay-full-modules/` FR-047) — exported schema rather than a
  * seam call, and a divergence because the table is not the overlay's. An
  * overlay's **own** entities and migrations are not one, for the reason below.
+ * The last two are `specs/193-admin-form-extensions/` FR-070's: `form-override`,
+ * a manifest `formOverrides` entry on another module's field set, and
+ * `form-override-grant`, a deployment's `formOverrideGrants` entry letting an
+ * installed package override one (D-300.2). A module's slot fields are its own
+ * surface and are not one.
  * `routes`, `ungatedRoutes`, `onBoot` and the manifest
  * declarations are deliberately absent for one uniform reason: each is a module
  * acting on its **own** surface, which is not a divergence from core. They are
@@ -658,7 +705,9 @@ export type DivergenceKind =
   | 'worker'
   | 'command-hook'
   | 'command-middleware'
-  | 'column-extension';
+  | 'column-extension'
+  | 'form-override'
+  | 'form-override-grant';
 
 /**
  * `<kind>:<module>:<subject>` — the three facts that identify a divergence
@@ -734,6 +783,22 @@ export type DivergenceDetail =
       readonly dataRung: 'D2';
       /** The physical `x_<module>_*` columns the declaration adds, sorted. */
       readonly columns: readonly string[];
+    }
+  | {
+      readonly kind: 'form-override';
+      /**
+       * The override kinds this module sets on the field, across every override
+       * it declares on it, in `FIELD_OVERRIDE_KINDS` order
+       * (`specs/193-admin-form-extensions/contracts/field-overrides.md` §5).
+       */
+      readonly kinds: readonly FieldOverrideKind[];
+      /** True when every kind is presentation: no API write path changes. */
+      readonly presentationOnly: boolean;
+    }
+  | {
+      readonly kind: 'form-override-grant';
+      /** The installed package name the grant matches, beside the module id (D-300.2). */
+      readonly packageName: string;
     }
   | { readonly kind: 'omission' };
 
@@ -1254,6 +1319,38 @@ export const ModuleManifestSchema = z.object({
    * modules and is not a finding.
    */
   hookableActions: z.array(HookableActionDeclarationSchema).optional(),
+  /**
+   * The actions this module may run as a buyer's own storefront write
+   * (`specs/193-admin-form-extensions/` D-300.10, issue #2027): a Command of
+   * one of them may set `buyerSelfService: true`, which the platform's
+   * field-rule check skips under a `system` or `customer` actor with no acting
+   * admin, and every child Command it runs inherits. The Command Bus refuses
+   * the flag on any action no composed module lists here, so a worker, an
+   * import or a callback cannot opt out of field rules by setting it.
+   *
+   * {@link defineModuleManifest} refuses one action listed twice; two modules
+   * listing one action is the composer's refusal. Absent means none.
+   */
+  buyerSelfServiceActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
+  /**
+   * The record merge (`specs/192-organization-merge/`,
+   * `contracts/merge-mechanism.md` §1): `hosts` — the record types this module
+   * owns and lets the platform merge; `participates` — every reference this
+   * module's persisted rows hold to a host's records, with its disposition and
+   * phase. Each participation that moves anything is registered at composition
+   * with `ctx.merge.participate(host, key, participant)`, and the host with
+   * `ctx.merge.host(type, impl)`; a declaration without its registration (or
+   * the reverse) refuses the boot.
+   *
+   * `check:merge-participation` holds every persisted `organizationId` /
+   * `*OrganizationId(s)` / `projectId` / `*ProjectId` property to exactly one
+   * declaration of its own module (FR-045), and the platform refuses a merge
+   * start while a present module holds an undeclared one (R-9).
+   *
+   * Absent means "this module neither hosts nor references a mergeable
+   * record", which is true of most modules and is not a finding.
+   */
+  merge: moduleMergeDeclarationSchema.optional(),
   // `specs/187-side-table-extensions/` — kept last, in its own block.
   /**
    * Side tables this module owns on extensible hosts (data ladder D1,
@@ -1284,6 +1381,32 @@ export const ModuleManifestSchema = z.object({
    * of most modules and is not a finding.
    */
   commandMiddleware: z.array(CommandMiddlewareDeclarationSchema).optional(),
+  // `specs/193-admin-form-extensions/` — kept last, in its own block.
+  /**
+   * The field sets this module owns, one per host entity
+   * (`contracts/form-field-declaration.md` §2, FR-001): the constants its
+   * contracts file declares with `defineFieldSet`. `ownerModuleId` must equal
+   * this manifest's id.
+   */
+  fieldSets: z.array(FieldSetDeclarationSchema).readonly().optional(),
+  /**
+   * The admin forms this module's screens render, each over a field set
+   * (`defineAdminForm`). The field set may be another module's — the module
+   * whose screen renders the form declares it, and depends on the set's owner
+   * (FR-083).
+   */
+  adminForms: z.array(AdminFormDeclarationSchema).readonly().optional(),
+  /**
+   * Overrides of fields of another module's field set (`contracts/field-overrides.md`
+   * §1, FR-020): honoured from origin `deployment`, and from `package` only
+   * under a `formOverrideGrants` entry (FR-051); at most 200.
+   */
+  formOverrides: z.array(FieldOverrideSchema).max(MAX_FORM_OVERRIDES_PER_MODULE).readonly().optional(),
+  /**
+   * The input controls this module's admin layer supplies (`contracts/input-controls.md`
+   * §1, FR-031), each `<moduleId>.<name>`; the components are its admin `controls`.
+   */
+  inputControls: z.array(InputControlDeclarationSchema).readonly().optional(),
 });
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 
@@ -1794,6 +1917,15 @@ function assertHookableActionRules(m: ModuleManifest): void {
     }
     seen.add(declaration.action);
   }
+  const buyer = new Set<string>();
+  for (const action of m.buyerSelfServiceActions ?? []) {
+    if (buyer.has(action)) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" lists buyer self-service action "${action}" twice. List each action once.`,
+      );
+    }
+    buyer.add(action);
+  }
 }
 
 /**
@@ -1859,6 +1991,7 @@ export function defineModuleManifest(m: ModuleManifest): ModuleManifest {
   assertHookableActionRules(m);
   assertEntityExtensionRules(m);
   assertCommandMiddlewareRules(m);
+  assertAdminFormManifestRules(m);
   return ModuleManifestSchema.parse(m);
 }
 

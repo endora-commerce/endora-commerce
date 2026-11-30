@@ -10,6 +10,8 @@
   "customFields.entity.opportunity": "Szansa sprzedażowa",
   "customFields.entity.project": "Projekt",
   "customFields.entity.task": "Zadanie",
+  "customFields.entity.opportunityNote": "Notatka szansy sprzedażowej",
+  "customFields.entity.projectNote": "Notatka projektu",
   "customFields.managedBy.catalogAttributes": "Zarządzane w Katalog → Atrybuty",
   "customFields.managedBy.notice": "Definicje dla tego typu encji są zarządzane przez inny moduł i są tutaj tylko do odczytu.",
   "customFields.audience.label": "Kto widzi wartość",
@@ -23,6 +25,7 @@
   "nav.customFields.label": "Pola niestandardowe",
   "errors.CUSTOM_FIELD_FILTER_UNAVAILABLE": "Filtr po polu niestandardowym „{key}” nie jest dostępny na tej liście. Usuń go i spróbuj ponownie.",
   "errors.CUSTOM_FIELD_VALUE_INVALID": "Niektóre pola są puste lub niepoprawne. Popraw je i spróbuj ponownie.",
+  "errors.CUSTOM_FIELD_KEY_RESERVED": "Klucz „extensions” jest zarezerwowany dla pól klienta: strona klienta używa go dla pól dodawanych przez moduły. Wybierz inny klucz.",
   "customFields.form.entity": "Typ rekordu",
   "customFields.form.key": "Klucz",
   "customFields.form.keyPlaceholder": "nr_zamowienia",
@@ -138,6 +141,7 @@
   "customFields.editor.option.removed": "Usunięto opcję „{label}”.",
   "customFields.validation.keyRequired": "Wpisz klucz.",
   "customFields.validation.keyFormat": "Użyj małych liter, cyfr i podkreśleń, zaczynając od litery — najwyżej 64 znaki.",
+  "customFields.validation.keyReserved": "Użyj innego klucza: „extensions” jest zarezerwowany w polach klienta na pola, które moduły dodają do strony klienta.",
   "customFields.validation.optionsRequired": "Dodaj co najmniej jedną opcję.",
   "customFields.validation.optionValueRequired": "Wpisz zapisaną wartość.",
   "customFields.validation.optionValueDuplicate": "Inna opcja ma już zapisaną wartość „{value}”.",
@@ -169,5 +173,9 @@
   "customFields.saved.updated": "Zapisano pole „{label}”.",
   "module.name": "Pola niestandardowe",
   "module.description": "Pola niestandardowe definiowane w trakcie działania dla podstawowych encji, niezależnie od ich typu.",
-  "module.nonDeactivatableReason": "Mechanizm rozszerzania platformy; bez niego wartości pól niestandardowych zapisane przy każdej encji stają się niedostępne."
+  "module.nonDeactivatableReason": "Mechanizm rozszerzania platformy; bez niego wartości pól niestandardowych zapisane przy każdej encji stają się niedostępne.",
+  "adminRoles.permission.custom_fields:forms": "Zarządzanie układem formularzy",
+  "errors.FORM_LAYOUT_OVERRIDE_INVALID": "Części zmian układu nie można zastosować w tym formularzu. Popraw zaznaczone pola i zapisz ponownie.",
+  "errors.FORM_LAYOUT_VERSION_CONFLICT": "Układ formularza zmienił ktoś inny, odkąd go otwarto. Wczytaj go ponownie i wprowadź zmianę jeszcze raz.",
+  "errors.FORM_LAYOUT_OPERATION_ALREADY_REVERTED": "Ta zmiana układu formularza została już cofnięta."
 }

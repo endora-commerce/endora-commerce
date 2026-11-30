@@ -24,11 +24,13 @@ import type {
   QuoteRequestReadPort,
   ReportingTimeZonePort,
   SettingWriteValidatorRegistryPort,
+  TaskCommandPort,
   TaskContextRegistryPort,
   TaskReadPort,
-  TaskWritePort,
   TransactionalEmailSender,
+  WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
+import { PROJECT_WEBHOOK_EVENT_TYPES } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   effectiveState,
@@ -37,10 +39,13 @@ import {
   type AuditPort,
   type EntityExtensionReads,
   type ModuleContext,
+  type RecordMergeService,
   type RequireAdminFactory,
+  type SchemaExtensionReads,
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { createProjectAdminSearchProvider } from './admin-search-provider.js';
+import { projectFieldSetRegistration } from './forms/project-field-set.js';
 import { STAGE_ALERT_DEFAULT, STAGE_ALERT_EMAIL_CODE } from './email-templates/stage-alert-defaults.js';
 import { Project } from './entities/project.entity.js';
 import { ProjectAttachment } from './entities/project-attachment.entity.js';
@@ -116,6 +121,11 @@ import { StageTaskService } from './services/stage-task-service.js';
 import { createProjectTaskContext } from './services/task-context-descriptor.js';
 import { TemplateService } from './services/template-service.js';
 import { stageAlertTick, startStageAlerts } from './workers/stage-alert-worker.js';
+import { PROJECTS_MERGE_PARTICIPATION_KEY, ProjectsOrganizationMergeParticipant } from './merge/organization-merge-participant.js';
+import { PROJECT_RECORDS_PARTICIPATION_KEY, ProjectMergeHost, ProjectRecordsMergeParticipant } from './merge/project-merge-host.js';
+import { createProjectMergeNotifier } from './merge/project-merge-notifier.js';
+import { ProjectMergeService } from './merge/project-merge-service.js';
+import { registerProjectMergeRoutes } from './routes/routes.merge.js';
 
 /**
  * `projects` — composed by the kernel container.
@@ -130,6 +140,11 @@ import { stageAlertTick, startStageAlerts } from './workers/stage-alert-worker.j
 /** What this module reads from the container: the platform's services and its own. */
 interface ProjectsCradle {
   readonly emFactory: () => EntityManager;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — the platform's admin-read
+   * attachment, registered by the composition root; read at the point of use.
+   */
+  readonly schemaExtensionReads: SchemaExtensionReads;
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly projectsAccess: ProjectAccess;
@@ -159,6 +174,7 @@ interface ProjectsCradle {
   readonly projectsHistoryService: ProjectHistoryService;
   readonly projectsAnalyticsService: ProjectAnalyticsService;
   readonly projectsListViewService: ProjectListViewService;
+  readonly projectsMergeService: ProjectMergeService;
 }
 
 /** What the deadline-alert section registers and reads (User Story 8). */
@@ -252,7 +268,7 @@ export function registerModule(ctx: ModuleContext): void {
         (): ProjectTasks => ({
           present: () => effectiveState.isPresent('tasks'),
           read: lazyPort<TaskReadPort>(ctx, 'taskReadPort'),
-          write: lazyPort<TaskWritePort>(ctx, 'taskWritePort'),
+          write: lazyPort<TaskCommandPort>(ctx, 'taskCommandPort'),
         }),
       )
       .singleton(),
@@ -453,6 +469,7 @@ export function registerModule(ctx: ModuleContext): void {
             read: projectsReadService,
             records: projectsRecordProjectService,
             notes: projectsCommentService,
+            merges: () => ctx.cradle<ProjectsCradle>().projectsMergeService,
             // `specs/187-side-table-extensions/` FR-058 — `include` on the
             // record reads; the kernel's `entityExtensionReads` is resolved
             // only for a read that names one.
@@ -645,6 +662,8 @@ export function registerModule(ctx: ModuleContext): void {
             notifier: projectsNotifier,
             references: projectsReferenceService,
             mentions: projectsMentionService,
+            // Issue #2005 — a note's values; the owner is non-deactivatable.
+            customFields: lazyPort<CustomFieldValuePort>(ctx, 'customFieldValueService'),
           }),
       )
       .singleton(),
@@ -834,6 +853,11 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // --- end of Saved views -------------------------------------------------------------
 
+  // `specs/193-admin-form-extensions/` WP-E2 (FR-041, FR-081) — the Project
+  // writes the declared forms save through, so a slot module's hook rides on
+  // each. The set invites presentation kinds only (`project-field-set.ts`).
+  ctx.fieldSets([projectFieldSetRegistration]);
+
   // --- Routes ------------------------------------------------------------------------
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<ProjectsCradle>();
@@ -841,6 +865,12 @@ export function registerModule(ctx: ModuleContext): void {
       projectReadService: cradle.projectsReadService,
       projectService: cradle.projectsService,
       requireAdmin: cradle.requireAdmin,
+      // `specs/193-admin-form-extensions/` D-300.1 — `?extensions=` on the
+      // detail; resolved per call from the kernel registration.
+      schemaExtensionReads: {
+        attach: (em, host, records, requested) => ctx.cradle<ProjectsCradle>().schemaExtensionReads.attach(em, host, records, requested),
+      },
+      emFactory: () => ctx.cradle<ProjectsCradle>().emFactory(),
     });
     await registerStageRoutes(app, {
       projectReadService: cradle.projectsReadService,
@@ -895,6 +925,115 @@ export function registerModule(ctx: ModuleContext): void {
     });
   });
   // --- end of Routes -----------------------------------------------------------------
+
+  // --- Project merge (`specs/192-organization-merge/` US6) ----------------------
+  // This module hosts the `project` record type in the platform's merge
+  // mechanism: the operation (preview, start / cancel / resume Commands), the
+  // host's own structure and finalize phases, its own records step, the
+  // archived loser and the merged event. `tasks` and `crm` move their own rows
+  // in their own steps; this module names neither (Principle I).
+  // `recordMergeService` is the platform's, registered by the composition root.
+  // Everything here is gated with the module: the routes stop with it, the
+  // runner never calls a host or participant whose module is off, and the
+  // read port's merge methods sit behind its gate.
+  const recordMerge = (): RecordMergeService => ctx.cradle<{ recordMergeService: RecordMergeService }>().recordMergeService;
+  const customFieldValues = (): CustomFieldValuePort => lazyPort<CustomFieldValuePort>(ctx, 'customFieldValueService');
+  ctx.di.register({
+    projectsMergeService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, projectsAccess }: ProjectsCradle) =>
+          new ProjectMergeService({
+            emFactory,
+            commandBus,
+            recordMerge,
+            assertVisibleUnderLock: (em, id) => projectsAccess.assertVisibleUnderLock(em, id, 'visible'),
+            customFieldValues,
+            adminUsers: () => lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            organizations: () => lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+          }),
+      )
+      .singleton(),
+  });
+  // The bell on `needs_attention` (holders of `projects:merge` who see both
+  // Projects) and on completion (the starter), through `admin_notifications`,
+  // whose presence the notifier decides first (`degrades-without` above).
+  const mergeNotifier = createProjectMergeNotifier({
+    isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+    notifications: () => lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
+    merges: () => ctx.cradle<ProjectsCradle>().projectsMergeService,
+    labels: (ids) => ctx.cradle<ProjectsCradle>().projectsMergeService.labels(ids),
+    holders: async () => {
+      const admins = await lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort').listAll({ activeOnly: true });
+      const active = admins.filter((admin) => admin.status === 'active').map((admin) => admin.id);
+      if (active.length === 0) return [];
+      const holding = await lazyPort<{ holdersOf(ids: readonly string[], permission: string): Promise<Set<string>> }>(
+        ctx,
+        'permissionService',
+      ).holdersOf(active, 'projects:merge');
+      return active.filter((id) => holding.has(id));
+    },
+    seeingBoth: async (adminUserIds, survivorId, loserId) => {
+      const access = ctx.cradle<ProjectsCradle>().projectsAccess;
+      const [survivor, loser] = await Promise.all([
+        access.canSeeAsMany(adminUserIds, survivorId),
+        access.canSeeAsMany(adminUserIds, loserId),
+      ]);
+      return adminUserIds.filter((id) => survivor.has(id) && loser.has(id));
+    },
+  });
+  ctx.merge.host(
+    'project',
+    new ProjectMergeHost({
+      emFactory: () => ctx.cradle<ProjectsCradle>().emFactory(),
+      commandBus: { run: (command) => ctx.cradle<ProjectsCradle>().commandBus.run(command) },
+      recordMerge,
+      customFieldValues,
+      notifier: () => mergeNotifier,
+    }),
+  );
+  ctx.merge.participate(
+    'project',
+    PROJECT_RECORDS_PARTICIPATION_KEY,
+    new ProjectRecordsMergeParticipant({
+      emFactory: () => ctx.cradle<ProjectsCradle>().emFactory(),
+      commandBus: { run: (command) => ctx.cradle<ProjectsCradle>().commandBus.run(command) },
+    }),
+  );
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<ProjectsCradle>();
+    await registerProjectMergeRoutes(app, {
+      access: cradle.projectsAccess,
+      merges: () => ctx.cradle<ProjectsCradle>().projectsMergeService,
+      requireAdmin: cradle.requireAdmin,
+    });
+  });
+  /**
+   * `project.merged.v1` offered for outbound webhook delivery — the first
+   * Project webhook type (`contracts/events-and-webhooks.md` §2). A push from a
+   * contribution-only boot hook, as `organizations` does; nothing is read back,
+   * and the registry leaves the type out while this module is off.
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<WebhookEventRegistryPort>(ctx, 'webhookEventRegistry');
+    for (const eventType of PROJECT_WEBHOOK_EVENT_TYPES) {
+      registry.register({ ownerModuleId: 'projects', eventType });
+    }
+  });
+  // --- end of Project merge --------------------------------------------------------
+
+  // `specs/192-organization-merge/` T066 — this module as a holder of
+  // Organization references in an Organization merge: the survivor joins the
+  // loser's Projects and the records linked under the loser follow it, through
+  // this module's own Command. Registration only; never called while this
+  // module is off (its step is deferred and caught up).
+  ctx.merge.participate(
+    'organization',
+    PROJECTS_MERGE_PARTICIPATION_KEY,
+    new ProjectsOrganizationMergeParticipant({
+      emFactory: () => ctx.cradle<ProjectsCradle>().emFactory(),
+      commandBus: { run: (command) => ctx.cradle<ProjectsCradle>().commandBus.run(command) },
+    }),
+  );
 }
 
 /**

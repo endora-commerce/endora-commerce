@@ -41,13 +41,17 @@ import type { Redis } from 'ioredis';
 import {
   effectiveState,
   enterSystemScope,
+  lazyEntityExtensionReads,
   lazyPort,
+  type EntityExtensionReads,
   type ModuleContext,
   type AuditPort,
   type RequireAdminFactory,
+  type SchemaExtensionReads,
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { createOpportunityAdminSearchProvider } from './admin-search-provider.js';
+import { opportunityFieldSetRegistration } from './forms/opportunity-field-set.js';
 import { EVENT_REMINDER_DEFAULT, EVENT_REMINDER_EMAIL_CODE } from './email-templates/event-reminder-defaults.js';
 import { registerCrmAnalyticsRoutes } from './routes/routes.analytics.js';
 import { registerCrmAssignmentRoutes } from './routes/routes.assignment.js';
@@ -123,6 +127,8 @@ import {
   startValueRecalculation,
   type ValueRecalculationProducer,
 } from './workers/value-recalculation-worker.js';
+import { CRM_MERGE_PARTICIPATION_KEY, CrmOpportunityMergeParticipant } from './merge/organization-merge-participant.js';
+import { CRM_PROJECT_MERGE_PARTICIPATION_KEY, CrmProjectReferenceMergeParticipant } from './merge/project-merge-participant.js';
 import { CrmOpportunity } from './entities/crm-opportunity.entity.js';
 import { CrmOpportunityAttachment } from './entities/crm-opportunity-attachment.entity.js';
 import { CrmOpportunityValueChange } from './entities/crm-opportunity-value-change.entity.js';
@@ -178,6 +184,11 @@ interface CrmCradle {
   readonly opportunityTransitionGuardRegistry: OpportunityTransitionGuardRegistry;
   readonly crmOwnerReadChecks: OwnerReadChecks;
   readonly crmMentionService: MentionService;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — the platform's admin-read
+   * attachment, registered by the composition root; read at the point of use.
+   */
+  readonly schemaExtensionReads: SchemaExtensionReads;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -414,6 +425,8 @@ export function registerModule(ctx: ModuleContext): void {
             references: crmReferenceService,
             canReach: createAdminReach(lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort')),
             mentions: crmMentionService,
+            // Issue #2005 — a note's values; the owner is non-deactivatable.
+            customFields: lazyPort<CustomFieldValuePort>(ctx, 'customFieldValueService'),
           }),
       )
       .singleton(),
@@ -477,6 +490,12 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ emFactory, commandBus }: CrmCradle) => new TagService({ emFactory, commandBus }))
       .singleton(),
   });
+
+  // `specs/193-admin-form-extensions/` WP-E4 (FR-041, FR-081) — every write of
+  // the opportunity field set, so a deployment's tightened field rule binds the
+  // admin forms, the inline edits, the admin API, the port and the automatic
+  // creation alike.
+  ctx.fieldSets([opportunityFieldSetRegistration]);
 
   // --- Opportunities -------------------------------------------------------
   // Create, list, read, edit, delete. The Organization, the contact person and
@@ -1091,6 +1110,9 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             crmWorkflowReadService,
             () => ctx.cradle<CrmCradle>().crmOpportunityCommentService,
+            // `specs/187-side-table-extensions/` FR-058 — `include` on the
+            // record reads; resolved only for a read that names one.
+            lazyEntityExtensionReads(() => ctx.cradle<{ entityExtensionReads: EntityExtensionReads }>().entityExtensionReads),
           ),
       )
       .singleton(),
@@ -1341,6 +1363,12 @@ export function registerModule(ctx: ModuleContext): void {
     await registerCrmOpportunityRoutes(app, {
       opportunityService: cradle.crmOpportunityService,
       requireAdmin,
+      // `specs/193-admin-form-extensions/` D-300.1 — `?extensions=` on the
+      // detail; resolved per call from the kernel registration.
+      schemaExtensionReads: {
+        attach: (em, host, records, requested) => ctx.cradle<CrmCradle>().schemaExtensionReads.attach(em, host, records, requested),
+      },
+      emFactory: () => ctx.cradle<CrmCradle>().emFactory(),
     });
     await registerCrmAssignmentRoutes(app, {
       assignmentService: cradle.crmOpportunityAssignmentService,
@@ -1371,6 +1399,31 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
     });
   });
+
+  // `specs/192-organization-merge/` T062 — this module's part of an
+  // Organization merge: the loser's Opportunities follow the survivor through
+  // this module's own Command (`crm.opportunity.merge_reassign`). Registration
+  // only; never called while this module is off (its step is deferred).
+  ctx.merge.participate(
+    'organization',
+    CRM_MERGE_PARTICIPATION_KEY,
+    new CrmOpportunityMergeParticipant({
+      emFactory: () => ctx.cradle<CrmCradle>().emFactory(),
+      commandBus: { run: (command) => ctx.cradle<CrmCradle>().commandBus.run(command) },
+    }),
+  );
+  // `specs/192-organization-merge/` US6, T085 — this module's part of a Project
+  // merge: references naming the loser in Opportunities' texts name the
+  // survivor (`crm.opportunity_reference.merge_reassign`). Dropped by the
+  // composition where no module hosts Project merges.
+  ctx.merge.participate(
+    'project',
+    CRM_PROJECT_MERGE_PARTICIPATION_KEY,
+    new CrmProjectReferenceMergeParticipant({
+      emFactory: () => ctx.cradle<CrmCradle>().emFactory(),
+      commandBus: { run: (command) => ctx.cradle<CrmCradle>().commandBus.run(command) },
+    }),
+  );
 }
 
 /** What the value section reads from the container, beside {@link CrmCradle}. */

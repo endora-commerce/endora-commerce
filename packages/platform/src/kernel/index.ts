@@ -87,6 +87,12 @@ export {
 export { configuredAdminBaseUrl } from './admin-base-url.js';
 
 export { effectiveState, toModulePresenceDto } from './lifecycle/effective-state.js';
+/**
+ * `specs/192-organization-merge/` — what a merge **host**'s Commands call
+ * (`recordMergeService`, registered by the root). A type only: a participant
+ * needs nothing from here beyond `ctx.merge` and the contract types.
+ */
+export type { RecordMergeService, RecordMergeBeginInput } from './merge/service.js';
 // Feature 132 — the derived capability families. A module reads them through
 // `effectiveState`; these are the shapes those reads answer in.
 export type {
@@ -340,6 +346,26 @@ export type { EntityExtensionLoaderEntry } from './entity-extensions/loaders.js'
  * without `include` resolves nothing.
  */
 export { lazyEntityExtensionReads, type EntityExtensionReads } from './entity-extensions/reads.js';
+/**
+ * Admin form extensions (`specs/193-admin-form-extensions/` WP-B). An owner
+ * hands `ctx.fieldSets` its field sets' writers and `ctx.fieldFormats` its
+ * module formats' validators — the shapes below are what it writes. A slot
+ * module writes its value through `fieldSlotHook`, whose entries it hands
+ * `ctx.commandHooks`. The registry itself is the root's, on `./composition`.
+ */
+export type {
+  FieldFormatRegistration,
+  FieldProjection,
+  FieldScopedProjection,
+  FieldSetRegistration,
+  FieldSetWriter,
+} from './forms/types.js';
+export { fieldSlotHook, fieldSlotInputInvalid, type FieldSlotHookSpec } from './forms/field-slot-hook.js';
+/**
+ * …and what `custom_fields`, the owner of the operator layout layer, asks of
+ * the root's form registry, resolved as `formRegistry` (WP-L1).
+ */
+export type { FormLayoutRegistry, FormLayoutRekey } from './forms/registry.js';
 export type {
   ColumnExtension,
   ColumnExtensionInput,

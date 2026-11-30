@@ -129,6 +129,12 @@ export interface LookupPickerProps {
   clearable?: boolean;
   /** The label of `value` when it was chosen elsewhere (an address, a stored value). */
   selectedLabel?: string;
+  /** Ids of the elements describing the field — its hint and, while `invalid`, its error. */
+  describedBy?: string | undefined;
+  /** The field is failing validation: `aria-invalid` on the search field. */
+  invalid?: boolean;
+  /** The field must be answered: `aria-required` on the search field. */
+  ariaRequired?: boolean;
 }
 
 /** The name of one row by its id, or `null` when it cannot be read. */
@@ -181,6 +187,9 @@ export function AdminUserLookup(props: LookupPickerProps): ReactNode {
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
         selectedLabel={known || resolved}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
     </>
@@ -211,6 +220,51 @@ export function OrganizationLookup(props: LookupPickerProps): ReactNode {
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
         selectedLabel={known || resolved}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
+      />
+      <LoadError shown={remote.failed} />
+    </>
+  );
+}
+
+/**
+ * One Project the caller sees — the Project merge's pickers
+ * (`specs/192-organization-merge/` US6): the list's own search by number or
+ * title, which leaves out merged (archived) Projects, and never `excludeId`.
+ */
+export function ProjectLookup(props: LookupPickerProps & { excludeId?: string | null }): ReactNode {
+  const t = useTranslation('projects');
+  const { excludeId } = props;
+  const load = useCallback(
+    async (query: string): Promise<ComboboxOption<string>[]> =>
+      (await projectsApi.listProjects({ ...(query ? { q: query } : {}), limit: 20 })).items
+        .filter((project) => project.id !== excludeId)
+        .map((project) => ({ value: project.id, label: `${project.number} ${project.title}` })),
+    [excludeId],
+  );
+  const remote = useRemoteOptions(load);
+  return (
+    <>
+      <Combobox<string>
+        id={props.id ?? ''}
+        ariaLabel={props.ariaLabel}
+        options={remote.options}
+        value={props.value}
+        onChange={props.onChange}
+        onSearchChange={remote.search}
+        manualFilter
+        loading={remote.loading}
+        loadingMessage={t('picker.loading')}
+        clearable={props.clearable ?? true}
+        disabled={props.disabled ?? false}
+        placeholder={props.placeholder ?? ''}
+        emptyMessage={t('picker.empty')}
+        selectedLabel={remote.labelOf(props.value) || (props.selectedLabel ?? '')}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
     </>
@@ -229,6 +283,12 @@ export interface MultiLookupProps {
   max?: number;
   /** The accessible name of a chip's remove button. */
   removeLabel: (name: string) => string;
+  /** Ids of the elements describing the field — its hint and, while `invalid`, its error. */
+  describedBy?: string | undefined;
+  /** The field is failing validation: `aria-invalid` on the search field. */
+  invalid?: boolean;
+  /** The field must be answered: `aria-required` on the search field. */
+  ariaRequired?: boolean;
 }
 
 /**
@@ -260,6 +320,9 @@ function MultiLookup(props: MultiLookupProps & { remote: RemoteOptions }): React
         disabled={props.disabled ?? false}
         placeholder={props.placeholder ?? ''}
         emptyMessage={t('picker.empty')}
+        ariaDescribedBy={props.describedBy}
+        invalid={props.invalid ?? false}
+        ariaRequired={props.ariaRequired ?? false}
       />
       <LoadError shown={remote.failed} />
       {value.length > 0 ? (

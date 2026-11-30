@@ -5,6 +5,7 @@ import type {
   CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
 import { PersonalOrganizationService } from './personal-organization-service.js';
+import { provisionOnEm } from './personal-organization-provision.testing.js';
 
 /**
  * Feature 154, US4 (T055 unit half) — a provisioned personal organisation gets
@@ -51,7 +52,7 @@ describe('PersonalOrganizationService.provisionFor — the channel of a new pers
   it('binds exactly the registering store’s channel, on the caller’s EntityManager', async () => {
     const { service, membership } = build();
     const em = stubEm();
-    const org = await service.provisionFor(em, {
+    const org = await provisionOnEm(service, em, {
       customerAccountId: '00000000-0000-4000-8000-000000000001',
       email: 'solo@example.test',
       salesChannelId: 'channel-a',
@@ -70,7 +71,7 @@ describe('PersonalOrganizationService.provisionFor — the channel of a new pers
     async (salesChannelId) => {
       const { service, membership } = build();
       const em = stubEm();
-      const org = await service.provisionFor(em, {
+      const org = await provisionOnEm(service, em, {
         customerAccountId: '00000000-0000-4000-8000-000000000002',
         email: 'solo@example.test',
         ...(salesChannelId === undefined ? {} : { salesChannelId }),

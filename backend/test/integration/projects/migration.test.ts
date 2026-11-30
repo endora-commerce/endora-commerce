@@ -163,6 +163,10 @@ describe('projects init migration', () => {
       { column_name: 'updated_at', data_type: 'timestamp with time zone', is_nullable: 'NO', column_default: 'now()' },
       // Issue #449 — the token of the Project's sets, added by a later migration.
       { column_name: 'configuration_version', data_type: 'integer', is_nullable: 'NO', column_default: '1' },
+      // `specs/192-organization-merge/` US6 — the archived loser's pointer (`…_projects_merge_pointer`).
+      { column_name: 'merged_into_project_id', data_type: 'uuid', is_nullable: 'YES', column_default: null },
+      { column_name: 'merged_at', data_type: 'timestamp with time zone', is_nullable: 'YES', column_default: null },
+      { column_name: 'merge_id', data_type: 'uuid', is_nullable: 'YES', column_default: null },
     ]);
     const amount = await rows<{ numeric_precision: number; numeric_scale: number }>(
       `select numeric_precision, numeric_scale from information_schema.columns
@@ -171,13 +175,15 @@ describe('projects init migration', () => {
     expect(amount).toEqual([{ numeric_precision: 18, numeric_scale: 2 }]);
   });
 
-  it('keeps the custom-field value bag on `projects` alone', async () => {
-    const elsewhere = await rows<{ table_name: string }>(
-      `select table_name from information_schema.columns
+  it('keeps the custom-field value bag on `projects` and, since issue #2005, on a note alone', async () => {
+    const elsewhere = await rows<{ table_name: string; data_type: string; is_nullable: string; column_default: string | null }>(
+      `select table_name, data_type, is_nullable, column_default from information_schema.columns
         where table_schema = current_schema() and table_name like 'project\\_%'
           and column_name = 'custom_field_values'`,
     );
-    expect(elsewhere).toEqual([]);
+    expect(elsewhere).toEqual([
+      { table_name: 'project_comments', data_type: 'jsonb', is_nullable: 'NO', column_default: `'{}'::jsonb` },
+    ]);
   });
 
   it('creates the number sequence', async () => {
@@ -225,6 +231,8 @@ describe('projects init migration', () => {
         'project_stages',
         'project_value_changes',
         'project_viewers',
+        // `specs/192-organization-merge/` US6 — an archived duplicate goes with the Project it was merged into.
+        'projects',
       ].map((child) => ({ child, on_delete: 'c' })),
     );
   });

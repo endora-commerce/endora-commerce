@@ -267,6 +267,13 @@ export const ERROR_CODES = {
   ORGANIZATION_HAS_CHILDREN: 'ORGANIZATION_HAS_CHILDREN',
   // Feature 056 — a re-parent would create a cycle or exceed the depth bound.
   ORGANIZATION_TREE_INVALID: 'ORGANIZATION_TREE_INVALID',
+  // `specs/192-organization-merge/` — the Organization host's merge refusals
+  // (data-model §6): a personal Organization (D-299), a tree pair that may not
+  // merge (`details.code` = `ancestor` | `different_trees`), and a write naming
+  // an archived loser (`details.survivorId`).
+  ORGANIZATION_MERGE_PERSONAL: 'ORGANIZATION_MERGE_PERSONAL',
+  ORGANIZATION_MERGE_TREE_INVALID: 'ORGANIZATION_MERGE_TREE_INVALID',
+  ORGANIZATION_MERGED: 'ORGANIZATION_MERGED',
   // Issue #629 (#86) — a personal (B2C) organization is single-member, so the
   // action is refused (422, `details.code` = `add_member` | `invite` |
   // `sales_rep`, `details.organizationId`).
@@ -907,6 +914,20 @@ export const ERROR_CODES = {
   /** A retry of a command outbox row that is not dead (176 P4): only a failed delivery can be retried. */
   COMMAND_OUTBOX_NOT_DEAD: 'COMMAND_OUTBOX_NOT_DEAD',
 
+  // Record merge (`specs/192-organization-merge/` data-model §6) — the
+  // platform's merge mechanism, shared by every host type; `record-merge.ts`
+  // documents each.
+  RECORD_MERGE_SAME_RECORD: 'RECORD_MERGE_SAME_RECORD',
+  RECORD_MERGE_RECORD_UNAVAILABLE: 'RECORD_MERGE_RECORD_UNAVAILABLE',
+  RECORD_MERGE_ALREADY_RUNNING: 'RECORD_MERGE_ALREADY_RUNNING',
+  RECORD_MERGE_PARTICIPATION_INCOMPLETE: 'RECORD_MERGE_PARTICIPATION_INCOMPLETE',
+  RECORD_MERGE_PARTICIPANT_CONFLICT: 'RECORD_MERGE_PARTICIPANT_CONFLICT',
+  RECORD_MERGE_BUSY: 'RECORD_MERGE_BUSY',
+  RECORD_MERGE_IN_PROGRESS: 'RECORD_MERGE_IN_PROGRESS',
+  RECORD_MERGE_NOT_CANCELLABLE: 'RECORD_MERGE_NOT_CANCELLABLE',
+  RECORD_MERGE_NOT_RESUMABLE: 'RECORD_MERGE_NOT_RESUMABLE',
+  RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED: 'RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED',
+  RECORD_MERGE_RESIDUE: 'RECORD_MERGE_RESIDUE',
   // Command middleware (`specs/189-command-middleware/` FR-060) — the Command
   // Bus's answers when an admission rule cannot decide, or a middleware runs a
   // Command. A contributor's own refusal codes are its module's.
@@ -925,6 +946,16 @@ export const ERROR_CODES = {
    * Raised before any loader runs, and independent of either presence axis.
    */
   ENTITY_EXTENSION_UNCLAIMED: 'ENTITY_EXTENSION_UNCLAIMED',
+
+  // Admin form extensions (`specs/193-admin-form-extensions/` WP-B,
+  // `contracts/field-rules.md` §5, `field-slots.md` §4) — the platform's
+  // field-rule check and `fieldSlotHook`, declared by `_lifecycle`.
+  /** 422 — a write breaks a declared field rule; `details: FieldRuleViolationDetail[]`. Nothing was written. */
+  FIELD_RULE_VIOLATION: 'FIELD_RULE_VIOLATION',
+  /** 403 — a write changed a field the actor may not write; `details: FieldWriteForbiddenDetail[]`. Nothing was written. */
+  FIELD_WRITE_FORBIDDEN: 'FIELD_WRITE_FORBIDDEN',
+  /** 422 — a slot field's value under `extensions.<moduleId>` is invalid; `details: FieldSlotInputInvalidDetail[]`. */
+  FIELD_SLOT_INPUT_INVALID: 'FIELD_SLOT_INPUT_INVALID',
 
   // Module Lifecycle (feature 073 — operator activation)
   /** No manifest and no registry row answer to this module id. */
@@ -1034,6 +1065,21 @@ export const ERROR_CODES = {
   // Feature 055 — Custom Fields Layer.
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',
+  /**
+   * `specs/193-admin-form-extensions/` D-300.56 — a new customer definition may
+   * not be keyed `extensions`: the customer page sends its declared form's slot
+   * values under that key beside the flat custom-field bag. `details.key`,
+   * `details.entityType`. Raised at definition create only.
+   */
+  CUSTOM_FIELD_KEY_RESERVED: 'CUSTOM_FIELD_KEY_RESERVED',
+  /**
+   * `specs/193-admin-form-extensions/` D-300.56 — the customer page's
+   * custom-field write was sent slot values while a stored customer definition
+   * is keyed `extensions`: on that body the key means that field, so slot
+   * values cannot be told apart from it and are refused. Retire the field to
+   * use slots on the customer page.
+   */
+  CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN: 'CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN',
   CUSTOM_FIELD_DEFINITION_INVALID: 'CUSTOM_FIELD_DEFINITION_INVALID',
   CUSTOM_FIELD_VALUE_INVALID: 'CUSTOM_FIELD_VALUE_INVALID',
   // Feature 061 — the entity type's registry entry declares `managedBy`, so
@@ -1057,6 +1103,14 @@ export const ERROR_CODES = {
   // missing options, an internal value into a customer-visible field, a pair the
   // registry does not offer, or a target whose module is off (`details.code`).
   CUSTOM_FIELD_CARRY_INCOMPATIBLE: 'CUSTOM_FIELD_CARRY_INCOMPATIBLE',
+  // `specs/193-admin-form-extensions/` WP-L1 — the operator form layout
+  // (`operator-form-layout.md` §2), declared by `custom_fields`.
+  /** 422 — an operator layout write sets what the field does not admit; `details: FormLayoutOverrideInvalidDetail[]`. Nothing was written. */
+  FORM_LAYOUT_OVERRIDE_INVALID: 'FORM_LAYOUT_OVERRIDE_INVALID',
+  /** 409 — a row changed since the screen read it (`version`); `details.keys` names them. Nothing was written. */
+  FORM_LAYOUT_VERSION_CONFLICT: 'FORM_LAYOUT_VERSION_CONFLICT',
+  /** 409 — `custom_fields.form_layout.undo` of an operation already reverted; nothing was recorded. */
+  FORM_LAYOUT_OPERATION_ALREADY_REVERTED: 'FORM_LAYOUT_OPERATION_ALREADY_REVERTED',
 
   // Feature 058 — Credentials (reusable credential configurations).
   CREDENTIAL_NOT_FOUND: 'CREDENTIAL_NOT_FOUND',
@@ -1346,6 +1400,18 @@ export const ERROR_CODES = {
   PROJECT_HAS_LINKS: 'PROJECT_HAS_LINKS',
   /** A saved Projects list view name its owner already uses, case-insensitively (#1734). */
   PROJECT_SAVED_VIEW_NAME_TAKEN: 'PROJECT_SAVED_VIEW_NAME_TAKEN',
+  /**
+   * `specs/192-organization-merge/` US6 (OQ-6) — a write names a Project merged
+   * into another one; `details.survivorId`, `details.mergeId`. Refused, never
+   * redirected.
+   */
+  PROJECT_MERGED: 'PROJECT_MERGED',
+  /**
+   * `specs/192-organization-merge/` FR-090 — a Project merge start that does
+   * not confirm every Organization the survivor gains from the duplicate;
+   * `details.organizationIds` (422).
+   */
+  PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED: 'PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED',
   /** An Organization outside the caller's reach, or one that does not exist — indistinguishable. */
   PROJECT_ORGANIZATION_OUT_OF_SCOPE: 'PROJECT_ORGANIZATION_OUT_OF_SCOPE',
   /** The Stage the Project is in cannot be deleted. */

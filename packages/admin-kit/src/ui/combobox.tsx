@@ -72,6 +72,8 @@ export interface ComboboxProps<T = string> {
    * to somebody who cannot see its colour.
    */
   invalid?: boolean;
+  /** The field must be answered: `aria-required` on the input, beside the label's visual marker. */
+  ariaRequired?: boolean;
   filter?: (option: ComboboxOption<T>, normalizedQuery: string) => boolean;
   renderOption?: (option: ComboboxOption<T>, state: { selected: boolean; active: boolean }) => ReactNode;
   /**
@@ -122,6 +124,7 @@ function ComboboxInner<T>(
     ariaLabel,
     ariaDescribedBy,
     invalid = false,
+    ariaRequired = false,
     filter,
     renderOption,
     onSearchChange,
@@ -312,6 +315,7 @@ function ComboboxInner<T>(
           aria-label={ariaLabel}
           aria-describedby={ariaDescribedBy}
           aria-invalid={invalid || undefined}
+          aria-required={ariaRequired || undefined}
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}

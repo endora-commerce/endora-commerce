@@ -2,8 +2,12 @@ import type { EventBus } from '../events/bus.js';
 import type { ApiInterceptorRegistry } from '../http/interceptors/index.js';
 import type { ModuleOrigin } from '@endora-commerce/contracts';
 import type { CommandHookCompositionInput, CommandHookRegistry } from '../commands/hooks/registry.js';
+import type { RecordMergeRegistry } from './merge/registry.js';
+import type { MergeCompositionDeclarations } from './merge/declarations.js';
 import type { CommandMiddlewareCompositionInput, CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry.js';
+import type { FormRegistry } from './forms/registry.js';
+import type { FormDeclarationsInput } from './forms/seal.js';
 import { moduleOriginOf } from '../lifecycle/services/module-origin.js';
 import { registerValues, type KernelContainer } from './container.js';
 import { effectiveState } from './lifecycle/effective-state.js';
@@ -219,6 +223,20 @@ export interface ComposeModulesOptions {
    */
   readonly commandHooks?: CommandHookCompositionInput | undefined;
   /**
+   * The composition's record-merge registry (`specs/192-organization-merge/`).
+   * Every module's `ctx.merge` registers into it, and this call **seals** it
+   * once the last module has registered, against {@link mergeDeclarations}.
+   * Absent in a composition root that runs no merge; `ctx.merge` is then a no-op.
+   */
+  readonly mergeRegistry?: RecordMergeRegistry | undefined;
+  /**
+   * What the merge registry is sealed against — `mergeDeclarationsFrom(manifests)`,
+   * derived by the root from the same manifest set as `commandHooks`. Omitted
+   * with a registry present, it is sealed against nothing: a registration then
+   * refuses for want of a declaration.
+   */
+  readonly mergeDeclarations?: MergeCompositionDeclarations | undefined;
+  /**
    * The command-middleware registry the root also handed its `CommandBus`
    * (`specs/189-command-middleware/` P1). Every module's `ctx.commandMiddleware`
    * registers into it, and this call seals it after the command-hook registry
@@ -244,6 +262,23 @@ export interface ComposeModulesOptions {
    * no extension includes; `ctx.entityExtensionLoaders` then refuses.
    */
   readonly entityExtensionLoaderRegistry?: EntityExtensionLoaderRegistry | undefined;
+  /**
+   * The form registry (`specs/193-admin-form-extensions/` WP-B). Every
+   * module's `ctx.fieldSets` and `ctx.fieldFormats` register into it, and this
+   * call seals it after the side-table loader registry and before the boot
+   * phase — with the origin map and the installed package names, which only
+   * the composer derives — then attaches it to the command-hook registry as
+   * the field-rule check source. Absent in a root that composes no form
+   * extensions; `ctx.fieldSets` then refuses.
+   */
+  readonly formRegistry?: FormRegistry | undefined;
+  /**
+   * What the form registry is sealed against, as data the root derives
+   * (`formDeclarationsFrom(manifests)`) plus the deployment's
+   * `formOverrideGrants`. Omitted with a registry present, nothing is
+   * declared, so any registered field set refuses.
+   */
+  readonly forms?: FormDeclarationsInput | undefined;
   /**
    * Share one ledger across several `composeModules` calls — which is what a
    * root does while modules are converted one batch at a time, so a converted
@@ -379,6 +414,17 @@ export interface ComposedModules {
   runBootHooks(): Promise<void>;
 }
 
+/** A composition that declares no form extensions. */
+const EMPTY_FORM_DECLARATIONS: FormDeclarationsInput = {
+  fieldSets: [],
+  adminForms: [],
+  formOverrides: [],
+  inputControls: [],
+  hookableActions: [],
+  moduleDependencies: {},
+  permissionCodes: [],
+};
+
 export function composeModules(
   entries: readonly ModuleEntry[],
   options: ComposeModulesOptions,
@@ -449,12 +495,14 @@ export function composeModules(
         ...(options.commandHookRegistry
           ? { commandHookRegistry: options.commandHookRegistry }
           : {}),
+        ...(options.mergeRegistry ? { mergeRegistry: options.mergeRegistry } : {}),
         ...(options.commandMiddlewareRegistry
           ? { commandMiddlewareRegistry: options.commandMiddlewareRegistry }
           : {}),
         ...(options.entityExtensionLoaderRegistry
           ? { entityExtensionLoaderRegistry: options.entityExtensionLoaderRegistry }
           : {}),
+        ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
       });
 
       try {
@@ -518,6 +566,16 @@ export function composeModules(
     );
   }
 
+  // ---- Sealing the record-merge registry (`specs/192-organization-merge/`) --
+  //
+  // At the same point and for the same reason as the command hooks: every
+  // module has registered, and nothing has resolved yet.
+  if (options.mergeRegistry) {
+    options.mergeRegistry.seal({
+      declarations: options.mergeDeclarations ?? { hosts: [], participations: [] },
+    });
+  }
+
   // ---- Sealing the command-middleware registry (189 P1) -------------------
   //
   // After the hook seal, before the boot phase, for the hook seal's reasons.
@@ -525,13 +583,13 @@ export function composeModules(
   // `origin`, or — for an entry no loader stamped — from the two flags by the
   // same table (`contracts/module-origin.md` §2). One map, handed to every
   // registry that reads a tier, and to nothing else.
+  const origins: Record<string, ModuleOrigin> = {};
+  for (const entry of entries) {
+    origins[entry.id] =
+      entry.origin ??
+      moduleOriginOf(entry.overlay === true ? 'overlay' : entry.installedPackage === true ? 'package' : 'core', false);
+  }
   if (options.commandMiddlewareRegistry) {
-    const origins: Record<string, ModuleOrigin> = {};
-    for (const entry of entries) {
-      origins[entry.id] =
-        entry.origin ??
-        moduleOriginOf(entry.overlay === true ? 'overlay' : entry.installedPackage === true ? 'package' : 'core', false);
-    }
     options.commandMiddlewareRegistry.seal({
       declarations: options.commandMiddleware?.declarations ?? [],
       moduleDependencies: options.commandMiddleware?.moduleDependencies ?? {},
@@ -564,6 +622,34 @@ export function composeModules(
   // seal decides nothing but L3: from here on a loader registered from a
   // command's context refuses rather than appearing in a running process.
   options.entityExtensionLoaderRegistry?.seal();
+
+  // ---- Sealing the form registry (193 WP-B) --------------------------------
+  //
+  // After the hook seal, because the writers it judges are hookable actions
+  // the hook seal has already validated, and before the boot phase, so a
+  // deployment override that loosens a rule or targets a field nobody
+  // declared refuses before anything resolves. The same origin map the
+  // middleware registry reads, and the installed package names a grant is
+  // matched against (`contracts/module-origin.md` §5). Then the bus finds each
+  // writer's field-rule check through the hook registry it already has.
+  if (options.formRegistry) {
+    const installedPackageNames: Record<string, string> = {};
+    for (const entry of entries) {
+      if (entry.installedPackageName !== undefined) installedPackageNames[entry.id] = entry.installedPackageName;
+    }
+    const warnings = options.formRegistry.seal({
+      ...(options.forms ?? EMPTY_FORM_DECLARATIONS),
+      origins,
+      installedPackageNames,
+    });
+    for (const warning of warnings) {
+      options.log.warn(
+        { code: warning.code, module: warning.moduleId, fieldSet: warning.fieldSet, field: warning.field },
+        warning.message,
+      );
+    }
+    options.commandHookRegistry?.useFieldRuleCheck(options.formRegistry);
+  }
 
   // The report is emitted, not merely available: a deployment running a client
   // override should say so once at boot, in the same place the operator already
@@ -630,12 +716,14 @@ export function composeModules(
         ...(options.commandHookRegistry
           ? { commandHookRegistry: options.commandHookRegistry }
           : {}),
+        ...(options.mergeRegistry ? { mergeRegistry: options.mergeRegistry } : {}),
         ...(options.commandMiddlewareRegistry
           ? { commandMiddlewareRegistry: options.commandMiddlewareRegistry }
           : {}),
         ...(options.entityExtensionLoaderRegistry
           ? { entityExtensionLoaderRegistry: options.entityExtensionLoaderRegistry }
           : {}),
+        ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
       });
     },
     contribute(values: Readonly<Record<string, unknown>>): void {

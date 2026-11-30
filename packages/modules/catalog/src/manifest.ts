@@ -1,6 +1,9 @@
 import {
+  PRODUCT_FIELD_SET,
+  PRODUCT_HOOKABLE_ACTIONS,
   defineModuleManifest,
   defineModuleRecentActivity,
+  toHookableActionDeclaration,
   type CustomFieldWriteDeclaration,
   type ModuleDemoManifest,
 } from '@endora-commerce/contracts';
@@ -342,7 +345,7 @@ export const manifest = defineModuleManifest({
       // attribute edit because an optional module is off is not.
       name: 'searchReindexPort',
       kind: 'degrades-without',
-      whenAbsent: 'an attribute’s `searchable` flip rebuilds no search index',
+      whenAbsent: 'an attribute’s `searchable` flip, or an organization merge, rebuilds no search index',
       reason:
         'The same ground as `searchQueryPort` below and the same owner: PostgreSQL is the ' +
         'default backend for every catalogue read, so a switched-off `search` costs the ' +
@@ -1024,6 +1027,54 @@ export const manifest = defineModuleManifest({
     { key: 'catalog', titleKey: 'blocks.category.catalog', contexts: ['cms'], weight: 40 },
     { key: 'content', titleKey: 'blocks.category.content', contexts: ['email'] },
   ],
+  /**
+   * `specs/193-admin-form-extensions/` FR-112 – FR-114 — the four Product writes a
+   * command hook may take part in: the create, the global update (the admin
+   * `PATCH`, the aggregate port's `update` and `setCustomFieldValues`), the
+   * editor's scoped save and the integration's scoped import. The refs are `PRODUCT_HOOKABLE_ACTIONS` in
+   * `@endora-commerce/contracts`, and each Command's tests hold it to its ref
+   * with `expectHookableCommand`.
+   *
+   * None of the four is reversible. The bulk edit is the reversible write (its
+   * undo is `product.bulk_update.undo`), and 176 §6 keeps hooks off it (FR-113):
+   * neither its summary entry `product.bulk_update` nor the action each of its
+   * product writes runs under, `product.bulk_update.item`, is declared, so a
+   * `product.update` hook never sees a bulk edit (D-300.8,
+   * `specs/193-admin-form-extensions/contracts/hookable-writers.md` §3.1).
+   */
+  hookableActions: Object.values(PRODUCT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  /**
+   * `specs/193-admin-form-extensions/` WP-P1 (FR-120, R-23) — the product field
+   * set, declared before the editor renders it: the backend registers its
+   * writers with `ctx.fieldSets` (the four actions above, and the bulk edit's
+   * `product.bulk_update.item` as a rule-check-only writer). Its form,
+   * `PRODUCT_FORMS.edit` (`product.edit`), is listed in `adminForms` by the
+   * merge request that first renders a section of it (WP-P2):
+   * `check:admin-forms` refuses a listed form no host renders.
+   */
+  fieldSets: [PRODUCT_FIELD_SET],
+
+  /**
+   * `specs/192-organization-merge/` T064 (`contracts/participant-dispositions.md`
+   * §A) — product audience allow-lists, global and per channel, name the
+   * survivor instead of the loser of an Organization merge (union), in the
+   * `configuration` phase, through `catalog.product.merge_reassign`.
+   */
+  merge: {
+    participates: [
+      {
+        host: 'organization',
+        key: 'organization-audiences',
+        // FR-047: a reference is also set in SQL, each site asking the freeze first.
+        freeze: 'guarded',
+        phase: 'configuration',
+        references: [
+          { entity: 'Product', property: 'allowedOrganizationIds', disposition: 'union' },
+          { entity: 'ProductChannelScope', property: 'allowedOrganizationIds', disposition: 'union' },
+        ],
+      },
+    ],
+  },
 });
 
 /**

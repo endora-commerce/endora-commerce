@@ -20,6 +20,8 @@ filtered on wherever records of that kind are handled.
 | Sales opportunities | while the `crm` module is on | yes — the Opportunities list |
 | Projects | while the `projects` module is on | yes — the Projects list |
 | Tasks | while the `tasks` module is on | yes — the Tasks list |
+| Opportunity notes | while the `crm` module is on | no |
+| Project notes | while the `projects` module is on | no |
 | Organizations | always | yes — the Organizations list |
 | Customers | always | yes — the Customers list |
 | Categories | always | no |
@@ -28,7 +30,8 @@ filtered on wherever records of that kind are handled.
 **A type that follows a module disappears with it.** While `quote_requests` is switched off, quote
 request fields are not listed, cannot be created or edited, and are not offered by the definitions
 API — exactly as opportunity fields are while `crm` is off, project fields while `projects` is off
-and task fields while `tasks` is off. Nothing is deleted: the fields, their options and every stored
+and task fields while `tasks` is off; opportunity note and project note fields follow `crm` and
+`projects` too. Nothing is deleted: the fields, their options and every stored
 value come back unchanged when the module is switched on again.
 
 ## Creating a field
@@ -44,7 +47,10 @@ that later edits it, with the same sections in the same order. The page has its 
      chosen.
    - **Type** — *Text*, *Number*, *Yes / No*, *Date*, *Single choice* or *Multiple choice*.
    - **Key** — the field's identifier: lower-case letters, digits and underscores, starting with a
-     letter, at most 64 characters (`po_number`). It never changes once the field exists.
+     letter, at most 64 characters (`po_number`). It never changes once the field exists. A new
+     **Customer** field cannot be keyed `extensions`: the customer page sends the fields modules add
+     to it under that key, beside the custom fields. A customer field keyed `extensions` made before
+     the key was reserved keeps working, but the page cannot save module fields while it exists.
 2. **Labels** — the **default label** (required) and one label per admin language, today English and
    Polish. A record shows the label in the reader's language and falls back to the default label.
 3. **Options**, for *Single choice* and *Multiple choice* — **Add option** adds a row with:
@@ -396,6 +402,7 @@ The definition and option routes refuse with these codes:
 | `409` | `CUSTOM_FIELD_OPTION_IN_USE` | removing an option that a record still holds | `value`, `label` — the option's stored value and default label |
 | `409` | `CUSTOM_FIELD_VALUE_TYPE_LOCKED` | changing the value type of a field while records hold values | `key` |
 | `409` | `CUSTOM_FIELD_STORED_VALUES_EXIST` | creating a *Customer*-visible field under a key whose values a deleted field left on records — create it as internal first | `key` |
+| `422` | `CUSTOM_FIELD_KEY_RESERVED` | creating a **Customer** field keyed `extensions`, the key the customer page sends module fields under | `key`, `entityType` |
 | `422` | `CUSTOM_FIELD_DEFINITION_INVALID` | an invalid definition, among them `listFilter` on a record type that does not offer it (`list_filter_unsupported`), and four about buyer input and admin access: `customer_input_unsupported` (a surface the record type does not offer), `customer_input_audience` (open on a surface while *Internal*), `customer_input_value_type` (a Page Builder field opened on a surface) and `admin_access_required` (required while read-only or hidden) | `code` and `reason` for those four, and `key` |
 | `422` | `CUSTOM_FIELD_CARRY_INCOMPATIBLE` | turning on a `carryTo` entry the target cannot take | `code` — `target_missing`, `value_type_mismatch`, `options_missing`, `audience_mismatch`, `pair_unsupported` (a pair that is not offered, the field's own type included) or `target_unavailable` (the target's module is switched off); `targetEntityType`, `key`; `sourceValueType` and `targetValueType` for a type mismatch; `missingOptionValues` (a comma-separated string) and `missingOptionValueList` (an array) for missing options |
 

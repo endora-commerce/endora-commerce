@@ -1,13 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  CatalogCategoryCommandPort,
   CatalogCategoryReadPort,
-  CatalogCategoryWritePort,
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { InventoryThreshold } from '../entities/inventory-threshold.entity.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
-import type { InventoryAuditContext } from '../plugin.js';
+import { makeLowStockThresholdUpdateCommand } from '../commands/low-stock-threshold-update.command.js';
 
 export interface ThresholdTriple {
   high: number | null;
@@ -50,14 +50,21 @@ export class ThresholdAdminService {
     /** `catalogCategoryReadPort`, owned by `catalog` (feature 075, Phase C). */
     private readonly catalogCategories: CatalogCategoryReadPort,
     /**
-     * `catalogCategoryWritePort`, owned by `catalog`. The per-category half of
-     * these thresholds lives in three columns on `catalog`'s `categories` row,
-     * so the write belongs to `catalog` and this module hands it the patch.
+     * `catalogCategoryCommandPort`, owned by `catalog` (`specs/186-aggregate-ports/`
+     * US8). The per-category half of these thresholds lives in three columns on
+     * `catalog`'s `categories` row, so the write — and its audit entry,
+     * `category.inventory_thresholds.set` — belongs to `catalog`, and this module
+     * hands it the patch.
      */
-    private readonly catalogCategoryWrites: CatalogCategoryWritePort,
+    private readonly catalogCategoryCommands: CatalogCategoryCommandPort,
     /** `catalogProductReadPort`, owned by `catalog` — the per-product existence check. */
     private readonly catalogProducts: CatalogProductReadPort,
-    private readonly auditLog?: AuditPort,
+    /**
+     * Issue #1973 — the global and per-product half runs as the
+     * `low_stock_threshold.update` Command, so the write and its one audit
+     * entry commit together (Principle XIII).
+     */
+    private readonly commandBus: CommandBus,
   ) {}
 
   async read(): Promise<ThresholdsView> {
@@ -92,12 +99,7 @@ export class ThresholdAdminService {
     return { global, perCategory, perProduct };
   }
 
-  async patch(
-    input: ThresholdsPatch,
-    auditCtx?: InventoryAuditContext,
-  ): Promise<ThresholdsView> {
-    const em = this.emFactory();
-
+  async patch(input: ThresholdsPatch): Promise<ThresholdsView> {
     // Validate every scope before applying any of it (feature 075, Phase C).
     // The category half is `catalog`'s write now, so it no longer shares this
     // module's flush: an unknown product id used to roll the whole patch back
@@ -120,80 +122,28 @@ export class ThresholdAdminService {
       }
     }
 
-    if (input.global) {
-      await this.applyGlobal(em, input.global);
+    // `specs/186-aggregate-ports/` US8 (research R-20.3) — the Command covers
+    // this module's own settings only. Each category's thresholds are audited
+    // by `catalog`, the columns' owner, as `category.inventory_thresholds.set`,
+    // so counting them here too would record one change twice; a patch that
+    // touches nothing but categories runs no Command and records no entry.
+    if (input.global || input.perProduct) {
+      await this.commandBus.run(
+        makeLowStockThresholdUpdateCommand({
+          ...(input.global ? { global: input.global } : {}),
+          ...(input.perProduct ? { perProduct: input.perProduct } : {}),
+        }),
+      );
     }
-    if (input.perProduct) {
-      for (const p of input.perProduct) {
-        await this.applyProduct(em, p);
-      }
-    }
-    await em.flush();
     if (input.perCategory) {
       for (const c of input.perCategory) {
-        await this.catalogCategoryWrites.setInventoryThresholds(c.categoryId, {
+        await this.catalogCategoryCommands.setInventoryThresholds(c.categoryId, {
           ...(c.high !== undefined ? { high: c.high } : {}),
           ...(c.medium !== undefined ? { medium: c.medium } : {}),
           ...(c.low !== undefined ? { low: c.low } : {}),
         });
       }
     }
-    const view = await this.read();
-
-    // Feature 024 — audit threshold patches as a single
-    // `low_stock_threshold.update` row per request. Bulk patches across
-    // global / perCategory / perProduct collapse into one summary row so
-    // the dashboard isn't flooded (FR-011, SC-010).
-    if (this.auditLog && auditCtx) {
-      const touched: Record<string, unknown> = {};
-      if (input.global) touched['global'] = input.global;
-      if (input.perCategory) touched['perCategoryCount'] = input.perCategory.length;
-      if (input.perProduct) touched['perProductCount'] = input.perProduct.length;
-      await this.auditLog.record({
-        actorAdminUserId: auditCtx.actorAdminUserId,
-        ...(auditCtx.impersonatedCustomerAccountId !== undefined
-          ? { impersonatedCustomerAccountId: auditCtx.impersonatedCustomerAccountId }
-          : {}),
-        action: 'low_stock_threshold.update',
-        objectType: 'low_stock_threshold',
-        objectId: 'global',
-        stateAfter: touched,
-        ...(auditCtx.ipAddress !== undefined ? { ipAddress: auditCtx.ipAddress } : {}),
-        ...(auditCtx.userAgent !== undefined ? { userAgent: auditCtx.userAgent } : {}),
-        ...(auditCtx.requestId !== undefined ? { requestId: auditCtx.requestId } : {}),
-      });
-    }
-    return view;
-  }
-
-  private async applyGlobal(em: EntityManager, patch: ThresholdTriplePartial): Promise<void> {
-    let row = await em.findOne(InventoryThreshold, { scopeKind: 'global', scopeId: null });
-    if (!row) {
-      row = em.create(InventoryThreshold, { scopeKind: 'global', scopeId: null });
-      em.persist(row);
-    }
-    if (patch.high !== undefined) row.thresholdHigh = patch.high;
-    if (patch.medium !== undefined) row.thresholdMedium = patch.medium;
-    if (patch.low !== undefined) row.thresholdLow = patch.low;
-  }
-
-  private async applyProduct(
-    em: EntityManager,
-    patch: { productId: string } & ThresholdTriplePartial,
-  ): Promise<void> {
-    let row = await em.findOne(InventoryThreshold, {
-      scopeKind: 'product',
-      scopeId: patch.productId,
-    });
-    if (!row) {
-      row = em.create(InventoryThreshold, {
-        scopeKind: 'product',
-        scopeId: patch.productId,
-      });
-      em.persist(row);
-    }
-    if (patch.high !== undefined) row.thresholdHigh = patch.high;
-    if (patch.medium !== undefined) row.thresholdMedium = patch.medium;
-    if (patch.low !== undefined) row.thresholdLow = patch.low;
+    return this.read();
   }
 }

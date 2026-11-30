@@ -257,6 +257,8 @@ import * as ruleEntityDecorators from '@endora-commerce/cli/rules/entity-decorat
 import * as ruleSubscribeSeam from '@endora-commerce/cli/rules/subscribe-seam.js';
 import * as ruleQueueNames from '@endora-commerce/cli/rules/queue-names.js';
 import * as hostExtensibleTables from '../../../scripts/check-extensible-tables.js';
+import * as hostMergeParticipation from '../../../scripts/check-merge-participation.js';
+import * as ruleMergeParticipation from '@endora-commerce/cli/rules/merge-participation.js';
 import * as ruleExtensibleTables from '@endora-commerce/cli/rules/extensible-tables.js';
 import * as ruleCommandCoverage from '@endora-commerce/cli/rules/command-coverage.js';
 import * as hostActionRoute from '../../../scripts/check-action-route-permissions.js';
@@ -288,6 +290,8 @@ import * as ruleTenantClassification from '@endora-commerce/cli/rules/entity-ten
 import * as hostEntryPresence from '../../../scripts/check-entry-presence.js';
 import * as ruleEntryPresence from '@endora-commerce/cli/rules/entry-presence.js';
 import * as hostPortCatches from '../../../scripts/check-port-catches.js';
+import * as hostAdminForms from '../../../scripts/check-admin-forms.js';
+import * as ruleAdminForms from '@endora-commerce/cli/lib/admin-forms.js';
 import * as rulePortCatches from '@endora-commerce/cli/rules/port-catches.js';
 import {
   checkAdminSurface,
@@ -363,6 +367,7 @@ import { checkPortShape } from '../../../scripts/check-port-shape.js';
 import { checkSubscribeSeam, checkWorkerSeam } from '../../../scripts/check-subscribe-seam.js';
 import { checkQueueNames } from '../../../scripts/check-queue-names.js';
 import { checkExtensibleTables } from '../../../scripts/check-extensible-tables.js';
+import { checkMergeParticipation } from '../../../scripts/check-merge-participation.js';
 import { checkTransactionContext } from '../../../scripts/check-transaction-context.js';
 import {
   checkSingletonIdentity,
@@ -583,6 +588,14 @@ interface CheckEntry extends ProvenCheck {
   readonly readSize: ReadSizeDisclosure;
   /** Shape name → its proof. Every one must come back non-zero. */
   readonly red: Readonly<Record<string, RedProof>>;
+  /**
+   * `notice`: the check's population lives outside this repository, and its absence is a notice
+   * and exit 0 rather than exit 2 (`specs/conventions/check-estate.md`, the paragraph on an absent
+   * out-of-repository population; `specs/193-admin-form-extensions/` D-300.39). Admitted only with
+   * `job: 'none'`, `readSize: 'deferred'` and a `READ_SIZE_DEFERRED` entry: a check no job runs and
+   * whose size nothing records. A population that is present but short is still exit 2.
+   */
+  readonly absentPopulation?: 'notice';
 }
 
 /**
@@ -4276,6 +4289,88 @@ function rscDisciplineRefusals(files: readonly ClientSourceFile[]): number {
     : 1;
 }
 
+/**
+ * `check-admin-forms` at the top of its analysis (`specs/193-admin-form-extensions/`
+ * T033): manifests as the values their import yields, the admin layer and the
+ * host screen as **source text**, and the module the host imports its form
+ * from as that module's exports. A fixture handing in read slots would prove
+ * the classifier and leave the layer reader and the render resolution unproven.
+ *
+ * One compliant tree; every proof is one change to it, counting one kind.
+ */
+const ADMIN_FORMS_OWNER = {
+  id: 'organizations',
+  fieldSets: [
+    {
+      id: 'organization',
+      ownerModuleId: 'organizations',
+      fields: [{ key: 'name' }, { key: 'taxId', deprecatedAliases: [{ key: 'nip', since: '0.113.0' }] }],
+    },
+  ],
+  adminForms: [{ id: 'organization.edit', fieldSet: 'organization', sections: [{ key: 'identity', keys: ['name', 'taxId'] }] }],
+};
+const ADMIN_FORMS_HOST = {
+  'organizations/admin/Edit.tsx':
+    "import { ORGANIZATION_FORMS } from '@endora-commerce/contracts';\n" +
+    'export const Edit = () => <DeclaredFormProvider form={ORGANIZATION_FORMS.edit} />;\n',
+};
+const ADMIN_FORMS_EXPORTS = {
+  '@endora-commerce/contracts': { ORGANIZATION_FORMS: { edit: ADMIN_FORMS_OWNER.adminForms[0] } },
+};
+
+/** An admin layer contributing the slots (and controls) given, as source text. */
+function adminFormsLayer(slots: readonly string[], controls = ''): { file: string; source: string } {
+  return {
+    file: 'acme_erp/admin/index.tsx',
+    source:
+      'export const contributions = {\n' +
+      `  fields: [${slots.join(', ')}],\n` +
+      (controls === '' ? '' : `  controls: [${controls}],\n`) +
+      '};\n',
+  };
+}
+
+function adminFormsSlot(change: Partial<Record<'fieldSet' | 'key' | 'anchor' | 'forms', string>> = {}): string {
+  return (
+    `{ fieldSet: ${change.fieldSet ?? "'organization'"}, key: ${change.key ?? "'erpCode'"}, type: 'string', ` +
+    `weight: 0, labelKey: 'fields.erpCode', anchor: ${change.anchor ?? "{ field: 'taxId', position: 'after' }"}, ` +
+    `${change.forms === undefined ? '' : `forms: ${change.forms}, `}component: () => import('./ErpCode.js') }`
+  );
+}
+
+const ADMIN_FORMS_ERP = { id: 'acme_erp', dependencies: ['organizations'] };
+
+function adminFormsFindingCount(
+  kind: ruleAdminForms.AdminFormsFindingKind | 'unreadable',
+  change: {
+    readonly manifests?: readonly unknown[];
+    readonly layers?: Readonly<Record<string, { file: string; source: string }>>;
+    readonly hosts?: Readonly<Record<string, string>>;
+  } = {},
+): number {
+  const result = ruleAdminForms.adminFormsOverSources({
+    manifests: change.manifests ?? [ADMIN_FORMS_OWNER, ADMIN_FORMS_ERP],
+    layers: change.layers ?? { acme_erp: adminFormsLayer([adminFormsSlot()]) },
+    hosts: change.hosts ?? ADMIN_FORMS_HOST,
+    exports: ADMIN_FORMS_EXPORTS,
+  });
+  if (kind === 'unreadable') return result.unreadable.length;
+  return result.findings.filter((finding) => finding.kind === kind).length;
+}
+
+/** One exit-2 reason of the host, over a read record complete in every other input. */
+function adminFormsVacuous(change: Partial<hostAdminForms.AdminFormsReadRecord>): number {
+  const reason = hostAdminForms.vacuousAdminFormsReason({
+    adminApplication: true,
+    registryPresent: true,
+    registryLayers: 1,
+    manifests: 1,
+    hostFiles: 1,
+    ...change,
+  });
+  return reason === null ? 0 : 1;
+}
+
 const CHECKS: readonly CheckEntry[] = [
   {
     // Feature 091's P4a. The zone mechanism's two-way refusal — promised by
@@ -5098,6 +5193,137 @@ const CHECKS: readonly CheckEntry[] = [
           'layer-without-subpath',
         ),
       ),
+    },
+  },
+  {
+    // `specs/193-admin-form-extensions/` T033 (FR-002, FR-012, FR-031;
+    // `contracts/field-slots.md` §6). Field slots, admin forms and input
+    // controls across bare core and every deployment on disk — the admin half
+    // of a mechanism whose server half is the platform's `FormRegistry.seal`,
+    // which no admin layer reaches. A relocated analysis from the day it was
+    // written (`@endora-commerce/cli/lib/admin-forms.js`), whose other reader is
+    // `endora generate`.
+    //
+    // It lands at **zero declarations** — no module declares a field set until
+    // the first adopter — so this entry carries the weight: fourteen finding
+    // codes, one proof each, each entering as source text; the unreadable
+    // declaration, which is a refusal rather than a skip (issue #113); and the
+    // five exit-2 reasons, one per input whose absence would make a predicate
+    // vacuously clean. The two warnings are proven too: a warning that cannot
+    // fire is as blind as a refusal that cannot.
+    script: 'backend/scripts/check-admin-forms.ts',
+    npmScript: 'check:admin-forms',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-admin-forms.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    // Its module half is the generated admin registry's list of layers and the
+    // generated manifest index, both read as data and both reconciled
+    // (`module-admin`, `manifest-index`) — not a walk of the module roots that
+    // could come back as a residue. A moved tree leaves the manifest import or a
+    // registry layer unread, which is a short walk and exit 2 here.
+    residueGuard: 'not-a-module-walk',
+    red: {
+      'unknown-field-set': top(() =>
+        adminFormsFindingCount('unknown-field-set', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot({ fieldSet: "'organisation'" })]) },
+        }),
+      ),
+      'unknown-form': top(() =>
+        adminFormsFindingCount('unknown-form', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot({ forms: "['organization.view']" })]) },
+        }),
+      ),
+      'unknown-anchor': top(() =>
+        adminFormsFindingCount('unknown-anchor', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot({ anchor: "{ field: 'vatId', position: 'after' }" })]) },
+        }),
+      ),
+      'foreign-slot-anchor': top(() =>
+        adminFormsFindingCount('foreign-slot-anchor', {
+          manifests: [ADMIN_FORMS_OWNER, ADMIN_FORMS_ERP, { id: 'acme_notes', dependencies: ['organizations'] }],
+          layers: {
+            acme_erp: adminFormsLayer([adminFormsSlot()]),
+            acme_notes: adminFormsLayer([
+              adminFormsSlot({ key: "'note'", anchor: "{ field: 'acme_erp.erpCode', position: 'after' }" }),
+            ]),
+          },
+        }),
+      ),
+      'position-anchor-mismatch': top(() =>
+        adminFormsFindingCount('position-anchor-mismatch', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot({ anchor: "{ field: 'taxId', position: 'end' }" })]) },
+        }),
+      ),
+      'duplicate-slot-key': top(() =>
+        adminFormsFindingCount('duplicate-slot-key', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot(), adminFormsSlot()]) },
+        }),
+      ),
+      'slot-owner-not-a-dependency': top(() =>
+        adminFormsFindingCount('slot-owner-not-a-dependency', {
+          manifests: [ADMIN_FORMS_OWNER, { id: 'acme_erp', dependencies: [] }],
+        }),
+      ),
+      'undeclared-form': top(() =>
+        adminFormsFindingCount('undeclared-form', {
+          manifests: [{ ...ADMIN_FORMS_OWNER, adminForms: [] }, ADMIN_FORMS_ERP],
+        }),
+      ),
+      'unrendered-form': top(() => adminFormsFindingCount('unrendered-form', { hosts: {} })),
+      'control-without-declaration': top(() =>
+        adminFormsFindingCount('control-without-declaration', {
+          layers: {
+            acme_erp: adminFormsLayer([adminFormsSlot()], "{ id: 'acme_erp.code', component: () => import('./Code.js') }"),
+          },
+        }),
+      ),
+      'declaration-without-control': top(() =>
+        adminFormsFindingCount('declaration-without-control', {
+          manifests: [ADMIN_FORMS_OWNER, { ...ADMIN_FORMS_ERP, inputControls: [{ id: 'acme_erp.code', outputType: 'string' }] }],
+        }),
+      ),
+      'ambiguous-slot-order': top(() =>
+        adminFormsFindingCount('ambiguous-slot-order', {
+          manifests: [ADMIN_FORMS_OWNER, ADMIN_FORMS_ERP, { id: 'acme_vat', dependencies: ['organizations'] }],
+          layers: {
+            acme_erp: adminFormsLayer([adminFormsSlot()]),
+            acme_vat: adminFormsLayer([adminFormsSlot({ key: "'vatCode'" })]),
+          },
+        }),
+      ),
+      // D-300.12 — a `readOnly` override on a core-required field of a create
+      // form, with no derivation of the same module.
+      'required-not-fillable': top(() =>
+        adminFormsFindingCount('required-not-fillable', {
+          manifests: [
+            {
+              ...ADMIN_FORMS_OWNER,
+              fieldSets: [{ ...ADMIN_FORMS_OWNER.fieldSets[0]!, fields: [{ key: 'name' }, { key: 'taxId', required: true }] }],
+              adminForms: [
+                ...ADMIN_FORMS_OWNER.adminForms,
+                { id: 'organization.create', fieldSet: 'organization', mode: 'create', sections: [{ key: 'identity', keys: ['name', 'taxId'] }] },
+              ],
+            },
+            { ...ADMIN_FORMS_ERP, formOverrides: [{ target: 'organization.taxId', readOnly: true, reason: 'Set by the ERP.' }] },
+          ],
+        }),
+      ),
+      'deprecated-anchor': top(() =>
+        adminFormsFindingCount('deprecated-anchor', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot({ anchor: "{ field: 'nip', position: 'after' }" })]) },
+        }),
+      ),
+      'unreadable-declaration': top(() =>
+        adminFormsFindingCount('unreadable', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot({ fieldSet: 'FIELD_SET' })]) },
+        }),
+      ),
+      'vacuous-no-admin-application': top(() => adminFormsVacuous({ adminApplication: false })),
+      'vacuous-no-admin-registry': top(() => adminFormsVacuous({ registryPresent: false })),
+      'vacuous-registry-names-no-layer': top(() => adminFormsVacuous({ registryLayers: 0 })),
+      'vacuous-no-manifest': top(() => adminFormsVacuous({ manifests: 0 })),
+      'vacuous-no-host-source': top(() => adminFormsVacuous({ hostFiles: 0 })),
     },
   },
   {
@@ -9439,6 +9665,64 @@ const CHECKS: readonly CheckEntry[] = [
     ),
   },
   {
+    // `specs/192-organization-merge/` FR-045, SC-008 — every persisted
+    // reference to a mergeable record is declared by its own module. One proof
+    // per finding, each entering with the population and the declarations the
+    // host derives (the source reader under them is proven in the companion
+    // test), over one fixture where every reference is otherwise covered.
+    script: 'backend/scripts/check-merge-participation.ts',
+    npmScript: 'check:merge-participation',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-merge-participation.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    // Its population is every `@Entity()` class under the module roots, so a
+    // moved module tree is refused by `refuseVacuousModulePopulation` against
+    // the manifest index.
+    residueGuard: 'derived-population',
+    red: (() => {
+      const population = [
+        { moduleId: 'orders', entity: 'Order', properties: ['id', 'organizationId', 'kind'] },
+        { moduleId: 'carts', entity: 'Cart', properties: ['id', 'organizationId'] },
+      ];
+      const covered = (moduleId: string, entity: string, key = moduleId) => ({
+        moduleId,
+        host: 'organization' as const,
+        key,
+        phase: 'records',
+        references: [{ entity, property: 'organizationId', disposition: 're_point' as const }],
+      });
+      const count = (
+        kind: string,
+        declarations: ReturnType<typeof covered>[],
+        pending: { moduleId: string; entity: string; property: string }[] = [],
+      ): number =>
+        checkMergeParticipation({ population, declarations, pending }).findings.filter((finding) => finding.kind === kind)
+          .length;
+      return {
+        'undeclared-reference': top(() => count('undeclared-reference', [covered('orders', 'Order')])),
+        'declared-missing-property': top(() =>
+          count('declared-missing-property', [
+            covered('orders', 'Order'),
+            covered('carts', 'Cart'),
+            { ...covered('carts', 'Cart', 'ghost'), references: [{ entity: 'Cart', property: 'ghostOrganizationId', disposition: 're_point' }] },
+          ]),
+        ),
+        'foreign-declaration': top(() =>
+          count('foreign-declaration', [covered('orders', 'Order'), covered('carts', 'Cart'), covered('orders', 'Cart', 'foreign')]),
+        ),
+        'double-coverage': top(() =>
+          count('double-coverage', [covered('orders', 'Order'), covered('carts', 'Cart'), covered('orders', 'Order', 'second')]),
+        ),
+        'stale-pending': top(() =>
+          count('stale-pending', [covered('orders', 'Order'), covered('carts', 'Cart')], [
+            { moduleId: 'orders', entity: 'Order', property: 'organizationId' },
+          ]),
+        ),
+      };
+    })(),
+  },
+  {
     // One rule and one finding, and the proofs are about the **resolver**
     // rather than about the predicate. `'a:b'.includes(':')` cannot rot;
     // reaching `'a:b'` from `new Queue(COMARCH_XL_DETECT_QUEUE, …)` is the part
@@ -11444,6 +11728,42 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    // `specs/193-admin-form-extensions/` FR-126, P-3 — the four paid PIM
+    // modules' admin layers type-check and build against this checkout's built
+    // packages, read-only. **In no job, and that is the rule's own statement**:
+    // its population is a private sibling checkout (`../paid-modules`) that no
+    // runner of this repository has, so the contract makes its absence a notice
+    // and exit 0, and each catalog merge request of the product editor's
+    // adoption records a local run in its description (T064). A checkout that
+    // is there and lacks a PIM layer, or a dependency this checkout has not
+    // built, is a run that could not see its population: exit 2.
+    script: 'scripts/check-paid-admin-layers.sh',
+    npmScript: null,
+    job: 'none',
+    absentPopulation: 'notice',
+    companionTest: 'backend/test/unit/scripts/shell-checks.test.ts',
+    vacuousGuard: 'exit-2',
+    residueGuard: 'not-a-module-walk',
+    readSize: 'deferred',
+    red: {
+      'layer-does-not-type-check': top(() => {
+        const fixture = createShellCheckFixture();
+        try {
+          const clean = { admin: 'export const answer: number = 42;\n' };
+          const env = fixture.installPaidModules({
+            pim_akeneo: clean,
+            pim_ergonode: clean,
+            pim_pimcore: { admin: "export const answer: number = 'forty-two';\n" },
+            pim_unopim: clean,
+          });
+          return fixture.run('check-paid-admin-layers.sh', [], env).status === 1 ? 1 : 0;
+        } finally {
+          fixture.cleanup();
+        }
+      }),
+    },
+  },
+  {
     // Feature 080 (T043). The gate it guards — `release:changeset` — is the
     // changesets CLI's own command, which is why AGENTS.md records that it is
     // deliberately not a `check-*` script. That stays true of the *question*
@@ -12246,6 +12566,10 @@ describe('every red proof enters at the top of the analysis', () => {
       // it still tells a vocabulary name from a utility.
       'backend/scripts/check-class-vocabulary.ts': 7,
       'backend/scripts/check-bundle-pairing.ts': 5,
+      // Fourteen finding codes (two of them warnings; `required-not-fillable`
+      // is D-300.12's), the unreadable declaration and the five exit-2 reasons
+      // (193 T033).
+      'backend/scripts/check-admin-forms.ts': 20,
       // Four findings, the help popover's own 280 edge, and three
       // discriminations: a setting description at 120, a help popover at 280,
       // and a palette description outside the grammar.
@@ -12621,6 +12945,10 @@ describe('every red proof enters at the top of the analysis', () => {
       // One per rebuild shape. `binding-owner-mismatch` is proven in the
       // companion test, where the owner map it reads is built.
       'backend/scripts/check-extensible-tables.ts': 5,
+      // One per finding of `contracts/merge-participation-check.md` §2; the
+      // composition refusals (`unknown-host`, `bad-phase`) are the manifest
+      // schema's and the merge registry's, proven where they are raised.
+      'backend/scripts/check-merge-participation.ts': 5,
       // Two findings — the centre and the undecidable gate — plus the ledger's
       // three directions and the three refusals `vacuousReason` answers. The
       // fourth refusal is `readSizeRefusal`'s `short-walk` over the
@@ -12704,6 +13032,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // the two refusals, the moved tree, and the nested checkout.
       'scripts/check-language.sh': 7,
       'scripts/check-pdfmake-footprint.sh': 2,
+      // One shape: a layer that does not compile. Absence (a notice), a
+      // missing layer and an unbuilt dependency (exit 2) are its companion's.
+      'scripts/check-paid-admin-layers.sh': 1,
     });
   });
 });
@@ -12929,13 +13260,22 @@ describe('a check whose population is the module tree proves it read the tree', 
 /**
  * Checks that do not yet print what they read, with what it would take.
  *
- * **Two-way**, and empty: every check in `CHECKS` prints a read line today. An
- * entry
+ * **Two-way**, and empty but for one check that runs in no job: every check a
+ * CI job runs prints a read line today. An entry
  * here is a check whose green still cannot be told from a check that read
  * nothing, which is the family issue #244 closes — so an entry is a statement
  * that one member of the family is still live, not a to-do.
  */
-const READ_SIZE_DEFERRED: Readonly<Record<string, string>> = {};
+const READ_SIZE_DEFERRED: Readonly<Record<string, string>> = {
+  // Not a member of #244's family by omission but by subject: its population is
+  // a private sibling checkout no CI runner has, which the contract (193 P-3)
+  // makes a notice and exit 0 when absent, so no spawn in this suite could
+  // record a size to hold it to. What it would take: a runner with the
+  // paid-modules checkout, where its per-module emitted-file counts are the
+  // read line. Locally it prints, per layer, how many files it emitted.
+  'scripts/check-paid-admin-layers.sh':
+    'its population is ../paid-modules, a private checkout no runner has (193 P-3: absent = notice, exit 0); a runner with that checkout is what it would take',
+};
 
 describe('every check says how much it read (issue #244)', () => {
   // The other half of "a green means something". The rest of this file proves
@@ -13012,6 +13352,31 @@ describe('every check says how much it read (issue #244)', () => {
     const ratchet = read(RATCHET_FILE);
     expect(ratchet).toContain('RECORDED_READ_SIZES');
     expect(ratchet).toContain('parseReadSize');
+  });
+});
+
+describe('an absent population is a notice only where nothing could run it (D-300.39)', () => {
+  const noticing = CHECKS.filter((check) => check.absentPopulation === 'notice');
+
+  it('is declared on the paid-modules check, and on nothing else', () => {
+    expect(noticing.map((check) => check.script)).toEqual(['scripts/check-paid-admin-layers.sh']);
+  });
+
+  for (const check of noticing) {
+    it(`${check.script} is in no job, records no read size, and says why`, () => {
+      expect(check.job).toBe('none');
+      expect(check.readSize).toBe('deferred');
+      expect(READ_SIZE_DEFERRED[check.script]).toBeDefined();
+      // A present but short population is still a refusal.
+      expect(check.vacuousGuard).toBe('exit-2');
+    });
+  }
+
+  it('refuses the field on a check a job runs, or one that records a read size', () => {
+    const misplaced = noticing.filter(
+      (check) => check.job !== 'none' || check.readSize !== 'deferred' || READ_SIZE_DEFERRED[check.script] === undefined,
+    );
+    expect(misplaced.map((check) => check.script)).toEqual([]);
   });
 });
 
@@ -13349,6 +13714,7 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check:entity-decorators', hostEntityDecorators as unknown as Record<string, unknown>, ruleEntityDecorators as unknown as Record<string, unknown>],
       ['check:queue-names', hostQueueNames as unknown as Record<string, unknown>, ruleQueueNames as unknown as Record<string, unknown>],
       ['check:extensible-tables', hostExtensibleTables as unknown as Record<string, unknown>, ruleExtensibleTables as unknown as Record<string, unknown>],
+      ['check:merge-participation', hostMergeParticipation as unknown as Record<string, unknown>, ruleMergeParticipation as unknown as Record<string, unknown>],
       ['check:subscribe-seam', hostSubscribeSeam as unknown as Record<string, unknown>, ruleSubscribeSeam as unknown as Record<string, unknown>],
       ['check:command-coverage', hostCommandCoverage as unknown as Record<string, unknown>, ruleCommandCoverage as unknown as Record<string, unknown>],
       // Phase 2. Two of these — `check:action-route-permissions` and
@@ -13384,6 +13750,9 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check-entity-tenant-classification', hostTenantClassification as unknown as Record<string, unknown>, ruleTenantClassification as unknown as Record<string, unknown>],
       ['check:entry-presence', hostEntryPresence as unknown as Record<string, unknown>, ruleEntryPresence as unknown as Record<string, unknown>],
       ['check:port-catches', hostPortCatches as unknown as Record<string, unknown>, rulePortCatches as unknown as Record<string, unknown>],
+      // `specs/193-admin-form-extensions/` T033 — relocated from the day it was
+      // written; its other host is `endora generate`.
+      ['check:admin-forms', hostAdminForms as unknown as Record<string, unknown>, ruleAdminForms as unknown as Record<string, unknown>],
     ];
 
   for (const [id, host, rule] of RELOCATED) {

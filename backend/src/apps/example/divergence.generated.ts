@@ -15,6 +15,7 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
     "command_middleware_fixture",
     "erp_challenger_fixture",
     "erp_incumbent_fixture",
+    "example_erp_keys",
     "example_overlay",
     "ledger_challenger_fixture",
     "ledger_vendor_fixture",
@@ -39,6 +40,48 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         ]
       },
       "reason": "Core keeps an Organization’s columns its own. This fixture adds one nullable column to `organizations`, for when the organization’s last note was written, through the generated schema-extension step an installed package would use: ledgered under the fixture’s id, never exposed on an admin read, and kept as orphaned with its values when the fixture is hard-uninstalled. No core column is changed, and nothing core runs reads it."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:crm.opportunity.create#observe-opportunity-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "crm.opportunity.create",
+      "owner": "crm",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-opportunity-create"
+      },
+      "reason": "Core creates an Opportunity in one audited Command. This fixture takes part in that write only for an Opportunity whose title carries its marker: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. Any other title passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:crm.opportunity.update#observe-opportunity-update",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "crm.opportunity.update",
+      "owner": "crm",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-opportunity-update"
+      },
+      "reason": "The same hook on an Opportunity edit — every inline save, the admin PATCH and the port. On a marked title it writes its own audit entry inside the edit’s transaction; any other title passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:customer_account.create#observe-account-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "customer_account.create",
+      "owner": "customer_accounts",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-account-create"
+      },
+      "reason": "Core creates a customer account in one audited Command, the admin member create among its callers. This fixture takes part in it only for an account whose first name carries its marker and whose write handed the fixture its own `extensions` slice: it names a field in the account's one audit entry, so the contract test can see the slice arrive. It writes nothing and changes nothing for any other account."
     },
     {
       "key": "command-hook:command_hook_fixture:organization.create#deliver-create",
@@ -95,6 +138,48 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "id": "observe-register"
       },
       "reason": "The same hook on storefront self-registration, which is one Command since spec 176 P1. On a marked name it writes its own audit entry inside the registration transaction and may refuse the registration with its own code, so the whole registration — Organization, first account, token — rolls back; any other name passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:projects.project.create#observe-project-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "projects.project.create",
+      "owner": "projects",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-project-create"
+      },
+      "reason": "Core creates a Project in one audited Command. This fixture takes part in that write only when the request hands it a slice of its own: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. A Project created without its slice passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:projects.project.update#observe-project-update",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "projects.project.update",
+      "owner": "projects",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-project-update"
+      },
+      "reason": "The same hook on a Project edit, the admin PATCH and the port. Handed its slice, it writes its own audit entry inside the edit’s transaction, and refuses the edit with its own code when the slice asks it to, so the whole edit rolls back; an edit without its slice passes through untouched."
+    },
+    {
+      "key": "command-hook:example_erp_keys:organization.create#fill-erp-key",
+      "kind": "command-hook",
+      "module": "example_erp_keys",
+      "subject": "organization.create",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "fill-erp-key"
+      },
+      "reason": "Core creates an Organization in one audited Command. When a server-side caller such as an ERP import hands the create an ERP key under `extensions.example_erp_keys`, this module writes the key into its own side table inside that transaction and names the field, never the value, in the core entry; a malformed key or one another Organization holds is refused with its own translated code and the whole create rolls back. A create without the extension, every administrator create included, is untouched."
     },
     {
       "key": "command-middleware:command_middleware_fixture:hold-marked",
@@ -219,6 +304,18 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "kind": "port-consumed"
       },
       "reason": "The contribution seam `delivery_methods` publishes for a module that ships parcels, reached from this fixture’s boot hook so that the carrier port keeps an implementor in this repository after feature 134’s wave 1 removes `inpost` and `dhl_parcel` (FR-021, FR-063). It is rung 3 read exactly as the ladder intends: the owner published the seam, the consumer declares the dependency, and nothing of `delivery_methods` is wrapped or replaced. The fixture is a reference implementor rather than a delivery capability — it seeds no method, owns no table and serves no route — so what this deployment gains is a contributor to an existing registry and no behaviour a shop would notice."
+    },
+    {
+      "key": "port-consumed:example_erp_keys:organizationDetailsPort",
+      "kind": "port-consumed",
+      "module": "example_erp_keys",
+      "subject": "organizationDetailsPort",
+      "owner": "organizations",
+      "rung": 3,
+      "detail": {
+        "kind": "port-consumed"
+      },
+      "reason": "The names its ERP-key list shows, read through the port `organizations` publishes for Organization records rather than by a join on a table this module does not own. Read-only, in the caller’s tenant context, and resolved per call, so `organizations` stays the one owner of what an Organization record is."
     },
     {
       "key": "port-consumed:ledger_challenger_fixture:invoiceLedgerRegistryPort",
@@ -377,6 +474,18 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "The contribution seam `payment_methods` publishes for a module that settles a payment, reached from this fixture’s boot hook so that the gateway port keeps an implementor in this repository after feature 134’s wave 2 removes `autopay`, `paypal`, `payu`, `stripe` and `tpay` (FR-021, FR-063). It is the carrier fixture’s entry above one family over, and rung 3 read exactly as the ladder intends: the owner published the seam, the consumer declares the dependency, and nothing of `payment_methods` is wrapped or replaced. The fixture is a reference implementor rather than a payment capability — it seeds no method, owns no table and serves no route — so what this deployment gains is a contributor to an existing registry and no behaviour a shop would notice."
     },
     {
+      "key": "port-provided:example_erp_keys:exampleErpKeysPort",
+      "kind": "port-provided",
+      "module": "example_erp_keys",
+      "subject": "exampleErpKeysPort",
+      "owner": "example_erp_keys",
+      "rung": 3,
+      "detail": {
+        "kind": "port-provided"
+      },
+      "reason": "Core has no notion of an external ERP key. This port answers an Organization’s key, and the Organization holding a key, from this module’s own side table and in the caller’s scope; its types are in the module’s `ports.ts`. It fails closed while the module is off, and nothing in core resolves it."
+    },
+    {
       "key": "registration:example_overlay:exampleOverlayService",
       "kind": "registration",
       "module": "example_overlay",
@@ -431,6 +540,8 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "command-hook",
       "command-middleware",
       "decoration",
+      "form-override",
+      "form-override-grant",
       "interceptor",
       "omission",
       "port-consumed",
@@ -444,6 +555,22 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       {
         "seam": "ctx.entityExtensionLoaders",
         "why": "the module's own side table, read only for a caller that names this module in `include`; without it the host's read answers exactly as core does"
+      },
+      {
+        "seam": "ctx.fieldFormats",
+        "why": "a validator for a format in the module's own namespace, which only a control the module itself declares can require"
+      },
+      {
+        "seam": "ctx.fieldSets",
+        "why": "the writers of the module's own field set, which only its owner may register; the field-rule check they enable enforces rules other modules declare, and those are recorded where they are declared"
+      },
+      {
+        "seam": "ctx.merge.host",
+        "why": "the module's own record type made mergeable; the runner calls it for that record type only"
+      },
+      {
+        "seam": "ctx.merge.participate",
+        "why": "the module's own records following a merge, declared in its own manifest; a participation naming another module's entity is refused at composition"
       },
       {
         "seam": "ctx.onBoot",
@@ -464,6 +591,10 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       {
         "seam": "an overlay module's own entities and migrations",
         "why": "a table an overlay module creates is its own surface, migrated under the foreign-schema guard with no exemption, so it cannot touch a table it does not own; what it declares on another module's table is recorded, as a column extension"
+      },
+      {
+        "seam": "an admin layer's slot fields (`AdminContributions.fields`)",
+        "why": "a slot field is the module's own value, stored in its own side table or its own columns and written by its own hook on the host's write — the hook is recorded, as a command hook, and any change to the host form's own fields is recorded, as a form override"
       },
       {
         "seam": "a port an overlay module consumes from a sibling overlay module",

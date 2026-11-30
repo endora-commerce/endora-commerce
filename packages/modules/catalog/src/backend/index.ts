@@ -26,6 +26,7 @@ import type {
   CatalogBulkImportPort,
   PromptActionBulkProgressRegistryPort,
   PromptActionToolRegistryPort,
+  CatalogCategoryCommandPort,
   CatalogCategoryReadPort,
   CatalogCategoryWritePort,
   CatalogGalleryPort,
@@ -63,8 +64,9 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { lazyEntityExtensionReads, lazyPort, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
+import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -123,6 +125,7 @@ import {
   type TableMaintenanceProducer,
 } from './services/table-maintenance-queue.js';
 import { CategoryAdminService } from './services/category-admin.service.js';
+import { CatalogCategoryCommandService } from './services/catalog-category-command-port.js';
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { GalleryService } from './services/gallery.service.js';
 import { AttachmentService } from './services/attachment.service.js';
@@ -157,6 +160,7 @@ import type {
 import { registerCatalogAssetReferences } from './services/asset-references.js';
 import { registerCatalogAuditReferences } from './services/audit-references.js';
 import { presenceAwareBulkRecorder } from './services/bulk-operation.service.js';
+import { productFieldSetRegistration } from './forms/product-field-set.js';
 import {
   catalogBulkProgressReader,
   catalogPromptMutationTools,
@@ -900,17 +904,24 @@ export function registerModule(ctx: ModuleContext): void {
   // inside `catalogProductFilterPort` rather than in the caller's conjunction.
   // ---------------------------------------------------------------------------
 
+  // `specs/187-side-table-extensions/` FR-058 — `include` on the record reads
+  // of both ports; resolved only for a read that names one.
+  const extensionReads = (): EntityExtensionReads =>
+    lazyEntityExtensionReads(() => ctx.cradle<{ entityExtensionReads: EntityExtensionReads }>().entityExtensionReads);
+
   ctx.di.providePort<CatalogProductReadPort>(
     'catalogProductReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogProductReadService(emFactory))
+      .asFunction(
+        ({ emFactory }: CatalogCradle) => new CatalogProductReadService(emFactory, { extensionReads: extensionReads() }),
+      )
       .singleton(),
   );
 
   ctx.di.providePort<CatalogCategoryReadPort>(
     'catalogCategoryReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory))
+      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory, extensionReads()))
       .singleton(),
   );
 
@@ -1003,14 +1014,34 @@ export function registerModule(ctx: ModuleContext): void {
     ctx.asFunction(() => new AttributeValueKeyService()).singleton(),
   );
 
+  // --- Category aggregate port (`specs/186-aggregate-ports/` US8, #1826) ---
+  /**
+   * The Category aggregate's write port: the admin routes' Commands, through
+   * the runner they share (`CategoryAdminService`), with the ambient actor.
+   */
+  ctx.di.providePort<CatalogCategoryCommandPort>(
+    'catalogCategoryCommandPort',
+    ctx
+      .asFunction(
+        () => new CatalogCategoryCommandService(() => ctx.cradle<CatalogCradle>().categoryAdminService),
+      )
+      .singleton(),
+  );
+
+  /** Deprecated since 0.113.0 — every method delegates (`catalog-write-ports.ts`). */
   ctx.di.providePort<CatalogCategoryWritePort>(
     'catalogCategoryWritePort',
     ctx
       .asFunction(() =>
-        createCatalogCategoryWritePort(() => ctx.cradle<CatalogCradle>().categoryAdminService),
+        createCatalogCategoryWritePort({
+          service: () => ctx.cradle<CatalogCradle>().categoryAdminService,
+          commandPort: () => lazyPort<CatalogCategoryCommandPort>(ctx, 'catalogCategoryCommandPort'),
+          readPort: () => lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+        }),
       )
       .singleton(),
   );
+  // --- end Category aggregate port ---
 
   /**
    * D-74 — the bulk import surface. `import_export` parses the spreadsheet;
@@ -1554,6 +1585,35 @@ export function registerModule(ctx: ModuleContext): void {
       cradle().emFactory,
     );
   });
+
+  // `specs/193-admin-form-extensions/` WP-P1 (FR-041, FR-081, FR-113) — the
+  // writers of the product field set: the four hookable actions (the scoped two
+  // per saved scope) and the bulk edit's `product.bulk_update.item`, a
+  // rule-check-only writer (D-300.8). Composition seals them against the
+  // manifest's `fieldSets` and `hookableActions`.
+  ctx.fieldSets([productFieldSetRegistration]);
+
+  // `specs/192-organization-merge/` T064 — this module's part of an
+  // Organization merge: the audience allow-lists name the survivor, through
+  // this module's own Command, then the changed products' pages and search
+  // documents are refreshed (FR-055). `search` is probed before the port is
+  // resolved, as `catalogSearchReindex` does: with it off there is no index.
+  ctx.merge.participate(
+    'organization',
+    CATALOG_MERGE_PARTICIPATION_KEY,
+    new CatalogMergeParticipant({
+      emFactory: () => cradle().emFactory(),
+      commandBus: { run: (command) => cradle().commandBus.run(command) },
+      reindexProducts: async (productIds) => {
+        if (!effectiveState.isPresent('search')) return;
+        await lazyPort<SearchReindexPort>(ctx, 'searchReindexPort').reindexProducts(productIds);
+      },
+      revalidateProducts: (productIds) => {
+        for (const productId of productIds) cradle().catalogProductPageRevalidation.productChanged(productId);
+      },
+      warn: (message, error) => ctx.log.warn({ err: error }, message),
+    }),
+  );
 }
 
 /**

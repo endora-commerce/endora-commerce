@@ -1,4 +1,10 @@
-import { defineModuleManifest, type ModuleDemoManifest } from '@endora-commerce/contracts';
+import {
+  CUSTOMER_ACCOUNT_FIELD_SET,
+  CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
+  defineModuleManifest,
+  toHookableActionDeclaration,
+  type ModuleDemoManifest,
+} from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 
 /**
@@ -209,6 +215,28 @@ export const manifest = defineModuleManifest({
     { code: 'CUSTOMER_NOT_FOUND' },
     { code: 'CUSTOMER_RESTORE_WINDOW_ELAPSED' },
   ],
+  // `specs/193-admin-form-extensions/` FR-110, FR-114 (D-300): the account's
+  // creation, profile edit and custom-field edit, both phases. None of the
+  // three is reversible (176 R-20), which `customer-account-hookable-actions.test.ts`
+  // holds. And the membership move (`specs/191-membership-join-requests/` §4,
+  // `specs/192-organization-merge/` T069): a deployment may veto or follow it,
+  // and tell a merge from a move by its `mode`.
+  hookableActions: Object.values(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
+  // `specs/193-admin-form-extensions/` D-300.10, D-300.31 — the buyer's own
+  // writes this module runs: the storefront's standalone registration (flagged
+  // by its caller, `customers`), the federated sign-in, and the account create
+  // when its caller flags it (the invitation acceptance, WP-E3). The bus
+  // refuses the flag on any other action.
+  buyerSelfServiceActions: [
+    'customer_account.create',
+    'customer_account.register_standalone',
+    'customer_account.register_social',
+  ],
+  // `specs/193-admin-form-extensions/` WP-E3 (FR-001, FR-080) — the account
+  // profile's field set, whose writers the backend registers with
+  // `ctx.fieldSets`. The form over it is `customers`', which renders the
+  // customer page (FR-083).
+  fieldSets: [CUSTOMER_ACCOUNT_FIELD_SET],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   // Feature 076 (D-79) — the customer-group admin surface came here with the
@@ -234,4 +262,21 @@ export const manifest = defineModuleManifest({
       weight: 140,
     },
   ],
+  /**
+   * `specs/192-organization-merge/` T070 (`contracts/participant-dispositions.md`
+   * §A) — the loser's members follow the survivor of an Organization merge in
+   * the `members` phase, one `customer_account.organization.change` per account
+   * in the mode `merge`, 50 accounts a batch (R-16).
+   */
+  merge: {
+    participates: [
+      {
+        host: 'organization',
+        key: 'organization-members',
+        phase: 'members',
+        batchSize: 50,
+        references: [{ entity: 'CustomerAccount', property: 'organizationId', disposition: 're_point' }],
+      },
+    ],
+  },
 });

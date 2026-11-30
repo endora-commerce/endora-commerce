@@ -112,15 +112,31 @@ export const manifest = defineModuleManifest({
     { code: 'CUSTOM_FIELD_FILTER_UNAVAILABLE' },
     { code: 'CUSTOM_FIELD_HOST_MANAGED' },
     { code: 'CUSTOM_FIELD_KEY_CONFLICT' },
+    // `specs/193-admin-form-extensions/` D-300.56 — `details` are `{ key, entityType }`, no `code`.
+    { code: 'CUSTOM_FIELD_KEY_RESERVED' },
     { code: 'CUSTOM_FIELD_NOT_FOUND' },
     { code: 'CUSTOM_FIELD_OPTION_IN_USE', tokens: [] },
     { code: 'CUSTOM_FIELD_STORED_VALUES_EXIST', tokens: [] },
     { code: 'CUSTOM_FIELD_VALUE_INVALID' },
     { code: 'CUSTOM_FIELD_VALUE_TYPE_LOCKED', tokens: [] },
+    // `specs/193-admin-form-extensions/` WP-L1 — the operator form layout
+    // (`contracts/operator-form-layout.md` §2). Both are raised only here.
+    // `FORM_LAYOUT_OVERRIDE_INVALID` carries the `{ path, code }[]` array, which
+    // names no token (`refusalToken` reads an array as none): the screen puts
+    // each `code` on its field in its own words, so `tokens: []`.
+    // `FORM_LAYOUT_VERSION_CONFLICT` carries `{ keys }` and no `code`.
+    { code: 'FORM_LAYOUT_OVERRIDE_INVALID', tokens: [] },
+    { code: 'FORM_LAYOUT_VERSION_CONFLICT' },
+    // D-300.43 — the undo of an operation already reverted, as
+    // `BULK_OPERATION_ALREADY_REVERTED` is the bulk edit's. `details.operationId`, no `code`.
+    { code: 'FORM_LAYOUT_OPERATION_ALREADY_REVERTED' },
   ],
   permissions: [
     { code: 'custom_fields:read', label: 'View custom fields' },
     { code: 'custom_fields:write', label: 'Manage custom fields (definitions and options)' },
+    // `specs/193-admin-form-extensions/` FR-095 — the operator form layout's
+    // writes. Its screen reads under `custom_fields:read`.
+    { code: 'custom_fields:forms', label: 'Manage form layout', requires: ['custom_fields:read'] },
   ],
   actions: [
     {

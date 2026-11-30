@@ -277,6 +277,90 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'while a hook would run. A 500: the owner broke its own published contract. The raiser is ' +
       'the Command Bus.',
   },
+  RECORD_MERGE_SAME_RECORD: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a merge naming one record as both survivor and loser (422). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_RECORD_UNAVAILABLE: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a merge of a record that is deleted, already merged or, as the survivor, rejected (409). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_ALREADY_RUNNING: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a start over a record another running merge holds a lock on (409). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_PARTICIPATION_INCOMPLETE: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a start while an effectively present module holds an undeclared reference to the host (409, the runtime twin of `check:merge-participation`). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_PARTICIPANT_CONFLICT: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a start a participant reports an unresolvable conflict for (409). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_BUSY: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a start while a participant has business in flight for the loser (409, retryable; the `orders` participant today). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_IN_PROGRESS: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a write naming the frozen loser of a running merge (409). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_NOT_CANCELLABLE: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a cancel after a step started (409). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_NOT_RESUMABLE: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a resume of a merge that does not need attention (409). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a start without the irreversible acknowledgement (422). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  RECORD_MERGE_RESIDUE: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a merge stopped because finalize still found rows naming the loser (recorded on the merge). The raiser is the ' +
+      'platform record-merge mechanism, shared by every host type.',
+  },
+  ORGANIZATION_MERGE_PERSONAL: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a merge involving a personal (B2C) Organization (409, D-299 OQ-1). The noun is the ' +
+      'Organization, and the raise sites are the merge rules and the reach guard of `organizations`.',
+  },
+  ORGANIZATION_MERGE_TREE_INVALID: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a merge of a tree pair that may not merge, the loser above the survivor or non-roots of two trees (409, D-299 OQ-3). The noun is the ' +
+      'Organization, and the raise sites are the merge rules and the reach guard of `organizations`.',
+  },
+  ORGANIZATION_MERGED: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/192-organization-merge/` (data-model §6) for a write naming an archived (merged) Organization, carrying the id of the one it was merged into (409). The noun is the ' +
+      'Organization, and the raise sites are the merge rules and the reach guard of `organizations`.',
+  },
   // `specs/189-command-middleware/` P1 — the Command Bus's answers when an
   // admission rule cannot decide, or a middleware runs a Command.
   COMMAND_ADMISSION_TIMEOUT: {
@@ -323,6 +407,30 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'configuration list whose body is not the current list: a row left out or named twice. A ' +
       '409; the client reloads. Raised by `crm` (`PUT /crm/statuses/order`) and `tasks` ' +
       '(`PUT /tasks/statuses/order`, `PUT /tasks/priorities/order`), so it sits in the platform block.',
+  },
+  // `specs/193-admin-form-extensions/` WP-B — the platform's field-rule check
+  // and `fieldSlotHook`, declared by `_lifecycle` beside the sentences each
+  // `details[]` entry is worded from (`fieldRules.*`).
+  FIELD_RULE_VIOLATION: {
+    to: '_lifecycle',
+    reason:
+      'Minted by spec 193 WP-B (FR-042) for a write that breaks a declared field rule — a tightened ' +
+      'validation, a requiredWhen or a control format — refused 422 by the platform\'s field-rule check ' +
+      'before any module hook, so nothing is written. Raised by the platform for every module\'s writers.',
+  },
+  FIELD_WRITE_FORBIDDEN: {
+    to: '_lifecycle',
+    reason:
+      'Minted by spec 193 WP-B (FR-043) for a write that changed a field whose writePermission the actor ' +
+      'lacks, or that a bound API key changed (research R-12) — refused 403 by the field-rule check or by ' +
+      'fieldSlotHook, so nothing is written.',
+  },
+  FIELD_SLOT_INPUT_INVALID: {
+    to: '_lifecycle',
+    reason:
+      'Minted by spec 193 WP-B (FR-014) for a slot field\'s value under extensions.<moduleId> that the ' +
+      'contributing module\'s schema refuses — 422 from the platform\'s fieldSlotHook, with each path under ' +
+      'extensions.<moduleId>.',
   },
   ADMIN_AUTHENTICATION_THROTTLED: {
     to: 'admin_users',
@@ -812,6 +920,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted with saved views on the Projects list (issue #1734): a saved view of the list named as one ' +
       'its owner already has, case-insensitively. One raise site, `ProjectListViewService`.',
+  },
+  PROJECT_MERGED: {
+    to: 'projects',
+    reason:
+      'Minted by `specs/192-organization-merge/` US6 (data-model §6) for a write naming an archived (merged) Project, ' +
+      'carrying the id of the one it was merged into (409, OQ-6). The noun is the Project; the raise sites are ' +
+      '`lockProject` of `projects` and the platform merge freeze, whose host code it is.',
+  },
+  PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED: {
+    to: 'projects',
+    reason:
+      'Minted by `specs/192-organization-merge/` FR-090 (owner decision C) for a Project merge start that does not ' +
+      'confirm every Organization the survivor gains from the duplicate (422). The noun is the Project merge; the one ' +
+      'raise site is `ProjectMergeService.start` of `projects`.',
   },
   TASK_VIEW_NAME_TAKEN: {
     to: 'tasks',
@@ -2325,6 +2447,22 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `admin_feedback` module (issue #379): the relay could not be reached in time, ' +
       'refused the message or redirected. The noun is the feedback, the module\'s one route.',
   },
+  CUSTOM_FIELD_KEY_RESERVED: {
+    to: 'custom_fields',
+    reason:
+      'Minted by `specs/193-admin-form-extensions/` D-300.56 (T126, WP-E3) for creating a customer ' +
+      'definition keyed `extensions`, the key the customer page sends its declared form\'s slot ' +
+      'values under beside its flat custom-field bag. The noun is the custom-field definition, and ' +
+      'the refusal is `custom_fields`\' own create service.',
+  },
+  CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN: {
+    to: 'customers',
+    reason:
+      'Minted by `specs/193-admin-form-extensions/` D-300.56 (T126, WP-E3) for slot values sent to ' +
+      '`PATCH /api/v1/admin/customers/:id/custom-fields` while a stored customer definition is keyed ' +
+      '`extensions`, which on that flat body still means that field. The raiser and the screen are ' +
+      '`customers`\', which owns the route (D-95.2: the noun\'s owner need not be the thrower).',
+  },
   CUSTOM_FIELD_CARRY_INCOMPATIBLE: {
     to: 'custom_fields',
     reason:
@@ -2332,6 +2470,30 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'on a definition\'s carry option towards a target that cannot take its values, named by the ' +
       '`details.code` token. The noun is the custom-field definition and its carry option, and the ' +
       'judgement is `custom_fields`\' own definition Command (D-121 T1).',
+  },
+  // `specs/193-admin-form-extensions/` WP-L1 — the operator form layout,
+  // declared by `custom_fields` beside its Commands.
+  FORM_LAYOUT_OVERRIDE_INVALID: {
+    to: 'custom_fields',
+    reason:
+      'Minted by spec 193 WP-L1 (FR-091, FR-092) for an operator form layout write that sets what the ' +
+      'form does not admit — a kind the field does not accept, hidden or read-only on a required field, a ' +
+      'missing language or an over-long text — refused 422 inside `custom_fields.form_layout.set`, so ' +
+      'nothing is written. The noun is the operator layer, which `custom_fields` owns.',
+  },
+  FORM_LAYOUT_VERSION_CONFLICT: {
+    to: 'custom_fields',
+    reason:
+      'Minted by spec 193 WP-L1 (FR-093) for an operator form layout write over a row that changed since ' +
+      'the screen read it, or a concurrent first write of the same field — refused 409 by the layout ' +
+      'Commands, so nothing is written.',
+  },
+  FORM_LAYOUT_OPERATION_ALREADY_REVERTED: {
+    to: 'custom_fields',
+    reason:
+      'Minted by spec 193 WP-L1 (D-300.43) for an undo of an operator form layout operation already ' +
+      'reverted — refused 409 by `custom_fields.form_layout.undo`, which records nothing, as the bulk ' +
+      'edit\'s BULK_OPERATION_ALREADY_REVERTED does.',
   },
   FORM_NOT_FOUND: {
     to: 'forms',
@@ -3498,6 +3660,72 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A Command declared hookable that supplied no hook data. The refusal is the Command Bus\'s, ' +
       'raised for whichever owner declared the action, so no one module owns it.',
+  },
+  RECORD_MERGE_SAME_RECORD: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a merge naming one record as both survivor and loser (422). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_RECORD_UNAVAILABLE: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a merge of a record that is deleted, already merged or, as the survivor, rejected (409). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_ALREADY_RUNNING: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a start over a record another running merge holds a lock on (409). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_PARTICIPATION_INCOMPLETE: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a start while an effectively present module holds an undeclared reference to the host (409, the runtime twin of `check:merge-participation`). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_PARTICIPANT_CONFLICT: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a start a participant reports an unresolvable conflict for (409). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_BUSY: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a start while a participant has business in flight for the loser — an unsettled placement intent or a pending gateway payment (409, retryable). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_IN_PROGRESS: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a write naming the frozen loser of a running merge (409). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_NOT_CANCELLABLE: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a cancel after a step started (409). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_NOT_RESUMABLE: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a resume of a merge that does not need attention (409). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a start without the irreversible acknowledgement (422). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
+  },
+  RECORD_MERGE_RESIDUE: {
+    tier: 'T3',
+    reason:
+      'A record-merge refusal: a merge stopped because finalize still found rows naming the loser (recorded on the merge). The noun is a record merge, which the platform runs for ' +
+      'every host type (`organizations` today, `projects` next), so no host module may own it.',
   },
   // `specs/189-command-middleware/` P1 — command middleware is a step of the
   // platform's Command Bus, which no module owns.

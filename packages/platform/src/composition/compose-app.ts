@@ -65,6 +65,8 @@ import type {
   Actor,
   AdminI18nTranslatePort,
   AdminUserReadPort,
+  DeploymentDivergenceDeclaration,
+  FormLayoutOverrideSource,
   ModuleSettingsManifest,
   SettingsManifestCollectionPort,
 } from '@endora-commerce/contracts';
@@ -108,11 +110,16 @@ import {
   commandMiddlewareFrom,
   hookableActionsFrom,
   moduleDependencyClosureFrom,
+  buyerSelfServiceActionsFrom,
 } from '../kernel/lifecycle/command-hook-inputs.js';
 import { platformLogger } from '../kernel/logging.js';
+import { RecordMergeRegistry } from '../kernel/merge/registry.js';
+import { mergeDeclarationsFrom } from '../kernel/merge/declarations.js';
+import { createRecordMergeRuntime } from '../kernel/merge/runtime.js';
 import {
   activeSchemaExtensionContext,
   activeSchemaExtensions,
+  recordedSchemaExtensions,
 } from '../kernel/schema-extensions/registry.js';
 import { createSchemaExtensionReads } from '../kernel/schema-extensions/reads.js';
 import { verifySchemaExtensions } from '../db/schema-extension-verifier.js';
@@ -124,6 +131,8 @@ import {
   entityExtensionDeclarationsFrom,
 } from '../kernel/entity-extensions/registry.js';
 import { createRegistrationOwnership } from '../kernel/module-context.js';
+import { FormRegistry } from '../kernel/forms/registry.js';
+import { formDeclarationsFrom } from '../kernel/forms/inputs.js';
 import {
   assertPublicApiBaseUrlConfigured,
   resolvePublicApiBaseUrl,
@@ -374,6 +383,13 @@ export interface ComposeAppOptions {
    * forwarded to `composeModules`, which seals the middleware registry against it.
    */
   readonly commandMiddlewareOrder?: readonly string[] | undefined;
+  /**
+   * Which installed packages may override which field sets
+   * (`specs/193-admin-form-extensions/` FR-051, D-300.2), read from the same
+   * `divergence.ts` and forwarded to `composeModules`, which seals the form
+   * registry against it.
+   */
+  readonly formOverrideGrants?: DeploymentDivergenceDeclaration['formOverrideGrants'];
   /**
    * The modules this deployment declares it omits (D-101), from the same
    * declaration `decorationOrder` comes from.
@@ -742,13 +758,51 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   // `specs/187-side-table-extensions/` B1 — the side-table loader registry,
   // judged against every composed manifest's `extends` (L1) as each module
   // registers, sealed by `composeModules` below; `entityExtensionReads` reads it.
+  // 193 FR-015 — and against the ORM's column declarations, so a module cannot
+  // serve one host's `extensions.<moduleId>` from both (L4). The reader refuses
+  // before the ORM configuration recorded them (D-300.23).
   const entityExtensionLoaderRegistry = new EntityExtensionLoaderRegistry({
     declarations: entityExtensionDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest)),
+    columnExtensions: recordedSchemaExtensions,
+  });
+  // `specs/193-admin-form-extensions/` WP-B — the form registry: every module
+  // context registers its field sets' writers and its formats into it,
+  // `composeModules` seals it after the hook registry and attaches it there as
+  // the field-rule check source, and `_lifecycle` serves the effective forms
+  // from it. Presence is the live effective state, asked per call; the
+  // operator layer is `custom_fields`' port, read only when it is registered.
+  const formRegistry = new FormRegistry({
+    isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+    presenceVersion: () => effectiveState.presenceVersion(),
+    operatorLayer: () =>
+      container.hasRegistration('formLayoutOverrideSource')
+        ? (container.cradle as unknown as { formLayoutOverrideSource: FormLayoutOverrideSource }).formLayoutOverrideSource
+        : undefined,
+    log: platformLogger(),
   });
   const commandBus = new CommandBus(orm, auditLogService, eventBus, {
     hooks: commandHookRegistry,
     outboxWake: commandOutboxWake,
     middleware: commandMiddlewareRegistry,
+  });
+
+  // `specs/192-organization-merge/` — the record merge: the registry every
+  // module's `ctx.merge` registers into (sealed by `composeModules` below), and
+  // the runtime around it — the service hosts call, the runner, its queue on
+  // this process's Redis, and the frozen set the tenant seams read. Presence is
+  // the live effective state, asked per step, so a switched-off participant is
+  // deferred and caught up without a restart (D-299).
+  const recordMergeRegistry = new RecordMergeRegistry({
+    warn: (message) => platformLogger().warn({}, message),
+  });
+  const recordMergeRuntime = createRecordMergeRuntime({
+    orm,
+    emFactory: em,
+    registry: recordMergeRegistry,
+    isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+    onPresenceInstalled: (listener) => registryCache.onPresenceInstalled(listener),
+    redis,
+    log: platformLogger(),
   });
 
   // Feature 060 — API interceptor registry. Modules register pre/post
@@ -822,6 +876,12 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     commandBus,
     // 176 P2 — so `_lifecycle` can serve the read-only execution plan over it.
     commandHookRegistry,
+    // 193 WP-B — so `_lifecycle` can serve the effective forms from it.
+    formRegistry,
+    // `specs/192-organization-merge/` — what a merge host's Commands call, and the
+    // runtime `_lifecycle` starts the runner from.
+    recordMergeService: recordMergeRuntime.service,
+    recordMergeRuntime,
     // The resolved registry — core manifests plus this deployment's overlay
     // modules plus every installed package. `admin_roles` builds the permission
     // catalogue from it and cannot see it itself: which modules a deployment
@@ -837,6 +897,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     schemaExtensionReads: createSchemaExtensionReads({
       declarations: activeSchemaExtensions,
       state: effectiveState,
+      // `specs/193-admin-form-extensions/` FR-015 — and the side-table loaders
+      // that opt into admin reads.
+      loaders: entityExtensionLoaderRegistry,
     }),
     // `specs/187-side-table-extensions/` FR-054 — side-table values on the
     // extensible hosts' read ports, over the loaders the modules registered and
@@ -967,8 +1030,14 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     commandHooks: {
       hookableActions: hookableActionsFrom(resolvedRegistry.map((entry) => entry.manifest)),
       moduleDependencies: moduleDependencyClosureFrom(resolvedRegistry.map((entry) => entry.manifest)),
+      // 193 D-300.10, #2027 — the actions whose Commands may declare buyerSelfService.
+      buyerSelfServiceActions: buyerSelfServiceActionsFrom(resolvedRegistry.map((entry) => entry.manifest)),
       commandHookOrder: options.commandHookOrder,
     },
+    // `specs/192-organization-merge/` — sealed at the end of the call, against
+    // the same manifest set.
+    mergeRegistry: recordMergeRegistry,
+    mergeDeclarations: mergeDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest)),
     // 189 P1 — sealed after the hook registry, against the same manifest set;
     // the composer adds each entry's origin.
     commandMiddlewareRegistry,
@@ -979,7 +1048,17 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     },
     // 187 B1 — sealed after the middleware registry.
     entityExtensionLoaderRegistry,
+    // 193 WP-B — sealed after the loader registry, against the same manifest
+    // set and the deployment's grants.
+    formRegistry,
+    forms: formDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest), options.formOverrideGrants),
   });
+
+  // The frozen and archived sets, before the first request can ask them, and
+  // their refresh on the merge channel (R-6). Never fatal: a set that failed
+  // to load is retried by the periodic reload.
+  await enterSystemScope('boot: load record merges', () => recordMergeRuntime.loadFreeze(), { entryPoint: 'boot' });
+  await recordMergeRuntime.watch(redisSubscriber);
 
   const composedContext: ComposedAppContext = {
     orm,
@@ -1563,6 +1642,7 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       await escapeHatchAudit.detach();
       // The wake-up's producer queue shares `redis`; close it first.
       await commandOutboxWake.close();
+      await recordMergeRuntime.close();
       redis.disconnect();
       redisSubscriber.disconnect();
       await ormLifecycle.close();

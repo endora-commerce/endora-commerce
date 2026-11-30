@@ -2,6 +2,7 @@ import { defineConfig, type Options } from '@mikro-orm/postgresql';
 import { Migrator } from '@mikro-orm/migrations';
 import { PluralizingNamingStrategy } from './pluralizing-naming-strategy.js';
 import { OrgWriteGuardSubscriber } from '../tenancy/org-write-guard.js';
+import { MergeReferenceGuardSubscriber } from '../tenancy/merge-reference-guard.js';
 import type { ConfiguredEntity } from './configured-entities.js';
 import type { ConfiguredMigrations } from './configured-migrations.js';
 import { schemaExtensionProjections } from './schema-extension-projection.js';
@@ -194,7 +195,7 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
   // them; with nothing declared the rules still hold the bindings (M0).
   const entityExtensions = inputs.entityExtensions ?? inputs.migrations.entityExtensions ?? [];
   const owners = entityOwnersOf(inputs);
-  recordActiveEntityExtensions({ extensions: entityExtensions, tables: null });
+  recordActiveEntityExtensions({ extensions: entityExtensions, tables: null, ownership: inputs.migrations.ownership });
   const d2Discovery = schemaExtensionDiscovery(projections.allowed);
 
   return defineConfig({
@@ -216,7 +217,7 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
           moduleOrigins: owners.moduleOrigins,
           projections: projections.allowed,
         });
-        recordActiveEntityExtensions({ extensions: entityExtensions, tables });
+        recordActiveEntityExtensions({ extensions: entityExtensions, tables, ownership: inputs.migrations.ownership });
       },
     },
     // The tenant guard on the write side (D-260/A). One subscriber, over the
@@ -226,7 +227,8 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
     // no input: its subscribed set and its predicate are both `tenancy/`'s, and
     // a host that could substitute it could switch the guard off.
     // See ../tenancy/org-write-guard.ts for what it does and does not catch.
-    subscribers: [new OrgWriteGuardSubscriber()],
+    // `specs/192-organization-merge/` FR-047: every declared merge reference, beside the org guard's `organizationId`.
+    subscribers: [new OrgWriteGuardSubscriber(), new MergeReferenceGuardSubscriber()],
     debug: process.env['NODE_ENV'] === 'development' && process.env['DB_DEBUG'] === 'true',
     allowGlobalContext: false,
     forceUndefined: true,
