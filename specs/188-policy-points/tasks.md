@@ -19,62 +19,62 @@ it is a separate issue (to be filed, D-295 item 7).
 
 ## Phase 1: Setup
 
-- [ ] T001 Create the worktree from `origin/master`, run `scripts/setup-worktree.sh` and
-  `pnpm run build:packages`, and confirm a green `pnpm -r run typecheck` baseline before any change.
-- [ ] T002 Read `contracts/policy-points-api.md` §4,
+- [x] T001 Create the worktree from `origin/master`, run `scripts/setup-worktree.sh` and
+  `pnpm run build:packages`, and confirm a green `pnpm -r run typecheck` baseline before any change. — Worktree cut from `origin/master` and fast-forwarded to `d31ec0e0` (#2091, constitution 4.8.0); packages built. No separate baseline typecheck: the full gate runs at T037.
+- [x] T002 Read `contracts/policy-points-api.md` §4,
   `specs/176-command-hooks-outbox/contracts/command-hooks-api.md`,
   `packages/platform/src/commands/hooks/{registry,ordering}.ts` and `specs/conventions/module-composition.md`.
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 [P] Write failing tests in `packages/contracts/src/policy-points.test.ts`:
+- [x] T003 [P] Write failing tests in `packages/contracts/src/policy-points.test.ts`:
   - `definePolicyPoint` refusals: id grammar, budget bounds, non-object verdict, duplicate or
     malformed codes;
   - `toPolicyPointDeclaration`;
   - `policyReasonLabelKey`.
-- [ ] T004 [P] Write failing tests in `packages/contracts/src/modules.policy-fields.test.ts`. The
+- [x] T004 [P] Write failing tests in `packages/contracts/src/modules.policy-fields.test.ts`. The
   test fixes four rules:
   - `defineModuleManifest` refuses a `policyPoints` id not prefixed by the manifest id, duplicate
     `(point, id)` contributions, and self-owned contributions;
   - `policyContributions` coexists with `dependencies` on the same owner;
   - `policyOrder` is optional, and an absent value parses as `undefined`;
   - `DivergenceKind` includes `policy-participant` and `policy-participant-grant`.
-- [ ] T063 [P] Write failing tests for `policyParticipantGrants` in the same file
+- [x] T063 [P] Write failing tests for `policyParticipantGrants` in the same file
   (`packages/contracts/src/modules.policy-fields.test.ts`), FR-023:
   - absent parses as `undefined`, and the example of `contracts/policy-points-api.md` §9 parses;
   - refused: a malformed point id, a malformed module id, a missing `packageName`, a reason under
     20 or over 800 characters,
     an empty array, the same module id twice under one point, an unknown key in an entry;
   - the declaration stays `.strict()`: a misspelt `policyParticipantGrant` is refused by name.
-- [ ] T064 [P] Write a failing test in `packages/platform/src/lifecycle/divergence-declaration.test.ts`:
+- [x] T064 [P] Write a failing test in `packages/platform/src/lifecycle/divergence-declaration.test.ts`:
   a malformed grant is refused by `parseDivergenceDeclaration` with the path it was given and the
   issue path `policyParticipantGrants.<pointId>.<index>.<field>`; `emptyDivergenceDeclaration()` is
   unchanged and carries no grant key.
-- [ ] T005 Implement `packages/contracts/src/policy-points.ts` and export it from the contracts
-  barrel.
-- [ ] T006 Extend `packages/contracts/src/modules.ts` with `policyPoints`, `policyContributions`,
+- [x] T005 Implement `packages/contracts/src/policy-points.ts` and export it from the contracts
+  barrel. — `definePolicyPoint` takes a `z.ZodType<V>` verdict and checks `z.ZodObject` at run time, so `V` is inferred; the plan schema (T028) lives here too. `AnyPolicyPointRef` added for readers that take any ref.
+- [x] T006 Extend `packages/contracts/src/modules.ts` with `policyPoints`, `policyContributions`,
   `policyOrder`, the `policy-participant` kind and its detail, and the
-  `DivergenceBoundary.notRecorded` entry.
-- [ ] T065 Add `PolicyParticipantGrantSchema` and `policyParticipantGrants` (`.optional()`) to
+  `DivergenceBoundary.notRecorded` entry. — The `notRecorded` / `runtimeOnly` entries are data in `packages/cli/src/lib/divergence.ts`, so they land with T030.
+- [x] T065 Add `PolicyParticipantGrantSchema` and `policyParticipantGrants` (`.optional()`) to
   `DeploymentDivergenceDeclarationSchema`, and the `policy-participant-grant` kind and detail
   (`data-model.md` §1.4, §2). Rewrite the `.strict()` comment to count the fields. In
   `backend/src/apps/example/divergence.ts` write `policyOrder: {}` and `policyParticipantGrants: {}`
   out, each with its comment, and correct the doc block's list of fields. T063 and T064 go green.
-- [ ] T066 Consume module origin from `specs/189-command-middleware/` `contracts/module-origin.md`.
+- [x] T066 Consume module origin from `specs/189-command-middleware/` `contracts/module-origin.md`.
   If 189 has merged, import `MODULE_ORIGINS` / `ModuleOrigin` and read the origin map
   `composeModules` resolves. Never read `ModuleIdClaimOrigin` (discovery provenance, 189 §6). Add
   `ModuleEntry.installedPackageName?`, set by the package loader only, if 189 has not, with a test
   that the overlay and generated loaders leave it unset. If it has not, land that contract's §1 and §2 **as written there**
   (type, `ModuleEntry.origin`, loader stamping, the fallback rule), with its own tests first, and
-  extend §2's hand-off to `PolicyRegistry.seal`. Do not redefine anything in it.
-- [ ] T007 Add `POLICY_EVALUATION_FAILED` to `ERROR_CODES`. Declare it in
+  extend §2's hand-off to `PolicyRegistry.seal`. Do not redefine anything in it. — Already on master: 189 landed `MODULE_ORIGINS`, `ModuleEntry.origin` and the origin map in `composeModules`, and 193 landed `ModuleEntry.installedPackageName` (package loader only, `package-runtime.origin.test.ts`). Nothing to add.
+- [x] T007 Add `POLICY_EVALUATION_FAILED` to `ERROR_CODES`. Declare it in
   `packages/modules/_i18n/src/manifest.ts` `errorCodes`, and translate
   `errors.POLICY_EVALUATION_FAILED` in `packages/modules/_i18n/i18n/{en,pl}.json`.
-- [ ] T008 Extract `orderByModuleDependencies` from
+- [x] T008 Extract `orderByModuleDependencies` from
   `packages/platform/src/commands/hooks/ordering.ts` into
   `packages/platform/src/composition/module-order.ts`. Keep `orderCommandHooks` as a thin caller.
   `ordering.test.ts` must stay green **unchanged**. Add `module-order.test.ts` for the generic
-  error hooks.
+  error hooks. — Already on master: 189 T008 extracted the algorithm as `orderByModuleGraph` in `packages/platform/src/commands/ordering.ts`, with `ordering.test.ts`, and `orderCommandHooks` is its thin caller. Policies call it; no `composition/module-order.ts`.
 
 ## Phase 3: User Story 1 — the mechanism (P1) 🎯 MVP of WP-A
 
