@@ -154,6 +154,34 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "The same hook on storefront self-registration, which is one Command since spec 176 P1. On a marked name it writes its own audit entry inside the registration transaction and may refuse the registration with its own code, so the whole registration — Organization, first account, token — rolls back; any other name passes through untouched."
     },
     {
+      "key": "command-hook:command_hook_fixture:product.create#observe-product-create",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "product.create",
+      "owner": "catalog",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-product-create"
+      },
+      "reason": "Core creates a product in one audited Command. This fixture takes part in that write only when the request hands it a slice of its own: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the product form’s slot values have a hook module to reach. A product created without its slice passes through untouched."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:product.update#observe-product-update",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "product.update",
+      "owner": "catalog",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-product-update"
+      },
+      "reason": "The same hook on a product’s Global edit — the admin PATCH, the editor’s Save of slot values, the API-key upsert and the port. Handed its slice, it writes its own audit entry inside the edit’s transaction, and refuses the edit with its own code when the slice asks it to, so the whole edit rolls back; an edit without its slice passes through untouched."
+    },
+    {
       "key": "command-hook:command_hook_fixture:projects.project.create#observe-project-create",
       "kind": "command-hook",
       "module": "command_hook_fixture",

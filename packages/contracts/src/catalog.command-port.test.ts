@@ -39,12 +39,17 @@ describe('CatalogProductCommandPort (186 US6)', () => {
     >();
   });
 
-  it('takes the admin bodies, the version moved into the options', () => {
+  it('takes the admin bodies, the version and the extensions moved into the options', () => {
     expectTypeOf<CatalogProductCommandPort['create']>().toEqualTypeOf<
-      (req: CreateProductRequest, options?: AggregateCommandOptions) => Promise<CatalogProductRecord>
+      (req: Omit<CreateProductRequest, 'extensions'>, options?: AggregateCommandOptions) => Promise<CatalogProductRecord>
     >();
-    expectTypeOf<CatalogProductUpdateInput>().toEqualTypeOf<Omit<UpdateProductRequest, 'version'>>();
+    expectTypeOf<CatalogProductUpdateInput>().toEqualTypeOf<Omit<UpdateProductRequest, 'version' | 'extensions'>>();
     expectTypeOf<keyof CatalogProductUpdateInput>().not.toEqualTypeOf<'version'>();
+    // `specs/193-admin-form-extensions/` FR-127 — the admin bodies carry `extensions`; the port
+    // takes them as `options.extensions`, never in its input.
+    expectTypeOf<CreateProductRequest>().toHaveProperty('extensions');
+    expectTypeOf<UpdateProductRequest>().toHaveProperty('extensions');
+    expectTypeOf<'extensions' extends keyof CatalogProductUpdateInput ? true : false>().toEqualTypeOf<false>();
     expectTypeOf<CatalogProductCommandPort['createVariant']>().returns.resolves.toEqualTypeOf<CatalogProductVariantRecord>();
   });
 

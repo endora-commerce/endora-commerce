@@ -1,19 +1,28 @@
 import type { ReactNode } from 'react';
 import {
   CategoryTreePicker,
+  useDeclaredForm,
+  type DeclaredFormController,
   DeclaredFormNotices,
   DeclaredFormProvider,
   DeclaredFormSection,
   OrganizationPickerMulti,
   ScopedFieldGrid,
-  useDeclaredForm,
   type ScopedFieldControlProps,
 } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
 import { useContext } from 'react';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
-import { PRODUCT_FIELD_SET, PRODUCT_FORMS, PRODUCT_NAME_MAX } from '@endora-commerce/contracts';
+import {
+  PRODUCT_FIELD_SET,
+  PRODUCT_FORMS,
+  PRODUCT_NAME_MAX,
+  type EditorSaveSessionHandle,
+  type ExtensionAttributes,
+  type ScopeRef,
+} from '@endora-commerce/contracts';
+import { useProductContentForm } from './content-form.js';
 import { EditorField, globalOnlyView, useProductEditor } from './editor-context.js';
 import { SelectControl, TextControl, TextareaControl, WindowControl, type WindowValue } from './scoped-controls.js';
 import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
@@ -218,20 +227,6 @@ export function DetailsTab({
 }
 
 /**
- * The declared form lays the section's fields out; it holds none of their values. Each field is
- * an `EditorField`, which stages into the editor's store and saves with its one Save, as before.
- */
-const NO_VALUES: Readonly<Record<string, unknown>> = {};
-const IGNORE_CHANGE = (): void => undefined;
-
-/**
- * A key of `product.edit` whose section has not adopted the declared form yet (WP-P3 – WP-P7): its
- * own section renders it outside the form, so the form renders nothing for it
- * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
- */
-const NOT_ADOPTED = { field: (): ReactNode => null };
-
-/**
  * The section's items take part in the editor's field grid as if they were its own children:
  * `DeclaredFormSection`'s wrapper is `display: contents`, so each `EditorField` stays one subgrid
  * item of `ScopedFieldGrid` with the grid's spacing, and the URL redirects keep their place after
@@ -248,23 +243,95 @@ const IN_FIELD_GRID = 'contents space-y-0 [&>*]:pb-3';
  * view and `product.editor.field.after` note exactly as before, handed the effective label, help
  * and read-only state. With no override and no slot the section is unchanged (P-1).
  *
- * Product slot fields are written by `product.create` and `product.update` at Global (FR-127):
- * the editor's scoped save does not carry them, so a slot value is staged here and not sent yet.
+ * The form is the editor's (`content-form.tsx`): a slot field's value is the product's, written
+ * by `product.update` at Global with the editor's one Save (FR-127). Below Global the slot fields
+ * show it read-only, and a failed read of them is said here with a retry.
  */
 function ContentSection(): ReactNode {
   const t = useTranslation('catalog');
   const ctx = useProductEditor();
-  const scope = ctx.state.scope;
+  const { declared, slotRead, retrySlotRead } = useProductContentForm();
+  const hasSlots = slotRead !== 'none';
+
+  return (
+    <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+      <EditorSection title={t('productEditor.section.content')}>
+        {/* A slot change discarded with its module, said outside the slot that left. */}
+        <DeclaredFormNotices />
+        {slotRead === 'failed' ? (
+          <Alert variant="destructive" data-testid="product-slot-read-error">
+            <AlertDescription>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="flex-1">{t('productEditor.slots.readFailed')}</span>
+                <Button type="button" variant="outline" size="sm" className="max-lg:min-h-11" onClick={retrySlotRead}>
+                  {t('productEditor.reference.retry')}
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {hasSlots && ctx.state.scope.level !== 'global' ? (
+          <p className="m-0 text-sm text-muted-foreground" data-testid="product-slot-global-note">
+            {t('productEditor.slots.globalOnly')}
+          </p>
+        ) : null}
+        <ScopedFieldGrid>
+          <DeclaredFormSection section="content" className={IN_FIELD_GRID} />
+          <ProductUrlRedirects productId={ctx.productId} canWrite={!ctx.readOnly} />
+        </ScopedFieldGrid>
+      </EditorSection>
+    </DeclaredFormProvider>
+  );
+}
+
+const NO_VALUES: Readonly<Record<string, unknown>> = {};
+const IGNORE_CHANGE = (): void => undefined;
+
+/**
+ * A key of `product.edit` whose section has not adopted the declared form yet (WP-P3 – WP-P7): its
+ * own section renders it outside the form, so the form renders nothing for it
+ * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
+ */
+const NOT_ADOPTED = { field: (): ReactNode => null };
+
+export interface ProductContentFormOptions {
+  readonly productId: string;
+  readonly scope: ScopeRef;
+  readonly saveSession: EditorSaveSessionHandle;
+  /** The operator may not write the product. */
+  readonly readOnly: boolean;
+  /** The slot values the editor read (`?extensions=`), or `null` while none is in. */
+  readonly extensions: ExtensionAttributes | null;
+  readonly extensionsFailed: boolean;
+}
+
+/**
+ * The form's controller. Slot fields are written at Global only (FR-127), so below Global they
+ * show the product's values read-only; so do they while their read has not answered, never an
+ * empty value a Save could overwrite a stored one with.
+ */
+export function useProductContentFormController(options: ProductContentFormOptions): DeclaredFormController {
+  const t = useTranslation('catalog');
+  const { scope } = options;
   // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
-  const zoneProps = (fieldPath: string) => ({ productId: ctx.productId, fieldPath, scope, languageCodes: null, saveSession: ctx.saveSession });
-  const declared = useDeclaredForm({
+  const zoneProps = (fieldPath: string) => ({
+    productId: options.productId,
+    fieldPath,
+    scope,
+    languageCodes: null,
+    saveSession: options.saveSession,
+  });
+  return useDeclaredForm({
     form: PRODUCT_FORMS.edit,
     fieldSet: PRODUCT_FIELD_SET,
-    recordId: ctx.productId,
+    recordId: options.productId,
     values: NO_VALUES,
     initialValues: NO_VALUES,
     onChange: IGNORE_CHANGE,
-    readOnly: ctx.readOnly,
+    readOnly: options.readOnly,
+    slotsReadOnly: scope.level !== 'global' || options.extensions === null,
+    extensions: options.extensions,
+    extensionsFailed: options.extensionsFailed,
     render: {
       name: {
         field: (p): ReactNode => (
@@ -320,19 +387,6 @@ function ContentSection(): ReactNode {
       'attributeValues.*': NOT_ADOPTED,
     },
   });
-
-  return (
-    <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
-      <EditorSection title={t('productEditor.section.content')}>
-        {/* A slot change discarded with its module, said outside the slot that left. */}
-        <DeclaredFormNotices />
-        <ScopedFieldGrid>
-          <DeclaredFormSection section="content" className={IN_FIELD_GRID} />
-          <ProductUrlRedirects productId={ctx.productId} canWrite={!ctx.readOnly} />
-        </ScopedFieldGrid>
-      </EditorSection>
-    </DeclaredFormProvider>
-  );
 }
 
 /** Audience: the visibility select and, for a restricted audience, the organizations. */

@@ -12,6 +12,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash2 } from 'lucide-react';
 import {
   ERROR_CODES,
+  type ExtensionAttributes,
   type ScopeMissingValue,
   type ScopeRef,
   type ScopeWarning,
@@ -66,8 +67,14 @@ import { AttachmentsSection } from '../components/ProductAttachmentsSection.js';
 import { ArchivedPill, ProductStatusPill } from '../components/ProductStatusPills.js';
 import { ProductScopeBar } from '../components/ProductScopeBar.js';
 import { ProductEditorSaveAction } from '../components/ProductEditorSaveAction.js';
-import { DetailsTab } from '../components/editor/DetailsTab.js';
+import { DetailsTab, useProductContentFormController } from '../components/editor/DetailsTab.js';
 import { EditorField, ProductEditorContextProvider, fieldDomId, type ProductEditorContextValue } from '../components/editor/editor-context.js';
+import {
+  ProductContentFormProvider,
+  changedSlotCount,
+  changedSlotValues,
+  type ProductContentForm,
+} from '../components/editor/content-form.js';
 import { sectionTitle } from '../components/editor/SectionBadge.js';
 import { TextControl } from '../components/editor/scoped-controls.js';
 import { useConfirmRemoval } from '../components/editor/confirm-removal.js';
@@ -268,6 +275,61 @@ function ScopedProductEditor({
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // --- Slot fields (`specs/193-admin-form-extensions/` WP-P2, FR-127) ----------------------
+  /**
+   * The *Content* section's declared form, held here so a staged slot value survives a tab
+   * switch and folds into the one Save. Its slot values are the product's, at Global: read with
+   * `?extensions=` for exactly the modules whose slots it renders, and written by the host part
+   * on `product.update` (`PATCH …/products/:id` with `extensions`). `null` until read.
+   */
+  const [slotExtensions, setSlotExtensions] = useState<ExtensionAttributes | null>(null);
+  const [slotReadFailed, setSlotReadFailed] = useState(false);
+  const declared = useProductContentFormController({
+    productId,
+    scope: state.scope,
+    saveSession: session.handle,
+    readOnly,
+    extensions: slotExtensions,
+    extensionsFailed: slotReadFailed,
+  });
+  const declaredRef = useRef(declared);
+  declaredRef.current = declared;
+  const slotModules = declared.extensionModules.join(',');
+  const slotModulesRef = useRef(slotModules);
+  slotModulesRef.current = slotModules;
+  const slotRequestRef = useRef(0);
+  const readSlots = useCallback(async (): Promise<void> => {
+    if (slotModules === '') return;
+    const request = ++slotRequestRef.current;
+    setSlotReadFailed(false);
+    try {
+      const res = await apiClient.get<{ data?: { extensions?: ExtensionAttributes } }>(
+        `${PRODUCT_PATH(productId)}?extensions=${encodeURIComponent(slotModules)}`,
+      );
+      if (request === slotRequestRef.current) setSlotExtensions(res.data?.extensions ?? {});
+    } catch {
+      // Never an empty value an Edit could overwrite a stored one with: the slots stay
+      // read-only, and the section offers to read again.
+      if (request === slotRequestRef.current) setSlotReadFailed(true);
+    }
+  }, [productId, slotModules]);
+  // A slot module that became present (or left): read again with the modules rendered now.
+  useEffect(() => {
+    void readSlots();
+  }, [readSlots]);
+  /** The slot fields holding a change: saved at Global, by an operator who may write the product. */
+  const slotCount = readOnly ? 0 : changedSlotCount(declared);
+  const slotCountRef = useRef(slotCount);
+  slotCountRef.current = slotCount;
+  const contentForm = useMemo<ProductContentForm>(
+    () => ({
+      declared,
+      slotRead: slotModules === '' ? 'none' : slotReadFailed ? 'failed' : slotExtensions === null ? 'loading' : 'loaded',
+      retrySlotRead: () => void readSlots(),
+    }),
+    [declared, slotModules, slotReadFailed, slotExtensions, readSlots],
+  );
+
   /** The scope the last load was started for; the URL effect compares against it. */
   const loadedKeyRef = useRef<string | null>(null);
   const requestRef = useRef(0);
@@ -444,7 +506,7 @@ function ScopedProductEditor({
   );
 
   /** The host's staged cells plus every participant's changes (FR-010, FR-030). */
-  const hasUnsaved = useCallback((): boolean => stateRef.current.staged.size + sessionRef.current.dirtyCount > 0, []);
+  const hasUnsaved = useCallback((): boolean => stateRef.current.staged.size + sessionRef.current.dirtyCount + slotCountRef.current > 0, []);
 
   // No scope in the URL: the preference seeds it (Global when there is none), replacing the entry.
   useEffect(() => {
@@ -482,7 +544,7 @@ function ScopedProductEditor({
           void load(target, { field });
         },
         {
-          message: plural('productEditor.guard.body', stateRef.current.staged.size + sessionRef.current.dirtyCount),
+          message: plural('productEditor.guard.body', stateRef.current.staged.size + sessionRef.current.dirtyCount + slotCountRef.current),
           // Back / Forward moved the URL: Stay puts the current scope back (§11).
           onStay: () => setSearchParams((prev) => searchWithScope(prev, stateRef.current.scope)),
         },
@@ -519,7 +581,7 @@ function ScopedProductEditor({
     );
   }, [state.dropped, t, announce]);
 
-  const totalUnsaved = state.staged.size + session.dirtyCount;
+  const totalUnsaved = state.staged.size + session.dirtyCount + slotCount;
   const { show: showSaveStatus, clear: clearSaveStatus } = saveStatus;
 
   // "Saved N changes" belongs to the last save: a new staged edit clears it, and the summary of
@@ -533,6 +595,13 @@ function ScopedProductEditor({
   useEffect(() => {
     if (session.dirtyCount > 0) clearSaveStatus();
   }, [session.dirtyCount, clearSaveStatus]);
+  // A slot edit belongs to the next Save, as a staged cell does.
+  useEffect(() => {
+    if (slotCount > 0) {
+      clearSaveStatus();
+      sessionRef.current.clearOutcome();
+    }
+  }, [slotCount, clearSaveStatus]);
 
   const go = useCallback(
     (next: ScopeRef, note?: string, field?: string, tab?: string): void => {
@@ -568,7 +637,7 @@ function ScopedProductEditor({
       }
       if (hasUnsaved()) {
         confirmLeaveRef.current(() => go(next, note, field, tab), {
-          message: plural('productEditor.guard.body', stateRef.current.staged.size + sessionRef.current.dirtyCount),
+          message: plural('productEditor.guard.body', stateRef.current.staged.size + sessionRef.current.dirtyCount + slotCountRef.current),
         });
         return;
       }
@@ -611,14 +680,18 @@ function ScopedProductEditor({
    * scoped change is staged or the operator may not write the product (OQ-6 = A).
    */
   const hostPart = (s: ScopedEditorState, confirmTakeover?: string[]): SavePart | null => {
-    if (!s.data || s.version === null || s.staged.size === 0 || readOnly) return null;
+    // `specs/193-admin-form-extensions/` FR-016, FR-127 — the slot fields' changes fold into this
+    // part; they are written at Global only, so below Global none is ever staged.
+    const slots = s.scope.level === 'global' ? changedSlotValues(declaredRef.current) : {};
+    const slotChanges = Object.values(slots).reduce((sum, slice) => sum + Object.keys(slice).length, 0);
+    if (!s.data || s.version === null || (s.staged.size === 0 && slotChanges === 0) || readOnly) return null;
     const data = s.data;
-    const version = s.version;
+    const readVersion = s.version;
     return {
       id: 'host',
       label: t('productEditor.save.hostPartLabel'),
       blocking: true,
-      count: s.staged.size,
+      count: s.staged.size + slotChanges,
       validate: async () => {
         const parent = scopeShortWords(parentScope(s.scope), data.validScopes, t, adminLanguage);
         const errors: Record<string, string> = {};
@@ -640,6 +713,11 @@ function ScopedProductEditor({
         return { fields: errors };
       },
       save: async () => {
+        // The slot values first, on `product.update` under the version read: a slot's refusal then
+        // leaves nothing written. The answer names the version the write moved to, which the
+        // scoped save below is sent under (`specs/193-admin-form-extensions/` WP-P2).
+        const version = slotChanges === 0 ? readVersion : await saveSlots(s, slots, readVersion);
+        if (s.staged.size === 0) return;
         try {
           const changes = stagedToChanges(s.staged);
           const res = await saveScopedValues(productId, {
@@ -668,6 +746,53 @@ function ScopedProductEditor({
       },
     };
   };
+
+  /**
+   * `specs/193-admin-form-extensions/` WP-P2 (FR-013, FR-127) — the slot fields' changed values as
+   * `extensions` on `PATCH …/products/:id`, which runs `product.update` with no core field, under
+   * the editor's version, and answers the version it moved to and — with `?extensions=` — the
+   * rendered modules' values. A refusal is said at the slot field it names; a version conflict is
+   * the editor's own. Rethrows, so the session writes nothing after it.
+   */
+  async function saveSlots(
+    s: ScopedEditorState,
+    slots: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+    readVersion: string,
+  ): Promise<string> {
+    const modules = slotModulesRef.current;
+    const query = modules === '' ? '' : `?extensions=${encodeURIComponent(modules)}`;
+    try {
+      const res = await apiClient.patch<{ data?: { extensions?: ExtensionAttributes }; version?: string }>(
+        `${PRODUCT_PATH(productId)}${query}`,
+        { version: readVersion, extensions: slots },
+      );
+      // What was saved stays on screen; a module whose values the answer carries shows those, and
+      // an answer that carries none keeps the values the editor holds.
+      setSlotExtensions((previous) => {
+        const next: Record<string, Record<string, unknown> | null> = { ...(previous ?? {}) };
+        for (const [moduleId, slice] of Object.entries(slots)) next[moduleId] = { ...(next[moduleId] ?? {}), ...slice };
+        return { ...next, ...(res.data?.extensions ?? {}) } as ExtensionAttributes;
+      });
+      const moved = res.version ?? readVersion;
+      if (moved !== readVersion) dispatch({ type: 'version', version: moved });
+      return moved;
+    } catch (err) {
+      const e = errorOf(err);
+      if (e && e.code !== ERROR_CODES.VERSION_CONFLICT && declaredRef.current.applyError(err)) {
+        if (e.code === ERROR_CODES.COMMAND_EXTENSION_UNCLAIMED) {
+          // The module was switched off: the form drops its fields and says so in its notice.
+          setFormError({ kind: 'message', text: e.message });
+        } else {
+          const details = err instanceof ApiError && Array.isArray(err.envelope.error.details) ? err.envelope.error.details : [];
+          setFormError({ kind: 'validation', count: Math.max(1, details.length) });
+          setTimeout(() => document.getElementById('product-tabpanel')?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
+        }
+      } else {
+        handleSaveError(err, s);
+      }
+      throw err;
+    }
+  }
 
   /** Set by the host part when the write answered a completeness warning (no success sentence then). */
   const gateWarnedRef = useRef(false);
@@ -787,8 +912,11 @@ function ScopedProductEditor({
 
   const reloadDiscarding = (): void => {
     dispatch({ type: 'discard' });
-    // The reload discards every change on the page, the panels' too (spec § Edge cases).
+    // The reload discards every change on the page, the panels' and the slot fields' too
+    // (spec § Edge cases), and reads the slot values again.
     sessionRef.current.discardAll();
+    declaredRef.current.discardSlots();
+    void readSlots();
     setFormError(null);
     // The Reload button goes with the alert: focus the panel the fresh values are in.
     void load(stateRef.current.scope, { note: t('productEditor.save.reloaded') }).then(() =>
@@ -826,6 +954,7 @@ function ScopedProductEditor({
     onDiscard: (): void => {
       dispatch({ type: 'discard' });
       sessionRef.current.discardAll();
+      declaredRef.current.discardSlots();
     },
     title: t('productEditor.guard.title', { scope: words(state.scope) }),
     message: plural('productEditor.guard.bodyLeave', totalUnsaved),
@@ -1293,6 +1422,7 @@ function ScopedProductEditor({
 
   return (
     <ProductEditorContextProvider value={contextValue}>
+      <ProductContentFormProvider value={contentForm}>
       <div className="b2b-page b2b-page--wide">
         <PageHeader
           // Unsaved edits: the guard asks first (Save / Discard / Stay), as for any in-app link.
@@ -1603,6 +1733,7 @@ function ScopedProductEditor({
           </ModalDialog>
         ) : null}
       </div>
+      </ProductContentFormProvider>
     </ProductEditorContextProvider>
   );
 }

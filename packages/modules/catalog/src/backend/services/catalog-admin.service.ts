@@ -292,6 +292,13 @@ export interface ProductUpdateGate {
    * its actor from the ambient context, whose admin id is `null` for a key).
    */
   apiKeyId?: string | null | undefined;
+  /**
+   * `specs/193-admin-form-extensions/` WP-P2 (FR-127) — handed the editor version
+   * (`products.scope_version`) the write moved to, so the admin `PATCH` can answer it and
+   * the editor's one Save can send its scoped write next under it. Called inside the
+   * transaction: a caller reads it only once the write has returned.
+   */
+  onVersion?: ((version: string) => void) | undefined;
 }
 
 /** Issue #241 — value equality for a product field the update compares before it writes. */
@@ -839,7 +846,8 @@ export class CatalogAdminService {
     }
     // Feature 174 (R7, contract §6) — a product-row write is Save-overwritable: it moves the
     // editor's version, and a `version` the caller sends is compared first (stale → 409).
-    await bumpScopeVersion(em, id, req.version);
+    const version = await bumpScopeVersion(em, id, req.version);
+    gate?.onVersion?.(version);
     const stateBefore: Record<string, unknown> = {
       sku: product.sku,
       name: product.name,

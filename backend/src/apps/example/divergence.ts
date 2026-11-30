@@ -93,6 +93,18 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'marker and whose write handed the fixture its own `extensions` slice: it names a field in ' +
       'the account\'s one audit entry, so the contract test can see the slice arrive. It writes ' +
       'nothing and changes nothing for any other account.',
+    // `specs/193-admin-form-extensions/` WP-P2 (FR-127) — the hook module the
+    // catalog product `extensions` contract test composes.
+    'command-hook:command_hook_fixture:product.create#observe-product-create':
+      'Core creates a product in one audited Command. This fixture takes part in that write only ' +
+      'when the request hands it a slice of its own: inside the same transaction it records an ' +
+      'audit entry of its own and names what it wrote in the core entry, so the product form’s slot ' +
+      'values have a hook module to reach. A product created without its slice passes through untouched.',
+    'command-hook:command_hook_fixture:product.update#observe-product-update':
+      'The same hook on a product’s Global edit — the admin PATCH, the editor’s Save of slot values, ' +
+      'the API-key upsert and the port. Handed its slice, it writes its own audit entry inside the ' +
+      'edit’s transaction, and refuses the edit with its own code when the slice asks it to, so the ' +
+      'whole edit rolls back; an edit without its slice passes through untouched.',
     // `specs/193-admin-form-extensions/` WP-E2 — the hook module the projects
     // `extensions` contract test composes.
     'command-hook:command_hook_fixture:projects.project.create#observe-project-create':

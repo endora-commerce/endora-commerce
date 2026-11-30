@@ -658,9 +658,27 @@ writing URL keys. A write that breaks a rule is refused with
 required binds the Global value only. A permission is asked only of the person
 who changes the field: duplicating a product never needs it.
 
-Another module's field placed in the form is not saved by the editor's
-**Save** yet: product extension fields are written when a product is created or
-updated through the API.
+Another module's field placed in the form is saved by the editor's one
+**Save**, with the product's other changes. Its value belongs to the product,
+not to a channel or a language, so the field can be changed at **Global** only;
+at a channel, or a channel and language, it shows the product's value read-only.
+Save writes it first, as a product update (`product.update`), and then the
+editor's other changes, so a value the other module refuses is shown at its
+field and nothing else is saved. If the editor could not read those values, the
+section says so, offers to read them again, and the fields stay read-only until
+it has.
+
+Through the API, the admin product create
+(`POST /api/v1/admin/catalog/products`) and update
+(`PATCH /api/v1/admin/catalog/products/:id`) accept `extensions`, an object
+keyed by module id holding that module's values, at most eight modules. They
+reach the modules hooked on `product.create` and `product.update`, in the
+product's own transaction. A key no switched-on module claims is refused with
+`422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. A `PATCH` that
+carries `extensions` alone still runs the update: it checks and moves the
+`version` the editor works under, and answers the new one as `version`. The
+product detail and the `PATCH` answer each named module's values under
+`extensions` when asked with `?extensions=<moduleId>[,…]`.
 
 ## Order rules: minimum order quantity and returnable
 

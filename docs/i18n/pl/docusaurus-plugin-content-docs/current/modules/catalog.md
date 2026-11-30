@@ -625,8 +625,24 @@ Zapis, który łamie regułę, jest odrzucany z `422 FIELD_RULE_VIOLATION` i nic
 Reguła, która czyni pole wymaganym, wiąże tylko wartość globalną. O uprawnienie pyta się tylko
 osobę, która zmienia pole: zduplikowanie produktu nigdy go nie wymaga.
 
-Pole innego modułu umieszczone w formularzu nie jest jeszcze zapisywane przyciskiem **Zapisz**
-edytora: pola rozszerzeń produktu zapisuje się przy tworzeniu albo aktualizacji produktu przez API.
+Pole innego modułu umieszczone w formularzu zapisuje jeden przycisk **Zapisz** edytora, razem z
+pozostałymi zmianami produktu. Jego wartość należy do produktu, a nie do kanału czy języka, więc
+pole można zmienić tylko na poziomie **Global**; na poziomie kanału albo kanału i języka pokazuje
+wartość produktu tylko do odczytu. Zapis najpierw zapisuje tę wartość, jako aktualizację produktu
+(`product.update`), a potem pozostałe zmiany edytora, więc wartość odrzucona przez inny moduł jest
+pokazywana przy swoim polu i nic innego nie zostaje zapisane. Jeśli edytor nie zdołał odczytać tych
+wartości, sekcja o tym informuje, proponuje ponowny odczyt, a pola pozostają tylko do odczytu, dopóki
+się on nie uda.
+
+Przez API tworzenie produktu (`POST /api/v1/admin/catalog/products`) i jego aktualizacja
+(`PATCH /api/v1/admin/catalog/products/:id`) przyjmują `extensions`, obiekt z kluczami będącymi
+identyfikatorami modułów i wartościami danego modułu, najwyżej osiem modułów. Trafiają one do modułów
+podpiętych pod `product.create` i `product.update`, we własnej transakcji produktu. Klucz, którego nie
+obsługuje żaden włączony moduł, jest odrzucany z `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek
+zostanie zapisane. `PATCH`, który niesie wyłącznie `extensions`, nadal wykonuje aktualizację: sprawdza
+i przesuwa `version`, pod którą pracuje edytor, i zwraca nową jako `version`. Szczegóły produktu i
+odpowiedź `PATCH` zawierają wartości każdego wskazanego modułu w `extensions`, gdy poprosi się o nie
+parametrem `?extensions=<moduleId>[,…]`.
 
 ## Zasady zamawiania: minimalna ilość zamówienia i zwroty
 
