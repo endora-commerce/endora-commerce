@@ -287,6 +287,12 @@ export interface SeamSite {
     readonly id: string;
   };
   readonly declaredReason?: string;
+  /**
+   * The `computed-subject` finding's whole text, where the seam has a more
+   * useful one than the generic message — what was unreadable and which forms
+   * do read (issue #2081).
+   */
+  readonly unreadable?: string;
 }
 
 /** `ctx.di.register` → `di.register`; `ctx.subscribe` → `subscribe`. */
@@ -571,6 +577,40 @@ function hookedActionOf(
   return null;
 }
 
+/**
+ * The local names `fieldSlotHook` goes by in this file — every binding a named
+ * import from `@endora-commerce/platform` (or one of its subpaths) gives it,
+ * aliases included. A same-named function from anywhere else is not the
+ * platform's helper, so it is not read as one.
+ */
+function fieldSlotHookNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const statement of sf.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const specifier = statement.moduleSpecifier.text;
+    if (specifier !== '@endora-commerce/platform' && !specifier.startsWith('@endora-commerce/platform/')) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      if (!element.isTypeOnly && (element.propertyName ?? element.name).text === 'fieldSlotHook') {
+        names.add(element.name.text);
+      }
+    }
+  }
+  return names;
+}
+
+/** `fieldSlotHook`'s own id suffix for one of several writers (`kernel/forms/field-slot-hook.ts`). */
+function fieldSlotHookSlug(action: string): string {
+  return action.replace(/[._]+/gu, '-');
+}
+
+const COMMAND_HOOKS_READABLE =
+  'The analysis reads a literal array of entries, `ctx.commandHooks([{ id, on, phase, handler }])`, ' +
+  'or a `fieldSlotHook({ … })` call imported from `@endora-commerce/platform` whose `id` is a literal ' +
+  'and whose `on` is a literal array of hookable-action refs, passed directly or spread into that array; ' +
+  'a variable, a spread of an array held elsewhere or any other call is not read';
+
 const CALL_TEXT_LIMIT = 120;
 
 function callText(node: ts.Node, sf: ts.SourceFile): string {
@@ -594,6 +634,7 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
     const bindings = literalBindings(sf);
     const workers = workerBindings(sf, bindings);
     const imports = contractsImports(sf);
+    const slotHookNames = fieldSlotHookNames(sf);
     const lineOf = (node: ts.Node): number =>
       sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 
@@ -698,10 +739,65 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
               break;
             }
             case 'commandHooks': {
-              if (first !== undefined && ts.isArrayLiteralExpression(first)) {
+              const unreadable = (at: ts.Node, what: string): void => {
+                push(at, seam, {
+                  subject: null,
+                  unreadable: `\`ctx.commandHooks\` is given ${what} the analysis cannot read: ${callText(at, sf)}. ${COMMAND_HOOKS_READABLE}.`,
+                });
+              };
+              const isSlotHookCall = (expression: ts.Expression): expression is ts.CallExpression =>
+                ts.isCallExpression(expression) &&
+                ts.isIdentifier(expression.expression) &&
+                slotHookNames.has(expression.expression.text);
+              // `fieldSlotHook(spec)` returns one `beforeCommit` entry per
+              // `spec.on` ref, its id `spec.id` with one ref and
+              // `<spec.id>-<action slug>` with several — the same entries the
+              // literal array spells (issue #2081).
+              const readSlotHook = (call: ts.CallExpression): void => {
+                const spec = call.arguments[0];
+                const literalSpec =
+                  spec !== undefined &&
+                  ts.isObjectLiteralExpression(spec) &&
+                  !spec.properties.some((property) => ts.isSpreadAssignment(property))
+                    ? spec
+                    : null;
+                const on = literalSpec === null ? undefined : propertyOf(literalSpec, 'on');
+                const idText = literalSpec === null ? null : resolveSubject(propertyOf(literalSpec, 'id'), bindings);
+                if (
+                  idText === null ||
+                  on === undefined ||
+                  !ts.isArrayLiteralExpression(on) ||
+                  on.elements.some((ref) => ts.isSpreadElement(ref))
+                ) {
+                  unreadable(call, 'a `fieldSlotHook` call');
+                  return;
+                }
+                for (const ref of on.elements) {
+                  const action = hookedActionOf(ref, bindings, imports);
+                  if (action === null) {
+                    push(ref, seam, { subject: null });
+                    continue;
+                  }
+                  push(ref, seam, {
+                    subject: action,
+                    commandHook: {
+                      phase: 'beforeCommit',
+                      id: on.elements.length === 1 ? idText : `${idText}-${fieldSlotHookSlug(action)}`,
+                    },
+                  });
+                }
+                if (on.elements.length === 0) push(call, seam, { subject: null });
+              };
+              if (first !== undefined && isSlotHookCall(first)) {
+                readSlotHook(first);
+              } else if (first !== undefined && ts.isArrayLiteralExpression(first)) {
                 for (const element of first.elements) {
+                  if (ts.isSpreadElement(element) && isSlotHookCall(element.expression)) {
+                    readSlotHook(element.expression);
+                    continue;
+                  }
                   if (!ts.isObjectLiteralExpression(element)) {
-                    push(element, seam, { subject: null });
+                    unreadable(element, 'an entry');
                     continue;
                   }
                   const action = hookedActionOf(propertyOf(element, 'on'), bindings, imports);
@@ -723,7 +819,7 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
                 }
                 if (first.elements.length === 0) push(node, seam, { subject: null });
               } else {
-                push(node, seam, { subject: null });
+                unreadable(node, 'an argument');
               }
               break;
             }
@@ -1414,7 +1510,7 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
       note(
         'computed-subject',
         `${site.file}:${site.line}`,
-        `\`ctx.${site.seam}\` names a subject the analysis cannot resolve to a literal: ${site.text}`,
+        site.unreadable ?? `\`ctx.${site.seam}\` names a subject the analysis cannot resolve to a literal: ${site.text}`,
       );
       continue;
     }
