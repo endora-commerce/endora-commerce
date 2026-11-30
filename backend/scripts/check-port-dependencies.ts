@@ -779,6 +779,45 @@ export function nonBindingPortEdges(
   );
 }
 
+/**
+ * `specs/188-policy-points/` FR-004 — a `policyContributions` entry whose
+ * point no manifest in the tree declares in `policyPoints`.
+ *
+ * At run time such a participation is dropped silently, because an instance
+ * may simply not compose the owner; in the tree it is a typo or a stale entry,
+ * so the merge request hears about it here. The contribution adds no ledger
+ * edge: it is non-binding (research R-2), so this is its only rule.
+ */
+export interface UnownedPolicyPoint {
+  readonly kind: 'unowned-policy-point';
+  readonly moduleId: string;
+  readonly point: string;
+  readonly participantId: string;
+}
+
+export function findUnownedPolicyPoints(manifests: readonly ModuleManifest[]): UnownedPolicyPoint[] {
+  const declared = new Set(manifests.flatMap((manifest) => (manifest.policyPoints ?? []).map((point) => point.id)));
+  return manifests
+    .flatMap((manifest) =>
+      (manifest.policyContributions ?? [])
+        .filter((contribution) => !declared.has(contribution.point))
+        .map((contribution) => ({
+          kind: 'unowned-policy-point' as const,
+          moduleId: manifest.id,
+          point: contribution.point,
+          participantId: contribution.id,
+        })),
+    )
+    .sort((a, b) => (a.moduleId + a.point + a.participantId < b.moduleId + b.point + b.participantId ? -1 : 1));
+}
+
+export function describeUnownedPolicyPoint(finding: UnownedPolicyPoint): string {
+  return (
+    `  - ${finding.moduleId}: contributes '${finding.participantId}' to policy point '${finding.point}', which no ` +
+    `manifest in the tree declares in \`policyPoints\`. Correct the point id, or drop the contribution.`
+  );
+}
+
 export interface NonBindingIssue {
   readonly kind:
     | 'wrong-owner'
@@ -2458,6 +2497,8 @@ async function main(): Promise<void> {
     ...nonBindingPortEdges(manifests),
   };
   const nonBindingEdges = nonBindingPortEdgesFrom(manifests);
+  // `specs/188-policy-points/` FR-004 — a contribution to a point nobody declares.
+  const unownedPolicyPoints = findUnownedPolicyPoints(manifests);
 
   // A host entry whose owner now registers the port itself is dead weight, and
   // dead weight in a bridging table is how the bridge outlives the gap.
@@ -2794,6 +2835,7 @@ async function main(): Promise<void> {
       `wiring-debt=${WIRING_RESOLUTIONS_TO_DRAIN.size - drained.length} ` +
       `alias-debt=${Object.keys(ALIAS_HIDDEN_RESOLUTIONS).length - aliasDrained.length} ` +
       `non-binding=${nonBindingEdges.length} non-binding-issues=${nonBindingIssues.length} ` +
+      `unowned-policy-points=${unownedPolicyPoints.length} ` +
       `import-seams=${seams.length} ` +
       `ledger=${ledger.entries.length} ledger-excluded=${ledger.excluded} ` +
       `policy-debt=${Object.keys(REGISTRY_POLICIES_UNSTATED).length - policyDrained.length} ` +
@@ -2850,6 +2892,14 @@ async function main(): Promise<void> {
     for (const issue of nonBindingIssues) console.error(describeNonBindingIssue(issue));
   }
 
+  if (unownedPolicyPoints.length > 0) {
+    console.error(
+      `\nunowned-policy-point — a policy contribution names a point no manifest declares. At run ` +
+        `time it would be dropped without a word, so a typo would read as a rule that never runs:`,
+    );
+    for (const finding of unownedPolicyPoints) console.error(describeUnownedPolicyPoint(finding));
+  }
+
   if (violations.length > 0) {
     console.error(
       `\nA module resolves a port it does not declare. The declaration is what makes the ` +
@@ -2901,6 +2951,7 @@ async function main(): Promise<void> {
       drained.length === 0 &&
       aliasDrained.length === 0 &&
       nonBindingIssues.length === 0 &&
+      unownedPolicyPoints.length === 0 &&
       policyDrained.length === 0 &&
       defaultActivated.length === 0 &&
       unassigned.length === 0

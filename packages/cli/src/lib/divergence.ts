@@ -1966,8 +1966,10 @@ function detailFor(
       throw new Error(`a seam site was classified as 'command-middleware': ${site.text}`);
     case 'form-override':
     case 'form-override-grant':
-      // No `ModuleContext` member is classified to either: they are built from
-      // the manifest's `formOverrides` and the declaration's grants.
+    case 'policy-participant':
+    case 'policy-participant-grant':
+      // No seam site reaches these: they are built from the manifest's
+      // `formOverrides` and `policyContributions`, and from the declaration's grants.
       throw new Error(`a seam site was classified as '${kind}': ${site.text}`);
   }
 }
@@ -2004,6 +2006,10 @@ export function describeEntry(entry: DivergenceEntry): string {
       return `'${entry.module}' overrides ${entry.detail.kind === 'form-override' ? entry.detail.kinds.join(', ') : ''} of '${entry.subject}', whose field set ${owner} owns`;
     case 'form-override-grant':
       return `this deployment lets the package '${entry.module}'${entry.detail.kind === 'form-override-grant' ? ` (${entry.detail.packageName})` : ''} override fields of '${entry.subject}', which ${owner} owns`;
+    case 'policy-participant':
+      return `'${entry.module}' takes part in the ${entry.detail.kind === 'policy-participant' ? `${entry.detail.combiner} ` : ''}policy point '${entry.detail.kind === 'policy-participant' ? entry.detail.point : entry.subject}', which ${owner} owns`;
+    case 'policy-participant-grant':
+      return `this deployment lets the package '${entry.module}'${entry.detail.kind === 'policy-participant-grant' ? ` (${entry.detail.packageName})` : ''} take part in the policy point '${entry.subject}', which ${owner} owns`;
   }
 }
 

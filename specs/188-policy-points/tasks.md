@@ -81,7 +81,7 @@ it is a separate issue (to be filed, D-295 item 7).
 **Goal**: an owner declares a point and contributors take part safely.
 **Independent test**: fixture points (one `chain`, one `commutative`) composed from fixture modules.
 
-- [ ] T009 [P] [US1] Failing tests in `packages/platform/src/kernel/policies/registry.test.ts`. The
+- [x] T009 [P] [US1] Failing tests in `packages/platform/src/kernel/policies/registry.test.ts`. The
   seal must refuse:
   - an undeclared point, a duplicate point, and a point missing from the manifest;
   - an undeclared participant, an unregistered participant, and a duplicate participant;
@@ -89,7 +89,7 @@ it is a separate issue (to be filed, D-295 item 7).
 
   It must accept an overlay participant, and it must drop a participation whose point no composed
   manifest declares. Plan items carry `origin` and `granted` (FR-026).
-- [ ] T067 [P] [US1] Failing tests in `.../policies/grants.test.ts` (FR-013, FR-023 to FR-025):
+- [x] T067 [P] [US1] Failing tests in `.../policies/grants.test.ts` (FR-013, FR-023 to FR-025):
   - an ungranted `package` participant refuses with `PackagePolicyParticipantNotGrantedError`, whose
     message names the module, the point, `policyParticipantGrants` and `divergence.ts`;
   - a grant admits every participant that package declares for the point;
@@ -100,12 +100,12 @@ it is a separate issue (to be filed, D-295 item 7).
     id installed under another package name, as an npm alias would), `unused`;
   - origin is read from the origin map only: an `installedPackage: true` entry with origin `core`
     needs no grant, and an entry with no `origin` falls back by 189's rule;
-  - the plan shows a granted participant with origin `package` and `granted: true`.
-- [ ] T068 [P] [US1] Failing test in `packages/platform/src/kernel/module-context.test.ts`: a package
+  - the plan shows a granted participant with origin `package` and `granted: true`. — The grant-validity causes are checked before the not-granted refusal, so a mismatched package name is reported as `package-name-mismatch` rather than as an ungranted participant.
+- [x] T068 [P] [US1] Failing test in `packages/platform/src/kernel/module-context.test.ts`: a package
   granted for a point still refuses `ctx.di.decorate` with `ForeignDecorationError` (FR-025). If
   189's middleware registry is in the tree, also assert that an `admit` registration still refuses
   with `CommandMiddlewareOriginError` and that its `observe` metadata is still redacted.
-- [ ] T010 [P] [US1] Failing tests in `.../policies/ordering.test.ts`:
+- [x] T010 [P] [US1] Failing tests in `.../policies/ordering.test.ts`:
   - `chain` with the default first;
   - origin tiers: core, then package, then deployment, with no dependency between them and no
     `policyOrder` entry (US1-3);
@@ -117,7 +117,7 @@ it is a separate issue (to be filed, D-295 item 7).
   - contradiction refused;
   - registration order within one module;
   - shuffled arrival order gives an identical order (FR-019).
-- [ ] T011 [P] [US1] Failing tests in `.../policies/evaluate.test.ts`:
+- [x] T011 [P] [US1] Failing tests in `.../policies/evaluate.test.ts`:
   - input parsed and frozen;
   - `chain` passes `previous`;
   - `commutative` decision invariant under registration order, with a granted package participant
@@ -130,39 +130,39 @@ it is a separate issue (to be filed, D-295 item 7).
   - trace shape;
   - a missing TenantContext refused;
   - `chain` inside a request-shaped context with a 300 ms budget (FR-050).
-- [ ] T012 [P] [US1] Failing tests in `.../policies/purity.test.ts`. `CommandBus.run` and
+- [x] T012 [P] [US1] Failing tests in `.../policies/purity.test.ts`. `CommandBus.run` and
   `EventBus.emit` inside a participant throw `PolicyParticipantWriteError`. The participant is
   traced `write-attempt`. `currentPolicyParticipant()` is set inside the frame and unset outside it.
-- [ ] T013 [P] [US1] Failing tests in `.../policies/override.test.ts`:
+- [x] T013 [P] [US1] Failing tests in `.../policies/override.test.ts`:
   - an undeclared `chain` participant that never reads `previous` is flagged `observedOverride`;
   - one warning is logged per participant;
   - a declared override is not flagged.
-- [ ] T014 [P] [US1] Failing tests in `packages/platform/src/kernel/module-context.policies.test.ts`.
+- [x] T014 [P] [US1] Failing tests in `packages/platform/src/kernel/module-context.policies.test.ts`.
   `ctx.policyPoint` and `ctx.policyParticipants` stamp the module id, refuse after seal, and resolve
   nothing during registration.
-- [ ] T015 [US1] Implement `packages/platform/src/kernel/policies/{errors,frame,evaluate,registry,grants}.ts`.
+- [x] T015 [US1] Implement `packages/platform/src/kernel/policies/{errors,frame,evaluate,registry,grants}.ts`.
   The registry follows `CommandHookRegistry`'s seal-then-freeze shape, runs the checks in the order
   of `contracts/policy-points-api.md` §3, and calls `orderByModuleDependencies` once per origin
   tier. `grants.ts` is the only reader of `policyParticipantGrants` (FR-025). T067 and T068 go
-  green.
-- [ ] T016 [US1] Add the participant frame guard to `CommandBus.run` (`packages/platform/src/commands/`)
+  green. — `seal(input, { origins, installedPackageNames })`: the installed package names travel beside the origin map, as the form registry receives them (193), because §5.3 matches on both. Calls `orderByModuleGraph` (189) once per tier. `PolicyOrderOnCommutativePointError` / `OverrideOnCommutativePointError` are checked before ordering.
+- [x] T016 [US1] Add the participant frame guard to `CommandBus.run` (`packages/platform/src/commands/`)
   and to `EventBus.emit` (`packages/platform/src/events/`).
-- [ ] T017 [US1] Add `policyPoint` and `policyParticipants` to `ModuleContext`
+- [x] T017 [US1] Add `policyPoint` and `policyParticipants` to `ModuleContext`
   (`packages/platform/src/kernel/module-context.ts`), with the `policyRegistry` option. Publish the
   module-facing names on `packages/platform/src/kernel/index.ts`. Add `PolicyRegistry`,
   `policyPointsFrom` and `policyContributionsFrom` to `packages/platform/src/composition/index.ts`.
-- [ ] T018 [US1] Seal the registry in `packages/platform/src/kernel/compose.ts`, after the
+- [x] T018 [US1] Seal the registry in `packages/platform/src/kernel/compose.ts`, after the
   command-hook seal and before boot hooks, passing the origin map the composer resolves (T066).
   Log `kernel.policies` once, with `origin` and `granted` per participant; assert it in
-  `compose-modules.test.ts` first.
-- [ ] T019 [US1] Wire `policyRegistry` and `policies` in `backend/src/composition.ts` and
+  `compose-modules.test.ts` first. — Sealed after the form registry (the last seal on master), still before the boot phase.
+- [x] T019 [US1] Wire `policyRegistry` and `policies` in `backend/src/composition.ts` and
   `backend/test/test-server.ts`. Pass `policyOrder` and `policyParticipantGrants` from the
   deployment declaration (`loadDivergenceDeclaration()`), as `decorationOrder` is passed. Run
-  `pnpm --filter backend exec vitest run test/contract/kernel/harness-parity.test.ts`.
-- [ ] T020 [US1] Teach `backend/scripts/check-port-dependencies.ts` the `unowned-policy-point`
+  `pnpm --filter backend exec vitest run test/contract/kernel/harness-parity.test.ts`. — Wired in all four roots: `backend/src/composition.ts`, `packages/platform/src/composition/compose-app.ts`, `packages/test-kit/src/server/compose-test-server.ts` and `backend/test/helpers/test-server.ts` (the task's `backend/test/test-server.ts` is `backend/test/helpers/test-server.ts`). `harness-parity.test.ts` extended; NOT RUN — the test services were down (see the MR-1 report).
+- [x] T020 [US1] Teach `backend/scripts/check-port-dependencies.ts` the `unowned-policy-point`
   finding, with a fixture test, and document it in `specs/conventions/check-inventory.md` if the
-  inventory lists findings.
-- [ ] T021 [US1] Run `pnpm --filter backend run check:platform-surface`. `PUBLISHED_SUBPATHS` must
+  inventory lists findings. — `check-inventory.md` does not list per-script findings, so no row was added.
+- [x] T021 [US1] Run `pnpm --filter backend run check:platform-surface`. `PUBLISHED_SUBPATHS` must
   stay at five, and `backend/test/unit/kernel/published-surface.test.ts` must list the new
   `./kernel` names.
 
