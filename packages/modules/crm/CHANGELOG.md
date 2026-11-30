@@ -1,5 +1,152 @@
 # @endora-commerce/mod-crm
 
+## 0.113.0
+
+### Minor Changes
+
+- f1d2026: **`opportunityCommandPort` — server-side writes on an opportunity** (issue #1827). Another module, an overlay or an integration worker creates, edits, assigns, tags, links, comments on, moves and deletes an opportunity, and sets its custom-field values alone, through the published port, with the ambient actor (the system actor under `withSystemScope`) and an optional `source` code recorded in the audit entry. Each method runs the same Command, through the same code, as the admin endpoint for that operation, so the audit entry, the events, the guards and the notices are the same. A transition answers a refusal — a guard's veto included — as a value. A note or message needs an administrator as its author, so a worker writes one under `withSystemScopeActingFor`. With `crm` off, resolving the port answers `503 MODULE_DISABLED`; a consumer declares `crm` in `dependencies` or as a `refuses-without` `nonBindingDependencies` edge.
+
+  `opportunityReadPort` records now carry `customFieldValues`.
+
+  **Deprecated:** `opportunityTransitionPort` (removed in 0.114.0) now delegates to `opportunityCommandPort.transition` and no longer reads the `actor` you pass: the entry, the status history and the status events name the ambient actor, and the cause is `manual` under an administrator, `system` under none. Replace `applyStatus({ opportunityId, to, actor, reason })` with `transition(opportunityId, { to, reason }, { source })`.
+
+  The opportunity's change history no longer shows a port caller's `source` code as a change of the _Source_ field; the audit log keeps it.
+
+- 77387fc: `OpportunityReadPort.findById`, `findByDocument`, `listOpenForOrganization`, `findByIds` and `search` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<OpportunityRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `crm.CrmOpportunity` to the Opportunities found under the caller's scope, through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- 4ca3caf: `OpportunityReadPort` and `ProjectReadPort` gain `listNotes(query)` (issue #1905), so a module can list the notes of many opportunities and projects — for a cross-record notes list or an export — without reading another module's tables. The query takes an optional `organizationId`, `authorAdminUserId`, `createdFrom` (included) and `createdBefore` (excluded), a `cursor` and a `limit` of at most `OPPORTUNITY_READ_PORT_NOTES_MAX` / `PROJECT_READ_PORT_NOTES_MAX` (100). The answer is `{ items, nextCursor }`, oldest first; pass `nextCursor` back as `cursor` for the next page, and it is `null` on the last. Each item is an `OpportunityNoteRecord` (`id`, `opportunityId`, `organizationId`, `author { id, name }`, `body`, `createdAt`, `editedAt`) or a `ProjectNoteRecord` (the same with `projectId` and the Project's `organizationIds`). Only notes are listed, never messages or deleted notes, and only under the caller's reach, as for every other method of each port; the notes of an organization's projects are those of every project linked to it. A cursor the port did not issue, or an invalid `Date`, is refused with 422 `VALIDATION_FAILED`. Adding a method is compatible for a caller; a test double typed as either port must now implement it.
+- 533f9f8: CRM takes part in an Organization merge (issue #1907): the duplicate's opportunities follow the
+  organization that stays, through the audited, irreversible Command
+  `crm.opportunity.merge_reassign`. While `crm` is switched off its step waits and runs when it is
+  back.
+- b6bb058: CRM takes part in a Project merge (issue #1907, `specs/192-organization-merge/` US6): a new
+  participant (`project-references`, `records` phase) re-points the Opportunity references naming the
+  merged-away Project at the survivor through the new audited Command
+  `crm.opportunity_reference.merge_reassign`. A mention of a merged Project in an Opportunity's text
+  now renders as, and links to, the survivor.
+- dca8dc0: **The Opportunity screens render the declared opportunity forms** (`specs/193-admin-form-extensions/` WP-E4).
+
+  - `crm` declares the `opportunity` field set and its two forms in its manifest and registers their writers, `crm.opportunity.create` and `crm.opportunity.update`, with `ctx.fieldSets`. A deployment's tightened rule on the set now binds the admin create, every inline edit, the admin API, `opportunityCommandPort` and the automatic creation for a placed document alike.
+  - `POST` and `PATCH /api/v1/admin/crm/opportunities[/:id]` accept `extensions`, handed to the hook modules on the action inside the one transaction; a key no present hook module claims is refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. A `PATCH` carrying `extensions` alone reaches the hooks with no field of the Opportunity changed.
+  - `GET /api/v1/admin/crm/opportunities/:id` and its `PATCH` accept `?extensions=<moduleId>[,…]` and answer each named module's `adminReads` side-table value under `extensions`. Without the parameter the answer is unchanged.
+  - _New opportunity_ and the Opportunity screen's facts render through the admin kit's `DeclaredFormSection`: a module may add a slot field at an anchor, and a deployment or an operator may relabel, move, hide or lock what the field set invites. With no override and no slot the screens are the ones they were. On the Opportunity screen, whose facts each save on their own, each slot field is edited like a fact (the kit's inline mode): its own _Save_ sends that one value as the edit's `extensions` under `If-Match`, the answer carries the rendered modules' values, and a conflict keeps the draft and shows the other writer's value. An override's help sits behind a help tip beside the fact, describing its _Edit_ button and its control.
+  - The lookup pickers forward `aria-required` to their combobox.
+  - **The automatic creation for a placed document is held to a deployment's field rules** (D-300.60). When a rule refuses it, the outcome `refused-by-field-rule` is logged at warn with the document and the rule's details, and the subscriber completes. The Organization's default Sales Rep gets the bell notice `opportunity_auto_create_refused` — the document's kind, id and number, linking to the Order or Quote Request while that module is present. With no default Sales Rep, or the bell off, the warn log is the record.
+  - A create names a value mode it left at its default as no change of the actor's, so a `writePermission` on `valueMode` no longer refuses every create.
+
+- c57db86: **Custom fields on Opportunity notes** (issue #2005). A note is the `opportunity_note` custom-field host: a new migration adds `crm_opportunity_comments.custom_field_values` (`jsonb not null default '{}'`). `POST /api/v1/admin/crm/opportunities/:id/comments` and `PATCH …/comments/:commentId` take `customFieldValues`, validated with the administrator's rules (`422 CUSTOM_FIELD_VALUE_INVALID`), written by `crm.opportunity.note_add` / `.note_update`, whose audit entries name the changed keys (`changedCustomFields`) and never a value. A message with a non-empty bag is refused `422 VALIDATION_FAILED`. The comment list, `opportunityCommandPort.addComment` and `opportunityReadPort.listNotes` carry the values; both writes are declared in `customFieldWrites`. In the Admin UI the _Notes_ tab offers the fields in the composer and in a note's edit form, and shows each note's values, to a holder of `custom_fields:read`.
+- 4aefc77: **CRM declares two hookable actions** (`specs/193-admin-form-extensions/` FR-111, issue #2006), so a deployment's overlay module or an installed package can take part in creating or editing an Opportunity through a command hook: `crm.opportunity.create` and `crm.opportunity.update`, each for both phases (`beforeCommit` inside the write's transaction, with a veto that rolls it back; `afterCommit` through the platform's outbox). `crm.opportunity.update` is every edit — the admin `PATCH`, `opportunityCommandPort.update` and `opportunityCommandPort.setCustomFieldValues`. Neither Command is reversible. The object type is `crm_opportunity`, the one their audit entries have always recorded.
+
+  `@endora-commerce/contracts` exports the refs as `OPPORTUNITY_HOOKABLE_ACTIONS` (`create`, `update`) and their data types `OpportunityHookData` (with the aliases `OpportunityCreateHookData` and `OpportunityUpdateHookData`) and `OpportunityOutbox`. A `beforeCommit` hook is handed `opportunity`, the uncommitted after-state as an `OpportunityRecord`, with `changedFields` and `changedCustomFields`, the sorted names of what the write set or changed. An outbox row carries `opportunityId`, `organizationId`, `changedFields` and `changedCustomFields` only, and is pinned to the Opportunity's Organization.
+
+  `opportunityCommandPort.create`, `.update` and `.setCustomFieldValues` now forward `options.extensions` to the Command: the bus hands a key to the hook module that claims it and refuses an unclaimed one with `422 COMMAND_EXTENSION_UNCLAIMED`, as before, now after the method's own reads and before anything is written. The port's other methods run Commands no module can hook and still refuse any `extensions` key before they read anything.
+
+  An edit whose custom-field values changed underneath it between validation and the row lock is still validated again and retried; the attempt that found them changed now rolls back before any hook runs, so hooks and outbox rows see only the write that happened. The Opportunity created for a placed document answers `already-linked` only for the document link's own unique index; any other unique violation, a hook's write included, now fails the creation instead of cancelling it silently. That Opportunity's create hook sees its computed value before the recalculation that follows the commit.
+
+  A hook module registers against these refs and lists `crm` in its manifest `dependencies`. Nothing changes for a deployment that registers no hook.
+
+### Patch Changes
+
+- 7db432c: The payment and carrier callbacks and the CRM's order-status propagation move an order's status through `orderCommandPort` instead of the deprecated `orderTransitionPort` (issue #1823, `specs/186-aggregate-ports/`); the buyer's payment retry reads terminality from `orderReadPort`. Behaviour is unchanged; the order's audit entry now records `source: 'payment'` or `source: 'shipment'` beside the system actor. For code that builds them by hand, `ReceivePaymentHandler` and `ReceiveShipmentHandler` take an `orderCommandPort` where they took an `orderTransitionPort`, and `PaymentRetryService` no longer takes `orderTransition`.
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+  - @endora-commerce/email-components@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes
