@@ -169,6 +169,41 @@ występuje w `extensions` i nie powoduje błędu; bez parametru odpowiedź się 
 na ich pokazanie jest strefa twojego pakietu na ekranie szczegółów organizacji — nie ma nowego
 miejsca w interfejsie.
 
+### Ten sam klucz z tabeli bocznej
+
+Moduł, który trzyma swoją wartość we własnej tabeli bocznej (szczebel D1: wpis `extends` w
+manifeście i loader zarejestrowany przez `ctx.entityExtensionLoaders`), może udostępniać ten sam
+klucz `?extensions=<moduleId>` w odczytach gospodarza w panelu administracyjnym. Włącza to w
+loaderze, przez `adminReads: true` (domyślnie `false`):
+
+```ts
+ctx.entityExtensionLoaders([
+  {
+    host: 'organizations.Organization',
+    schema: z.object({ externalRef: z.string() }),
+    adminReads: true,
+    load: async (ids, { em }) => loadRefs(em, ids),
+  },
+]);
+```
+
+Odczyt wywołuje loader raz na odpowiedź, z identyfikatorami rekordów, do których już sprawdził
+dostęp, i parsuje każdą wartość schematem `schema` loadera. Odpowiedź różni się od kolumn na trzy
+sposoby:
+
+- **Rekord bez wartości ma `null`**, a nie brakujący klucz: `{ "acme_links": null }`.
+- **Każda wartość to obiekt z kluczami pól albo `null`.** Tablica, napis, liczba lub wartość
+  logiczna kończą odczyt błędem, podobnie jak instancja klasy zagnieżdżona gdziekolwiek w
+  wartości — `Map`, `Set` czy twoja własna klasa — zamiast trafić do odpowiedzi jako `{}`.
+  Zagnieżdżona `Date` jest wysyłana jako napis ISO. Błąd to `EntityExtensionLoaderOutputError`
+  wskazujący twój moduł, a odpowiedź ma status `500`.
+- **Jedno źródło na klucz.** Moduł udostępnia klucz gospodarza z kolumn albo z loadera, nigdy z
+  obu: rejestracja loadera z `adminReads` na gospodarzu, na którym ten sam moduł deklaruje też
+  kolumny z `adminReads`, jest odrzucana przy składaniu platformy (`loader-and-columns-on-one-host`).
+
+Tak jak przy kolumnach, moduł wyłączony, niezainstalowany albo niewskazany w zapytaniu nie
+występuje w `extensions`, jego loader nie jest wywoływany, a bez parametru odpowiedź się nie zmienia.
+
 ## Migracja, aktualizacja i weryfikacja
 
 Platforma zamienia twoje deklaracje w jeden generowany krok migracji,

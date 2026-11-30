@@ -84,6 +84,20 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core creates a customer account in one audited Command, the admin member create among its callers. This fixture takes part in it only for an account whose first name carries its marker and whose write handed the fixture its own `extensions` slice: it names a field in the account's one audit entry, so the contract test can see the slice arrive. It writes nothing and changes nothing for any other account."
     },
     {
+      "key": "command-hook:command_hook_fixture:organization.admin_patch#observe-admin-patch",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "organization.admin_patch",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-admin-patch"
+      },
+      "reason": "Core edits an Organization from the admin in one audited Command. This fixture takes part in that edit only when the request hands it a slice of its own: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, and refuses the edit with its own code when the slice asks it to, so the whole edit rolls back. An edit without its slice passes through untouched."
+    },
+    {
       "key": "command-hook:command_hook_fixture:organization.create#deliver-create",
       "kind": "command-hook",
       "module": "command_hook_fixture",
@@ -244,6 +258,22 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "depth": null
       },
       "reason": "Core resolves a line price from the price lists a customer is entitled to. This deployment prefixes the resolved list id so that a reference reader can see, on a live response, which layer produced the price. The wrap delegates to `price_lists` and adjusts what core returned, so a core fix to `resolveLinePrice` still reaches this deployment — which is the whole difference between decorating and replacing (D-28)."
+    },
+    {
+      "key": "form-override:command_hook_fixture:organization.orderConfirmationEmails",
+      "kind": "form-override",
+      "module": "command_hook_fixture",
+      "subject": "organization.orderConfirmationEmails",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "hidden"
+        ],
+        "presentationOnly": true
+      },
+      "reason": "Core shows the order-confirmation e-mails on the Organization page. This fixture hides them there, presentation only, so the contract test can show that a hidden field is still written by the admin API. Switch the fixture off to show the field again."
     },
     {
       "key": "interceptor:example_overlay:GET /api/v1/admin/example-overlay/ping#post",

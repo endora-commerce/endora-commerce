@@ -167,6 +167,39 @@ describe('schemaExtensionReads over adminReads loaders (FR-015)', () => {
     }
   });
 
+  it('answers a nested Date as its ISO string, in an object and in an array', async () => {
+    const at = new Date('2026-11-30T08:00:00.000Z');
+    const { reads } = setup({
+      acme_links: { adminReads: true, schema: z.unknown(), values: { a: { seenAt: at, history: [{ at }] } } },
+    });
+    const out = await reads.attach(em, HOST_TABLE, records, ['acme_links']);
+    expect(out.get('a')).toEqual({
+      acme_links: { seenAt: '2026-11-30T08:00:00.000Z', history: [{ at: '2026-11-30T08:00:00.000Z' }] },
+    });
+  });
+
+  it('refuses a nested class instance that is not a Date, rather than flattening it to {} (#2035)', async () => {
+    class Money {
+      constructor(readonly amount: number) {}
+    }
+    const nested: Array<[string, Record<string, unknown>]> = [
+      ['a Map', { tags: new Map([['vip', true]]) }],
+      ['a Set', { tags: new Set(['vip']) }],
+      ['a class instance', { limit: new Money(100) }],
+      ['a Map inside an array', { rows: [{ tags: new Map() }] }],
+    ];
+    for (const [what, value] of nested) {
+      const { reads } = setup({ acme_links: { adminReads: true, schema: z.unknown(), values: { a: value } } });
+      const failure = await reads.attach(em, HOST_TABLE, records, ['acme_links']).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(failure, what).toBeInstanceOf(EntityExtensionLoaderOutputError);
+      expect((failure as Error).message, what).toContain('acme_links');
+      expect((failure as Error).message, what).toMatch(/for id "a"/);
+    }
+  });
+
   it('admits a parsed null from the loader as the record’s value (D-300.24)', async () => {
     const { reads } = setup({ acme_links: { adminReads: true, schema: z.object({ ref: z.string() }).nullable(), values: { a: null } } });
     const out = await reads.attach(em, HOST_TABLE, records, ['acme_links']);

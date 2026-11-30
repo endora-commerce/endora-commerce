@@ -974,4 +974,21 @@ describe('DeclaredFormProvider’s form (193 WP-E1, check:admin-forms)', () => {
     onTestFinished(() => error.mockRestore());
     expect(() => mount(<Named form={FORMS.edit} />, { forms: { forms: [] } })).toThrow(/organization\.edit.*organization\.create/u);
   });
+
+  it('logs a form that is not the controller’s in a production build, naming both, and renders on the controller’s form (D-300.41)', async () => {
+    vi.stubEnv('DEV', false);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    onTestFinished(() => error.mockRestore());
+
+    expect(() => mount(<Named form={FORMS.edit} />, { forms: { forms: [] } })).not.toThrow();
+    // The controller's form, `organization.create`, is what renders.
+    expect(await screen.findByLabelText(/^Tax ID/u)).toBeInTheDocument();
+    const logged = error.mock.calls.map(([first]) => (first instanceof Error ? first.message : String(first)));
+    const mismatch = logged.filter((message) => message.includes('[declared-form]'));
+    expect(mismatch.length).toBeGreaterThan(0);
+    expect(mismatch[0]).toMatch(/'organization\.edit'.*'organization\.create'/u);
+  });
 });
