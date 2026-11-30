@@ -370,9 +370,9 @@ it is a separate issue (to be filed, D-295 item 7).
 - [x] T061 Off-state test (XVII) for moderation in `moderation-policy.test.ts`. With the fixture
   contributor switched off, its rule is skipped and listed in `skipped`, and the remaining rules
   decide. Switched back on, the rule takes part again. — In `moderation-policy.test.ts` (`switched off, the rules are skipped and listed; …`), through `registryCache.__setEnabledForTesting`, as 189's off-state test does; the audit entry's `skippedParticipants` is asserted too.
-- [ ] T062 Add a changeset for contracts and organizations. Regenerate the artefacts and run the
+- [x] T062 Add a changeset for contracts and organizations. Regenerate the artefacts and run the
   T037 gate. Also run `check:text-budget`, `i18n:hardcoded`, the permission inventory and
-  `check:error-translations`.
+  `check:error-translations`. — Changesets `188-contracts-moderation-policy.md` and `188-organizations-moderation-policy.md` (both minor; `check:release-intent --since origin/feat/188-policy-points-core` violations=0). Regenerated: `composer:generate` (migration registry, module reference), `manifests:generate` (no change), `pnpm install --lockfile-only` (no change), the three divergence artefacts (`example` gains the fixture's two participants), and the OpenAPI baseline (one added path, `GET /api/v1/admin/organizations/{id}/moderation-evaluations`, additions only). Gate: `pnpm -r run typecheck` green; lint 0 errors in every touched workspace; `test:unit:fast` 422 files / 9146 tests green; `check:naming`, `check:language`, `check:docs-translations`, `check:module-docs`, `check:command-coverage`, `check:test-ownership`, `check:platform-surface`, `check:divergence`, `check:error-translations`, `check:action-route-permissions` (the permission inventory), `check:text-budget` and `i18n:hardcoded` (regressions=0) all clean. The gate found that `ctx.policyPoint` refuses a hand-built root with no policy registry: four test roots that compose `organizations` now seal one through `backend/test/helpers/generated-list-policies.ts`, as they do the form registry; the new route is recorded in two route ledgers.
 
 ## Dependencies & execution order
 
