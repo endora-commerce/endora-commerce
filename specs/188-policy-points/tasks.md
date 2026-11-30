@@ -170,19 +170,19 @@ it is a separate issue (to be filed, D-295 item 7).
 
 **Goal**: contributors and owners test against the owner's real ref.
 
-- [ ] T022 [P] [US6] Failing tests in `packages/test-kit/src/policies/conformance.test.ts`. They
+- [x] T022 [P] [US6] Failing tests in `packages/test-kit/src/policies/conformance.test.ts`. They
   cover:
   - the with and without decisions;
   - a fail on an invalid decision, a budget overrun, a write attempt and an undeclared code;
   - a fail on an undeclared override, caught by the differential `previous`;
   - a fail on a missing en or pl label when bundles are given;
   - a red result when the fixture ref's combine changes.
-- [ ] T023 [P] [US6] Failing tests in `packages/test-kit/src/policies/commutative.test.ts`: every
+- [x] T023 [P] [US6] Failing tests in `packages/test-kit/src/policies/commutative.test.ts`: every
   permutation for six or fewer outcomes, 50 seeded shuffles above that, and a non-commutative
   combine detected.
-- [ ] T024 [US6] Implement `packages/test-kit/src/policies/index.ts`: `evaluatePolicyPointForTest`,
+- [x] T024 [US6] Implement `packages/test-kit/src/policies/index.ts`: `evaluatePolicyPointForTest`,
   `expectPolicyParticipantConformance`, `expectCommutativeCombine` and `sealedPolicyRegistry`. Add
-  the `./policies` export to `packages/test-kit/package.json`.
+  the `./policies` export to `packages/test-kit/package.json`. — `TestParticipant.origin` (default `deployment`) lets a contributor test as a granted package; the helpers grant it the point they seal. `sealedPolicyRegistry` takes the points and participants to register, as `sealedCommandHookRegistry` takes its hooks.
 
 ## Phase 5: User Story 5 — visibility (P2)
 
