@@ -17,6 +17,7 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
     "erp_incumbent_fixture",
     "example_erp_keys",
     "example_overlay",
+    "form_extension_fixture",
     "ledger_challenger_fixture",
     "ledger_vendor_fixture",
     "overlay_notes_fixture",
@@ -82,6 +83,20 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "id": "observe-account-create"
       },
       "reason": "Core creates a customer account in one audited Command, the admin member create among its callers. This fixture takes part in it only for an account whose first name carries its marker and whose write handed the fixture its own `extensions` slice: it names a field in the account's one audit entry, so the contract test can see the slice arrive. It writes nothing and changes nothing for any other account."
+    },
+    {
+      "key": "command-hook:command_hook_fixture:organization.admin_patch#observe-admin-patch",
+      "kind": "command-hook",
+      "module": "command_hook_fixture",
+      "subject": "organization.admin_patch",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "observe-admin-patch"
+      },
+      "reason": "Core edits an Organization from the admin in one audited Command. This fixture takes part in that edit only when the request hands it a slice of its own: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, and refuses the edit with its own code when the slice asks it to, so the whole edit rolls back. An edit without its slice passes through untouched."
     },
     {
       "key": "command-hook:command_hook_fixture:organization.create#deliver-create",
@@ -182,6 +197,48 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core creates an Organization in one audited Command. When a server-side caller such as an ERP import hands the create an ERP key under `extensions.example_erp_keys`, this module writes the key into its own side table inside that transaction and names the field, never the value, in the core entry; a malformed key or one another Organization holds is refused with its own translated code and the whole create rolls back. A create without the extension, every administrator create included, is untouched."
     },
     {
+      "key": "command-hook:form_extension_fixture:organization.admin_patch#dispatch-projection",
+      "kind": "command-hook",
+      "module": "form_extension_fixture",
+      "subject": "organization.admin_patch",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "dispatch-projection"
+      },
+      "reason": "Core lets an operator set an Organization’s fulfilment strategy to any of its five walks. This deployment replaces that field on the Organization page with its own dispatch policy, which projects onto it, and refuses with its own translated code an edit that sets the fulfilment strategy to anything but the projection of the policy in force, so an API caller cannot leave the two disagreeing. An edit that leaves the strategy alone is untouched."
+    },
+    {
+      "key": "command-hook:form_extension_fixture:organization.admin_patch#organization-profile-admin-patch",
+      "kind": "command-hook",
+      "module": "form_extension_fixture",
+      "subject": "organization.admin_patch",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "organization-profile-admin-patch"
+      },
+      "reason": "The same slot write on the operator’s edit of an Organization: the customer number and the dispatch policy its fields add to the Organization page are written to its side table inside the edit’s transaction and named in the edit’s one entry. An edit without its slice is untouched."
+    },
+    {
+      "key": "command-hook:form_extension_fixture:organization.create#organization-profile-create",
+      "kind": "command-hook",
+      "module": "form_extension_fixture",
+      "subject": "organization.create",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "organization-profile-create"
+      },
+      "reason": "Core creates an Organization in one audited Command. When the create hands this fixture a slice of its own — the ERP customer number its slot field adds after the tax ID — it validates the slice, writes it to its own side table inside that transaction and names the field, never the value, in the core entry; a malformed slice is refused with the platform’s slot code and the whole create rolls back. A create without its slice is untouched."
+    },
+    {
       "key": "command-middleware:command_middleware_fixture:hold-marked",
       "kind": "command-middleware",
       "module": "command_middleware_fixture",
@@ -244,6 +301,88 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "depth": null
       },
       "reason": "Core resolves a line price from the price lists a customer is entitled to. This deployment prefixes the resolved list id so that a reference reader can see, on a live response, which layer produced the price. The wrap delegates to `price_lists` and adjusts what core returned, so a core fix to `resolveLinePrice` still reaches this deployment — which is the whole difference between decorating and replacing (D-28)."
+    },
+    {
+      "key": "form-override:command_hook_fixture:organization.orderConfirmationEmails",
+      "kind": "form-override",
+      "module": "command_hook_fixture",
+      "subject": "organization.orderConfirmationEmails",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "hidden"
+        ],
+        "presentationOnly": true
+      },
+      "reason": "Core shows the order-confirmation e-mails on the Organization page. This fixture hides them there, presentation only, so the contract test can show that a hidden field is still written by the admin API. Switch the fixture off to show the field again."
+    },
+    {
+      "key": "form-override:form_extension_fixture:organization.fulfilmentStrategy",
+      "kind": "form-override",
+      "module": "form_extension_fixture",
+      "subject": "organization.fulfilmentStrategy",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "hidden"
+        ],
+        "presentationOnly": true
+      },
+      "reason": "Core shows the fulfilment strategy on the Organization page. This deployment hides it there, presentation only, because its dispatch policy takes the field’s place and projects onto it (the field replacement pattern); the API still writes the field."
+    },
+    {
+      "key": "form-override:form_extension_fixture:organization.name",
+      "kind": "form-override",
+      "module": "form_extension_fixture",
+      "subject": "organization.name",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "validation"
+        ],
+        "presentationOnly": false
+      },
+      "reason": "Core accepts an Organization name of up to 255 characters. The ERP this deployment exports to holds 80, so every write of a name — the forms, the admin API, the integration port, an import and a merge — is refused above 80 rather than cut on export."
+    },
+    {
+      "key": "form-override:form_extension_fixture:organization.orderConfirmationEmails",
+      "kind": "form-override",
+      "module": "form_extension_fixture",
+      "subject": "organization.orderConfirmationEmails",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "requiredWhen"
+        ],
+        "presentationOnly": false
+      },
+      "reason": "Core makes the order-confirmation e-mails optional. This deployment sends a VAT-exempt customer’s confirmations to its own accounts office, so every write that leaves a VAT-exempt Organization without an address, or clears its list, is refused."
+    },
+    {
+      "key": "form-override:form_extension_fixture:organization.taxId",
+      "kind": "form-override",
+      "module": "form_extension_fixture",
+      "subject": "organization.taxId",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "label",
+          "help",
+          "behaviour"
+        ],
+        "presentationOnly": true
+      },
+      "reason": "Core labels the field \"Tax ID\". This deployment’s operators know it as NIP, so the forms say NIP, explain it, and strip spaces and hyphens as it is typed. Presentation only: the mask binds the form, and the API accepts what core accepts."
     },
     {
       "key": "interceptor:example_overlay:GET /api/v1/admin/example-overlay/ping#post",

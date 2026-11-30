@@ -537,13 +537,15 @@ export const manifest = defineModuleManifest({
   /**
    * `specs/193-admin-form-extensions/` WP-E2 (FR-001, FR-080) — the project
    * field set, whose writers the backend registers with `ctx.fieldSets`, and
-   * the form *New project* renders through the admin kit's declared form. A
-   * module may add a slot field to it at an anchor, and a deployment may
-   * override what each field's `accepts` invites (`PROJECT_FIELD_SET`):
-   * presentation only, as a Project's hook data carries no values.
+   * the two forms rendered through the admin kit's declared form: *New
+   * project* (`project.create`) and the Project page's *Overview* facts
+   * (`project.edit`, T143). A module may add a slot field to either at an
+   * anchor, and a deployment may override what each field's `accepts` invites
+   * (`PROJECT_FIELD_SET`): presentation only, as a Project's hook data carries
+   * no values.
    */
   fieldSets: [PROJECT_FIELD_SET],
-  adminForms: [PROJECT_FORMS.create],
+  adminForms: [PROJECT_FORMS.create, PROJECT_FORMS.edit],
   i18n: { bundlesDir: 'i18n' },
   // `docs/projects.md` at the package root: users' and developers' page.
   docs: { dir: 'docs' },

@@ -20,9 +20,12 @@ import { describe, expect, it } from 'vitest';
  *
  * A page may still name one of them **in a section marked as history or as a
  * migration note**: one under a heading that says so ("Migration note", "History",
- * "After upgrading to …", and their Polish equivalents). That is where a reader
+ * "Upgrading to …", and their Polish equivalents). That is where a reader
  * upgrading an instance needs to be told what was removed and what replaced it. Any
- * other mention is a finding, with its file and line.
+ * other mention is a finding, with its file and line. Each release's upgrade notes are
+ * a page of their own, `docs/docs/upgrading-an-instance/<version>.md`, whose title
+ * heading ("Upgrading to <version>", "Aktualizacja do wydania <version>") marks the
+ * whole page as such a section.
  *
  * The site's copies of module pages (`docs/docs/modules/<module>…`, written by
  * `docs:collect` and never committed) are skipped: their sources under
@@ -131,6 +134,16 @@ describe('SC-010 — no page describes a removed pricing mechanism as current be
     expect(pages.some((file) => file.endsWith('packages/modules/price_lists/docs/price_lists.md'))).toBe(true);
   });
 
+  it('reads every release upgrade-notes page, in both locales', () => {
+    const releasePage = /\/upgrading-an-instance\/\d+\.\d+\.\d+\.md$/;
+    const english = pages.filter((file) => releasePage.test(file) && !file.includes('/i18n/pl/'));
+    const polish = pages.filter((file) => releasePage.test(file) && file.includes('/i18n/pl/'));
+    expect(english.length).toBeGreaterThan(0);
+    expect(polish.map((file) => file.slice(file.lastIndexOf('/')))).toEqual(
+      english.map((file) => file.slice(file.lastIndexOf('/'))),
+    );
+  });
+
   it('finds the Application rule, the default price and the variant price override only in history or migration notes', () => {
     expect(pages.flatMap(findingsIn)).toEqual([]);
   });
@@ -149,6 +162,8 @@ describe('SC-010 — no page describes a removed pricing mechanism as current be
     expect(probe('Default price display mode')).toEqual([]);
     expect(HISTORY_HEADING.test('Upgrading from the old model (migration note)')).toBe(true);
     expect(HISTORY_HEADING.test('Uwaga migracyjna')).toBe(true);
+    expect(HISTORY_HEADING.test('Upgrading to 0.113.0 {#after-0-113-0}')).toBe(true);
+    expect(HISTORY_HEADING.test('Aktualizacja do wydania 0.113.0 {#after-0-113-0}')).toBe(true);
     expect(HISTORY_HEADING.test('How the winning price is chosen')).toBe(false);
   });
 });

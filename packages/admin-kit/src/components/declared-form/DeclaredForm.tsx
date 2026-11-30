@@ -11,7 +11,9 @@
  *   override applied — label, help and placeholder (code keys from the
  *   declaring module's bundle, operator text in the reader's language), hidden,
  *   read-only, `visibleWhen`, a replacing control — and the slot fields of
- *   present modules the operator may see, at their anchors;
+ *   present modules the operator may see, at their anchors, with the operator
+ *   layer's slot rows (`forms[].slots`: label, help, hidden, position) applied
+ *   (D-300.17);
  * - **client rules** over the server's held set, before the round trip;
  * - a **submission**: `{ core, extensions }`, which the host merges into the
  *   body it already sends — slots fold into the host's one request and take no
@@ -536,7 +538,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     // Never another language's text (FR-092): without the reader's, the host's own.
     return text.text[language];
   };
-  const slotLabel = (slot: OwnedFieldContribution): string => t(slot.module, slot.labelKey);
+  // D-300.17: an operator row on a slot key replaces its label and help in the
+  // reader's language; without it, the contribution's own from its bundle.
+  const slotOverrideOf = (slot: OwnedFieldContribution) => effective?.slots?.find((row) => row.key === wireOf(slot));
+  const slotLabel = (slot: OwnedFieldContribution): string => textOf(slotOverrideOf(slot)?.label) ?? t(slot.module, slot.labelKey);
+  const slotHelp = (slot: OwnedFieldContribution): string | undefined =>
+    textOf(slotOverrideOf(slot)?.help) ?? (slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey));
 
   // --- the submission, the rules, the errors ------------------------------------
   const submission = (): DeclaredFormSubmission =>
@@ -662,7 +669,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           recordId={options.recordId ?? null}
           slot={slot}
           label={slotLabel(slot)}
-          help={slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey)}
+          help={slotHelp(slot)}
           value={own(slotValues, key)}
           readOnly={slotReadOnly(slot)}
           error={errors[key]}

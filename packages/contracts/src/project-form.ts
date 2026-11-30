@@ -66,14 +66,16 @@ export const PROJECT_FIELD_SET = defineFieldSet({
 });
 
 /**
- * The admin form `projects` renders: *New project*, in the page's order —
- * `details` (the first card, the Template first) and `visibility` (the
- * visibility card). The Stages and the Members cards are the page's own,
- * outside the declared sections.
+ * The admin forms `projects` renders.
  *
- * The Project page edits each fact in place; its form, `project.edit`, is
- * declared with the page that renders it (D-300.67, T143), as
- * `check:admin-forms` refuses a form nothing renders (D-300.37).
+ * - `create` — *New project*, in the page's order: `details` (the first card,
+ *   the Template first) and `visibility` (the visibility card). The Stages and
+ *   the Members cards are the page's own, outside the declared sections.
+ * - `edit` — the Project page's *Overview* facts, in the order the tab shows
+ *   them: one section, `overview` (D-300.64). Each fact is saved on its own,
+ *   in place, and a slot field is edited like a fact (`field-slots.md` §3.1,
+ *   D-300.67). `title` and `value` are set on create only; the Members are
+ *   the tab's own, outside the declared section.
  */
 export const PROJECT_FORMS = {
   create: defineAdminForm({
@@ -84,5 +86,11 @@ export const PROJECT_FORMS = {
       { key: 'details', keys: ['templateId', 'title', 'organizationIds', 'value', 'startOn', 'description'] },
       { key: 'visibility', keys: ['visibility'] },
     ],
+  }),
+  edit: defineAdminForm({
+    id: 'project.edit',
+    fieldSet: 'project',
+    mode: 'edit',
+    sections: [{ key: 'overview', keys: ['description', 'startOn', 'visibility'] }],
   }),
 } as const;

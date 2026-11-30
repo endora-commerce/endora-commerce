@@ -365,6 +365,9 @@ describe('the definition editor route (issue #1804)', () => {
         ['/custom-fields', 'custom_fields:read'],
         ['/custom-fields/new', 'custom_fields:write'],
         ['/custom-fields/:id', 'custom_fields:read'],
+        // `specs/193-admin-form-extensions/` FR-096 — the operator form layout, read under the list's code.
+        ['/custom-fields/forms', 'custom_fields:read'],
+        ['/custom-fields/forms/:formId', 'custom_fields:read'],
       ]);
       const { manifest } = await import('../../../../packages/modules/custom_fields/src/manifest');
       const action = manifest.actions?.find((candidate) => candidate.id === 'new-custom-field');

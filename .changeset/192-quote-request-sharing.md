@@ -31,3 +31,5 @@
 `@endora-commerce/mod-carts`: `POST /api/v1/cart/from-quote-request/:id` answers `404` for a quote that is not shared with its customer, before reading its lines.
 
 `@endora-commerce/mod-i18n`: the Admin UI strings for the share history entry, the *Validity after sharing* change and the create screen (*Save without sharing*, *Open quote*) are added; the history entry `rfq.detail.history.entry.created` now reads *Request created*. `rfqCreate.field.expiresInDays` and `rfq.detail.validity.help.previewImmediate` are removed; a deployment that overrides either drops it.
+
+**Upgrade note** (for the release's page under `docs/docs/upgrading-an-instance/`): existing quotes are migrated as shared, so customers keep seeing them. An operator used to a quote reaching the customer when it is created now has to share it as well — tell your sales team. An integration that sent `expiresInDays: 0` to end a quote must call `POST /api/v1/admin/quote-requests/:id/cancel` instead.

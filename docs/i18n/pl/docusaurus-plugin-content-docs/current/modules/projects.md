@@ -109,7 +109,11 @@ Jego zakładki:
   ołówek obok każdego z nich otwiera to jedno pole z przyciskami **Zapisz**
   i **Anuluj**, a zapis wysyła tylko to pole. Widoczność oferuje te same trzy
   możliwości co w *Nowym projekcie*. Pozostali widzą, jakie jest każde z nich
-  i kto jest dopisany.
+  i kto jest dopisany. Gdy ktoś inny zmienił projekt, odkąd go otwarto, zapis
+  jest odrzucany: karta pokazuje projekt w obecnym stanie, zachowuje to, co
+  wpisano, i o tym informuje, a ponowne **Zapisz** zapisuje twoją wartość
+  w miejsce cudzej — bez odświeżania strony. Pole dodane do *Przeglądu* przez
+  inny moduł zmienia się tak samo.
 - **Etapy** — jeden wiersz na etap, z planowanym czasem trwania, rolami
   odpowiedzialnymi i terminem. *Edytuj* otwiera jeden etap naraz: nazwę, kolor,
   planowany czas trwania, role odpowiedzialne, dni alertów, blokadę zakończenia,
@@ -961,23 +965,32 @@ Trzy rzeczy, o których warto wiedzieć, podpinając się pod te zapisy:
 
 ### Pola na formularzach projektu
 
-*Nowy projekt* jest zadeklarowanym formularzem administracyjnym,
-`project.create`, nad zestawem pól `project` (`PROJECT_FIELD_SET` i
-`PROJECT_FORMS` w `@endora-commerce/contracts`). Inny moduł może dodać do niego
-własne pole, a wdrożenie lub operator może zmienić etykietę, objaśnienie lub
-położenie pola projektu, bez edycji tego modułu.
+*Nowy projekt* i *Przegląd* na stronie projektu są zadeklarowanymi
+formularzami administracyjnymi, `project.create` i `project.edit`, nad zestawem
+pól `project` (`PROJECT_FIELD_SET` i `PROJECT_FORMS` w
+`@endora-commerce/contracts`). Inny moduł może dodać do każdego z nich własne
+pole, a wdrożenie lub operator może zmienić etykietę, objaśnienie lub położenie
+pola projektu, bez edycji tego modułu.
 
 - **Klucze**: `templateId`, `title`, `organizationIds`, `value`, `startOn`,
-  `description` i `visibility`, w dwóch sekcjach: `details` (wszystkie poza
-  ostatnim) i `visibility`. `viewerIds` jest kluczem, którego nie ma na żadnym
-  formularzu. Etapy, członkowie i pola niestandardowe nie są kluczami.
+  `description` i `visibility`. `project.create` ma dwie sekcje: `details`
+  (wszystkie poza ostatnim) i `visibility`. `project.edit` ma jedną,
+  `overview`: `description`, `startOn` i `visibility`. `viewerIds` jest
+  kluczem, którego nie ma na żadnym formularzu. Etapy, członkowie i pola
+  niestandardowe nie są kluczami.
 - **Tylko prezentacja.** Każde pole przyjmuje etykietę, tekst pomocy i
   położenie; `templateId` i `title` także tekst zastępczy. Żadne nie przyjmuje
   reguły walidacji, warunku ani uprawnienia do zapisu: dane hooków projektu nie
   niosą wartości, względem których serwer mógłby je sprawdzić.
 - **Zapis**: pole dodane do formularza zapisuje się przez
   `projects.project.create` i `projects.project.update`; podepnij hook pod jedno
-  z nich. Pola samej strony projektu nie są jeszcze zadeklarowane.
+  z nich.
+- **Na stronie projektu** każde pole zapisuje się osobno, także pole dodane:
+  jego **Zapisz** wysyła `PATCH /api/v1/admin/projects/:id?extensions=<modules>`
+  z `{ extensions: { <moduleId>: { <key>: value } }, version }`. Strona odczytuje
+  projekt z `?extensions=` dokładnie dla modułów, których pola pokazuje. Po
+  `409` `PROJECT_CHANGED` odczytuje projekt ponownie z tymi samymi modułami
+  i zachowuje wersję roboczą operatora.
 
 Każdy inny zapis modułu też jest poleceniem i **nie** jest zadeklarowany jako
 dostępny dla hooków — hook zarejestrowany na jednej z tych akcji jest odrzucany

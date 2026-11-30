@@ -236,6 +236,9 @@
   "sidebar.main.category.transactional_emails": {
     "message": "Maile transakcyjne"
   },
+  "sidebar.main.category.upgrading-an-instance": {
+    "message": "Aktualizacja instancji"
+  },
   "sidebar.main.category.webhooks": {
     "message": "Webhooki"
   }

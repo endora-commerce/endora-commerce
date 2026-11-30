@@ -783,6 +783,8 @@ describe('T020 — the wiring of an instance', () => {
     const printed = result.lines.join('\n');
     expect(printed).toContain('backend/src/index.ts');
     expect(printed).toContain('re-apply');
+    // The release's own upgrade-notes page, not the hub the notes left.
+    expect(printed).toContain('https://docs.commerce.endora.software/upgrading-an-instance/0.113.0/#after-0-113-0-steps');
     expect(runner.ran.map((step) => step.id)).toEqual(['setup']);
   });
 });

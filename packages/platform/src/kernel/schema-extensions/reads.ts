@@ -62,12 +62,26 @@ function toJson(value: unknown): ExtensionJsonValue {
   return value as ExtensionJsonValue;
 }
 
-/** A loader's value as the wire carries it: every timestamp in it an ISO string. */
-function toJsonDeep(value: unknown): ExtensionJsonValue {
+/**
+ * A loader's value as the wire carries it: every timestamp in it an ISO string.
+ * Any other class instance nested in it — a `Map`, a `Set`, a class of the
+ * module's own — is refused (`refuse` names the module, the host and the id)
+ * rather than flattened to `{}` by its enumerable own properties (#2035).
+ */
+function toJsonDeep(value: unknown, refuse: (detail: string) => Error, path = '(value)'): ExtensionJsonValue {
   if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(toJsonDeep);
+  if (Array.isArray(value)) return value.map((entry, index) => toJsonDeep(entry, refuse, `${path}.${index}`));
   if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, toJsonDeep(entry)]));
+    if (!isPlainObject(value)) {
+      const name = (value as { constructor?: { name?: unknown } }).constructor?.name;
+      throw refuse(
+        `${path}: an adminReads loader answers plain objects, arrays, strings, numbers, booleans, null and ` +
+          `Dates; this one answered an instance of ${typeof name === 'string' && name !== '' ? name : 'a class'}`,
+      );
+    }
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, toJsonDeep(entry, refuse, path === '(value)' ? key : `${path}.${key}`)]),
+    );
   }
   return value as ExtensionJsonValue;
 }
@@ -138,7 +152,10 @@ export function createSchemaExtensionReads(deps: {
             }
           }
           const attributes = out.get(id) ?? {};
-          attributes[moduleId] = toJsonDeep(parsed) as Record<string, ExtensionJsonValue> | null;
+          attributes[moduleId] = toJsonDeep(
+            parsed,
+            (detail) => new EntityExtensionLoaderOutputError({ moduleId, host: loader.host, detail: `for id "${id}": ${detail}` }),
+          ) as Record<string, ExtensionJsonValue> | null;
           out.set(id, attributes);
         }
       };
@@ -147,6 +164,13 @@ export function createSchemaExtensionReads(deps: {
           .declarations()
           .find((candidate) => candidate.module === moduleId && candidate.host === host);
         if (declaration === undefined || !declaration.adminReads) {
+          // The loader branch is reached only when this module serves no
+          // `adminReads` columns on the host, so it can never answer the key a
+          // second time over the columns' value. That rests on rule L4: the
+          // loader registry refuses an `adminReads` loader from a module that
+          // also declares `adminReads` columns on the same host
+          // (`loader-and-columns-on-one-host`, D-300.23). Without L4 a module
+          // could have both, and the columns would silently win here.
           await attachLoaded(moduleId);
           continue;
         }
