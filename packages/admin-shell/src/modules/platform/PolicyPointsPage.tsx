@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Scale } from 'lucide-react';
 import type { PolicyPointPlanItem, PolicyPointPlanPoint, PolicyPointPlanResponse } from '@endora-commerce/contracts';
-import { ApiError, cn, defineEnumLabels, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, cn, defineEnumLabels, useAuth, type EnumLabels } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -40,15 +40,17 @@ type Translate = (key: string, params?: Record<string, string | number>) => stri
 const PLAN_READ = 'platform.modules.read';
 const WRAP = '[overflow-wrap:anywhere]';
 
-const COMBINER_LABELS = defineEnumLabels({
+// Built on first use rather than at import: the package declares no side
+// effects (`sideEffects`, #175), and a module-scope call is one.
+const COMBINER_LABELS = (): EnumLabels<'chain' | 'commutative'> => defineEnumLabels({
   chain: 'platform.policyPoints.combiner.chain',
   commutative: 'platform.policyPoints.combiner.commutative',
 });
-const FAILURE_LABELS = defineEnumLabels({
+const FAILURE_LABELS = (): EnumLabels<'refuse' | 'substitute'> => defineEnumLabels({
   refuse: 'platform.policyPoints.onFailure.refuse',
   substitute: 'platform.policyPoints.onFailure.substitute',
 });
-const ORIGIN_LABELS = defineEnumLabels({
+const ORIGIN_LABELS = (): EnumLabels<'core' | 'deployment' | 'package'> => defineEnumLabels({
   core: 'platform.policyPoints.origin.core',
   deployment: 'platform.policyPoints.origin.deployment',
   package: 'platform.policyPoints.origin.package',
@@ -187,9 +189,9 @@ function PointSection({
         <span className={WRAP}>
           {t('platform.policyPoints.summary', {
             owner: names.get(point.owner) ?? point.owner,
-            combiner: COMBINER_LABELS.label(t, point.combiner),
+            combiner: COMBINER_LABELS().label(t, point.combiner),
             budget: point.budgetMs,
-            onFailure: FAILURE_LABELS.label(t, point.onFailure),
+            onFailure: FAILURE_LABELS().label(t, point.onFailure),
           })}
         </span>
       }
@@ -256,7 +258,7 @@ function ParticipantRow({
       </TableCell>
       <TableCell>
         <span className="inline-flex flex-wrap items-center gap-2">
-          <Badge variant="secondary">{ORIGIN_LABELS.label(t, item.origin)}</Badge>
+          <Badge variant="secondary">{ORIGIN_LABELS().label(t, item.origin)}</Badge>
           {item.granted && (
             <span className="inline-flex items-center gap-1 text-sm">
               <span id={grantedId}>{t('platform.policyPoints.granted')}</span>
