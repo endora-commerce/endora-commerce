@@ -6,15 +6,18 @@
  * `accepts-unenforceable` refuses a server-enforced kind only when no
  * registered writer lists the key: the seal sees registrations, and a Command
  * that was never registered is invisible to it. So this test walks every
- * Command `customer_accounts` runs and classifies each action into one of three
+ * Command `customer_accounts` runs and classifies each action into one of four
  * lists, each entry with a reason:
  *
- * 1. a registered writer (`customerAccountFieldSetRegistration`);
+ * 1. a registered writer (`customerAccountFieldSetRegistration.writers`);
  * 2. ledgered: an unregistered writer of the set, with the keys it writes and
  *    why it is not registered;
- * 3. not a write of this field set.
+ * 3. not a write of this field set;
+ * 4. an erasure (`customerAccountFieldSetRegistration.erasures`, T128,
+ *    D-300.54): a write of the set that constitution 4.7.0 XV exempts from
+ *    every narrowed rule, with the keys it writes and why it is one.
  *
- * An action in none of them fails, an entry in lists 2 or 3 the walk no longer
+ * An action in none of them fails, an entry in lists 2 to 4 the walk no longer
  * finds fails (the two-way residue rule of `specs/conventions/check-estate.md`),
  * and an action the walk cannot resolve to a string fails with its file and
  * line, so the walk cannot shrink silently. And because a ledgered writer is
@@ -61,14 +64,23 @@ const PORTS = resolve(BACKEND, '../ports');
  */
 const AUDITED_WRITE_HELPERS: readonly string[] = ['#writeOrganization'];
 
-/** List 2 — unregistered writers of the set: the keys each writes, and why no rule may bind it. */
-const LEDGERED: Readonly<Record<string, { readonly writes: readonly string[]; readonly reason: string }>> = {
+/**
+ * List 2 — unregistered writers of the set: the keys each writes, and why no rule may bind it.
+ * Empty since T128: the one entry, `customer_account.anonymized`, is an erasure now (list 4).
+ */
+const LEDGERED: Readonly<Record<string, { readonly writes: readonly string[]; readonly reason: string }>> = {};
+
+/**
+ * List 4 — the erasures the registration declares: the keys each writes, and why it is one. The
+ * test holds this list and `customerAccountFieldSetRegistration.erasures` to the same actions.
+ */
+const ERASURES: Readonly<Record<string, { readonly writes: readonly string[]; readonly reason: string }>> = {
   'customer_account.anonymized': {
     writes: ['email', 'firstName', 'lastName'],
     reason:
-      'foreign: the retention sweep’s erasure scrubs the e-mail and both names. An erasure must stay ' +
-      'unrefusable (D-300.32), and putting it under a rule needs the XV erasure carve-out #2039 asks ' +
-      'the owner for — so the fields it writes invite no server-enforced kind.',
+      'the retention sweep’s scrub of a deleted account once its restore window has passed: it ' +
+      'overwrites the e-mail and both names to meet the retention obligation. Constitution 4.7.0 XV ' +
+      'exempts it from every narrowed rule; it stays a Command Bus write, audited (D-300.54).',
   },
 };
 
@@ -325,6 +337,7 @@ describe('the writer walk (D-300.49)', () => {
 
 describe('every Command customer_accounts runs is classified against the customer_account field set (D-300.49)', () => {
   const registered = new Set(customerAccountFieldSetRegistration.writers.map((writer) => writer.on.action));
+  const erasures = new Set((customerAccountFieldSetRegistration.erasures ?? []).map((erasure) => erasure.action));
   const collected = new Set(walked.actions.keys());
 
   it('resolves every action it collects, and finds every listed helper', () => {
@@ -345,6 +358,7 @@ describe('every Command customer_accounts runs is classified against the custome
         registered.has(action) ? 'registered' : null,
         action in LEDGERED ? 'ledgered' : null,
         action in NOT_A_FIELD_SET_WRITE ? 'not-a-write' : null,
+        erasures.has(action) ? 'erasure' : null,
       ].filter((list): list is string => list !== null);
     const misplaced = [...collected]
       .sort()
@@ -354,13 +368,25 @@ describe('every Command customer_accounts runs is classified against the custome
   });
 
   it('finds the Command of every registered writer, and of every ledger entry (no stale entry)', () => {
-    const stale = [...registered, ...Object.keys(LEDGERED), ...Object.keys(NOT_A_FIELD_SET_WRITE)].filter((action) => !collected.has(action));
+    const stale = [...registered, ...erasures, ...Object.keys(LEDGERED), ...Object.keys(NOT_A_FIELD_SET_WRITE)].filter(
+      (action) => !collected.has(action),
+    );
     expect(stale).toEqual([]);
   });
 
   it('gives every ledger entry a reason', () => {
     for (const [action, entry] of Object.entries(LEDGERED)) expect(entry.reason.trim(), action).not.toBe('');
     for (const [action, reason] of Object.entries(NOT_A_FIELD_SET_WRITE)) expect(reason.trim(), action).not.toBe('');
+    for (const [action, entry] of Object.entries(ERASURES)) expect(entry.reason.trim(), action).not.toBe('');
+  });
+
+  it('justifies every erasure the registration declares, and declares every one it justifies (T128, D-300.54)', () => {
+    expect([...erasures].sort()).toEqual(Object.keys(ERASURES).sort());
+    const keys = new Set<string>(CUSTOMER_ACCOUNT_FIELD_SET.fields.map((field) => field.key));
+    const outside = Object.entries(ERASURES).flatMap(([action, entry]) =>
+      entry.writes.filter((key) => !keys.has(key)).map((key) => `${action} lists '${key}', which is no field of the set`),
+    );
+    expect(outside).toEqual([]);
   });
 
   it('invites no server-enforced kind on a field an unregistered writer writes (I-5 for the writes the seal cannot see)', () => {

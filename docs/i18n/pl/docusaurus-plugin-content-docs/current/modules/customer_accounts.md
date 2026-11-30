@@ -306,6 +306,16 @@ z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.
 
 ## Punkty rozszerzenia
 
+- **Reguły na polach profilu** — e-mail, imię i nazwisko konta tworzą zbiór pól
+  `customer_account` (`CUSTOMER_ACCOUNT_FIELD_SET` w `@endora-commerce/contracts`). Poza etykietą,
+  tekstem pomocy, podpowiedzią, pozycją i zachowaniem wdrożenie może zawęzić walidację każdego z
+  tych pól albo wymagać do jego zmiany uprawnienia. Serwer egzekwuje taką regułę przy tworzeniu
+  członka i edycji profilu przez administratora oraz przy rejestracji uruchomionej przez
+  wywołanie systemowe. Nie egzekwuje jej przy własnym zapisie kupującego w sklepie (samodzielnej
+  rejestracji, przyjęciu zaproszenia czy logowaniu przez zewnętrznego dostawcę). Anonimizacja wykonywana przez cykliczne czyszczenie po okresie przechowywania
+  (`customer_account.anonymized`) jest zadeklarowana jako **usunięcie danych osobowych**: żadna
+  taka reguła jej nie odrzuca, a nadal jest zapisem przez Command Bus z wpisem w dzienniku audytu
+  (konstytucja, zasada XV, `specs/193-admin-form-extensions/` D-300.54).
 - **Polityka haseł** — `password-hasher.ts` platformy (`packages/platform/src/kernel/crypto/`)
   opakowuje argon2id; tam dostosowuje się parametry kosztu.
 - **Kody zapasowe i drugie składniki uwierzytelniania** — nie należą do tego modułu. Weryfikację dwuetapową klientów

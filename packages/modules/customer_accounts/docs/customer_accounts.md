@@ -314,6 +314,18 @@ the platform moves off it, and will be removed.
 
 ## Extension points
 
+- **Rules on the profile fields** — the account's e-mail, first name and last
+  name are the field set `customer_account` (`CUSTOMER_ACCOUNT_FIELD_SET` in
+  `@endora-commerce/contracts`). Besides a label, help text, a placeholder, a
+  position and a behaviour, a deployment may narrow each field's validation or
+  require a write permission for it. The server enforces the rule on the
+  admin member create, the profile edit and a registration a system caller
+  starts. It does not enforce it on a buyer's own storefront write (a
+  self-registration, an invitation acceptance or a federated sign-in). The
+  retention sweep's anonymisation (`customer_account.anonymized`) is
+  declared an **erasure**: no such rule refuses it, and it is still a Command
+  Bus write with its audit entry (constitution XV,
+  `specs/193-admin-form-extensions/` D-300.54).
 - **Password policy** — the platform's `password-hasher.ts`
   (`packages/platform/src/kernel/crypto/`) wraps argon2id; tune cost
   parameters there.
