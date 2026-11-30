@@ -1,10 +1,19 @@
 import type { ReactNode } from 'react';
-import { CategoryTreePicker, OrganizationPickerMulti, ScopedFieldGrid, type ScopedFieldControlProps } from '@endora-commerce/admin-kit/components';
+import {
+  CategoryTreePicker,
+  DeclaredFormNotices,
+  DeclaredFormProvider,
+  DeclaredFormSection,
+  OrganizationPickerMulti,
+  ScopedFieldGrid,
+  useDeclaredForm,
+  type ScopedFieldControlProps,
+} from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
 import { useContext } from 'react';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
-import { PRODUCT_NAME_MAX } from '@endora-commerce/contracts';
+import { PRODUCT_FIELD_SET, PRODUCT_FORMS, PRODUCT_NAME_MAX } from '@endora-commerce/contracts';
 import { EditorField, globalOnlyView, useProductEditor } from './editor-context.js';
 import { SelectControl, TextControl, TextareaControl, WindowControl, type WindowValue } from './scoped-controls.js';
 import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
@@ -14,6 +23,9 @@ import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
  * editor scope: Identity (global only), Content (name, URL key, description), Availability
  * (status, audience, publication window) and Categories (global only). Every field is a
  * `ScopedField`; nothing here saves on its own.
+ *
+ * `specs/193-admin-form-extensions/` WP-P2 — Content is laid out by the declared form
+ * `product.edit` ({@link ContentSection}); the other sections adopt it one merge request at a time.
  *
  * The URL key renders here, outside the `product.editor.seo` zone, so it stays when `seo` is
  * off (§11).
@@ -128,31 +140,8 @@ export function DetailsTab({
         />
       </Section>
 
-      <Section title={t('productEditor.section.content')}>
-        <EditorField<string>
-          fieldPath="name"
-          label={t('productEditor.field.name')}
-          textField
-          note={<AdminZone name="product.editor.field.after" props={zoneProps('name')} />}
-          render={(p): ReactNode => <TextControl {...p} maxLength={PRODUCT_NAME_MAX} />}
-        />
-        <EditorField<string>
-          fieldPath="urlKey"
-          label={t('productEditor.field.urlKey')}
-          note={scope.level === 'global' ? t('productEditor.field.urlKey.help') : undefined}
-          render={(p): ReactNode => <TextControl {...p} mono />}
-        />
-        <EditorField<string>
-          fieldPath="description"
-          label={t('productEditor.field.description')}
-          textField
-          wide
-          emptyMeaning={t('productEditor.emptyMeaning.nothingShown')}
-          note={<AdminZone name="product.editor.field.after" props={zoneProps('description')} />}
-          render={(p): ReactNode => <TextareaControl {...p} rows={4} />}
-        />
-        <ProductUrlRedirects productId={ctx.productId} canWrite={!ctx.readOnly} />
-      </Section>
+      <ContentSection />
+
 
       <Section title={t('productEditor.section.availability')}>
         <EditorField<string>
@@ -225,6 +214,124 @@ export function DetailsTab({
         />
       </Section>
     </div>
+  );
+}
+
+/**
+ * The declared form lays the section's fields out; it holds none of their values. Each field is
+ * an `EditorField`, which stages into the editor's store and saves with its one Save, as before.
+ */
+const NO_VALUES: Readonly<Record<string, unknown>> = {};
+const IGNORE_CHANGE = (): void => undefined;
+
+/**
+ * A key of `product.edit` whose section has not adopted the declared form yet (WP-P3 – WP-P7): its
+ * own section renders it outside the form, so the form renders nothing for it
+ * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
+ */
+const NOT_ADOPTED = { field: (): ReactNode => null };
+
+/**
+ * The section's items take part in the editor's field grid as if they were its own children:
+ * `DeclaredFormSection`'s wrapper is `display: contents`, so each `EditorField` stays one subgrid
+ * item of `ScopedFieldGrid` with the grid's spacing, and the URL redirects keep their place after
+ * the description.
+ */
+const IN_FIELD_GRID = 'contents space-y-0 [&>*]:pb-3';
+
+/**
+ * `specs/193-admin-form-extensions/` WP-P2, T063 (FR-121, FR-122; `product-editor-adoption.md`
+ * §3) — the *Content* section (`name`, `urlKey`, `description`) is the section `content` of the
+ * declared form `product.edit`. The form lays the fields out with the effective overrides — a
+ * relabelled, explained, moved, hidden or locked field — and the slot fields of present modules at
+ * their anchors; each renderer is the field's existing `EditorField`, with its scope, inheritance,
+ * view and `product.editor.field.after` note exactly as before, handed the effective label, help
+ * and read-only state. With no override and no slot the section is unchanged (P-1).
+ *
+ * Product slot fields are written by `product.create` and `product.update` at Global (FR-127):
+ * the editor's scoped save does not carry them, so a slot value is staged here and not sent yet.
+ */
+function ContentSection(): ReactNode {
+  const t = useTranslation('catalog');
+  const ctx = useProductEditor();
+  const scope = ctx.state.scope;
+  // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
+  const zoneProps = (fieldPath: string) => ({ productId: ctx.productId, fieldPath, scope, languageCodes: null, saveSession: ctx.saveSession });
+  const declared = useDeclaredForm({
+    form: PRODUCT_FORMS.edit,
+    fieldSet: PRODUCT_FIELD_SET,
+    recordId: ctx.productId,
+    values: NO_VALUES,
+    initialValues: NO_VALUES,
+    onChange: IGNORE_CHANGE,
+    readOnly: ctx.readOnly,
+    render: {
+      name: {
+        field: (p): ReactNode => (
+          <EditorField<string>
+            fieldPath="name"
+            label={t('productEditor.field.name')}
+            labelOverride={p.labelOverride}
+            helpOverride={p.helpOverride}
+            presentationReadOnly={p.readOnly}
+            textField
+            note={<AdminZone name="product.editor.field.after" props={zoneProps('name')} />}
+            render={(control): ReactNode => <TextControl {...control} maxLength={PRODUCT_NAME_MAX} />}
+          />
+        ),
+      },
+      urlKey: {
+        field: (p): ReactNode => (
+          <EditorField<string>
+            fieldPath="urlKey"
+            label={t('productEditor.field.urlKey')}
+            labelOverride={p.labelOverride}
+            helpOverride={p.helpOverride}
+            presentationReadOnly={p.readOnly}
+            note={scope.level === 'global' ? t('productEditor.field.urlKey.help') : undefined}
+            render={(control): ReactNode => <TextControl {...control} mono />}
+          />
+        ),
+      },
+      description: {
+        field: (p): ReactNode => (
+          <EditorField<string>
+            fieldPath="description"
+            label={t('productEditor.field.description')}
+            labelOverride={p.labelOverride}
+            helpOverride={p.helpOverride}
+            presentationReadOnly={p.readOnly}
+            textField
+            wide
+            emptyMeaning={t('productEditor.emptyMeaning.nothingShown')}
+            note={<AdminZone name="product.editor.field.after" props={zoneProps('description')} />}
+            render={(control): ReactNode => <TextareaControl {...control} rows={4} />}
+          />
+        ),
+      },
+      type: NOT_ADOPTED,
+      attributeSetId: NOT_ADOPTED,
+      status: NOT_ADOPTED,
+      audience: NOT_ADOPTED,
+      window: NOT_ADOPTED,
+      categories: NOT_ADOPTED,
+      gallery: NOT_ADOPTED,
+      attachments: NOT_ADOPTED,
+      'attributeValues.*': NOT_ADOPTED,
+    },
+  });
+
+  return (
+    <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+      <EditorSection title={t('productEditor.section.content')}>
+        {/* A slot change discarded with its module, said outside the slot that left. */}
+        <DeclaredFormNotices />
+        <ScopedFieldGrid>
+          <DeclaredFormSection section="content" className={IN_FIELD_GRID} />
+          <ProductUrlRedirects productId={ctx.productId} canWrite={!ctx.readOnly} />
+        </ScopedFieldGrid>
+      </EditorSection>
+    </DeclaredFormProvider>
   );
 }
 

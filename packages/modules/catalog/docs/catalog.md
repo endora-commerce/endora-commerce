@@ -629,6 +629,39 @@ product belongs to no Organization, so its handler runs in system scope.
   attachments, packaging units and copying a value to other channels. A hook
   registered on one of them is refused at startup.
 
+### The product form and its field rules
+
+The product editor's fields are the field set `product` and the form
+`product.edit` (`PRODUCT_FIELD_SET` and `PRODUCT_FORMS.edit` in
+`@endora-commerce/contracts`). A deployment or another module can change how
+the form shows a field, and can tighten the rules a field is held to, without
+changing `catalog`.
+
+The editor adopts the form one section at a time. Today the **Content** section
+of the **Details** tab — **Name**, **URL key** and **Description** — renders
+through it, so an override of one of those fields applies at Global, at a
+channel and at a channel and language alike: a new label, a help text, a new
+position, a hidden field (**Name** cannot be hidden: a product needs one), a
+read-only field, and another module's field placed next to them. The other
+sections show their fields as before and accept no override yet. The
+`product.editor.field.after` zone still renders after **Name** and
+**Description**, with the same props.
+
+**Name**, **URL key** and **Description** also accept a tightened rule — a
+shorter maximum length, a pattern, a format — and a permission an operator
+needs to change them. A rule binds every write of the field, at every level it
+is written at: creating and editing a product, the editor's save, an import,
+duplicating a product (each value the copy takes at a channel or a channel and
+language, and the URL key it gets), copying a value to other channels, and
+writing URL keys. A write that breaks a rule is refused with
+`422 FIELD_RULE_VIOLATION` and nothing is saved. A rule that makes a field
+required binds the Global value only. A permission is asked only of the person
+who changes the field: duplicating a product never needs it.
+
+Another module's field placed in the form is not saved by the editor's
+**Save** yet: product extension fields are written when a product is created or
+updated through the API.
+
 ## Order rules: minimum order quantity and returnable
 
 Two rules on a product decide how it may be ordered and whether it may be sent

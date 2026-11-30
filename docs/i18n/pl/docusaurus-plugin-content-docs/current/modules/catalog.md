@@ -602,6 +602,32 @@ do żadnej Organizacji, więc jego handler działa w zakresie systemowym.
   jednostki opakowania i kopiowanie wartości do innych kanałów. Hook zarejestrowany na którymś z
   nich jest odrzucany przy starcie.
 
+### Formularz produktu i reguły jego pól
+
+Pola edytora produktu to zestaw pól `product` i formularz `product.edit` (`PRODUCT_FIELD_SET` i
+`PRODUCT_FORMS.edit` w `@endora-commerce/contracts`). Wdrożenie albo inny moduł może zmienić sposób,
+w jaki formularz pokazuje pole, i zaostrzyć reguły, którym pole podlega, bez zmieniania `catalog`.
+
+Edytor przechodzi na formularz sekcja po sekcji. Dziś przez formularz renderowana jest sekcja
+**Treść** zakładki **Szczegóły** — **Nazwa**, **Klucz URL** i **Opis** — więc nadpisanie jednego z
+tych pól działa tak samo na poziomie globalnym, kanału oraz kanału i języka: nowa etykieta, tekst
+pomocy, nowa pozycja, ukryte pole (**Nazwy** nie można ukryć: produkt musi ją mieć), pole tylko do
+odczytu i pole innego modułu umieszczone obok nich. Pozostałe sekcje pokazują pola tak jak dotąd i
+na razie nie przyjmują nadpisań. Strefa `product.editor.field.after` nadal renderuje się po
+**Nazwie** i **Opisie**, z tymi samymi właściwościami.
+
+**Nazwa**, **Klucz URL** i **Opis** przyjmują też zaostrzoną regułę — krótszą długość maksymalną,
+wzorzec, format — oraz uprawnienie potrzebne operatorowi do ich zmiany. Reguła wiąże każdy zapis
+pola, na każdym poziomie, na którym jest zapisywane: utworzenie i edycję produktu, zapis w edytorze,
+import, duplikowanie produktu (każdą wartość, którą kopia przejmuje na poziomie kanału albo kanału i
+języka, oraz klucz URL, który dostaje), kopiowanie wartości do innych kanałów i zapis kluczy URL.
+Zapis, który łamie regułę, jest odrzucany z `422 FIELD_RULE_VIOLATION` i nic nie zostaje zapisane.
+Reguła, która czyni pole wymaganym, wiąże tylko wartość globalną. O uprawnienie pyta się tylko
+osobę, która zmienia pole: zduplikowanie produktu nigdy go nie wymaga.
+
+Pole innego modułu umieszczone w formularzu nie jest jeszcze zapisywane przyciskiem **Zapisz**
+edytora: pola rozszerzeń produktu zapisuje się przy tworzeniu albo aktualizacji produktu przez API.
+
 ## Zasady zamawiania: minimalna ilość zamówienia i zwroty
 
 Dwie zasady na produkcie decydują o tym, jak można go zamówić i czy można go odesłać. Obie edytuje
