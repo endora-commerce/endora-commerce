@@ -239,7 +239,7 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core lets an operator set an Organization’s fulfilment strategy to any of its five walks. This deployment replaces that field on the Organization page with its own dispatch policy, which projects onto it, and refuses with its own translated code an edit that sets the fulfilment strategy to anything but the projection of the policy in force, so an API caller cannot leave the two disagreeing. An edit that leaves the strategy alone is untouched."
     },
     {
-      "key": "command-hook:form_extension_fixture:organization.admin_patch#organization-profile-admin-patch",
+      "key": "command-hook:form_extension_fixture:organization.admin_patch#organization-profile-organization-admin-patch",
       "kind": "command-hook",
       "module": "form_extension_fixture",
       "subject": "organization.admin_patch",
@@ -248,12 +248,12 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "detail": {
         "kind": "command-hook",
         "phase": "beforeCommit",
-        "id": "organization-profile-admin-patch"
+        "id": "organization-profile-organization-admin-patch"
       },
       "reason": "The same slot write on the operator’s edit of an Organization: the customer number and the dispatch policy its fields add to the Organization page are written to its side table inside the edit’s transaction and named in the edit’s one entry. An edit without its slice is untouched."
     },
     {
-      "key": "command-hook:form_extension_fixture:organization.create#organization-profile-create",
+      "key": "command-hook:form_extension_fixture:organization.create#organization-profile-organization-create",
       "kind": "command-hook",
       "module": "form_extension_fixture",
       "subject": "organization.create",
@@ -262,7 +262,7 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "detail": {
         "kind": "command-hook",
         "phase": "beforeCommit",
-        "id": "organization-profile-create"
+        "id": "organization-profile-organization-create"
       },
       "reason": "Core creates an Organization in one audited Command. When the create hands this fixture a slice of its own — the ERP customer number its slot field adds after the tax ID — it validates the slice, writes it to its own side table inside that transaction and names the field, never the value, in the core entry; a malformed slice is refused with the platform’s slot code and the whole create rolls back. A create without its slice is untouched."
     },

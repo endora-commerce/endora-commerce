@@ -140,13 +140,13 @@ export const divergence: DeploymentDivergenceDeclaration = {
     // `form_extension_fixture` — `specs/193-admin-form-extensions/` WP-G (T075):
     // a slot, four overrides and the replacement pattern on the organization
     // forms. It ships off; each entry says what it changes while switched on.
-    'command-hook:form_extension_fixture:organization.create#organization-profile-create':
+    'command-hook:form_extension_fixture:organization.create#organization-profile-organization-create':
       'Core creates an Organization in one audited Command. When the create hands this fixture a slice ' +
       'of its own — the ERP customer number its slot field adds after the tax ID — it validates the ' +
       'slice, writes it to its own side table inside that transaction and names the field, never the ' +
       'value, in the core entry; a malformed slice is refused with the platform’s slot code and the ' +
       'whole create rolls back. A create without its slice is untouched.',
-    'command-hook:form_extension_fixture:organization.admin_patch#organization-profile-admin-patch':
+    'command-hook:form_extension_fixture:organization.admin_patch#organization-profile-organization-admin-patch':
       'The same slot write on the operator’s edit of an Organization: the customer number and the ' +
       'dispatch policy its fields add to the Organization page are written to its side table inside ' +
       'the edit’s transaction and named in the edit’s one entry. An edit without its slice is untouched.',
