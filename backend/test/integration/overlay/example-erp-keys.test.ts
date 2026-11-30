@@ -1,13 +1,20 @@
+import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
   type OrganizationCommandPort,
   type OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
-import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { AuditLogEntry, SalesChannel, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 
-import { EXAMPLE_ERP_KEYS_ERROR_CODES } from '../../../src/apps/example/modules/example_erp_keys/manifest.js';
+import { SET_ERP_KEY_ACTION, setErpKeyCommand } from '../../../src/apps/example/modules/example_erp_keys/hooks/fill-erp-key.js';
+import {
+  EXAMPLE_ERP_KEYS_ERROR_CODES,
+  EXAMPLE_ERP_KEYS_HOST,
+} from '../../../src/apps/example/modules/example_erp_keys/manifest.js';
 import type { ExampleErpKeysPort } from '../../../src/apps/example/modules/example_erp_keys/ports.js';
 import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/tenant-context.js';
 import { deploymentDatabase, type DeploymentDatabase } from '../../helpers/deployment-database.js';
@@ -42,6 +49,8 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 /** Seeded with `orders:read` only — no `example_erp_keys:read`. */
 const RESTRICTED = { b2b_session: 'stub-restricted-admin-session' };
 const INCLUDE = { include: ['extensions.example_erp_keys' as const] };
+/** Off on the operator axis, and absent on the platform axis (`module-activation.md` item 6). */
+const OFF_AXES = ['deactivated', 'platform-unavailable'] as const;
 
 let database: DeploymentDatabase;
 let h: BackendServerHandle;
@@ -170,6 +179,56 @@ describe('the extension attribute, read through the organizations read port (T12
   });
 });
 
+describe('a read inside the Command transaction that wrote the side row (187 T048)', () => {
+  /** Thrown to roll the Command back once it has asserted what it could see. */
+  class RollBack extends Error {}
+
+  it('sees the uncommitted row through include on the transaction’s em; the read port, on a manager of its own, does not', async () => {
+    const reads = h.container.resolve<EntityExtensionReads>('entityExtensionReads');
+    const bus = h.container.resolve<CommandBus>('commandBus');
+    const id = randomUUID();
+    const key = `TX-${stamp}`;
+    const seen: { inside?: unknown; throughPort?: unknown } = {};
+
+    const outcome = await refusal(
+      asImport(() =>
+        bus.run({
+          action: 'test.organization_with_erp_key',
+          objectType: 'organization',
+          objectId: id,
+          async run({ em, run }) {
+            // The host row first, on the transaction — as `organization.create`
+            // has flushed its Organization by the time its hooks run.
+            await em.execute(
+              `insert into "organizations"
+                 ("id","name","tax_id","status","vat_status","registered_address","path","created_at","updated_at")
+               values (?, ?, ?, 'active', 'vat_payer', '{}'::jsonb, ?, now(), now())`,
+              [id, `ERP in-transaction ${stamp}`, taxId(), `/${id}/`],
+            );
+            // The side row through the hook's own write, as a child Command on the same transaction.
+            if (run === undefined) throw new Error('the bus built this context, so it runs children');
+            await run(setErpKeyCommand(id, key));
+            // A later step of the same Command, reading on its em.
+            seen.inside = await reads.attach(EXAMPLE_ERP_KEYS_HOST, [{ id }], INCLUDE, em);
+            // The published port forks a manager of its own (FR-054: "on the
+            // port's entity manager"), outside this transaction.
+            seen.throughPort = await details.findById(id, INCLUDE);
+            throw new RollBack('roll the Command back');
+          },
+        }),
+      ),
+    );
+
+    expect(outcome.code).toContain('roll the Command back');
+    expect(seen.inside).toEqual([{ id, extensions: { [MODULE_ID]: { erpKey: key } } }]);
+    expect(seen.throughPort).toBeNull();
+    // Rolled back: neither row, nor the child Command's audit entry, survives.
+    expect(await asImport(() => details.findById(id))).toBeNull();
+    expect(await asImport(() => port().keyOf(id))).toBeNull();
+    expect(await h.em().fork().count(AuditLogEntry, { objectId: id })).toBe(0);
+  });
+});
+
 describe('another organization cannot see the key (Principle XI)', () => {
   it('the port answers the owner and "not found" to anyone else', async () => {
     expect(await runWithTenantContext(inOrganization(keyed), () => port().keyOf(keyed))).toBe(KEY);
@@ -253,14 +312,15 @@ describe('example_erp_keys while it is off [integration]', () => {
     });
   });
 
-  it('withdraws its palette action, its hook and its extension attribute — and keeps its rows', async () => {
-    await withModuleOff(MODULE_ID, 'deactivated', async () => {
+  it.each(OFF_AXES)('withdraws its palette action, its hook and its extension attribute while %s — and keeps its rows', async (axis) => {
+    await withModuleOff(MODULE_ID, axis, async () => {
       expect(await paletteActions(ADMIN)).toEqual([]);
       // No present module claims the key: refused as if the module were never installed.
       const off = input(`ERP while off ${stamp}`);
       expect(
         await refusal(asImport(() => organizations.create(off, { extensions: { [MODULE_ID]: { erpKey: 'OFF-1' } } }))),
       ).toMatchObject({ statusCode: 422, code: ERROR_CODES.COMMAND_EXTENSION_UNCLAIMED });
+      expect(await asImport(() => details.findByTaxId(off.taxId))).toEqual([]);
       // A read naming it answers as core does: the key is absent, not null.
       const record = await asImport(() => details.findById(keyed, INCLUDE));
       expect(record).not.toHaveProperty('extensions');
@@ -269,4 +329,92 @@ describe('example_erp_keys while it is off [integration]', () => {
     expect(await asImport(() => port().keyOf(keyed))).toBe(KEY);
     expect(await paletteActions(ADMIN)).toEqual(['open-example-erp-keys']);
   });
+
+  it('leaves organizations’ answers and audit rows byte-identical on, off and absent (187 FR-061, T049)', async () => {
+    const on = await organizationsFootprint('on');
+    const deactivated = await withModuleOff(MODULE_ID, 'deactivated', () => organizationsFootprint('deactivated'));
+    const absent = await withModuleOff(MODULE_ID, 'platform-unavailable', () => organizationsFootprint('absent'));
+    expect(deactivated).toBe(on);
+    expect(absent).toBe(on);
+  });
+
+  it('switched on again, its rows, its loader and its hook are all back', async () => {
+    const [record] = await asImport(() => details.findByIds([keyed], INCLUDE));
+    expect(record?.extensions).toEqual({ [MODULE_ID]: { erpKey: KEY } });
+    const again = (
+      await asImport(() =>
+        organizations.create(input(`ERP on again ${stamp}`), { extensions: { [MODULE_ID]: { erpKey: `${KEY}-AGAIN` } } }),
+      )
+    ).id;
+    expect((await asImport(() => details.findById(again, INCLUDE)))?.extensions).toEqual({
+      [MODULE_ID]: { erpKey: `${KEY}-AGAIN` },
+    });
+    const own = await h.em().fork().find(AuditLogEntry, { action: SET_ERP_KEY_ACTION, objectId: again });
+    expect(own).toHaveLength(1);
+  });
 });
+
+/**
+ * What `organizations` answers and records, with every value that differs by
+ * construction between two runs — ids, timestamps, the created
+ * Organization's name and tax ID — replaced by a placeholder, so two
+ * footprints compare as strings: byte-identical or not (187 FR-061).
+ *
+ * The create carries no extension, the reads no `include`: the module's hook
+ * runs while it is on and returns at once, and no core path reads its table.
+ */
+async function organizationsFootprint(label: string): Promise<string> {
+  const create = input(`ERP footprint ${label} ${stamp}`);
+  const created = await asImport(() => organizations.create(create));
+  const audit = (await h.em().fork().find(AuditLogEntry, { objectId: created.id }, { orderBy: { actedAt: 'asc' } })).map(
+    (entry) => ({
+      action: entry.action,
+      objectType: entry.objectType,
+      objectId: entry.objectId,
+      actorAdminUserId: entry.actorAdminUserId ?? null,
+      impersonatedCustomerAccountId: entry.impersonatedCustomerAccountId ?? null,
+      actorCustomerAccountId: entry.actorCustomerAccountId ?? null,
+      stateBefore: entry.stateBefore ?? null,
+      stateAfter: entry.stateAfter ?? null,
+      ipAddress: entry.ipAddress ?? null,
+      userAgent: entry.userAgent ?? null,
+      requestId: entry.requestId ?? null,
+    }),
+  );
+  const keyedRecord = await asImport(() => details.findById(keyed));
+  const http = async (id: string): Promise<unknown> => {
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/organizations/${id}`, cookies: ADMIN });
+    return { status: res.statusCode, body: res.body };
+  };
+  const footprint = {
+    created,
+    audit,
+    reads: {
+      findById: keyedRecord,
+      findByIds: await asImport(() => details.findByIds([keyed, unkeyed])),
+      searchByName: await asImport(() => details.searchByName(`ERP keyed ${stamp}`, 10)),
+      findByTaxId: await asImport(() => details.findByTaxId(keyedRecord?.taxId ?? '')),
+    },
+    http: { keyed: await http(keyed), created: await http(created.id) },
+  };
+  return placeholders(JSON.stringify(footprint), [
+    [create.taxId, '<created-tax-id>'],
+    [create.name, '<created-name>'],
+  ]);
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})/g;
+
+/** Literal values first, then every uuid numbered by first appearance, then every timestamp. */
+function placeholders(text: string, literals: readonly (readonly [string, string])[]): string {
+  let out = text;
+  for (const [value, placeholder] of literals) out = out.split(value).join(placeholder);
+  const numbered = new Map<string, string>();
+  out = out.replace(UUID, (uuid) => {
+    const known = numbered.get(uuid.toLowerCase()) ?? `<uuid-${numbered.size + 1}>`;
+    numbered.set(uuid.toLowerCase(), known);
+    return known;
+  });
+  return out.replace(ISO_TIMESTAMP, '<timestamp>');
+}

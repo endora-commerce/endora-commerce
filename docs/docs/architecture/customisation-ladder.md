@@ -387,9 +387,20 @@ it is ordered the same way: start at the bottom.
 | Rung | Mechanism | Who | Survives upgrades because |
 | --- | --- | --- | --- |
 | D0 | **Runtime custom fields** — an operator defines a field on a host entity in the admin | an operator, at run time | it is data: a definition row and a value in the host's own value bag |
-| D1 | **A side table** your module owns, keyed by the core row's id and read through your module's port | any module you own, an installed package, a deployment overlay | the table is yours; core never touches it |
+| D1 | **A side table** your module owns, keyed by the core row's id — declared in the manifest, checked at migrate and boot, readable through the host's read port | any module you own, an installed package, a deployment overlay that depends on the host | the table is yours and core never touches it; the platform checks its cascading foreign key to the host at every migrate and boot |
 | D2 | **Declared extension columns** — additive `x_<moduleId>_*` columns on an extensible core table, declared with `defineColumnExtension` | an installed module package or a deployment overlay that depends on the host | the platform generates the DDL, records it in a ledger, verifies it at every migrate and boot, and core CI holds every open extensible table to keeping them |
 | D3 | **A variant the owning module provides** — a type, a status, a configurable shape the owner already models | the owner decides; you configure it | it is the owner's own schema |
+
+**D1 is declared.** A side table is a table of your module whose one-column primary key is a
+cascading foreign key to an extensible host's id. A custom-field host table can carry one
+when its tenancy admits it. Your manifest names it in `extends`. The platform refuses a wrong key, a missing
+cascade or a tenancy decorator the host does not admit, at `migrate` and at boot. Your module
+writes its rows only through its own Commands, in the host's transaction when it uses a
+`beforeCommit` hook. Other modules read them by passing `include: ['extensions.<moduleId>']` to
+the host's read port. While your module is off its rows stay and nothing reads or writes them,
+and a hard uninstall drops the table. The rule is item 4b of
+`specs/conventions/module-migrations.md` in the repository. The worked example is on
+[Side-table extensions](./side-table-extensions.md).
 
 **D2 is narrow on purpose.** The extensible tables are exactly the custom-field
 host tables — derived from the custom-field binding registry, never a second

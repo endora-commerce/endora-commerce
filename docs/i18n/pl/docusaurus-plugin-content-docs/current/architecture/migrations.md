@@ -442,6 +442,30 @@ rdzenia którąś z nich utraci, a `check:extensible-tables` odrzuca w każdym m
 migrację właściciela rozszerzalnej tabeli, która ją przebudowuje (`drop table`, `rename to`,
 kopia przez `create table … as select`).
 
+### Deklarowanie tabeli pobocznej przy tabeli rdzenia
+
+Moduł, który trzyma swoje dane **obok** wiersza rdzenia, we własnej tabeli z jednokolumnowym
+kluczem głównym będącym kluczem obcym do identyfikatora tego wiersza, tworzy tę tabelę we
+własnej migracji, jak każdą inną. Dodatkowo wymienia ją w manifeście:
+`extends: [{ entity: 'organizations.Organization', table: '<własna tabela>' }]`. Platforma
+niczego dla niej nie generuje, ale dodaje krok weryfikacji:
+
+- **Wewnątrz transakcji migracji.** `migrate up`, `migrate fresh` i `install` cyklu życia
+  sprawdzają każdą zadeklarowaną tabelę poboczną jednym zapytaniem do katalogu, po migracjach
+  przebiegu i po sprawdzeniu kolumn rozszerzeń. Tabela musi istnieć, jej klucz główny musi być
+  kluczem obcym do klucza głównego gospodarza, a ten klucz musi mieć `on delete cascade`.
+  Naruszenie wycofuje cały przebieg.
+- **Przy starcie.** To samo zapytanie wykonuje się w trybie tylko do odczytu, a naruszenie
+  powstrzymuje start backendu.
+- **Tabele niezadeklarowane.** Zapytanie zgłasza też tabele o takim kształcie, których nikt nie
+  zadeklarował. W tym wydaniu tabela mapowana przez encję modułu daje ostrzeżenie, a w
+  następnym wydaniu zostanie odrzucona.
+
+Klucz obcy nie jest zapisem do obcej tabeli, więc opisany niżej strażnik go przepuszcza.
+Odinstalowanie modułu z `--hard` wykonuje jego własne `down()`, które usuwa jego własną tabelę.
+Reguła to punkt 4b pliku `specs/conventions/module-migrations.md` w repozytorium. Przewodnik z
+działającym modułem jest na stronie [Rozszerzenia przez tabele poboczne](./side-table-extensions.md).
+
 ### Strażnik obcego schematu
 
 Każda migracja dostarczana przez zainstalowany pakiet wykonuje się wewnątrz strażnika platformy.

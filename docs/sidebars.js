@@ -45,6 +45,7 @@ const sidebars = {
         'architecture/customisation-ladder',
         'architecture/contract-surface',
         'architecture/schema-extensions',
+        'architecture/side-table-extensions',
         'architecture/permissions',
         'architecture/pim-connector',
       ],
