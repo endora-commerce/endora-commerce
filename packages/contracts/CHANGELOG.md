@@ -1,5 +1,468 @@
 # @endora-commerce/contracts
 
+## 0.113.0
+
+### Minor Changes
+
+- 0fcda96: Each entry of `CUSTOM_FIELD_HOST_BINDINGS` now names its aggregate's write port in a new
+  `aggregatePort` field (`specs/186-aggregate-ports/`, issue #1821): `organizationCommandPort`,
+  `customerAccountCommandPort`, `orderCommandPort`, `quoteRequestCommandPort`,
+  `catalogProductCommandPort`, `catalogCategoryCommandPort`, `opportunityCommandPort`,
+  `projectCommandPort` and `taskCommandPort`. `CustomFieldHostBinding` gains the same required
+  member. It is a container name, the port a server-side custom-field write goes through once that
+  aggregate's port lands; it does not mean the port is registered yet. Code that only reads the
+  bindings needs no change. Code that builds a `CustomFieldHostBinding` value by hand now has to
+  supply `aggregatePort`.
+- d6ef074: `OrganizationCommandPort` (container name `organizationCommandPort`, owner `organizations`) is now the Organization aggregate's write port (issue #1821, `specs/186-aggregate-ports/`). Besides `convertToCompany` and `changeTaxId` it declares `create`, `update`, `setParent` (`{ parentId: string | null }`, `null` detaches), `approve`, `reject` (`OrganizationRejectInput`: a required `reason`, optional `notifyCustomerEmail`), `block` (`OrganizationBlockInput`), `unblock`, `delete`, `setCustomFieldValues` (a `CustomFieldMerge`), `setSalesChannels` (`OrganizationSalesChannelsUpdateBody`; an unknown channel is refused `422 UNKNOWN_SALES_CHANNEL`), `setRestrictions` (`OrganizationAllowListsReplace`), `patchRestriction` (`OrganizationAllowListKind`, `OrganizationAllowListPatch`; both answer `OrganizationRestrictions`), `setCreditInheritanceMode`, `assignSalesRep` and `unassignSalesRep`. Every method ends in `AggregateCommandOptions`: `OrganizationCommandPortOptions` is now an alias of it, so the existing two methods also accept `expectedVersion` (ignored by them) and `source`.
+
+  Deprecated since 0.113.0, removed in a later release — each delegates to its replacement and behaves as before (the one difference: `organizationWritePort.update` checks its options before the patch, so a call with both invalid lists the options errors in its 422):
+
+  - `organizationWritePort.findByTaxId(taxId)` → `organizationDetailsPort.findByTaxId(taxId)`
+  - `organizationWritePort.create(input)` → `organizationCommandPort.create(input)`
+  - `organizationWritePort.update(id, patch, { expectedVersion })` → `organizationCommandPort.update(id, patch, { expectedVersion })`
+  - `organizationCustomFieldWritePort.setCustomFieldValues(id, merge, { extensions })` → `organizationCommandPort.setCustomFieldValues(id, merge, { extensions })`
+
+- 371fb4f: `CustomerAccountCommandPort` (container name `customerAccountCommandPort`, owner `customer_accounts`) is the new CustomerAccount aggregate write port (issue #1822, `specs/186-aggregate-ports/`). It declares `create`, `createStandalone`, `updateProfile`, `block` (`{ reason?: string | null }`), `unblock`, `softDelete`, `restore`, `setCustomerGroup` (`{ customerGroupId: string | null }`), `setCustomFieldValues` (a `CustomFieldMerge`), `setSubtreeRollup` (`{ enabled }`), `promoteToOrganizationAdmin`, `markEmailVerified` (`{ verifiedAt }`), `changeRole` (`{ organizationRoleId }`), `setPreferredLanguage` (`{ language }`), `removeMember` and `anonymize`, each ending in `AggregateCommandOptions` (`expectedVersion` is ignored: an account has no version). No method takes an `actorAdminUserId`: the actor is the ambient one. Moving an account between Organizations is not on it.
+
+  `CustomerAccountReadPort` gains `listDueForAnonymization(cutoff)` and `hasDueForAnonymization(cutoff)`, moved from the lifecycle port.
+
+  Deprecated since 0.113.0, removed in a later release — each delegates to its replacement and writes the same audit entry as before:
+
+  - `customerAccountLifecycleWritePort.createStandalone(input)` → `customerAccountCommandPort.createStandalone(input)`
+  - `customerAccountLifecycleWritePort.block(id, { actorAdminUserId, reason, audit })` → `customerAccountCommandPort.block(id, { reason })`
+  - `customerAccountLifecycleWritePort.unblock(id, { actorAdminUserId, audit })` → `customerAccountCommandPort.unblock(id)`
+  - `customerAccountLifecycleWritePort.softDelete(id, { actorAdminUserId })` → `customerAccountCommandPort.softDelete(id)`
+  - `customerAccountLifecycleWritePort.restore(id, { actorAdminUserId })` → `customerAccountCommandPort.restore(id)`
+  - `customerAccountLifecycleWritePort.setCustomerGroup(id, groupId, { actorAdminUserId })` → `customerAccountCommandPort.setCustomerGroup(id, { customerGroupId: groupId })`
+  - `customerAccountLifecycleWritePort.setCustomFieldValues(id, merge)` → `customerAccountCommandPort.setCustomFieldValues(id, merge)`
+  - `customerAccountLifecycleWritePort.anonymize(id)` → `customerAccountCommandPort.anonymize(id)`
+  - `customerAccountLifecycleWritePort.listDueForAnonymization(cutoff)` / `.hasDueForAnonymization(cutoff)` → `customerAccountReadPort.listDueForAnonymization(cutoff)` / `.hasDueForAnonymization(cutoff)`
+  - `customerAccountMemberWritePort.create(input)` → `customerAccountCommandPort.create(input)`
+  - `customerAccountMemberWritePort.updateProfile(id, patch)` → `customerAccountCommandPort.updateProfile(id, patch)`
+  - `customerAccountMemberWritePort.setSubtreeRollup(id, enabled)` → `customerAccountCommandPort.setSubtreeRollup(id, { enabled })`
+  - `customerAccountMemberWritePort.promoteToOrganizationAdmin(id)` → `customerAccountCommandPort.promoteToOrganizationAdmin(id)`
+  - `customerAccountMemberWritePort.markEmailVerified(id, verifiedAt)` → `customerAccountCommandPort.markEmailVerified(id, { verifiedAt })`
+
+  The Organization moves (`setOrganization`, `detachToPersonalOrganization`, `attachToOrganization`) are not deprecated here.
+
+- 7db432c: **Breaking change** (issue #1823): `OrderReadPort` gains a **required** method on a published interface (owner ruling on #1983, applied to the same case).
+
+  `OrderCommandPort` (container name `orderCommandPort`, owner `orders`) is the Order aggregate's write port (issue #1823, `specs/186-aggregate-ports/`): `applyStatus(id, { to, reason? }, options?)` answering an `OrderTransitionOutcome`, `applyPaymentStatus(id, { to: 'paid' | 'refunded' }, options?)`, `setCustomFieldValues(id, merge, options?)` (a `CustomFieldMerge`), `addComment(id, OrderCommentInput, options?)` and `setExternalReference(id, system, value, options?)`, each ending in `AggregateCommandOptions`. New types `OrderStatusTransitionInput`, `OrderPaymentStatusTransitionInput` and `OrderCommentInput`. `OrderReadPort` gains `isTerminal(orderId)`, and `OrderRecord` gains `payer` (`OrderPayer | null`, optional on the type) — a test double that implements `OrderReadPort` in full needs the new method.
+
+  Deprecated since 0.113.0, removed in a later release — each delegates to its replacement:
+
+  - `orderTransitionPort.applyStatus({ orderId, to, actor, reason })` → `orderCommandPort.applyStatus(orderId, { to, reason }, { source })`. The input `actor` is no longer recorded: the audit entry names the ambient actor, and `actor.source` is recorded as the entry's `source`.
+  - `orderTransitionPort.isTerminal(orderId)` → `orderReadPort.isTerminal(orderId)`
+  - `orderExternalReferencePort.set(orderId, system, value)` → `orderCommandPort.setExternalReference(orderId, system, value)`
+
+  `orderPaymentStatusApplyPort` (the settlement's write on the caller's transaction) is not deprecated.
+
+  **Upgrading to 0.113.0:** code that calls `orderReadPort` needs no change. Code that implements `OrderReadPort` in full (a test double, a fake read port typed as `OrderReadPort`) fails to type-check until it adds `isTerminal(orderId)`. Nothing changes at run time for code that already type-checks.
+
+- 1837f4d: New `QuoteRequestCommandPort` (issue #1824, container name `quoteRequestCommandPort`, owner `quote_requests`): the QuoteRequest aggregate's write port for server-side code — `create`, `update`, `setCustomFieldValues`, `assign`, `approve`, `cancel` and `sendDocument`. Each takes the matching admin route's body type (`AdminCreateQuoteRequest`, `AdminPatchQuoteRequest`, `AdminApproveQuoteRequest`, `QuoteRequestPdfSendRequest`, …) and answers a `QuoteRequestRecord` (`sendDocument`: a `QuoteRequestPdfSendResult`). The buyer's own transitions are deliberately not on it.
+
+  Also new, shared by every aggregate write port (`specs/186-aggregate-ports/`): `AggregateCommandOptions` — the optional last parameter, with `extensions`, `expectedVersion` and `source` — the `aggregateCommandSourceSchema` a `source` code must match, and `CustomFieldMerge`, the read-modify-write a `setCustomFieldValues` takes.
+
+  `RfqCreatedByAdminEventPayload.adminUserId` widens from `string` to `string | null`: `rfq.created_by_admin.v1` names no administrator when a worker creates the quote through the port under `withSystemScope`. A subscriber that reads `adminUserId` handles `null`.
+
+- 5952a86: New `CatalogProductCommandPort` (container name `catalogProductCommandPort`, owner `catalog`) — the Product aggregate's write port (issue #1825, `specs/186-aggregate-ports/`): `create`, `update` (`CatalogProductUpdateInput`, the admin `PATCH` body without `version`), `archive`, `restore`, `delete`, `createVariant`, `updateVariant`, `deleteVariant`, `setCustomFieldValues` (a `CustomFieldMerge` over the product's `attributeValues`) and `applyScopedValues` (`ProductScopedWriteInput` → `ProductScopedWriteResult`). New `CatalogAttributeCommandPort` (`catalogAttributeCommandPort`) for attribute definitions: `create`, `update`, `delete`, `addOption`, `updateOption`, `deleteOption`. Every method ends in `AggregateCommandOptions`. The option inputs of the attribute writes are now named types, `CatalogAttributeOptionCreateInput` and `CatalogAttributeOptionPatch` (the same shapes as before).
+
+  Deprecated since 0.113.0, removed in a later release — each delegates to its replacement and behaves as before:
+
+  - `catalogProductWritePort.createProduct(req, auditCtx)` → `catalogProductCommandPort.create(req)` (`auditCtx` was never read)
+  - `catalogProductWritePort.updateProduct(id, { …patch, version })` → `catalogProductCommandPort.update(id, patch, { expectedVersion: Number(version) })`
+  - `catalogProductWritePort.createVariant` / `updateVariant` / `deleteVariant` → `catalogProductCommandPort.createVariant` / `updateVariant` / `deleteVariant`
+  - `catalogProductWritePort.createAttribute(req)` → `catalogAttributeCommandPort.create(req)`
+  - `catalogProductWritePort.updateAttributeByIdOrKey(idOrKey, req)` → `catalogAttributeCommandPort.update(idOrKey, req)`
+  - `catalogProductWritePort.addAttributeOption` / `patchAttributeOption` → `catalogAttributeCommandPort.addOption` / `updateOption`
+  - `catalogProductWritePort.listAttributes()` / `listAttributesByFlag(flag)` → `catalogAttributeReadPort.listAll()` / `listByFlag(flag)` (`isRequired` and `isMassEditable` are not read-port flags: filter `listAll()`)
+  - `catalogProductScopeWritePort.applyScopes(id, input, { source })` → `catalogProductCommandPort.applyScopedValues(id, input, { source })` (the new method accepts any `source` code of `aggregateCommandSourceSchema`, not only a registered module id)
+
+- 2bb1397: `CatalogCategoryCommandPort` (container name `catalogCategoryCommandPort`, owner `catalog`) is the Category aggregate's write port (issue #1826, `specs/186-aggregate-ports/`). It declares `create`, `update`, `move` (`CategoryMoveInput`: `{ parentId: string | null; position?: number }`, `position` being the sort order), `delete`, `setCustomFieldValues` (a `CustomFieldMerge`) and `setInventoryThresholds`, each ending in `AggregateCommandOptions` (`expectedVersion` is ignored: a category has no version). `setInventoryThresholds` answers the `CatalogCategoryRecord` rather than `void`.
+
+  Deprecated since 0.113.0, removed in a later release — each delegates and writes the same entries:
+
+  - `catalogCategoryWritePort.listAll()` → `catalogCategoryReadPort.listAll({ liveOnly: true })`
+  - `catalogCategoryWritePort.create(input)` → `catalogCategoryCommandPort.create(input, options?)`
+  - `catalogCategoryWritePort.update(id, input)` → `catalogCategoryCommandPort.update(id, input, options?)`
+  - `catalogCategoryWritePort.setInventoryThresholds(id, patch)` → `catalogCategoryCommandPort.setInventoryThresholds(id, patch, options?)`
+
+  The new `create` and `update` check their input against the admin endpoint's schema (`422 VALIDATION_FAILED`); the deprecated ones keep accepting what they accepted.
+
+- 51bfa47: New `OpportunityCommandPort` (issue #1827, container name `opportunityCommandPort`, owner `crm`): the Opportunity aggregate's write port for server-side code — `create`, `update`, `setCustomFieldValues`, `assign`, `transition`, `setTags`, `link`, `unlink`, `addComment` and `delete`. Each takes the matching admin route's body type (`CreateOpportunityRequest`, `UpdateOpportunityRequest`, `CreateOpportunityLinkRequest`, `CreateOpportunityCommentRequest`, …) and `AggregateCommandOptions` last; `transition` takes the new `OpportunityTransitionInput` and answers an `OpportunityTransitionOutcome`.
+
+  `OpportunityRecord` gains `customFieldValues?: Record<string, unknown>`, always filled by `crm` — optional on the type so a record your own test double builds keeps compiling.
+
+  **Deprecated:** `OpportunityTransitionPort.applyStatus` (since 0.113.0, removed in 0.114.0). Replace
+
+  ```ts
+  await lazyPort<OpportunityTransitionPort>(ctx, 'opportunityTransitionPort').applyStatus({
+    opportunityId,
+    to,
+    actor,
+    reason,
+  });
+  ```
+
+  with
+
+  ```ts
+  await lazyPort<OpportunityCommandPort>(ctx, 'opportunityCommandPort').transition(
+    opportunityId,
+    { to, reason },
+    { source: 'your-module' },
+  );
+  ```
+
+  The outcome is the same; the actor is the ambient one instead of the `actor` you passed.
+
+- 664454a: **Breaking change** (issue #1828): `ProjectRecord` gains three **required** members on a published type (owner ruling on #1983, applied to the same case).
+
+  `ProjectCommandPort` (container name `projectCommandPort`, owner `projects`) is the Project aggregate's write port (issue #1828, `specs/186-aggregate-ports/`). It declares `create` (`CreateProjectBody`), `update` (`ProjectUpdatePatch`: title, description, value, start date), `setCustomFieldValues` (a `CustomFieldMerge`), `setOrganizations`, `setMembers`, `moveToStage`, `close` (`ProjectCloseInput`), `reopen`, `link` (answers `{ linkId }`), `unlink`, `addComment` (answers `{ commentId }`) and `delete`, each ending in `AggregateCommandOptions`. `expectedVersion` names the token the operation's admin route checks — the Project's `version`, or its `configurationVersion` on `setOrganizations` and `setMembers` — and a stale one is refused `409 PROJECT_CHANGED`. `create` and `addComment` need an administrator behind the call (`withSystemScopeActingFor`) and are refused `403 FORBIDDEN` without one.
+
+  `ProjectRecord` gains three members, always filled by `projects`: `customFieldValues` (the stored custom-field values, every field included), `version` and `configurationVersion`. A test double that builds a `ProjectRecord` by hand adds them.
+
+  Nothing is deprecated: Projects published a read port only.
+
+  **Upgrading to 0.113.0:** code that reads a `ProjectRecord` needs no change. Code that builds one by hand (a test double, a fake read port) fails to type-check until it adds `customFieldValues`, `version` and `configurationVersion`. Nothing changes at run time for code that already type-checks.
+
+- c829c9d: **Breaking change** (issue #1829): `TaskRecord` gains a **required** member on a published type (owner ruling on #1983, applied to the same case).
+
+  `TaskCommandPort` (container name `taskCommandPort`, owner `tasks`) is the Task aggregate's write port (issue #1829, `specs/186-aggregate-ports/`). It declares `create` (`CreateTaskBody`), `createMany`, `update` (`TaskUpdatePatch`: title, description, due date and time, start date, context), `setParent`, `setPriority`, `setTags`, `setAssignees` (`TaskAssigneesChange`: `{ set }` or `{ add, remove }`), `setPrivate`, `setStatus` (`TaskStatusMove`: `{ to, from? }`), `setCustomFieldValues` (a `CustomFieldMerge`), `publish`, `relate` and `unrelate` (the other Task's id), `link` (answers `{ linkId }`), `unlink`, `addReminder` (answers `{ reminderId }`), `addComment` (answers `{ commentId }`), `delete` and `deleteInContext`, each ending in `AggregateCommandOptions` and each running exactly one Command (`createMany` and `deleteInContext`: one per Task). `expectedVersion` is ignored: a Task has no version. `create`, `createMany`, `publish`, `relate`, `link`, `addReminder` and `addComment` need an administrator (and `setPrivate` the Task's Creator) behind the call (`withSystemScopeActingFor`) and are refused `403 FORBIDDEN` without one.
+
+  `TaskRecord` gains `customFieldValues`, the stored custom-field values with every field included, always filled by `tasks`. A test double that builds a `TaskRecord` by hand adds it.
+
+  Deprecated since 0.113.0, removed in a later release. Each delegates to its replacement and writes the same audit entries as before:
+
+  - `taskWritePort.createMany({ context, tasks })` → `taskCommandPort.createMany({ context, tasks })`
+  - `taskWritePort.deleteInContext({ contextType, contextId })` → `taskCommandPort.deleteInContext({ contextType, contextId })`
+
+  Rename the manifest edge from `taskWritePort` to `taskCommandPort` when you move.
+
+  **Upgrading to 0.113.0:** code that reads a `TaskRecord` needs no change. Code that builds one by hand (a test double, a fake read port) fails to type-check until it adds `customFieldValues`. Nothing changes at run time for code that already type-checks.
+
+- 16901b6: **Breaking change** (issue #1983): `CustomFieldHostBinding.entityClassName` is a new **required**
+  field on a published type (owner ruling on #1983, option B).
+
+  **Side-table entity extensions: the manifest declaration** (issue #1834, `specs/187-side-table-extensions/`). `ModuleManifestSchema` accepts an optional `extends: EntityExtensionDeclaration[]` — at most 16 entries of `{ entity: '<ownerModuleId>.<EntityClassName>', table: '<own table>' }` (`EntityExtensionDeclarationSchema`; `table` is a lower-case identifier of at most 63 bytes, no extra keys). A module declares each table it owns whose single-column primary key is a cascading foreign key to an extensible host's primary key, for example `extends: [{ entity: 'organizations.Organization', table: 'acme_erp_organization_links' }]`; the platform verifies it at `migrate` and at boot. `defineModuleManifest` refuses one table listed twice (`duplicate-table`). Absent means the module extends no host, and nothing changes for it.
+
+  `CustomFieldHostBinding` gains `entityClassName`, the class name of the entity mapping each host table (`Organization`, `CustomerAccount`, `Order`, `QuoteRequest`, `Product`, `Category`, `CrmOpportunity`, `Project`, `Task`); every entry of `CUSTOM_FIELD_HOST_BINDINGS` carries it. Code that builds a `CustomFieldHostBinding` by hand must add the field.
+
+  **Upgrading to 0.113.0:** an instance or package that only reads `CUSTOM_FIELD_HOST_BINDINGS`
+  needs no change. One that constructs or spreads a `CustomFieldHostBinding` object of its own (a
+  test double, a custom host table) fails to type-check until each such object gains
+  `entityClassName`, the class name of the MikroORM entity that maps its `table`. Nothing changes
+  at run time for code that already type-checks.
+
+- 21c6326: `CatalogProductReadPort.findById`, `findByIds`, `findBySku`, `findBySkus` and `listAll` accept `EntityExtensionReadOptions` beside their `CatalogProductLookupOptions`, and `CatalogCategoryReadPort.findById`, `findByIds`, `listAll` (beside `liveOnly`), `findBySlug` and `ancestorsOf` (a trailing `options?`); each returns `WithEntityExtensions<…>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `catalog.Product` / `catalog.Category` to the records the lookup answered — after `liveOnly` / `activeOnly`, so a product or category the narrowing excludes never reaches a loader; `ancestorsOf` loads its whole chain at once — through the platform's `entityExtensionReads`. `CatalogProductReadService`'s options gain an optional `extensionReads`, and `CatalogCategoryReadService` an optional second constructor argument. Additive: without `include` every method answers exactly what it answered before.
+- d840c69: **Side-table extensions on read ports: the include family** (issue #1835, `specs/187-side-table-extensions/` B1). New `EntityExtensionIncludeSchema` (`extensions.<moduleId>`), `EntityExtensionInclude`, `ENTITY_EXTENSION_INCLUDE_MAX` (8), `EntityExtensionReadOptions` (`{ include?: readonly EntityExtensionInclude[] }`), `WithEntityExtensions<R>` (a host record with an optional `extensions` map, one `T | null` value per present included module) and `entityExtensionModuleOf`. `ERROR_CODES` gains `ENTITY_EXTENSION_UNCLAIMED` (422): an `include` no composed module's loader serves for the host, refused before any loader runs, `details: [{ path: 'extensions.<moduleId>', issue: 'unclaimed' }]`. Additive: nothing changes for a caller that passes no `include`.
+- 77387fc: `OpportunityReadPort.findById`, `findByDocument`, `listOpenForOrganization`, `findByIds` and `search` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<OpportunityRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `crm.CrmOpportunity` to the Opportunities found under the caller's scope, through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- ca23912: `CustomerAccountReadPort.findById` and `findByIds` accept `include` beside their lookup options (`CustomerAccountLookupOptions & EntityExtensionReadOptions`), and `searchByEmail` and `listAll` a trailing `options?: EntityExtensionReadOptions`; each returns `WithEntityExtensions<CustomerAccountRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `customer_accounts.CustomerAccount` through the platform's `entityExtensionReads`, on the port's own entity manager. Additive: without `include` every method answers exactly what it answered before.
+- 77387fc: `OrderReadPort.findById`, `findByIdForCustomer`, `findByIds` and `listAll` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<OrderRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `orders.Order` to the orders found under the caller's scope, through the platform's `entityExtensionReads`: a loader is handed only the orders the port already returned, so an order of an Organization the caller may not reach never reaches it. Additive: without `include` every method answers exactly what it answered before.
+- 76b51f4: `OrganizationDetailsPort.findById`, `findByIds`, `searchByName` and `findByTaxId` accept a trailing `options?: EntityExtensionReadOptions` (`findByTaxId` merges it with `includeDeleted`) and return `WithEntityExtensions<OrganizationRecord>` (`specs/187-side-table-extensions/` B1, FR-058). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `organizations.Organization` through the platform's `entityExtensionReads`, on the port's own entity manager. Additive: without `include` every method answers exactly what it answered before.
+- ca23912: `ProjectReadPort.findById`, `findByRecord`, `findByIds` and `search` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<ProjectRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `projects.Project` to the Projects `ProjectAccess` lets the caller see — a hidden Project never reaches a loader — through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- ca23912: `QuoteRequestReadPort.findById`, `findByBusinessId` and `findByIds` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<QuoteRequestRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `quote_requests.QuoteRequest` to the quotes found under the caller's scope, through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- 21c6326: `TaskReadPort.findById`, `findByIds`, `search`, `listInContext` and `listOpenInContext` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<TaskRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `tasks.Task` to the Tasks the caller may see — after the whole visibility predicate, so another administrator's private Task never reaches a loader — through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- 4a2d43b: New `PROMOTION_HOOKABLE_ACTIONS` (issue #1844): the refs a hook author registers against to take part in `promotions`' writes — `create` (`promotion.create`), `update` (`promotion.update`), `createCoupon` (`coupon.create_single`) and `generateCouponBatch` (`coupon.generate_batch`), each offering `beforeCommit` and `afterCommit`. Their data types are exported too: `PromotionHookSummary`, `PromotionCreateHookData`, `PromotionUpdateHookData` (with `changedFields` and `activationChange`), `CouponCreateSingleHookData`, `CouponGenerateBatchHookData`, and the outbox types `PromotionCreateOutbox`, `PromotionUpdateOutbox`, `CouponCreateSingleOutbox` and `CouponGenerateBatchOutbox`. Also new: `promotionUsageLimitScopes(limits)` and the `PromotionUsageLimitScope` type, which name the usage caps a promotion sets without their limits.
+- ddc7558: **Projects declare eight hookable actions** (issue #1845), so a deployment's overlay module or an installed package can take part in a Project write through a command hook: `projects.project.create`, `.update`, `.custom_fields_update`, `.organization_add`, `.organization_remove`, `.stage_move`, `.close` and `.reopen`, each for both phases (`beforeCommit` inside the write's transaction, with a veto that rolls it back; `afterCommit` through the platform's outbox).
+
+  `@endora-commerce/contracts` exports the refs as `PROJECT_HOOKABLE_ACTIONS` (`create`, `update`, `customFieldsUpdate`, `organizationAdd`, `organizationRemove`, `stageMove`, `close`, `reopen`) and their data types (`ProjectCreateHookData`, `ProjectUpdateHookData`, `ProjectCustomFieldsUpdateHookData`, `ProjectOrganizationHookData`, `ProjectStageMoveHookData`, `ProjectCloseHookData`, `ProjectReopenHookData`, and an `…Outbox` alias of each). Hook data and outbox rows carry ids, codes and field names only — `changedFields` and `changedCustomFields` name what changed, never its value; the title, description, value, custom-field values, Stage names and the loss comment are not in them. An Organization add or remove names the Organization as `targetOrganizationId`. No project outbox row is pinned to an Organization, because a project has none of its own; handlers run in system scope.
+
+  A hook module registers against these refs and lists `projects` in its manifest `dependencies`. Nothing changes for a deployment that registers no hook. No route or port passes `extensions` to these Commands yet.
+
+- 9ba6c77: An overlay module that owns tables now has a visible lifecycle and a place in the divergence
+  report (issue #1851, `specs/190-overlay-full-modules/` FR-045 – FR-047).
+
+  - **`module:status` lists a module's migrations.** `module:status <id>` prints the migrations the
+    module owns under its row. Each one shows its class name, its origin (`core`, `external` for an
+    installed package, `overlay`, `generated`) and whether the database has applied it or it is
+    still pending. With `--json`, every row carries the same list as `migrations`. The listing comes
+    from the order `migrate` runs and the ownership `module:uninstall --hard` reverts by, so it shows
+    exactly what a hard uninstall would revert. A host passes that order through the new optional
+    `OperatorRuntime.migrations`. `instanceOperatorRuntime` passes the instance's own order, so an
+    instance's `module:status` lists its overlay modules' migrations with no change to its wiring.
+    A runtime without it lists no migrations, as before.
+  - **`column-extension` divergence kind.** `DivergenceKind` in `@endora-commerce/contracts` gains
+    `'column-extension'`. `DivergenceDetail` gains its detail, which carries `dataRung: 'D2'` and
+    the physical `x_*` columns. `endora generate` records one entry for each
+    `defineColumnExtension(…)` call in an overlay module, keyed
+    `column-extension:<module>:<host>`. The entry's subject is the host table and its owner is the
+    module that owns the host. Like every other kind, it needs a sentence in the deployment's
+    `divergence.ts` `reasons`. A host it cannot read as a literal is reported as `computed-subject`,
+    and a table that is not an extensible host as `unowned-subject`. An exhaustive `switch` over
+    `DivergenceKind` needs one more case.
+  - **An overlay module's own tables are not a divergence.** The report's `notRecorded` boundary
+    now names "an overlay module's own entities and migrations". After upgrading, run
+    `endora generate` to re-render `divergence.generated.md` and `.json`. The re-rendered files
+    carry the new boundary line and the new kind in `recorded`.
+
+- d47ec87: Command middleware declarations (`specs/189-command-middleware/`, issue #1840). `ModuleManifest` gains an optional `commandMiddleware: { id, phase: 'admit' | 'observe', actions: '*' | string[], timeoutMs? }[]`, validated by the new `CommandMiddlewareDeclarationSchema`; `defineModuleManifest` applies `assertCommandMiddlewareRules` (one id declared twice, a `timeoutMs` above `COMMAND_ADMIT_TIMEOUT_MAX_MS` / `COMMAND_OBSERVE_TIMEOUT_MAX_MS`, a duplicate or covered filter entry) and now refuses a manifest that carries an `origin` key, which a module cannot declare. New exports: `COMMAND_MIDDLEWARE_PHASES`, the time-limit constants, `COMMAND_OBSERVE_MAX_IN_FLIGHT`, `commandActionFilterRe`, `commandActionFilterMatches`, `commandActionFiltersOverlap`, and `MODULE_ORIGINS` / `ModuleOrigin` (`core`, `deployment`, `package`), the derived trust tier of a composed module. `DivergenceKind` gains `'command-middleware'` with its detail, and `DeploymentDivergenceDeclarationSchema` gains an optional `commandMiddlewareOrder: string[]` (two or more module ids). The declaration schema is strict, so a `divergence.ts` that writes `commandMiddlewareOrder` is refused by an older platform — which is correct, since that platform would run without the order. `ERROR_CODES` gains `COMMAND_ADMISSION_TIMEOUT`, `COMMAND_ADMISSION_FAILED` and `COMMAND_MIDDLEWARE_REENTRY`.
+- 130825d: States the four guard seams once (`specs/189-command-middleware/`, issue #1841; D-296). New exports: `GUARD_SEAM_REGISTRATIONS` (`['commandBus', 'auditLogService', 'eventBus', 'emFactory']`), the `GuardSeamRegistration` type, `isGuardSeamRegistration(name)` and `guardSeamReplacementFor(name)`, which returns what to use instead of decorating that seam. The platform's deprecation warning and the CLI's `deprecated-decoration` finding both read them; an overlay's decoration of a guard seam is deprecated in 0.113.0 and refused from 0.114.0.
+- a3e5547: `CustomerAccountAdminSearchCriteria` gains an optional `customFieldCondition` (issue #1903): a
+  `CustomFieldListFilterCondition` built by `custom_fields`' `customFieldListFilterPort` for the
+  `customer` entity type. `customerAccountAdminSearchPort.search()` intersects it with its own
+  tenant-scoped statement, so the page and the total narrow to the accounts that match, and a
+  sales representative's reach is unchanged. Absent or `null` narrows nothing, so existing callers
+  are unaffected.
+- 3a15aa6: A Line items table column can print its value as a link (issue #1904). New `documentCellLink(link, field, item)` answers the absolute `http(s)` address a cell links to, or `null` for plain text; the PDF renderer and the editor canvas both ask it. `DocumentFieldDefinition` gains the optional `linkPath` — the field of the same collection holding the page this field links to — and `documentFieldDefinitionSchema` accepts it. `itemsTableColumnSchema` gains `link` (a boolean, `'true'` / `'false'` as Puck stores it), defaulting to `false`, so a layout saved before it prints unchanged. `quoteRequestDocumentDataSchema`'s lines gain `productUrl` (a string or `null`, defaulting to `null`), the product's storefront page.
+- 4ca3caf: `OpportunityReadPort` and `ProjectReadPort` gain `listNotes(query)` (issue #1905), so a module can list the notes of many opportunities and projects — for a cross-record notes list or an export — without reading another module's tables. The query takes an optional `organizationId`, `authorAdminUserId`, `createdFrom` (included) and `createdBefore` (excluded), a `cursor` and a `limit` of at most `OPPORTUNITY_READ_PORT_NOTES_MAX` / `PROJECT_READ_PORT_NOTES_MAX` (100). The answer is `{ items, nextCursor }`, oldest first; pass `nextCursor` back as `cursor` for the next page, and it is `null` on the last. Each item is an `OpportunityNoteRecord` (`id`, `opportunityId`, `organizationId`, `author { id, name }`, `body`, `createdAt`, `editedAt`) or a `ProjectNoteRecord` (the same with `projectId` and the Project's `organizationIds`). Only notes are listed, never messages or deleted notes, and only under the caller's reach, as for every other method of each port; the notes of an organization's projects are those of every project linked to it. A cursor the port did not issue, or an invalid `Date`, is refused with 422 `VALIDATION_FAILED`. Adding a method is compatible for a caller; a test double typed as either port must now implement it.
+- 4ca3caf: Two admin zones are new on the Project detail screen (issue #1905): `project.detail.after`, the stack of cards the screen ends with, and `project.detail.sidebar`, a sidebar card beside the tabs whose every contribution is a section. Both carry `ProjectDetailZoneProps` — `{ projectId }` and nothing else — exported by `@endora-commerce/contracts`. A module adds a panel with `zoneComponent('project.detail.after', …)` or `zoneComponent('project.detail.sidebar', …)`; the sidebar is drawn only while something fills it, and with the contributor switched off, or for a reader without its permission, the screen is exactly the one without the zones. There is no `project.detail.tabs`: the Project's tab strip takes no contributed tab.
+- 85bc834: **`quote_requests` declares the buyer's two submissions hookable** (issue #1906): `QUOTE_REQUEST_HOOKABLE_ACTIONS.create` (`quote_request.create`, the buyer's create — which is the submission) and `QUOTE_REQUEST_HOOKABLE_ACTIONS.resubmit` (`quote_request.resubmit`, _Submit again_), object type `quote_request`, each for both phases (`beforeCommit` inside the write's transaction, with a veto that rolls it back; `afterCommit` through the platform's outbox).
+
+  New types: `QuoteRequestCreateOutbox` — `quoteRequestId`, `organizationId` (also the row's routing), `customerAccountId`, `salesChannelId`, `assignedAdminUserId` and `itemCount`, ids and counts only — and `QuoteRequestResubmitOutbox`, the same plus `sourceQuoteRequestId`. Their `beforeCommit` data, `QuoteRequestCreateHookData` and `QuoteRequestResubmitHookData`, add `QuoteRequestAssignInWrite`'s `assign(adminUserId)`, through which a hook makes an administrator the new request's assignee inside the write.
+
+  New error code `RFQ_ASSIGNEE_NOT_ELIGIBLE` (422, owned by `quote_requests`, token `submission`): the administrator named as a quote request's assignee is not active, does not hold `rfqs:handle` or does not reach the request's Organization. `QuoteRequestCommandPort.assign` now answers it for such a target; its JSDoc says so, and that its actions are not the hookable ones.
+
+- 3086641: Organization merge, admin stage (issue #1907, `specs/192-organization-merge/`).
+
+  - `organizationMergeViewSchema` / `OrganizationMergeView`: a merge as the admin routes answer it —
+    `RecordMergeRecord` plus `survivorName`, `loserName` and `actorName` (each `string | null`).
+    `organizationMergeRecordResponseSchema` and `organizationMergeListResponseSchema` now carry it;
+    the fields are additive.
+  - `MergeHostImplementation.onStateChanged?(change)` with the new `RecordMergeStateChange`
+    (`mergeId`, `hostType`, `survivorId`, `loserId`, `state`): optional; the platform's runner calls
+    it after a merge stops in `needs_attention` or completes, so the host can tell people.
+
+- 533f9f8: Organization merge participants and the membership move (issue #1907, `specs/192-organization-merge/`).
+
+  - `ERROR_CODES.RECORD_MERGE_BUSY` and `RECORD_MERGE_ERROR_CODES.BUSY` (409, retryable): a merge cannot
+    start while a participant has business in flight for the duplicate — today an unsettled order
+    placement intent or a gateway payment still at the provider.
+  - New `customer-accounts.membership.ts`: `MembershipPort` (container name `membershipPort`, owner
+    `customer_accounts`) with `changeOrganization(input)` and `changeCommand(input)`,
+    `MembershipChangeInput` (optional `merge: { mergeId, fromOrganizationId }` selects the mode
+    `merge`), `MembershipChangeResult`, `MembershipChangeMode` (`move`, `detach_to_personal`,
+    `merge`), `membershipChangeSourceSchema`, `MEMBERSHIP_CHANGE_SOURCES` (with `record_merge`),
+    the hookable action `CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.changeOrganization`
+    (`customer_account.organization.change`, both phases) with its hook and outbox data, and the event
+    `CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT` (`customer_account.organization_changed.v1`). This is
+    the part of `specs/191-membership-join-requests/`' port the merge needs; `detachToPersonal`
+    follows with #1831. A hook switching on `mode` treats an unknown value as a move.
+  - `SearchReindexPort` gains `reindexProducts(productIds)`. A consumer that implements the interface
+    itself (a test double) adds the method.
+
+- b6bb058: The Project merge's shapes (issue #1907, `specs/192-organization-merge/` US6):
+
+  - New `projects.merge.ts`, exported from the barrel: `PROJECT_MERGE_ERROR_CODES`,
+    `PROJECT_MERGE_FIELD_CODES`, the admin bodies and responses (`projectMergePreviewBodySchema`,
+    `projectMergeStartBodySchema`, `projectMergeVersionBodySchema`, `projectMergeListQuerySchema`,
+    `projectMergeViewSchema`, …), `ProjectMergeStartInput`, `PROJECT_MERGE_EVENTS` with
+    `project.merged.v1` (`ProjectMergedEventV1`) and `PROJECT_WEBHOOK_EVENT_TYPES`.
+  - `ERROR_CODES.PROJECT_MERGED` and `PROJECTS_ERROR_CODES` gain `PROJECT_MERGED`.
+  - `ProjectReadPort` gains `previewMerge`, `resolveMerged` and `getMerge`; `ProjectRecord` gains
+    `mergedIntoProjectId`, `mergedAt` and `mergeId` (`null` on a live Project). A type implementing
+    the port or building a record must add them.
+  - `ProjectDetailSchema` gains the optional `mergedIntoProjectId`, `mergedAt` and `mergeId`.
+  - `PROJECT_HOOKABLE_ACTIONS.mergeStart` (`projects.project.merge.start`, both phases) with
+    `ProjectMergeStartHookData` / `ProjectMergeStartOutbox`.
+  - `ProjectMergeHostContext` and `projectMergeStageMap`: the loser's Stage → survivor's Stage map the
+    Project host writes in its `structure` phase, read by the `tasks` participant.
+  - The Project merge preview is `projectMergePreviewSchema` (`ProjectMergePreview`): the platform's,
+    with `organizationsGainingAccess` (`{ id, name }[]`), the loser's Organizations the survivor gains.
+    The start body and `ProjectMergeStartInput` take `acknowledgedOrganizationIds`; a start that does
+    not confirm each is refused `422 PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED`
+    (`ERROR_CODES`, `PROJECTS_ERROR_CODES`, `PROJECT_MERGE_ERROR_CODES.ORGANIZATION_ACCESS_UNCONFIRMED`).
+
+- 9c4ffea: Record merge vocabulary and the Organization merge shapes (issue #1907, `specs/192-organization-merge/`).
+
+  - New `record-merge.ts`: the host types, phases, merge and step states, dispositions
+    (`MERGE_DISPOSITIONS`, `mergeDispositionMoves`), `RECORD_MERGE_ERROR_CODES`, the queue and channel
+    names, `recordMergeScopeReason` / `mergeIdOfScopeReason`, the manifest `merge` schema
+    (`moduleMergeDeclarationSchema`), the participant contract (`MergeParticipant`, `MergeStepInput`,
+    `MergeParticipantPreview`, `MergeHostImplementation`, `HostMergePreview`), the served shapes
+    (`recordMergePreviewSchema`, `recordMergeRecordSchema`), and the coverage analysis
+    `analyseMergeCoverage` with its population rule `isHostReferenceProperty`.
+  - `ModuleManifest` gains an optional `merge` block (`hosts`, `participates`). Existing manifests are
+    unaffected.
+  - New `organizations.merge.ts`: `ORGANIZATION_MERGE_FIELD_CODES`, the admin bodies and responses
+    (`organizationMergePreviewBodySchema`, `organizationMergeStartBodySchema`,
+    `organizationMergeVersionBodySchema`, `organizationMergeListQuerySchema`, …),
+    `OrganizationMergeStartInput`, `OrganizationMergeHostContext` / `organizationMergeRoleMap`, the
+    event `ORGANIZATION_MERGE_EVENTS.MERGED` (`organization.merged.v1`, `OrganizationMergedEventV1`) and
+    `ORGANIZATION_WEBHOOK_EVENT_TYPES`.
+  - `OrganizationDetailsPort` gains `previewMerge`, `resolveMerged` and `getMerge`. A consumer that
+    implements the interface itself (a test double) adds the three methods.
+  - `OrganizationRecord` and `adminOrganizationSchema` gain optional `mergedIntoOrganizationId`,
+    `mergedAt` and `mergeId`.
+  - `ORGANIZATION_HOOKABLE_ACTIONS.mergeStart` (`organization.merge.start`, both phases) with
+    `OrganizationMergeStartHookData` / `OrganizationMergeStartOutbox`.
+  - `MergeParticipantPreview` and `recordMergePreviewSchema`'s participants carry an optional
+    `deletedCounts`: of `counts`, the soft-deleted rows, which move too but are shown apart.
+  - `MERGE_CONFLICT_UNRESOLVABLE` — the conflict `resolution` that refuses a start (FR-026).
+  - `ERROR_CODES` gains the ten `RECORD_MERGE_*` codes and `ORGANIZATION_MERGE_PERSONAL`,
+    `ORGANIZATION_MERGE_TREE_INVALID` and `ORGANIZATION_MERGED`.
+  - A `merge.participates` entry takes an optional `freeze: 'orm' | 'guarded'` (`MERGE_FREEZE_MODES`):
+    `guarded` when the module also sets a reference in SQL or a native ORM call, each site asking the
+    freeze first. `MergeDeclarationWithModule` carries it.
+
+- 7150080: `ExtensionAttributesSchema`'s per-module value is now `record<string, json> | null` (`specs/193-admin-form-extensions/` FR-015, rulings D-300.24, D-300.25): a side-table loader served on the admin `?extensions=` read answers an object keyed by field, as D2 columns do, and a served module with no value for the record answers `null`. An absent key still means the module is not served there. A D2 module's value is unchanged. `ExtensionAttributes` (and `AdminOrganization['extensions']`) widens by `null` only; code that indexes into a module's value checks for `null` first.
+- beed028: Admin form extensions, the platform's answers (`specs/193-admin-form-extensions/` WP-B). Additive: `ERROR_CODES` gains `FIELD_RULE_VIOLATION`, `FIELD_WRITE_FORBIDDEN` and `FIELD_SLOT_INPUT_INVALID`; `admin-forms.ts` gains `FieldWriteForbiddenDetailSchema` with `FIELD_WRITE_FORBIDDEN_REASONS` (`missing-permission`, `api-key-scopes-unresolved` — an API key bound to an organization cannot yet have its scopes resolved inside a Command, so its write to a field with a `writePermission` is refused) and `FieldSlotInputInvalidDetailSchema`. `ModuleManifestSchema` gains the optional `buyerSelfServiceActions` (issue #2027): the actions a module may run as a buyer's own storefront write, with `buyerSelfService` on the Command; `defineModuleManifest` refuses one action listed twice.
+- 5ab72ad: **Customer-account writes are hookable** (`specs/193-admin-form-extensions/` FR-110, FR-114, D-300). `@endora-commerce/contracts` exports `CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS` with three refs, each offering `beforeCommit` and `afterCommit`: `create` (`customer_account.create`), `updateProfile` (`customer_account.update_profile`) and `customFieldsUpdate` (`customer.custom_fields.update`), all on the object type `customer_account`. Their data types are new exports too: `CustomerAccountCreateHookData` (`customerAccount`, the uncommitted record), `CustomerAccountUpdateHookData` (`customerAccount` as the after-state, plus the sorted `changedFields` and `changedCustomFields`) and `CustomerAccountOutbox` (`customerAccountId`, `organizationId`, `changedFields` and `changedCustomFields`, the last listing the custom-field keys a `customer.custom_fields.update` changed and `[]` on the other two: ids and field names only). The change is additive.
+
+  `customer_accounts` lists the three actions in its manifest `hookableActions` and supplies their hook and outbox data, so a module that depends on it can veto one of these writes inside its transaction, or react after it commits, through the outbox. `customer_account.create` is also run as the child Command of a storefront registration, and a hook sees those runs too, with no `extensions`. `customerAccountCommandPort`'s `create`, `updateProfile` and `setCustomFieldValues` forward the caller's `options.extensions` to the hooks; a key that no present hook module claims is refused with `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. With no hook registered, the three writes behave as before.
+
+- 8b80bd6: **The organization form is declared** (`specs/193-admin-form-extensions/` WP-E1, FR-001, FR-013, FR-080). Additive only.
+
+  - `ORGANIZATION_FIELD_SET` (`organization`, owner `organizations`) declares the fields of the admin organization write contract: `name`, `taxId`, `parentId`, `registeredAddress`, `status`, `salesChannelIds`, `vatStatus`, `orderConfirmationEmails`, `fulfilmentStrategy` and `fulfilmentStrategyWarehouseOrder`. A server-enforced override (`validation`, `requiredWhen`, `writePermission`) is invited only on fields every writer projects: `name` (`validation`), `vatStatus`, `orderConfirmationEmails` and `fulfilmentStrategy`. The others invite presentation kinds.
+  - `ORGANIZATION_FORMS.create` (`organization.create`, sections `identity`, `parent`, `address`, `access`) and `ORGANIZATION_FORMS.edit` (`organization.edit`, sections `notifications`, `fulfilment`).
+  - `EntityExtensionsInputSchema` and `ENTITY_EXTENSIONS_INPUT_MAX` (8): an adopting host's `extensions` body member, per module id, forwarded unchanged to the host Command.
+  - `AdminOrganizationCreateBodySchema` and `adminPatchOrganizationRequestSchema` gain an optional `extensions` member. The related-payer bodies derived from the create body (`adminCreatePayerOrganizationBodySchema`, `adminCreateRequestOrganizationBodySchema`) do not take it, so their contract is unchanged.
+  - `OrganizationConvertToCompanyHookData` gains `organization: OrganizationRecord`, the converted Organization's after-state, as `OrganizationUpdateHookData` carries it (D-300.26). A hook on `organization.convert_to_company` now sees the name, tax ID and address it wrote. `OrganizationConvertToCompanyOutbox` is unchanged: the stored outbox data stays ids, codes and field names. Additive.
+  - `CustomerAccountCreateInput` gains an optional `buyerSelfService?: true`, which marks the invitation acceptance as a buyer's own write (D-300.10). `customer_accounts` honours it from the release that declares the `customer_account` field set. Until then it is ignored.
+  - `FieldDeclaration` gains an optional `systemValues`, listing the fixed values the owner's own system paths write (D-300.31). The organization field set declares `systemValues: ['vat_exempt']` on `vatStatus`, the value a personal organisation is provisioned with, so a deployment cannot narrow `vatStatus` to exclude it.
+  - `OrganizationMergeStartHookData` gains `survivor: { after, changed }`, the outcome a merge start fixes on the surviving organization: its field values after the operator's choices and the union of both order-confirmation e-mail lists, and the keys that change (D-300.28). `OrganizationMergeStartOutbox` is unchanged. Additive.
+  - `CustomerAccountCommandPort.createStandalone`'s options gain `buyerSelfService?: true` (D-300.10 as amended by D-300.31). The storefront registration passes it, so a deployment's tightened field rule does not refuse the visitor; a `system` caller that does not pass it is bound. Additive.
+
+- c03820a: **The project form is declared** (`specs/193-admin-form-extensions/` WP-E2, FR-001, FR-013, FR-015, FR-080; D-300.64, D-300.66, D-300.67). Additive only.
+
+  - `PROJECT_FIELD_SET` (`project`, owner `projects`) declares the fields of the admin project write contract: `templateId`, `title`, `organizationIds`, `value`, `startOn`, `description`, `visibility` and `viewerIds`. Every field invites presentation kinds only (`label`, `help` and `position`; `placeholder` too on `templateId` and `title`; nothing on `viewerIds`, which is on no form). A Project's hook data carries ids, codes and field names, never a value, so no writer could project a value for a server-enforced rule to hold.
+  - `PROJECT_FORMS.create` (`project.create`, sections `details` and `visibility`).
+  - `CreateProjectBodySchema` and `UpdateProjectBodySchema` gain an optional `extensions` member (`EntityExtensionsInputSchema`): the slot fields' values, per module id. The admin routes hand it to `projects.project.create` and `projects.project.update` alone. `ProjectCommandPort.create` takes `Omit<CreateProjectBody, 'extensions'>`, so its input is unchanged and refuses the key; a port caller hands slot values as `options.extensions`, as before.
+  - `ProjectDetailSchema` gains an optional `extensions` (`ExtensionAttributesSchema`): what the requested modules serve on `?extensions=`. Absent when the request names none.
+
+- c18ca59: **The customer-account form is declared** (`specs/193-admin-form-extensions/` WP-E3, FR-001, FR-013, FR-015, FR-080, FR-083). Additive only.
+
+  - `CUSTOMER_ACCOUNT_FIELD_SET` (`customer_account`, owner `customer_accounts`) declares the account profile of the admin write contract: `email`, `firstName` and `lastName`. Every field invites presentation kinds only (`label`, `help`, `placeholder`, `position`, `behaviour`): the retention sweep's erasure writes all three, and an erasure must stay unrefusable (D-300.32), so no field may invite `validation`, `requiredWhen` or `writePermission` yet.
+  - `CUSTOMER_ACCOUNT_FORMS.edit` (`customer_account.edit`, section `details`), the customer page's form, declared by `customers` (FR-083). Its section shows no core field: the page edits none of the profile. It is the anchor a module's slot field lands at.
+  - `adminCustomerDetailSchema` gains an optional `extensions` member: the slot values of the modules `?extensions=` names on `GET /api/v1/admin/customers/:id`, as the organization detail carries them.
+  - `adminPatchMemberProfileRequestSchema` gains an optional `extensions` member, forwarded to `customer_account.update_profile`. The body still needs one of `firstName`, `lastName` or `email`.
+  - `ERROR_CODES.CUSTOM_FIELD_KEY_RESERVED` and `ERROR_CODES.CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN` (D-300.56): a new customer field keyed `extensions` is refused, and the customer page's custom-field write refuses slot values while a stored customer field is keyed `extensions`.
+  - `ENTITY_EXTENSIONS_INPUT_KEY` (`'extensions'`): the body key an adopting host's write carries slot values under, and the key a new customer field may not take (D-300.56).
+  - `adminDirectMemberToRoleRequestSchema` (the member create body) gains an optional `extensions` member (T139).
+
+- dca8dc0: **The opportunity form is declared** (`specs/193-admin-form-extensions/` WP-E4, FR-001, FR-013, FR-080). Additive only.
+
+  - `OPPORTUNITY_FIELD_SET` (`opportunity`, owner `crm`) declares the fields of the admin Opportunity write contract: `title`, `organizationId`, `currency`, `customerAccountId`, `salesChannelId`, `assignedAdminUserId`, `valueMode`, `manualValue`, `expectedCloseDate`, `description` and `tagIds`. A server-enforced override is invited only on fields every bus writer projects. `title` and `valueMode` invite `validation` and `writePermission` (`valueMode` declares `systemValues: ['computed']`); `customerAccountId`, `salesChannelId`, `manualValue`, `expectedCloseDate` and `description` invite `writePermission` only, so no rule refuses the automatic creation for a placed Order or Quote Request for a field it leaves empty. That creation is held to a tightened `title` rule like any create (D-300.60): a deployment's `title` rule must admit the derived title, `<document number> — <organization name>`; a refusal is logged and the default Sales Rep is told, and the document is left without an Opportunity. `organizationId`, `currency`, `assignedAdminUserId` and `tagIds` invite presentation kinds.
+  - `OPPORTUNITY_FORMS.create` (`opportunity.create`, sections `title`, `details`, `description`) and `OPPORTUNITY_FORMS.edit` (`opportunity.edit`, sections `valueAndDeadline`, `customer`, `channel`, `tags`, `description`).
+  - `AdminCreateOpportunityBodySchema` and `AdminUpdateOpportunityBodySchema`: the admin create and update bodies with an optional `extensions` member, forwarded unchanged to `crm.opportunity.create` / `.update`. The update body stays strict. `CreateOpportunityRequestSchema` and `UpdateOpportunityRequestSchema`, which `opportunityCommandPort` takes, are unchanged: the port carries `options.extensions`.
+  - `OpportunityDetailSchema` gains an optional `extensions` member, present when the detail is read with `?extensions=`.
+  - `OpportunityHookData` gains `description`, `expectedCloseDate` and `manualValue`, the after-state's fields the record does not carry, so the field set's writers project them. In memory only; `OpportunityOutbox` is unchanged. Additive.
+  - `AdminFieldContribution` gains an optional `display` component factory — a slot value as an inline-edit host shows it in display mode — and `FieldSlotControlProps` an optional `aria-labelledby` (`field-slots.md` §3.1). Additive.
+
+- 753b15f: **`catalog` declares four hookable actions** (`specs/193-admin-form-extensions/` FR-112 – FR-114, issue #2006), so a deployment's overlay module or an installed package can take part in a Product write through a command hook: `product.create`, `product.update`, `product.scoped_values.save` and `product.scoped_values.import`, each for both phases (`beforeCommit` inside the write's transaction, with a veto that rolls it back; `afterCommit` through the platform's outbox).
+
+  `@endora-commerce/contracts` exports the refs as `PRODUCT_HOOKABLE_ACTIONS` (`create`, `update`, `scopedValuesSave`, `scopedValuesImport`) and their data types: `ProductCreateHookData` (the product record and its categories), `ProductUpdateHookData` (the after-state record, `changedFields`, and `categoryIds` when the write named its category set), `ProductScopedValuesHookData` (`productId` and one `ProductScopedValuesHookScope` per saved scope: the scope, the values the write left there and the fields it changed), and `ProductOutbox` (`productId` and `changedFields` — ids and field names only; no row is pinned to an Organization).
+
+  **A bulk edit's product writes are now audited as `product.bulk_update.item`** (`specs/193-admin-form-extensions/` D-300.8), on the inline and the queued path, instead of `product.update`. It is the same write with the same audit state (`stateBefore`, `stateAfter`, `changedFields`) and the same `product.updated.v1`; the bulk edit's summary entry `product.bulk_update` and its undo are unchanged. The bulk edit is reversible, so neither `product.bulk_update` nor `product.bulk_update.item` is hookable: a `product.update` hook runs for every product write except a bulk edit's and its undo. To observe bulk edits, listen to `product.updated.v1`. An audit-log filter or report that counted a bulk edit's products under `product.update` now finds them under `product.bulk_update.item`, which the Recent Activity card does not list.
+
+  `catalogProductCommandPort`'s `create`, `update`, `setCustomFieldValues` and `applyScopedValues` hand their `extensions` to those Commands; a key no present hook module claims is still refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. Nothing changes for a deployment that registers no hook, nor for a caller that passes no `extensions`.
+
+- c947da0: **The operator form layout's wire shapes** (`specs/193-admin-form-extensions/` WP-L1, `contracts/operator-form-layout.md` §2, rulings D-300.6 and D-300.17). All additive.
+
+  - `SLOT_OPERATOR_KINDS` (`['label', 'help', 'position', 'hidden']`) and `SlotOperatorKind`: what an operator may set on a slot field.
+  - `EffectiveSlotOverrideSchema` / `EffectiveSlotOverride`, and an optional `slots` array on each form of `EffectiveFormsResponseSchema`: the operator rows on slot keys of present modules (`{ key, label?, help?, position?, hidden, operatorKinds }`, every text `source: 'operator'`). Absent means no such row; a reader that ignores it keeps today's behaviour.
+  - `formLayout` now honours `hidden` for a slot's wire key (`<moduleId>.<key>`) as it does for a core key: the slot renders nothing and keeps its anchor, so its own module's slots anchored on it still render. `FORM_LAYOUT_VECTORS` gains that case.
+  - The operator screen's API: `FormLayoutSetRequestSchema` (`{ fields: FormLayoutFieldInput[] }`, at most 200, each `{ key, version, labels?, helps?, placeholders?, position?, hidden?, readOnly? }`), `FormLayoutResetRequestSchema` (`{ keys? }`), `FormLayoutWriteResponseSchema` (`{ formId, operationId, rows }`, `operationId` `null` when nothing changed), `FormLayoutUndoResponseSchema` (`{ operationId, undoStatus, reverted, conflicts: [{ recordId, fieldKey, reason }] }`) with `FORM_LAYOUT_UNDO_CONFLICT_REASONS` (`changed_since_operation`, `missing`, `no-longer-valid`), `FormLayoutListResponseSchema`, `FormLayoutDetailSchema` (per field `core`, `code`, `operator`, `accepts`, `locks`, `status`, `notices`; slot rows in their own `slots` array, whose `status` is never `orphaned`), `FormLayoutOverrideRowSchema`, `FORM_LAYOUT_OVERRIDE_CODES`, `FormLayoutOverrideInvalidDetailSchema`, `FORM_LAYOUT_LOCK_REASONS`, `FORM_LAYOUT_ROW_STATUSES` and `FORM_LAYOUT_TEXT_LIMITS`.
+  - `ERROR_CODES` gains `FORM_LAYOUT_OVERRIDE_INVALID` (422, `details: FormLayoutOverrideInvalidDetail[]`), `FORM_LAYOUT_VERSION_CONFLICT` (409, `details.keys`) and `FORM_LAYOUT_OPERATION_ALREADY_REVERTED` (409).
+  - `FormLayoutOverrideSource` is now a published port: container name `formLayoutOverrideSource`, owner `custom_fields`.
+
+- de08084: **`catalog` declares the product field set** (`specs/193-admin-form-extensions/` WP-P1, FR-120), the declaration the product editor's sections adopt from the next releases on. Nothing renders differently.
+
+  `@endora-commerce/contracts` exports `PRODUCT_FIELD_SET` (field set `product`, owner `catalog`) with the keys `type`, `attributeSetId`, `name`, `urlKey`, `description`, `status`, `audience`, `window`, `categories`, `gallery`, `attachments` and the family `attributeValues.*`, and `PRODUCT_FORMS.edit` (form `product.edit`, sections `identity`, `content`, `availability`, `categories`, `media`, `attributes`). The keys are the existing `product.editor.field.after` zone `fieldPath` strings wherever a zone had one, so a contributor to that zone changes nothing. Every field invites presentation overrides only: `label`, `help` and `position` everywhere; `readOnly` on every field except `type`, `gallery`, `attachments` and the attribute family; and `hidden` on every field not required on create (so not `type` or `name`) except the attribute family. In full: `type` invites `label`, `help` and `position`; `name` adds `readOnly`; `gallery` and `attachments` add `hidden`; `attributeValues.*` invites `label`, `help` and `position` alone, because an attribute's definition may require a member; every other field invites all five. A server-enforced kind is added in the release whose editor section adopts the field, once every bus write of it is a registered writer.
+
+  `catalog`'s manifest lists the field set in `fieldSets`, and its backend registers the writers with `ctx.fieldSets`: `product.create` (which also projects the URL key it derives), `product.update`, `product.scoped_values.save` and `product.scoped_values.import` (the two scoped ones per saved scope), and `product.bulk_update.item` as a rule-check-only writer. `product.edit` is not listed in `adminForms` yet: a slot field or an override cannot target it until the editor renders it.
+
+- c57db86: **Breaking change** (issue #2005, per the owner ruling on #1983 that a new required member on a published type is recorded as breaking): `OpportunityComment`, `ProjectComment`, `OpportunityNoteRecord` and `ProjectNoteRecord` gain a new **required** member, `customFieldValues: Record<string, unknown>`, and `SupportedEntityType` gains two members.
+
+  **Notes as custom-field hosts.** `supportedEntityTypeSchema` and `CUSTOM_FIELD_HOST_BINDINGS` gain `opportunity_note` (table `crm_opportunity_comments`, owner `crm`, entity `CrmOpportunityComment`, port `opportunityCommandPort`) and `project_note` (table `project_comments`, owner `projects`, entity `ProjectComment`, port `projectCommandPort`). Being hosts, both are side-table hosts too (`crm.CrmOpportunityComment`, `projects.ProjectComment`). A note's aggregate port is its parent's: the values are written with the note, through `addComment`.
+
+  - `CreateOpportunityCommentRequestSchema`, `UpdateOpportunityCommentRequestSchema`, `CreateProjectCommentBodySchema` and `UpdateProjectCommentBodySchema` accept an optional `customFieldValues` bag. On a create it is validated with the administrator's rules, `required` included, also when absent; on an edit it is merged key by key. A message with a non-empty bag is refused `422 VALIDATION_FAILED`.
+  - `OpportunityCommentSchema` and `ProjectCommentSchema` answer `customFieldValues` (`{}` on a message); `OpportunityReadPort.listNotes` and `ProjectReadPort.listNotes` answer it on each note record.
+
+  **Upgrading to 0.113.0:** code that only reads these types needs no change. Code that constructs an `OpportunityComment`, `ProjectComment`, `OpportunityNoteRecord` or `ProjectNoteRecord` of its own (a test double, a fake read port) fails to type-check until each object gains `customFieldValues` (`{}` will do). Code holding an exhaustive `Record<SupportedEntityType, …>` or a `switch` over it must add `opportunity_note` and `project_note`.
+
+- 6241fe0: **Admin form extensions: the contracts** (issue #2006, `specs/193-admin-form-extensions/` WP-A, ruling D-300). Additive; no existing manifest, contribution or declaration changes.
+
+  - `defineFieldSet` and `defineAdminForm` declare a host entity's field set and the admin forms laid out over it, keeping field and section keys as literal types (`FieldKeyOf`, `SectionKeyOf`). Each validates against its Zod twin (`FieldSetDeclarationSchema`, `AdminFormDeclarationSchema`) and throws naming the rule: `duplicate-field-key`, `options-type-mismatch`, `accepts-hidden-on-required`, `accepts-control-on-composite`, `duplicate-form-key`.
+  - Vocabularies: `FIELD_VALUE_TYPES`, `FIELD_OVERRIDE_KINDS` (with `PRESENTATION_OVERRIDES` and `SERVER_ENFORCED_OVERRIDES`), `OPERATOR_KINDS`, `FIELD_RULE_CODES`, `FIELD_FORMATS` and `PLATFORM_INPUT_CONTROLS`.
+  - `FieldConditionSchema` (depth at most 4, at most 16 leaves, an `in` list of at most `FIELD_CONDITION_MAX_IN_VALUES` = 256; sizes are checked before the parse, so an oversized condition is an ordinary failure, never a thrown error) and `evaluateFieldCondition`, the one pure evaluator the admin form and the server both call. Shared test vectors are published as `@endora-commerce/contracts/admin-forms.vectors`.
+  - `FieldOverrideSchema`, `FieldValidationTighteningSchema`, `fieldOverrideKinds`, `InputControlDeclarationSchema`, `FieldRuleViolationDetailSchema`, and the effective-forms response (`EffectiveFormsResponseSchema`, `EffectiveFieldSchema`, `EffectiveTextSchema`).
+  - `ModuleManifestSchema` accepts four optional fields: `fieldSets`, `adminForms`, `formOverrides` (at most 200) and `inputControls`. `defineModuleManifest` refuses a field set whose `ownerModuleId` is not the manifest's id, one field set or form declared twice (`duplicate-field-set`, `duplicate-form`), and an input control outside `<moduleId>.` or declared twice.
+  - `AdminContributions` gains optional `fields` (slot fields, `AdminFieldContributionSchema`), `controls` and `fieldBehaviours`.
+  - `DeploymentDivergenceDeclarationSchema` accepts an optional `formOverrideGrants: { [fieldSetId]: [{ moduleId, packageName, reason }] }`.
+  - `FormLayoutOverrideSource` and `FormLayoutOverrideRow`, the operator layer `custom_fields` will provide as `formLayoutOverrideSource`, and `FORM_LAYOUT_CHANGED_CHANNEL` (`b2b:form-layout:changed`). The interface becomes a published port when its provider registers it.
+
+  Nothing reads the new fields yet; the platform, the CLI and the admin kit follow.
+
+- b684fca: **Admin form extensions: two divergence kinds, the form layout and its vectors** (issue #2006, `specs/193-admin-form-extensions/` WP-D). Additive.
+
+  - `DivergenceKind` gains `form-override` (a manifest `formOverrides` entry on another module's field set, keyed `form-override:<module>:<fieldSet>.<field>`) and `form-override-grant` (a deployment's `formOverrideGrants` entry, keyed `form-override-grant:<module>:<fieldSet>`). `DivergenceDetail` gains `{ kind: 'form-override', kinds, presentationOnly }` and `{ kind: 'form-override-grant', packageName }`. A consumer that switches exhaustively over `DivergenceKind` or `DivergenceDetail` needs the two cases.
+  - `@endora-commerce/contracts/admin-forms.vectors` publishes `FORM_LAYOUT_VECTORS` with the `FormLayoutVector`, `FormLayoutVectorSlot` and `FormLayoutVectorMove` types: the normative cases of the form layout (`field-slots.md` §5), which every implementation of the layout runs, shuffled as well as in order.
+  - `formLayout`, the one implementation of the form layout (`field-slots.md` §5, ruling D-300.14), with `FormLayoutInput`, `FormLayoutItem`, `FormLayoutSection`, `FormLayoutSectionKeys`, `FormLayoutSlot` and `FormLayoutMove`. Its first step is exported on its own as `applyFieldMoves(sections, moves)`. Every comparison is by code point, never by locale, so every process orders a form the same way. The CLI check, the platform's effective forms and the admin kit all call it. `FormLayoutVectorSlot` and `FormLayoutVectorMove` are now aliases of the two layout types.
+  - `inputControlIdRe` accepts a `_`-prefixed module id (`_lifecycle.x`), as `moduleIdRe` does (D-300.16, issue #2020).
+  - `formOverrideGrants[].reason` is capped at 280 characters, the same as `FieldOverride.reason` (D-300.16). No release has shipped the field uncapped.
+
+- 4aefc77: **CRM declares two hookable actions** (`specs/193-admin-form-extensions/` FR-111, issue #2006), so a deployment's overlay module or an installed package can take part in creating or editing an Opportunity through a command hook: `crm.opportunity.create` and `crm.opportunity.update`, each for both phases (`beforeCommit` inside the write's transaction, with a veto that rolls it back; `afterCommit` through the platform's outbox). `crm.opportunity.update` is every edit — the admin `PATCH`, `opportunityCommandPort.update` and `opportunityCommandPort.setCustomFieldValues`. Neither Command is reversible. The object type is `crm_opportunity`, the one their audit entries have always recorded.
+
+  `@endora-commerce/contracts` exports the refs as `OPPORTUNITY_HOOKABLE_ACTIONS` (`create`, `update`) and their data types `OpportunityHookData` (with the aliases `OpportunityCreateHookData` and `OpportunityUpdateHookData`) and `OpportunityOutbox`. A `beforeCommit` hook is handed `opportunity`, the uncommitted after-state as an `OpportunityRecord`, with `changedFields` and `changedCustomFields`, the sorted names of what the write set or changed. An outbox row carries `opportunityId`, `organizationId`, `changedFields` and `changedCustomFields` only, and is pinned to the Opportunity's Organization.
+
+  `opportunityCommandPort.create`, `.update` and `.setCustomFieldValues` now forward `options.extensions` to the Command: the bus hands a key to the hook module that claims it and refuses an unclaimed one with `422 COMMAND_EXTENSION_UNCLAIMED`, as before, now after the method's own reads and before anything is written. The port's other methods run Commands no module can hook and still refuse any `extensions` key before they read anything.
+
+  An edit whose custom-field values changed underneath it between validation and the row lock is still validated again and retried; the attempt that found them changed now rolls back before any hook runs, so hooks and outbox rows see only the write that happened. The Opportunity created for a placed document answers `already-linked` only for the document link's own unique index; any other unique violation, a hook's write included, now fails the creation instead of cancelling it silently. That Opportunity's create hook sees its computed value before the recalculation that follows the commit.
+
+  A hook module registers against these refs and lists `crm` in its manifest `dependencies`. Nothing changes for a deployment that registers no hook.
+
+- 3b6b9cc: Add `NEWSLETTER_HOOKABLE_ACTIONS` (`subscribe`, `resubscribe`, `confirm`) with the data types
+  `NewsletterSubscriberHookData` and `NewsletterSubscriberOutbox` (issue #1843). The actions are
+  `newsletter_subscriber.subscribe`, `newsletter_subscriber.resubscribe` and
+  `newsletter_subscriber.confirm`. A module registers
+  a command hook against them as it does against `ORGANIZATION_HOOKABLE_ACTIONS`:
+
+  ```ts
+  import { NEWSLETTER_HOOKABLE_ACTIONS as NL } from '@endora-commerce/contracts';
+
+  ctx.commandHooks([
+    { id: 'grant-code', on: NL.subscribe, phase: 'afterCommit', handler: grantCode },
+  ]);
+  ```
+
+  The data carries ids and codes only: `subscriberId`, `status`, `previousStatus`, `salesChannelId`,
+  `customerAccountId`, `organizationId` and `tagIds`. It never carries the e-mail address or a token.
+
+### Patch Changes
+
+- 9a4b898: `quoteRequestCommandPort.sendDocument` with an `input.templateId` that differs from the remembered
+  template now refuses an unclaimed `extensions` key with `422 COMMAND_EXTENSION_UNCLAIMED` before
+  the template is written (issue #1922). Before, it remembered and audited the new template first and
+  then refused the send. The `quote_request.set_document_template` Command it runs first now receives
+  the call's `source` and `extensions`, so both audit entries record `source`. The admin routes are
+  unchanged: they give neither, so their entries stay as they were. The `sendDocument` JSDoc in
+  `@endora-commerce/contracts` documents this, including that a template-changing call needs each
+  key claimed on both actions should either become hookable.
+- 2206909: `@endora-commerce/platform`: new `EventBus.afterScope(fn)` (issue #1926). Inside an
+  `EventBus.run` scope it queues `fn`; when the scope's function resolves, the queued functions
+  run in order, each awaited, and only then do the scope's buffered events dispatch. When the
+  scope throws, they are discarded with the events. Outside any scope `fn` runs and is awaited
+  immediately. `CommandBus.run` wraps its transaction in a scope, so for a Command `fn` runs after
+  the commit. A deferred function that throws is logged the way a failing event handler is; the
+  remaining deferred functions still run, the events still dispatch, and the scope does not reject.
+
+  `SalesChannelMembershipService` (`salesChannelMembershipPort`) now enlists in the caller's
+  transaction when `options.em` has one open. Each `sales_channel.membership.changed` audit entry is
+  recorded with `AuditPort.recordWithin(options.em, …)`, so it rolls back with the caller. Before,
+  a vetoed `organization.create` or a failed `organization.register` left entries behind for an
+  Organization that was never created. The Organization access-cache drop is deferred with
+  `EventBus.afterScope`, so it runs after the commit and before `sales_channels.membership_changed`
+  is dispatched. Before, it ran before the commit, and a request in that gap could re-cache the old
+  channel set for up to five minutes. Callers that pass no `em`, or an `em` with no transaction
+  open, behave as before. If you call the writer with `em` from a plain `em.transactional(...)`
+  outside a Command, wrap that transaction in `eventBus.run(...)` to get the post-commit drop.
+  Without that wrapper the drop runs at once.
+
+  `@endora-commerce/mod-customer-accounts`: standalone registration and the federated sign-in's
+  account creation run their transaction inside an `EventBus.run` scope, so the personal
+  organisation's access-cache drop follows the commit.
+
+  `@endora-commerce/contracts` and `@endora-commerce/mod-sales-channels`: documentation only. The
+  `SALES_CHANNEL_AUDIT_ACTIONS` header and the `sales_channels` developer guide say when a
+  membership entry is co-transactional.
+
+- 0e6a7d8: `projectCommandPort.setOrganizations` and `.setMembers` called without `expectedVersion` now hold the `configurationVersion` their own read saw (issue #1986). A set another caller committed between that read and the write is refused `409 PROJECT_CHANGED`, where before the Organizations diff computed from the stale read was merged into it (a caller who read {X} and asked for {X, Y} after another set {Z} left {Y, Z}). Reload the record and retry on that refusal, as with a stale `expectedVersion`.
+
+  The admin routes `PUT /api/v1/admin/projects/:id/organizations` and `…/members` are unchanged: without `configurationVersion` in the body they are not checked.
+
+  `ProjectCommandPort`'s JSDoc (`@endora-commerce/contracts`) now says what an absent `expectedVersion` holds, and names a second call on which an unclaimed `extensions` key is not refused: an `update` with an empty patch, which runs no Command.
+
 ## 0.112.0
 
 ### Minor Changes

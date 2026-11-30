@@ -1,5 +1,161 @@
 # @endora-commerce/mod-catalog
 
+## 0.113.0
+
+### Minor Changes
+
+- 223205d: `catalog` registers `catalogProductCommandPort` and `catalogAttributeCommandPort` (issue #1825, `specs/186-aggregate-ports/`). Each method calls the service method the admin route for the same operation calls, so a server-side write records the same audit entry and announces the same `product.*` event; the caller's `source` code is recorded in the entry beside the ambient actor (the `system` actor in a worker under `withSystemScope`), and `extensions` are refused `422 COMMAND_EXTENSION_UNCLAIMED` because no catalog action is hookable. `update` runs without the completeness check, as the integration ports always have. `setCustomFieldValues` writes the product's attribute values through the admin `PATCH`'s `product.update`, removes a key the merge drops, and checks the result against the product's attribute set.
+
+  `catalogProductWritePort` and `catalogProductScopeWritePort` now delegate to the new ports and are deprecated since 0.113.0. A searchable flip through the published attribute port now queues the same search reindex the admin route queues (it queued none before) — this includes the deprecated `catalogProductWritePort.updateAttributeByIdOrKey`, which now queues the reindex when `isSearchable` flips. `catalogProductWritePort.updateProduct` refuses a `version` that is not a decimal token with `422 VALIDATION_FAILED` instead of reading it as a number (`''`, `'0x1F'`).
+
+- 2bb1397: `catalog` registers `catalogCategoryCommandPort`, the Category aggregate's write port (issue #1826, `specs/186-aggregate-ports/` US8). Its methods run the Commands the admin category routes run, from one set of factories, so a port call writes the same audit entry and emits the same `category.updated.v1` (search re-index, storefront navigation refresh) as the admin edit. A worker calls it under `withSystemScope`, naming itself with `options.source`, which is recorded in the entry.
+
+  `catalogCategoryWritePort` is deprecated and delegates. A category's inventory thresholds are now the audited Command `category.inventory_thresholds.set` (object type `category`, the three columns before and after; a patch that changes nothing records nothing), from either port. See _Writing categories from server code_ in the Catalog documentation.
+
+- 21c6326: `CatalogProductReadPort.findById`, `findByIds`, `findBySku`, `findBySkus` and `listAll` accept `EntityExtensionReadOptions` beside their `CatalogProductLookupOptions`, and `CatalogCategoryReadPort.findById`, `findByIds`, `listAll` (beside `liveOnly`), `findBySlug` and `ancestorsOf` (a trailing `options?`); each returns `WithEntityExtensions<…>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `catalog.Product` / `catalog.Category` to the records the lookup answered — after `liveOnly` / `activeOnly`, so a product or category the narrowing excludes never reaches a loader; `ancestorsOf` loads its whole chain at once — through the platform's `entityExtensionReads`. `CatalogProductReadService`'s options gain an optional `extensionReads`, and `CatalogCategoryReadService` an optional second constructor argument. Additive: without `include` every method answers exactly what it answered before.
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- 533f9f8: The catalogue takes part in an Organization merge (issue #1907): in every product audience
+  allow-list, global and per sales channel, the duplicate is replaced by the organization that stays
+  (never listed twice), through the audited, irreversible Command `catalog.product.merge_reassign`.
+  The changed products' storefront pages are revalidated and, with `search` on, their search documents
+  re-read.
+
+  Copying a product's channel scopes asks the merge freeze first: an audience naming an Organization
+  being merged or merged away refuses the copy.
+
+- 753b15f: **`catalog` declares four hookable actions** (`specs/193-admin-form-extensions/` FR-112 – FR-114, issue #2006), so a deployment's overlay module or an installed package can take part in a Product write through a command hook: `product.create`, `product.update`, `product.scoped_values.save` and `product.scoped_values.import`, each for both phases (`beforeCommit` inside the write's transaction, with a veto that rolls it back; `afterCommit` through the platform's outbox).
+
+  `@endora-commerce/contracts` exports the refs as `PRODUCT_HOOKABLE_ACTIONS` (`create`, `update`, `scopedValuesSave`, `scopedValuesImport`) and their data types: `ProductCreateHookData` (the product record and its categories), `ProductUpdateHookData` (the after-state record, `changedFields`, and `categoryIds` when the write named its category set), `ProductScopedValuesHookData` (`productId` and one `ProductScopedValuesHookScope` per saved scope: the scope, the values the write left there and the fields it changed), and `ProductOutbox` (`productId` and `changedFields` — ids and field names only; no row is pinned to an Organization).
+
+  **A bulk edit's product writes are now audited as `product.bulk_update.item`** (`specs/193-admin-form-extensions/` D-300.8), on the inline and the queued path, instead of `product.update`. It is the same write with the same audit state (`stateBefore`, `stateAfter`, `changedFields`) and the same `product.updated.v1`; the bulk edit's summary entry `product.bulk_update` and its undo are unchanged. The bulk edit is reversible, so neither `product.bulk_update` nor `product.bulk_update.item` is hookable: a `product.update` hook runs for every product write except a bulk edit's and its undo. To observe bulk edits, listen to `product.updated.v1`. An audit-log filter or report that counted a bulk edit's products under `product.update` now finds them under `product.bulk_update.item`, which the Recent Activity card does not list.
+
+  `catalogProductCommandPort`'s `create`, `update`, `setCustomFieldValues` and `applyScopedValues` hand their `extensions` to those Commands; a key no present hook module claims is still refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. Nothing changes for a deployment that registers no hook, nor for a caller that passes no `extensions`.
+
+- de08084: **`catalog` declares the product field set** (`specs/193-admin-form-extensions/` WP-P1, FR-120), the declaration the product editor's sections adopt from the next releases on. Nothing renders differently.
+
+  `@endora-commerce/contracts` exports `PRODUCT_FIELD_SET` (field set `product`, owner `catalog`) with the keys `type`, `attributeSetId`, `name`, `urlKey`, `description`, `status`, `audience`, `window`, `categories`, `gallery`, `attachments` and the family `attributeValues.*`, and `PRODUCT_FORMS.edit` (form `product.edit`, sections `identity`, `content`, `availability`, `categories`, `media`, `attributes`). The keys are the existing `product.editor.field.after` zone `fieldPath` strings wherever a zone had one, so a contributor to that zone changes nothing. Every field invites presentation overrides only: `label`, `help` and `position` everywhere; `readOnly` on every field except `type`, `gallery`, `attachments` and the attribute family; and `hidden` on every field not required on create (so not `type` or `name`) except the attribute family. In full: `type` invites `label`, `help` and `position`; `name` adds `readOnly`; `gallery` and `attachments` add `hidden`; `attributeValues.*` invites `label`, `help` and `position` alone, because an attribute's definition may require a member; every other field invites all five. A server-enforced kind is added in the release whose editor section adopts the field, once every bus write of it is a registered writer.
+
+  `catalog`'s manifest lists the field set in `fieldSets`, and its backend registers the writers with `ctx.fieldSets`: `product.create` (which also projects the URL key it derives), `product.update`, `product.scoped_values.save` and `product.scoped_values.import` (the two scoped ones per saved scope), and `product.bulk_update.item` as a rule-check-only writer. `product.edit` is not listed in `adminForms` yet: a slot field or an override cannot target it until the editor renders it.
+
+### Patch Changes
+
+- 9f8567e: Raw SQL no longer goes through `getKnex()` (issue #1864, preparing MikroORM 7). The modules'
+  knex query builders and `getKnex().raw(…)` calls are now `em.execute(sql, params)` statements
+  with `?` / `??` placeholders, which MikroORM 6 fills in client-side with escaping
+  (`Platform.formatQuery`); a JavaScript array given to one `?` expands to a comma-separated list,
+  so id sets use one placeholder per id or a PostgreSQL array literal. The two order-lock
+  transactions (`invoices`' issuing lock and `returns`' settlement lock) use the connection API
+  (`getConnection().transactional` with `execute(…, trx)`). Results are unchanged; reads that used
+  to take a pooled connection of their own now run on the EntityManager's transaction context when
+  one is open.
+
+  `@endora-commerce/platform`: the foreign-schema guard now judges a package migration's
+  `execute(sql, params)` as the ORM renders it (`Platform.formatQuery`), so a table named through
+  a parameter is refused like a literal one.
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [051e2e0]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/mod-custom-fields@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes
