@@ -347,16 +347,16 @@ it is a separate issue (to be filed, D-295 item 7).
 
 ## Phase 9: User Story 4 — re-evaluation after a deferred lookup resolves (P2)
 
-- [ ] T056 [P] [US4] Failing tests in `organization-tax-id-validation-service.test.ts`. The event
+- [x] T056 [P] [US4] Failing tests in `organization-tax-id-validation-service.test.ts`. The event
   is emitted only when the previous outcome was `deferred`, the new one is anything else, and the
-  organization is pending.
-- [ ] T057 [P] [US4] Failing integration test: register with a stub answering `deferred` and a rule
+  organization is pending. — New co-located `organization-tax-id-validation-service.test.ts` (the service had none); also asserts the emission follows the flush and that a composition wiring no bus emits nothing.
+- [x] T057 [P] [US4] Failing integration test: register with a stub answering `deferred` and a rule
   holding unless `validated`, retry with `validated`, and check that the second evaluation has
   trigger `registry_lookup_resolved` and approves. Add the not-pending and still-deferred negative
-  cases.
-- [ ] T058 [US4] Emit `organization.tax_id_validation.resolved.v1` from
-  `organization-tax-id-validation-service.ts` and add it to `OrganizationEventBus`'s map.
-- [ ] T059 [US4] Add `ctx.subscribe('organization.tax_id_validation.resolved.v1', …)` in
+  cases. — In `moderation-policy.test.ts`, on the `example` deployment with the fixture's `registry` rule. The `registered` evaluation is seeded as in T049 with outcome `deferred`; the retry is the admin's `POST /:id/vat-validations`, answered by the harness's fake registry by the tax ID's last digits (`…00000` validated, `…99999` deferred). Written after T058/T059 in this session, not before; it fails without the subscriber (the second row never appears).
+- [x] T058 [US4] Emit `organization.tax_id_validation.resolved.v1` from
+  `organization-tax-id-validation-service.ts` and add it to `OrganizationEventBus`'s map. — `OrganizationTaxIdValidationServiceDeps.events` (optional), wired with the module's `eventBus`; the event type `OrganizationTaxIdValidationResolvedEvent` is in `@endora-commerce/contracts` (`organizations.moderation-policy.ts`).
+- [x] T059 [US4] Add `ctx.subscribe('organization.tax_id_validation.resolved.v1', …)` in
   `packages/modules/organizations/src/backend/index.ts`. It calls the same reactor with trigger
   `registry_lookup_resolved`.
 

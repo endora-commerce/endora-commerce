@@ -999,6 +999,9 @@ export function registerModule(ctx: ModuleContext): void {
               emFactory,
               auditLog: auditLogService,
               ...cradle().organizationsTaxIdClients,
+              // `specs/188-policy-points/` FR-036 — a resolved deferred lookup
+              // re-evaluates the moderation policy (the subscriber below).
+              events: eventBus,
             }),
           }),
       )
@@ -1539,6 +1542,12 @@ export function registerModule(ctx: ModuleContext): void {
     const { organizationId } = payload as unknown as { organizationId: string };
     await withSystemScope('organizations: evaluate the moderation policy', () =>
       cradle().organizationModerationService.evaluateModeration(organizationId, 'registered'),
+    );
+  });
+  ctx.subscribe('organization.tax_id_validation.resolved.v1', async (payload) => {
+    const { organizationId } = payload as unknown as { organizationId: string };
+    await withSystemScope('organizations: evaluate the moderation policy', () =>
+      cradle().organizationModerationService.evaluateModeration(organizationId, 'registry_lookup_resolved'),
     );
   });
   // `specs/186-aggregate-ports/` research R-16.4 — the customer's approval or

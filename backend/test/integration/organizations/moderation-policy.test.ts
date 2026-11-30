@@ -29,6 +29,11 @@ import { manifest as organizationsManifest } from '../../../../packages/modules/
  * holds with `participant_failed`, `manual` holds whatever the rules approve,
  * and switched off the rules are skipped, listed as skipped, and take part
  * again once switched back on — no restart.
+ *
+ * T057 (US4, FR-036): an administrator's retry that resolves a `deferred`
+ * registry lookup of a pending Organization evaluates the policy again, with
+ * the trigger `registry_lookup_resolved`; a lookup still deferred, or an
+ * Organization no longer pending, is not evaluated again.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -200,12 +205,17 @@ describe('organization moderation policy — contributed rules (188 T049, T061)'
    * The lookup outcome cannot be chosen through the storefront registration,
    * so the trigger is the event itself.
    */
-  async function seedRegistered(label: string, domain: string, outcome: 'validated' | 'failed'): Promise<string> {
+  async function seedRegistered(
+    label: string,
+    domain: string,
+    outcome: 'validated' | 'failed' | 'deferred',
+    taxIdSuffix = '',
+  ): Promise<string> {
     const em = h.em().fork();
     const stamp = `${String(Date.now()).slice(-6)}${(seq++).toString().padStart(2, '0')}`;
     const organization = em.create(Organization, {
       name: `Moderation 188 ${label} ${stamp}`,
-      taxId: `PL8${stamp}`,
+      taxId: `PL8${stamp}${taxIdSuffix}`,
       vatStatus: 'vat_payer',
       registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
       vatValidationOutcome: outcome,
@@ -325,6 +335,49 @@ describe('organization moderation policy — contributed rules (188 T049, T061)'
     const [row] = await evaluationRows(h, organizationId);
     expect(row!.verdict).toBe('hold');
     expect(codes(row)).toEqual(['organizations:default:mode_manual']);
+  });
+
+  /** An administrator's "Validate now", answered by the harness's fake registry by the tax ID's last digits. */
+  const validateNow = async (organizationId: string): Promise<void> => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/organizations/${organizationId}/vat-validations`,
+      cookies: ADMIN,
+      payload: { providerHint: 'vies' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  };
+
+  it('re-evaluates when a deferred lookup resolves, and the second evaluation approves (T057, FR-036)', async () => {
+    await setModerationMode(h, 'auto');
+    // The harness's fake answers `validated` for a tax ID ending in 00000.
+    const organizationId = await seedRegistered('deferred', MODERATION_POLICY_FIXTURE_DOMAINS.REGISTRY, 'deferred', '00000');
+    const [first] = await evaluationRows(h, organizationId);
+    expect(first).toMatchObject({ trigger: 'registered', verdict: 'hold' });
+    expect(codes(first)).toEqual(['moderation_policy_fixture:registry:registry_not_validated']);
+
+    await validateNow(organizationId);
+    await expect.poll(async () => (await evaluationRows(h, organizationId)).length).toBe(2);
+    const second = (await evaluationRows(h, organizationId))[1]!;
+    expect(second).toMatchObject({ trigger: 'registry_lookup_resolved', verdict: 'approve' });
+    expect(codes(second)).toContain('moderation_policy_fixture:registry:registry_validated');
+    await expect.poll(() => statusOf(h, organizationId)).toBe('active');
+  });
+
+  it('does not re-evaluate a lookup that is still deferred, nor one of an organization no longer pending', async () => {
+    await setModerationMode(h, 'auto');
+    // …and `deferred` for one ending in 99999.
+    const stillDeferred = await seedRegistered('still-deferred', MODERATION_POLICY_FIXTURE_DOMAINS.REGISTRY, 'deferred', '99999');
+    await validateNow(stillDeferred);
+
+    const notPending = await seedRegistered('not-pending', MODERATION_POLICY_FIXTURE_DOMAINS.REGISTRY, 'deferred', '00000');
+    await h.em().fork().getConnection().execute(`update "organizations" set "status" = 'blocked' where "id" = ?`, [notPending]);
+    await validateNow(notPending);
+
+    // A re-evaluation would have been dispatched by the route's own request; one more round trip settles it.
+    await validateNow(stillDeferred);
+    expect(await evaluationRows(h, stillDeferred)).toHaveLength(1);
+    expect(await evaluationRows(h, notPending)).toHaveLength(1);
   });
 
   it('switched off, the rules are skipped and listed; switched on, they take part again (T061, XVII)', async () => {
