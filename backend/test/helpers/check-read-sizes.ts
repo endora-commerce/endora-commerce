@@ -6951,8 +6951,9 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // deployment ships one.
     // `specs/193-admin-form-extensions/` WP-E1: the first adopter's field set and two forms (re-recorded on a fresh worktree).
     // `specs/193-admin-form-extensions/` WP-P1: catalog's product field set and one host source (fresh worktree).
+    // `specs/193-admin-form-extensions/` WP-E3 + WP-E2: the customer_account and project field sets and their forms (fresh worktree).
     files: 914,
-    sites: 6,
+    sites: 12,
     sources: ['manifest-index', 'module-admin'],
     conditionalSources: ['deployment-admin'],
   },
