@@ -229,6 +229,9 @@ function ParticipantRow({
   names: ReadonlyMap<string, string>;
   t: Translate;
 }): ReactNode {
+  // Each tip names what it explains, so two in one row are not announced alike.
+  const overrideId = useId();
+  const grantedId = useId();
   return (
     <TableRow data-participant={`${item.module}#${item.participantId}`}>
       {chain && <TableCell className="tabular-nums">{item.position ?? '—'}</TableCell>}
@@ -243,8 +246,10 @@ function ParticipantRow({
           {item.declaredOverride && <Badge variant="outline">{t('platform.policyPoints.declaredOverride')}</Badge>}
           {item.observedOverride === true && (
             <span className="inline-flex items-center gap-1">
-              <Badge variant="warning">{t('platform.policyPoints.observedOverride')}</Badge>
-              <HelpTip>{t('platform.policyPoints.observedOverrideHelp')}</HelpTip>
+              <Badge id={overrideId} variant="warning">
+                {t('platform.policyPoints.observedOverride')}
+              </Badge>
+              <HelpTip subjectId={overrideId}>{t('platform.policyPoints.observedOverrideHelp')}</HelpTip>
             </span>
           )}
         </span>
@@ -254,8 +259,8 @@ function ParticipantRow({
           <Badge variant="secondary">{ORIGIN_LABELS.label(t, item.origin)}</Badge>
           {item.granted && (
             <span className="inline-flex items-center gap-1 text-sm">
-              {t('platform.policyPoints.granted')}
-              <HelpTip>{t('platform.policyPoints.grantedHelp')}</HelpTip>
+              <span id={grantedId}>{t('platform.policyPoints.granted')}</span>
+              <HelpTip subjectId={grantedId}>{t('platform.policyPoints.grantedHelp')}</HelpTip>
             </span>
           )}
         </span>

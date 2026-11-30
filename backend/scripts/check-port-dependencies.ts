@@ -199,6 +199,11 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   // registry. Platform infrastructure as `commandHookRegistry` is: `_lifecycle`
   // reads it for the effective forms, and no module owns it.
   'formRegistry',
+  // `specs/188-policy-points/` WP-A — the policy registry both roots build and
+  // hand to `composeModules`, which seals it. Platform infrastructure as
+  // `formRegistry` is: `_lifecycle` reads it for the policy-point plan, and no
+  // module owns it.
+  'policyRegistry',
   // `specs/192-organization-merge/` — the record merge's service a host's
   // Commands call, and the runtime `_lifecycle` starts the runner from. Built by
   // both roots around the merge registry they hand `composeModules`; no module
