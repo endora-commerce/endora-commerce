@@ -278,22 +278,27 @@ to the port 186 publishes.
 
 ## Phase 9: User Story 6 — convention, guide, constitution (P3) — Phase C, #1836
 
-- [ ] T052 [US6] `specs/conventions/module-migrations.md` item 4b: the side-table rule, once —
+- [x] T052 [US6] `specs/conventions/module-migrations.md` item 4b: the side-table rule, once —
   declaration, what `migrate` and boot check, tenancy table, writes through own Commands and 176 hooks,
   off and uninstall; cites `contracts/verification-rules.md`.
-- [ ] T053 [US6] **Blocked by #1856**: `docs/docs/architecture/side-table-extensions.md`, written for an
+  *Note:* item 4b written against the platform sources rather than the contracts alone. It also states the P1 exemption for a hard-uninstalled package (#1982, #2056), the 422 `COMMAND_EXTENSION_UNCLAIMED` a host write carrying `extensions.<id>` gets while the module is off, and the `adminReads` opt-in of `specs/193-admin-form-extensions/` FR-015.
+- [x] T053 [US6] **Blocked by #1856**: `docs/docs/architecture/side-table-extensions.md`, written for an
   instance author, every code block `verbatim-from` the reference overlay module's sources
   (`check:doc-snippets`); covers #1836's list including when to choose D1 over D2 and over custom
   fields; links the convention.
-- [ ] T054 [US6] Polish twin under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`
+  *Note:* #1856 closed; the page quotes `backend/src/apps/example/modules/example_erp_keys/` in eleven `verbatim-from` blocks, names the convention by path (the site has no link target outside `docs/`), and keeps CLI and caller calls in inline code so no block is unverified.
+- [x] T054 [US6] Polish twin under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`
   per `docs/docs/contributing/documentation-i18n.md`; `docs/sidebars.js` entry beside
   `architecture/schema-extensions`.
-- [ ] T055 [P] [US6] Edit `customisation-ladder.md` (D1 row: "declared in the manifest, checked at
+  *Note:* pinned with `docs:translations:pin`; the glossary in `docs/docs/contributing/translations.md` gains "side table → tabela poboczna", "host", "loader", and the PL D2 page's two "tabela boczna" are aligned to it.
+- [x] T055 [P] [US6] Edit `customisation-ladder.md` (D1 row: "declared in the manifest, checked at
   migrate and boot, readable through the host's read port"; the "Never a rung" paragraph's overlay
   sentence is spec 190's), `schema-extensions.md` (pointer to D1), `migrations.md` (the verifier step),
   each with its Polish twin.
+  *Note:* D1 row plus a "D1 is declared" paragraph; the "Never a rung" paragraph untouched; `migrations.md` gains *Declaring a side table on a core table*; the D2 page's *Serving the same key from a side table* heading gains an explicit anchor (both locales) so the PL guide's link to it resolves.
 - [ ] T056 [US6] Constitution I and XI sentences (FR-071), MINOR bump from the version found on `master`,
   Sync Impact Report; if spec 190's XV amendment merged first, chain from it (spec 178 R-A3).
+  *Note:* not done with T052 – T055: it chains after the constitution 4.7.0 PR #2055.
 
 ---
 

@@ -365,9 +365,20 @@ samo: zacznij od dołu.
 | Stopień | Mechanizm | Kto | Przetrwa aktualizacje, bo |
 | --- | --- | --- | --- |
 | D0 | **Pola niestandardowe definiowane w czasie działania** — operator definiuje pole encji gospodarza w panelu administracyjnym | operator, w czasie działania | to dane: wiersz definicji i wartość we własnym zbiorze wartości gospodarza |
-| D1 | **Tabela poboczna**, której właścicielem jest twój moduł, kluczowana identyfikatorem wiersza rdzenia i odczytywana przez port twojego modułu | dowolny twój moduł, zainstalowany pakiet, nakładka wdrożenia | tabela jest twoja; rdzeń jej nie dotyka |
+| D1 | **Tabela poboczna**, której właścicielem jest twój moduł, kluczowana identyfikatorem wiersza rdzenia — zadeklarowana w manifeście, sprawdzana przy migracji i przy starcie, odczytywana przez port odczytu gospodarza | dowolny twój moduł, zainstalowany pakiet, nakładka wdrożenia zależne od gospodarza | tabela jest twoja i rdzeń jej nie dotyka; platforma sprawdza jej kaskadowy klucz obcy do gospodarza przy każdej migracji i każdym starcie |
 | D2 | **Zadeklarowane kolumny rozszerzeń** — addytywne kolumny `x_<moduleId>_*` w rozszerzalnej tabeli rdzenia, deklarowane przez `defineColumnExtension` | zainstalowany pakiet modułu albo nakładka wdrożenia zależne od gospodarza | platforma generuje DDL, zapisuje je w rejestrze, weryfikuje przy każdej migracji i każdym starcie, a CI rdzenia pilnuje, by każda otwarta rozszerzalna tabela je zachowała |
 | D3 | **Wariant zapewniany przez moduł-właściciela** — typ, status, konfigurowalny kształt, który właściciel już modeluje | decyduje właściciel; ty konfigurujesz | to własny schemat właściciela |
+
+**D1 jest deklarowany.** Tabela poboczna to tabela twojego modułu, której jednokolumnowy klucz
+główny jest kaskadowym kluczem obcym do identyfikatora rozszerzalnego gospodarza. Może ją mieć
+każda z dziewięciu tabel gospodarzy pól niestandardowych. Twój manifest wymienia ją w `extends`.
+Platforma odrzuca przy `migrate` i przy starcie zły klucz, brak kaskady albo dekorator zakresu
+tenanta, którego gospodarz nie dopuszcza. Twój moduł zapisuje jej wiersze wyłącznie własnymi poleceniami
+(Command), a gdy używa hooka `beforeCommit`, robi to w transakcji gospodarza. Inne moduły czytają
+je, przekazując `include: ['extensions.<moduleId>']` do portu odczytu gospodarza. Gdy twój moduł
+jest wyłączony, wiersze zostają i nic ich nie czyta ani nie zapisuje, a twarde odinstalowanie
+usuwa tabelę. Reguła to punkt 4b pliku `specs/conventions/module-migrations.md` w repozytorium.
+Przykład jest na stronie [Rozszerzenia przez tabele poboczne](./side-table-extensions.md).
 
 **D2 jest celowo wąski.** Rozszerzalne tabele to dokładnie tabele gospodarzy pól
 niestandardowych — wyprowadzane z rejestru powiązań pól niestandardowych, nigdy z drugiej listy —

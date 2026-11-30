@@ -202,6 +202,9 @@ for a button that does not exist.
 | command palette             | paleta poleceń                      |                                                                       |
 | divergence report           | raport rozbieżności                 |                                                                       |
 | customisation ladder; rung  | drabina dostosowań; stopień         |                                                                       |
+| side table                  | tabela poboczna                     | data ladder rung D1; never "tabela boczna"                            |
+| host (extensible host)      | gospodarz; rozszerzalny gospodarz   | the core entity a side table or extension column extends              |
+| loader (extension loader)   | loader                              | inflect: loadera, loaderze; `ctx.entityExtensionLoaders` stays        |
 | payload; request body       | treść; treść żądania                |                                                                       |
 | specification; spec         | specyfikacja                        |                                                                       |
 | pull request; merge         | pull request; scalenie              |                                                                       |

@@ -442,6 +442,29 @@ on every open extensible table and fails when a core migration loses one, and
 `check:extensible-tables` refuses, on every merge request, a migration of an extensible table's
 owner that rebuilds it (`drop table`, `rename to`, a `create table … as select` copy).
 
+### Declaring a side table on a core table
+
+A module that keeps its data **beside** a core row, in a table of its own whose one-column
+primary key is a foreign key to the core row's id, writes that table in its own migration like
+any other. It also names the table in its manifest:
+`extends: [{ entity: 'organizations.Organization', table: '<own table>' }]`. The platform
+generates nothing for it, but it adds a verifier step:
+
+- **Inside the migration transaction.** `migrate up`, `migrate fresh` and lifecycle `install`
+  check every declared side table with one catalog query, after the run's migrations and after
+  the extension-column check. The table must exist, its primary key must be a foreign key to
+  the host's primary key, and that key must be `on delete cascade`. A violation rolls the whole
+  run back.
+- **At boot.** The same query runs read-only, and a violation stops the backend from starting.
+- **Undeclared tables.** The query also reports tables with that shape that nobody declared. In
+  this release, one mapped by a module's entity is a warning, and it becomes a refusal in the
+  next release.
+
+The foreign key is not a foreign write, so the guard below lets it through. Uninstalling the
+module with `--hard` runs its own `down()`, which drops its own table. The rule is item 4b of
+`specs/conventions/module-migrations.md` in the repository. The guide with a worked module is
+[Side-table extensions](./side-table-extensions.md).
+
 ### The foreign-schema guard
 
 Every migration an installed package ships runs inside a platform guard. It reads each statement
