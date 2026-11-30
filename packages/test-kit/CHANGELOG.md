@@ -1,5 +1,133 @@
 # @endora-commerce/test-kit
 
+## 0.113.0
+
+### Minor Changes
+
+- 76b51f4: `composeTestServer` builds the side-table loader registry from the composed manifests' `extends`, hands it to `composeModules` and registers `entityExtensionReads`, exactly as `composeApp` does (`specs/187-side-table-extensions/` B1), so a module's `ctx.entityExtensionLoaders` and a host port's `include` work in a test composition.
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- d47ec87: New subpath `@endora-commerce/test-kit/command-middleware` (`specs/189-command-middleware/`, issue #1840): `sealedCommandMiddlewareRegistry` seals a real `CommandMiddlewareRegistry` the way composition does, for a unit test that runs Commands on a real `CommandBus` with `{ middleware }`; `recordingCommandMiddleware` records what an `admit` and an `observe` were handed; `expectCommandMiddleware(manifest, entries, { origin })` fails with composition's own message when a declaration and a registration disagree or a phase is not allowed for the origin; `expectDeclaredRefusal(error, manifest)` fails unless a refusal's code is one the manifest declares. `composeTestServer` wires the middleware registry exactly as `composeApp` does and accepts `commandMiddlewareOrder`.
+- 6cc31b6: `@endora-commerce/test-kit/merge` adds `createMemoryMergeWorld` (issue #1907,
+  `specs/192-organization-merge/`): an in-memory EntityManager and Command Bus a module package's
+  co-located test runs its merge participant's own Command in, so `expectMergeParticipant` can be
+  used without a database. The bus records one audit entry per Command and rolls every table back
+  when the Command throws; `injectFailure` makes the next `flush` throw.
+- 9c4ffea: New `@endora-commerce/test-kit/merge` subpath with `expectMergeParticipant`, the merge-participant
+  conformance helper (issue #1907, `specs/192-organization-merge/` `contracts/merge-participant.md` §3):
+  preview counts equal the rows moved, batches stay within their size, a second run moves and changes
+  nothing, an injected failure rolls back whole, no event is dispatched, and every audit entry carries
+  the merge id. `composeTestServer` now composes the record merge as `composeApp` does and registers
+  `recordMergeService` and `recordMergeRuntime`.
+- 7150080: `composeTestServer` passes the side-table loader registry to `schemaExtensionReads` and the column declarations to the loader registry, as `composeApp` does (`specs/193-admin-form-extensions/` FR-015), so an `adminReads` loader is served on a host's `?extensions=` read in a test composition and `loader-and-columns-on-one-host` is refused there too. The column reader it hands the loader registry is the platform's `recordedSchemaExtensions`, so an `adminReads` loader in a composition whose ORM did not record its column declarations is refused, naming the ordering (D-300.23).
+- 8b80bd6: `@endora-commerce/test-kit/command-hooks`: `sealedCommandHookRegistry` takes an optional `buyerSelfServiceActions`, the owners' manifest lists (`specs/193-admin-form-extensions/` D-300.10). An owner whose Command sets `buyerSelfService` can then run it on a real `CommandBus` in a unit test, because the bus refuses the flag on an undeclared action. `@endora-commerce/test-kit/forms`: `expectFieldSetMatchesSchemas` reads a key a write schema refuses outright (`z.never()`, as a PATCH refusing a field only the create sets) as not carried by that schema. It no longer reports it as a type mismatch.
+
+  `@endora-commerce/test-kit/module`: `composeModuleForTest` mounts a form registry (D-300.30). It takes an optional `formRegistry`; when none is passed it creates an unsealed `FormRegistry`. It exposes the registry as `ComposedModule.formRegistry`. A module whose `registerModule` calls `ctx.fieldSets` or `ctx.fieldFormats` now composes here as it does in a real root, and the test may seal the registry to read the field-rule check.
+
+- c947da0: `sealedFormRegistry(input)` on `@endora-commerce/test-kit/forms` (`specs/193-admin-form-extensions/` WP-L1): a form registry sealed over the given field sets, admin forms, overrides, origins and optional writers, as `composeModules` seals the root's. A module's own test asks it what the module asks of `formRegistry` — `validateLayout`, `layoutForms`, `layoutForm`, `layoutRekeys`, `bumpLayoutGeneration` — and for `effectiveForms()`, without naming the host's `./composition`. It throws what composition would throw. New types: `SealedFormRegistryInput`, `SealedFormRegistry`.
+- de08084: **`expectFieldSetMatchesSchemas` reads a host whose keys are not its wire names** (`specs/193-admin-form-extensions/` WP-P1). A third argument, `{ paths: { create?, update? } }` (`FieldSetSchemaPaths`, `FieldSetMatchOptions`), names the dotted member a schema carries a key under (`categories` → `categoryIds`, `attributeValues.*` → `attributes.*`); a path for a key the field set does not declare is reported.
+
+  The schemas are read through more wrappers: a pipe whose input does not type the value (`z.preprocess`, a `z.unknown()` pre-check) is read at its output; a union holds the declared type when one of its members does, and that member's bounds and options are compared (a scoped write, `null | { inherit: true } | value`); and a member the schema leaves untyped (`z.unknown()`) is held to nothing.
+
+  **Required on create now means "the create must carry a value"**: a key that is nullable, an array with no minimum, and a family member are not required. A declaration that said `required: true` over a nullable create member, or an array without `.min(1)`, is now reported; one that said `required: false` over them, which was reported before, now passes.
+
+- 342dd77: `@endora-commerce/test-kit/forms` gains `expectFieldSetWriters(registration, commandsByAction)` (`specs/193-admin-form-extensions/` T028): every writer of a field set has a Command in the owner's tests (or `{ skip: '<reason>' }`), the Command is that action's and supplies `hookData`, and the writer's projection returns every key it lists in `writes` — in `after`, and in `before` or `changed` on an update; a scoped writer projects one entry per saved scope. `composeTestServer` builds and seals the form registry as `composeApp` does, and takes the deployment's `formOverrideGrants`.
+- 5fc1ce7: New subpath `@endora-commerce/test-kit/forms` with `expectFieldSetMatchesSchemas(set, { create, update })` (issue #2006, `specs/193-admin-form-extensions/` FR-003). It fails, listing every disagreement, unless each field of a `defineFieldSet` declaration is carried by the host's create or update Zod schema with the declared value type, core bounds and enum options, and is required in the create schema exactly when the declaration says so. The schemas are read structurally, so the kit takes no `zod` dependency.
+
+### Patch Changes
+
+- 91d2975: `composeTestServer` holds the declared side tables to the database after it opens the ORM, as `composeApp` does (issue #1834, `specs/187-side-table-extensions/`): one catalog query, read-only, refusing the composition with `EntityExtensionDriftError` when a declared side table is missing, unkeyed or does not cascade, and logging an undeclared or unowned one at `warn`.
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+
 ## 0.112.0
 
 ### Patch Changes

@@ -1,5 +1,182 @@
 # @endora-commerce/mod-projects
 
+## 0.113.0
+
+### Minor Changes
+
+- 664454a: `projects` registers `projectCommandPort` (issue #1828, `specs/186-aggregate-ports/`): another module, an overlay or an integration worker can create a Project, edit it, set its custom-field values, Organizations and Members, move it between Stages, close and reopen it, link and unlink records, add a note or a message and delete it. Each method runs the service and the Command its admin route runs, so the audit trail, the command hooks (#1845), the stage guards, the Stage Tasks of an entered Stage, mention and message notices and the module's events are the same for both. The port is gated: while Projects is off it answers `503 MODULE_DISABLED` and writes nothing.
+
+  `projectReadPort` now answers `customFieldValues`, `version` and `configurationVersion` on every record. Audit entries of a port call carry the caller's `source` code. Creating a Project with no administrator behind the call is refused `403 FORBIDDEN` before anything is read, where it failed with a 500 inside its transaction. No admin route changes.
+
+- ca23912: `ProjectReadPort.findById`, `findByRecord`, `findByIds` and `search` accept a trailing `options?: EntityExtensionReadOptions` and return `WithEntityExtensions<ProjectRecord>` (`specs/187-side-table-extensions/` B2). `include: ['extensions.<moduleId>']` attaches that module's side-table values for `projects.Project` to the Projects `ProjectAccess` lets the caller see — a hidden Project never reaches a loader — through the platform's `entityExtensionReads`. Additive: without `include` every method answers exactly what it answered before.
+- ddc7558: **Projects declare eight hookable actions** (issue #1845), so a deployment's overlay module or an installed package can take part in a Project write through a command hook: `projects.project.create`, `.update`, `.custom_fields_update`, `.organization_add`, `.organization_remove`, `.stage_move`, `.close` and `.reopen`, each for both phases (`beforeCommit` inside the write's transaction, with a veto that rolls it back; `afterCommit` through the platform's outbox).
+
+  `@endora-commerce/contracts` exports the refs as `PROJECT_HOOKABLE_ACTIONS` (`create`, `update`, `customFieldsUpdate`, `organizationAdd`, `organizationRemove`, `stageMove`, `close`, `reopen`) and their data types (`ProjectCreateHookData`, `ProjectUpdateHookData`, `ProjectCustomFieldsUpdateHookData`, `ProjectOrganizationHookData`, `ProjectStageMoveHookData`, `ProjectCloseHookData`, `ProjectReopenHookData`, and an `…Outbox` alias of each). Hook data and outbox rows carry ids, codes and field names only — `changedFields` and `changedCustomFields` name what changed, never its value; the title, description, value, custom-field values, Stage names and the loss comment are not in them. An Organization add or remove names the Organization as `targetOrganizationId`. No project outbox row is pinned to an Organization, because a project has none of its own; handlers run in system scope.
+
+  A hook module registers against these refs and lists `projects` in its manifest `dependencies`. Nothing changes for a deployment that registers no hook. No route or port passes `extensions` to these Commands yet.
+
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- 4ca3caf: `OpportunityReadPort` and `ProjectReadPort` gain `listNotes(query)` (issue #1905), so a module can list the notes of many opportunities and projects — for a cross-record notes list or an export — without reading another module's tables. The query takes an optional `organizationId`, `authorAdminUserId`, `createdFrom` (included) and `createdBefore` (excluded), a `cursor` and a `limit` of at most `OPPORTUNITY_READ_PORT_NOTES_MAX` / `PROJECT_READ_PORT_NOTES_MAX` (100). The answer is `{ items, nextCursor }`, oldest first; pass `nextCursor` back as `cursor` for the next page, and it is `null` on the last. Each item is an `OpportunityNoteRecord` (`id`, `opportunityId`, `organizationId`, `author { id, name }`, `body`, `createdAt`, `editedAt`) or a `ProjectNoteRecord` (the same with `projectId` and the Project's `organizationIds`). Only notes are listed, never messages or deleted notes, and only under the caller's reach, as for every other method of each port; the notes of an organization's projects are those of every project linked to it. A cursor the port did not issue, or an invalid `Date`, is refused with 422 `VALIDATION_FAILED`. Adding a method is compatible for a caller; a test double typed as either port must now implement it.
+- 4ca3caf: Two admin zones are new on the Project detail screen (issue #1905): `project.detail.after`, the stack of cards the screen ends with, and `project.detail.sidebar`, a sidebar card beside the tabs whose every contribution is a section. Both carry `ProjectDetailZoneProps` — `{ projectId }` and nothing else — exported by `@endora-commerce/contracts`. A module adds a panel with `zoneComponent('project.detail.after', …)` or `zoneComponent('project.detail.sidebar', …)`; the sidebar is drawn only while something fills it, and with the contributor switched off, or for a reader without its permission, the screen is exactly the one without the zones. There is no `project.detail.tabs`: the Project's tab strip takes no contributed tab.
+- 533f9f8: Projects take part in an Organization merge as holders of Organization references (issue #1907):
+  the organization that stays joins every project the duplicate took part in, and the records linked
+  under the duplicate follow it, through the audited, irreversible Command
+  `projects.project.merge_reassign_organization`.
+- b6bb058: Projects can be merged (issue #1907, `specs/192-organization-merge/` US6): this module hosts the
+  `project` record type in the platform's merge mechanism.
+
+  - New admin routes under the new permission `projects:merge` (granted to no predefined role):
+    `POST /api/v1/admin/projects/:id/merge-preview`, `POST /api/v1/admin/projects/:id/merges`,
+    `GET /api/v1/admin/project-merges`, `GET /api/v1/admin/project-merges/:mergeId`, and
+    `…/:mergeId/resume` and `…/:mergeId/cancel`. The actor must see both Projects and hold
+    `projects:write`.
+  - New audited, irreversible Commands `projects.project.merge.start` (hookable), `.cancel`,
+    `.resume`, `.structure` (Organizations, Members and viewers unioned, the survivor's role kept)
+    and `.finalize` (chosen values, archive pointer, event), and `projects.project.merge_reassign`
+    (links, comments, attachments, references and read markers move to the survivor). Every entry
+    carries the merge id and no value.
+  - A migration adds `merged_into_project_id`, `merged_at` and `merge_id` to `projects`. A merged
+    Project is kept, read-only, with its own Stage history: it leaves every list, count, search,
+    picker, analytics figure and deadline-alert sweep; its detail and `projectReadPort.findById`
+    answer it with the survivor's id; a write naming it is refused `409 PROJECT_MERGED`, and one
+    naming a Project being merged away `409 RECORD_MERGE_IN_PROGRESS`. No Task can be added to it.
+  - `projectReadPort` gains `previewMerge`, `resolveMerged` and `getMerge`. A mention of a merged
+    Project in a Project's text renders as its survivor.
+  - `project.merged.v1` is published once per merge and offered as a webhook event type
+    (`contributes-to` `webhooks`).
+  - Admin: _Merge a duplicate…_ on the Project screen and the `merge-projects` palette action (choose,
+    preview, choose values, confirm), the merge's progress at `/projects/merges/:mergeId` with Resume
+    and Cancel, the merges list at `/projects/merges` (`open-project-merges`), the archived Project's
+    banner leading to its survivor, EN and PL.
+
+  Its `structure` phase writes the Stage map into the merge's host context first: each of the loser's
+  Stages → the survivor's Stage of the same name, else the survivor's current Stage.
+
+  The preview lists the Organizations attached only to the loser, which gain access to the survivor
+  (`organizationsGainingAccess`), and the start refuses `422 PROJECT_MERGE_ORGANIZATION_ACCESS_UNCONFIRMED`
+  unless the body's `acknowledgedOrganizationIds` confirms each, read again under the start's lock; the
+  admin flow asks for that confirmation apart. A Project merged into the loser earlier is re-pointed to
+  the survivor at finalize. Adding an Organization to a Project, and a read marker, ask the freeze first.
+
+- c03820a: **Projects adopts admin form extensions** (`specs/193-admin-form-extensions/` WP-E2, FR-013, FR-015, FR-080, FR-081; D-300.64 to D-300.67).
+
+  - The manifest declares `fieldSets: [PROJECT_FIELD_SET]` and `adminForms: [project.create]`. The backend registers `projects.project.create` and `projects.project.update` as the field set's writers with `ctx.fieldSets`, writing nothing a rule could hold: the set is presentation only, and the writers are what slot modules ride on.
+  - `POST /api/v1/admin/projects` hands `extensions` to `projects.project.create`; `PATCH /api/v1/admin/projects/:id` hands it to `projects.project.update` alone, the first of the edit's Commands, so a slot's refusal leaves nothing written. A key no present hook module claims is answered `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written.
+  - **A `PATCH` carrying `extensions` now runs `projects.project.update` even when it names no core field** (D-300.65). It takes the row lock, holds the body's `version` (`409 PROJECT_CHANGED`) and advances it, records one `projects.project.update` entry, and hands the hooks `changedFields: []`. An empty `extensions: {}` does the same. A `PATCH` without `extensions` behaves as before.
+  - **Behaviour change — `projectCommandPort.update`.** `projectCommandPort.update(id, {}, { extensions })` used to run no Command and drop the call silently, refusing no key and writing nothing. It now runs `projects.project.update`, as the admin `PATCH` does (D-300.65): it takes the lock, advances `version` and hands the slice to the hooks, and a key no present hook module claims is refused `422 COMMAND_EXTENSION_UNCLAIMED`. An empty patch without `extensions` still runs no Command. `projectCommandPort.create` refuses an `extensions` key inside its input (`422 VALIDATION_FAILED`), as it did before the admin body gained the member; slot values go in `options.extensions`.
+  - `GET` and `PATCH /api/v1/admin/projects/:id` serve `?extensions=<moduleId>[,…]`: each requested module's `adminReads` side-table value, keyed by module, or `null`. An absent or switched-off module's key is omitted. Without the parameter the answer is unchanged.
+  - _New project_ renders the Project's own fields through the admin kit's declared form, so a module may add a slot field at an anchor and its value is saved in the create's one request. Effective overrides (label, help, placeholder, position) apply. With no slot and no override, the screen is unchanged. A submit shows the page's and the declared form's errors at once and focuses the first invalid control in document order, slot fields included. A refusal no field claims is announced in a live region and focused. Every field's error is wired to its control. The Project page's slot fields follow in a later change.
+
+- c57db86: **Custom fields on Project notes** (issue #2005). A note is the `project_note` custom-field host: a new migration adds `project_comments.custom_field_values` (`jsonb not null default '{}'`). `POST /api/v1/admin/projects/:id/comments` and `PATCH …/comments/:commentId` take `customFieldValues`, validated with the administrator's rules (`422 CUSTOM_FIELD_VALUE_INVALID`), written by `projects.project.note_add` / `.note_update`, whose audit entries name the changed keys (`changedCustomFields`) and never a value. A message with a non-empty bag is refused `422 VALIDATION_FAILED`. The comment list, `projectCommandPort.addComment` and `projectReadPort.listNotes` carry the values; both writes are declared in `customFieldWrites`. In the Admin UI the _Notes_ tab offers the fields in the composer and in a note's edit form, and shows each note's values, to a holder of `custom_fields:read`.
+
+### Patch Changes
+
+- dd7395d: Projects creates a Stage's Tasks and deletes a Project's Tasks through `taskCommandPort` rather than the deprecated `taskWritePort` (issue #1829). Its manifest's `degrades-without` edge on `tasks` names `taskCommandPort`. Behaviour is unchanged.
+- 0e6a7d8: `projectCommandPort.setOrganizations` and `.setMembers` called without `expectedVersion` now hold the `configurationVersion` their own read saw (issue #1986). A set another caller committed between that read and the write is refused `409 PROJECT_CHANGED`, where before the Organizations diff computed from the stale read was merged into it (a caller who read {X} and asked for {X, Y} after another set {Z} left {Y, Z}). Reload the record and retry on that refusal, as with a stale `expectedVersion`.
+
+  The admin routes `PUT /api/v1/admin/projects/:id/organizations` and `…/members` are unchanged: without `configurationVersion` in the body they are not checked.
+
+  `ProjectCommandPort`'s JSDoc (`@endora-commerce/contracts`) now says what an absent `expectedVersion` holds, and names a second call on which an unclaimed `extensions` key is not refused: an `update` with an empty patch, which runs no Command.
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+  - @endora-commerce/email-components@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes

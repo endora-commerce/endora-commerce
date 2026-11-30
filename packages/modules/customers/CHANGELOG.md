@@ -1,5 +1,153 @@
 # @endora-commerce/mod-customers
 
+## 0.113.0
+
+### Minor Changes
+
+- e8cfcf6: The admin customer endpoints — block, unblock, delete, restore, customer group, custom fields — and the standalone registration and the retention sweep now run `customer_accounts`' `customerAccountCommandPort` (issue #1822, `specs/186-aggregate-ports/`). Requests, responses and audit entries are unchanged. The last-administrator refusal of a block or a deletion (`409 ORG_OWNER_DEPLETION`) and the end of the account's sessions now happen inside that module's Command; a session-store failure after a committed block or deletion is logged rather than answered `500`.
+
+  For code that builds the services by hand: `CustomerModerationService` takes `(accounts, commands, authority)`; `CustomerDeletionService` takes the aggregate port as its second argument and no longer takes a session revoker or a depletion guard (it reads the sweep's work list from the read port); `CustomerOrgAssignmentService` takes the aggregate port as its seventh argument; `CustomerRegistrationService`'s `accounts` is the aggregate port. The module's options gain `customerAccountCommandPort`.
+
+- dae6119: **Breaking: MikroORM 7.** The platform and every module package now run on MikroORM 7.2.11
+  (issue #1866). Their `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/migrations` peers
+  move from `^6` to `^7.2.11`, and every package that declares an entity gains a
+  `@mikro-orm/decorators` `^7.2.11` peer: MikroORM 7 moved the entity decorators out of
+  `@mikro-orm/core`, and the packages now import them from `@mikro-orm/decorators/legacy`. An instance
+  raises its own `@mikro-orm/*` ranges to `^7.2.11` and adds `@mikro-orm/decorators` before upgrading;
+  `docs/docs/upgrading-an-instance.md#mikro-orm-7` lists the API changes for an instance's own code.
+
+  No migration comes with the switch, the migration history is read as before, and the platform's ORM
+  configuration keeps MikroORM 6's `joined` loading, `forceUtcTimezone: false` and late `onCreate`
+  hooks, so queries send the statements they sent on 6.
+
+- a3e5547: Organization and Customer custom fields can now be list filters (issue #1903), as order, quote
+  request, opportunity, project and task fields already could.
+
+  - `custom_fields`: the `organization` and `customer` entity types offer the _Use as list filter_
+    option (`listFilter: true` in `GET /api/v1/admin/custom-fields/entity-types`); a definition of
+    either type may set `listFilter`, which was refused with `422 list_filter_unsupported` before.
+  - `organizations`: `GET /api/v1/admin/organizations` takes `customFieldFilters` (the JSON shape
+    of `customFieldFiltersQueryParamSchema`), and the new
+    `GET /api/v1/admin/organizations/custom-field-filters` (`customers:read` or `customers:manage`)
+    answers the offered fields. The Organizations list screen shows them behind _More filters_ to
+    an administrator holding `custom_fields:read`.
+  - `customers`: `GET /api/v1/admin/customers` takes `customFieldFilters`, and the new
+    `GET /api/v1/admin/customers/custom-field-filters` (`customers:read`) answers the offered
+    fields. The Customers list screen shows them the same way.
+  - `customer_accounts`: `customerAccountAdminSearchPort.search()` applies the new
+    `customFieldCondition` criterion.
+
+  A filter narrows the list within the caller's reach — a sales representative still sees only the
+  Organizations and customers of their book — and the total and the pages are those of the narrowed
+  set. A field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it.
+  `organizationsModule()` and `customersModule()` take an optional `customFieldListFilter` option;
+  a composition that leaves it out offers no fields and refuses any filter it is sent.
+
+- c18ca59: **The customer page renders the declared form `customer_account.edit`** (`specs/193-admin-form-extensions/` WP-E3, FR-013, FR-015, FR-016, FR-080, FR-083).
+
+  - The manifest declares `adminForms: [CUSTOMER_ACCOUNT_FORMS.edit]`, over `customer_accounts`' field set.
+  - A module may add a slot field to the page; it is shown in an _Additional details_ section, beside the custom fields, while a slot is present. Its value is saved by the page's one Save, in the custom-field request the page already makes: `PATCH /api/v1/admin/customers/:id/custom-fields` accepts `extensions`, per module id, beside the custom-field values, and hands it to `customer.custom_fields.update` unchanged. What `extensions` means there is decided by the customer field definitions (see below). A key no present hook module claims is answered `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written.
+  - `GET /api/v1/admin/customers/:id` accepts `?extensions=<moduleId>[,…]` and answers `extensions`, holding the requested modules that serve the customer on admin reads. The page asks only for the modules whose slots it renders. Without the parameter the detail is unchanged.
+  - With no slot module present, the page is unchanged.
+
+  **Breaking change** on `PATCH /api/v1/admin/customers/:id/custom-fields` (D-300.56). What `extensions` means is decided by the customer field definitions, no longer by the value's type. With no customer field keyed `extensions`, the key is always the slot envelope, and a value the envelope refuses, a non-object included, answers `422 VALIDATION_FAILED` naming `extensions…`, where a non-object used to be read as a custom field of that key. With a stored customer field keyed `extensions`, the key keeps meaning that field, and slot values sent under it answer `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN` (`details.key`; sentence in `en` and `pl`). Nothing is written on either refusal. **Upgrade note:** to use slots on the customer page, retire a customer field keyed `extensions` (see `@endora-commerce/mod-custom-fields` and _Upgrading an instance_).
+
+### Patch Changes
+
+- f182877: The storefront's own registrations are buyer self-service (`specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31).
+
+  - `customerAccountCommandPort.createStandalone(input, { buyerSelfService: true })` puts the flag on `customer_account.register_standalone`. Its child `organization.personal.provision` inherits it, so a deployment's tightened field rule does not refuse the visitor. Without the option a `system` caller is bound. `customers`' storefront registration passes it.
+  - The federated sign-in's account and personal organisation are one Command, `customer_account.register_social`. Before, it was a hand-audited transaction. It records the same entry under the same action, declares `buyerSelfService`, and runs the provisioning as its child on its one transaction.
+  - The manifest lists both actions in `buyerSelfServiceActions`.
+
+- Updated dependencies [0fcda96]
+- Updated dependencies [d6ef074]
+- Updated dependencies [96cdc66]
+- Updated dependencies [371fb4f]
+- Updated dependencies [7db432c]
+- Updated dependencies [1837f4d]
+- Updated dependencies [5952a86]
+- Updated dependencies [2bb1397]
+- Updated dependencies [51bfa47]
+- Updated dependencies [664454a]
+- Updated dependencies [c829c9d]
+- Updated dependencies [16901b6]
+- Updated dependencies [16901b6]
+- Updated dependencies [21c6326]
+- Updated dependencies [d840c69]
+- Updated dependencies [77387fc]
+- Updated dependencies [ca23912]
+- Updated dependencies [77387fc]
+- Updated dependencies [76b51f4]
+- Updated dependencies [76b51f4]
+- Updated dependencies [ca23912]
+- Updated dependencies [ca23912]
+- Updated dependencies [21c6326]
+- Updated dependencies [4a2d43b]
+- Updated dependencies [ddc7558]
+- Updated dependencies [8f34079]
+- Updated dependencies [4ec838b]
+- Updated dependencies [223cec6]
+- Updated dependencies [9ba6c77]
+- Updated dependencies [0de7d8b]
+- Updated dependencies [9f8567e]
+- Updated dependencies [dae6119]
+- Updated dependencies [dae6119]
+- Updated dependencies [8c4cf3b]
+- Updated dependencies [abf09ea]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [d47ec87]
+- Updated dependencies [130825d]
+- Updated dependencies [a3e5547]
+- Updated dependencies [3a15aa6]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [4ca3caf]
+- Updated dependencies [85bc834]
+- Updated dependencies [bc3c341]
+- Updated dependencies [3086641]
+- Updated dependencies [533f9f8]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [3086641]
+- Updated dependencies [b6bb058]
+- Updated dependencies [9c4ffea]
+- Updated dependencies [9a4b898]
+- Updated dependencies [2206909]
+- Updated dependencies [7150080]
+- Updated dependencies [7150080]
+- Updated dependencies [18c3122]
+- Updated dependencies [a610930]
+- Updated dependencies [beed028]
+- Updated dependencies [5ab72ad]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8b80bd6]
+- Updated dependencies [8c2920c]
+- Updated dependencies [c03820a]
+- Updated dependencies [c18ca59]
+- Updated dependencies [ee5c111]
+- Updated dependencies [dca8dc0]
+- Updated dependencies [24ed8a1]
+- Updated dependencies [753b15f]
+- Updated dependencies [c947da0]
+- Updated dependencies [c947da0]
+- Updated dependencies [de08084]
+- Updated dependencies [a7ef81c]
+- Updated dependencies [17a4fe7]
+- Updated dependencies [0e6a7d8]
+- Updated dependencies [c57db86]
+- Updated dependencies [c57db86]
+- Updated dependencies [6241fe0]
+- Updated dependencies [b684fca]
+- Updated dependencies [4aefc77]
+- Updated dependencies [c197958]
+- Updated dependencies [3b6b9cc]
+- Updated dependencies [a99e377]
+  - @endora-commerce/contracts@0.113.0
+  - @endora-commerce/platform@0.113.0
+  - @endora-commerce/admin-kit@0.113.0
+  - @endora-commerce/email-components@0.113.0
+
 ## 0.112.0
 
 ### Minor Changes
