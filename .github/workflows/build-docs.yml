@@ -44,6 +44,7 @@ on:
       - 'docs/i18n/**/*'
       - 'docs/locales.config.json'
       - 'docs/translation-skip.json'
+      - 'packages/platform/package.json'
       - 'packages/modules/*/docs/**/*'
       - 'backend/scripts/generate-composer.ts'
       - 'backend/scripts/check-docs-translations.ts'

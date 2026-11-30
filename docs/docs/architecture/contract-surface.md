@@ -78,7 +78,7 @@ the old call and the new one. The removal comes in a later release, never in the
 
 A security fix or a forced dependency change can occasionally break an entry without a deprecation
 release. That happens only by a recorded owner ruling, and **always with an upgrade note**: the
-[upgrade notes](../upgrading-an-instance.md) for that release have a section naming the entry, the
+[upgrade notes](../upgrading-an-instance.md#release-upgrade-notes) for that release have a section naming the entry, the
 ruling and what your instance must do. Read the upgrade notes before every upgrade; that section is
 where such a break is announced.
 
