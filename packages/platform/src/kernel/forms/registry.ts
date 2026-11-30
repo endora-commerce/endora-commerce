@@ -1,11 +1,20 @@
 import { createHash } from 'node:crypto';
-import type { EffectiveFormsResponse, FormLayoutOverrideRow, FormLayoutOverrideSource } from '@endora-commerce/contracts';
+import type {
+  EffectiveFormsResponse,
+  FormLayoutDetail,
+  FormLayoutFieldInput,
+  FormLayoutListResponse,
+  FormLayoutOverrideInvalidDetail,
+  FormLayoutOverrideRow,
+  FormLayoutOverrideSource,
+} from '@endora-commerce/contracts';
 import type { FieldRuleCheck, FieldRuleCheckSource } from '../../commands/hooks/types.js';
 import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import { computeEffectiveForms } from './effective-forms.js';
 import type { FormCompositionWarning } from './errors.js';
 import { fieldRuleCheckFor } from './field-rule-check.js';
 import { formatValidator } from './formats.js';
+import { operatorLayoutDetail, operatorLayoutForms, operatorLayoutRekeys, validateOperatorLayout, type FormLayoutRekey } from './operator-layout.js';
 import { ambientPermissionChecker } from './permissions.js';
 import { sealForms, type FormSealInput, type SealedForms } from './seal.js';
 import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
@@ -40,13 +49,6 @@ export interface FormRegistryOptions {
   /** The operator layer (`formLayoutOverrideSource`), when the composition has one. */
   readonly operatorLayer?: () => FormLayoutOverrideSource | undefined;
   readonly log?: { warn(object: Record<string, unknown>, message: string): void };
-  /**
-   * How long the memo may stand without a layout announcement (FR-097): the
-   * bound on a lost subscription. Default 60 seconds, the operator layer's
-   * own cache TTL.
-   */
-  readonly ttlMs?: number;
-  readonly now?: () => number;
 }
 
 export interface EffectiveForms {
@@ -62,9 +64,36 @@ const EMPTY_SEALED: SealedForms = {
   controls: new Map(),
   formats: new Map(),
   warnings: [],
+  modules: new Set(),
 };
 
-export class FormRegistry implements FieldRuleCheckSource {
+/** One empty operator layer, so a composition without one keeps its memo. */
+const NO_ROWS: readonly FormLayoutOverrideRow[] = Object.freeze([]);
+
+export type { FormLayoutRekey } from './operator-layout.js';
+
+/**
+ * What the owner of the operator layer (`custom_fields`) asks of the form
+ * registry (`specs/193-admin-form-extensions/` `operator-form-layout.md`
+ * §2 – §4): the composition's judgement of an operator batch, the screen's
+ * list and detail over the stored rows, the rows the boot rekey rewrites, and
+ * the bump of this process's effective-forms memo after a committed write.
+ * Resolved as `formRegistry`; before the seal every form is unknown.
+ */
+export interface FormLayoutRegistry {
+  /** `custom_fields.form_layout.set`'s `422 FORM_LAYOUT_OVERRIDE_INVALID` details; empty when admissible. */
+  validateLayout(formId: string, fields: readonly FormLayoutFieldInput[]): FormLayoutOverrideInvalidDetail[];
+  /** `GET /api/v1/admin/custom-fields/forms`. */
+  layoutForms(rows: readonly FormLayoutOverrideRow[]): FormLayoutListResponse;
+  /** `GET /api/v1/admin/custom-fields/forms/:formId`; `undefined` for an undeclared form. */
+  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[]): FormLayoutDetail | undefined;
+  /** The rows on a live deprecated alias (FR-099). */
+  layoutRekeys(rows: readonly FormLayoutOverrideRow[]): FormLayoutRekey[];
+  /** The operator layer changed: this process's next effective-forms read recomputes. */
+  bumpLayoutGeneration(): void;
+}
+
+export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
   readonly #options: FormRegistryOptions;
   readonly #writers: { moduleId: string; registration: FieldSetRegistration }[] = [];
   readonly #formats: ({ moduleId: string } & FieldFormatRegistration)[] = [];
@@ -72,7 +101,7 @@ export class FormRegistry implements FieldRuleCheckSource {
   #checks = new Map<string, FieldRuleCheck>();
   #validateFormat: (format: string, value: string) => boolean = formatValidator(new Map());
   #generation = 0;
-  #memo: { key: string; at: number; value: Promise<EffectiveForms> } | undefined;
+  #memo: { key: string; rows: readonly FormLayoutOverrideRow[]; value: EffectiveForms } | undefined;
 
   constructor(options: FormRegistryOptions = {}) {
     this.#options = options;
@@ -138,6 +167,26 @@ export class FormRegistry implements FieldRuleCheckSource {
     return this.#validateFormat(format, value);
   }
 
+  validateLayout(formId: string, fields: readonly FormLayoutFieldInput[]): FormLayoutOverrideInvalidDetail[] {
+    return validateOperatorLayout(this.#sealed ?? EMPTY_SEALED, this.#isPresent, formId, fields);
+  }
+
+  layoutForms(rows: readonly FormLayoutOverrideRow[]): FormLayoutListResponse {
+    return operatorLayoutForms(this.#sealed ?? EMPTY_SEALED, this.#isPresent, rows);
+  }
+
+  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[]): FormLayoutDetail | undefined {
+    return operatorLayoutDetail(this.#sealed ?? EMPTY_SEALED, this.#isPresent, formId, rows);
+  }
+
+  layoutRekeys(rows: readonly FormLayoutOverrideRow[]): FormLayoutRekey[] {
+    return operatorLayoutRekeys(this.#sealed ?? EMPTY_SEALED, rows);
+  }
+
+  get #isPresent(): (moduleId: string) => boolean {
+    return this.#options.isPresent ?? ((): boolean => true);
+  }
+
   /** The operator layer changed (`b2b:form-layout:changed`): the next read recomputes. */
   bumpLayoutGeneration(): void {
     this.#generation += 1;
@@ -149,27 +198,26 @@ export class FormRegistry implements FieldRuleCheckSource {
   }
 
   /**
-   * `GET /api/v1/admin/effective-forms`' body: memoised per (presence snapshot, layout
-   * generation), and for at most the TTL. Before the seal — a composition that
-   * declares no forms has nothing to seal against — it is empty.
+   * `GET /api/v1/admin/effective-forms`' body: memoised per (presence snapshot,
+   * layout generation, operator rows). The operator layer is asked on every
+   * read — it is the provider's in-process cache — and the memo holds while it
+   * answers the same array, so the only staleness bound is the provider's own
+   * TTL (SC-008, FR-097), never a second one stacked on it. Before the seal — a
+   * composition that declares no forms has nothing to seal against — it is
+   * empty.
    */
-  effectiveForms(): Promise<EffectiveForms> {
-    const now = (this.#options.now ?? Date.now)();
+  async effectiveForms(): Promise<EffectiveForms> {
+    const rows = await this.#operatorRows();
     const key = `${this.#options.presenceVersion?.() ?? 0}:${this.#generation}`;
-    const ttl = this.#options.ttlMs ?? 60_000;
-    if (this.#memo !== undefined && this.#memo.key === key && now - this.#memo.at < ttl) return this.#memo.value;
-    const value = this.#compute();
-    this.#memo = { key, at: now, value };
-    // A failed computation is not memoised: the next read tries again.
-    value.catch(() => {
-      if (this.#memo?.value === value) this.#memo = undefined;
-    });
+    if (this.#memo !== undefined && this.#memo.key === key && this.#memo.rows === rows) return this.#memo.value;
+    const value = this.#compute(rows);
+    this.#memo = { key, rows, value };
     return value;
   }
 
-  async #compute(): Promise<EffectiveForms> {
+  #compute(rows: readonly FormLayoutOverrideRow[]): EffectiveForms {
     const sealed = this.#sealed ?? EMPTY_SEALED;
-    const response = computeEffectiveForms(sealed, this.#options.isPresent ?? ((): boolean => true), await this.#operatorRows());
+    const response = computeEffectiveForms(sealed, this.#options.isPresent ?? ((): boolean => true), rows);
     const etag = `"${createHash('sha256').update(JSON.stringify(response)).digest('base64url')}"`;
     return { response, etag };
   }
@@ -180,14 +228,14 @@ export class FormRegistry implements FieldRuleCheckSource {
    * every admin screen — `operator-form-layout.md` §4's fail-open.
    */
   async #operatorRows(): Promise<readonly FormLayoutOverrideRow[]> {
-    if (this.#sealed === undefined || this.#sealed.forms.length === 0) return [];
+    if (this.#sealed === undefined || this.#sealed.forms.length === 0) return NO_ROWS;
     let source: FormLayoutOverrideSource | undefined;
     try {
       source = this.#options.operatorLayer?.();
-      return source === undefined ? [] : await source.listAll();
+      return source === undefined ? NO_ROWS : await source.listAll();
     } catch (error) {
       this.#options.log?.warn({ err: error }, '[forms] the operator form layout could not be read; serving code and core');
-      return [];
+      return NO_ROWS;
     }
   }
 }

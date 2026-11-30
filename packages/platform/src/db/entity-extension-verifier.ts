@@ -253,6 +253,63 @@ export async function inspectEntityExtensions(
     }
   }
 
+  // Issues #1982, #2056 — `table-missing` (P1) is exempt for a package whose
+  // schema is absent **by design**: `uninstall --hard` ran its `down()`, which
+  // dropped its side tables (FR-062), and deleted its registration row, while
+  // the package is still discovered and its declaration still resolves. The
+  // condition is exact and both halves are required (`verification-rules.md` §4):
+  //
+  //   - origin `package` — a core or overlay module with no row is converged
+  //     back to `installed` by this very boot (D-157.6(b)), so it is never exempt;
+  //   - no `module_registrations` row — a soft uninstall, `disabled`,
+  //     `installing` and an operator switch-off all keep it (off is
+  //     non-destructive), and any row is judged whatever its state;
+  //   - none of its owned migrations recorded in `mikro_orm_migrations` — a
+  //     package added and migrated but never installed has no row either, yet
+  //     its table is supposed to exist, so a missing one is still refused.
+  //
+  // Nothing else is exempt: P2 – P4 and U1 are judged for every package, and
+  // the list keeps the row with its status. Without the migration ownership,
+  // or for a module it owns no migration of, there is no exemption (fail
+  // closed). Asked on the failure path only, in one statement, so the success
+  // path stays one statement (FR-023). `mikro_orm_migrations` is the platform
+  // configuration's migration table; nothing in it renames it.
+  const ownership = context.ownership ?? null;
+  const owned = new Map<string, readonly string[]>();
+  if (ownership !== null) {
+    for (const extension of context.extensions) {
+      if (extension.origin !== 'package' || owned.has(extension.moduleId)) continue;
+      const missing = findings.some(
+        (finding) => finding.rule === 'table-missing' && finding.moduleId === extension.moduleId,
+      );
+      const names = missing ? ownership.migrationNamesFor(extension.moduleId) : null;
+      if (names !== null && names.length > 0) owned.set(extension.moduleId, names);
+    }
+  }
+  if (owned.size > 0) {
+    const modules = [...owned.keys()].sort();
+    const migrations = [...new Set([...owned.values()].flat())].sort();
+    const facts = (await exec(
+      `select 'registered' as kind, module_id as name from module_registrations ` +
+        `where module_id in (${modules.map(() => '?').join(', ')}) ` +
+        `union all select 'applied' as kind, name from mikro_orm_migrations ` +
+        `where name in (${migrations.map(() => '?').join(', ')})`,
+      [...modules, ...migrations],
+    )) as unknown as { kind: 'registered' | 'applied'; name: string }[];
+    queries += 1;
+    const registered = new Set(facts.filter((fact) => fact.kind === 'registered').map((fact) => fact.name));
+    const applied = new Set(facts.filter((fact) => fact.kind === 'applied').map((fact) => fact.name));
+    const absentByDesign = new Set(
+      modules.filter(
+        (moduleId) => !registered.has(moduleId) && !owned.get(moduleId)!.some((name) => applied.has(name)),
+      ),
+    );
+    const kept = findings.filter(
+      (finding) => !(finding.rule === 'table-missing' && finding.moduleId !== null && absentByDesign.has(finding.moduleId)),
+    );
+    findings.splice(0, findings.length, ...kept);
+  }
+
   rows.sort((a, b) => a.host.localeCompare(b.host) || a.table.localeCompare(b.table));
   return { findings, warnings, rows, queries };
 }

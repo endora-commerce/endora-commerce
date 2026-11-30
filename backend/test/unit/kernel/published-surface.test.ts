@@ -340,6 +340,12 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    */
   'forms/types.js': ['FieldFormatRegistration', 'FieldProjection', 'FieldScopedProjection', 'FieldSetRegistration', 'FieldSetWriter'],
   'forms/field-slot-hook.js': ['FieldSlotHookSpec', 'fieldSlotHook'],
+  /**
+   * WP-L1 — what `custom_fields`, the owner of the operator layout layer, asks
+   * of the root's form registry (resolved as `formRegistry`). Types only: the
+   * registry class stays the host's.
+   */
+  'forms/registry.js': ['FormLayoutRegistry', 'FormLayoutRekey'],
   'schema-extensions/errors.js': [
     'ExtensionHostRowNotFoundError',
     'ExtensionProjectionWriteError',

@@ -1,16 +1,34 @@
 import type { RecordMergeDeferredReason, RecordMergeHostType, RecordMergeState } from '@endora-commerce/contracts';
-import type { NewStep, RecordMergeStore, StepRef, StoredMerge, StoredStep } from './store.js';
+import {
+  RECORD_MERGE_CLAIMABLE_STEP_STATES,
+  RECORD_MERGE_STEP_STALL_MS,
+  type ClaimStepOptions,
+  type ClaimStepResult,
+  type NewStep,
+  type RecordMergeStore,
+  type StepRef,
+  type StoredMerge,
+  type StoredStep,
+} from './store.js';
 
 /**
  * An in-memory {@link RecordMergeStore}, for the runner's own tests and for a
  * module's merge-participant tests that drive the runner without a database.
  * It keeps the same rules as the Postgres store — a step is claimed only while
- * its merge is in a listed state, a batch reports the merge's state back — and
- * nothing else.
+ * its merge is in a listed state and only once (issue #2012), a batch reports
+ * the merge's state back — and nothing else. `now` is the clock a claim's
+ * stall is measured on.
  */
 export class MemoryRecordMergeStore implements RecordMergeStore {
   readonly #merges = new Map<string, StoredMerge & { lastErrorCode: string | null; locks: boolean }>();
   readonly #steps = new Map<string, StoredStep>();
+  /** A claim's last sign of life, per step: the Postgres store's `started_at`. */
+  readonly #claimedAt = new Map<string, number>();
+  readonly #now: () => number;
+
+  constructor(options: { now?: () => number } = {}) {
+    this.#now = options.now ?? Date.now;
+  }
 
   #key(ref: StepRef): string {
     return `${ref.mergeId}/${ref.moduleId}/${ref.participationKey}`;
@@ -93,16 +111,36 @@ export class MemoryRecordMergeStore implements RecordMergeStore {
     }
   }
 
-  async claimStep(ref: StepRef, mergeStates: readonly RecordMergeState[]): Promise<boolean> {
+  async claimStep(
+    ref: StepRef,
+    mergeStates: readonly RecordMergeState[],
+    options: ClaimStepOptions = {},
+  ): Promise<ClaimStepResult> {
     const merge = this.#merges.get(ref.mergeId);
-    if (!merge || !mergeStates.includes(merge.state)) return false;
+    if (!merge || !mergeStates.includes(merge.state)) return 'merge-moved-on';
+    const step = this.#steps.get(this.#key(ref));
+    if (!step) return 'held';
+    const claimable =
+      RECORD_MERGE_CLAIMABLE_STEP_STATES.includes(step.state) ||
+      (step.state === 'done' && options.reopenDone === true) ||
+      (step.state === 'running' &&
+        this.#now() - (this.#claimedAt.get(this.#key(ref)) ?? -Infinity) > (options.stalledAfterMs ?? RECORD_MERGE_STEP_STALL_MS));
+    if (!claimable) return step.state === 'done' ? 'done' : 'held';
     this.#patch(ref, { state: 'running', deferredReason: null });
-    return true;
+    this.#claimedAt.set(this.#key(ref), this.#now());
+    return 'claimed';
+  }
+
+  async releaseStep(ref: StepRef): Promise<void> {
+    if (this.#steps.get(this.#key(ref))?.state === 'running') this.#patch(ref, { state: 'pending' });
   }
 
   async recordBatch(ref: StepRef, moved: number): Promise<RecordMergeState | null> {
     const step = this.#steps.get(this.#key(ref));
-    if (step) this.#patch(ref, { movedCount: step.movedCount + moved, batchCount: step.batchCount + 1, attempts: 0 });
+    if (step) {
+      this.#patch(ref, { movedCount: step.movedCount + moved, batchCount: step.batchCount + 1, attempts: 0 });
+      this.#claimedAt.set(this.#key(ref), this.#now());
+    }
     return this.#merges.get(ref.mergeId)?.state ?? null;
   }
 
@@ -118,6 +156,7 @@ export class MemoryRecordMergeStore implements RecordMergeStore {
     const step = this.#steps.get(this.#key(ref));
     const attempts = (step?.attempts ?? 0) + 1;
     this.#patch(ref, { attempts });
+    if (step) this.#claimedAt.set(this.#key(ref), this.#now());
     return attempts;
   }
 

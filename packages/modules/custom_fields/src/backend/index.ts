@@ -6,9 +6,10 @@ import type {
   CustomFieldDefinitionReadPort,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
+  FormLayoutOverrideSource,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { FormLayoutRegistry, ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
@@ -23,6 +24,12 @@ import { registerCustomFieldsPublicRoutes } from './routes.public.js';
 import { inputSurfaceRevalidation } from './services/input-surface-revalidation.js';
 import { CustomFieldDefinition } from './entities/custom-field-definition.entity.js';
 import { CustomFieldOption } from './entities/custom-field-option.entity.js';
+import { FormLayoutOperation } from './entities/form-layout-operation.entity.js';
+import { FormLayoutOverride } from './entities/form-layout-override.entity.js';
+import { toRow } from './commands/form-layout-commands.js';
+import { FormLayoutOverrideCache } from './services/form-layout-cache.js';
+import { FormLayoutService } from './services/form-layout.service.js';
+import { registerFormLayoutAdminRoutes } from './routes.admin.form-layout.js';
 
 /**
  * `custom_fields` — the module that cannot be switched off (feature 072, wave 1,
@@ -75,6 +82,8 @@ export interface CustomFieldsCradle {
   readonly customFieldServices: CustomFieldServices;
   readonly customFieldDefinitionService: CustomFieldDefinitionService;
   readonly customFieldValueService: CustomFieldValueService;
+  readonly formLayoutOverrideCache: FormLayoutOverrideCache;
+  readonly formLayoutService: FormLayoutService;
 }
 
 interface CustomFieldServices {
@@ -227,6 +236,59 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  /**
+   * `specs/193-admin-form-extensions/` WP-L1 — the operator form layout
+   * (`contracts/operator-form-layout.md`). The cache is the provider of
+   * `formLayoutOverrideSource`, which both composition roots' form registries
+   * read for the effective forms; the service is the screen's, and runs the
+   * layout Commands. The form registry is the root's, asked per call: a
+   * composition that mounts none has no form to lay out.
+   */
+  ctx.di.register({
+    // Internal: the provider below and the service share it, so a committed
+    // write drops the copy the effective forms read.
+    formLayoutOverrideCache: ctx
+      .asFunction(
+        ({ emFactory, redis }: CustomFieldsCradle) =>
+          new FormLayoutOverrideCache(async () => (await emFactory().find(FormLayoutOverride, {})).map(toRow), {
+            publisher: redis,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+    formLayoutService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, formLayoutOverrideCache }: CustomFieldsCradle) =>
+          new FormLayoutService({
+            emFactory,
+            commandBus,
+            cache: formLayoutOverrideCache,
+            registry: () => {
+              const cradle = ctx.cradle<{ formRegistry?: FormLayoutRegistry }>();
+              return 'formRegistry' in cradle ? cradle.formRegistry : undefined;
+            },
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+  });
+
+  ctx.di.providePort<FormLayoutOverrideSource>(
+    'formLayoutOverrideSource',
+    ctx.asFunction(({ formLayoutOverrideCache }: CustomFieldsCradle) => formLayoutOverrideCache).singleton(),
+  );
+
+  ctx.onBoot(async () => {
+    // FR-097 — this process drops its operator-layer copy on every announcement.
+    const { formLayoutOverrideCache, redisSubscriber } = ctx.cradle<CustomFieldsCradle>();
+    await formLayoutOverrideCache.start(redisSubscriber);
+  });
+
+  // FR-099 — rows on a renamed key follow it, once, by the system actor.
+  ctx.onBoot(async () => {
+    await ctx.cradle<CustomFieldsCradle>().formLayoutService.rekeyAtBoot();
+  });
+
   ctx.onBoot(async () => {
     // The subscriber is one connection shared by the whole composition —
     // ioredis puts a connection in subscriber mode, so a per-module one would
@@ -242,6 +304,12 @@ export function registerModule(ctx: ModuleContext): void {
       definitionService: customFieldDefinitionService,
       requireAdmin,
     });
+  });
+
+  // `specs/193-admin-form-extensions/` FR-095 — the operator form layout.
+  ctx.routes((app) => {
+    const { formLayoutService, requireAdmin } = ctx.cradle<CustomFieldsCradle>();
+    registerFormLayoutAdminRoutes(app, { formLayoutService, requireAdmin });
   });
 
   /**
@@ -270,4 +338,6 @@ export function registerModule(ctx: ModuleContext): void {
 export const entities = [
   CustomFieldDefinition,
   CustomFieldOption,
+  FormLayoutOverride,
+  FormLayoutOperation,
 ];
