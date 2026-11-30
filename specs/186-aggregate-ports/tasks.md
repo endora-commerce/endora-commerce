@@ -219,7 +219,7 @@ the exit-2 rules, the `--since` / `release-changeset` placement) and `backend/te
 ## Phase 14: Polish and release preparation (0.113.0)
 
 - [ ] T102 [P] Upgrade note for 0.113.0 (every deprecation: old call → new call; the comparison) in `docs/docs/upgrading-an-instance.md` and its Polish translation
-- [ ] T103 [P] Open a tracking issue (labels per the repository's practice) for the paid modules' migration off the eight superseded ports, to be done after 0.113.0 publishes and before 0.114.0
+- [x] T103 [P] Open a tracking issue (labels per the repository's practice) for the paid modules' migration off the eight superseded ports, to be done after 0.113.0 publishes and before 0.114.0 — #2068 is the tracking issue; it was closed after the paid set moved off the deprecated ports
 - [ ] T104 Run `pnpm --filter backend exec tsx scripts/check-release-intent.ts --since origin/master --contract-base v0.112.0` on the release branch: expect zero contract findings, `ruled=0` (SC-003)
 - [ ] T105 Full verification: `pnpm -r run typecheck`, `pnpm -r run lint`, `pnpm --filter backend run test:unit:fast`, `pnpm --filter '!backend' run test`, `check:port-shape`, `check:port-dependencies`, `check:port-catches`, `check:command-coverage`, `check:custom-field-writes`, `check:module-boundary`, and a `workflow_dispatch` of `.github/workflows/backend-suite.yml` on the branch (D-198)
 

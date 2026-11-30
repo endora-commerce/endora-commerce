@@ -250,24 +250,29 @@ to the port 186 publishes.
 
 ## Phase 8: User Story 5 — off state, uninstall, deletion (P2)
 
-- [ ] T047 [US5] Add to `mod-acme-links` a `beforeCommit` hook on
+- [x] T047 [US5] Add to `mod-acme-links` a `beforeCommit` hook on
   `ORGANIZATION_HOOKABLE_ACTIONS.create` that persists the side row on the hook's `em` and calls
   `noteAuditChanges(['externalRef'])` (spec 176).
-- [ ] T048 [US5] Failing-first integration test
+  *Note:* `mod-acme-links` was superseded here by the reference overlay module `example_erp_keys` (#1856, spec 190 US8): `backend/src/apps/example/modules/example_erp_keys/hooks/fill-erp-key.ts` writes the side row through its own child Command on the create's transaction and calls `noteAuditChanges(['erpKey'])`.
+- [x] T048 [US5] Failing-first integration test
   `backend/test/integration/organizations/entity-extension-hook.test.ts`: create → side row in the same
   transaction, one audit entry with `extensions.acme_links.changedFields`; a throwing hook leaves no
   organization and no audit row; a read inside the same Command transaction sees the row through
   `include`.
-- [ ] T049 [US5] Off-state test `backend/test/integration/organizations/entity-extension-off-state.test.ts`:
+  *Note:* over `example_erp_keys` instead of `mod-acme-links`, in `backend/test/integration/overlay/example-erp-keys.test.ts` rather than a new file: the hook, the `changedFields` entry and the rollbacks were already there; the in-transaction read is the new describe *a read inside the Command transaction that wrote the side row*. It reads through `entityExtensionReads.attach(…, em)` on the transaction's `em`, which sees the row; `organizationDetailsPort` does not, by design — it reads on a manager of its own (`emFactory()`, FR-054 "on the port's entity manager"), outside the Command's transaction, where neither the Organization nor its side row exists yet. The test pins both.
+- [x] T049 [US5] Off-state test `backend/test/integration/organizations/entity-extension-off-state.test.ts`:
   module switched off and platform-unavailable — hook skipped, rows kept, loader not called, key absent,
   `organizations` responses and audit rows byte-identical on / off / absent; switched on again — all
   back (`specs/conventions/module-activation.md` item 6).
-- [ ] T050 [US5] Lifecycle test: hard delete of an organization cascades its side row;
+  *Note:* over `example_erp_keys`, in the existing off-state describe of `backend/test/integration/overlay/example-erp-keys.test.ts`: hook and loader withdrawn and rows kept on both axes; the port's records, the four record reads, the admin `GET /api/v1/admin/organizations/:id` and every audit row of a create without the extension compared as strings on / deactivated / platform-unavailable; switched on again, the loader and the hook answer. Surface absence is `expectModuleAbsent` in the same describe.
+- [x] T050 [US5] Lifecycle test: hard delete of an organization cascades its side row;
   `module:uninstall acme_links --hard` drops only the module's own tables; `module:uninstall
   organizations` refused with `dependents-block` while `acme_links` is installed.
-- [ ] T051 [US5] Extend `backend/test/integration/db/schema-extension-preservation.test.ts` with one
+  *Note:* over `example_erp_keys`, in `backend/test/integration/_lifecycle/example-erp-keys-uninstall.integration.test.ts` (the hard uninstall was already there). `organizations` is `nonDeactivatable`, so its uninstall is refused with `non-deactivatable` (D-69) before the dependents check is reached; the test pins that, and proves the `dependents-block` FR-062 names — listing `example_erp_keys` — on the same registry with that lock removed.
+- [x] T051 [US5] Extend `backend/test/integration/db/schema-extension-preservation.test.ts` with one
   `preservation_<host>_links` side table per host after its creating migration, asserting a cascading
   FK at the end (FR-070, research R-16).
+  *Note:* every host of `ENTITY_EXTENSION_HOSTS` (derived, eleven tables since #2005 added the two note hosts), checked after every step rather than only at the end so a finding names the migration; walk in `backend/test/helpers/schema-extension-preservation.ts`, with a red proof over a host rebuild that drops with `cascade`.
 
 ---
 
