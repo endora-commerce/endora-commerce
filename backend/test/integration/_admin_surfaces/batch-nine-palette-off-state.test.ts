@@ -63,10 +63,11 @@ const SUBJECTS: readonly Subject[] = [
   // Both locked: `activation.nonDeactivatable`, asserted below in the
   // manifests' own words rather than restated here.
   { module: 'assets_library', actions: ['open-assets-library'], axis: 'platform-unavailable' },
-  // #1804 added `new-custom-field`, which opens the definition editor's own route.
+  // #1804 added `new-custom-field`, which opens the definition editor's own route;
+  // `specs/193-admin-form-extensions/` FR-096 added `open-form-layout`.
   {
     module: 'custom_fields',
-    actions: ['new-custom-field', 'open-custom-fields'],
+    actions: ['new-custom-field', 'open-custom-fields', 'open-form-layout'],
     axis: 'platform-unavailable',
   },
 ];
@@ -141,7 +142,7 @@ describe('batch 9 contributes no palette action while off (Constitution XVII ite
       (entry) => entry.manifest.id === 'custom_fields',
     )?.manifest;
     const actions = manifest?.actions ?? [];
-    expect(actions.map((action) => action.id)).toEqual(['open-custom-fields', 'new-custom-field']);
+    expect(actions.map((action) => action.id)).toEqual(['open-custom-fields', 'new-custom-field', 'open-form-layout']);
     const routes = customFieldsAdmin.routes ?? [];
     for (const action of actions) {
       const target = routes.find((route) => route.path === action.targetRoute);

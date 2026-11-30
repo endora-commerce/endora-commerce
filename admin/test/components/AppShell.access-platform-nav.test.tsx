@@ -54,6 +54,8 @@ const PLATFORM = [
   '/platform/modules',
   '/settings',
   '/custom-fields',
+  // `specs/193-admin-form-extensions/` FR-096 — the operator form layout, beside Custom fields.
+  '/custom-fields/forms',
   '/import-export',
   '/catalog/bulk-operations',
   '/webhooks',
@@ -93,7 +95,7 @@ describe('AppShell — Access and Platform replace System (issue #1519)', () => 
     expect(groupHrefs('appShell.section.access')).toEqual(ACCESS);
   });
 
-  it('renders a Platform section of ten rows, host rows placed by weight', () => {
+  it('renders a Platform section of eleven rows, host rows placed by weight', () => {
     renderShell();
     expect(groupHrefs('appShell.section.platform')).toEqual(PLATFORM);
   });
