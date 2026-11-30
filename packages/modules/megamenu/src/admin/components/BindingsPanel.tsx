@@ -79,10 +79,9 @@ export function BindingsPanel({ menuId, bindings, onChanged }: BindingsPanelProp
     const channel = channels.find((c) => c.id === pickedChannelId);
     if (!channel) return;
     apiClient
-      .get<{ data: SalesChannelDetail }>(
-        `/api/v1/admin/sales-channels/${encodeURIComponent(channel.code)}`,
-      )
-      .then((res) => setPickedChannelLanguages(res.data.languages))
+      // The detail route replies with the bare `SalesChannelDetail`, not a `{ data }` envelope.
+      .get<SalesChannelDetail>(`/api/v1/admin/sales-channels/${encodeURIComponent(channel.code)}`)
+      .then((detail) => setPickedChannelLanguages(detail.languages))
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }, [channels, pickedChannelId]);
 
