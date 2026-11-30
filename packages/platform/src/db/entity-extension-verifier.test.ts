@@ -47,15 +47,42 @@ const owner = (moduleId: string | null, className: string, origin: EntityExtensi
   className,
 });
 
-function fakeDatabase(rows: readonly Row[], existing: readonly string[] = []) {
+/**
+ * `registered` is the module ids with a `module_registrations` row — only a
+ * row's presence counts, never its state — and `applied` the migration names in
+ * `mikro_orm_migrations`. `'all'` (the default) answers every asked id: an
+ * installed, migrated package, which is what every test outside #1982's
+ * describes.
+ */
+function fakeDatabase(
+  rows: readonly Row[],
+  existing: readonly string[] = [],
+  registered: 'all' | readonly string[] = 'all',
+  applied: 'all' | readonly string[] = 'all',
+) {
   const statements: { sql: string; params: unknown[] }[] = [];
+  const has = (set: 'all' | readonly string[], id: string): boolean => set === 'all' || set.includes(id);
   const exec = async (sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> => {
     statements.push({ sql, params });
     if (sql.includes('pg_constraint')) return rows as unknown as Record<string, unknown>[];
     if (sql.includes('to_regclass')) return [{ present: existing.includes(String(params[0])) ? params[0] : null }];
+    if (sql.includes('module_registrations')) {
+      // `[...modules, ...migrations]`, in that order, as the verifier binds them.
+      const split = params.length - migrationCount(sql);
+      return [
+        ...params.slice(0, split).map(String).filter((id) => has(registered, id)).map((name) => ({ kind: 'registered', name })),
+        ...params.slice(split).map(String).filter((name) => has(applied, name)).map((name) => ({ kind: 'applied', name })),
+      ];
+    }
     throw new Error(`unexpected statement: ${sql}`);
   };
   return { exec, statements };
+}
+
+/** How many placeholders the statement's `mikro_orm_migrations` half binds. */
+function migrationCount(sql: string): number {
+  const half = sql.slice(sql.indexOf('mikro_orm_migrations'));
+  return half.split('?').length - 1;
 }
 
 const declared = extension('organizations.Organization', 'acme_links_organization_refs');
@@ -159,6 +186,101 @@ describe('P1 – P4 — a declared table the database does not carry as declared
       'foreign-key-not-cascade',
       'table-missing',
     ]);
+  });
+});
+
+describe('table-missing is exempt for a package whose schema is absent by design (issues #1982, #2056)', () => {
+  // `uninstall --hard` ran the package's `down()`, which dropped its side
+  // tables, and deleted its registration row; the package is still discovered,
+  // so its declaration still resolves. The exemption needs both facts: no
+  // registration row **and** none of its owned migrations recorded.
+  const INIT = 'Migration20261201T100000AcmeLinksInit';
+  const orderNotes = extension('orders.Order', 'acme_links_order_notes');
+  const ownership = {
+    migrationNamesFor: (moduleId: string) => (moduleId === 'acme_links' ? [INIT] : moduleId === 'acme_crm' ? [] : null),
+    coveredModuleIds: new Set(['acme_links', 'acme_crm']),
+  };
+  const owned = (
+    extensions: readonly ResolvedEntityExtension[],
+    tables: ReadonlyArray<readonly [string, EntityExtensionTableOwner]> = [],
+  ): EntityExtensionContext => ({ ...context(extensions, tables), ownership });
+
+  it('accepts a missing table of a package with no row and no applied migration, still listing it', async () => {
+    const db = fakeDatabase([], [], [], []);
+    const report = await verifyEntityExtensions(db.exec, owned([declared, orderNotes]), () => {});
+    expect(report.findings).toEqual([]);
+    expect(report.rows.map((listed) => `${listed.table}:${listed.status}`)).toEqual([
+      'acme_links_order_notes:violation:table-missing',
+      'acme_links_organization_refs:violation:table-missing',
+    ]);
+    const lookups = db.statements.filter((statement) => statement.sql.includes('module_registrations'));
+    expect(lookups).toHaveLength(1);
+    expect(lookups[0]!.sql).toContain('mikro_orm_migrations');
+  });
+
+  it('refuses it when its migration is recorded — package added and migrated, never installed', async () => {
+    const db = fakeDatabase([], [], [], [INIT]);
+    await expect(verifyEntityExtensions(db.exec, owned([declared]), () => {})).rejects.toMatchObject({
+      findings: [expect.objectContaining({ rule: 'table-missing', moduleId: 'acme_links' })],
+    });
+  });
+
+  it('any registration row is judged, whatever its state (soft uninstall and off are non-destructive)', async () => {
+    const db = fakeDatabase([], [], ['acme_links'], []);
+    await expect(verifyEntityExtensions(db.exec, owned([declared]), () => {})).rejects.toMatchObject({
+      name: 'EntityExtensionDriftError',
+      findings: [expect.objectContaining({ rule: 'table-missing', moduleId: 'acme_links' })],
+    });
+  });
+
+  it('fails closed without the migration ownership, or with a module it owns no migration of', async () => {
+    const unknown = fakeDatabase([], [], [], []);
+    await expect(verifyEntityExtensions(unknown.exec, context([declared]), () => {})).rejects.toMatchObject({
+      findings: [expect.objectContaining({ rule: 'table-missing' })],
+    });
+    expect(unknown.statements.some((statement) => statement.sql.includes('module_registrations'))).toBe(false);
+    const none = fakeDatabase([], [], [], []);
+    const crm = extension('organizations.Organization', 'acme_crm_org_flags', 'acme_crm');
+    await expect(verifyEntityExtensions(none.exec, owned([crm]), () => {})).rejects.toMatchObject({
+      findings: [expect.objectContaining({ rule: 'table-missing', moduleId: 'acme_crm' })],
+    });
+  });
+
+  it.each([
+    ['P2', [] as Row[], ['acme_links_order_notes'], 'foreign-key-missing'],
+    ['P3', [row('acme_links_order_notes', 'organizations')], [], 'foreign-key-missing'],
+    ['P4', [row('acme_links_order_notes', 'orders', { on_delete: 'r' })], [], 'foreign-key-not-cascade'],
+  ] as const)('%s is still refused for a package with no row and no applied migration', async (_rule, rows, existing, rule) => {
+    const db = fakeDatabase(rows, existing, [], []);
+    await expect(verifyEntityExtensions(db.exec, owned([orderNotes]), () => {})).rejects.toMatchObject({
+      findings: [expect.objectContaining({ rule, moduleId: 'acme_links', table: 'acme_links_order_notes' })],
+    });
+  });
+
+  it('U1 is still refused under refuse for a package with no row', async () => {
+    const db = fakeDatabase([row('acme_links_order_notes', 'orders')], [], [], []);
+    await expect(
+      verifyEntityExtensions(
+        db.exec,
+        owned([], [['acme_links_order_notes', owner('acme_links', 'AcmeLinksOrderNote')]]),
+        () => {},
+        { policy: 'refuse' },
+      ),
+    ).rejects.toMatchObject({ findings: [expect.objectContaining({ rule: 'undeclared-entity-extension' })] });
+  });
+
+  it.each(['core', 'overlay'] as const)('a %s module is never exempt — the boot converges it back to installed', async (origin) => {
+    const db = fakeDatabase([], [], [], []);
+    await expect(verifyEntityExtensions(db.exec, owned([{ ...declared, origin }]), () => {})).rejects.toMatchObject({
+      findings: [expect.objectContaining({ rule: 'table-missing' })],
+    });
+    expect(db.statements.some((statement) => statement.sql.includes('module_registrations'))).toBe(false);
+  });
+
+  it('asks nothing of the registry on the success path (FR-023)', async () => {
+    const db = fakeDatabase([row('acme_links_organization_refs', 'organizations')], [], [], []);
+    await inspectEntityExtensions(db.exec, owned([declared]));
+    expect(db.statements).toHaveLength(1);
   });
 });
 

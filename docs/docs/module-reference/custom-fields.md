@@ -36,6 +36,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `custom_fields:forms` | Manage form layout | `custom_fields:read` |
 | `custom_fields:read` | View custom fields | — |
 | `custom_fields:write` | Manage custom fields (definitions and options) | — |
 

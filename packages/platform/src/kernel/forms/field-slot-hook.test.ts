@@ -8,7 +8,7 @@ import type { CommandHookContext } from '../../commands/hooks/types.js';
 import { HttpError } from '../../http/error-envelope.js';
 import { createRootContainer } from '../container.js';
 import { enterPlatformScope } from '../scope.js';
-import { fieldSlotHook } from './field-slot-hook.js';
+import { FieldSlotValueRequiredError, fieldSlotHook } from './field-slot-hook.js';
 
 /**
  * `specs/193-admin-form-extensions/` T022 (FR-014, `contracts/field-slots.md`
@@ -170,5 +170,21 @@ describe('fieldSlotInputInvalid — a cross-key refusal in write (field-slots.md
   it('is published on the kernel barrel', async () => {
     const kernel = await import('../index.js');
     expect(typeof (kernel as Record<string, unknown>)['fieldSlotInputInvalid']).toBe('function');
+  });
+});
+
+describe('a slot value is never required (193 D-300.17, field-slots.md §4)', () => {
+  it('refuses at registration a schema that does not accept {}, naming the hook and the remedy', () => {
+    const required = z.strictObject({ code: z.string().max(8) });
+    expect(() => fieldSlotHook({ id: 'erp-code', on: [CREATE], schema: required, write: async () => [] })).toThrowError(
+      /fieldSlotHook 'erp-code'.*\{\}.*optional/su,
+    );
+    expect(() => fieldSlotHook({ id: 'erp-code', on: [CREATE], schema: required, write: async () => [] })).toThrowError(FieldSlotValueRequiredError);
+  });
+
+  it('admits a schema whose every key is optional, and a defaulted one', () => {
+    expect(fieldSlotHook({ id: 'erp-code', on: [CREATE], schema: Slice, write: async () => [] })).toHaveLength(1);
+    const defaulted = z.strictObject({ tier: z.enum(['gold', 'silver']).default('silver') });
+    expect(fieldSlotHook({ id: 'erp-tier', on: [CREATE], schema: defaulted, write: async () => [] })).toHaveLength(1);
   });
 });

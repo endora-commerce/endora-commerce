@@ -467,12 +467,15 @@ describe('mikroOrmConfigFrom — the side-table rules run in every ORM initialis
 
   it('records the resolved declarations and, after discovery, who maps each table', async () => {
     const resolved = [extension('organizations.Organization', 'acme_links_organization_refs')];
+    const migrations = migrationsWith([acmeLinks([AcmeLinksOrganizationRef])], resolved);
     const config = mikroOrmConfigFrom({
       entities: [Organization, AcmeLinksOrganizationRef],
-      migrations: migrationsWith([acmeLinks([AcmeLinksOrganizationRef])], resolved),
+      migrations,
       coreEntityOwners: [['organizations', [Organization]]],
     });
-    expect(activeEntityExtensionContext()).toEqual({ extensions: resolved, tables: null });
+    // The migration ownership rides along, for the `table-missing` exemption (#1982, #2056).
+    expect(activeEntityExtensionContext()).toEqual({ extensions: resolved, tables: null, ownership: migrations.ownership });
+    expect(activeEntityExtensionContext().ownership).toBe(migrations.ownership);
     await init(config);
     const { tables } = activeEntityExtensionContext();
     expect(tables?.get('acme_links_organization_refs')).toEqual({

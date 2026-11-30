@@ -14,9 +14,10 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  *
  * Composed as the `example` deployment, whose `command_hook_fixture` hooks
  * `organization.create`, `organization.register` and (since
- * `specs/193-admin-form-extensions/` T139 and WP-E4) `customer_account.create`,
- * `crm.opportunity.create` and `crm.opportunity.update`, so the
- * plan has a population rather than being green over an empty list.
+ * `specs/193-admin-form-extensions/` T139) `customer_account.create`, (since
+ * WP-E2) `projects.project.create` and `.update`, and (since WP-E4)
+ * `crm.opportunity.create` and `.update`, so the plan has a population rather
+ * than being green over an empty list.
  */
 
 const PLAN = '/api/v1/admin/command-hooks';
@@ -39,6 +40,9 @@ const FIXTURE_HOOKS = [
   { action: 'organization.create', phase: 'afterCommit', position: null, id: 'deliver-create' },
   { action: 'organization.register', phase: 'beforeCommit', position: 1, id: 'observe-register' },
   { action: 'organization.register', phase: 'afterCommit', position: null, id: 'deliver-register' },
+  // 193 WP-E2 — the Project create and edit, acting only on a slice of the fixture's own.
+  { action: 'projects.project.create', phase: 'beforeCommit', position: 1, id: 'observe-project-create' },
+  { action: 'projects.project.update', phase: 'beforeCommit', position: 1, id: 'observe-project-update' },
 ] as const;
 
 const fixtureRows = (moduleEnabled: boolean) => FIXTURE_HOOKS.map((hook) => ({ ...hook, module: FIXTURE, moduleEnabled }));

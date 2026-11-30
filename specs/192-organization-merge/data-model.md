@@ -49,10 +49,26 @@ Indexes:
 | `attempts` | int | retries of the current batch |
 | `deferred_reason` | text null | `module_off` \| `module_unavailable` |
 | `last_error_code` / `last_error_message` | text null | the message is redacted, with no record values |
-| `started_at`, `finished_at` | timestamptz null | — |
+| `started_at`, `finished_at` | timestamptz null | `started_at` is the current claim's last sign of life: set by the claim, renewed by every committed batch and failed attempt (issue #2012) |
 
 PK `(merge_id, module_id, participation_key)`. Partial index `(module_id) where state = 'deferred'`
 for the catch-up sweep (R-10).
+
+**A step is claimed once** (issue #2012). A claim takes a step from `pending`, `failed` or `deferred`,
+and from `done` only for the finalize residue sweep (R-6). A `running` step is refused while its
+`started_at` is younger than `RECORD_MERGE_STEP_STALL_MS` (10 min, twice the worker's BullMQ
+`lockDuration`): another runner holds it, typically the first of a job BullMQ redelivered as
+stalled. Older than that, the runner that claimed it is taken to have died and the next claim
+recovers it; the 15-minute catch-up sweep re-enqueues the running merge, so a refused redelivery
+does not strand it.
+
+A refused claim says why: `held` (another runner's claim is live), `done` or `merge-moved-on`. A
+runner treats `done` as the step's own outcome, so its phase goes on; any other refusal stops it.
+A step stopped because its merge left the states the runner was given (a sibling sent the merge to
+`needs_attention`, or a cancel) is **released** back to `pending` in the same step (#2052).
+`running` therefore means a live runner holds the claim, or one died holding it, and `resume`
+claims every released step at once. Resume does not reset `running` steps, because one may still
+be held by a runner that is mid-batch.
 
 ### 1.3 `record_merge_locks`: one running merge per record
 

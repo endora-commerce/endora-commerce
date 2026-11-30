@@ -41,9 +41,11 @@ import {
   type ModuleContext,
   type RecordMergeService,
   type RequireAdminFactory,
+  type SchemaExtensionReads,
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { createProjectAdminSearchProvider } from './admin-search-provider.js';
+import { projectFieldSetRegistration } from './forms/project-field-set.js';
 import { STAGE_ALERT_DEFAULT, STAGE_ALERT_EMAIL_CODE } from './email-templates/stage-alert-defaults.js';
 import { Project } from './entities/project.entity.js';
 import { ProjectAttachment } from './entities/project-attachment.entity.js';
@@ -138,6 +140,11 @@ import { registerProjectMergeRoutes } from './routes/routes.merge.js';
 /** What this module reads from the container: the platform's services and its own. */
 interface ProjectsCradle {
   readonly emFactory: () => EntityManager;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — the platform's admin-read
+   * attachment, registered by the composition root; read at the point of use.
+   */
+  readonly schemaExtensionReads: SchemaExtensionReads;
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly projectsAccess: ProjectAccess;
@@ -846,6 +853,11 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // --- end of Saved views -------------------------------------------------------------
 
+  // `specs/193-admin-form-extensions/` WP-E2 (FR-041, FR-081) — the Project
+  // writes the declared forms save through, so a slot module's hook rides on
+  // each. The set invites presentation kinds only (`project-field-set.ts`).
+  ctx.fieldSets([projectFieldSetRegistration]);
+
   // --- Routes ------------------------------------------------------------------------
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<ProjectsCradle>();
@@ -853,6 +865,12 @@ export function registerModule(ctx: ModuleContext): void {
       projectReadService: cradle.projectsReadService,
       projectService: cradle.projectsService,
       requireAdmin: cradle.requireAdmin,
+      // `specs/193-admin-form-extensions/` D-300.1 — `?extensions=` on the
+      // detail; resolved per call from the kernel registration.
+      schemaExtensionReads: {
+        attach: (em, host, records, requested) => ctx.cradle<ProjectsCradle>().schemaExtensionReads.attach(em, host, records, requested),
+      },
+      emFactory: () => ctx.cradle<ProjectsCradle>().emFactory(),
     });
     await registerStageRoutes(app, {
       projectReadService: cradle.projectsReadService,

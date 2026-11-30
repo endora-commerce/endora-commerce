@@ -2,8 +2,11 @@ import {
   CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   OPPORTUNITY_HOOKABLE_ACTIONS,
   ORGANIZATION_HOOKABLE_ACTIONS,
+  PROJECT_HOOKABLE_ACTIONS,
   type CustomerAccountCreateHookData,
   type OpportunityHookData,
+  type ProjectCreateHookData,
+  type ProjectUpdateHookData,
 } from '@endora-commerce/contracts';
 import {
   CommandHookRefusal,
@@ -115,6 +118,39 @@ function observeOpportunity(hookId: string) {
 }
 
 /**
+ * `specs/193-admin-form-extensions/` WP-E2 — the same "row" on a Project's
+ * create and edit (`projects.project.create` / `.update`). A Project's hook
+ * data carries ids only, so there is no title to mark: the hook acts only when
+ * it is handed a slice of its own (`ctx.extension`), which nothing but a
+ * request naming this module sends. The slice's value is never recorded, only
+ * that one came — and, on the edit, the names of what the edit changed. A
+ * slice carrying `veto: true` is refused with the fixture's own code, so the
+ * whole edit rolls back.
+ */
+function observeProject(hookId: string) {
+  return async (ctx: CommandHookContext<ProjectCreateHookData | ProjectUpdateHookData>): Promise<void> => {
+    if (ctx.extension === undefined) return;
+    const changedFields = 'changedFields' in ctx.data ? [...ctx.data.changedFields] : null;
+    await ctx.run({
+      action: 'command_hook_fixture.observe',
+      objectType: 'project',
+      objectId: ctx.data.projectId,
+      async run() {
+        return { result: null, before: null, after: { hookId, extension: true, changedFields } };
+      },
+    });
+    ctx.noteAuditChanges(['x_command_hook_fixture_observed']);
+    if ((ctx.extension as { readonly veto?: unknown } | null)?.veto === true) {
+      throw new CommandHookRefusal(
+        409,
+        commandHookFixtureErrorCodes.COMMAND_HOOK_FIXTURE_REFUSED,
+        'The command hook fixture refused this Project.',
+      );
+    }
+  };
+}
+
+/**
  * `specs/193-admin-form-extensions/` T139 — a `beforeCommit` hook on
  * `customer_account.create`, so the member create's `extensions` have a hook
  * module to reach (a key is claimed by a present module hooked on the action).
@@ -188,6 +224,18 @@ export function registerModule(ctx: ModuleContext): void {
       on: OPPORTUNITY_HOOKABLE_ACTIONS.update,
       phase: 'beforeCommit',
       handler: observeOpportunity('observe-opportunity-update'),
+    },
+    {
+      id: 'observe-project-create',
+      on: PROJECT_HOOKABLE_ACTIONS.create,
+      phase: 'beforeCommit',
+      handler: observeProject('observe-project-create'),
+    },
+    {
+      id: 'observe-project-update',
+      on: PROJECT_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: observeProject('observe-project-update'),
     },
     {
       id: 'observe-account-create',

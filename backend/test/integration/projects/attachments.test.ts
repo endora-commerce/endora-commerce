@@ -12,6 +12,7 @@ import {
 import { EventBus } from '@endora-commerce/platform/events';
 import { composeModules, createRootContainer, registerValues } from '@endora-commerce/platform/composition';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { generatedListForms } from '../../helpers/generated-list-forms.js';
 import { AssetReferenceRegistry } from '../../../../packages/modules/assets_library/src/backend/services/reference-registry.js';
 import { AssetsLibraryService } from '../../../../packages/modules/assets_library/src/backend/services/assets-library.service.js';
 import { AssetVisibility } from '../../../../packages/modules/assets_library/src/backend/services/asset-visibility.js';
@@ -388,10 +389,15 @@ describe('projects — attachments (US7)', () => {
           emailDefaultsPort: inert,
           auditReferenceRegistry: { register: () => undefined, owners: () => [], resolve: async () => new Map() },
         });
+        // `specs/193-admin-form-extensions/` WP-E2 — `projects` registers its field set's writers,
+        // which a root with no form registry refuses; sealed against the composed module's declarations.
+        const forms = generatedListForms(['projects']);
         const composed = composeModules([{ id: 'projects', version: '1.0.0', registerModule }], {
           container,
           eventBus: new EventBus(),
           log: { info: () => {}, warn: () => {}, error: () => {} },
+          formRegistry: forms.registry,
+          forms: forms.data,
         });
         await composed.runBootHooks();
       }

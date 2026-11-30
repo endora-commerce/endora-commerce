@@ -51,8 +51,8 @@ import type { ProjectService } from './project-service.js';
  * admin `PUT`s pass nothing and are not checked (research R-22.3, addendum
  * #1986): a port call is refused a set committed between its read and its
  * lock; the routes keep their published answer. An `update` with an empty
- * patch runs no Command, so no `extensions` key is refused on it — named
- * beside the `setOrganizations` case on `ProjectCommandPort`.
+ * patch runs no Command unless it carries `extensions`, which run
+ * `projects.project.update` as the route's PATCH does (D-300.65).
  *
  * The answer is the published record, read after the write under the
  * Organization rule alone (`ProjectAccess.rowAfterWrite`), so a write that took
@@ -98,12 +98,18 @@ function parseOrRefuse<T>(schema: ZodType<T>, value: unknown): T {
   );
 }
 
+/** The create input the port takes: the admin body without its `extensions` member. */
+const PORT_CREATE_SCHEMA = CreateProjectBodySchema.omit({ extensions: true });
+
 export class ProjectCommandService implements ProjectCommandPort {
   constructor(private readonly deps: ProjectCommandServiceDeps) {}
 
-  async create(input: CreateProjectBody, options: AggregateCommandOptions = {}): Promise<ProjectRecord> {
+  async create(input: Omit<CreateProjectBody, 'extensions'>, options: AggregateCommandOptions = {}): Promise<ProjectRecord> {
     const caller = callerOf(options);
-    const body = parseOrRefuse(CreateProjectBodySchema, input);
+    // The admin body's `extensions` (`specs/193-admin-form-extensions/`
+    // FR-013) is not the port's: a caller hands them as `options.extensions`,
+    // and the key in the input is refused as it was before the body had it.
+    const body = parseOrRefuse(PORT_CREATE_SCHEMA, input);
     return this.#recordAfterWrite(await this.deps.projects.createProject(body, caller));
   }
 
@@ -111,7 +117,14 @@ export class ProjectCommandService implements ProjectCommandPort {
     const caller = callerOf(options);
     const body = parseOrRefuse(updatePatchSchema, patch ?? {});
     const version = parseOrRefuse(expectedVersionSchema, options.expectedVersion);
-    const visible = await this.deps.projects.updateProject(id, { ...body, version }, caller);
+    // `specs/193-admin-form-extensions/` D-300.65 — as the route's PATCH: a
+    // call carrying `extensions` runs `projects.project.update` even with an
+    // empty patch, which takes the lock and advances `version`.
+    const visible = await this.deps.projects.updateProject(
+      id,
+      { ...body, version, ...(options.extensions !== undefined ? { extensions: options.extensions } : {}) },
+      caller,
+    );
     return this.#recordAfterWrite(visible.id);
   }
 

@@ -23,6 +23,7 @@
 import { z } from 'zod';
 import { PermissionRequirementSchema, type AdminComponentFactory } from './admin-contributions.js';
 import type { ModuleOrigin } from './modules.js';
+import { SUPPORTED_LANGUAGES } from './platform-language.js';
 
 // ---------------------------------------------------------------------------
 // Identifier patterns
@@ -114,6 +115,15 @@ export const SERVER_ENFORCED_OVERRIDES = ['validation', 'requiredWhen', 'writePe
  */
 export const OPERATOR_KINDS = ['label', 'help', 'placeholder', 'position', 'hidden', 'readOnly'] as const satisfies readonly FieldOverrideKind[];
 export type OperatorKind = (typeof OPERATOR_KINDS)[number];
+
+/**
+ * The operator kinds a slot field admits (`operator-form-layout.md` §2,
+ * D-300.17). A slot value is never required, so `hidden` needs no
+ * required-ness check; a slot has no placeholder or read-only of the
+ * operator's, because the slot's own module renders its control.
+ */
+export const SLOT_OPERATOR_KINDS = ['label', 'help', 'position', 'hidden'] as const satisfies readonly OperatorKind[];
+export type SlotOperatorKind = (typeof SLOT_OPERATOR_KINDS)[number];
 
 /** `details[].code` of `422 FIELD_RULE_VIOLATION` (`field-rules.md` §5). Additive-only. */
 export const FIELD_RULE_CODES = [
@@ -316,7 +326,10 @@ export interface FormLayoutInput {
   readonly sections: readonly FormLayoutSectionKeys[];
   /** Effective `position` overrides. */
   readonly moves?: readonly FormLayoutMove[];
-  /** Core keys hidden by an override: rendered as nothing, anchors kept. */
+  /**
+   * Core keys hidden by an override, and slot wire keys an operator row hides
+   * (D-300.17): rendered as nothing, anchors kept.
+   */
   readonly hidden?: readonly string[];
   /** Effective `visibleWhen` per core key. */
   readonly visibleWhen?: Readonly<Record<string, FieldCondition>>;
@@ -410,7 +423,8 @@ export function formLayout(input: FormLayoutInput): FormLayoutSection[] {
     const emitSlot = (slot: FormLayoutSlot): void => {
       const wire = `${slot.moduleId}.${slot.key}`;
       for (const child of around.get(`field ${wire} before`) ?? []) if (child.moduleId === slot.moduleId) emitSlot(child);
-      if (visible(slot.visibleWhen)) items.push({ kind: 'slot', key: wire });
+      // A hidden slot (an operator row, D-300.17) renders nothing and keeps its anchor.
+      if (!hidden.has(wire) && visible(slot.visibleWhen)) items.push({ kind: 'slot', key: wire });
       for (const child of around.get(`field ${wire} after`) ?? []) if (child.moduleId === slot.moduleId) emitSlot(child);
     };
     for (const slot of around.get(`section ${section.key} start`) ?? []) emitSlot(slot);
@@ -1009,8 +1023,36 @@ export const EffectiveFieldSchema = z.object({
 });
 export type EffectiveField = z.infer<typeof EffectiveFieldSchema>;
 
+/**
+ * An operator row on a slot field (D-300.17, `field-overrides.md` §2). Slots
+ * have no code layer, so every value is the operator's: `label` and `help`
+ * are `source: 'operator'` text, and `position` is what survives the
+ * `position-fallback` check — an anchor or section the form no longer shows
+ * is dropped. `before` / `after` win over `section`.
+ */
+export const EffectiveSlotOverrideSchema = z.object({
+  /** The wire key, `<moduleId>.<localKey>`. */
+  key: z.string(),
+  label: EffectiveTextSchema.optional(),
+  help: EffectiveTextSchema.optional(),
+  position: z
+    .object({ section: z.string().optional(), before: z.string().optional(), after: z.string().optional() })
+    .optional(),
+  hidden: z.boolean(),
+  operatorKinds: z.array(z.string()),
+});
+export type EffectiveSlotOverride = z.infer<typeof EffectiveSlotOverrideSchema>;
+
 export const EffectiveFormsResponseSchema = z.object({
-  forms: z.array(z.object({ id: z.string(), fieldSet: z.string(), fields: z.array(EffectiveFieldSchema) })),
+  forms: z.array(
+    z.object({
+      id: z.string(),
+      fieldSet: z.string(),
+      fields: z.array(EffectiveFieldSchema),
+      /** Absent: no operator row on a slot of this form. */
+      slots: z.array(EffectiveSlotOverrideSchema).optional(),
+    }),
+  ),
 });
 export type EffectiveFormsResponse = z.infer<typeof EffectiveFormsResponseSchema>;
 
@@ -1037,13 +1079,9 @@ export interface FormLayoutOverrideRow {
 }
 
 /**
- * The operator layer of the effective forms, provided by `custom_fields` under
- * the container name `formLayoutOverrideSource`.
+ * Container name: `formLayoutOverrideSource`. Owner: `custom_fields`.
  *
- * **Not yet a published port.** `check:port-shape` refuses a port marker that
- * nothing registers, and `custom_fields` registers this one in a later work
- * package of `specs/193-admin-form-extensions/`; that change adds the marker
- * line (container name and owner) to this block, with the registration. The platform's `FormRegistry`
+ * The operator layer of the effective forms. The platform's `FormRegistry`
  * resolves it lazily and applies the layering itself
  * (`operator-form-layout.md` §3); the provider keeps an in-process cache with
  * a 60-second TTL and drops it on {@link FORM_LAYOUT_CHANGED_CHANNEL}.
@@ -1067,6 +1105,224 @@ export const FORM_LAYOUT_CHANGED_CHANNEL = 'b2b:form-layout:changed';
 export interface FormLayoutChangedMessage {
   readonly formId: string;
 }
+
+// ---------------------------------------------------------------------------
+// Operator layer HTTP API (`operator-form-layout.md` §2) — `custom_fields`'
+// `/api/v1/admin/custom-fields/forms`
+// ---------------------------------------------------------------------------
+
+/**
+ * `details[].code` of `422 FORM_LAYOUT_OVERRIDE_INVALID`. `path` is
+ * `fields.<i>.<kind>` (`fields.<i>.key` for the key itself). Additive-only.
+ */
+export const FORM_LAYOUT_OVERRIDE_CODES = [
+  'override-not-accepted',
+  'hidden-required-field',
+  'required-not-fillable',
+  'unknown-field',
+  'unknown-section',
+  'unknown-form',
+  'language-missing',
+  'too-long',
+] as const;
+export type FormLayoutOverrideCode = (typeof FORM_LAYOUT_OVERRIDE_CODES)[number];
+
+export const FormLayoutOverrideInvalidDetailSchema = z.object({
+  path: z.string(),
+  code: z.enum(FORM_LAYOUT_OVERRIDE_CODES),
+});
+export type FormLayoutOverrideInvalidDetail = z.infer<typeof FormLayoutOverrideInvalidDetailSchema>;
+
+/** The longest operator text per kind, in characters, in every language (FR-092; `help` follows the 280 budget). */
+export const FORM_LAYOUT_TEXT_LIMITS = { label: 200, help: 280, placeholder: 200 } as const;
+
+/**
+ * One operator text: an entry per supported admin language. A language the
+ * platform does not ship is refused by the schema; a missing one is the
+ * Command's `language-missing`, and a long one its `too-long`, so the screen
+ * gets each on its field.
+ */
+const OperatorTextSchema = z.partialRecord(z.enum(SUPPORTED_LANGUAGES), z.string().max(2000));
+
+const OperatorPositionSchema = z
+  .strictObject({
+    section: z.string().max(64).optional(),
+    before: z.string().max(160).optional(),
+    after: z.string().max(160).optional(),
+  })
+  .refine((position) => position.before === undefined || position.after === undefined, {
+    message: 'Set at most one of before and after.',
+  })
+  .refine((position) => position.section !== undefined || position.before !== undefined || position.after !== undefined, {
+    message: 'A position names a section, or a key to sit before or after.',
+  });
+
+/**
+ * One field of a `set`: the operator kinds the row is to hold — a kind left
+ * out is not set — and the `version` the screen read (0 for a field with no
+ * row). A field with nothing set deletes its row.
+ */
+export const FormLayoutFieldInputSchema = z.strictObject({
+  key: z.string().min(1).max(160),
+  version: z.number().int().nonnegative(),
+  labels: OperatorTextSchema.optional(),
+  helps: OperatorTextSchema.optional(),
+  placeholders: OperatorTextSchema.optional(),
+  position: OperatorPositionSchema.optional(),
+  hidden: z.boolean().optional(),
+  readOnly: z.boolean().optional(),
+});
+export type FormLayoutFieldInput = z.infer<typeof FormLayoutFieldInputSchema>;
+
+/** `PUT /api/v1/admin/custom-fields/forms/:formId` → `custom_fields.form_layout.set`. */
+export const FormLayoutSetRequestSchema = z.strictObject({
+  fields: z
+    .array(FormLayoutFieldInputSchema)
+    .min(1)
+    .max(200)
+    .refine((fields) => new Set(fields.map((field) => field.key)).size === fields.length, {
+      message: 'Each key appears once.',
+    }),
+});
+export type FormLayoutSetRequest = z.infer<typeof FormLayoutSetRequestSchema>;
+
+/** `POST /api/v1/admin/custom-fields/forms/:formId/reset` → `custom_fields.form_layout.reset`. Absent `keys`: every row of the form. */
+export const FormLayoutResetRequestSchema = z.strictObject({
+  keys: z.array(z.string().min(1).max(160)).min(1).max(200).optional(),
+});
+export type FormLayoutResetRequest = z.infer<typeof FormLayoutResetRequestSchema>;
+
+/** A stored row on the wire: {@link FormLayoutOverrideRow} with `updatedAt` as an ISO timestamp. */
+export const FormLayoutOverrideRowSchema = z.object({
+  id: z.string(),
+  formId: z.string(),
+  fieldKey: z.string(),
+  labels: z.record(z.string(), z.string()).nullable(),
+  helps: z.record(z.string(), z.string()).nullable(),
+  placeholders: z.record(z.string(), z.string()).nullable(),
+  section: z.string().nullable(),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  hidden: z.boolean(),
+  readOnly: z.boolean(),
+  version: z.number().int(),
+  updatedAt: z.string(),
+});
+export type FormLayoutOverrideRowDto = z.infer<typeof FormLayoutOverrideRowSchema>;
+
+/**
+ * What `set` and `reset` answer: the form's rows after the write, and the
+ * operation that undoes it (D-300.43) — `null` when the write changed nothing.
+ * The revert state stays on the server: no route takes it from a client.
+ */
+export const FormLayoutWriteResponseSchema = z.object({
+  formId: z.string(),
+  operationId: z.string().nullable(),
+  rows: z.array(FormLayoutOverrideRowSchema),
+});
+export type FormLayoutWriteResponse = z.infer<typeof FormLayoutWriteResponseSchema>;
+
+/**
+ * Why `custom_fields.form_layout.undo` left a row alone (D-300.43): the
+ * platform's `RevertConflictReason`s — the row changed since the operation,
+ * read by its id (`changed_since_operation`, also for a (form, key) slot a
+ * newer row now holds), or it is gone (`missing`) — and `custom_fields`' own
+ * `no-longer-valid`: the content it would restore fails `set`'s validation
+ * against the form as it is now.
+ */
+export const FORM_LAYOUT_UNDO_CONFLICT_REASONS = ['changed_since_operation', 'missing', 'no-longer-valid'] as const;
+
+/** `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` (D-300.43). */
+export const FormLayoutUndoResponseSchema = z.object({
+  operationId: z.string(),
+  undoStatus: z.enum(['none', 'reverted', 'partially_reverted']),
+  /** The ids of the rows restored. */
+  reverted: z.array(z.string()),
+  conflicts: z.array(z.object({ recordId: z.string(), fieldKey: z.string(), reason: z.enum(FORM_LAYOUT_UNDO_CONFLICT_REASONS) })),
+});
+export type FormLayoutUndoResponse = z.infer<typeof FormLayoutUndoResponseSchema>;
+
+/** `GET /api/v1/admin/custom-fields/forms`. */
+export const FormLayoutListResponseSchema = z.object({
+  forms: z.array(
+    z.object({
+      id: z.string(),
+      fieldSet: z.string(),
+      /** The field set's owner and the module rendering the form are both effectively present. */
+      ownerPresent: z.boolean(),
+      overrideCount: z.number().int().nonnegative(),
+    }),
+  ),
+});
+export type FormLayoutListResponse = z.infer<typeof FormLayoutListResponseSchema>;
+
+/** Why an operator kind cannot be set on a field (`operator-form-layout.md` §2). */
+export const FORM_LAYOUT_LOCK_REASONS = ['not-accepted', 'required', 'code-hidden', 'code-read-only', 'not-fillable'] as const;
+export type FormLayoutLockReason = (typeof FORM_LAYOUT_LOCK_REASONS)[number];
+
+/** `orphaned` (a removed key) and `no-longer-accepted` rows are ignored by the effective forms and deletable through `reset`. */
+export const FORM_LAYOUT_ROW_STATUSES = ['active', 'owner-absent', 'orphaned', 'no-longer-accepted'] as const;
+export type FormLayoutRowStatus = (typeof FORM_LAYOUT_ROW_STATUSES)[number];
+
+const FormLayoutNoticeSchema = z.literal('position-fallback');
+
+/**
+ * `GET /api/v1/admin/custom-fields/forms/:formId`. Per core field (and per
+ * row on a key the form no longer has, with `core: null` and status
+ * `orphaned`): the core declaration, each present code layer and the
+ * operator row, what the operator may set and why the rest is locked. Slot
+ * rows have their own array, because the server has no core, code or
+ * accepts data for a slot; their `orphaned` is the screen's (D-300.17).
+ */
+export const FormLayoutDetailSchema = z.object({
+  id: z.string(),
+  fieldSet: z.string(),
+  mode: z.enum(['create', 'edit']),
+  ownerPresent: z.boolean(),
+  /** The declared sections, in order, with their core keys. */
+  sections: z.array(z.object({ key: z.string(), keys: z.array(z.string()) })),
+  fields: z.array(
+    z.object({
+      key: z.string(),
+      core: z.object({ section: z.string(), required: z.boolean() }).nullable(),
+      code: z.array(
+        z.object({
+          module: z.string(),
+          origin: z.enum(EFFECTIVE_ORIGINS),
+          /** Every kind this module sets on the field here: presentation kinds on this form, server kinds everywhere. */
+          kinds: z.array(z.string()),
+          /** The module's values of the operator kinds. */
+          values: z.object({
+            label: EffectiveTextSchema.optional(),
+            help: EffectiveTextSchema.optional(),
+            placeholder: EffectiveTextSchema.optional(),
+            position: z.object({ section: z.string().optional(), before: z.string().optional(), after: z.string().optional() }).optional(),
+            hidden: z.literal(true).optional(),
+            readOnly: z.literal(true).optional(),
+          }),
+        }),
+      ),
+      operator: FormLayoutOverrideRowSchema.nullable(),
+      /** `accepts ∩ OPERATOR_KINDS`. */
+      accepts: z.array(z.enum(OPERATOR_KINDS)),
+      locks: z.array(z.object({ kind: z.enum(OPERATOR_KINDS), reason: z.enum(FORM_LAYOUT_LOCK_REASONS) })),
+      status: z.enum(FORM_LAYOUT_ROW_STATUSES),
+      notices: z.array(FormLayoutNoticeSchema),
+    }),
+  ),
+  slots: z.array(
+    z.object({
+      /** `<moduleId>.<localKey>`. */
+      key: z.string(),
+      operator: FormLayoutOverrideRowSchema,
+      /** Always all four. */
+      accepts: z.array(z.enum(SLOT_OPERATOR_KINDS)),
+      status: z.enum(['active', 'owner-absent', 'no-longer-accepted']),
+      notices: z.array(FormLayoutNoticeSchema),
+    }),
+  ),
+});
+export type FormLayoutDetail = z.infer<typeof FormLayoutDetailSchema>;
 
 // ---------------------------------------------------------------------------
 // The rules one manifest decides (`defineModuleManifest`)

@@ -6951,12 +6951,9 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // deployment ships one.
     // `specs/193-admin-form-extensions/` WP-E1: the first adopter's field set and two forms (re-recorded on a fresh worktree).
     // `specs/193-admin-form-extensions/` WP-P1: catalog's product field set and one host source (fresh worktree).
-    // WP-E4: `crm`'s field set, its two forms and their two renders, plus one host source
-    // (`opportunity-detail/edit-form.tsx`); the band refused 6 -> 14. Re-measured on a fresh detached
-    // worktree of the merge with master at d0c8f8856 (`git status --porcelain` clean), so the number
-    // also carries what WP-E3 added before it.
-    files: 915,
-    sites: 14,
+    // `specs/193-admin-form-extensions/` WP-E3 + WP-E2: the customer_account and project field sets and their forms (fresh worktree).
+    files: 914,
+    sites: 12,
     sources: ['manifest-index', 'module-admin'],
     conditionalSources: ['deployment-admin'],
   },

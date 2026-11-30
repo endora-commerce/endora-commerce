@@ -50,6 +50,8 @@ import { migrations as acmeLinksMigrations } from '../fixtures/installed-package
 export interface AcmeLinksInstance {
   readonly databaseUrl: string;
   readonly orm: MikroORM;
+  /** Who owns which migration in this configuration — what `uninstall --hard` reverts by (issue #1982). */
+  readonly migrationOwnership: ReturnType<typeof configuredMigrationsFrom>['ownership'];
   /** A query on a connection of its own — outside every ORM transaction. */
   readonly query: <R extends Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>;
   /** Close the ORM and drop the database. */
@@ -107,6 +109,7 @@ export async function openAcmeLinksInstance(declarer: AcmeLinksDeclarer = 'packa
   }
   const clone = await cloneTemplateForCaller(baseUrl, template);
   let orm: MikroORM | undefined;
+  let migrationOwnership: AcmeLinksInstance['migrationOwnership'] | undefined;
   const dispose = async (): Promise<void> => {
     try {
       if (orm) await orm.close(true);
@@ -131,6 +134,7 @@ export async function openAcmeLinksInstance(declarer: AcmeLinksDeclarer = 'packa
         extends: entry.manifest.extends,
       })),
     });
+    migrationOwnership = migrations.ownership;
     const config = mikroOrmConfigFrom({
       entities: [...(await configuredEntities()), ...acmeLinksBackend.entities],
       migrations,
@@ -144,6 +148,7 @@ export async function openAcmeLinksInstance(declarer: AcmeLinksDeclarer = 'packa
   return {
     databaseUrl: clone.url,
     orm,
+    migrationOwnership,
     query: async (sql, params = []) => {
       const client = new Client({ connectionString: clone.url });
       await client.connect();

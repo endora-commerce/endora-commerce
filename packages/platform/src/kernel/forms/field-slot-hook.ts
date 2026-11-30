@@ -13,6 +13,9 @@ import { ambientPermissionChecker, forbiddenReason } from './permissions.js';
  * that validate it, write it to the module's own storage and note the change
  * on the owner's one audit entry. Hand the result to `ctx.commandHooks`.
  *
+ * - The schema must accept `{}`: a slot value is never required, so an
+ *   operator may hide the slot (D-300.17). One that refuses it throws
+ *   {@link FieldSlotValueRequiredError} here, while the module registers.
  * - An absent slice is a no-op: the host write did not touch the module's fields.
  * - An invalid slice is `422 FIELD_SLOT_INPUT_INVALID`, each issue at
  *   `extensions.<moduleId>.<key>` so the form puts it on the field.
@@ -38,7 +41,10 @@ export interface FieldSlotHookSpec<S extends z.ZodType> {
   // A ref's data types are the owner's; `any` is the bound that lets any ref through.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly on: readonly HookableActionRef<any, any>[];
-  /** The slice: `{ <localKey>: value }`, every key optional (a partial write). */
+  /**
+   * The slice: `{ <localKey>: value }`, every key optional (a partial write).
+   * A schema that refuses `{}` is refused at registration (D-300.17).
+   */
   readonly schema: S;
   /** Local key → the permission code a change to it needs. */
   readonly writePermissions?: Readonly<Record<string, string>>;
@@ -47,6 +53,23 @@ export interface FieldSlotHookSpec<S extends z.ZodType> {
 }
 
 const slug = (action: string): string => action.replace(/[._]+/gu, '-');
+
+/**
+ * A slot's `schema` refuses `{}` (D-300.17, `field-slots.md` §4). A slot value
+ * is never required: an operator may hide a slot, and the form never submits
+ * a hidden one, so a schema that requires a key would make every write of the
+ * host fail. Thrown while the module registers, so composition names the module.
+ */
+export class FieldSlotValueRequiredError extends Error {
+  override readonly name = 'FieldSlotValueRequiredError';
+  constructor(readonly hookId: string) {
+    super(
+      `[forms] fieldSlotHook '${hookId}': its schema refuses {}, so a write that leaves the slot out would fail. ` +
+        'A slot value is never required (an operator may hide the slot): make every key optional. ' +
+        'A value every write must carry is a core field, through the replacement pattern.',
+    );
+  }
+}
 
 function invalid(moduleId: string, issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string; readonly keys?: readonly string[] }[]): HttpError {
   const details: FieldSlotInputInvalidDetail[] = issues.map((issue) => {
@@ -76,6 +99,7 @@ export function fieldSlotInputInvalid(moduleId: string, issues: readonly { reado
 }
 
 export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): CommandHookEntry[] {
+  if (!spec.schema.safeParse({}).success) throw new FieldSlotValueRequiredError(spec.id);
   const handler = async (ctx: CommandHookContext<unknown>): Promise<void> => {
     if (ctx.extension === undefined) return;
     const moduleId = ctx.module.id;

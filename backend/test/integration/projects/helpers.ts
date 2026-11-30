@@ -100,7 +100,8 @@ export function moveProject(h: BackendServerHandle, id: string, toStageId: strin
 }
 
 /** `POST /projects/:id/move`; fails the test on anything but 200. */
-export async function moveProjectOk(h: BackendServerHandle, id: string, toStageId: string, version: number) {
+// Named, not inferred: the inferred type reaches zod's internals through `ProjectDetail.extensions` (TS2742).
+export async function moveProjectOk(h: BackendServerHandle, id: string, toStageId: string, version: number): Promise<ProjectMoveResult> {
   const response = await moveProject(h, id, toStageId, version);
   expect(response.statusCode, response.body).toBe(200);
   return ProjectMoveResponseSchema.parse(response.json()).data as ProjectMoveResult;
