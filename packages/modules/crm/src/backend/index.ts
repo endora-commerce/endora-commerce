@@ -47,9 +47,11 @@ import {
   type ModuleContext,
   type AuditPort,
   type RequireAdminFactory,
+  type SchemaExtensionReads,
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { createOpportunityAdminSearchProvider } from './admin-search-provider.js';
+import { opportunityFieldSetRegistration } from './forms/opportunity-field-set.js';
 import { EVENT_REMINDER_DEFAULT, EVENT_REMINDER_EMAIL_CODE } from './email-templates/event-reminder-defaults.js';
 import { registerCrmAnalyticsRoutes } from './routes/routes.analytics.js';
 import { registerCrmAssignmentRoutes } from './routes/routes.assignment.js';
@@ -182,6 +184,11 @@ interface CrmCradle {
   readonly opportunityTransitionGuardRegistry: OpportunityTransitionGuardRegistry;
   readonly crmOwnerReadChecks: OwnerReadChecks;
   readonly crmMentionService: MentionService;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1 — the platform's admin-read
+   * attachment, registered by the composition root; read at the point of use.
+   */
+  readonly schemaExtensionReads: SchemaExtensionReads;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -483,6 +490,12 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ emFactory, commandBus }: CrmCradle) => new TagService({ emFactory, commandBus }))
       .singleton(),
   });
+
+  // `specs/193-admin-form-extensions/` WP-E4 (FR-041, FR-081) — every write of
+  // the opportunity field set, so a deployment's tightened field rule binds the
+  // admin forms, the inline edits, the admin API, the port and the automatic
+  // creation alike.
+  ctx.fieldSets([opportunityFieldSetRegistration]);
 
   // --- Opportunities -------------------------------------------------------
   // Create, list, read, edit, delete. The Organization, the contact person and
@@ -1350,6 +1363,12 @@ export function registerModule(ctx: ModuleContext): void {
     await registerCrmOpportunityRoutes(app, {
       opportunityService: cradle.crmOpportunityService,
       requireAdmin,
+      // `specs/193-admin-form-extensions/` D-300.1 — `?extensions=` on the
+      // detail; resolved per call from the kernel registration.
+      schemaExtensionReads: {
+        attach: (em, host, records, requested) => ctx.cradle<CrmCradle>().schemaExtensionReads.attach(em, host, records, requested),
+      },
+      emFactory: () => ctx.cradle<CrmCradle>().emFactory(),
     });
     await registerCrmAssignmentRoutes(app, {
       assignmentService: cradle.crmOpportunityAssignmentService,

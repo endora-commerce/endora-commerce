@@ -65,7 +65,7 @@ describe('OpportunityAutoCreateService — a placed Order', () => {
       currency: 'PLN',
       salesChannelId: CHANNEL_ID,
       source: 'order',
-      document: { kind: 'order', id: ORDER_ID },
+      document: { kind: 'order', id: ORDER_ID, number: 'ORD-1' },
       // Feature 162 — the Order's values, for the carry into the Opportunity.
       carry: { sourceType: 'order', recordId: ORDER_ID, sourceValues: { order_source: 'fair' } },
     });
@@ -75,6 +75,12 @@ describe('OpportunityAutoCreateService — a placed Order', () => {
       'crm.opportunity.document_linked.v1',
       expect.objectContaining({ opportunityId: 'opp', documentKind: 'order', documentId: ORDER_ID, linkSource: 'auto' }),
     );
+  });
+
+  it('completes with refused-by-field-rule when a field rule refused the Opportunity, announcing no link (D-300.60)', async () => {
+    const { deps, subject } = service({ createForDocument: vi.fn(async () => 'refused-by-field-rule' as const) });
+    expect(await subject.onOrderCreated(ORDER_ID)).toBe('refused-by-field-rule');
+    expect(deps.events.emit).not.toHaveBeenCalled();
   });
 
   it('handles an Order that is readable at once without deferring anything', async () => {
@@ -189,7 +195,7 @@ describe('OpportunityAutoCreateService — a submitted Quote Request', () => {
       currency: 'EUR',
       salesChannelId: null,
       source: 'quote_request',
-      document: { kind: 'quote_request', id: QUOTE_ID },
+      document: { kind: 'quote_request', id: QUOTE_ID, number: 'QR-1' },
       // Feature 162 — the Quote Request's values, for the carry into the Opportunity.
       carry: { sourceType: 'quote_request', recordId: QUOTE_ID, sourceValues: { order_source: 'web' } },
     });

@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { OpportunityDetail } from '@endora-commerce/contracts';
-import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, HelpTip } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { errorMessage } from '../lib/labels.js';
@@ -11,6 +11,10 @@ export interface TagsSectionProps {
   canWrite: boolean;
   /** The Opportunity as the tagging endpoint answered it. */
   onChange: (next: OpportunityDetail) => void;
+  /** A form override's label (`specs/193-admin-form-extensions/` WP-E4), in place of the screen's own. */
+  label?: string;
+  /** A form override's help (D-300.59): behind a help tip beside the heading; its text describes the group and its picker. */
+  help?: string;
 }
 
 /**
@@ -28,6 +32,7 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
   const { opportunity, canWrite, onChange } = props;
   const t = useTranslation('crm');
   const headingId = useId();
+  const helpId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -47,10 +52,29 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
   };
 
   return (
-    <div role="group" aria-labelledby={headingId} className="space-y-2">
-      <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
-        {t('tags.section')}
-      </h3>
+    <div
+      role="group"
+      aria-labelledby={headingId}
+      {...(props.help === undefined ? {} : { 'aria-describedby': helpId })}
+      className="space-y-2"
+    >
+      {props.help === undefined ? (
+        <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
+          {props.label ?? t('tags.section')}
+        </h3>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <h3 id={headingId} className="text-xs font-normal text-muted-foreground">
+            {props.label ?? t('tags.section')}
+          </h3>
+          <HelpTip subjectId={headingId}>{props.help}</HelpTip>
+        </div>
+      )}
+      {props.help === undefined ? null : (
+        <span id={helpId} className="sr-only">
+          {props.help}
+        </span>
+      )}
       {opportunity.tags.length > 0 ? (
         <TagChips tags={opportunity.tags} />
       ) : (
@@ -60,6 +84,7 @@ export function TagsSection(props: TagsSectionProps): ReactNode {
         <div className="max-w-sm">
           <TagMultiSelect
             ariaLabel={t('tags.change')}
+            {...(props.help === undefined ? {} : { ariaDescribedBy: helpId })}
             loadTags={crmApi.listTags}
             selected={opportunity.tags.map((tag) => tag.id)}
             disabled={busy}

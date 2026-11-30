@@ -4,6 +4,7 @@ import type { AdminNotificationMessage } from '@endora-commerce/contracts';
 import {
   BELL_TITLE_MAX_LENGTH,
   bellTitle,
+  createCrmNotifier,
   crmNotificationText,
   opportunityLinkPath,
   type CrmNotificationText,
@@ -57,6 +58,9 @@ const SENTENCES: Record<string, CrmNotificationText> = {
     number: 'OPP-000042',
     allDay: false,
   }),
+  // `specs/193-admin-form-extensions/` D-300.60.
+  // The one kind whose sentence names a document's number, not an Opportunity's.
+  'automatic creation refused': crmNotificationText.opportunityAutoCreateRefused('OPP-000042'),
   'event reminder, all day': crmNotificationText.eventReminder({
     name: 'Offer deadline',
     when: 'October 12, 2026',
@@ -74,6 +78,7 @@ describe('crmNotificationText', () => {
       'mention, the author unknown': 'You were mentioned in opportunity OPP-000042',
       'event reminder, timed': 'Reminder: Demo at the warehouse, October 12, 2026, 10:00 AM (Europe/Warsaw) — opportunity OPP-000042',
       'event reminder, all day': 'Reminder: Offer deadline, all day on October 12, 2026 — opportunity OPP-000042',
+      'automatic creation refused': 'No opportunity was created for OPP-000042',
     });
   });
 
@@ -104,7 +109,7 @@ describe('crmNotificationText', () => {
 
   it('is the only reader of the bundle’s notifications.* keys', () => {
     const recorded = Object.values(SENTENCES)
-      .map((text) => text.titleMessage.key)
+      .flatMap((text) => [text.titleMessage.key, ...(text.bodyMessage ? [text.bodyMessage.key] : [])])
       .sort();
     for (const [language, entries] of [
       ['en', en],
@@ -158,5 +163,57 @@ describe('crmNotificationText', () => {
     for (const text of Object.values(SENTENCES)) {
       expect(pl[text.titleMessage.key]).not.toBe(en[text.titleMessage.key]);
     }
+  });
+});
+
+describe('the refused automatic creation’s notice (D-300.60)', () => {
+  const text = crmNotificationText.opportunityAutoCreateRefused('ZAM/2026/000193');
+
+  it('says, in a body of its own, that a field rule refused it — naming the document number and nothing else', () => {
+    expect(text.titleMessage).toEqual({ scope: 'crm', key: 'notifications.opportunityAutoCreateRefused.title', params: { documentNumber: 'ZAM/2026/000193' } });
+    expect(text.bodyMessage).toEqual({ scope: 'crm', key: 'notifications.opportunityAutoCreateRefused.body', params: { documentNumber: 'ZAM/2026/000193' } });
+    expect(fill(en[text.bodyMessage!.key] as string, text.bodyMessage!)).toBe(text.body);
+    expect(text.body).toMatch(/field rule/u);
+    for (const language of [en, pl]) {
+      expect(placeholders(language[text.titleMessage.key] as string)).toEqual(['documentNumber']);
+      expect(placeholders(language[text.bodyMessage!.key] as string)).toEqual(['documentNumber']);
+    }
+  });
+
+  function record(present: readonly string[]) {
+    const recorded: unknown[] = [];
+    const notifier = createCrmNotifier(
+      { record: async (input: unknown) => { recorded.push(input); return {} as never; } } as never,
+      (moduleId) => present.includes(moduleId),
+    );
+    return { notifier, recorded };
+  }
+  const notice = (documentKind: 'order' | 'quote_request') => ({
+    kind: 'opportunity_auto_create_refused' as const,
+    targetAdminUserId: 'admin-1',
+    documentKind,
+    documentId: 'doc-1',
+    documentNumber: 'ZAM/2026/000193',
+    organizationId: 'org-1',
+    ...text,
+  });
+
+  it('is about the document and links to it while its module is present', async () => {
+    const { notifier, recorded } = record(['admin_notifications', 'orders', 'quote_requests']);
+    expect(await notifier.notify(notice('order'))).toBe('recorded');
+    await notifier.notify(notice('quote_request'));
+    expect(recorded).toEqual([
+      expect.objectContaining({ kind: 'opportunity_auto_create_refused', subjectType: 'order', subjectId: 'doc-1', linkPath: '/orders/doc-1', body: text.body, bodyMessage: text.bodyMessage }),
+      expect.objectContaining({ subjectType: 'quote_request', linkPath: '/quote-requests/doc-1' }),
+    ]);
+  });
+
+  it('links nowhere while the document’s module is off, and records nothing while the bell is off', async () => {
+    const off = record(['admin_notifications']);
+    await off.notifier.notify(notice('order'));
+    expect(off.recorded).toEqual([expect.objectContaining({ linkPath: null })]);
+    const bellOff = record(['orders']);
+    expect(await bellOff.notifier.notify(notice('order'))).toBe('not-present');
+    expect(bellOff.recorded).toEqual([]);
   });
 });

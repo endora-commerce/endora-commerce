@@ -56,6 +56,11 @@ export function opportunityHookData(
   );
   return {
     opportunity: opportunityRecordOf(row, statusKind),
+    // `specs/193-admin-form-extensions/` WP-E4 — what the field set's writers
+    // project beside the record.
+    description: row.description ?? null,
+    expectedCloseDate: row.expectedCloseDate ?? null,
+    manualValue: row.manualValue ?? null,
     changedFields: [...new Set([...(values.changedFields ?? []), ...snapshotChanged])].sort(),
     changedCustomFields: [...(values.changedCustomFields ?? [])],
   };

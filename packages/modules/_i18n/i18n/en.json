@@ -368,6 +368,8 @@
   "common.inlineEdit.edit": "Edit {field}",
   "common.inlineEdit.saved": "{field} saved.",
   "common.inlineEdit.error": "The change could not be saved. Nothing was changed — try again.",
+  "common.inlineEdit.notSet": "not set",
+  "common.inlineEdit.loadFailed": "Couldn't load this value.",
   "common.viewMode.label": "View",
   "common.viewMode.list": "List",
   "common.viewMode.board": "Board",

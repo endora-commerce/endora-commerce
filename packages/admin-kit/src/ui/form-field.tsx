@@ -18,6 +18,13 @@ import { HelpTip } from './help-tip.js';
  */
 export interface FormFieldControlProps {
   id: string;
+  /**
+   * The field's label, for a control that is a group (a set of checkboxes, a
+   * composite) — what an inline slot field hands its editor
+   * (`specs/193-admin-form-extensions/` `field-slots.md` §3.1). `FormField`
+   * itself names a control through its `<label for>` and sets none.
+   */
+  'aria-labelledby'?: string;
   'aria-describedby'?: string;
   'aria-invalid'?: true;
   'aria-required'?: true;

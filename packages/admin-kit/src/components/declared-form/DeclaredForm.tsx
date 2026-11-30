@@ -72,7 +72,9 @@ import {
 } from '@endora-commerce/contracts';
 
 import { useTranslationContext } from '../../i18n/TranslationProvider.js';
+import { ApiError } from '../../lib/api-client.js';
 import { useAuth } from '../../lib/auth.js';
+import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
 import { declaredFormLayout } from '../../lib/forms/layout.js';
@@ -90,6 +92,7 @@ import {
   type OwnedInputControlContribution,
 } from '../../zones/AdminContributionsProvider.js';
 import { ZoneErrorBoundary } from '../../zones/ZoneErrorBoundary.js';
+import { InlineEdit } from '../inline-edit/InlineEdit.js';
 import {
   PLATFORM_CONTROL_COMPONENTS,
   PLATFORM_GROUP_CONTROLS,
@@ -184,7 +187,30 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   readonly extensions?: Readonly<Record<string, Readonly<Record<string, unknown>> | null>> | null;
   /** The whole form is read-only for this operator. */
   readonly readOnly?: boolean;
+  /**
+   * The host's read of the slot values failed (`extensions` still `null`). In
+   * inline mode each slot then says it could not be loaded, offers no Edit,
+   * and is not loading — never an empty value an Edit could overwrite a
+   * stored one with. The host offers to read again.
+   */
+  readonly extensionsFailed?: boolean;
   readonly render: DeclaredFieldRenderers<F>;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.59 — how a host with no one Save
+   * writes its slot fields. `inline`: each slot field is edited like a fact,
+   * in the kit's `InlineEdit` — its value as text in display mode (by `type`,
+   * or the contribution's `display`), the slot component on a draft in the
+   * editor — and its *Save* calls `save` with that one value
+   * (the host sends `{ extensions: { [moduleId]: { [key]: value } } }` and reads
+   * the record again). A rejection is the inline error: the sentence the
+   * refusal's `details[]` gives the slot, else the rejection's own message, and
+   * the draft is kept. Absent, slot values fold into the host's one request
+   * ({@link DeclaredFormController.submission}, FR-016).
+   */
+  readonly slotSave?: {
+    readonly mode: 'inline';
+    readonly save: (moduleId: string, key: string, value: unknown) => Promise<void>;
+  };
 }
 
 export interface DeclaredFormController {
@@ -339,6 +365,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   const slotValues = useMemo(() => ({ ...loadedSlots, ...staged }), [loadedSlots, staged]);
 
   const [dropped, setDropped] = useState<ReadonlySet<string>>(() => new Set());
+  // D-300.59 — inline slot fields whose save found their module gone
+  // (`COMMAND_EXTENSION_UNCLAIMED`): their place keeps the module-off notice.
+  const [discarded, setDiscarded] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const touched = useRef(new Set<string>());
 
@@ -349,8 +378,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // Presence and permission decided before any chunk is loaded (as `useAdminZone`).
   const slots = formSlots.filter(
     (slot) =>
-      !dropped.has(slot.module) &&
-      isVisible({ module: slot.module, ...(slot.requiredPermission === undefined ? {} : { requiredPermission: slot.requiredPermission }) }),
+      discarded.has(wireOf(slot)) ||
+      (!dropped.has(slot.module) &&
+        isVisible({ module: slot.module, ...(slot.requiredPermission === undefined ? {} : { requiredPermission: slot.requiredPermission }) })),
   );
   const slotByWire = new Map(slots.map((slot) => [wireOf(slot), slot]));
   const extensionModules = [...new Set(slots.map((slot) => slot.module))].sort();
@@ -566,10 +596,48 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // A slot whose module left — switched off, or refused as unclaimed — with a
   // value the operator staged: its change is discarded, and the form says so
   // with the save session's own sentence.
-  const notices = formSlots
-    .filter((slot) => (dropped.has(slot.module) || !isPresent(slot.module)) && Object.prototype.hasOwnProperty.call(staged, wireOf(slot)))
-    .filter((slot) => fieldValueChanged(own(loadedSlots, wireOf(slot)), own(staged, wireOf(slot))))
-    .map((slot) => t('core', 'saveSession.notice.moduleOff', { label: slotLabel(slot) }));
+  const moduleOffNotice = (slot: OwnedFieldContribution): string => t('core', 'saveSession.notice.moduleOff', { label: slotLabel(slot) });
+  const notices = [
+    ...formSlots
+      .filter((slot) => (dropped.has(slot.module) || !isPresent(slot.module)) && Object.prototype.hasOwnProperty.call(staged, wireOf(slot)))
+      .filter((slot) => fieldValueChanged(own(loadedSlots, wireOf(slot)), own(staged, wireOf(slot)))),
+    // An inline save that found its module gone: its change was discarded too.
+    ...formSlots.filter((slot) => discarded.has(wireOf(slot))),
+  ].map(moduleOffNotice);
+
+  /**
+   * D-300.59, `field-slots.md` §3.1 — an inline slot save's refusal as the
+   * sentence its editor shows: the platform's sentence for a write the
+   * operator may not make; every `details[]` entry of the slot's module, in
+   * order — a cross-key entry on another key included — on the field that was
+   * saved; otherwise the rejection itself (a host's 409 sentence). A save that
+   * finds its module gone leaves the module-off notice in the field's place.
+   */
+  const inlineSave = (slot: OwnedFieldContribution) => async (next: unknown): Promise<void> => {
+    try {
+      await options.slotSave!.save(slot.module, slot.key, next);
+    } catch (failure) {
+      const envelope = failure instanceof ApiError ? (failure.envelope.error as { code?: string; details?: unknown }) : null;
+      if (envelope?.code === 'COMMAND_EXTENSION_UNCLAIMED') {
+        setDiscarded((current) => new Set([...current, wireOf(slot)]));
+        setDropped((current) => new Set([...current, slot.module]));
+        void refreshPresence();
+        throw failure;
+      }
+      const details = Array.isArray(envelope?.details) ? (envelope.details as Array<Record<string, unknown>>) : [];
+      if (envelope?.code === 'FIELD_WRITE_FORBIDDEN') {
+        const reason = details.find((entry) => typeof entry['reason'] === 'string')?.['reason'];
+        throw new Error(t('_lifecycle', reason === 'api-key-scopes-unresolved' ? 'fieldRules.writeForbidden.apiKeyScopesUnresolved' : 'fieldRules.writeForbidden.missingPermission'));
+      }
+      const prefix = `extensions.${slot.module}`;
+      const sentences = details
+        .filter((entry) => typeof entry['path'] === 'string' && (entry['path'] === prefix || (entry['path'] as string).startsWith(`${prefix}.`)))
+        .map((entry) => (typeof entry['message'] === 'string' ? entry['message'] : typeof entry['issue'] === 'string' ? entry['issue'] : null))
+        .filter((sentence): sentence is string => sentence !== null && sentence !== '');
+      if (sentences.length > 0) throw new Error(sentences.join(' '));
+      throw failure;
+    }
+  };
 
   // --- rendering ------------------------------------------------------------------
   const controlFor = (field: EffectiveField | undefined): { readonly id: string; readonly component: AnyComponent | ComponentType<DeclaredControlProps>; readonly module: string | null } | null => {
@@ -586,6 +654,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     if (kind === 'slot') {
       const slot = slotByWire.get(key);
       if (slot === undefined) return null;
+      if (discarded.has(key)) return <DiscardedSlotNotice text={moduleOffNotice(slot)} />;
       return (
         <DeclaredSlotField
           formId={form.id}
@@ -599,6 +668,17 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           error={errors[key]}
           formValues={options.values}
           onChange={(next) => setSlot(key, next, 'operator')}
+          {...(options.slotSave === undefined
+            ? {}
+            : // `extensions` not read yet (`null`): the slot is loading, and offers no Edit.
+              {
+                inline: {
+                  save: inlineSave(slot),
+                  language,
+                  loading: options.extensions == null && options.extensionsFailed !== true,
+                  failed: options.extensions == null && options.extensionsFailed === true,
+                },
+              })}
         />
       );
     }
@@ -744,11 +824,164 @@ interface DeclaredSlotFieldProps {
   readonly error: string | undefined;
   readonly formValues: Readonly<Record<string, unknown>>;
   readonly onChange: (next: unknown) => void;
+  /** `slotSave: { mode: 'inline' }` — the field is edited like a fact (D-300.59). */
+  readonly inline?: {
+    readonly save: (next: unknown) => Promise<void>;
+    /** The reader's language, for the display's numbers and dates. */
+    readonly language: string;
+    /** The host has not read the slot values yet. */
+    readonly loading: boolean;
+    /** The host's read of the slot values failed. */
+    readonly failed: boolean;
+  };
+}
+
+/**
+ * `field-slots.md` §3.1 — a slot value in display mode, by the contribution's
+ * `type`; `null` for an empty one, which the field says as "not set". A
+ * composite without a `display` component is said as `key: value` pairs.
+ */
+function slotDisplayText(type: string, value: unknown, language: string, yesNo: (value: boolean) => string): string | null {
+  if (isEmptyFieldValue(value)) return null;
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => slotDisplayText(type.replace(/\[\]$/u, ''), entry, language, yesNo))
+      .filter((entry): entry is string => entry !== null)
+      .join(', ');
+  }
+  switch (type) {
+    case 'integer':
+    case 'decimal': {
+      const number = typeof value === 'number' ? value : Number(value);
+      return Number.isFinite(number) ? new Intl.NumberFormat(language).format(number) : String(value);
+    }
+    case 'boolean':
+      return yesNo(value === true);
+    case 'date':
+      return formatDate(String(value), language);
+    case 'datetime':
+      return formatDateTime(String(value), language);
+    default:
+      if (value !== null && typeof value === 'object') {
+        return Object.entries(value as Record<string, unknown>)
+          .filter(([, entry]) => !isEmptyFieldValue(entry))
+          .map(([key, entry]) => `${key}: ${slotDisplayText(typeof entry === 'number' ? 'decimal' : typeof entry === 'boolean' ? 'boolean' : 'string', entry, language, yesNo) ?? ''}`)
+          .join(', ');
+      }
+      return String(value);
+  }
+}
+
+/** The composite slots already warned about, by their component factory. */
+const warnedComposites = new WeakSet<AdminComponentFactory>();
+
+/** The kit's empty fact: a dash hidden from assistive technology, and "not set" said. */
+function NotSet(props: { readonly text: string }): ReactNode {
+  return (
+    <>
+      <span aria-hidden="true" className="text-muted-foreground">
+        —
+      </span>
+      <span className="sr-only">{props.text}</span>
+    </>
+  );
+}
+
+/**
+ * The module-off notice in the place of a slot field whose save found its
+ * module gone. It replaces the control the focus was on, so it takes the
+ * focus (WCAG 2.4.3), which also has it read (4.1.3) — a live region mounted
+ * with its text already in it is not reliably announced.
+ */
+function DiscardedSlotNotice(props: { readonly text: string }): ReactNode {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <div ref={ref} tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Alert variant="warning" live="off">
+        <AlertDescription>{props.text}</AlertDescription>
+      </Alert>
+    </div>
+  );
 }
 
 /** A slot field: the kit renders the label, help and error; the module's component the input only. */
 function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
   const Component = lazyComponentOf(props.slot.component) as unknown as ComponentType<FieldSlotProps>;
+  const { t } = useTranslationContext();
+  if (props.inline !== undefined) {
+    const { inline } = props;
+    const type = props.slot.type;
+    // A composite or a list is drawn as a group: its label names it.
+    const group = type === 'composite' || type.endsWith('[]');
+    const Display = props.slot.display === undefined ? null : (lazyComponentOf(props.slot.display) as unknown as ComponentType<{ value: unknown }>);
+    const boundary = (child: ReactNode): ReactNode => (
+      <ZoneErrorBoundary module={props.slot.module} zone={`field:${props.formId}`}>
+        <Suspense fallback={null}>{child}</Suspense>
+      </ZoneErrorBoundary>
+    );
+    if (inline.failed) {
+      return (
+        <div>
+          <p className="text-xs text-muted-foreground">{props.label}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t('core', 'common.inlineEdit.loadFailed')}</p>
+        </div>
+      );
+    }
+    if (inline.loading) {
+      return (
+        <div aria-busy="true">
+          <p className="text-xs text-muted-foreground">{props.label}</p>
+          <span aria-hidden="true" className="mt-1 block h-4 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <span className="sr-only">{t('core', 'common.state.loading')}</span>
+        </div>
+      );
+    }
+    if (import.meta.env.DEV && type === 'composite' && Display === null && !warnedComposites.has(props.slot.component)) {
+      // The `key: value` fallback says a composite, but its own `display` says it well. Once per contribution.
+      warnedComposites.add(props.slot.component);
+      console.warn(`[declared-form] composite slot '${props.slot.module}.${props.slot.key}' has no display component; it should supply one.`);
+    }
+    const text = Display === null ? slotDisplayText(type, props.value, inline.language, (yes) => t('core', yes ? 'customFields.value.yes' : 'customFields.value.no')) : null;
+    return (
+      <InlineEdit<unknown>
+        label={props.label}
+        canEdit={!props.readOnly}
+        group={group}
+        {...(props.help === undefined ? {} : { help: props.help })}
+        // Display is text, as a fact's is — never a disabled control (§3.1).
+        display={
+          Display !== null ? boundary(<Display value={props.value} />) : text === null ? <NotSet text={t('core', 'common.inlineEdit.notSet')} /> : text
+        }
+        initial={(): unknown => props.value}
+        unchanged={(draft): boolean => !fieldValueChanged(props.value, draft)}
+        save={inline.save}
+        editor={({ id, labelId, draft, setDraft, busy, errorId, describedBy }): ReactNode =>
+          boundary(
+            <Component
+              formId={props.formId}
+              mode={props.mode}
+              recordId={props.recordId}
+              value={draft}
+              onChange={setDraft}
+              // Held while its save is under way, as a fact's control is.
+              readOnly={busy}
+              error={undefined}
+              control={{
+                id,
+                ...(group ? { 'aria-labelledby': labelId } : {}),
+                ...(describedBy === undefined ? {} : { 'aria-describedby': describedBy }),
+                ...(errorId === undefined ? {} : { 'aria-invalid': true as const }),
+              }}
+              formValues={props.formValues}
+            />,
+          )
+        }
+      />
+    );
+  }
   return (
     <FormField label={props.label} help={props.help} error={props.error}>
       {(control) => (

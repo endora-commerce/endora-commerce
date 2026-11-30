@@ -13,6 +13,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { generatedListForms } from '../../helpers/generated-list-forms.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { CrmOpportunityAttachment } from '../../helpers/package-entities.js';
@@ -268,10 +269,15 @@ describe('crm attachments', () => {
           // subject and body of the Event reminder e-mail.
           emailDefaultsPort: { register: () => undefined },
         });
+        // `specs/193-admin-form-extensions/` WP-E4 — `crm` registers its field set's writers,
+        // which a root with no form registry refuses; sealed against crm's own declarations.
+        const forms = generatedListForms(['crm']);
         const composed = composeModules([{ id: 'crm', version: '1.0.0', registerModule }], {
           container,
           eventBus: new EventBus(),
           log: { info: () => {}, warn: () => {}, error: () => {} },
+          formRegistry: forms.registry,
+          forms: forms.data,
         });
         await composed.runBootHooks();
       }
