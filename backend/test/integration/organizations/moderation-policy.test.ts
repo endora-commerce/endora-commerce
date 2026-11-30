@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import { EmailDelivery, Organization } from '../../helpers/package-entities.js';
+import { CustomerAccount, EmailDelivery, Organization } from '../../helpers/package-entities.js';
+import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { MODERATION_POLICY_FIXTURE_DOMAINS } from '../../../src/apps/example/modules/moderation_policy_fixture/manifest.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -19,6 +22,13 @@ import { manifest as organizationsManifest } from '../../../../packages/modules/
  * `organizations.moderation`, sends the approval mail and emits
  * `organization.status_changed.v1`; `manual` stays pending — and each
  * registration writes one evaluation row, audited. Nothing ever rejects.
+ *
+ * T049 (US3, FR-033, FR-034, D-295 item 6) and T061 (XVII): the `example`
+ * deployment's `moderation_policy_fixture` contributes two rules. A contributed
+ * hold wins over every approve, a rule that throws or runs out of its budget
+ * holds with `participant_failed`, `manual` holds whatever the rules approve,
+ * and switched off the rules are skipped, listed as skipped, and take part
+ * again once switched back on — no restart.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -176,5 +186,165 @@ describe('organization moderation policy — no contributed rule (188 T041)', ()
       expect(await statusOf(h, organizationId)).not.toBe('rejected');
       expect((await auditEntries(h, organizationId)).map((entry) => entry.action)).not.toContain('organization.rejected');
     }
+  });
+});
+
+describe('organization moderation policy — contributed rules (188 T049, T061)', () => {
+  const FIXTURE = 'moderation_policy_fixture';
+  let h: BackendServerHandle;
+  let seq = 0;
+
+  /**
+   * A pending Organization whose registry lookup already answered, and its
+   * Administrator — then the registration event, which the reactor answers.
+   * The lookup outcome cannot be chosen through the storefront registration,
+   * so the trigger is the event itself.
+   */
+  async function seedRegistered(label: string, domain: string, outcome: 'validated' | 'failed'): Promise<string> {
+    const em = h.em().fork();
+    const stamp = `${String(Date.now()).slice(-6)}${(seq++).toString().padStart(2, '0')}`;
+    const organization = em.create(Organization, {
+      name: `Moderation 188 ${label} ${stamp}`,
+      taxId: `PL8${stamp}`,
+      vatStatus: 'vat_payer',
+      registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+      vatValidationOutcome: outcome,
+      vatValidationProvider: 'mf_pl',
+      vatValidatedAt: new Date(),
+    });
+    await em.persist(organization).flush();
+    await em
+      .persist(
+        em.create(CustomerAccount, {
+          organizationId: organization.id,
+          email: `moderation-188-${label}-${stamp}@${domain}`,
+          passwordHash: 'x'.repeat(60),
+          firstName: 'Org',
+          lastName: 'Admin',
+          organizationRoleId: await predefinedRoleIdOf(em, organization.id, 'administrator'),
+          emailVerifiedAt: new Date(),
+        }),
+      )
+      .flush();
+    h.eventBus.emit('organization.registered.v1' as never, {
+      eventId: crypto.randomUUID(),
+      occurredAt: new Date().toISOString(),
+      organizationId: organization.id,
+    } as never);
+    await expect.poll(async () => (await evaluationRows(h, organization.id)).length).toBe(1);
+    return organization.id;
+  }
+
+  async function withFixture<T>(enabled: boolean, run: () => Promise<T>): Promise<T> {
+    const before = registryCache.enabledIds();
+    registryCache.__setEnabledForTesting(enabled ? [...new Set([...before, FIXTURE])] : before.filter((id) => id !== FIXTURE));
+    try {
+      return await run();
+    } finally {
+      registryCache.__setEnabledForTesting([...before]);
+    }
+  }
+
+  const codes = (row: EvaluationRow | undefined): string[] =>
+    (row?.reasons ?? []).map((reason) => `${reason.moduleId}:${reason.participantId}:${reason.code}`);
+
+  beforeAll(async () => {
+    h = await setupBackendServer({ deployment: 'example' });
+    await new ManifestReconciler(h.em()).apply([organizationsManifest.settings!]);
+  });
+
+  afterAll(async () => {
+    await setModerationMode(h, 'manual');
+    await teardownBackendServer(h);
+  });
+
+  it('approves a validated lookup under auto, with the contributor\'s code in the audit entry', async () => {
+    await setModerationMode(h, 'auto');
+    const organizationId = await seedRegistered('validated', MODERATION_POLICY_FIXTURE_DOMAINS.REGISTRY, 'validated');
+
+    expect(await statusOf(h, organizationId)).toBe('active');
+    const [row] = await evaluationRows(h, organizationId);
+    expect(row!.verdict).toBe('approve');
+    expect(codes(row)).toEqual([
+      'moderation_policy_fixture:domains:no_objection',
+      'moderation_policy_fixture:registry:registry_validated',
+      'organizations:default:mode_auto',
+    ]);
+    expect(row!.reasons.find((reason) => reason.code === 'registry_validated')!.codeOwner).toBe(FIXTURE);
+    const recorded = (await auditEntries(h, organizationId)).find((entry) => entry.action === 'organization.moderation.record_evaluation');
+    expect((recorded!.stateAfter as { reasonCodes: string[] }).reasonCodes).toContain('moderation_policy_fixture:registry:registry_validated');
+    const approved = (await auditEntries(h, organizationId)).find((entry) => entry.action === 'organization.approved');
+    expect(approved!.stateAfter).toMatchObject({ source: 'organizations.moderation' });
+  });
+
+  it('holds a failed lookup under auto, with only the holding reason', async () => {
+    await setModerationMode(h, 'auto');
+    const organizationId = await seedRegistered('failed', MODERATION_POLICY_FIXTURE_DOMAINS.REGISTRY, 'failed');
+
+    expect(await statusOf(h, organizationId)).toBe('pending_verification');
+    const [row] = await evaluationRows(h, organizationId);
+    expect(row!.verdict).toBe('hold');
+    expect(codes(row)).toEqual(['moderation_policy_fixture:registry:registry_not_validated']);
+  });
+
+  it('an approve plus a hold is a hold (FR-033)', async () => {
+    await setModerationMode(h, 'auto');
+    const { organizationId } = await register(h, 'listed', { emailDomain: MODERATION_POLICY_FIXTURE_DOMAINS.HOLD });
+
+    expect(await statusOf(h, organizationId)).toBe('pending_verification');
+    const [row] = await evaluationRows(h, organizationId);
+    expect(row!.verdict).toBe('hold');
+    expect(codes(row)).toEqual(['moderation_policy_fixture:domains:domain_listed']);
+    expect((await auditEntries(h, organizationId)).map((entry) => entry.action)).not.toContain('organization.approved');
+  });
+
+  it('a throwing rule and a timed-out rule each hold with participant_failed (FR-034)', async () => {
+    await setModerationMode(h, 'auto');
+    for (const [domain, kind] of [
+      [MODERATION_POLICY_FIXTURE_DOMAINS.THROW, 'threw'],
+      [MODERATION_POLICY_FIXTURE_DOMAINS.SLOW, 'timeout'],
+    ] as const) {
+      const { organizationId } = await register(h, kind, { emailDomain: domain });
+      expect(await statusOf(h, organizationId)).toBe('pending_verification');
+      const [row] = await evaluationRows(h, organizationId);
+      expect(row!.verdict).toBe('hold');
+      expect(row!.reasons).toEqual([
+        { moduleId: FIXTURE, participantId: 'domains', code: 'participant_failed', codeOwner: 'organizations' },
+      ]);
+      expect(row!.failed).toEqual([{ moduleId: FIXTURE, participantId: 'domains', kind }]);
+      const recorded = (await auditEntries(h, organizationId)).find((entry) => entry.action === 'organization.moderation.record_evaluation');
+      expect(recorded!.stateAfter).toMatchObject({ failedParticipants: [`${FIXTURE}:domains:${kind}`] });
+    }
+  }, 30_000);
+
+  it('under manual, every contributed approve still holds (D-295 item 6)', async () => {
+    await setModerationMode(h, 'manual');
+    const organizationId = await seedRegistered('manual', MODERATION_POLICY_FIXTURE_DOMAINS.REGISTRY, 'validated');
+
+    expect(await statusOf(h, organizationId)).toBe('pending_verification');
+    const [row] = await evaluationRows(h, organizationId);
+    expect(row!.verdict).toBe('hold');
+    expect(codes(row)).toEqual(['organizations:default:mode_manual']);
+  });
+
+  it('switched off, the rules are skipped and listed; switched on, they take part again (T061, XVII)', async () => {
+    await setModerationMode(h, 'auto');
+    const off = await withFixture(false, () => register(h, 'off', { emailDomain: MODERATION_POLICY_FIXTURE_DOMAINS.HOLD }));
+    expect(await statusOf(h, off.organizationId)).toBe('active');
+    const [offRow] = await evaluationRows(h, off.organizationId);
+    expect(offRow!.verdict).toBe('approve');
+    expect(codes(offRow)).toEqual(['organizations:default:mode_auto']);
+    expect(offRow!.skipped).toEqual([
+      { moduleId: FIXTURE, participantId: 'domains' },
+      { moduleId: FIXTURE, participantId: 'registry' },
+    ]);
+    const recorded = (await auditEntries(h, off.organizationId)).find((entry) => entry.action === 'organization.moderation.record_evaluation');
+    expect(recorded!.stateAfter).toMatchObject({ skippedParticipants: [`${FIXTURE}:domains`, `${FIXTURE}:registry`] });
+
+    const on = await withFixture(true, () => register(h, 'on', { emailDomain: MODERATION_POLICY_FIXTURE_DOMAINS.HOLD }));
+    expect(await statusOf(h, on.organizationId)).toBe('pending_verification');
+    const [onRow] = await evaluationRows(h, on.organizationId);
+    expect(codes(onRow)).toEqual(['moderation_policy_fixture:domains:domain_listed']);
+    expect(onRow!.skipped).toEqual([]);
   });
 });

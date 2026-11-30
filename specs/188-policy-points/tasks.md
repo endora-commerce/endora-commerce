@@ -304,46 +304,46 @@ it is a separate issue (to be filed, D-295 item 7).
 
 **Goal**: a deployment rule holds or approves, and the operator sees why.
 
-- [ ] T049 [P] [US3] Failing integration tests in `moderation-policy.test.ts`, using a fixture
+- [x] T049 [P] [US3] Failing integration tests in `moderation-policy.test.ts`, using a fixture
   overlay contributor:
   - `validated` lookup approved with the contributor's code in the audit entry;
   - `failed` lookup held;
   - approve plus hold gives hold;
   - a throwing rule and a timed-out rule both hold with `participant_failed`;
-  - under `manual`, all contributed approves still hold (D-295 item 6).
-- [ ] T070 [P] [US3] Failing contract test in
+  - under `manual`, all contributed approves still hold (D-295 item 6). — The fixture is a new overlay module of the `example` deployment, `backend/src/apps/example/modules/moderation_policy_fixture/` (rules `registry` and `domains`, acting only on marker e-mail domains, so other suites composing `example` see no change), with its divergence reasons in `example/divergence.ts` and the artefacts regenerated. ADAPTED: a storefront registration cannot choose its registry-lookup outcome, so the `validated` / `failed` cases seed a pending Organization with that outcome and its Administrator, then emit `organization.registered.v1`, which the real reactor answers; the hold, throw and timeout cases register through the storefront route.
+- [x] T070 [P] [US3] Failing contract test in
   `backend/test/contract/organizations/moderation-package-grant.test.ts`, with a fixture module
   composed with origin `package` that holds when the e-mail domain is on its list:
   - without a grant for `organizations.moderation`, composition refuses and names the field;
   - with the grant, a listed domain is held and the queue shows the package's translated reason;
   - its `approve` does not override the default rule's `mode_manual` hold, nor another rule's hold;
-  - a throwing package rule holds with `participant_failed` naming the package.
-- [ ] T050 [P] [US3] Failing contract test in
+  - a throwing package rule holds with `participant_failed` naming the package. — ADAPTED: the repository holds no installed package, so the test seals a `PolicyRegistry` with the facts `composeModules` derives for one (origin `package`, the installed package name) and runs the real organizations reactor and record Command against PostgreSQL. The package's bundle is not installed, so the queue shows its code as the label (FR-041's fallback); translated labels are asserted in T050.
+- [x] T050 [P] [US3] Failing contract test in
   `backend/test/contract/organizations/moderation-evaluations.test.ts`:
   - the list summary only for pending organizations;
   - labels in `en` and `pl` request languages;
   - code fallback when a label is missing;
   - `GET /:id/moderation-evaluations` gated by `customers:read` and organization reach (out of
     reach gives 404);
-  - "No automatic evaluation" for an organization with no row (FR-044).
-- [ ] T051 [P] [US3] Failing jsdom tests for `OrganizationsList.tsx` and `ModerationActionsPanel.tsx`
+  - "No automatic evaluation" for an organization with no row (FR-044). — Out of reach is an Organization assigned to another representative: an unassigned pending one is in a representative's reach (D-3W).
+- [x] T051 [P] [US3] Failing jsdom tests for `OrganizationsList.tsx` and `ModerationActionsPanel.tsx`
   in the organizations admin tests:
   - `?status=` deep link;
   - the *Waiting because* column with the "+n" overflow and its tooltip;
   - the panel's verdict, reasons, failed and skipped rules, trigger and history;
-  - every enum label through `defineEnumLabels`.
-- [ ] T052 [US3] Add the read schemas to `packages/contracts/src/organizations.ts`. Implement the
+  - every enum label through `defineEnumLabels`. — `admin/test/modules/organizations/moderation-policy-views.test.tsx`, beside the other organizations admin tests.
+- [x] T052 [US3] Add the read schemas to `packages/contracts/src/organizations.ts`. Implement the
   summary and the evaluations route in `packages/modules/organizations/src/backend/routes.admin.ts`,
-  with labels through `adminI18nService` (`policyReasonLabelKey`).
-- [ ] T053 [US3] Implement the admin UI in `src/admin/pages/OrganizationsList.tsx`,
+  with labels through `adminI18nService` (`policyReasonLabelKey`). — Reads in `services/moderation-evaluation-reads.ts`. Both cross the tenant filter under `withSystemScope` after the route proved the reach: the rows are `@OrgScoped`, and a representative's `allowed-set` context, which may read an unassigned pending Organization, would otherwise see none. The labeller is a new `translateModule` route dependency (`adminI18nService.translate` for any module), threaded through `plugin.ts`.
+- [x] T053 [US3] Implement the admin UI in `src/admin/pages/OrganizationsList.tsx`,
   `src/admin/panels/ModerationActionsPanel.tsx` and `src/admin/lib/labels.ts`. Add the
-  `moderation.policy.*` keys in English and Polish.
-- [ ] T054 [US3] Add the palette action `open-moderation-queue` to the organizations manifest, with
+  `moderation.policy.*` keys in English and Polish. — ADAPTED: "tooltip" is the kit's `HelpTip` disclosure (the kit has no tooltip; a button opens by keyboard and touch, WCAG 1.4.13). The panel's section is `panels/ModerationEvaluations.tsx`, with loading, error-with-retry and empty states. Enum labels in `src/admin/lib/labels.ts`.
+- [x] T054 [US3] Add the palette action `open-moderation-queue` to the organizations manifest, with
   its keys in English and Polish. Resolve R-b: if `check:action-route-permissions` refuses the
-  query, match the path part in the check.
-- [ ] T055 [US3] Write a contributor conformance example as a test in the fixture overlay
+  query, match the path part in the check. — R-b RESOLVED by its second mitigation: `admin-actions.ts` refuses a query string in `targetRoute` at the manifest schema, before any check runs, so the action targets a static route `/organizations/moderation` (`OrganizationModerationQueuePage`, the list with `initialStatus` pending). The list still reads `?status=` as its first filter. `check:action-route-permissions`: violations=0.
+- [x] T055 [US3] Write a contributor conformance example as a test in the fixture overlay
   (`expectPolicyParticipantConformance` with the module's bundles). It is the worked example the
-  docs cite.
+  docs cite. — `backend/src/apps/example/modules/moderation_policy_fixture/moderation-policy-fixture.test.ts`, over the manifest's own declarations and bundles. Also added: `backend/test/unit/_i18n/policy-reason-labels.test.ts`, the module-i18n coverage rule of `contracts/admin-and-introspection.md` §5, which WP-A had not built.
 
 ## Phase 9: User Story 4 — re-evaluation after a deferred lookup resolves (P2)
 

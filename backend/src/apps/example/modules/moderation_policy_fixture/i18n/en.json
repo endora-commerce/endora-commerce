@@ -1,0 +1,6 @@
+{
+  "organizations.moderation.reason.no_objection": "No objection from the example rules",
+  "organizations.moderation.reason.registry_validated": "The company registry confirmed the tax ID",
+  "organizations.moderation.reason.registry_not_validated": "The company registry did not confirm the tax ID",
+  "organizations.moderation.reason.domain_listed": "The e-mail domain is on the review list"
+}

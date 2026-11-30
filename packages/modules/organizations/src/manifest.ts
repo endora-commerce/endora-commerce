@@ -586,6 +586,20 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openOrganizations.keywords',
       weight: 220,
     },
+    // `specs/188-policy-points/` FR-042 (Principle XVI) — the moderation queue:
+    // the list filtered to pending, which says why each Organization waits,
+    // under the code the list enforces.
+    {
+      id: 'open-moderation-queue',
+      labelKey: 'actions.openModerationQueue.label',
+      descriptionKey: 'actions.openModerationQueue.description',
+      icon: 'Building2',
+      targetRoute: '/organizations/moderation',
+      requiredPermission: 'customers:read',
+      keywords: ['moderation', 'pending', 'verification', 'approve', 'queue'],
+      keywordsKey: 'actions.openModerationQueue.keywords',
+      weight: 215,
+    },
     // Feature 154 — the deep link to *New organization*, gated on the code its
     // route and its write enforce.
     {

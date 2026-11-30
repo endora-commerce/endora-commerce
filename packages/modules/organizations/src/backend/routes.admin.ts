@@ -4,6 +4,8 @@ import { NotFoundError, raw } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  type ModerationEvaluationListResponse,
+  type OrganizationModerationSummary,
   adminPatchOrganizationRequestSchema,
   adminRecoverOrgAccessRequestSchema,
   adminDirectMemberToRoleRequestSchema,
@@ -69,6 +71,12 @@ import { OrganizationRole } from './entities/organization-role.entity.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import { memberRoleRef } from './services/member-role-views.js';
 import { organizationsProse, type OrganizationsTranslate } from './services/organizations-prose.js';
+import {
+  latestModerationSummaries,
+  listModerationEvaluations,
+  reasonLabeller,
+  type ModuleTranslate,
+} from './services/moderation-evaluation-reads.js';
 import type { RequireAdminAnyFactory } from '@endora-commerce/platform/kernel';
 import type { InvitationService } from './services/invitation-service.js';
 import {
@@ -247,6 +255,13 @@ export interface AdminOrgsDeps {
    * English labels.
    */
   translate?: OrganizationsTranslate;
+  /**
+   * `specs/188-policy-points/` FR-041 — any module's bundle, through
+   * `adminI18nService`: a moderation reason is labelled by the module that
+   * emitted its code — a deployment's rule, a granted package's, or this
+   * module's own. Absent, the queue and the history answer the codes.
+   */
+  translateModule?: ModuleTranslate;
 }
 
 export async function registerOrganizationsAdminRoutes(
@@ -516,11 +531,47 @@ export async function registerOrganizationsAdminRoutes(
         offset: (query.page - 1) * pageSize,
         orderBy: { createdAt: 'desc', id: 'desc' },
       });
+      // `specs/188-policy-points/` FR-040, FR-044 — a pending Organization
+      // carries its latest moderation evaluation (or `null`: none recorded),
+      // read with one query for the page's pending rows, which the `where`
+      // above has already narrowed to the caller's reach.
+      const pendingIds = orgs.filter((org) => org.status === 'pending_verification').map((org) => org.id);
+      const summaries =
+        pendingIds.length > 0
+          ? await latestModerationSummaries(
+              em,
+              pendingIds,
+              reasonLabeller(deps.translateModule, await request.responseLanguage()),
+            )
+          : new Map<string, OrganizationModerationSummary>();
+      const data = await withExtensions(em, orgs, orgs.map(serializeOrg), requestedExtensions(query.extensions));
       return {
-        data: await withExtensions(em, orgs, orgs.map(serializeOrg), requestedExtensions(query.extensions)),
+        data: data.map((item) =>
+          item.status === 'pending_verification' ? { ...item, moderation: summaries.get(item.id) ?? null } : item,
+        ),
         meta: { page: query.page, pageSize, total },
         pagination: { cursor: null, hasMore: query.page * pageSize < total, limit: pageSize },
       };
+    },
+  );
+
+  /**
+   * `specs/188-policy-points/` FR-040 — an Organization's moderation history:
+   * the latest ten evaluations, newest first, each with its verdict, reasons
+   * (labelled in the reader's language), failed and skipped rules, trigger
+   * and input digest. Under the list's read code and the Organization reach.
+   */
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/organizations/:id/moderation-evaluations',
+    { preHandler: [customersRead, organizationInReach] },
+    async (request): Promise<ModerationEvaluationListResponse> => {
+      assertOrganizationIdShape(request.params.id);
+      const items = await listModerationEvaluations(
+        emFactory(),
+        request.params.id,
+        reasonLabeller(deps.translateModule, await request.responseLanguage()),
+      );
+      return { items };
     },
   );
 

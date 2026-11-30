@@ -864,6 +864,10 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, eventBus, commandBus, auditLogService }: OrganizationsCradle) =>
           organizationsModule({
             translate: organizationsTranslate,
+            // `specs/188-policy-points/` FR-041 — a moderation reason is labelled
+            // by the module that emitted its code, resolved per call.
+            translateModule: (moduleId, key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
             emFactory,
             eventBus,
             commandBus,
