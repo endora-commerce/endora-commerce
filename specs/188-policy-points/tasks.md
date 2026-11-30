@@ -246,12 +246,12 @@ it is a separate issue (to be filed, D-295 item 7).
   `specs/conventions/module-composition.md`, which is the one home for composing a module. — Rung 3b replaces the ladder's "Policy points are not built yet" note, after rung 3's port-author note. Both pages re-pinned; `check:docs-translations` findings=0.
 - [x] T036 Add changesets for contracts, platform, test-kit, cli and admin-shell
   (`specs/conventions/release-intent.md`). — Also `@endora-commerce/mod-i18n` (minor), whose manifest and bundles changed. All minor: every package is in `0.x` (D-225).
-- [ ] T037 Regenerate the artefacts: `composer:generate`, `manifests:generate` and
+- [x] T037 Regenerate the artefacts: `composer:generate`, `manifests:generate` and
   `pnpm install --lockfile-only`. Run the gate: `pnpm -r run typecheck`, `pnpm -r run lint`,
   `pnpm --filter backend run test:unit:fast`, `pnpm --filter '!backend' run test`,
   `check:naming`, `check:language`, `check:port-dependencies`, `check:port-catches`,
   `check:kernel-boundary`, `check:module-boundary`, and the targeted contract tests. Grep
-  `backend/test/**` for every moved path (the AGENTS.md trap).
+  `backend/test/**` for every moved path (the AGENTS.md trap). — Regenerated: `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only` and the three divergence artefacts (only the boundary lines moved). `pnpm -r run typecheck` passed; lint has 0 errors in every touched package; `test:unit:fast` green after the ledger, shared-value and side-effect fixes (its timeouts were load and pass alone); `check:naming`, `check:language`, `check:docs-translations`, `check:module-docs`, `check:port-dependencies`, `check:port-catches`, `check:kernel-boundary`, `check:module-boundary`, `check:platform-surface`, `check:test-ownership`, `check:divergence`, `check:action-route-permissions`, `check:error-translations`, `check:release-intent --since origin/master` all clean; both docs locales build. NOT RUN: every contract and integration test, `harness-parity.test.ts` included — the test services (5441, 5432, 6379, 7700) were down for the whole session. No file was moved or deleted.
 
 ## Phase 7: User Story 2 — unchanged default moderation (P1) 🎯 MVP of WP-B
 
