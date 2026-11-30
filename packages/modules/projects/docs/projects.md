@@ -105,7 +105,11 @@ Its tabs:
   description, the start date and who sees it where they are shown: the pencil
   beside each opens that one field, with **Save** and **Cancel**, and saving
   sends that field alone. Who sees it offers the same three choices as on *New
-  project*. Everybody else is told what each is, and who is listed.
+  project*. Everybody else is told what each is, and who is listed. When
+  somebody else changed the project since you opened it, the save is refused:
+  the tab shows the project as it is now, keeps what you typed and says so, and
+  **Save** again stores your value over theirs — no reload needed. A field
+  another module adds to the *Overview* is changed the same way.
 - **Stages** — one row per stage, with its planned duration, responsible roles
   and deadline. *Edit* opens one stage at a time: its name, colour, planned
   duration, responsible roles, alert days, completion gate, whether the project
@@ -929,23 +933,30 @@ Three things to know when you hook these writes:
 
 ### Fields on the project forms
 
-*New project* is a declared admin form, `project.create`, over the field set
-`project` (`PROJECT_FIELD_SET` and `PROJECT_FORMS` in
-`@endora-commerce/contracts`). Another module can add a field of its own to it,
-and a deployment or an operator can relabel, explain or move a project field,
-without editing this module.
+*New project* and the project page's *Overview* are declared admin forms,
+`project.create` and `project.edit`, over the field set `project`
+(`PROJECT_FIELD_SET` and `PROJECT_FORMS` in `@endora-commerce/contracts`).
+Another module can add a field of its own to either, and a deployment or an
+operator can relabel, explain or move a project field, without editing this
+module.
 
 - **Keys**: `templateId`, `title`, `organizationIds`, `value`, `startOn`,
-  `description` and `visibility`, in two sections: `details` (all but the last)
-  and `visibility`. `viewerIds` is a key on no form. The stages, the members
-  and the custom fields are not keys.
+  `description` and `visibility`. `project.create` has two sections: `details`
+  (all but the last) and `visibility`. `project.edit` has one, `overview`:
+  `description`, `startOn` and `visibility`. `viewerIds` is a key on no form.
+  The stages, the members and the custom fields are not keys.
 - **Presentation only.** Every field accepts a label, help text and a position;
   `templateId` and `title` a placeholder too. None accepts a validation rule, a
   condition or a write permission: the project's hook data carries no values
   for the server to check them against.
 - **Writers**: a field added to the form saves through `projects.project.create`
-  and `projects.project.update`; hook one of them. The project page's own fields
-  are not declared yet.
+  and `projects.project.update`; hook one of them.
+- **On the project page** each field saves on its own, and so does an added
+  one: its **Save** sends `PATCH /api/v1/admin/projects/:id?extensions=<modules>`
+  with `{ extensions: { <moduleId>: { <key>: value } }, version }`. The page
+  reads the project with `?extensions=` for exactly the modules whose fields it
+  shows. After a `409` `PROJECT_CHANGED` it reads the project again with the
+  same modules and keeps the operator's draft.
 
 Every other write of the module is a command too, and is **not** declared
 hookable — a hook registered on one of these actions is refused at startup:

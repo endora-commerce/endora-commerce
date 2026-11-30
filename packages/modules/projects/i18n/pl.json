@@ -165,6 +165,7 @@
   "customFields.loadFailed": "Nie udało się wczytać pól niestandardowych.",
   "overview.inactive": "nieaktywny",
   "overview.archivedRole": "{role} (zarchiwizowana)",
+  "inlineEdit.conflict": "Ktoś inny zmienił ten projekt w międzyczasie. Wyświetlono aktualną wersję — sprawdź ją i zapisz ponownie.",
   "editor.save": "Zapisz etap {position}",
   "editor.saved": "Etap zapisano.",
   "editor.delete": "Usuń etap {position}",

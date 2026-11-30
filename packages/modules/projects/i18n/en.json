@@ -165,6 +165,7 @@
   "customFields.loadFailed": "The custom fields could not be loaded.",
   "overview.inactive": "inactive",
   "overview.archivedRole": "{role} (archived)",
+  "inlineEdit.conflict": "Someone else changed this project in the meantime. The current version is shown now — check it and save again.",
   "editor.save": "Save stage {position}",
   "editor.saved": "Stage saved.",
   "editor.delete": "Delete stage {position}",
