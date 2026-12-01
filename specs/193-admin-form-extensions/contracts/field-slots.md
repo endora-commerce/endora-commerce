@@ -259,7 +259,8 @@ empty or short read. Findings:
 | Code | Severity |
 | --- | --- |
 | `unknown-field-set`, `unknown-form`, `unknown-anchor`, `foreign-slot-anchor`, `position-anchor-mismatch`, `duplicate-slot-key`, `slot-owner-not-a-dependency`, `undeclared-form`, `unrendered-form`, `control-without-declaration`, `declaration-without-control` | refusal |
-| `required-not-fillable` (a field effectively required on a create form, made `readOnly` there by an override, with no `fieldBehaviours` entry of the same module targeting it on that form; D-300.12) | refusal |
+| `required-not-fillable` (a field effectively required on a create form, made `readOnly` there by an override, with no admitted `fieldBehaviours` entry of the same module targeting it on that form; D-300.12) | refusal |
+| `foreign-behaviour`, `behaviour-not-granted`, `behaviour-not-accepted` (a `fieldBehaviours` entry the R-13 trust table or the target's `accepts` refuses, `field-rules.md` §4), `unused-grant` (a `formOverrideGrants` entry no override and no behaviour of its package uses, `field-overrides.md` §4); each deployment against its own grants (issue #2098) | refusal |
 | `ambiguous-slot-order`, `deprecated-anchor` | warning |
 
 How the codes read (D-300.15):

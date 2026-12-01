@@ -30,7 +30,10 @@
  *    the registry names opened (`lib/module-admin-layers.ts`, the floor
  *    `check:admin-zones` and `check:admin-surface` share);
  *  - each **deployment**'s overlay modules — manifest, admin layer and admin
- *    sources — read by the same function `endora generate` uses; reconciled as
+ *    sources — and the `formOverrideGrants` of its own `divergence.ts`, which
+ *    decide whether an installed package may contribute a behaviour there and
+ *    whether a grant is used (R-13, issue #2098), read by the same functions
+ *    `endora generate` uses; reconciled as
  *    `deployment-admin`, every layer a generated deployment registry imports
  *    opened. Omitted rather than printed `0/0` where no deployment ships one
  *    (`read-size.ts` refuses `expected=0`).
@@ -79,6 +82,7 @@ import {
   type FormsLayer,
   type FormsModule,
 } from '@endora-commerce/cli/lib/admin-forms.js';
+import { withDeploymentGrants } from '@endora-commerce/cli/lib/deployment-grants.js';
 
 import { deploymentsOnDisk, overlayModulesRootFor } from '../src/overlay/overlay-roots.js';
 import { DEPLOYMENT_REGISTRY_DIRECTORY, deploymentRegistryFileName } from './lib/admin-artefacts.js';
@@ -243,7 +247,13 @@ async function main(): Promise<void> {
   let coveredOverlayLayers = 0;
   for (const deployment of deploymentsOnDisk()) {
     const appsRoot = dirname(dirname(overlayModulesRootFor(deployment)));
-    const population = await readOverlayDeployment(appsRoot, deployment, layout.repoRoot);
+    // Grants are per deployment (R-13, #2098): each is judged against its own divergence.ts.
+    const population = withDeploymentGrants(
+      await readOverlayDeployment(appsRoot, deployment, layout.repoRoot),
+      appsRoot,
+      deployment,
+      layout.displayOf,
+    );
     deployments.push({ deployment, population });
     const registry = admin === null ? null : join(admin.sourceRoot, DEPLOYMENT_REGISTRY_DIRECTORY, deploymentRegistryFileName(deployment));
     if (registry !== null && existsSync(registry)) {
