@@ -166,6 +166,14 @@ describe('the writers organizations registers (T042, I-5)', () => {
     });
   });
 
+  it('registers organization.admin_patch, and no other writer, with derivedInput (issue #2080, D-300.73)', () => {
+    const derivable = organizationFieldSetRegistration.writers.filter((writer) => writer.derivedInput === true).map((writer) => writer.on.action);
+    expect(derivable).toEqual(['organization.admin_patch']);
+    const command = makeAdminPatchOrganizationCommand({ organizationId: ORG_ID, changes: {}, assertCurrent: () => undefined });
+    expect(typeof command.fieldInput?.sent).toBe('function');
+    expect(typeof command.fieldInput?.derive).toBe('function');
+  });
+
   it('registers the merge: start as an update writer of the outcome it fixes, finalize as the rule-check-only backstop (D-300.28)', () => {
     const start = organizationFieldSetRegistration.writers.find((writer) => writer.on.action === 'organization.merge.start')!;
     const finalize = organizationFieldSetRegistration.writers.find((writer) => writer.on.action === 'organization.merge.finalize')!;

@@ -224,3 +224,39 @@ describe('organization.admin_patch — audit state (D-288, #470 O-2)', () => {
     for (const key of keys) expect(ORGANIZATION_AUDIT_KEYS.has(key), key).toBe(true);
   });
 });
+
+describe('organization.admin_patch — fieldInput, the slot projection seam (193 T156, issue #2080)', () => {
+  const patch = (changes: Parameters<typeof makeAdminPatchOrganizationCommand>[0]['changes']) =>
+    makeAdminPatchOrganizationCommand({ organizationId: ORG, changes, assertCurrent: () => {} });
+
+  it('sent() answers the field-set keys the patch sets, and nothing else', () => {
+    const command = patch({ name: S.newName, fulfilmentStrategyWarehouseOrder: [WAREHOUSE], vatStatus: undefined });
+    expect(command.fieldInput?.sent()).toEqual({ name: S.newName, fulfilmentStrategyWarehouseOrder: [WAREHOUSE] });
+    expect(patch({}).fieldInput?.sent()).toEqual({});
+  });
+
+  it('writes a derived value in run, and the audit state names it', async () => {
+    const h = harness();
+    const command = patch({ name: S.name });
+    command.fieldInput!.derive({ fulfilmentStrategy: 'any' });
+    expect(command.fieldInput!.sent()).toEqual({ name: S.name, fulfilmentStrategy: 'any' });
+    await asSystem(() => h.bus.run(command));
+    expect(h.org.fulfilmentStrategy).toBe('any');
+    expect(h.audits[0]).toMatchObject({ stateAfter: { fulfilmentStrategy: 'any', changedFields: ['fulfilmentStrategy'] } });
+  });
+
+  it('refuses a derived value the admin PATCH schema refuses', () => {
+    const command = patch({});
+    expect(() => command.fieldInput!.derive({ fulfilmentStrategy: 'teleport' })).toThrow();
+    expect(command.fieldInput!.sent()).toEqual({});
+  });
+
+  it('does not name a derived value equal to the stored one', async () => {
+    const h = harness();
+    h.org.fulfilmentStrategy = 'any';
+    const command = patch({});
+    command.fieldInput!.derive({ fulfilmentStrategy: 'any' });
+    await asSystem(() => h.bus.run(command));
+    expect(h.audits[0]).toMatchObject({ stateAfter: { changedFields: [] } });
+  });
+});
