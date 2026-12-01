@@ -149,8 +149,9 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
 - **Live** — `base` equals the run's base. A finding whose entry id **and** kind match is reported as
   `ruled` (printed by id with its D-number) and does not fail.
 - **Announced** — a live entry's `upgradeNote` must resolve to a `{#<upgradeNote>}` heading in
-  `docs/docs/upgrading-an-instance.md` **and** in
-  `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance.md`, and the section under
+  the target release's page, `docs/docs/upgrading-an-instance/<version>.md`, **and** in its Polish
+  twin, `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/<version>.md`
+  (*amended 2026-12-01:* the notes moved from one file to one page per release), and the section under
   each heading (to the next heading of the same or a higher level) must contain the entry's symbol
   (`OrganizationWritePort.create` for `port:organizationWritePort#create`) and the D-number. Otherwise
   `contract-break-unannounced`. The upgrader is the person the skipped deprecation release would have
