@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type {
   EffectiveFormsResponse,
+  FormExtensionsResponse,
   FormLayoutDetail,
   FormLayoutFieldInput,
   FormLayoutListResponse,
@@ -12,6 +13,7 @@ import type { FieldRuleCheck, FieldRuleCheckSource } from '../../commands/hooks/
 import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import { computeEffectiveForms } from './effective-forms.js';
 import type { FormCompositionWarning } from './errors.js';
+import { computeFormExtensions } from './form-extensions.js';
 import { fieldRuleCheckFor } from './field-rule-check.js';
 import { formatValidator } from './formats.js';
 import { operatorLayoutDetail, operatorLayoutForms, operatorLayoutRekeys, validateOperatorLayout, type FormLayoutRekey } from './operator-layout.js';
@@ -24,7 +26,8 @@ import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
  * composed application, shared by every `ModuleContext` (which registers
  * writers and formats into it), the Command Bus (which asks it for an
  * action's field-rule check, through the command-hook registry) and
- * `_lifecycle`'s `GET /api/v1/admin/effective-forms`.
+ * `_lifecycle`'s `GET /api/v1/admin/effective-forms` and
+ * `GET /api/v1/admin/form-extensions`.
  *
  * `composeModules` **seals** it after the command-hook registry, handing it
  * the declarations as data; every composition refusal is raised there
@@ -190,6 +193,16 @@ export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
 
   get #isPresent(): (moduleId: string) => boolean {
     return this.#options.isPresent ?? ((): boolean => true);
+  }
+
+  /**
+   * `GET /api/v1/admin/form-extensions`' body (`form-extensions-screen.md` §1):
+   * every sealed form and every module's override on it, with presence read
+   * live. No memo — the sealed model is frozen — and no operator layer. Before
+   * the seal, `{ forms: [] }`.
+   */
+  formExtensions(): FormExtensionsResponse {
+    return computeFormExtensions(this.#sealed ?? EMPTY_SEALED, this.#isPresent);
   }
 
   /** The operator layer changed (`b2b:form-layout:changed`): the next read recomputes. */
