@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { CUSTOMER_ACCOUNT_FIELD_SET, CUSTOMER_ACCOUNT_FORMS, ERROR_CODES } from '@endora-commerce/contracts';
+import {
+  CUSTOMER_ACCOUNT_FIELD_SET,
+  CUSTOMER_ACCOUNT_FORMS,
+  ENTITY_EXTENSIONS_INPUT_KEY,
+  ERROR_CODES,
+  type CustomFieldDefinitionDto,
+} from '@endora-commerce/contracts';
 import {
   ApiError,
   SaveSessionProvider,
@@ -165,6 +171,49 @@ function refusalAtChangedSlots(err: unknown, submission: DeclaredFormSubmission)
   return new ApiError(err.status, { ...err.envelope, error: { ...err.envelope.error, details } } as never);
 }
 
+/**
+ * `specs/193-admin-form-extensions/` T138 (D-300.56) — the upgrade note that says what to do about a
+ * customer field keyed `extensions`. The public documentation site rather than an instance's own,
+ * as the sign-in screen's help link does: an instance may build no documentation site at all.
+ */
+const UPGRADE_NOTE = 'upgrading-an-instance/0.113.0/#customer-field-extensions-key';
+
+/** That note in the admin's language: Polish under `pl`, English (the site's default) otherwise. */
+export function extensionsKeyNoteUrl(language: string): string {
+  const locale = language.split('-')[0]?.toLowerCase() === 'pl' ? 'pl/' : '';
+  return `https://docs.commerce.endora.software/${locale}${UPGRADE_NOTE}`;
+}
+
+/**
+ * The customer's custom-field definitions, read once by the page: the custom-field panel is handed
+ * them (it asks for none of its own), and the page learns from them whether a stored field takes the
+ * `extensions` key. `null` while the read is out or after it failed; the panel then reads them
+ * itself and says a failure as it always has.
+ */
+function useCustomerDefinitions(): { definitions: CustomFieldDefinitionDto[] | null; settled: boolean } {
+  const [state, setState] = useState<{ definitions: CustomFieldDefinitionDto[] | null; settled: boolean }>({
+    definitions: null,
+    settled: false,
+  });
+  useEffect(() => {
+    let live = true;
+    apiClient
+      .get<{ data: CustomFieldDefinitionDto[] }>('/api/v1/admin/custom-fields/definitions?entityType=customer')
+      .then(
+        (res) => {
+          if (live) setState({ definitions: res.data, settled: true });
+        },
+        () => {
+          if (live) setState({ definitions: null, settled: true });
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return state;
+}
+
 /** The host part's unsaved changes: one per edited custom field (feature 180, WP-8). */
 function customFieldChangeCount(
   edited: Record<string, unknown> | undefined,
@@ -291,6 +340,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
    * (FR-016).
    */
   const canManage = hasPermission('customers:manage');
+  // T138 (D-300.56) — while a stored customer field is keyed `extensions`, the route refuses every
+  // slot value, so the page does not offer that save: the slot fields are read-only, and a notice
+  // in their section says why. Unknown (still reading, or the read failed) is not taken: the
+  // refusal is then still said at the slots after a save (`refusalAtChangedSlots`).
+  const customerDefinitions = useCustomerDefinitions();
+  const extensionsKeyTaken =
+    customerDefinitions.definitions?.some((definition) => definition.key === ENTITY_EXTENSIONS_INPUT_KEY) ?? false;
   const declared = useDeclaredForm({
     form: CUSTOMER_ACCOUNT_FORMS.edit,
     fieldSet: CUSTOMER_ACCOUNT_FIELD_SET,
@@ -300,6 +356,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     onChange: () => undefined,
     extensions: c?.extensions ?? null,
     readOnly: !canManage,
+    // A read-only slot is never submitted, so a staged value cannot reach the refusing route.
+    slotsReadOnly: extensionsKeyTaken,
     render: {},
   });
   extensionQuery.current = declared.extensionModules.join(',');
@@ -730,24 +788,51 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
           {declared.extensionModules.length > 0 ? (
             <DeclaredFormSection
               section="details"
-              frame={(content) => <EditorSection title={t('detail.details.title')}>{content}</EditorSection>}
+              frame={(content) => (
+                <EditorSection title={t('detail.details.title')}>
+                  {/* T138 — why these fields cannot be edited, in their own section (Common
+                      Region), and where to read what to do. Static: present on load, not the
+                      result of an action, so it is not announced. */}
+                  {extensionsKeyTaken ? (
+                    <Alert variant="warning" className="mb-4">
+                      <AlertDescription>
+                        {t('detail.details.extensionsKeyTaken')}{' '}
+                        <a
+                          className="underline underline-offset-2"
+                          href={extensionsKeyNoteUrl(adminLanguage)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {t('detail.details.extensionsKeyTakenLink')}
+                          <span className="sr-only"> {t('detail.impersonate.newTab')}</span>
+                        </a>
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  {content}
+                </EditorSection>
+              )}
             />
           ) : null}
 
           {/* Feature 055 — operator-defined custom fields for this customer. Embedded (feature 180,
               WP-8): the bag is the host part of the page Save, one `PATCH …/custom-fields`, blocking,
-              so a refused custom field writes no panel. */}
-          <CustomFieldValuesPanel
-            entityType="customer"
-            values={customFieldDraft === undefined ? storedValues : { ...storedValues, ...customFieldDraft }}
-            onChange={(bag): void => {
-              setCustomFieldDraft(bag);
-              setCustomFieldErrors({});
-              // The last save's summary belongs to it: an edit clears it (FR-016).
-              sessionRef.current.clearOutcome();
-            }}
-            fieldErrors={customFieldErrors}
-          />
+              so a refused custom field writes no panel. T138 — handed the definitions the page read, once
+              that read has answered; after a failed one the panel reads them itself. */}
+          {customerDefinitions.settled ? (
+            <CustomFieldValuesPanel
+              entityType="customer"
+              {...(customerDefinitions.definitions === null ? {} : { definitions: customerDefinitions.definitions })}
+              values={customFieldDraft === undefined ? storedValues : { ...storedValues, ...customFieldDraft }}
+              onChange={(bag): void => {
+                setCustomFieldDraft(bag);
+                setCustomFieldErrors({});
+                // The last save's summary belongs to it: an edit clears it (FR-016).
+                sessionRef.current.clearOutcome();
+              }}
+              fieldErrors={customFieldErrors}
+            />
+          ) : null}
         </div>
 
         {tab === 'activity' ? (

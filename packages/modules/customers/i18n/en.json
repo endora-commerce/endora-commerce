@@ -36,6 +36,8 @@
   "detail.actionError": "The action could not be completed.",
   "detail.info.title": "Account information",
   "detail.details.title": "Additional details",
+  "detail.details.extensionsKeyTaken": "A customer field is keyed “extensions”, so these fields cannot be saved here.",
+  "detail.details.extensionsKeyTakenLink": "How to fix it",
   "detail.field.email": "Email",
   "detail.field.created": "Created",
   "detail.field.group": "Customer group",
