@@ -11,8 +11,8 @@ import {
 } from '../../helpers/test-server.js';
 
 /**
- * What the four `form_extension_fixture` files share (`specs/193-admin-form-extensions/`
- * WP-G: T072, T073, T074, T109).
+ * What the `form_extension_fixture` test files share (`specs/193-admin-form-extensions/`
+ * WP-G: T072, T073, T074, T109; and issue #2103's writePermission contract test).
  *
  * The fixture owns a side table on `organizations`, so each file runs the
  * server on the `example` deployment's own database, selected **in-process**
