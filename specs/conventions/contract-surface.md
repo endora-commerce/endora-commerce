@@ -25,7 +25,7 @@ the other name: one word with two meanings inside one check is read as the first
 
 | Tier | May change | How a removal happens |
 | --- | --- | --- |
-| **frozen** | never, except by a ruling that moves the entry to another tier | not at all; a replacement is a new entry beside it |
+| **frozen** | never, except by a ruling that moves the entry to another tier | not at all; a replacement is a new entry beside it. One derived exception: a port's existence follows its methods, so a port whose every method shipped `@deprecated` in release N may be removed whole in N+1 or later (owner ruling, 2026-12-01); its identity never changes while it exists |
 | **stable** | compatibly at any time; incompatibly only in a release **after** one that shipped the entry `@deprecated` | deprecate in release N, remove in N+1 or later |
 | **additive-only** | only compatible additions in the kind's direction | never; a breaking successor is a new versioned name (a `.v2` action or event), and the old one is kept |
 

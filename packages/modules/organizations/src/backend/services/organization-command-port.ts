@@ -146,7 +146,7 @@ export class OrganizationCommandService implements OrganizationCommandPort {
     const deps = this.#aggregate();
     // The admin create's own checks, in its order (`organization-write-guards.ts`).
     await assertCountryAvailable(deps.dictionaryValidator, body.registeredAddress.country);
-    // R-16.5 — the code the deprecated `organizationWritePort.create` answers.
+    // R-16.5 — the code the removed `organizationWritePort.create` answered.
     await assertSalesChannelsExist(deps.emFactory(), body.salesChannelIds, ERROR_CODES.UNKNOWN_SALES_CHANNEL);
     const organization = await runOrganizationWrite(
       this.deps.commandBus,
@@ -299,7 +299,7 @@ export class OrganizationCommandService implements OrganizationCommandPort {
       withCallerOptions(
         makeSetSalesChannelsCommand(
           { membership },
-          // R-16.5 — the code the deprecated `organizationWritePort.create` answers.
+          // R-16.5 — the code the removed `organizationWritePort.create` answered.
           { organizationId: id, salesChannelIds, unknownChannelCode: ERROR_CODES.UNKNOWN_SALES_CHANNEL },
         ),
         caller,

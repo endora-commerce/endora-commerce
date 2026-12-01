@@ -279,21 +279,15 @@ runs, which are not a write of the Organization.
 
 `organizations` cannot be switched off, so the port is always available.
 
-### Deprecated: `organizationWritePort` and `organizationCustomFieldWritePort`
+### Creating and updating from a connector
 
-Both narrow ports are deprecated since 0.113.0 and will be removed in a later
-release. Until then each method delegates to its replacement, so it writes the
-same entries and answers the same refusals as before:
-
-| Deprecated call | Use instead |
-| --- | --- |
-| `organizationWritePort.findByTaxId(taxId)` | `organizationDetailsPort.findByTaxId(taxId)` |
-| `organizationWritePort.create(input)` | `organizationCommandPort.create(input)` |
-| `organizationWritePort.update(id, patch, { expectedVersion })` | `organizationCommandPort.update(id, patch, { expectedVersion })` |
-| `organizationCustomFieldWritePort.setCustomFieldValues(id, merge, { extensions })` | `organizationCommandPort.setCustomFieldValues(id, merge, { extensions })` |
-
-`create` and `update` take the same input types as before
-(`OrganizationWriteCreateInput`, `OrganizationWriteUpdatePatch`):
+A connector that synchronises an external customer master looks an
+Organization up with `organizationDetailsPort.findByTaxId`, creates it with
+`organizationCommandPort.create` and applies later changes with
+`organizationCommandPort.update`. The narrow `organizationWritePort` and
+`organizationCustomFieldWritePort` that did this before were removed in
+0.114.0. `create` and `update` take `OrganizationWriteCreateInput` and
+`OrganizationWriteUpdatePatch`:
 
 - **`create`** runs the `organization.create` command, the same one as
   *New organization* in the admin, with the same checks: the name, tax ID and
@@ -944,9 +938,7 @@ code that knows the value has no administrator's request to send it with.
 That code writes through `organizationCommandPort.setCustomFieldValues` (see
 *Server-side writes* above), resolved with
 `lazyPort<OrganizationCommandPort>(ctx, 'organizationCommandPort')` and with
-`organizations` in the calling module's manifest `dependencies`. The
-deprecated `organizationCustomFieldWritePort.setCustomFieldValues` does the
-same until it is removed.
+`organizations` in the calling module's manifest `dependencies`.
 
 ```ts
 setCustomFieldValues(

@@ -238,12 +238,11 @@ preferowanego języka przy logowaniu pozostaje w `customerAccountPreferencePort.
 a wybór kupującego na stronie konta — w `customerAccountPreferencePort.setPreferredLanguage`,
 które uruchamia to samo polecenie z kodem `self_service`.
 
-**Przestarzałe od 0.113.0.** `customerAccountLifecycleWritePort` i
-`customerAccountMemberWritePort` uruchamiają te same polecenia i zostaną usunięte w następnym
-wydaniu, z wyjątkiem przeniesień między organizacjami. Zamiast nich wywołuj metodę o tej samej
-nazwie tutaj; `block`, `unblock`, `softDelete`, `restore` i `setCustomerGroup` nie przyjmują już
-`actorAdminUserId`. Lista pracy cyklicznej anonimizacji, `listDueForAnonymization` i
-`hasDueForAnonymization`, przeszła do `customerAccountReadPort`.
+**Usunięte w 0.114.0.** Zapisy, które miały `customerAccountLifecycleWritePort` i
+`customerAccountMemberWritePort`, przestarzałe od 0.113.0, zostały usunięte; wywołuj metodę o tej
+samej nazwie tutaj. Oba porty zachowują tylko przeniesienia między organizacjami. Lista pracy
+cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, należy do
+`customerAccountReadPort`.
 
 ## Preferowany język
 

@@ -52,7 +52,7 @@ export async function applyCustomFieldMerge(
 
 /**
  * `organization.set_custom_field_values` — the Command behind
- * `organizationCustomFieldWritePort.setCustomFieldValues` (Principle XIII).
+ * `organizationCommandPort.setCustomFieldValues` (Principle XIII).
  *
  * The caller's `merge` runs between this Command's load and its write, on the
  * bus's one transaction, so the bag is read, validated (by the caller, inside

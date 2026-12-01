@@ -657,7 +657,6 @@ zadeklaruj wpis `nonBindingDependencies` (`degrades-without` ze zdaniem
 | --- | --- |
 | `taskReadPort` (`TaskReadPort`) | `findById`, `findByIds`, `search` (numer albo tytuł), `listInContext`, `listOpenInContext` (kategoria otwarta i nie szkic — pytanie blokady zakończenia), `countInContext`. `TaskRecord` ma `status` (kod), `statusCategory`, `closed`, `assigneeIds`, `dueAt`, `draft`, `private` i `customFieldValues` (każdy klucz, który mają wartości zadania). Zawężane pełną regułą widoczności dla administratora — kontekst, szkice, zadania prywatne — ale nie dla systemu. |
 | `taskCommandPort` (`TaskCommandPort`) | Port zapisu zadania, opisany w następnej sekcji. |
-| `taskWritePort` (`TaskWritePort`) | **Przestarzały od 0.113.0**, usuwany w 0.114.0. `createMany` i `deleteInContext` to teraz `taskCommandPort.createMany` i `taskCommandPort.deleteInContext`, do których te metody przekazują wywołanie bez zmian. Przenieś wywołanie, rozwiązując zamiast niego `taskCommandPort` i zmieniając nazwę krawędzi w manifeście. |
 
 ### Zapis zadań z innego modułu
 

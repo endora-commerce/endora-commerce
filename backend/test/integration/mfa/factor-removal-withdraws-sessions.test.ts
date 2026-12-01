@@ -3,7 +3,7 @@ import { TOTP, Secret } from 'otpauth';
 import {
   ADMIN_SESSION_COOKIE_NAME,
   SESSION_COOKIE_NAME,
-  type CustomerAccountMemberWritePort,
+  type CustomerAccountCommandPort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import {
@@ -153,9 +153,9 @@ describe('MFA — removing a factor withdraws sessions and pending logins', () =
     adminId = (admin.json() as { data: { id: string } }).data.id;
     const members = (
       h.container.cradle as unknown as {
-        customerAccountMemberWritePort: CustomerAccountMemberWritePort;
+        customerAccountCommandPort: CustomerAccountCommandPort;
       }
-    ).customerAccountMemberWritePort;
+    ).customerAccountCommandPort;
     const created = await members.create({
       organizationId: TEST_ORGANIZATION_ID,
       email: CUSTOMER_EMAIL,

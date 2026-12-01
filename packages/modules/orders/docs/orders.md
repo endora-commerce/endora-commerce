@@ -1120,8 +1120,7 @@ has an admin HTTP route.
 - `setExternalReference` creates or updates the system's entry. An omitted
   `reference` keeps the stored one and `null` clears it; an omitted `message`
   means none, so reporting `synced` after an `error` does not leave the refusal
-  standing. `orderExternalReferencePort.set(orderId, system, value)` does the
-  same and is deprecated since 0.113.0.
+  standing.
 - `get(orderId, system)`, `listForOrder(orderId)` read entries back, and
   `findOrderIds(system, reference)` finds the orders carrying an exact reference
   — normally one.
@@ -1220,23 +1219,6 @@ That port stays: `applyPaymentStatus` is the operator's change, judged by the
 operator's moves and audited, and it opens its own transaction.
 
 `orders` cannot be switched off, so the port is always available.
-
-### Deprecated: `orderTransitionPort` and `orderExternalReferencePort.set`
-
-Deprecated since 0.113.0 and to be removed in a later release. Until then each
-delegates to its replacement, so it writes the same entries and answers the same
-outcomes and refusals as before:
-
-| Deprecated call | Use instead |
-| --- | --- |
-| `orderTransitionPort.applyStatus({ orderId, to, actor, reason })` | `orderCommandPort.applyStatus(orderId, { to, reason }, { source })` |
-| `orderTransitionPort.isTerminal(orderId)` | `orderReadPort.isTerminal(orderId)` |
-| `orderExternalReferencePort.set(orderId, system, value)` | `orderCommandPort.setExternalReference(orderId, system, value)` |
-
-The deprecated `applyStatus` no longer takes the actor from its input: the
-audit entry names the ambient actor, as every other write does, and the
-`source` of the actor you pass (`payment`, `shipment`, …) is recorded as the
-entry's `source`. The reads of `orderExternalReferencePort` stay.
 
 ## Extension points
 

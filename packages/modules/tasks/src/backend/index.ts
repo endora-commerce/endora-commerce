@@ -25,7 +25,6 @@ import {
   type SettingWriteValidatorRegistryPort,
   type TaskCommandPort,
   type TaskReadPort,
-  type TaskWritePort,
   type TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -855,7 +854,6 @@ export function registerModule(ctx: ModuleContext): void {
   // The Task aggregate's write port (`specs/186-aggregate-ports/` US10, #1829):
   // the routes' own service methods, so a port call and an admin request run
   // the same Commands with the same checks before and the same notices after.
-  // One service behind both names: the deprecated `taskWritePort` delegates.
   ctx.di.register({
     tasksCommandService: ctx
       .asFunction(
@@ -896,19 +894,6 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<TaskCommandPort>(
     'taskCommandPort',
     ctx.asFunction(({ tasksCommandService }: TasksCradle) => tasksCommandService).singleton(),
-  );
-  // Deprecated since 0.113.0 (OD-4): both methods are `taskCommandPort`'s, to
-  // which this delegates — one implementation under two names until 0.114.0.
-  ctx.di.providePort<TaskWritePort>(
-    'taskWritePort',
-    ctx
-      .asFunction(
-        ({ tasksCommandService }: TasksCradle): TaskWritePort => ({
-          createMany: (input) => tasksCommandService.createMany(input),
-          deleteInContext: (q) => tasksCommandService.deleteInContext(q),
-        }),
-      )
-      .singleton(),
   );
   // --- end of Published ports ---------------------------------------------------------
 

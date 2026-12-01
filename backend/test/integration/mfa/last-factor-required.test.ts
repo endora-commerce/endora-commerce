@@ -3,7 +3,7 @@ import { TOTP, Secret } from 'otpauth';
 import {
   ADMIN_SESSION_COOKIE_NAME,
   SESSION_COOKIE_NAME,
-  type CustomerAccountMemberWritePort,
+  type CustomerAccountCommandPort,
 } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
@@ -215,8 +215,8 @@ describe('MFA — the last factor cannot be removed while a policy requires one 
     expect(admin.statusCode, admin.body).toBe(201);
 
     const members = (
-      h.container.cradle as unknown as { customerAccountMemberWritePort: CustomerAccountMemberWritePort }
-    ).customerAccountMemberWritePort;
+      h.container.cradle as unknown as { customerAccountCommandPort: CustomerAccountCommandPort }
+    ).customerAccountCommandPort;
     await members.create({
       organizationId: TEST_ORGANIZATION_ID,
       email: CUSTOMER_EMAIL,

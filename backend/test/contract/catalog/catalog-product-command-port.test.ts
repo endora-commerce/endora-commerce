@@ -3,8 +3,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   ERROR_CODES,
   type CatalogProductCommandPort,
-  type CatalogProductScopeWritePort,
-  type CatalogProductWritePort,
   type ProductScopedWriteCell,
 } from '@endora-commerce/contracts';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
@@ -23,13 +21,12 @@ import { expectPortParity, observeWrite, type ParityObservation } from '../../he
  * the default sales channel binding.
  *
  * `applyScopedValues` has no admin route (the editor's save is a different operation, research
- * R-19.1): it is measured against the deprecated `catalogProductScopeWritePort.applyScopes`,
- * which ran the same Command until now. `setCustomFieldValues` is measured against the admin
- * `PATCH` with `attributeValues` only (R-19.2).
+ * R-19.1): it is held to its own entry and announcement (in 0.113.0 it was measured against
+ * `catalogProductScopeWritePort.applyScopes`, removed in 0.114.0). `setCustomFieldValues` is
+ * measured against the admin `PATCH` with `attributeValues` only (R-19.2).
  *
  * Then the port's own additions: `source` recorded beside the actor, a malformed `source` and
- * an unclaimed extension refused with nothing written, the editor version `update` honours, and
- * the deprecated write port's entries.
+ * an unclaimed extension refused with nothing written, and the editor version `update` honours.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -306,25 +303,21 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     expect(await bag()).toEqual(stored);
   });
 
-  it('applyScopedValues — product.scoped_values.import, as the deprecated applyScopes', async () => {
-    const scopePort = h.container.resolve<CatalogProductScopeWritePort>('catalogProductScopeWritePort');
-    const [a, b] = [await fresh({ channels: [channel] }), await fresh({ channels: [channel] })];
+  it('applyScopedValues — product.scoped_values.import, one entry with the source, the product announced', async () => {
+    const b = await fresh({ channels: [channel] });
     const cells = (): ProductScopedWriteCell[] => [
       { scope: { level: 'global' }, field: 'name', op: { op: 'set', value: 'Drill (PIM)' } },
       { scope: { level: 'channel', channelId: channel }, field: `attribute:${note}`, op: { op: 'set', value: 'Channel' } },
     ];
-    const { port: viaPort } = await expectPortParity({
-      viaRoute: () =>
-        observe('product', a, () => asAdmin(() => scopePort.applyScopes(a, { cells: cells() }, { source: 'pim_connector' })), () =>
-          eventsOf(a),
-        ),
-      viaPort: () =>
-        observe('product', b, () => asAdmin(() => port.applyScopedValues(b, { cells: cells() }, { source: 'pim_connector' })), () =>
-          eventsOf(b),
-        ),
-    });
+    const viaPort = await observe(
+      'product',
+      b,
+      () => asAdmin(() => port.applyScopedValues(b, { cells: cells() }, { source: 'pim_connector' })),
+      () => eventsOf(b, 1),
+    );
     expect(viaPort.audit.map((e) => e.action)).toEqual(['product.scoped_values.import']);
     expect(viaPort.audit[0]!.stateAfter).toMatchObject({ source: 'pim_connector' });
+    expect((viaPort.sideEffects as Array<{ name: string }>).map((e) => e.name)).toContain('product.updated.v1');
   });
 
   it('source — recorded beside the actor; a malformed one and an unclaimed extension write nothing', async () => {
@@ -390,27 +383,6 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     expect(
       await refusal(asAdmin(() => port.setCustomFieldValues(id, async (c) => ({ ...c, [note]: 'x' }), { expectedVersion: current }))),
     ).toEqual({ statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
-  });
-
-  it('the deprecated catalogProductWritePort writes the entries the command port writes', async () => {
-    const writePort = h.container.resolve<CatalogProductWritePort>('catalogProductWritePort');
-    const [a, b] = [await fresh(), await fresh()];
-    await expectPortParity({
-      viaRoute: () => observe('product', a, () => asAdmin(() => writePort.updateProduct(a, { name: 'Old port' }))),
-      viaPort: () => observe('product', b, () => asAdmin(() => port.update(b, { name: 'Old port' }))),
-    });
-    const created = await asAdmin(() =>
-      writePort.createProduct({
-        sku: sku(),
-        type: 'simple',
-        name: 'Old create',
-        description: '',
-        categoryIds: [],
-        attributeValues: {},
-        visibility: 'public',
-      }),
-    );
-    expect((await entries(created.id)).map((e) => e.action)).toEqual(['product.create']);
   });
 
   it('an unknown product is the route’s 404 on every method', async () => {

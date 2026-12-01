@@ -9,7 +9,6 @@ import {
   type TaskContextRegistryPort,
   type TaskDetail,
   type TaskReadPort,
-  type TaskWritePort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry, ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
@@ -28,8 +27,8 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
  * same administrator, on two Tasks in the same state, and holds what each
  * wrote to the other (`expectPortParity`): the audit entries and, through a
  * probe, the bell a colleague is rung with. `createMany` and `deleteInContext`
- * have no route: they are held to the deprecated `taskWritePort`, which now
- * delegates.
+ * have no route: they are held to what the context owner's path has always
+ * done — one entry per Task, no bell, idempotent by source key.
  *
  * Then the port's own additions: `source` recorded beside the actor; a
  * malformed `source` and an unclaimed extension refused with nothing written;
@@ -570,50 +569,29 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
     });
   });
 
-  it('createMany and deleteInContext — what taskWritePort did, which now delegates', async () => {
-    const writePort = h.container.resolve<TaskWritePort>('taskWritePort');
-    const contextA = randomUUID();
-    const contextB = randomUUID();
-    probeContexts.add(contextA).add(contextB);
+  it('createMany and deleteInContext — the context owner’s writes, ringing nobody', async () => {
+    const context = randomUUID();
+    probeContexts.add(context);
     const entry = () => [{ title: 'Stage work', sourceKey: 'def-1', assigneeIds: [colleague.adminUserId] }];
-    let oldId = '';
-    const { port: viaPort } = await expectPortParity({
-      viaRoute: () =>
-        observe(
-          (result: { ids: string[] }) => result.ids[0]!,
-          () => asAdmin(() => writePort.createMany({ context: { contextType: PROBE_CONTEXT, contextId: contextA }, tasks: entry() })),
-          (result) => {
-            oldId = result.ids[0]!;
-            return bells(oldId);
-          },
-        ),
-      viaPort: () =>
-        observe(
-          (result: { ids: string[] }) => result.ids[0]!,
-          () => asAdmin(() => port.createMany({ context: { contextType: PROBE_CONTEXT, contextId: contextB }, tasks: entry() })),
-          (result) => bells(result.ids[0]!),
-        ),
-    });
+    const viaPort = await observe(
+      (result: { ids: string[] }) => result.ids[0]!,
+      () => asAdmin(() => port.createMany({ context: { contextType: PROBE_CONTEXT, contextId: context }, tasks: entry() })),
+      (result) => bells(result.ids[0]!),
+    );
     expect(viaPort.audit.map((e) => e.action)).toEqual(['tasks.task.create']);
     // The context owner's path rings nobody (R-23.7).
     expect(viaPort.sideEffects).toBe(0);
-    // Idempotent by source key, through either name.
+    // Idempotent by source key.
     const again = await asAdmin(() =>
-      port.createMany({ context: { contextType: PROBE_CONTEXT, contextId: contextB }, tasks: entry() }, { source: 'stage.sync' }),
+      port.createMany({ context: { contextType: PROBE_CONTEXT, contextId: context }, tasks: entry() }, { source: 'stage.sync' }),
     );
     expect(again.ids).toHaveLength(1);
     expect((await entries(again.ids[0]!)).map((e) => e.action)).toEqual(['tasks.task.create']);
 
-    const deleted = await expectPortParity({
-      viaRoute: () =>
-        observe(
-          oldId,
-          () => asAdmin(() => writePort.deleteInContext({ contextType: PROBE_CONTEXT, contextId: contextA })),
-        ),
-      viaPort: () =>
-        observe(again.ids[0]!, () => asAdmin(() => port.deleteInContext({ contextType: PROBE_CONTEXT, contextId: contextB }))),
-    });
-    expect(deleted.port.audit.map((e) => e.action)).toEqual(['tasks.task.delete']);
+    const deleted = await observe(again.ids[0]!, () =>
+      asAdmin(() => port.deleteInContext({ contextType: PROBE_CONTEXT, contextId: context })),
+    );
+    expect(deleted.audit.map((e) => e.action)).toEqual(['tasks.task.delete']);
 
     // The caller's source reaches every Command the owner's path runs.
     const contextC = randomUUID();
