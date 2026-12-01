@@ -162,6 +162,92 @@ describe('organization join requests (191 WP-2)', () => {
     expect(await asSystem(() => port.findOpenForAccount(late.id))).toBeNull();
   });
 
+  describe('the store day of the daily limit (FR-081, research R-15)', () => {
+    const cookies = { b2b_session: 'stub-admin-session' };
+    const setZone = (value: unknown) =>
+      h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/settings/organizations.join_requests.time_zone/value',
+        cookies,
+        payload: { scope: 'all', value },
+      });
+    const seedAttempts = (organizationId: string, accountId: string, createdAt: Date) =>
+      sql(
+        `insert into "organization_join_requests" ("id", "organization_id", "customer_account_id", "state", "origin", "routing", "requested_tax_id", "language", "expires_at", "created_at", "updated_at", "decided_at", "decided_by_kind")
+         select gen_random_uuid(), ?, ?, 'rejected', 'port', 'organization_administrators', 'PL0000000000', 'en', now(), ?, ?, now(), 'system'
+         from generate_series(1, 20)`,
+        [organizationId, accountId, createdAt, createdAt],
+      );
+
+    afterAll(async () => {
+      await setZone('Europe/Warsaw');
+    });
+
+    it('counts from the latest midnight in Europe/Warsaw, not in UTC', async () => {
+      const { makeCreateJoinRequestCommand } = await import(
+        '../../../../packages/modules/organizations/dist/backend/commands/join-request-create.command.js'
+      );
+      const bus = h.container.resolve<{ run<T>(command: unknown): Promise<T> }>('commandBus');
+      const reads = h.container.resolve<{ findById(id: string): Promise<unknown> }>('customerAccountReadPort');
+      const create = async (organizationId: string, now: Date) => {
+        const account = await registrant();
+        return asSystem(async () =>
+          bus.run<{ view: { state: string } }>(
+            makeCreateJoinRequestCommand(
+              {
+                decidedBy: async () => 'organization_administrators' as const,
+                activeAdministratorCount: async () => 1,
+                settings: async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' }),
+              },
+              { account: await reads.findById(account.id), organizationId, now },
+            ),
+          ),
+        );
+      };
+      const { company } = await companyWithBranch();
+      // Twenty attempts at 23:30 in Warsaw on 1 December (22:30 UTC, CET).
+      await seedAttempts(company.id, (await registrant()).id, new Date('2026-12-01T22:30:00Z'));
+
+      // 23:50 in Warsaw: the same store day — refused.
+      await expect(create(company.id, new Date('2026-12-01T22:50:00Z'))).rejects.toMatchObject({
+        statusCode: 429,
+        code: ERROR_CODES.ORGANIZATION_JOIN_REQUEST_LIMIT,
+      });
+      // 00:10 in Warsaw on 2 December, still 1 December in UTC: a new store day — admitted.
+      expect((await create(company.id, new Date('2026-12-01T23:10:00Z'))).view).toMatchObject({ state: 'pending' });
+    });
+
+    it('reads organizations.join_requests.time_zone, and refuses a zone the runtime does not know', async () => {
+      const refused = await setZone('Mars/Olympus_Mons');
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect(refused.json().error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+
+      const accepted = await setZone('Pacific/Kiritimati');
+      expect(accepted.statusCode, accepted.body).toBeLessThan(400);
+      const { dailyWindowStart } = await import(
+        '../../../../packages/modules/organizations/dist/backend/services/join-request-daily-limit.js'
+      );
+      // Twenty attempts one second before the later of the two days' starts:
+      // inside one zone's day and outside the other's, whichever that is now.
+      const now = new Date();
+      const kiritimati = dailyWindowStart(now, 'Pacific/Kiritimati') as Date;
+      const warsaw = dailyWindowStart(now, 'Europe/Warsaw') as Date;
+      const at = new Date(Math.max(kiritimati.getTime(), warsaw.getTime()) - 1000);
+      const { company } = await companyWithBranch();
+      await seedAttempts(company.id, (await registrant()).id, at);
+
+      const late = await registrant();
+      const outcome = asSystem(() => port.requestToJoin({ customerAccountId: late.id, organizationId: company.id }));
+      if (kiritimati.getTime() > warsaw.getTime()) {
+        // The attempts were yesterday in Kiritimati (today in Warsaw): admitted.
+        await expect(outcome).resolves.toMatchObject({ state: 'pending' });
+      } else {
+        // The attempts were today in Kiritimati (yesterday in Warsaw): refused.
+        await expect(outcome).rejects.toMatchObject({ statusCode: 429, code: ERROR_CODES.ORGANIZATION_JOIN_REQUEST_LIMIT });
+      }
+    });
+  });
+
   it('approves into the target as Member by default: one child move with source join_request, one decided event', async () => {
     const { company } = await companyWithBranch();
     const account = await registrant();

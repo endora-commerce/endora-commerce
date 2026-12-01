@@ -387,6 +387,8 @@
   "settingLabels.organizations.join_requests.expiry_days.description": "Przez ile dni nierozpatrzona prośba o dołączenie do firmy pozostaje otwarta (od 1 do 90).",
   "settingLabels.organizations.join_requests.daily_limit_per_organization.name": "Prośby o dołączenie — dzienny limit na firmę",
   "settingLabels.organizations.join_requests.daily_limit_per_organization.description": "Ile próśb o dołączenie do jednej firmy można złożyć w ciągu dnia (od 1 do 1000). Kolejne prośby tego dnia są odrzucane.",
+  "settingLabels.organizations.join_requests.time_zone.name": "Prośby o dołączenie — strefa czasowa dziennego limitu",
+  "settingLabels.organizations.join_requests.time_zone.description": "Strefa czasowa IANA (np. Europe/Warsaw), której północ zeruje dzienny limit próśb o dołączenie do firmy.",
   "transactionalEmails.email_verification.name": "Weryfikacja adresu e-mail",
   "transactionalEmails.email_verification.reason": "Potrzebny do założenia konta lub odzyskania do niego dostępu — po wyłączeniu odbiorca nie ma jak dokończyć procesu, a żaden zastępczy e-mail nie jest wysyłany.",
   "transactionalEmails.organization_invitation.name": "Zaproszenie do organizacji",

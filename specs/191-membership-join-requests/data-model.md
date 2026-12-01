@@ -100,6 +100,7 @@ caller's `expectedVersion`, and bumps `version`.
 | `organizations.join_requests.decided_by` | string | `organization_administrators` | `organization_administrators` \| `operator` |
 | `organizations.join_requests.expiry_days` | integer | `14` | 1–90 |
 | `organizations.join_requests.daily_limit_per_organization` | integer | `20` | 1–1000 |
+| `organizations.join_requests.time_zone` | string | `Europe/Warsaw` | an IANA zone the runtime knows (`isIanaTimeZone`; refused on write by a settings validator, an unknown stored value reads as the default) — whose midnight starts the daily limit's day (research R-15, FR-081) |
 
 None holds a secret. Each has `name` / `description` in the manifest and `settings.<code>.*` labels
 in the module bundle (en + pl). The storefront registration options are revalidated when

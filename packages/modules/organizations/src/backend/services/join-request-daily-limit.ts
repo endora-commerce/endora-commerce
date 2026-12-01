@@ -9,13 +9,25 @@ import { HttpError } from '@endora-commerce/platform/http';
  * `organization.join_request.create` under a `for update` lock on the
  * target's Organization row, so two concurrent registrations cannot overshoot.
  *
- * {@link dailyWindowStart} is a module-local copy of `related_payers`'
+ * {@link dailyWindowStart} began as a module-local copy of `related_payers`'
  * `daily-limit.ts` (a cross-module import is forbidden; promoting it to the
- * platform for two callers is a separate decision, R-15).
+ * platform for two callers is a separate decision, R-15). Unlike that copy it
+ * takes the UTC offset midnight itself had, so on a day the clocks change the
+ * window is not an hour too long or too short.
  */
 
 /** The instant the store day containing `now` began, in `timeZone` (an IANA name). */
 export function dailyWindowStart(now: Date, timeZone: string): Date {
+  const wall = wallClockOf(now, timeZone);
+  const localMidnightAsUtc = Date.UTC(wall.year, wall.month - 1, wall.day);
+  // A first guess with today's offset, corrected by the offset at that guess:
+  // across a change at night the two differ, and the second is midnight's.
+  const guess = new Date(localMidnightAsUtc - wall.offsetMs);
+  return new Date(localMidnightAsUtc - wallClockOf(guess, timeZone).offsetMs);
+}
+
+/** The wall-clock date of `instant` in `timeZone`, and that zone's UTC offset then. */
+function wallClockOf(instant: Date, timeZone: string): { year: number; month: number; day: number; offsetMs: number } {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
@@ -25,12 +37,15 @@ export function dailyWindowStart(now: Date, timeZone: string): Date {
     minute: '2-digit',
     second: '2-digit',
     hourCycle: 'h23',
-  }).formatToParts(now);
+  }).formatToParts(instant);
   const part = (type: string) => Number(parts.find((p) => p.type === type)!.value);
   const wallAsUtc = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
-  const offsetMs = wallAsUtc - Math.floor(now.getTime() / 1000) * 1000;
-  const localMidnightAsUtc = Date.UTC(part('year'), part('month') - 1, part('day'));
-  return new Date(localMidnightAsUtc - offsetMs);
+  return {
+    year: part('year'),
+    month: part('month'),
+    day: part('day'),
+    offsetMs: wallAsUtc - Math.floor(instant.getTime() / 1000) * 1000,
+  };
 }
 
 /** `429 ORGANIZATION_JOIN_REQUEST_LIMIT` when the target already received `limit` requests today. */

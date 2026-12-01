@@ -51,11 +51,18 @@ export const ORGANIZATIONS_SETTING_CODES = {
   GUS_CREDENTIALS: 'organizations.registration.gus_credentials',
   REGISTRY_LOOKUP_PL_SOURCES: 'organizations.registration.registry_lookup_pl_sources',
   // `specs/191-membership-join-requests/` data-model §2 — the join requests'
-  // three platform-wide settings (the conflict policy is WP-3's).
+  // platform-wide settings (the conflict policy is WP-3's).
   JOIN_REQUESTS_DECIDED_BY: 'organizations.join_requests.decided_by',
   JOIN_REQUESTS_EXPIRY_DAYS: 'organizations.join_requests.expiry_days',
   JOIN_REQUESTS_DAILY_LIMIT: 'organizations.join_requests.daily_limit_per_organization',
+  // Research R-15, FR-081 — the zone whose midnight starts the daily limit's
+  // day. There is no platform-wide store time zone, so the module holds one,
+  // as `related_payers.time_zone`, `tasks.time_zone` and `returns.time_zone` do.
+  JOIN_REQUESTS_TIME_ZONE: 'organizations.join_requests.time_zone',
 } as const;
+
+/** `organizations.join_requests.time_zone`'s default, and what a zone the runtime does not know reads as. */
+export const ORGANIZATIONS_JOIN_REQUESTS_DEFAULT_TIME_ZONE = 'Europe/Warsaw';
 
 const settings = defineModuleSettingsManifest({
   moduleCode: 'organizations',
@@ -149,6 +156,15 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'organizations',
       valueType: 'number',
       defaultValue: 20,
+    },
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_TIME_ZONE,
+      name: 'Join requests — time zone of the daily limit',
+      description:
+        'The time zone, as an IANA name such as Europe/Warsaw, in which the daily limit of requests to join a company counts a day: it starts again at midnight there.',
+      groupCode: 'organizations',
+      valueType: 'string',
+      defaultValue: ORGANIZATIONS_JOIN_REQUESTS_DEFAULT_TIME_ZONE,
     },
   ],
 });

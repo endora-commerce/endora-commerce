@@ -387,6 +387,8 @@
   "settingLabels.organizations.join_requests.expiry_days.description": "How many days an undecided request to join a company stays open (1 to 90).",
   "settingLabels.organizations.join_requests.daily_limit_per_organization.name": "Join requests — daily limit per company",
   "settingLabels.organizations.join_requests.daily_limit_per_organization.description": "How many requests to join one company may be made per day (1 to 1000). Further requests that day are refused.",
+  "settingLabels.organizations.join_requests.time_zone.name": "Join requests — time zone of the daily limit",
+  "settingLabels.organizations.join_requests.time_zone.description": "IANA time zone (e.g. Europe/Warsaw) whose midnight resets the daily limit of requests to join a company.",
   "transactionalEmails.email_verification.name": "Email verification",
   "transactionalEmails.email_verification.reason": "Required to create or regain access to an account — switching it off leaves the recipient with no way to complete the flow, and no fallback email is sent.",
   "transactionalEmails.organization_invitation.name": "Organization invitation",

@@ -8,12 +8,15 @@ import {
   type CustomerRolePort,
   type MembershipPort,
   type OrganizationJoinRequestPort,
+  type SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { effectiveState, lazyPort, type ModuleContext, type SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { ORGANIZATIONS_SETTING_CODES } from '../manifest.js';
+import type { SubmitJoinRequestDeps } from './commands/join-request-transitions.command.js';
 import { JoinRequestPlacementService } from './services/join-request-placement.js';
 import { JoinRequestService } from './services/join-request-service.js';
+import { createJoinRequestTimeZoneValidator, joinRequestTimeZoneOf } from './services/join-request-time-zone.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import type { SalesRepAssignmentPort } from './services/sales-rep-assignment-service.js';
 import { startJoinRequestExpirySweep } from './workers/join-request-expiry-sweep-worker.js';
@@ -31,28 +34,51 @@ interface JoinRequestsCradle {
   readonly moduleQueueRedis: Redis | undefined;
 }
 
-/** The three join-request settings, platform-wide, each held to its range or its default (data-model §2). */
+/** The join-request settings' defaults, platform-wide; a value outside its range reads as its default (data-model §2). */
 export const JOIN_REQUEST_SETTING_DEFAULTS = {
   decidedBy: 'organization_administrators',
   expiryDays: 14,
   dailyLimit: 20,
 } as const;
 
-/**
- * The store day the daily limit counts in (research R-15). `organizations`
- * holds no store time-zone setting; until one is ruled, the day is UTC.
- */
-export const JOIN_REQUEST_STORE_TIME_ZONE = 'UTC';
-
 const PREDEFINED_ROLE_NAMES = { administrator: 'Administrator', member: 'Member' } as const;
 
-export function registerJoinRequests(ctx: ModuleContext): void {
-  const cradle = () => ctx.cradle<JoinRequestsCradle>();
-  const read = async <T>(code: string, schema: z.ZodType<T>, fallback: T): Promise<T> => {
-    const value = (await cradle().settingsReadPort.get(code, null, z.unknown())) as unknown;
+/** One platform-wide setting, held to `schema` or read as `fallback`. */
+function settingReader(ctx: ModuleContext) {
+  return async <T>(code: string, schema: z.ZodType<T>, fallback: T): Promise<T> => {
+    const value = (await ctx.cradle<JoinRequestsCradle>().settingsReadPort.get(code, null, z.unknown())) as unknown;
     const parsed = schema.safeParse(value);
     return parsed.success ? parsed.data : fallback;
   };
+}
+
+/**
+ * What the routing of research R-12 reads, live: the `decided_by` setting and
+ * a target's active Administrators. Shared by `submit` and by the merge's
+ * structure step, which re-routes the open requests it moves to the survivor.
+ */
+export function joinRequestRoutingReads(ctx: ModuleContext): SubmitJoinRequestDeps {
+  const read = settingReader(ctx);
+  return {
+    decidedBy: () =>
+      read(
+        ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DECIDED_BY,
+        z.enum(['organization_administrators', 'operator']),
+        JOIN_REQUEST_SETTING_DEFAULTS.decidedBy,
+      ),
+    activeAdministratorCount: async (organizationId) => {
+      const administrator = await predefinedRoleIdOn(ctx.cradle<JoinRequestsCradle>().emFactory(), organizationId, 'administrator');
+      const members = await lazyPort<CustomerRolePort>(ctx, 'customerRolePort').listMembers(organizationId);
+      return members.filter((member) => member.organizationRoleId === administrator && !member.blockedAt).length;
+    },
+  };
+}
+
+export function registerJoinRequests(ctx: ModuleContext): void {
+  const cradle = () => ctx.cradle<JoinRequestsCradle>();
+  const read = settingReader(ctx);
+  const routing = joinRequestRoutingReads(ctx);
+  const timeZone = joinRequestTimeZoneOf((code) => cradle().settingsReadPort.get(code, null, z.unknown()));
 
   const placements = new JoinRequestPlacementService({
     canSeeOrganization: (adminUserId, organizationId) =>
@@ -66,12 +92,7 @@ export function registerJoinRequests(ctx: ModuleContext): void {
     accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
     membership: () => lazyPort<MembershipPort>(ctx, 'membershipPort'),
     placements,
-    decidedBy: () =>
-      read(
-        ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DECIDED_BY,
-        z.enum(['organization_administrators', 'operator']),
-        JOIN_REQUEST_SETTING_DEFAULTS.decidedBy,
-      ),
+    ...routing,
     settings: async () => ({
       expiryDays: await read(
         ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_EXPIRY_DAYS,
@@ -83,13 +104,16 @@ export function registerJoinRequests(ctx: ModuleContext): void {
         z.number().int().min(1).max(1000),
         JOIN_REQUEST_SETTING_DEFAULTS.dailyLimit,
       ),
-      timeZone: JOIN_REQUEST_STORE_TIME_ZONE,
+      // FR-081, R-15 — "today" starts at midnight in the store's time zone.
+      timeZone: await timeZone(),
     }),
-    activeAdministratorCount: async (organizationId) => {
-      const administrator = await predefinedRoleIdOn(cradle().emFactory(), organizationId, 'administrator');
-      const members = await lazyPort<CustomerRolePort>(ctx, 'customerRolePort').listMembers(organizationId);
-      return members.filter((member) => member.organizationRoleId === administrator && !member.blockedAt).length;
-    },
+  });
+
+  // R-15 — `organizations.join_requests.time_zone` must be a zone the runtime
+  // knows: a contribution into `settings`' validator registry, which filters
+  // contributors by presence when it is read.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createJoinRequestTimeZoneValidator());
   });
 
   /**
