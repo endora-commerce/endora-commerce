@@ -90,6 +90,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `organizations.join_requests.daily_limit_per_organization` | Join requests — daily limit per company | `number` |
 | `organizations.join_requests.decided_by` | Join requests — who decides | `string` |
 | `organizations.join_requests.expiry_days` | Join requests — days until a request expires | `number` |
+| `organizations.join_requests.time_zone` | Join requests — time zone of the daily limit | `string` |
 | `organizations.moderation.mode` | Moderation mode for new Organizations | `string` |
 | `organizations.notifications.new_registration_recipients` | New Organization registration — email recipients | `json` |
 | `organizations.registration.gus_credentials` | Registration — GUS REGON credentials | `credential_ref` |

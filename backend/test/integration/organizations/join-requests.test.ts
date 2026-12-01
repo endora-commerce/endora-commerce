@@ -8,6 +8,7 @@ import {
   defineModuleErrorCodes,
   ORGANIZATION_JOIN_REQUEST_DECIDED_EVENT,
   type CustomerAccountCommandPort,
+  type CustomerAccountReadPort,
   type MembershipPort,
   type OrganizationJoinRequestDecidedEvent,
   type OrganizationJoinRequestPort,
@@ -200,7 +201,7 @@ describe('organization join requests (191 WP-2)', () => {
         '../../../../packages/modules/organizations/dist/backend/commands/join-request-create.command.js'
       );
       const bus = h.container.resolve<{ run<T>(command: unknown): Promise<T> }>('commandBus');
-      const reads = h.container.resolve<{ findById(id: string): Promise<unknown> }>('customerAccountReadPort');
+      const reads = h.container.resolve<CustomerAccountReadPort>('customerAccountReadPort');
       const create = async (organizationId: string, now: Date) => {
         const account = await registrant();
         return asSystem(async () =>
@@ -211,7 +212,7 @@ describe('organization join requests (191 WP-2)', () => {
                 activeAdministratorCount: async () => 1,
                 settings: async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' }),
               },
-              { account: await reads.findById(account.id), organizationId, now },
+              { account: (await reads.findById(account.id))!, organizationId, now },
             ),
           ),
         );

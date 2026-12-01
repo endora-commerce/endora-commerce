@@ -250,13 +250,16 @@ const COMPOSERS: Readonly<
       emailDefaultsPort: { register: () => {} },
     }),
   // `organizations` offers the Organization record type to `admin_search`'s
-  // registry. Its three other boot hooks push into registries of modules it
-  // declares in `dependencies` (or is the tenancy root for).
+  // registry. Its four other boot hooks push into registries of modules it
+  // declares in `dependencies` (or is the tenancy root for) — since
+  // `specs/191-membership-join-requests/` (A1), `settings`' validator registry
+  // (`organizations.join_requests.time_zone`).
   organizations: (withOwner, ownerNames) =>
     compose('organizations', registerOrganizations, ownerNames, withOwner, {
       salesChannelBridgeRegistry: { register: () => {} },
       emailDefaultsPort: { register: () => {} },
       countryReferenceRegistry: { register: () => {} },
+      settingWriteValidatorRegistry: { register: () => {} },
       // Feature 170 — the role cache's cross-process drop listens on the
       // composition's subscriber connection, which every instance has.
       redisSubscriber: { subscribe: async () => 1, on: () => undefined },
