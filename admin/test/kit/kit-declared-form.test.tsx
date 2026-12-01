@@ -128,6 +128,11 @@ function effectiveForms(overrides: Partial<Record<string, Partial<EffectiveField
   };
 }
 
+/** The response with the server's `fieldSlotHook` write permissions on every form (#2099). */
+function withSlotPermissions(forms: EffectiveFormsResponse, slotPermissions: NonNullable<EffectiveFormsResponse['forms'][number]['slotPermissions']>): EffectiveFormsResponse {
+  return { forms: forms.forms.map((form) => ({ ...form, slotPermissions })) };
+}
+
 // ---------------------------------------------------------------------------
 // Fixture: contributions
 // ---------------------------------------------------------------------------
@@ -276,7 +281,7 @@ function Host({
 }: {
   mode: 'create' | 'edit';
   initial: Values;
-  extensions?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  extensions?: Readonly<Record<string, Readonly<Record<string, unknown>> | null>>;
 }): ReactNode {
   const [values, setValues] = useState<Values>(initial);
   const loaded = useRef(initial);
@@ -695,13 +700,13 @@ describe('submission', () => {
   });
 
   it('drops an operator change to a slot the operator may not write (D-300.18)', async () => {
-    const forms = effectiveForms();
+    const forms = withSlotPermissions(effectiveForms(), [{ key: 'acme_locked.code', writePermission: 'erp:write' }]);
     render(
       <TranslationProvider language="en" initialBundle={bundleFor('en')} initialFallbackBundle={bundleFor('en')}>
         <AuthProvider initial={adminSession({ permissions: ['customers:rename'] })}>
           <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_locked'] })}>
             <AdminContributionsProvider
-              entries={[{ moduleId: 'acme_locked', contributions: { fields: [slot({ key: 'code', labelKey: 'slot.code', anchor: { field: 'taxId', position: 'after' }, writePermission: 'erp:write' })] } }]}
+              entries={[{ moduleId: 'acme_locked', contributions: { fields: [slot({ key: 'code', labelKey: 'slot.code', anchor: { field: 'taxId', position: 'after' } })] } }]}
             >
               <EffectiveFormsProvider initial={forms}>
                 <Host mode="create" initial={CREATE_VALUES} />
@@ -742,28 +747,43 @@ describe('submission', () => {
 });
 
 // ---------------------------------------------------------------------------
-// A slot whose module's admin reads need a permission (issue #2078)
+// A slot's permissions come from the server, never from its contribution (#2099)
 // ---------------------------------------------------------------------------
 
-describe('a slot whose module’s admin reads need a readPermission (#2078)', () => {
+describe('a slot’s write and read permissions are the server’s (#2099)', () => {
+  // The contribution still names the deprecated codes: the kit must not read them.
   const GUARDED = [
     {
       moduleId: 'acme_locked',
       contributions: {
-        fields: [slot({ key: 'code', labelKey: 'slot.code', anchor: { field: 'taxId', position: 'after' }, readPermission: 'erp_keys:read' })],
+        fields: [
+          slot({
+            key: 'code',
+            labelKey: 'slot.code',
+            anchor: { field: 'taxId', position: 'after' },
+            writePermission: 'erp:contribution-write',
+            readPermission: 'erp_keys:read',
+          }),
+        ],
       },
     },
     CONTRIBUTIONS[0]!,
   ];
 
-  function mountGuarded(permissions: readonly string[], extensions: Readonly<Record<string, Readonly<Record<string, unknown>>>>) {
+  function mountGuarded(options: {
+    mode: 'create' | 'edit';
+    permissions: readonly string[];
+    extensions?: Readonly<Record<string, Readonly<Record<string, unknown>> | null>>;
+    forms?: EffectiveFormsResponse;
+    entries?: typeof GUARDED;
+  }) {
     return render(
       <TranslationProvider language="en" initialBundle={bundleFor('en')} initialFallbackBundle={bundleFor('en')}>
-        <AuthProvider initial={adminSession({ permissions })}>
+        <AuthProvider initial={adminSession({ permissions: options.permissions })}>
           <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_locked', 'acme_erp'] })}>
-            <AdminContributionsProvider entries={GUARDED}>
-              <EffectiveFormsProvider initial={effectiveForms()}>
-                <Host mode="edit" initial={CREATE_VALUES} extensions={extensions} />
+            <AdminContributionsProvider entries={options.entries ?? GUARDED}>
+              <EffectiveFormsProvider initial={options.forms ?? effectiveForms()}>
+                <Host mode={options.mode} initial={CREATE_VALUES} {...(options.extensions === undefined ? {} : { extensions: options.extensions })} />
               </EffectiveFormsProvider>
             </AdminContributionsProvider>
           </ModulePresenceProvider>
@@ -772,22 +792,63 @@ describe('a slot whose module’s admin reads need a readPermission (#2078)', ()
     );
   }
 
-  it('renders the slot with its stored value, and reads its module, for an operator who holds the permission', async () => {
-    mountGuarded(['customers:rename', 'erp_keys:read'], { acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } });
-    expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveValue('K-1');
-    expect(declaredController().extensionModules).toEqual(['acme_erp', 'acme_locked']);
+  const SERVED = withSlotPermissions(effectiveForms(), [{ key: 'acme_locked.code', writePermission: 'erp:write' }]);
+  const OTHER_SLOT_GUARDED = withSlotPermissions(effectiveForms(), [{ key: 'acme_erp.code', writePermission: 'erp:other' }]);
+
+  describe('write: the served slotPermissions alone', () => {
+    it('renders the slot read-only when the server names a code the session lacks, though the contribution names none', async () => {
+      const bare = [{ moduleId: 'acme_locked', contributions: { fields: [slot({ key: 'code', labelKey: 'slot.code', anchor: { field: 'taxId', position: 'after' } })] } }];
+      mountGuarded({ mode: 'create', permissions: ['customers:rename'], forms: SERVED, entries: bare });
+      const code = await screen.findByRole('textbox', { name: 'Locked code' });
+      expect(code).toHaveAttribute('readonly');
+      fireEvent.change(code, { target: { value: 'K-9' } });
+      expect(declaredController().submission().extensions).toBeUndefined();
+    });
+
+    it('renders the slot editable when only the contribution names a code — a code the server does not enforce greys nothing out', async () => {
+      mountGuarded({ mode: 'create', permissions: ['customers:rename'], forms: OTHER_SLOT_GUARDED });
+      const code = await screen.findByRole('textbox', { name: 'Locked code' });
+      expect(code).not.toHaveAttribute('readonly');
+      fireEvent.change(code, { target: { value: 'K-9' } });
+      expect(declaredController().submission().extensions).toEqual({ acme_locked: { code: 'K-9' } });
+    });
+
+    it('renders the slot editable for a session that holds the served code', async () => {
+      mountGuarded({ mode: 'create', permissions: ['customers:rename', 'erp:write'], forms: SERVED });
+      const code = await screen.findByRole('textbox', { name: 'Locked code' });
+      expect(code).not.toHaveAttribute('readonly');
+      fireEvent.change(code, { target: { value: 'K-9' } });
+      expect(declaredController().submission().extensions).toEqual({ acme_locked: { code: 'K-9' } });
+    });
   });
 
-  it('leaves the slot out for an operator who lacks it — no empty value a save could overwrite the stored one with', async () => {
-    // The platform omitted the module's key: the operator may not read it.
-    mountGuarded(['customers:rename'], { acme_erp: { code: 'E-1' } });
-    expect(await screen.findByRole('textbox', { name: 'ERP code' })).toHaveValue('E-1');
-    expect(screen.queryByLabelText('Locked code')).toBeNull();
-    // Not asked for, so the host's ?extensions= read does not name it.
-    expect(declaredController().extensionModules).toEqual(['acme_erp']);
-    // Nothing the form submits can reach the guarded module's slice.
-    fireEvent.change(screen.getByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-2' } });
-    expect(declaredController().submission().extensions).toEqual({ acme_erp: { code: 'E-2' } });
+  describe('read: in edit mode, the host read’s served extensions key', () => {
+    it('leaves the slot out when the read did not serve its module, and still names it for the host’s ?extensions= read', async () => {
+      // The platform omitted the key: off, not opted in, or its adminReads readPermission withheld.
+      mountGuarded({ mode: 'edit', permissions: ['customers:rename', 'erp_keys:read'], extensions: { acme_erp: { code: 'E-1' } } });
+      expect(await screen.findByRole('textbox', { name: 'ERP code' })).toHaveValue('E-1');
+      // The label, which the kit draws before the slot's chunk loads.
+      expect(screen.queryByText('Locked code')).toBeNull();
+      expect(declaredController().extensionModules).toEqual(['acme_erp', 'acme_locked']);
+      // Nothing the form submits can reach the unserved module's slice.
+      fireEvent.change(screen.getByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-2' } });
+      expect(declaredController().submission().extensions).toEqual({ acme_erp: { code: 'E-2' } });
+    });
+
+    it('renders the slot when the read served its module with no value (null), whatever the contribution’s readPermission', async () => {
+      mountGuarded({ mode: 'edit', permissions: ['customers:rename'], extensions: { acme_locked: null, acme_erp: { code: 'E-1' } } });
+      expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveValue('');
+    });
+
+    it('renders the slot with its stored value when the read served it as an object', async () => {
+      mountGuarded({ mode: 'edit', permissions: ['customers:rename'], extensions: { acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } } });
+      expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveValue('K-1');
+    });
+
+    it('in create mode renders the slot whatever extensions holds: write permission alone decides', async () => {
+      mountGuarded({ mode: 'create', permissions: ['customers:rename'], extensions: {} });
+      expect(await screen.findByRole('textbox', { name: 'Locked code' })).not.toHaveAttribute('readonly');
+    });
   });
 });
 

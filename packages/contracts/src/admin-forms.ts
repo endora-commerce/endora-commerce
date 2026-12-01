@@ -910,14 +910,24 @@ export const AdminFieldContributionSchema = z.object({
   helpKey: translationKey.optional(),
   /** Render gate. */
   requiredPermission: PermissionRequirementSchema.optional(),
-  /** Enforced by the platform's `fieldSlotHook`. */
+  /**
+   * Ignored (issue #2099). A slot's write permission is the one the server
+   * enforces: the module's `fieldSlotHook({ writePermissions })` map, which the
+   * effective forms serve as `slotPermissions` and from which the admin kit
+   * renders the slot read-only. Still parsed, so a contribution that sets it
+   * keeps loading; `check:admin-forms` warns `deprecated-slot-permission`.
+   *
+   * @deprecated since 0.114.0; no replacement: name the code in the module's `fieldSlotHook({ writePermissions })`, which the platform serves as `slotPermissions`.
+   */
   writePermission: permissionCode.optional(),
   /**
-   * The `readPermission` the module's `adminReads` declaration names on the
-   * host (issue #2078): the platform omits the module's `extensions` key for an
-   * actor who lacks it, so the kit does not render the slot for that operator —
-   * an empty slot a save could overwrite the stored value from. Name the same
-   * code as the backend declaration.
+   * Ignored (issue #2099). In edit mode the admin kit renders a slot only when
+   * the host read served `extensions.<moduleId>`, so a module guarded by its
+   * backend `adminReads` `readPermission` — whose key the platform omits for an
+   * actor who lacks it — is left out without a second copy of the code here.
+   * Still parsed; `check:admin-forms` warns `deprecated-slot-permission`.
+   *
+   * @deprecated since 0.114.0; no replacement: the backend `adminReads` `readPermission` alone decides, through the served `extensions` key.
    */
   readPermission: permissionCode.optional(),
   /** Shown only when true; same vocabulary as overrides. */
@@ -958,7 +968,7 @@ export interface FieldSlotProps<T = unknown> {
   /** From the host read's `extensions.<moduleId>.<key>`. */
   readonly value: T | undefined;
   readonly onChange: (next: T | undefined) => void;
-  /** Host read-only, or the operator lacks the slot's `writePermission`. */
+  /** Host read-only, or the operator lacks the slot's served write permission (`slotPermissions`). */
   readonly readOnly: boolean;
   /** Mapped from the `extensions.<moduleId>.<key>` error details. */
   readonly error: string | undefined;
@@ -1080,6 +1090,18 @@ export const EffectiveSlotOverrideSchema = z.object({
 });
 export type EffectiveSlotOverride = z.infer<typeof EffectiveSlotOverrideSchema>;
 
+/**
+ * A slot field's write permission as the server enforces it (issue #2099):
+ * the code the slot module's `fieldSlotHook({ writePermissions })` names for
+ * the key. The one source the admin renders a slot read-only from.
+ */
+export const EffectiveSlotPermissionSchema = z.object({
+  /** The wire key, `<moduleId>.<localKey>`. */
+  key: z.string(),
+  writePermission: z.string(),
+});
+export type EffectiveSlotPermission = z.infer<typeof EffectiveSlotPermissionSchema>;
+
 export const EffectiveFormsResponseSchema = z.object({
   forms: z.array(
     z.object({
@@ -1088,6 +1110,8 @@ export const EffectiveFormsResponseSchema = z.object({
       fields: z.array(EffectiveFieldSchema),
       /** Absent: no operator row on a slot of this form. */
       slots: z.array(EffectiveSlotOverrideSchema).optional(),
+      /** Absent: no slot of this form has a write permission. */
+      slotPermissions: z.array(EffectiveSlotPermissionSchema).optional(),
     }),
   ),
 });

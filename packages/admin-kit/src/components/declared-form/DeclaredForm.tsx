@@ -185,7 +185,11 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   /** The host's current core values. */
   readonly values: Readonly<Record<string, unknown>>;
   readonly onChange: (key: FieldKeyOf<F>, value: unknown) => void;
-  /** The host read's `extensions` (`?extensions=`): `{ <moduleId>: { <key>: value } }`. */
+  /**
+   * The host read's `extensions` (`?extensions=`): `{ <moduleId>: { <key>: value } }`.
+   * On an edit form a slot renders only when its module's key is here (issue
+   * #2099); `null` is a read that has not answered, and leaves every slot in.
+   */
   readonly extensions?: Readonly<Record<string, Readonly<Record<string, unknown>> | null>> | null;
   /** The whole form is read-only for this operator. */
   readonly readOnly?: boolean;
@@ -392,20 +396,27 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     (slot) => slot.fieldSet === fieldSet.id && (slot.forms === undefined || slot.forms.includes(form.id)),
   );
   // Presence and permission decided before any chunk is loaded (as `useAdminZone`).
-  // Issue #2078 — a slot whose module's admin reads need a `readPermission` the
-  // operator lacks is left out, as one gated by `requiredPermission` is: the
-  // platform omits that module's key for them, so the slot could only show an
-  // empty value whose save would overwrite the stored one. Left out, it is
-  // neither read (`extensionModules`) nor submitted.
-  const slots = formSlots.filter(
+  // These are the slots the host reads with `?extensions=`.
+  const requested = formSlots.filter(
     (slot) =>
       discarded.has(wireOf(slot)) ||
       (!dropped.has(slot.module) &&
-        (slot.readPermission === undefined || hasPermission(slot.readPermission)) &&
         isVisible({ module: slot.module, ...(slot.requiredPermission === undefined ? {} : { requiredPermission: slot.requiredPermission }) })),
   );
+  const extensionModules = [...new Set(requested.map((slot) => slot.module))].sort();
+  // Issue #2099 — on an edit form a slot renders only when the host read served
+  // its module's key, as an object or `null`. An absent key means the platform
+  // did not serve it: off, not opted into `adminReads`, or guarded by an
+  // `adminReads` `readPermission` the operator lacks. The slot could then only
+  // show an empty value whose save would overwrite the stored one, so it is
+  // neither rendered nor submitted. Until the read answers (`extensions` not an
+  // object), the slot renders as before: a host passes `slotsReadOnly`, or the
+  // inline mode shows it loading. The contribution's own `readPermission` is
+  // deprecated and not read.
+  const served = (moduleId: string): boolean =>
+    mode === 'create' || options.extensions == null || Object.prototype.hasOwnProperty.call(options.extensions, moduleId);
+  const slots = requested.filter((slot) => discarded.has(wireOf(slot)) || served(slot.module));
   const slotByWire = new Map(slots.map((slot) => [wireOf(slot), slot]));
-  const extensionModules = [...new Set(slots.map((slot) => slot.module))].sort();
 
   // --- behaviours (masks and derivations; UI only) ----------------------------
   const behaviours = contributions.fieldBehaviours.filter(
@@ -465,10 +476,16 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     const permission = writePermissionOf(key);
     return options.readOnly === true || effectiveOf.get(key)?.readOnly === true || (permission !== undefined && !hasPermission(permission));
   };
-  const slotReadOnly = (slot: OwnedFieldContribution): boolean =>
-    options.readOnly === true ||
-    options.slotsReadOnly === true ||
-    (slot.writePermission !== undefined && !hasPermission(slot.writePermission));
+  // Issue #2099 — a slot's write permission is the one the server enforces: its
+  // module's `fieldSlotHook({ writePermissions })` code, served as
+  // `slotPermissions`. Never the contribution's deprecated `writePermission`,
+  // which nothing enforces: a field greyed out by it would be form-only access
+  // control, refused here while the API accepts the write.
+  const slotWritePermissionOf = new Map((effective?.slotPermissions ?? []).map((entry) => [entry.key, entry.writePermission]));
+  const slotReadOnly = (slot: OwnedFieldContribution): boolean => {
+    const permission = slotWritePermissionOf.get(wireOf(slot));
+    return options.readOnly === true || options.slotsReadOnly === true || (permission !== undefined && !hasPermission(permission));
+  };
 
   // --- writes ---------------------------------------------------------------------
   const masked = (key: string, next: unknown): unknown => {
