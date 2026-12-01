@@ -129,7 +129,8 @@ export class JoinRequestNotifications {
       subjectId: request.id,
       title: 'A request to join a company waits for an operator decision',
       titleMessage: { scope: 'organizations', key: 'notifications.joinRequestQueued.title' },
-      linkPath: `/organizations/${request.organizationId}`,
+      // WP-6 — the operator's queue, opened on this request (`contracts/admin-api.md` §3).
+      linkPath: `/organizations/join-requests?request=${request.id}`,
     });
   }
 

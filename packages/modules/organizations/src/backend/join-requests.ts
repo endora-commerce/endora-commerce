@@ -23,6 +23,7 @@ import {
   effectiveState,
   lazyPort,
   type ModuleContext,
+  type RequireAdminFactory,
   type SalesChannelMembershipPort,
   type SalesChannelResolutionPort,
   type SettingsReadPort,
@@ -47,6 +48,7 @@ import { JoinRequestPlacementService } from './services/join-request-placement.j
 import { JoinRequestService } from './services/join-request-service.js';
 import { JoinRequestViews } from './services/join-request-views.js';
 import { pendingJoinRequestCount, registerJoinRequestRoutes } from './routes.join-requests.js';
+import { registerAdminJoinRequestRoutes } from './routes.admin-join-requests.js';
 import { createJoinRequestTimeZoneValidator, joinRequestTimeZoneOf } from './services/join-request-time-zone.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import type { SalesRepAssignmentPort } from './services/sales-rep-assignment-service.js';
@@ -66,6 +68,7 @@ interface JoinRequestsCradle {
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly storefrontBaseUrl: string;
   readonly requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
+  readonly requireAdmin: RequireAdminFactory;
   readonly customerContextResolver: (req: FastifyRequest) => { customerAccountId: string; organizationId: string };
 }
 
@@ -209,6 +212,21 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
       organizationPermissions: () => lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
       requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
       resolveCustomerContext: (req) => cradle().customerContextResolver(req),
+    });
+    // WP-6 (`contracts/admin-api.md` §2) — the operator's queue.
+    await registerAdminJoinRequestRoutes(app, {
+      emFactory: () => cradle().emFactory(),
+      commandBus: () => cradle().commandBus,
+      approve: {
+        placements,
+        accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+        membership: () => lazyPort<MembershipPort>(ctx, 'membershipPort'),
+      },
+      placements,
+      views,
+      canSeeOrganization: (adminUserId, organizationId) =>
+        lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort').canSeeOrganization(adminUserId, organizationId),
+      requireAdmin: (permission) => async (req, reply) => cradle().requireAdmin(permission)(req, reply),
     });
   });
 

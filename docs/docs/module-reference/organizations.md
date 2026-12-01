@@ -65,9 +65,11 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `organizations:assign-sales-rep` | Assign sales representatives to organizations | — |
 | `organizations:change-tax-id` | Change a company organization's tax ID | `customers:read` |
 | `organizations:convert-to-company` | Convert personal organizations to companies | `customers:read` |
+| `organizations:decide-join-requests` | Approve and reject organization join requests | `organizations:read-join-requests` |
 | `organizations:manage-roles` | Manage organization roles | `organizations:read-roles` |
 | `organizations:manage-tax-id-scope` | Manage the tax-ID scope | `customers:read` |
 | `organizations:merge` | Merge duplicate organizations | `customers:read` |
+| `organizations:read-join-requests` | View organization join requests | `customers:read` |
 | `organizations:read-roles` | View organization roles | — |
 
 ## Command palette
@@ -78,6 +80,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `convert-personal-organization` | `/organizations/convert-to-company` | `organizations:convert-to-company` |
 | `merge-organizations` | `/organizations/merge` | `organizations:merge` |
 | `new-organization` | `/organizations/new` | `customers:manage` |
+| `open-organization-join-requests` | `/organizations/join-requests` | `organizations:read-join-requests` |
 | `open-organizations` | `/organizations` | `customers:read` |
 | `open-record-merges` | `/organizations/merges` | `organizations:merge` |
 | `open-registration-registry-lookup-settings` | `/settings` | `settings:read` |

@@ -644,6 +644,20 @@ export const manifest = defineModuleManifest({
       label: 'Merge duplicate organizations',
       requires: ['customers:read'],
     },
+    // `specs/191-membership-join-requests/` (`contracts/admin-api.md` §1) — the
+    // operator's queue of requests to join a company: reading it shows the
+    // registrant's name, e-mail and note, so it is its own grant; deciding moves
+    // an account into an Organization.
+    {
+      code: 'organizations:read-join-requests',
+      label: 'View organization join requests',
+      requires: ['customers:read'],
+    },
+    {
+      code: 'organizations:decide-join-requests',
+      label: 'Approve and reject organization join requests',
+      requires: ['organizations:read-join-requests'],
+    },
   ],
   settings,
   /**
@@ -680,6 +694,23 @@ export const manifest = defineModuleManifest({
       keywords: ['org', 'orgs', 'customer', 'organization'],
       keywordsKey: 'actions.openOrganizations.keywords',
       weight: 220,
+    },
+    // `specs/191-membership-join-requests/` (`contracts/admin-api.md` §3,
+    // Principle XVI) — the operator's join-request queue, under the code its
+    // route and its list enforce.
+    {
+      id: 'open-organization-join-requests',
+      labelKey: 'actions.openOrganizationJoinRequests.label',
+      descriptionKey: 'actions.openOrganizationJoinRequests.description',
+      icon: 'UserPlus',
+      targetRoute: '/organizations/join-requests',
+      // The screen opens on the queue's own list, not on the roster the
+      // `/organizations` prefix would suggest (issue #1088).
+      entryApiRoute: '/api/v1/admin/organization-join-requests',
+      requiredPermission: 'organizations:read-join-requests',
+      keywords: ['join', 'request', 'membership', 'registration', 'company', 'tax'],
+      keywordsKey: 'actions.openOrganizationJoinRequests.keywords',
+      weight: 170,
     },
     // Feature 154 — the deep link to *New organization*, gated on the code its
     // route and its write enforce.

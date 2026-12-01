@@ -145,7 +145,7 @@ describe('a request routed to the operator (T070)', () => {
 
     await h.notifications.submitted(REQUEST, { state: 'pending', routing: 'operator' });
 
-    expect(h.bell).toEqual([expect.objectContaining({ kind: 'organizations.join_request_queued', subjectId: REQUEST, linkPath: `/organizations/${TARGET}` })]);
+    expect(h.bell).toEqual([expect.objectContaining({ kind: 'organizations.join_request_queued', subjectId: REQUEST, linkPath: `/organizations/join-requests?request=${REQUEST}` })]);
     expect(h.sent).toEqual([]);
   });
 
