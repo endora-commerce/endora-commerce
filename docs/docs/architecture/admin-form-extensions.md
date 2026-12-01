@@ -65,8 +65,11 @@ Still in progress, and not on this page as working behaviour:
   accept validation, is open (#2088); see [Writes the check does not hold](#writes-not-held).
 - **The replacement pattern's projection by the platform** is ruled and not built (#2080); see
   [The replacement pattern](#replacement-pattern).
-- **A read-only *Form extensions* screen** under *Platform*, listing every declared form with its
-  overrides and slots, is specified and not built.
+- **The read-only *Form extensions* screen** (*Platform → Form extensions*, gated by
+  `platform.modules.read`) lists every declared form with its fields, the overrides each module
+  and the deployment declare, and the slot fields, switched-off modules included and marked. It
+  reads `GET /api/v1/admin/form-extensions`, a report that nothing renders from; the operator's
+  layout stays on *Form layout* (`specs/193-admin-form-extensions/` D-300.68).
 
 ## How the parts fit together {#how-it-fits-together}
 

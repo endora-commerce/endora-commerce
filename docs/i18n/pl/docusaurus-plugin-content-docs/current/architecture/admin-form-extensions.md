@@ -67,8 +67,12 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
   [Zapisy, których kontrola nie obejmuje](#writes-not-held).
 - **Rzutowanie we wzorcu zastąpienia wykonywane przez platformę** jest rozstrzygnięte, ale
   niezbudowane (#2080); zob. [Wzorzec zastąpienia](#replacement-pattern).
-- **Ekran tylko do odczytu** w sekcji *Platforma*, wymieniający każdy zadeklarowany
-  formularz z jego nadpisaniami i slotami, jest wyspecyfikowany i niezbudowany.
+- **Ekran tylko do odczytu *Rozszerzenia formularzy*** (*Platforma → Rozszerzenia formularzy*,
+  dostępny z uprawnieniem `platform.modules.read`) wymienia każdy zadeklarowany formularz z jego
+  polami, nadpisaniami deklarowanymi przez moduły i wdrożenie oraz polami slotów, także moduły
+  wyłączone, odpowiednio oznaczone. Czyta `GET /api/v1/admin/form-extensions`, raport, z którego
+  nic się nie renderuje; układ operatora pozostaje na ekranie *Układ formularzy*
+  (`specs/193-admin-form-extensions/` D-300.68).
 
 ## Jak części do siebie pasują {#how-it-fits-together}
 
