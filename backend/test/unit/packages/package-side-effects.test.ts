@@ -108,6 +108,9 @@ const PURE_CALLEES: ReadonlySet<string> = new Set([
   'Node.create',
   // A table lookup; its one other effect is a `console.warn` in dev builds.
   'resolveIcon',
+  // admin-kit's enum label map (#1434): returns an object of closures over the
+  // literal it is given, and registers nothing (193 WP-F's screen holds three).
+  'defineEnumLabels',
 ]);
 /** Array methods that build a new value from a literal list (their callbacks are not entered). */
 const PURE_ARRAY_METHODS: ReadonlySet<string> = new Set(['map', 'filter', 'join', 'flatMap', 'concat', 'slice']);

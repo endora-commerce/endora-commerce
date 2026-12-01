@@ -36,6 +36,7 @@ import { ModulesPage as PlatformModulesPage } from './modules/platform/ModulesPa
 import { ApiDescriptionPage } from './modules/platform/ApiDescriptionPage.js';
 import { CommandHooksPage } from './modules/platform/CommandHooksPage.js';
 import { PolicyPointsPage } from './modules/platform/PolicyPointsPage.js';
+import { FormExtensionsPage } from './modules/platform/FormExtensionsPage.js';
 import { ProfilePage } from './modules/profile/ProfilePage.js';
 
 function NotFoundPage(): ReactNode {
@@ -391,6 +392,11 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
         {/* `specs/188-policy-points/` FR-015 — the policy-point plan, kernel-served
             for the same reason: a point spans its owner and every contributor. */}
         <Route path="/platform/policy-points" element={<PolicyPointsPage />} />
+        {/* `specs/193-admin-form-extensions/` FR-072 — what every module and the
+            deployment declare about each admin form, switched-off modules
+            included: a form spans its owner and every module that overrides it,
+            so no module's presence decides it. */}
+        <Route path="/platform/form-extensions" element={<FormExtensionsPage />} />
         {/*
           `/settings`, `/settings/groups`, `/settings/cache` and `/settings/pwa`
           are declared by the modules that own them since feature 091's Phase 4

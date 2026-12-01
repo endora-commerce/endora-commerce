@@ -19,8 +19,10 @@ import {
   CommandOutboxRetryResponseSchema,
   EffectiveFormsResponseSchema,
   FORM_LAYOUT_CHANGED_CHANNEL,
+  FormExtensionsResponseSchema,
   type AdminModulePresenceResponse,
   type EffectiveFormsResponse,
+  type FormExtensionsResponse,
   type CommandHookPlanResponse,
   type CommandOutboxListResponse,
   type CommandOutboxRetryResponse,
@@ -460,6 +462,35 @@ export function registerEffectiveFormsRoutes(app: FastifyInstance, deps: Effecti
       }
       return response;
     },
+  );
+}
+
+export interface FormExtensionsAdminDeps {
+  registry: FormRegistry;
+  requireAdmin: RequireAdminFactory;
+}
+
+/**
+ * `specs/193-admin-form-extensions/` FR-072, D-300.68
+ * (`contracts/form-extensions-screen.md` §1) — the read behind
+ * `/platform/form-extensions`: every sealed form and what each module declares
+ * on it, switched-off modules listed and marked (`moduleEnabled`) rather than
+ * dropped. A report, not a rendering source: no form renders from it (FR-023).
+ *
+ * Behind `platform.modules.read`, as the interceptor and command-hook plans
+ * are, because it lists what switched-off modules declare. Every row is shipped
+ * code, so there is no write. No memo, `ETag` or cache header: the sealed
+ * model is frozen and presence is read live. It never reads the operator
+ * layer, and holds no tenant data.
+ */
+export function registerFormExtensionsAdminRoutes(app: FastifyInstance, deps: FormExtensionsAdminDeps): void {
+  app.get(
+    '/api/v1/admin/form-extensions',
+    {
+      preHandler: deps.requireAdmin('platform.modules.read'),
+      schema: { response: { 200: FormExtensionsResponseSchema } },
+    },
+    async (): Promise<FormExtensionsResponse> => deps.registry.formExtensions(),
   );
 }
 
