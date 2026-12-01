@@ -140,7 +140,11 @@ describe('the bare-core artefact', () => {
     // verdict does not apply — which is exactly why the boundary has to be here.
     expect(DIVERGENCE_REPORT.boundary.recorded.length).toBeGreaterThan(0);
     expect(DIVERGENCE_REPORT.boundary.notRecorded.length).toBeGreaterThan(0);
-    expect(DIVERGENCE_REPORT.boundary.runtimeOnly).toHaveLength(3);
+    // Five facts only the running platform knows: an extension package's
+    // interceptors and subscriptions, the operator's activation choices,
+    // whether each decoration applied, and, since spec 188 (FR-016), a granted
+    // package's policy participants and a chain's positions and overrides.
+    expect(DIVERGENCE_REPORT.boundary.runtimeOnly).toHaveLength(5);
   });
 
   it('carries no field the shape does not declare', () => {

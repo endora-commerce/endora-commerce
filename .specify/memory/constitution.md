@@ -1,9 +1,65 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 4.8.0 → 4.9.0
+Status: APPROVED by the owner on 2026-12-01 (Governance step 4), merged
+as PR #2097; first recorded as PROPOSED on 2026-11-30. Drafted for `specs/188-policy-points/` FR-020 (T034, WP-A, issue
+#1839, ruling D-295); chains from 4.8.0 as merged by PR #2091, per spec 178's
+R-A3 rule.
+
+Rationale: MINOR. Principle XV's bounded overridable surface gains one member,
+declared policy participants, with one paragraph stating its bounds:
+  - a participant takes part only in a decision its owning module declares as
+    a policy point, through the point's published contract; it returns a
+    verdict and never writes, and the owner applies the decision with its own
+    Command (XIII);
+  - a `chain` point runs its participants in origin tiers — core, then
+    installed packages, then the deployment, which has the last word — and,
+    within a tier, in the dependency graph's or the declared `policyOrder`'s
+    order; an unordered pair fails composition (XV's "no silent conflict");
+  - a third-party package takes part only under a per-point grant in the
+    deployment's committed declaration (D-295 item 5), which is the existing
+    "Trust follows origin" bullet applied to this point, not a new rule.
+A new member of a list the principle bounds is guidance materially expanded,
+which the versioning policy treats as MINOR. It is not MAJOR: nothing that
+complied with 4.8.0 stops complying.
+
+Modified sections:
+  - XV. Untouched Core & Per-Deployment Overlay: the "Bounded overridable
+    surface" bullet gains "declared policy participants" in its list and one
+    paragraph after the command-middleware sentences. Every other sentence of
+    4.8.0 is kept verbatim. "Trust follows origin" is reviewed and not edited:
+    its per-point grant sentence already covers a policy grant.
+  - XIII, XVII: reviewed and not edited. A participant cannot reach the
+    Command Bus or the EventBus, and is skipped while its module is off.
+
+Added sections:
+  - (none)
+
+Removed sections:
+  - (none)
+
+Templates / artifacts requiring alignment:
+  - ✅ .specify/templates/*: checked with grep. No template restates XV's
+       list of overridable seams.
+  - ✅ AGENTS.md: the XV summary ("a deployment customises through an
+       overlay module, never by editing core") stays true. Not edited.
+  - ✅ docs/docs/architecture/customisation-ladder.md and kernel.md
+       (+ Polish twins): rung 3b and the Policy points section (T035).
+  - ✅ specs/conventions/module-composition.md: a pointer to the seams (T035).
+
+Deferred items / TODOs:
+  - Resolves the item the 4.7.0 and 4.8.0 reports below carry: spec 188's
+    FR-020 XV amendment is this one, chained after 4.8.0. The reports below
+    are kept as they were written.
+
+--- The 4.8.0 report follows unchanged.
+
+SYNC IMPACT REPORT
+==================
 Version change: 4.7.0 → 4.8.0
-Status: PROPOSED on 2026-11-30, awaiting the owner's approval (Governance
-step 4). Drafted for `specs/187-side-table-extensions/` FR-071 (T056); chains
+Status: APPROVED by the owner on 2026-11-30 (Governance step 4): merged as
+PR #2091. First recorded as PROPOSED. Drafted for `specs/187-side-table-extensions/` FR-071 (T056); chains
 from 4.7.0 as merged by PR #2055, per spec 178's R-A3 rule.
 
 Rationale: MINOR. Two principles gain one statement each, written down for a
@@ -1372,14 +1428,21 @@ capability meant to be per-deployment overridable:
   `auditLogService`, `eventBus`, `emFactory`), and cross-cutting behaviour on Commands is
   contributed as declared command middleware.
 - **Bounded overridable surface (YAGNI).** The overridable surface is **services, routes, config,
-  declared command hooks, declared command middleware, declared form extensions, and whole new
-  modules**. A command hook
+  declared command hooks, declared command middleware, declared form extensions, declared policy
+  participants, and whole new modules**. A command hook
   runs only on an action its owning module declares hookable: a `beforeCommit` hook at a position
   the dependency graph — or the deployment's declared `commandHookOrder` — fixes, an `afterCommit`
   one after the Command commits. It extends the owner's write and never replaces it. Command
   middleware runs on every Command whose action matches its declared filter: `admit` before the
   Command does anything, which may only pass or refuse; `observe` after the run, read-only. It
-  never transforms a Command's input. A deployment needing new schema ships it from a module of
+  never transforms a Command's input. A policy participant takes part only in a decision its owning
+  module declares as a policy point, through the point's published contract: it returns a verdict
+  and never writes, and the owner combines the verdicts and applies the decision with its own
+  Command. A `chain` point runs its participants in origin tiers (core, then installed packages,
+  then the deployment, which has the last word), ordered within a tier by the dependency graph or
+  the deployment's declared `policyOrder`; two participants nothing orders fail composition. A
+  third-party package takes part only in a point the deployment grants it, per point, in its
+  committed declaration. A deployment needing new schema ships it from a module of
   its own (an overlay module or an installed module package) on one of three rungs: a **side
   table** the module owns, **declared extension columns** on an extensible table (Principle I), or
   a **variant the owning module provides**. Schema, entity or migration overrides of existing core
@@ -1906,4 +1969,4 @@ corrective issues for any drift.
 to constitutional weight lives in `README.md` and the generated project
 documentation site.
 
-**Version**: 4.8.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-11-30
+**Version**: 4.9.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-12-01

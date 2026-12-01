@@ -535,5 +535,7 @@
   "merge.warning.INVOICE_LEDGER_CLIENT_MAP_KEPT": "The invoice ledger's client mapping of the organization that stays is kept; the duplicate's mapping is listed, not moved.",
   "merge.conflict.CREDIT_LIMIT_MERGE_SURVIVOR_KEPT": "Both organizations have a credit limit. The limit of the organization that stays is kept.",
   "merge.warning.CREDIT_LIMIT_MERGE_OVER_LIMIT": "After the merge, the combined credit exposure will exceed the credit limit of the organization that stays.",
-  "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "The two organizations show prices differently. The setting of the organization that stays is kept."
+  "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "The two organizations show prices differently. The setting of the organization that stays is kept.",
+  "organizationPermissions.organizations.edit_custom_fields.label": "Edit the organization's additional fields",
+  "organizationPermissions.organizations.edit_custom_fields.description": "Change the values of the additional company fields the store lets buyers edit on their account."
 }

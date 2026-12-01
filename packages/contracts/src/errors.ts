@@ -914,6 +914,11 @@ export const ERROR_CODES = {
   /** A retry of a command outbox row that is not dead (176 P4): only a failed delivery can be retried. */
   COMMAND_OUTBOX_NOT_DEAD: 'COMMAND_OUTBOX_NOT_DEAD',
 
+  // Policy points (`specs/188-policy-points/` FR-022) — a policy evaluation the
+  // mechanism refused (a participant failed on a fail-closed point, or the
+  // decision was invalid or refused by its owner), so nothing was applied.
+  POLICY_EVALUATION_FAILED: 'POLICY_EVALUATION_FAILED',
+
   // Record merge (`specs/192-organization-merge/` data-model §6) — the
   // platform's merge mechanism, shared by every host type; `record-merge.ts`
   // documents each.

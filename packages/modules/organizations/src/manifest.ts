@@ -130,8 +130,10 @@ const settings = defineModuleSettingsManifest({
  * the Organization create and update, the member direct-create (the `customer`
  * create; its values are `customers`' values patch), the member profile update
  * (a `customer` update without values, which that values patch covers), the
- * invitation exemption, and the buyer input surface `organization.register` for
- * both groups. Read as a literal by the check: keep every entry a literal object.
+ * invitation exemption, the buyer input surface `organization.register` for
+ * both groups, and `organization.account` — the buyer's company page, where a
+ * member holding `organizations.edit_custom_fields` edits the Organization's
+ * open values. Read as a literal by the check: keep every entry a literal object.
  */
 export const customFieldWrites = [
   {
@@ -187,6 +189,16 @@ export const customFieldWrites = [
     body: 'registerOrganizationRequestSchema',
     at: 'firstUser.customFieldValues',
     test: 'backend/test/contract/organizations/register-custom-fields.contract.test.ts',
+  },
+  {
+    entityType: 'organization',
+    kind: 'buyer-input',
+    surface: 'organization.account',
+    method: 'PATCH',
+    path: '/api/v1/organizations/mine/custom-fields',
+    body: 'customerCustomFieldValuesRequestSchema',
+    at: 'values',
+    test: 'backend/test/contract/organizations/account-custom-fields.contract.test.ts',
   },
 ] satisfies CustomFieldWriteDeclaration[];
 
@@ -753,6 +765,25 @@ export const manifest = defineModuleManifest({
         { key: 'organizationName', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'reason', label: 'Rejection reason', sampleValue: 'Tax ID could not be verified.' },
       ],
+    },
+  ],
+  /**
+   * What a member's organization role may do with the Organization itself.
+   * The buyer vocabulary, granted by an Organization's administrator on the
+   * storefront, never an operator code.
+   *
+   * - `organizations.edit_custom_fields` gates the buyer's edit of the
+   *   Organization's custom fields open on `organization.account`
+   *   (`PATCH /api/v1/organizations/mine/custom-fields`,
+   *   `routes.custom-fields.ts`). Reading them stays open to every member. Not
+   *   a member default: the administrators hold it.
+   */
+  organizationPermissions: [
+    {
+      code: 'organizations.edit_custom_fields',
+      label: "Edit the organization's additional fields",
+      description: 'Change the values of the additional company fields the store lets buyers edit on their account.',
+      memberDefault: false,
     },
   ],
   /**

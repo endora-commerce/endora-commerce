@@ -150,6 +150,10 @@ export interface DivergenceEnvironment {
   readonly actionOwners: ReadonlyMap<string, string>;
   /** Field-set id → the module that declares it (193). */
   readonly fieldSetOwners: ReadonlyMap<string, string>;
+  /** Policy point id → its owner and combiner (188), from the generated index. */
+  readonly policyPoints: ReadonlyMap<string, { readonly owner: string; readonly combiner: 'chain' | 'commutative' }>;
+  /** The tree's core module ids (188): a grant naming one is `policy-grant-not-a-package`. */
+  readonly coreModules: ReadonlySet<string>;
   /** Files opened building all of the above — the run's `files`, half of it. */
   readonly filesRead: number;
   /** Every module source the walk opened — issue #215's floor, as its input. */
@@ -345,6 +349,7 @@ async function buildEnvironment(): Promise<DivergenceEnvironment> {
         id?: string;
         hookableActions?: ReadonlyArray<{ action: string }>;
         fieldSets?: ReadonlyArray<{ id: string }>;
+        policyPoints?: ReadonlyArray<{ id: string; combiner: 'chain' | 'commutative' }>;
       };
     }>;
   };
@@ -368,6 +373,19 @@ async function buildEnvironment(): Promise<DivergenceEnvironment> {
     for (const set of entry.manifest?.fieldSets ?? []) fieldSetOwners.set(set.id, moduleId);
   }
 
+  // `specs/188-policy-points/` FR-016 — who declares each policy point, with its
+  // combiner, from the same index: the owner a `policy-participant` or
+  // `policy-participant-grant` entry names. The core ids are what a grant may
+  // not name.
+  const policyPoints = new Map<string, { owner: string; combiner: 'chain' | 'commutative' }>();
+  const coreModules = new Set<string>();
+  for (const entry of index.DISCOVERED_MANIFESTS ?? []) {
+    const moduleId = entry.manifest?.id;
+    if (moduleId === undefined) continue;
+    coreModules.add(moduleId);
+    for (const point of entry.manifest?.policyPoints ?? []) policyPoints.set(point.id, { owner: moduleId, combiner: point.combiner });
+  }
+
   return {
     layout,
     owners,
@@ -376,6 +394,8 @@ async function buildEnvironment(): Promise<DivergenceEnvironment> {
     seams: moduleContextSeams(seamSource),
     actionOwners,
     fieldSetOwners,
+    policyPoints,
+    coreModules,
     filesRead: routeSources.length,
     moduleFiles,
     moduleIdOfFile: (file) => moduleOf(file, layout.hostResidentModules),
@@ -426,6 +446,10 @@ async function loadDeclaration(deployment: string | null): Promise<{
   commandMiddlewareOrder?: readonly string[] | undefined;
   // `specs/193-admin-form-extensions/` FR-051 — the `form-override-grant` entries.
   formOverrideGrants?:
+    | Readonly<Record<string, ReadonlyArray<{ moduleId: string; packageName: string; reason: string }>>>
+    | undefined;
+  // `specs/188-policy-points/` FR-016 — the `policy-participant-grant` entries.
+  policyParticipantGrants?:
     | Readonly<Record<string, ReadonlyArray<{ moduleId: string; packageName: string; reason: string }>>>
     | undefined;
 }> {
@@ -485,6 +509,8 @@ export async function renderDivergence(
       rootSupplied: shared.rootSupplied,
       actionOwners: shared.actionOwners,
       fieldSetOwners: shared.fieldSetOwners,
+      policyPoints: shared.policyPoints,
+      coreModules: shared.coreModules,
       declaration: await loadDeclaration(deployment),
       seams: shared.seams,
     },

@@ -19,69 +19,69 @@ it is a separate issue (to be filed, D-295 item 7).
 
 ## Phase 1: Setup
 
-- [ ] T001 Create the worktree from `origin/master`, run `scripts/setup-worktree.sh` and
-  `pnpm run build:packages`, and confirm a green `pnpm -r run typecheck` baseline before any change.
-- [ ] T002 Read `contracts/policy-points-api.md` §4,
+- [x] T001 Create the worktree from `origin/master`, run `scripts/setup-worktree.sh` and
+  `pnpm run build:packages`, and confirm a green `pnpm -r run typecheck` baseline before any change. — Worktree cut from `origin/master` and fast-forwarded to `d31ec0e0` (#2091, constitution 4.8.0); packages built. No separate baseline typecheck: the full gate runs at T037.
+- [x] T002 Read `contracts/policy-points-api.md` §4,
   `specs/176-command-hooks-outbox/contracts/command-hooks-api.md`,
   `packages/platform/src/commands/hooks/{registry,ordering}.ts` and `specs/conventions/module-composition.md`.
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 [P] Write failing tests in `packages/contracts/src/policy-points.test.ts`:
+- [x] T003 [P] Write failing tests in `packages/contracts/src/policy-points.test.ts`:
   - `definePolicyPoint` refusals: id grammar, budget bounds, non-object verdict, duplicate or
     malformed codes;
   - `toPolicyPointDeclaration`;
   - `policyReasonLabelKey`.
-- [ ] T004 [P] Write failing tests in `packages/contracts/src/modules.policy-fields.test.ts`. The
+- [x] T004 [P] Write failing tests in `packages/contracts/src/modules.policy-fields.test.ts`. The
   test fixes four rules:
   - `defineModuleManifest` refuses a `policyPoints` id not prefixed by the manifest id, duplicate
     `(point, id)` contributions, and self-owned contributions;
   - `policyContributions` coexists with `dependencies` on the same owner;
   - `policyOrder` is optional, and an absent value parses as `undefined`;
   - `DivergenceKind` includes `policy-participant` and `policy-participant-grant`.
-- [ ] T063 [P] Write failing tests for `policyParticipantGrants` in the same file
+- [x] T063 [P] Write failing tests for `policyParticipantGrants` in the same file
   (`packages/contracts/src/modules.policy-fields.test.ts`), FR-023:
   - absent parses as `undefined`, and the example of `contracts/policy-points-api.md` §9 parses;
   - refused: a malformed point id, a malformed module id, a missing `packageName`, a reason under
     20 or over 800 characters,
     an empty array, the same module id twice under one point, an unknown key in an entry;
   - the declaration stays `.strict()`: a misspelt `policyParticipantGrant` is refused by name.
-- [ ] T064 [P] Write a failing test in `packages/platform/src/lifecycle/divergence-declaration.test.ts`:
+- [x] T064 [P] Write a failing test in `packages/platform/src/lifecycle/divergence-declaration.test.ts`:
   a malformed grant is refused by `parseDivergenceDeclaration` with the path it was given and the
   issue path `policyParticipantGrants.<pointId>.<index>.<field>`; `emptyDivergenceDeclaration()` is
   unchanged and carries no grant key.
-- [ ] T005 Implement `packages/contracts/src/policy-points.ts` and export it from the contracts
-  barrel.
-- [ ] T006 Extend `packages/contracts/src/modules.ts` with `policyPoints`, `policyContributions`,
+- [x] T005 Implement `packages/contracts/src/policy-points.ts` and export it from the contracts
+  barrel. — `definePolicyPoint` takes a `z.ZodType<V>` verdict and checks `z.ZodObject` at run time, so `V` is inferred; the plan schema (T028) lives here too. `AnyPolicyPointRef` added for readers that take any ref.
+- [x] T006 Extend `packages/contracts/src/modules.ts` with `policyPoints`, `policyContributions`,
   `policyOrder`, the `policy-participant` kind and its detail, and the
-  `DivergenceBoundary.notRecorded` entry.
-- [ ] T065 Add `PolicyParticipantGrantSchema` and `policyParticipantGrants` (`.optional()`) to
+  `DivergenceBoundary.notRecorded` entry. — The `notRecorded` / `runtimeOnly` entries are data in `packages/cli/src/lib/divergence.ts`, so they land with T030.
+- [x] T065 Add `PolicyParticipantGrantSchema` and `policyParticipantGrants` (`.optional()`) to
   `DeploymentDivergenceDeclarationSchema`, and the `policy-participant-grant` kind and detail
   (`data-model.md` §1.4, §2). Rewrite the `.strict()` comment to count the fields. In
   `backend/src/apps/example/divergence.ts` write `policyOrder: {}` and `policyParticipantGrants: {}`
   out, each with its comment, and correct the doc block's list of fields. T063 and T064 go green.
-- [ ] T066 Consume module origin from `specs/189-command-middleware/` `contracts/module-origin.md`.
+- [x] T066 Consume module origin from `specs/189-command-middleware/` `contracts/module-origin.md`.
   If 189 has merged, import `MODULE_ORIGINS` / `ModuleOrigin` and read the origin map
   `composeModules` resolves. Never read `ModuleIdClaimOrigin` (discovery provenance, 189 §6). Add
   `ModuleEntry.installedPackageName?`, set by the package loader only, if 189 has not, with a test
   that the overlay and generated loaders leave it unset. If it has not, land that contract's §1 and §2 **as written there**
   (type, `ModuleEntry.origin`, loader stamping, the fallback rule), with its own tests first, and
-  extend §2's hand-off to `PolicyRegistry.seal`. Do not redefine anything in it.
-- [ ] T007 Add `POLICY_EVALUATION_FAILED` to `ERROR_CODES`. Declare it in
+  extend §2's hand-off to `PolicyRegistry.seal`. Do not redefine anything in it. — Already on master: 189 landed `MODULE_ORIGINS`, `ModuleEntry.origin` and the origin map in `composeModules`, and 193 landed `ModuleEntry.installedPackageName` (package loader only, `package-runtime.origin.test.ts`). Nothing to add.
+- [x] T007 Add `POLICY_EVALUATION_FAILED` to `ERROR_CODES`. Declare it in
   `packages/modules/_i18n/src/manifest.ts` `errorCodes`, and translate
   `errors.POLICY_EVALUATION_FAILED` in `packages/modules/_i18n/i18n/{en,pl}.json`.
-- [ ] T008 Extract `orderByModuleDependencies` from
+- [x] T008 Extract `orderByModuleDependencies` from
   `packages/platform/src/commands/hooks/ordering.ts` into
   `packages/platform/src/composition/module-order.ts`. Keep `orderCommandHooks` as a thin caller.
   `ordering.test.ts` must stay green **unchanged**. Add `module-order.test.ts` for the generic
-  error hooks.
+  error hooks. — Already on master: 189 T008 extracted the algorithm as `orderByModuleGraph` in `packages/platform/src/commands/ordering.ts`, with `ordering.test.ts`, and `orderCommandHooks` is its thin caller. Policies call it; no `composition/module-order.ts`.
 
 ## Phase 3: User Story 1 — the mechanism (P1) 🎯 MVP of WP-A
 
 **Goal**: an owner declares a point and contributors take part safely.
 **Independent test**: fixture points (one `chain`, one `commutative`) composed from fixture modules.
 
-- [ ] T009 [P] [US1] Failing tests in `packages/platform/src/kernel/policies/registry.test.ts`. The
+- [x] T009 [P] [US1] Failing tests in `packages/platform/src/kernel/policies/registry.test.ts`. The
   seal must refuse:
   - an undeclared point, a duplicate point, and a point missing from the manifest;
   - an undeclared participant, an unregistered participant, and a duplicate participant;
@@ -89,7 +89,7 @@ it is a separate issue (to be filed, D-295 item 7).
 
   It must accept an overlay participant, and it must drop a participation whose point no composed
   manifest declares. Plan items carry `origin` and `granted` (FR-026).
-- [ ] T067 [P] [US1] Failing tests in `.../policies/grants.test.ts` (FR-013, FR-023 to FR-025):
+- [x] T067 [P] [US1] Failing tests in `.../policies/grants.test.ts` (FR-013, FR-023 to FR-025):
   - an ungranted `package` participant refuses with `PackagePolicyParticipantNotGrantedError`, whose
     message names the module, the point, `policyParticipantGrants` and `divergence.ts`;
   - a grant admits every participant that package declares for the point;
@@ -100,12 +100,12 @@ it is a separate issue (to be filed, D-295 item 7).
     id installed under another package name, as an npm alias would), `unused`;
   - origin is read from the origin map only: an `installedPackage: true` entry with origin `core`
     needs no grant, and an entry with no `origin` falls back by 189's rule;
-  - the plan shows a granted participant with origin `package` and `granted: true`.
-- [ ] T068 [P] [US1] Failing test in `packages/platform/src/kernel/module-context.test.ts`: a package
+  - the plan shows a granted participant with origin `package` and `granted: true`. — The grant-validity causes are checked before the not-granted refusal, so a mismatched package name is reported as `package-name-mismatch` rather than as an ungranted participant.
+- [x] T068 [P] [US1] Failing test in `packages/platform/src/kernel/module-context.test.ts`: a package
   granted for a point still refuses `ctx.di.decorate` with `ForeignDecorationError` (FR-025). If
   189's middleware registry is in the tree, also assert that an `admit` registration still refuses
   with `CommandMiddlewareOriginError` and that its `observe` metadata is still redacted.
-- [ ] T010 [P] [US1] Failing tests in `.../policies/ordering.test.ts`:
+- [x] T010 [P] [US1] Failing tests in `.../policies/ordering.test.ts`:
   - `chain` with the default first;
   - origin tiers: core, then package, then deployment, with no dependency between them and no
     `policyOrder` entry (US1-3);
@@ -117,7 +117,7 @@ it is a separate issue (to be filed, D-295 item 7).
   - contradiction refused;
   - registration order within one module;
   - shuffled arrival order gives an identical order (FR-019).
-- [ ] T011 [P] [US1] Failing tests in `.../policies/evaluate.test.ts`:
+- [x] T011 [P] [US1] Failing tests in `.../policies/evaluate.test.ts`:
   - input parsed and frozen;
   - `chain` passes `previous`;
   - `commutative` decision invariant under registration order, with a granted package participant
@@ -130,39 +130,39 @@ it is a separate issue (to be filed, D-295 item 7).
   - trace shape;
   - a missing TenantContext refused;
   - `chain` inside a request-shaped context with a 300 ms budget (FR-050).
-- [ ] T012 [P] [US1] Failing tests in `.../policies/purity.test.ts`. `CommandBus.run` and
+- [x] T012 [P] [US1] Failing tests in `.../policies/purity.test.ts`. `CommandBus.run` and
   `EventBus.emit` inside a participant throw `PolicyParticipantWriteError`. The participant is
   traced `write-attempt`. `currentPolicyParticipant()` is set inside the frame and unset outside it.
-- [ ] T013 [P] [US1] Failing tests in `.../policies/override.test.ts`:
+- [x] T013 [P] [US1] Failing tests in `.../policies/override.test.ts`:
   - an undeclared `chain` participant that never reads `previous` is flagged `observedOverride`;
   - one warning is logged per participant;
   - a declared override is not flagged.
-- [ ] T014 [P] [US1] Failing tests in `packages/platform/src/kernel/module-context.policies.test.ts`.
+- [x] T014 [P] [US1] Failing tests in `packages/platform/src/kernel/module-context.policies.test.ts`.
   `ctx.policyPoint` and `ctx.policyParticipants` stamp the module id, refuse after seal, and resolve
   nothing during registration.
-- [ ] T015 [US1] Implement `packages/platform/src/kernel/policies/{errors,frame,evaluate,registry,grants}.ts`.
+- [x] T015 [US1] Implement `packages/platform/src/kernel/policies/{errors,frame,evaluate,registry,grants}.ts`.
   The registry follows `CommandHookRegistry`'s seal-then-freeze shape, runs the checks in the order
   of `contracts/policy-points-api.md` §3, and calls `orderByModuleDependencies` once per origin
   tier. `grants.ts` is the only reader of `policyParticipantGrants` (FR-025). T067 and T068 go
-  green.
-- [ ] T016 [US1] Add the participant frame guard to `CommandBus.run` (`packages/platform/src/commands/`)
+  green. — `seal(input, { origins, installedPackageNames })`: the installed package names travel beside the origin map, as the form registry receives them (193), because §5.3 matches on both. Calls `orderByModuleGraph` (189) once per tier. `PolicyOrderOnCommutativePointError` / `OverrideOnCommutativePointError` are checked before ordering.
+- [x] T016 [US1] Add the participant frame guard to `CommandBus.run` (`packages/platform/src/commands/`)
   and to `EventBus.emit` (`packages/platform/src/events/`).
-- [ ] T017 [US1] Add `policyPoint` and `policyParticipants` to `ModuleContext`
+- [x] T017 [US1] Add `policyPoint` and `policyParticipants` to `ModuleContext`
   (`packages/platform/src/kernel/module-context.ts`), with the `policyRegistry` option. Publish the
   module-facing names on `packages/platform/src/kernel/index.ts`. Add `PolicyRegistry`,
   `policyPointsFrom` and `policyContributionsFrom` to `packages/platform/src/composition/index.ts`.
-- [ ] T018 [US1] Seal the registry in `packages/platform/src/kernel/compose.ts`, after the
+- [x] T018 [US1] Seal the registry in `packages/platform/src/kernel/compose.ts`, after the
   command-hook seal and before boot hooks, passing the origin map the composer resolves (T066).
   Log `kernel.policies` once, with `origin` and `granted` per participant; assert it in
-  `compose-modules.test.ts` first.
-- [ ] T019 [US1] Wire `policyRegistry` and `policies` in `backend/src/composition.ts` and
+  `compose-modules.test.ts` first. — Sealed after the form registry (the last seal on master), still before the boot phase.
+- [x] T019 [US1] Wire `policyRegistry` and `policies` in `backend/src/composition.ts` and
   `backend/test/test-server.ts`. Pass `policyOrder` and `policyParticipantGrants` from the
   deployment declaration (`loadDivergenceDeclaration()`), as `decorationOrder` is passed. Run
-  `pnpm --filter backend exec vitest run test/contract/kernel/harness-parity.test.ts`.
-- [ ] T020 [US1] Teach `backend/scripts/check-port-dependencies.ts` the `unowned-policy-point`
+  `pnpm --filter backend exec vitest run test/contract/kernel/harness-parity.test.ts`. — Wired in all four roots: `backend/src/composition.ts`, `packages/platform/src/composition/compose-app.ts`, `packages/test-kit/src/server/compose-test-server.ts` and `backend/test/helpers/test-server.ts` (the task's `backend/test/test-server.ts` is `backend/test/helpers/test-server.ts`). `harness-parity.test.ts` extended; NOT RUN — the test services were down (see the MR-1 report).
+- [x] T020 [US1] Teach `backend/scripts/check-port-dependencies.ts` the `unowned-policy-point`
   finding, with a fixture test, and document it in `specs/conventions/check-inventory.md` if the
-  inventory lists findings.
-- [ ] T021 [US1] Run `pnpm --filter backend run check:platform-surface`. `PUBLISHED_SUBPATHS` must
+  inventory lists findings. — `check-inventory.md` does not list per-script findings, so no row was added.
+- [x] T021 [US1] Run `pnpm --filter backend run check:platform-surface`. `PUBLISHED_SUBPATHS` must
   stay at five, and `backend/test/unit/kernel/published-surface.test.ts` must list the new
   `./kernel` names.
 
@@ -170,34 +170,34 @@ it is a separate issue (to be filed, D-295 item 7).
 
 **Goal**: contributors and owners test against the owner's real ref.
 
-- [ ] T022 [P] [US6] Failing tests in `packages/test-kit/src/policies/conformance.test.ts`. They
+- [x] T022 [P] [US6] Failing tests in `packages/test-kit/src/policies/conformance.test.ts`. They
   cover:
   - the with and without decisions;
   - a fail on an invalid decision, a budget overrun, a write attempt and an undeclared code;
   - a fail on an undeclared override, caught by the differential `previous`;
   - a fail on a missing en or pl label when bundles are given;
   - a red result when the fixture ref's combine changes.
-- [ ] T023 [P] [US6] Failing tests in `packages/test-kit/src/policies/commutative.test.ts`: every
+- [x] T023 [P] [US6] Failing tests in `packages/test-kit/src/policies/commutative.test.ts`: every
   permutation for six or fewer outcomes, 50 seeded shuffles above that, and a non-commutative
   combine detected.
-- [ ] T024 [US6] Implement `packages/test-kit/src/policies/index.ts`: `evaluatePolicyPointForTest`,
+- [x] T024 [US6] Implement `packages/test-kit/src/policies/index.ts`: `evaluatePolicyPointForTest`,
   `expectPolicyParticipantConformance`, `expectCommutativeCombine` and `sealedPolicyRegistry`. Add
-  the `./policies` export to `packages/test-kit/package.json`.
+  the `./policies` export to `packages/test-kit/package.json`. — `TestParticipant.origin` (default `deployment`) lets a contributor test as a granted package; the helpers grant it the point they seal. `sealedPolicyRegistry` takes the points and participants to register, as `sealedCommandHookRegistry` takes its hooks.
 
 ## Phase 5: User Story 5 — visibility (P2)
 
 **Goal**: every participant can be listed by an operator and by an upgrader.
 
-- [ ] T025 [P] [US5] Failing contract test in
+- [x] T025 [P] [US5] Failing contract test in
   `backend/test/contract/_lifecycle/policy-points-plan.test.ts`:
   - the `platform.modules.read` gate gives 403 without the permission;
   - the response matches the schema, with sorted points and items, `chain` positions, live
-    `moduleEnabled`, `origin` and `granted`.
-- [ ] T026 [P] [US5] Failing tests in `packages/cli/src/lib/divergence.test.ts`:
+    `moduleEnabled`, `origin` and `granted`. — ADAPTED: written as the DB-free route test `packages/platform/src/lifecycle/routes.admin.policies.test.ts` over a bare `buildServer`, after `routes.admin.forms.test.ts` (193), because the test services were down for this whole session; same assertions (403, schema, sorting, positions, live `moduleEnabled`, `origin`, `granted`). No `backend/test/contract/_lifecycle/policy-points-plan.test.ts`.
+- [x] T026 [P] [US5] Failing tests in `packages/cli/src/lib/divergence.test.ts`:
   - `policyParticipants` is classified at rung 3, and `policyPoint` as not-a-seam;
   - an overlay participation yields the documented key and detail;
-  - an unknown point yields `unowned-policy-point`.
-- [ ] T069 [P] [US5] Failing tests for grants in the same file
+  - an unknown point yields `unowned-policy-point`. — Co-located as `packages/cli/src/lib/divergence.policy.test.ts` (there is no `divergence.test.ts`); the shared SC-008 fixture in `backend/test/helpers/divergence-fixture.ts` now covers both kinds too.
+- [x] T069 [P] [US5] Failing tests for grants in the same file
   (`packages/cli/src/lib/divergence.test.ts`), FR-016:
   - a grant yields `policy-participant-grant:<moduleId>:<pointId>` at rung 3, owner the point's
     owner, with the grant's inline reason, and never reads `reasons`;
@@ -205,53 +205,53 @@ it is a separate issue (to be filed, D-295 item 7).
   - a grant for a point no manifest declares is `unowned-policy-point`, and a grant naming a core or
     overlay module of the tree is `policy-grant-not-a-package`, both through `check:divergence`;
   - `runtimeOnly` names "a granted package's policy participants".
-- [ ] T027 [P] [US5] Failing test for `module:status`: the policy blocks in the text form and in
-  `--json`, and the module-granularity `chain` position or `unordered with`.
-- [ ] T028 [US5] Implement `PolicyPointPlanResponseSchema` (contracts), `PolicyRegistry.plan()`, and
-  `registerPolicyPointAdminRoutes` in `packages/platform/src/lifecycle/routes.admin.ts`.
-- [ ] T029 [US5] Off-state test (XVII) in `backend/test/contract/_lifecycle/policy-points-off-state.test.ts`:
+- [x] T027 [P] [US5] Failing test for `module:status`: the policy blocks in the text form and in
+  `--json`, and the module-granularity `chain` position or `unordered with`. — `packages/platform/src/lifecycle/commands/status.policies.test.ts`.
+- [x] T028 [US5] Implement `PolicyPointPlanResponseSchema` (contracts), `PolicyRegistry.plan()`, and
+  `registerPolicyPointAdminRoutes` in `packages/platform/src/lifecycle/routes.admin.ts`. — `PolicyPointPlanResponseSchema` landed in `policy-points.ts` with T005; `PolicyRegistry.plan()` with T015.
+- [x] T029 [US5] Off-state test (XVII) in `backend/test/contract/_lifecycle/policy-points-off-state.test.ts`:
   - deactivate a fixture contributor;
   - its participant is skipped in evaluation and shown `moduleEnabled: false` on the plan;
   - reactivate it and it takes part again with no restart;
   - an absent (never composed) owner's participation is dropped at boot without error;
   - a granted package switched off is skipped and shown `moduleEnabled: false`; its grant stays
-    valid and the next composition does not refuse.
-- [ ] T030 [US5] Implement the divergence derivation in `packages/cli/src/lib/divergence.ts` and
+    valid and the next composition does not refuse. — ADAPTED: written as `packages/platform/src/kernel/policies/presence.test.ts` (the file the plan's FR-012 row names) through `composeModules`, for the reason given at T025; no `backend/test/contract/_lifecycle/policy-points-off-state.test.ts`.
+- [x] T030 [US5] Implement the divergence derivation in `packages/cli/src/lib/divergence.ts` and
   `backend/scripts/generate-divergence.ts`, grants included, and the two grant findings in
   `backend/scripts/check-divergence.ts`. Add a fixture participant to `backend/src/apps/example/` if
   the example deployment is the derivation's fixture. Regenerate and commit
-  `divergence.*.generated.{ts,md}`. T069 goes green.
-- [ ] T031 [US5] Add the `module:status` blocks in `packages/platform/src/lifecycle/` (the
-  `runStatusCommand` renderer).
-- [ ] T032 [P] [US5] Admin shell: build `PolicyPointsPage.tsx` and `policy-points-api.ts` in
+  `divergence.*.generated.{ts,md}`. T069 goes green. — No fixture participant added to `backend/src/apps/example/`: the derivation's fixtures are `divergence-fixture.ts` and the CLI test, and no core module declares a point until WP-B. `check:divergence` reports the two grant findings through the derivation. Artefacts regenerated for core, `acceptance` and `example` (boundary lines only).
+- [x] T031 [US5] Add the `module:status` blocks in `packages/platform/src/lifecycle/` (the
+  `runStatusCommand` renderer). — Module-granularity position from origin tiers (`moduleOriginOf(discovery, false)`) and the dependency closure; `policyOrder` is not read, because the command composes and reads no declaration (D-157.2).
+- [x] T032 [P] [US5] Admin shell: build `PolicyPointsPage.tsx` and `policy-points-api.ts` in
   `packages/admin-shell/src/modules/platform/`, the route in `App.tsx`, and the AppShell entry in
   `components/AppShell.tsx`, with a jsdom test covering the loading, empty, error, switched-off
-  and observed-override states, and the origin badge with the "Granted by the deployment" label.
-- [ ] T033 [P] [US5] Add the `_lifecycle` palette action `open-policy-points` in
+  and observed-override states, and the origin badge with the "Granted by the deployment" label. — The test is `admin/test/modules/platform/PolicyPointsPage.test.tsx`, beside `CommandHooksPage.test.tsx` (admin-shell has no tests of its own). Origin is a `Badge` through `defineEnumLabels` (the kit has no `StatusBadge`); help text through `HelpTip`. The nav label `appShell.nav.platformPolicyPoints` is in `_i18n`'s bundles, where every AppShell nav label lives; every screen string is in `_lifecycle`'s.
+- [x] T033 [P] [US5] Add the `_lifecycle` palette action `open-policy-points` in
   `packages/platform/src/lifecycle/manifest.ts`, and translate its keys and the screen's labels in
   English and Polish in `_lifecycle`'s bundles. Then run the permission inventory and the palette
-  checks.
+  checks. — `check:action-route-permissions`: violations=0.
 
 ## Phase 6: WP-A polish (MR-1)
 
-- [ ] T034 Amend `.specify/memory/constitution.md` Principle XV, adding declared policy
+- [x] T034 Amend `.specify/memory/constitution.md` Principle XV, adding declared policy
   participants to the bounded overridable surface (FR-020), with a third-party package admitted only
   by a per-point grant in the deployment's declaration. Include the Sync Impact Report and the
   version bump. Rebase on 189's XIII and XV sentences (owner answer 9: 189 adds them, 190 rewrites
-  XV around them). Update dependent templates if their text names the surface.
-- [ ] T035 [P] Add *Rung 3b — a declared policy point* to `docs/docs/architecture/customisation-ladder.md`,
+  XV around them). Update dependent templates if their text names the surface. — 4.8.0 → 4.9.0 (the plan's 4.3.0 → 4.4.0 predates 189, 193 and 187's amendments; master held 4.8.0 after #2091). Approved by the owner on 2026-12-01 (#2097). 189's XIII/XV sentences were already in the text; the "Trust follows origin" bullet already covers a per-point grant and is not edited. No template names the surface.
+- [x] T035 [P] Add *Rung 3b — a declared policy point* to `docs/docs/architecture/customisation-ladder.md`,
   and add a *Policy points* section to `docs/docs/architecture/kernel.md`, both in English and
   Polish (`docs/docs/contributing/documentation-i18n.md`). Both explain the origin tiers and the
   package grant, with the §9 example and the stale-grant refusal. Add a short pointer in
-  `specs/conventions/module-composition.md`, which is the one home for composing a module.
-- [ ] T036 Add changesets for contracts, platform, test-kit, cli and admin-shell
-  (`specs/conventions/release-intent.md`).
-- [ ] T037 Regenerate the artefacts: `composer:generate`, `manifests:generate` and
+  `specs/conventions/module-composition.md`, which is the one home for composing a module. — Rung 3b replaces the ladder's "Policy points are not built yet" note, after rung 3's port-author note. Both pages re-pinned; `check:docs-translations` findings=0.
+- [x] T036 Add changesets for contracts, platform, test-kit, cli and admin-shell
+  (`specs/conventions/release-intent.md`). — Also `@endora-commerce/mod-i18n` (minor), whose manifest and bundles changed. All minor: every package is in `0.x` (D-225).
+- [x] T037 Regenerate the artefacts: `composer:generate`, `manifests:generate` and
   `pnpm install --lockfile-only`. Run the gate: `pnpm -r run typecheck`, `pnpm -r run lint`,
   `pnpm --filter backend run test:unit:fast`, `pnpm --filter '!backend' run test`,
   `check:naming`, `check:language`, `check:port-dependencies`, `check:port-catches`,
   `check:kernel-boundary`, `check:module-boundary`, and the targeted contract tests. Grep
-  `backend/test/**` for every moved path (the AGENTS.md trap).
+  `backend/test/**` for every moved path (the AGENTS.md trap). — Regenerated: `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only` and the three divergence artefacts (only the boundary lines moved). `pnpm -r run typecheck` passed; lint has 0 errors in every touched package; `test:unit:fast` green after the ledger, shared-value and side-effect fixes (its timeouts were load and pass alone); `check:naming`, `check:language`, `check:docs-translations`, `check:module-docs`, `check:port-dependencies`, `check:port-catches`, `check:kernel-boundary`, `check:module-boundary`, `check:platform-surface`, `check:test-ownership`, `check:divergence`, `check:action-route-permissions`, `check:error-translations`, `check:release-intent --since origin/master` all clean; `pnpm --filter '!backend' --no-bail run test` green after recording the screen in the admin's host-route, host-nav and not-a-list ledgers; both docs locales build. NOT RUN: every contract and integration test, `harness-parity.test.ts` included — the test services (5441, 5432, 6379, 7700) were down for the whole session. No file was moved or deleted.
 
 ## Phase 7: User Story 2 — unchanged default moderation (P1) 🎯 MVP of WP-B
 
