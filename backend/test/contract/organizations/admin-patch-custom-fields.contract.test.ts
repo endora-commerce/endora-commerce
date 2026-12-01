@@ -13,7 +13,7 @@ import {
 /**
  * `PATCH /api/v1/admin/organizations/:id` runs as one Command,
  * `organization.admin_patch`, whose custom-field step is the one
- * `organizationCustomFieldWritePort` runs (`applyCustomFieldMerge`). What an
+ * `organizationCommandPort.setCustomFieldValues` runs (`applyCustomFieldMerge`). What an
  * operator sees is unchanged — the 422 shape, the 409 on a stale
  * `expectedUpdatedAt`, the fields it accepts, one audit entry per PATCH — and
  * what changed is underneath: the write and its entry share one transaction on

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  type CustomerAccountMemberWritePort,
+  type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -30,7 +30,8 @@ export interface EmailVerificationAccountPorts {
    * only coherent answer for a flow whose whole subject is an account.
    */
   read: CustomerAccountReadPort;
-  write: CustomerAccountMemberWritePort;
+  /** The verification stamp (`customerAccountCommandPort.markEmailVerified`). */
+  write: Pick<CustomerAccountCommandPort, 'markEmailVerified'>;
 }
 
 /**
@@ -125,7 +126,7 @@ export class EmailVerificationService {
     // join path's one awaits verification on a channel closed to private
     // registration, and an approval, not the address, moves its person out
     // (`specs/191-membership-join-requests/` R-11, R-26).
-    await this.accounts.write.markEmailVerified(customer.id, now);
+    await this.accounts.write.markEmailVerified(customer.id, { verifiedAt: now });
     token.consumedAt = now;
     if (this.auditLog) {
       recordAuditFromContext(this.auditLog, em, {

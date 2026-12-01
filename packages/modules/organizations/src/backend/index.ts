@@ -33,10 +33,8 @@ import type {
   DictionaryValidator,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
-  OrganizationCustomFieldWritePort,
   OrganizationDetailsPort,
   OrganizationCommandPort,
-  OrganizationWritePort,
   OrganizationInheritancePort,
   OrganizationPermissionPort,
   OrganizationRestrictionPort,
@@ -87,8 +85,6 @@ import {
   OrganizationDetailsService,
   toOrganizationRecord,
 } from './services/organization-details-port.js';
-import { OrganizationCustomFieldWriteService } from './services/organization-custom-field-write-port.js';
-import { OrganizationWriteService } from './services/organization-write-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
 import { OrganizationRestrictionService } from './services/organization-restriction-service.js';
@@ -879,10 +875,6 @@ export function registerModule(ctx: ModuleContext): void {
               ctx,
               'customerAccountReadPort',
             ),
-            customerAccountWrite: lazyPort<CustomerAccountMemberWritePort>(
-              ctx,
-              'customerAccountMemberWritePort',
-            ),
             // `specs/176-command-hooks-outbox/` FR-002 — registration's first
             // account, a child Command of `organization.register`.
             customerAccountCommands: lazyPort<CustomerAccountMemberCommandPort>(
@@ -1018,8 +1010,9 @@ export function registerModule(ctx: ModuleContext): void {
    * aggregate's write port, for server code (an ERP, an overlay, a policy):
    * each method runs the Command the admin route for the operation runs. The
    * conversion and the tax-ID correction were its first two methods
-   * (`specs/177-tax-id-scope/`). The narrow `organizationWritePort` and
-   * `organizationCustomFieldWritePort` below delegate to it.
+   * (`specs/177-tax-id-scope/`). It replaced the narrow
+   * `organizationWritePort` and `organizationCustomFieldWritePort`, removed in
+   * 0.114.0.
    */
   ctx.di.providePort<OrganizationCommandPort>(
     'organizationCommandPort',
@@ -1139,46 +1132,6 @@ export function registerModule(ctx: ModuleContext): void {
       registry.register({ ownerModuleId: 'organizations', eventType });
     }
   });
-
-  /**
-   * The server-side custom-field write — for a subscriber on
-   * `organization.registered.v1`, an overlay or an integration worker, which
-   * otherwise had the admin HTTP API or a native UPDATE of this module's table.
-   * A port of its own beside the read model above, which stays read-only; the
-   * semantics (the caller's merge and validation, one Command, the ambient
-   * actor) are on `OrganizationCustomFieldWritePort` in the contracts.
-   */
-  ctx.di.providePort<OrganizationCustomFieldWritePort>(
-    'organizationCustomFieldWritePort',
-    ctx
-      // Deprecated since 0.113.0: delegates to the aggregate port (186 T031).
-      .asFunction(() => new OrganizationCustomFieldWriteService(lazyPort<OrganizationCommandPort>(ctx, 'organizationCommandPort')))
-      .singleton(),
-  );
-
-  /**
-   * Issue #1029 — find, create and update an Organization's identity and
-   * contact fields from another module (an ERP or CRM connector), which
-   * otherwise had the admin HTTP API or a native write to this module's table.
-   * A port of its own beside the read model above, which stays read-only; the
-   * semantics (two Commands, the ambient actor, typed refusals) are on
-   * `OrganizationWritePort` in the contracts.
-   */
-  ctx.di.providePort<OrganizationWritePort>(
-    'organizationWritePort',
-    ctx
-      .asFunction(
-        ({ emFactory }: OrganizationsCradle) =>
-          new OrganizationWriteService({
-            // Deprecated since 0.113.0: `create` and `update` delegate to the
-            // aggregate port (186 T031).
-            commands: lazyPort<OrganizationCommandPort>(ctx, 'organizationCommandPort'),
-            // The read model's own tax-ID lookup: one answer for both ports.
-            lookup: new OrganizationDetailsService(emFactory),
-          }),
-      )
-      .singleton(),
-  );
 
   /**
    * Feature 075, Phase P — the personal-organization provisioner `customers`

@@ -66,7 +66,7 @@ function versionConflict(currentVersion: number | null): HttpError {
 /**
  * `organization.update` — an Organization's identity and contact fields (name,
  * legal name, VAT status, registered address, order-confirmation e-mails), the
- * Command behind `organizationWritePort.update` (issue #1029, Principle XIII).
+ * Command behind `organizationCommandPort.update` (issue #1029, Principle XIII).
  *
  * Only a live Organization is writable: an id that is not a uuid, an unknown id
  * and a soft-deleted row are all `404 NOT_FOUND`. An `expectedVersion` the row

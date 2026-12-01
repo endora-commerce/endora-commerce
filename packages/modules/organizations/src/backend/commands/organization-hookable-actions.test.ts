@@ -32,7 +32,6 @@ import type { Organization } from '../entities/organization.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import { ORGANIZATION_AUDIT_KEYS } from '../services/organization-audit-state.js';
 import { OrganizationCommandService } from '../services/organization-command-port.js';
-import { OrganizationCustomFieldWriteService } from '../services/organization-custom-field-write-port.js';
 import { makeAdminPatchOrganizationCommand } from './admin-patch-organization.command.js';
 import { makeChangeTaxIdCommand } from './change-tax-id.command.js';
 import { makeConvertToCompanyCommand } from './convert-to-company.command.js';
@@ -329,13 +328,11 @@ describe('organization.set_custom_field_values is hookable', () => {
   });
 });
 
-describe('organizationCustomFieldWritePort forwards extension input (architect ruling on #1055, Q2)', () => {
+describe('organizationCommandPort.setCustomFieldValues forwards extension input (architect ruling on #1055, Q2)', () => {
   it("hands a claimed key to its module's hook through the port", async () => {
     const recording = recordingCommandHooks();
     const h = harness([{ moduleId: 'acme_erp', entries: [recording.on(ORG.setCustomFieldValues)] }]);
-    const port = new OrganizationCustomFieldWriteService(
-      new OrganizationCommandService({ commandBus: h.bus as never, accounts: { listByOrganization: async () => [] } }),
-    );
+    const port = new OrganizationCommandService({ commandBus: h.bus as never, accounts: { listByOrganization: async () => [] } });
 
     await asSystem(() =>
       port.setCustomFieldValues(ORG_ID, async (current) => ({ ...current, region: 'S176-CF-REGION' }), {
@@ -348,9 +345,7 @@ describe('organizationCustomFieldWritePort forwards extension input (architect r
 
   it('answers 422 COMMAND_EXTENSION_UNCLAIMED for a key no present hook module claims, before the merge runs', async () => {
     const h = harness([{ moduleId: 'acme_erp', entries: [recordingCommandHooks().on(ORG.setCustomFieldValues)] }]);
-    const port = new OrganizationCustomFieldWriteService(
-      new OrganizationCommandService({ commandBus: h.bus as never, accounts: { listByOrganization: async () => [] } }),
-    );
+    const port = new OrganizationCommandService({ commandBus: h.bus as never, accounts: { listByOrganization: async () => [] } });
     let merged = false;
 
     const err = await asSystem(() =>

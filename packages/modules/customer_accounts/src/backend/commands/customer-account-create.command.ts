@@ -19,7 +19,7 @@ import { accountCreatedAuditState } from '../services/customer-account-audit-sta
  * FR-005; `contracts/registration-command.md`).
  *
  * One implementation of an account's creation, run three ways: by
- * `CustomerAccountMemberWritePort.create` through `commandBus.run` (the admin
+ * `CustomerAccountCommandPort.create` through `commandBus.run` (the admin
  * member create, the invitation accept), and as the **child** of
  * `organizations`' `organization.register` through `ctx.run`, on that
  * registration's transaction — so an Organization never commits without its
@@ -80,7 +80,7 @@ function makeCreateCustomerAccountCommand(
     objectId: customerAccountId,
     // `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — the
     // caller says this create is a buyer's own storefront write (the invitation
-    // acceptance, through `CustomerAccountMemberWritePort.create`), so a
+    // acceptance, through `CustomerAccountCommandPort.create`), so a
     // deployment's field rule does not refuse the invitee. Set per call, never
     // by the Command type; the manifest lists the action in
     // `buyerSelfServiceActions`, and an operator's create never passes it.

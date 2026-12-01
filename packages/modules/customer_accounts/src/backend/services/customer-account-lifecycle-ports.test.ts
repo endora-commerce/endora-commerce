@@ -38,8 +38,7 @@ function service() {
       return result(PERSONAL);
     },
   };
-  const unused = new Proxy({}, { get: () => () => Promise.reject(new Error('not delegated here')) });
-  const lifecycle = new CustomerAccountLifecycleWriteService({ membership, commands: unused as never, reads: unused as never });
+  const lifecycle = new CustomerAccountLifecycleWriteService({ membership });
   return { lifecycle, calls, record };
 }
 

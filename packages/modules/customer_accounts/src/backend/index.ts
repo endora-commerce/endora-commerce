@@ -319,29 +319,27 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   /**
-   * Feature 075, Phase C — the member lifecycle `organizations` runs over this
-   * table. Deprecated since 0.113.0: its writes delegate to
-   * `customerAccountCommandPort` (186 T051); `attachToOrganization` stays, for
-   * `specs/191-membership-join-requests/` to replace.
+   * Feature 075, Phase C — what is left of the member lifecycle `organizations`
+   * runs over this table: `attachToOrganization`, for
+   * `specs/191-membership-join-requests/` to replace. Its other writes were
+   * removed in 0.114.0; they are `customerAccountCommandPort`'s.
    */
   ctx.di.providePort<CustomerAccountMemberWritePort>(
     'customerAccountMemberWritePort',
     ctx
       .asFunction(
         ({ emFactory, auditLogService }: CustomerAccountsCradle) =>
-          new CustomerAccountMemberWriteService(emFactory, twoFactorEnrolments, auditLogService, {
-            port: lazyPort<CustomerAccountCommandPort>(ctx, 'customerAccountCommandPort'),
-          }),
+          new CustomerAccountMemberWriteService(emFactory, twoFactorEnrolments, auditLogService),
       )
       .singleton(),
   );
 
   /**
-   * Feature 075, Phase C — the account lifecycle `customers` runs over this
-   * table. Deprecated since 0.113.0: its writes delegate to
-   * `customerAccountCommandPort` and its work-list reads to
-   * `customerAccountReadPort` (186 T050, T051), and its two Organization moves
-   * to `membershipPort` (`specs/191-membership-join-requests/` T026).
+   * Feature 075, Phase C — what is left of the account lifecycle `customers`
+   * runs over this table: the two Organization moves, deprecated since 0.114.0
+   * and delegated to `membershipPort` (`specs/191-membership-join-requests/`
+   * T026). Its other writes and its work-list reads were removed in 0.114.0;
+   * they are `customerAccountCommandPort`'s and `customerAccountReadPort`'s.
    */
   ctx.di.providePort<CustomerAccountLifecycleWritePort>(
     'customerAccountLifecycleWritePort',
@@ -349,8 +347,6 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         () =>
           new CustomerAccountLifecycleWriteService({
-            commands: lazyPort<CustomerAccountCommandPort>(ctx, 'customerAccountCommandPort'),
-            reads: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             membership: lazyPort<MembershipPort>(ctx, 'membershipPort'),
           }),
       )

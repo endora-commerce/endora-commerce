@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
   CustomFieldValuePort,
-  OrganizationCustomFieldWritePort,
+  OrganizationCommandPort,
   OrganizationRecord,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
@@ -13,7 +13,9 @@ import {
 } from '../../helpers/test-server.js';
 
 /**
- * `organizationCustomFieldWritePort` from where it was published to be called:
+ * `organizationCommandPort.setCustomFieldValues` (published as
+ * `organizationCustomFieldWritePort` until 0.114.0) from where it is meant to be
+ * called:
  * a subscriber on `organization.registered.v1` that sets an `audience:
  * internal` field — an acquisition source — after a buyer registered. Such a
  * field cannot travel through registration's buyer input, by design.
@@ -26,7 +28,7 @@ import {
  * stored, the one entry is the port's Command with no actor, and the bag a
  * buyer could be shown (`projectForCustomer`) does not carry it.
  */
-describe('organizationCustomFieldWritePort — a registration subscriber sets an internal field', () => {
+describe('organizationCommandPort.setCustomFieldValues — a registration subscriber sets an internal field', () => {
   let h: BackendServerHandle;
   const stamp = randomUUID().replace(/-/g, '').slice(0, 8);
   const key = `acq_source_${stamp}`;
@@ -121,7 +123,7 @@ describe('organizationCustomFieldWritePort — a registration subscriber sets an
   }
 
   it('stores the value, audits its key alone with a null actor, and keeps it out of the buyer projection', async () => {
-    const port = resolve<OrganizationCustomFieldWritePort>('organizationCustomFieldWritePort');
+    const port = resolve<OrganizationCommandPort>('organizationCommandPort');
     const values = resolve<CustomFieldValuePort>('customFieldValueService');
 
     // The subscriber calls the port as it is: an event is dispatched in its

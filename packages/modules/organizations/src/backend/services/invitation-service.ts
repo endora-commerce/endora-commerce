@@ -3,7 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   normalizeEmailAddress,
-  type CustomerAccountMemberWritePort,
+  type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
   type EmailMailerPort,
@@ -76,7 +76,8 @@ export interface InvitationResult {
  */
 export interface InvitationAccountPorts {
   read: CustomerAccountReadPort;
-  write: CustomerAccountMemberWritePort;
+  /** The accept's account (`customer_account.create`). */
+  write: Pick<CustomerAccountCommandPort, 'create'>;
 }
 
 export interface InvitationServiceDeps {

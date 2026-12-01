@@ -42,7 +42,7 @@ export type AdminOrganizationPatch = Omit<
  *
  * **The custom-field step is the port's.** It runs through
  * {@link applyCustomFieldMerge}, the step `organization.set_custom_field_values`
- * (`organizationCustomFieldWritePort`) runs, rather than as a child Command:
+ * (`organizationCommandPort.setCustomFieldValues`) runs, rather than as a child Command:
  * a child records its own entry, and a PATCH that changes a name and a value
  * would then leave two entries where an operator has always seen one.
  *

@@ -2,13 +2,10 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   normalizeEmailAddress,
-  type CustomerAccountCommandPort,
-  type CustomerAccountCreateInput,
   type CustomerAccountLookupOptions,
   type EntityExtensionReadOptions,
   type WithEntityExtensions,
   type CustomerAccountMemberWritePort,
-  type CustomerAccountProfilePatch,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
   type CustomerAuthPort,
@@ -34,10 +31,6 @@ import {
   type OrganizationRoleLookup,
 } from '../commands/customer-account-role-rules.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
-// A cycle by design: the deprecated member port delegates to the aggregate
-// port, which maps its rows with this file's `toCustomerAccountRecord`. Both
-// are used only inside calls, never while either module is being evaluated.
-import { CustomerAccountCommandService } from './customer-account-command-port.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 import { organizationMoveAuditState } from './customer-account-audit-state.js';
 
@@ -314,7 +307,7 @@ export class CustomerAccountReadService implements CustomerAccountReadPort {
 
   /**
    * The retention sweep's work list (`specs/186-aggregate-ports/` moved it here
-   * from the deprecated lifecycle port): the ids through the shared row source,
+   * from the lifecycle port, which lost it in 0.114.0): the ids through the shared row source,
    * then the entities through the ORM, so the tenant filter still applies.
    */
   async listDueForAnonymization(cutoff: Date): Promise<CustomerAccountRecord[]> {
@@ -410,56 +403,20 @@ export class CustomerPasswordVerificationService implements CustomerPasswordVeri
 }
 
 /**
- * `customerAccountMemberWritePort` — the member lifecycle `organizations` runs
- * over accounts in its Organizations (feature 075, Phase C).
+ * `customerAccountMemberWritePort` — what is left of the member lifecycle
+ * `organizations` ran over accounts in its Organizations (feature 075, Phase
+ * C): `attachToOrganization`, a move between Organizations, the Membership
+ * concern `specs/191-membership-join-requests/` owns.
  *
- * **Deprecated since 0.113.0** (`specs/186-aggregate-ports/` T051, issue
- * #1822): `create`, `updateProfile`, `setSubtreeRollup`,
- * `promoteToOrganizationAdmin` and `markEmailVerified` delegate to
- * `customerAccountCommandPort`, so each runs the Command it ran — or, for
- * `updateProfile` and `markEmailVerified`, the Command its hand-written entry
- * became — with the same action, state and refusals.
- *
- * `attachToOrganization` is a move between Organizations, the Membership
- * concern `specs/191-membership-join-requests/` owns; it is left as it is and
- * deprecated there.
+ * The port's other methods, deprecated in 0.113.0, were removed in 0.114.0
+ * (`specs/186-aggregate-ports/` US12): they are `customerAccountCommandPort`'s.
  */
 export class CustomerAccountMemberWriteService implements CustomerAccountMemberWritePort {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
     private readonly auditLog?: AuditPort,
-    /**
-     * The aggregate port the deprecated methods delegate to. A hand-built test
-     * service may pass only a bus (and the role lookup the promotion needs), and
-     * gets a port over them; without either, each delegated method refuses.
-     */
-    private readonly commands?: {
-      commandBus?: CommandBus;
-      roles?: OrganizationRoleLookup;
-      port?: CustomerAccountCommandPort;
-    },
   ) {}
-
-  async create(input: CustomerAccountCreateInput): Promise<CustomerAccountRecord> {
-    return this.#port().create(input);
-  }
-
-  async updateProfile(customerAccountId: string, patch: CustomerAccountProfilePatch): Promise<CustomerAccountRecord> {
-    return this.#port().updateProfile(customerAccountId, patch);
-  }
-
-  async setSubtreeRollup(customerAccountId: string, enabled: boolean): Promise<CustomerAccountRecord> {
-    return this.#port().setSubtreeRollup(customerAccountId, { enabled });
-  }
-
-  async promoteToOrganizationAdmin(customerAccountId: string): Promise<CustomerAccountRecord> {
-    return this.#port().promoteToOrganizationAdmin(customerAccountId);
-  }
-
-  async markEmailVerified(customerAccountId: string, verifiedAt: Date): Promise<CustomerAccountRecord> {
-    return this.#port().markEmailVerified(customerAccountId, { verifiedAt });
-  }
 
   /**
    * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead —
@@ -501,49 +458,6 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     await em.flush();
     return toOneCustomerAccountRecord(this.twoFactorEnrolments, account);
   }
-
-  #delegate: CustomerAccountCommandPort | undefined;
-
-  #port(): CustomerAccountCommandPort {
-    if (this.commands?.port) return this.commands.port;
-    const commandBus = this.commands?.commandBus;
-    if (!commandBus) {
-      throw new Error('CustomerAccountMemberWriteService: each write runs a Command; construct the service with its bus.');
-    }
-    this.#delegate ??= memberCommandServiceOver({
-      emFactory: this.emFactory,
-      twoFactorEnrolments: this.twoFactorEnrolments,
-      commandBus,
-      ...(this.commands?.roles ? { roles: this.commands.roles } : {}),
-    });
-    return this.#delegate;
-  }
-}
-
-/**
- * The aggregate port over a bus alone, for a hand-built service that delegates
- * only the member methods: the lifecycle dependencies (sessions, provisioning,
- * the personal-Organization check) refuse if anything ever reaches for them.
- */
-function memberCommandServiceOver(deps: {
-  emFactory: () => EntityManager;
-  twoFactorEnrolments: TwoFactorEnrolmentReader;
-  commandBus: CommandBus;
-  roles?: OrganizationRoleLookup;
-}): CustomerAccountCommandPort {
-  const unwired = (what: string) => (): never => {
-    throw new Error(`CustomerAccountMemberWriteService: ${what} is not wired on a member-only service.`);
-  };
-  return new CustomerAccountCommandService({
-    commandBus: deps.commandBus,
-    emFactory: deps.emFactory,
-    twoFactorEnrolments: deps.twoFactorEnrolments,
-    roles: deps.roles ?? { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
-    isPersonal: unwired('the personal-Organization check'),
-    personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
-    sessions: { destroyAllForCustomer: unwired('the session store') },
-    afterCommit: unwired('the after-commit scope'),
-  });
 }
 
 /**

@@ -441,84 +441,26 @@ export interface CustomerAccountPreferencePort {
 /**
  * Container name: `customerAccountMemberWritePort`. Owner: `customer_accounts`.
  *
- * The member lifecycle `organizations` runs over accounts in its
- * organisations, published because that module ran it by creating and mutating
- * this module's entity directly (feature 075, Phase C). It is the union of
- * what that module measurably does and no more: three creation paths
- * (self-registration, invitation accept, admin direct-create) collapse into
- * one `create`, and the four field writes are one method each.
+ * What is left of the member lifecycle `organizations` ran over accounts in
+ * its organisations (feature 075, Phase C): the move of an account into the
+ * Organization just provisioned for it. It is a Membership concern, which
+ * `specs/191-membership-join-requests/` moves to `membershipPort`.
  *
- * **Every method is one unit of work on this module's table only** (D-78 rule
- * 1). No `EntityManager` crosses, and none needs to: each caller's remaining
- * writes are its own tables, flushed on its own side. Where that splits a
- * flush the caller used to share — the invitation accept wrote the account and
- * consumed the invitation together — the caller orders the two so the
- * recoverable half fails first, and says so at the call site.
+ * The other member writes this port carried — `create`, `updateProfile`,
+ * `setSubtreeRollup`, `promoteToOrganizationAdmin`, `markEmailVerified` —
+ * were deprecated in 0.113.0 and removed in 0.114.0
+ * (`specs/186-aggregate-ports/` US12); they are
+ * {@link CustomerAccountCommandPort}'s. A role change is
+ * {@link CustomerAccountRoleCommandPort}'s.
  *
- * **Each method audits its own write**, in the same unit of work, exactly as
- * `roleService` and `addresses`' `addressService` do. The caller's own audit
- * row is a different fact — "an operator edited this member on the
- * organisation panel" rather than "this account's e-mail changed" — and both
- * are kept, which is what the role endpoint has always recorded.
+ * **The method is one unit of work on this module's table only** (D-78 rule
+ * 1) and audits its own write. No `EntityManager` crosses.
  *
- * A role change is **not** here: {@link CustomerAccountRoleCommandPort} owns it, with
- * the "an organisation keeps at least one admin" guard.
- * {@link CustomerAccountMemberWritePort.promoteToOrganizationAdmin} is a
- * different question — the break-glass path an operator reaches *because* an
- * organisation has no admin left — and it is named rather than expressed as an
- * unguarded `setRole`, which is a footgun beside a guarded one.
- *
- * When `customer_accounts` is off every method fails closed. The module is
+ * When `customer_accounts` is off the method fails closed. The module is
  * non-deactivatable, so that gate cannot be reached today; it is registered
- * through `providePort` anyway, for the reason its seven siblings give.
+ * through `providePort` anyway, for the reason its siblings give.
  */
 export interface CustomerAccountMemberWritePort {
-  /**
-   * Creates the account. Throws HTTP 409 `EMAIL_ALREADY_REGISTERED` when the
-   * address is taken — the check is inside the write, so a caller that races
-   * its own pre-check still gets the right code rather than a constraint
-   * violation.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.create} instead.
-   */
-  create(input: CustomerAccountCreateInput): Promise<CustomerAccountRecord>;
-
-  /**
-   * Throws HTTP 404 `NOT_FOUND` when no live account has that id, and HTTP 409
-   * `EMAIL_ALREADY_REGISTERED` when the new address belongs to another one.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.updateProfile} instead.
-   */
-  updateProfile(
-    customerAccountId: string,
-    patch: CustomerAccountProfilePatch,
-  ): Promise<CustomerAccountRecord>;
-
-  /**
-   * Feature 056 — the customer-side subtree roll-up capability.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.setSubtreeRollup} instead.
-   */
-  setSubtreeRollup(
-    customerAccountId: string,
-    enabled: boolean,
-  ): Promise<CustomerAccountRecord>;
-
-  /**
-   * The break-glass promotion. Idempotent on an account that already holds it.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.promoteToOrganizationAdmin} instead.
-   */
-  promoteToOrganizationAdmin(customerAccountId: string): Promise<CustomerAccountRecord>;
-
-  /**
-   * Stamps `emailVerifiedAt`, idempotently — a second call keeps the first
-   * timestamp, so a retried verification does not move it.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.markEmailVerified} instead.
-   */
-  markEmailVerified(customerAccountId: string, verifiedAt: Date): Promise<CustomerAccountRecord>;
-
   /**
    * Feature 051 — binds an org-less account to the organisation just
    * provisioned for it. Throws HTTP 404 `NOT_FOUND` when no account has that
@@ -978,7 +920,7 @@ export interface PreparedCustomerAccountCreate {
  * refuses `409 EMAIL_ALREADY_REGISTERED` from its pre-check and from the unique
  * index, inside its run.
  *
- * {@link CustomerAccountMemberWritePort.create} runs this same Command,
+ * {@link CustomerAccountCommandPort.create} runs this same Command,
  * top-level, so the creation has one implementation (FR-004).
  *
  * **Owner off:** the seam fails closed, as {@link CustomerAccountRoleCommandPort} does.
@@ -1012,20 +954,6 @@ export interface CustomerAccountStandaloneCreateInput {
   lastName: string;
   /** Issue #652 — as {@link CustomerAccountCreateInput.preferredLanguage}. */
   preferredLanguage?: string | null;
-}
-
-/**
- * The request the write was made from, stamped onto its audit row.
- *
- * It travels because the admin moderation surface has always recorded it and
- * the row is written on the owner's side of the port now: dropping it would
- * quietly narrow what an operator can reconstruct from the audit log, which is
- * the one thing a boundary cut must not do.
- */
-export interface CustomerAccountWriteRequestMeta {
-  ipAddress?: string | null;
-  userAgent?: string | null;
-  requestId?: string | null;
 }
 
 /**
@@ -1135,29 +1063,23 @@ export interface CustomerAccountAdminSearchPort {
 /**
  * Container name: `customerAccountLifecycleWritePort`. Owner: `customer_accounts`.
  *
- * The account lifecycle `customers` runs over this module's table — the
- * counterpart to {@link CustomerAccountMemberWritePort}, which is the member
- * lifecycle `organizations` runs. `customers` ran it by loading and mutating
- * the `CustomerAccount` entity in five services and two route files; these are
- * those writes, one method each, each a single unit of work on this table
- * alone (D-78 rule 1). No `EntityManager` crosses.
+ * What is left of the account lifecycle `customers` ran over this module's
+ * table: the two Organization moves an operator makes on a customer. They are
+ * a Membership concern, which `specs/191-membership-join-requests/` moves to
+ * `membershipPort`.
+ *
+ * The other lifecycle writes and reads this port carried — `createStandalone`,
+ * `block`, `unblock`, `softDelete`, `restore`, `setCustomerGroup`,
+ * `setCustomFieldValues`, `anonymize`, `listDueForAnonymization` and
+ * `hasDueForAnonymization` — were deprecated in 0.113.0 and removed in 0.114.0
+ * (`specs/186-aggregate-ports/` US12): the writes are
+ * {@link CustomerAccountCommandPort}'s and the two reads
+ * {@link CustomerAccountReadPort}'s.
  *
  * **The policy stays with the caller and the audit row comes here.** Whether a
- * staff member may act on this customer, and whether blocking them would
- * strand an organisation without an administrator, are `customers`' questions
- * and stay there — the counting half of the second one is
- * {@link CustomerAccountReadPort.countAdministrators}, which already
- * exists. What moves is the write and the one audit row that describes it, so
- * that a row on this table is never written by a module that does not own it
- * and never written without being recorded. Unlike
- * {@link CustomerAccountMemberWritePort} the caller keeps **no** second row:
- * there is no separate host fact here — "an operator blocked this customer" is
- * the write.
- *
- * `anonymize` is the one method that is not an operator action. It is the
- * retention sweep, it records itself with a null actor, and it is idempotent:
- * an account already anonymised is returned unchanged, so a re-run after a
- * partial sweep scrubs nothing twice.
+ * staff member may act on this customer is `customers`' question; each method
+ * is a single unit of work on this table alone (D-78 rule 1) with the one audit
+ * row that describes it. No `EntityManager` crosses.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
@@ -1166,71 +1088,6 @@ export interface CustomerAccountAdminSearchPort {
  * `nonDeactivatable` never enters one.
  */
 export interface CustomerAccountLifecycleWritePort {
-  /**
-   * Creates an org-less account. Throws HTTP 409 `EMAIL_ALREADY_REGISTERED`
-   * when the address is taken — the check is inside the write, so a caller
-   * that races its own pre-check still gets the right code rather than a
-   * constraint violation.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.createStandalone} instead.
-   */
-  createStandalone(input: CustomerAccountStandaloneCreateInput): Promise<CustomerAccountRecord>;
-
-  /**
-   * Idempotent: an account that is already blocked is returned unchanged and
-   * nothing is recorded. Throws HTTP 404 `CUSTOMER_NOT_FOUND` for an id no
-   * live account has.
-   *
-   * Since 0.113.0 it runs `customerAccountCommandPort.block`: the actor is the
-   * ambient one (`actorAdminUserId` is ignored, Principle XIII), the request
-   * metadata is the bus's (`audit` is ignored), and the account's sessions are
-   * ended after the commit, which `customers` used to do itself.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.block} instead.
-   */
-  block(
-    customerAccountId: string,
-    input: {
-      actorAdminUserId: string;
-      reason?: string | null;
-      audit?: CustomerAccountWriteRequestMeta;
-    },
-  ): Promise<CustomerAccountRecord>;
-
-  /**
-   * Idempotent, the same way round.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.unblock} instead.
-   */
-  unblock(
-    customerAccountId: string,
-    input: { actorAdminUserId: string; audit?: CustomerAccountWriteRequestMeta },
-  ): Promise<CustomerAccountRecord>;
-
-  /**
-   * Soft-delete. Throws HTTP 409 `CUSTOMER_ALREADY_DELETED` when the account
-   * already carries one — the caller's own refusal, kept here because the
-   * check and the write have to see the same row.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.softDelete} instead.
-   */
-  softDelete(
-    customerAccountId: string,
-    input: { actorAdminUserId: string },
-  ): Promise<CustomerAccountRecord>;
-
-  /**
-   * Throws HTTP 409 `CUSTOMER_NOT_DELETED` when there is nothing to restore,
-   * and HTTP 409 `CUSTOMER_RESTORE_WINDOW_ELAPSED` once the account has been
-   * anonymised, which is irreversible.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.restore} instead.
-   */
-  restore(
-    customerAccountId: string,
-    input: { actorAdminUserId: string },
-  ): Promise<CustomerAccountRecord>;
-
   /**
    * Moves the account into `organizationId`, recording
    * `customer_account.organization_assigned`.
@@ -1276,95 +1133,6 @@ export interface CustomerAccountLifecycleWritePort {
     personalOrganizationId: string,
     input: CustomerAccountOrganizationMoveInput,
   ): Promise<CustomerAccountRecord>;
-
-  /**
-   * `null` clears the direct group; the organisation's own group still applies.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.setCustomerGroup} instead.
-   */
-  setCustomerGroup(
-    customerAccountId: string,
-    customerGroupId: string | null,
-    input: { actorAdminUserId: string },
-  ): Promise<CustomerAccountRecord>;
-
-  /**
-   * Feature 055 — the admin custom-field patch, as a read-modify-write the
-   * owner runs inside one Command.
-   *
-   * The **merge is the caller's**, and it is a callback rather than a
-   * pre-merged bag for one reason: the bag has to be read, validated and
-   * written inside a single transaction or a concurrent patch is silently
-   * lost, and the validator is {@link CustomFieldValuePort}, which the admin
-   * surface owning this screen resolves. So the caller supplies the function
-   * over the current bag and the owner runs it between its own load and its
-   * own write — one transaction, one audit row, and the entity never leaves.
-   *
-   * `merge` may throw; `custom_fields`' validation failure propagates to the
-   * caller unchanged, which is what the admin surface turns into a 422.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.setCustomFieldValues} instead.
-   */
-  setCustomFieldValues(
-    customerAccountId: string,
-    merge: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
-  ): Promise<CustomerAccountRecord>;
-
-  /**
-   * Soft-deleted accounts whose retention window elapsed before `cutoff` and
-   * that have not been anonymised yet — the sweep's work list. It also lists,
-   * whatever the cutoff, an anonymised account that an earlier scrub left a
-   * block reason (before issue #843) or custom field values (before #802) on,
-   * until {@link anonymize} has finished it.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountReadPort.listDueForAnonymization} instead.
-   */
-  listDueForAnonymization(cutoff: Date): Promise<CustomerAccountRecord[]>;
-
-  /**
-   * Whether {@link listDueForAnonymization} at `cutoff` would list anything —
-   * **yes or no, and nothing else** (issue #857).
-   *
-   * The sweep's scheduled tick asks this with no tenant context, before it
-   * enters the system scope, so that a tick with no account due writes no
-   * `tenant.escape_hatch` audit row. It is the work list's own predicate, so
-   * `false` means the sweep would anonymise nobody. No id, row or count of any
-   * account leaves it.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountReadPort.hasDueForAnonymization} instead.
-   */
-  hasDueForAnonymization(cutoff: Date): Promise<boolean>;
-
-  /**
-   * Irreversibly scrubs the account's personal data. Returns the account
-   * unchanged when it was already fully anonymised, and throws HTTP 404
-   * `CUSTOMER_NOT_FOUND` for an id nothing matches. The row is locked before
-   * `anonymizedAt` is read (issue #857), so two concurrent calls for one
-   * account scrub, audit and announce it once.
-   *
-   * It is the anonymisation cascade's **last** write (issue #800): the
-   * `anonymizedAt` it stamps is what takes the account off
-   * {@link listDueForAnonymization}, so it is the commit marker for the
-   * organisation and address scrubs that run before it.
-   *
-   * The scrub clears the e-mail, both names, the credentials, **every**
-   * custom field value and the operator's block reason (issue #843; the block
-   * itself stays), and commits in one transaction with its
-   * `customer_account.anonymized` audit row, which records none of the erased
-   * data (issue #802). `customer_account.anonymized.v1` is announced after
-   * that commit, only on the transition.
-   *
-   * An account an earlier scrub left a block reason or custom field values on
-   * is finished once: those are cleared, `anonymizedAt` is kept, and one more
-   * `customer_account.anonymized` row is written, with no second announcement.
-   * The rows tell the two apart by `stateBefore.anonymizedAt`: `null` on the
-   * first scrub, the original ISO timestamp on a finish. On both,
-   * `stateBefore` is `{ anonymizedAt, customFieldKeys, hadBlockReason }` and
-   * `stateAfter.anonymizedAt` is the time of the first scrub.
-   *
-   * @deprecated since 0.113.0; use {@link CustomerAccountCommandPort.anonymize} instead.
-   */
-  anonymize(customerAccountId: string): Promise<CustomerAccountRecord>;
 }
 
 // --- the CustomerAccount aggregate port (`specs/186-aggregate-ports/` US3) -----

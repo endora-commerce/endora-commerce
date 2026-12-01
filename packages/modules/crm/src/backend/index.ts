@@ -19,7 +19,6 @@ import type {
   EmailDefaultsRegistryPort,
   OpportunityCommandPort,
   OpportunityReadPort,
-  OpportunityTransitionPort,
   OrderListPort,
   OrderReadPort,
   OrderCommandPort,
@@ -106,7 +105,6 @@ import { OpportunityHistoryService } from './services/opportunity-history-servic
 import { OpportunityLinkService } from './services/opportunity-link-service.js';
 import { OpportunityOriginLinkService, readEventOrigin } from './services/opportunity-origin-link-service.js';
 import { OpportunityReadPortService } from './services/opportunity-read-port.js';
-import { OpportunityTransitionPortService } from './services/opportunity-transition-port.js';
 import { OpportunityService } from './services/opportunity-service.js';
 import { OpportunityTransitionGuardRegistry } from './services/opportunity-transition-guard-registry.js';
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
@@ -1138,18 +1136,6 @@ export function registerModule(ctx: ModuleContext): void {
             comments: () => ctx.cradle<CrmCradle>().crmOpportunityCommentService,
             records: lazyPort<OpportunityReadPort>(ctx, 'opportunityReadPort'),
           }),
-      )
-      .singleton(),
-  );
-  // Deprecated since 0.113.0: delegates to the aggregate port (186 T090).
-  ctx.di.providePort<OpportunityTransitionPort>(
-    'opportunityTransitionPort',
-    ctx
-      .asFunction(
-        () => {
-          const commands = lazyPort<OpportunityCommandPort>(ctx, 'opportunityCommandPort');
-          return new OpportunityTransitionPortService(() => commands);
-        },
       )
       .singleton(),
   );

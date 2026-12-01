@@ -32,7 +32,7 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'packages/modules/organizations/src/backend/commands/register-organization.command.ts':
     'organization.register — POST /api/v1/organizations/register, the storefront business registration.',
   'packages/modules/organizations/src/backend/services/invitation-service.ts':
-    'the invitation acceptance — POST /api/v1/organizations/invitations/:token/accept, through CustomerAccountMemberWritePort.create, whose input carries it onto customer_account.create.',
+    'the invitation acceptance — POST /api/v1/organizations/invitations/:token/accept, through CustomerAccountCommandPort.create, whose input carries it onto customer_account.create.',
   'packages/modules/customers/src/backend/services/customer-registration-service.ts':
     'createStandalone — POST /api/v1/customers/register, the storefront individual registration; the only caller passing the option.',
   'packages/modules/customer_accounts/src/backend/services/customer-account-command-port.ts':

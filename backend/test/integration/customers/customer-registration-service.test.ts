@@ -9,7 +9,7 @@ import { CustomerRegistrationService } from '../../../../packages/modules/custom
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { AuditLogService } from '@endora-commerce/platform/composition';
 import {
-  customerAccountLifecycleWriteFor,
+  customerAccountCommandsFor,
   personalOrganizationProvisionFor,
 } from '../../helpers/customer-account-ports.js';
 import type { HttpError } from '@endora-commerce/platform/http';
@@ -55,7 +55,7 @@ describe('CustomerRegistrationService.registerStandalone', () => {
       // `customer_accounts`', so this service creates nothing itself. D-178 put
       // the personal organisation inside that same write, in one transaction,
       // so this service no longer holds `personalOrganizationPort` at all.
-      accounts: customerAccountLifecycleWriteFor(() => em, audit),
+      accounts: customerAccountCommandsFor(() => em, audit),
       // D-98.2 — the service takes `auth`'s published `AuthSessionPort` now,
       // not the `SessionService` class. The adapter is what the container
       // hands out under `authSessionPort`, and it is what makes the session
@@ -146,9 +146,11 @@ describe('CustomerRegistrationService.registerStandalone', () => {
     const email = `atomic-${Date.now()}@example.test`;
     const audit = new AuditLogService(() => em);
     const svc = new CustomerRegistrationService({
-      accounts: customerAccountLifecycleWriteFor(() => em, audit, undefined, {
-        provisionFor: async () => {
-          throw new Error('provisioning blew up');
+      accounts: customerAccountCommandsFor(() => em, audit, {
+        personalOrganizations: {
+          provisionFor: async () => {
+            throw new Error('provisioning blew up');
+          },
         },
       }),
       sessionService: createAuthSessionPort(sessions),
@@ -179,10 +181,12 @@ describe('CustomerRegistrationService.registerStandalone', () => {
     const before = await em.count(Organization, { isPersonal: true });
 
     const svc = new CustomerRegistrationService({
-      accounts: customerAccountLifecycleWriteFor(() => em, audit, undefined, {
-        provisionFor: async (context, input) => {
-          const real = await personalOrganizationProvisionFor(() => em).provisionFor(context, input);
-          throw Object.assign(new Error('account write blew up'), { provisioned: real.id });
+      accounts: customerAccountCommandsFor(() => em, audit, {
+        personalOrganizations: {
+          provisionFor: async (context, input) => {
+            const real = await personalOrganizationProvisionFor(() => em).provisionFor(context, input);
+            throw Object.assign(new Error('account write blew up'), { provisioned: real.id });
+          },
         },
       }),
       sessionService: createAuthSessionPort(sessions),

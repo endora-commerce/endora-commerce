@@ -166,8 +166,8 @@ function harness() {
   const provision = {
     provisionFor: async () => ({ id: ORG, administratorRoleId: ROLE }),
   } as unknown as PersonalOrganizationProvisionApi;
-  // Since `specs/186-aggregate-ports/` (#1822) the lifecycle writes are the
-  // aggregate port's Commands; the deprecated port delegates to it.
+  // Since `specs/186-aggregate-ports/` (#1822) the lifecycle and member writes
+  // are the aggregate port's Commands.
   const commands = new CustomerAccountCommandService({
     commandBus,
     emFactory: () => em as never,
@@ -198,15 +198,11 @@ function harness() {
     toRecord: async (row) => ({ id: row.id }) as never,
     commandBus: () => commandBus,
   });
-  const lifecycle = new CustomerAccountLifecycleWriteService({
-    membership,
-    commands,
-    reads: { listDueForAnonymization: async () => [], hasDueForAnonymization: async () => false },
-  });
-  // `customer_account.create` is a Command since `specs/176-command-hooks-outbox/`
-  // (FR-004): the member write runs it through the same bus.
-  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, audit as never, { commandBus });
-  return { em, entries, commandBus, lifecycle, members };
+  const lifecycle = new CustomerAccountLifecycleWriteService({ membership });
+  // The attach keeps its hand-written entry on the narrow port; it is
+  // deprecated in favour of `membershipPort.detachToPersonal`.
+  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, audit as never);
+  return { em, entries, commandBus, commands, lifecycle, members };
 }
 
 function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
@@ -234,8 +230,8 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     const h = harness();
     const account = seedAccount(h.em);
 
-    await asAdmin(() => h.lifecycle.block(account.id, { actorAdminUserId: ADMIN, reason: S.reason }));
-    await asAdmin(() => h.lifecycle.unblock(account.id, { actorAdminUserId: ADMIN }));
+    await asAdmin(() => h.commands.block(account.id, { reason: S.reason }));
+    await asAdmin(() => h.commands.unblock(account.id));
 
     expectNoAuditValues(h.entries, SENTINELS);
     expect(h.entries.map((e) => e.action)).toEqual(['customer_account.blocked', 'customer_account.unblocked']);
@@ -268,7 +264,7 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     const account = seedAccount(h.em);
 
     await asAdmin(() =>
-      h.lifecycle.setCustomFieldValues(account.id, async (current) => ({ ...current, risk: S.customFieldNew, tier: S.customFieldNew })),
+      h.commands.setCustomFieldValues(account.id, async (current) => ({ ...current, risk: S.customFieldNew, tier: S.customFieldNew })),
     );
 
     expectNoAuditValues(h.entries, SENTINELS);
@@ -282,7 +278,7 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     const h = harness();
 
     await asAdmin(() =>
-      h.lifecycle.createStandalone({ email: S.email, password: 'S470-pass-word', firstName: S.firstName, lastName: S.lastName }),
+      h.commands.createStandalone({ email: S.email, password: 'S470-pass-word', firstName: S.firstName, lastName: S.lastName }),
     );
 
     expectNoAuditValues(h.entries, SENTINELS);
@@ -314,7 +310,7 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     const h = harness();
 
     const created = await asAdmin(() =>
-      h.members.create({
+      h.commands.create({
         organizationId: ORG,
         email: S.email,
         password: 'S470-pass-word',
@@ -323,7 +319,7 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
         organizationRoleId: ROLE,
       }),
     );
-    await asAdmin(() => h.members.updateProfile(created.id, { email: S.emailNew, firstName: S.firstNameNew }));
+    await asAdmin(() => h.commands.updateProfile(created.id, { email: S.emailNew, firstName: S.firstNameNew }));
     await asAdmin(() => h.members.attachToOrganization(created.id, NEW_ORG, NEW_ROLE));
 
     expectNoAuditValues(h.entries, SENTINELS);

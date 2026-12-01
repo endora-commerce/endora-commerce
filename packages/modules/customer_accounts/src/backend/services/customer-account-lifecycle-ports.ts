@@ -5,13 +5,9 @@ import {
   type CustomerAccountAdminSearchCriteria,
   type CustomerAccountAdminSearchPort,
   type CustomerAccountAdminSearchResult,
-  type CustomerAccountCommandPort,
   type CustomerAccountLifecycleWritePort,
   type CustomerAccountOrganizationMoveInput,
-  type CustomerAccountReadPort,
   type CustomerAccountRecord,
-  type CustomerAccountStandaloneCreateInput,
-  type CustomerAccountWriteRequestMeta,
   type MembershipPort,
 } from '@endora-commerce/contracts';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
@@ -21,67 +17,30 @@ import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
 export { ANONYMIZED_CUSTOMER_NAME, ANONYMIZED_PASSWORD_HASH } from '../commands/customer-account-anonymize.command.js';
 
 /**
- * `customerAccountLifecycleWritePort` — the account lifecycle `customers` runs
- * over this module's table (feature 075, Phase C).
+ * `customerAccountLifecycleWritePort` — what is left of the account lifecycle
+ * `customers` ran over this module's table (feature 075, Phase C): the two
+ * moves between Organizations, the Membership concern
+ * `specs/191-membership-join-requests/` owns.
  *
- * **Deprecated since 0.113.0** (`specs/186-aggregate-ports/` T050, T051, issue
- * #1822). Every method delegates:
+ * The port's other methods, deprecated in 0.113.0, were removed in 0.114.0
+ * (`specs/186-aggregate-ports/` US12): they are `customerAccountCommandPort`'s
+ * and `customerAccountReadPort`'s.
  *
- * - `createStandalone`, `block`, `unblock`, `softDelete`, `restore`,
- *   `setCustomerGroup`, `setCustomFieldValues` and `anonymize` to
- *   `customerAccountCommandPort`, whose Commands record the entries this
- *   service used to write by hand — the same actions and states, inside the
- *   write's transaction rather than after it. The actor is the ambient one, so
- *   `actorAdminUserId` is ignored, and the request metadata is the bus's, so
- *   `audit` is ignored (Principle XIII). A block and a deletion now end the
- *   account's sessions and run the depletion guard themselves;
- * - `setOrganization` and `detachToPersonalOrganization` (deprecated since
- *   0.114.0) to `membershipPort` (`specs/191-membership-join-requests/` T026,
- *   #1831): the membership Command `customer_account.organization.change`
- *   with `source: 'operator'`, which records its own entry under that action —
- *   the hand-written `customer_account.organization_assigned` /
- *   `_unassigned` entries are gone (Principle XIII, no double audit; rows
- *   written before keep their verbs, audit-state O-4);
- * - `listDueForAnonymization` and `hasDueForAnonymization` to
- *   `customerAccountReadPort`.
+ * `setOrganization` and `detachToPersonalOrganization` (deprecated since
+ * 0.114.0) delegate to `membershipPort` (`specs/191-membership-join-requests/`
+ * T026, #1831): the membership Command `customer_account.organization.change`
+ * with `source: 'operator'`, which records its own entry under that action —
+ * the hand-written `customer_account.organization_assigned` / `_unassigned`
+ * entries are gone (Principle XIII, no double audit; rows written before keep
+ * their verbs, audit-state O-4).
  */
 export interface CustomerAccountLifecycleWriteDeps {
-  /** The aggregate port the deprecated writes delegate to. */
-  readonly commands: CustomerAccountCommandPort;
-  /** The read port the moved work-list reads delegate to. */
-  readonly reads: Pick<CustomerAccountReadPort, 'listDueForAnonymization' | 'hasDueForAnonymization'>;
   /** The membership port the two deprecated moves delegate to (191 T026). */
   readonly membership: Pick<MembershipPort, 'changeOrganization' | 'detachToPersonal'>;
 }
 
 export class CustomerAccountLifecycleWriteService implements CustomerAccountLifecycleWritePort {
   constructor(private readonly deps: CustomerAccountLifecycleWriteDeps) {}
-
-  async createStandalone(input: CustomerAccountStandaloneCreateInput): Promise<CustomerAccountRecord> {
-    return this.deps.commands.createStandalone(input);
-  }
-
-  async block(
-    customerAccountId: string,
-    input: { actorAdminUserId: string; reason?: string | null; audit?: CustomerAccountWriteRequestMeta },
-  ): Promise<CustomerAccountRecord> {
-    return this.deps.commands.block(customerAccountId, { reason: input.reason ?? null });
-  }
-
-  async unblock(
-    customerAccountId: string,
-    _input: { actorAdminUserId: string; audit?: CustomerAccountWriteRequestMeta },
-  ): Promise<CustomerAccountRecord> {
-    return this.deps.commands.unblock(customerAccountId);
-  }
-
-  async softDelete(customerAccountId: string, _input: { actorAdminUserId: string }): Promise<CustomerAccountRecord> {
-    return this.deps.commands.softDelete(customerAccountId);
-  }
-
-  async restore(customerAccountId: string, _input: { actorAdminUserId: string }): Promise<CustomerAccountRecord> {
-    return this.deps.commands.restore(customerAccountId);
-  }
 
   /** `membershipPort.changeOrganization` with the caller's role; `actorAdminUserId` is ignored. */
   async setOrganization(
@@ -112,33 +71,6 @@ export class CustomerAccountLifecycleWriteService implements CustomerAccountLife
   ): Promise<CustomerAccountRecord> {
     const moved = await this.deps.membership.detachToPersonal({ customerAccountId, source: MEMBERSHIP_CHANGE_SOURCES.operator });
     return moved.customerAccount;
-  }
-
-  async setCustomerGroup(
-    customerAccountId: string,
-    customerGroupId: string | null,
-    _input: { actorAdminUserId: string },
-  ): Promise<CustomerAccountRecord> {
-    return this.deps.commands.setCustomerGroup(customerAccountId, { customerGroupId });
-  }
-
-  async setCustomFieldValues(
-    customerAccountId: string,
-    merge: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
-  ): Promise<CustomerAccountRecord> {
-    return this.deps.commands.setCustomFieldValues(customerAccountId, merge);
-  }
-
-  async listDueForAnonymization(cutoff: Date): Promise<CustomerAccountRecord[]> {
-    return this.deps.reads.listDueForAnonymization(cutoff);
-  }
-
-  async hasDueForAnonymization(cutoff: Date): Promise<boolean> {
-    return this.deps.reads.hasDueForAnonymization(cutoff);
-  }
-
-  async anonymize(customerAccountId: string): Promise<CustomerAccountRecord> {
-    return this.deps.commands.anonymize(customerAccountId);
   }
 }
 

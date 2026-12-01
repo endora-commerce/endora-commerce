@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, type CatalogProductScopeWritePort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CatalogProductCommandPort } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
@@ -21,8 +21,7 @@ describe('174 — a content attribute is not a scoped value (172 FR-011, FR-040,
   let guide: string;
   let productId: string;
 
-  const port = () =>
-    (h.container.cradle as unknown as { catalogProductScopeWritePort: CatalogProductScopeWritePort }).catalogProductScopeWritePort;
+  const port = () => h.container.resolve<CatalogProductCommandPort>('catalogProductCommandPort');
   const stored = async () => {
     const [row] = await fx.sql<{ values: Record<string, unknown> }>(`select attribute_values as values from products where id = ?`, [productId]);
     const [overrides] = await fx.sql<{ n: number }>(
@@ -98,7 +97,7 @@ describe('174 — a content attribute is not a scoped value (172 FR-011, FR-040,
 
   it('the connector port refuses a content cell and applies the rest of the call', async () => {
     const result = await withSystemScope('174 content attribute port test', () =>
-      port().applyScopes(
+      port().applyScopedValues(
         productId,
         {
           cells: [
