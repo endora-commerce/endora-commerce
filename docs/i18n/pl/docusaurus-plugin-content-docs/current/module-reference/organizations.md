@@ -44,6 +44,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `customer_accounts` | tylko bramkowanie | rozwiązuje `customerAccountRoleCommandPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `customer_accounts` | tylko bramkowanie | rozwiązuje `customerAuthPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `customer_accounts` | tylko bramkowanie | rozwiązuje `customerRolePort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
+| `customer_accounts` | tylko bramkowanie | rozwiązuje `membershipPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `customer_accounts` | tylko bramkowanie | rozwiązuje `passwordResetService`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `price_lists` | tylko bramkowanie | rozwiązuje `priceListReadPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `admin_notifications` | nie | refuses-without `adminNotificationRecordPort` — nikt nie dowiaduje się o rejestracji nowej organizacji: powiadomienie w panelu jest odrzucane, a ta odmowa wstrzymuje też e-maile o nowej rejestracji — sama rejestracja kończy się normalnie |
@@ -86,6 +87,9 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | Kod | Nazwa | Typ |
 | --- | --- | --- |
 | `organizations.hierarchy.credit_inheritance_mode` | Credit inheritance mode (organization hierarchy) | `string` |
+| `organizations.join_requests.daily_limit_per_organization` | Join requests — daily limit per company | `number` |
+| `organizations.join_requests.decided_by` | Join requests — who decides | `string` |
+| `organizations.join_requests.expiry_days` | Join requests — days until a request expires | `number` |
 | `organizations.moderation.mode` | Moderation mode for new Organizations | `string` |
 | `organizations.notifications.new_registration_recipients` | New Organization registration — email recipients | `json` |
 | `organizations.registration.gus_credentials` | Registration — GUS REGON credentials | `credential_ref` |

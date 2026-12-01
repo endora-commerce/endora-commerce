@@ -260,8 +260,6 @@ export const ERROR_CODES = {
   // 409 — `details[0].issue` = `target_not_active` | `placement_not_active` |
   // `account_unavailable` | `account_moved`.
   ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE: 'ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE',
-  // 409 — the tax ID's Organization changed between the registration's pre-check and its write.
-  REGISTRATION_CONFLICT_CHANGED: 'REGISTRATION_CONFLICT_CHANGED',
   // `specs/177-tax-id-scope/` — switching the tax-ID scope to `global` while a
   // tax ID is on more than one organization (409, `details.code = 'shared_tax_ids'`).
   ORGANIZATION_TAX_ID_SCOPE_DUPLICATES: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES',

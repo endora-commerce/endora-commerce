@@ -388,6 +388,15 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization.sales_rep_unassign': 'A sales-representative assignment row, another entity.',
   'organization.tax_id_scope.set': 'The platform’s tax-ID scope policy row, not an Organization.',
   'organization.merge.cancel': 'The merge record’s state; nothing on either Organization changes (192 FR-011).',
+  // `specs/191-membership-join-requests/` — a join request is its own record; the approval's move
+  // of the account is `customer_accounts`' child Command, and no Organization column is written.
+  'organization.join_request.create': 'A join-request row; the target Organization is only locked (191 R-15).',
+  'organization.join_request.submit': 'The join request’s state and routing (191 R-12).',
+  'organization.join_request.approve': 'The join request’s state and placement; the target and the placement are only locked (191 R-28).',
+  'organization.join_request.reject': 'The join request’s state and reason.',
+  'organization.join_request.withdraw': 'The join request’s state.',
+  'organization.join_request.expire': 'The join request’s state.',
+  'organization.join_request.erase_texts': 'The join request’s free texts (191 R-19).',
   'organization.merge.resume': 'The merge record’s state and its failed step; nothing on either Organization changes (192 FR-008).',
   'organization_invitation.create': 'An invitation row, another entity.',
   'organization_invitation.revoke': 'An invitation row, another entity.',

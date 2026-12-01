@@ -50,6 +50,11 @@ export const ORGANIZATIONS_SETTING_CODES = {
   REGISTRY_LOOKUP_ENABLED: 'organizations.registration.registry_lookup_enabled',
   GUS_CREDENTIALS: 'organizations.registration.gus_credentials',
   REGISTRY_LOOKUP_PL_SOURCES: 'organizations.registration.registry_lookup_pl_sources',
+  // `specs/191-membership-join-requests/` data-model §2 — the join requests'
+  // three platform-wide settings (the conflict policy is WP-3's).
+  JOIN_REQUESTS_DECIDED_BY: 'organizations.join_requests.decided_by',
+  JOIN_REQUESTS_EXPIRY_DAYS: 'organizations.join_requests.expiry_days',
+  JOIN_REQUESTS_DAILY_LIMIT: 'organizations.join_requests.daily_limit_per_organization',
 } as const;
 
 const settings = defineModuleSettingsManifest({
@@ -115,6 +120,35 @@ const settings = defineModuleSettingsManifest({
       valueType: 'string',
       enumOptions: ['gus_mf', 'gus', 'mf'],
       defaultValue: 'gus_mf',
+    },
+    // `specs/191-membership-join-requests/` data-model §2 (OQ-4 confirmed:
+    // company administrators decide, 14 days, 20 per target per day). A value
+    // outside its range reads as the default.
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DECIDED_BY,
+      name: 'Join requests — who decides',
+      description:
+        'Who decides a request to join a company that already holds the registrant\'s tax ID. One of: organization_administrators (the company\'s administrators; the operator when the company has none or is not active) | operator. The operator may decide any request.',
+      groupCode: 'organizations',
+      valueType: 'string',
+      enumOptions: ['organization_administrators', 'operator'],
+      defaultValue: 'organization_administrators',
+    },
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_EXPIRY_DAYS,
+      name: 'Join requests — days until a request expires',
+      description: 'How many days an undecided request to join a company stays open (1 to 90).',
+      groupCode: 'organizations',
+      valueType: 'number',
+      defaultValue: 14,
+    },
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DAILY_LIMIT,
+      name: 'Join requests — daily limit per company',
+      description: 'How many requests to join one company may be made per day (1 to 1000). Further requests that day are refused.',
+      groupCode: 'organizations',
+      valueType: 'number',
+      defaultValue: 20,
     },
   ],
 });
@@ -881,7 +915,6 @@ export const manifest = defineModuleManifest({
       code: 'ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE',
       tokens: ['target_not_active', 'placement_not_active', 'account_unavailable', 'account_moved'],
     },
-    { code: 'REGISTRATION_CONFLICT_CHANGED' },
     // `specs/177-tax-id-scope/` FR-015 — `{sharedTaxIdCount}` is always filled.
     { code: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES', tokens: ['shared_tax_ids'] },
     // `specs/177-tax-id-scope/` FR-033 — every raise carries one of the three tokens.
@@ -944,6 +977,13 @@ export const manifest = defineModuleManifest({
     ORGANIZATION_HOOKABLE_ACTIONS.changeTaxId,
     // `specs/192-organization-merge/` FR-061 — a deployment may veto a merge.
     ORGANIZATION_HOOKABLE_ACTIONS.mergeStart,
+    // `specs/191-membership-join-requests/` `contracts/join-requests.md` §1.
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestCreate,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestSubmit,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestApprove,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestReject,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestWithdraw,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestExpire,
   ].map(toHookableActionDeclaration),
   /**
    * `specs/193-admin-form-extensions/` D-300.10 (issue #2027) — the storefront
@@ -999,6 +1039,12 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationTaxIdValidation', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
+          // `specs/191-membership-join-requests/` — a join request stays the record of the
+          // Organization it was addressed to, and an approval keeps where it placed the
+          // person. An open request on a merged loser can no longer be approved (its
+          // target is archived, `404`) and is left to the expiry sweep.
+          { entity: 'OrganizationJoinRequest', property: 'organizationId', disposition: 'kept' },
+          { entity: 'OrganizationJoinRequest', property: 'placementOrganizationId', disposition: 'kept' },
         ],
       },
     ],

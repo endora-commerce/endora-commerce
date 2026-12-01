@@ -114,7 +114,7 @@ function expectNamesOnly(entries: ReadonlyArray<Record<string, unknown>>): void 
 }
 
 describe('organizations declares six hookable actions (176 T028, FR-024; #1057)', () => {
-  it('lists the seven refs in its manifest, for both phases', () => {
+  it('lists the seven Organization refs for both phases, then the six join-request refs (191)', () => {
     expect(manifest.hookableActions).toEqual(
       [
         ORG.create,
@@ -124,10 +124,16 @@ describe('organizations declares six hookable actions (176 T028, FR-024; #1057)'
         ORG.convertToCompany,
         ORG.changeTaxId,
         ORG.mergeStart,
+        ORG.joinRequestCreate,
+        ORG.joinRequestSubmit,
+        ORG.joinRequestApprove,
+        ORG.joinRequestReject,
+        ORG.joinRequestWithdraw,
+        ORG.joinRequestExpire,
       ].map((ref) => ({
         action: ref.action,
         objectType: ref.objectType,
-        phases: ['beforeCommit', 'afterCommit'],
+        phases: [...ref.phases],
       })),
     );
   });

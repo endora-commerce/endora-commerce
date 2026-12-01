@@ -45,6 +45,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `customer_accounts` | gating only | resolves `customerAccountRoleCommandPort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `customer_accounts` | gating only | resolves `customerAuthPort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `customer_accounts` | gating only | resolves `customerRolePort`; withheld from `dependencies` because the install order cannot carry the edge |
+| `customer_accounts` | gating only | resolves `membershipPort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `customer_accounts` | gating only | resolves `passwordResetService`; withheld from `dependencies` because the install order cannot carry the edge |
 | `price_lists` | gating only | resolves `priceListReadPort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `admin_notifications` | no | refuses-without `adminNotificationRecordPort` — nobody is told a new organisation has registered: the bell entry refuses, and that refusal stops the new-registration e-mails too — the registration itself still completes |
@@ -86,6 +87,9 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Name | Type |
 | --- | --- | --- |
 | `organizations.hierarchy.credit_inheritance_mode` | Credit inheritance mode (organization hierarchy) | `string` |
+| `organizations.join_requests.daily_limit_per_organization` | Join requests — daily limit per company | `number` |
+| `organizations.join_requests.decided_by` | Join requests — who decides | `string` |
+| `organizations.join_requests.expiry_days` | Join requests — days until a request expires | `number` |
 | `organizations.moderation.mode` | Moderation mode for new Organizations | `string` |
 | `organizations.notifications.new_registration_recipients` | New Organization registration — email recipients | `json` |
 | `organizations.registration.gus_credentials` | Registration — GUS REGON credentials | `credential_ref` |

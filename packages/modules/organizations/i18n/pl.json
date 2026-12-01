@@ -18,7 +18,6 @@
   "errors.ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE.placement_not_active": "Wybrany oddział nie jest już dostępny. Wybierz inny.",
   "errors.ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE.account_unavailable": "Konto tej osoby jest zablokowane lub usunięte, więc prośby nie można zatwierdzić.",
   "errors.ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE.account_moved": "Ta osoba należy już do innej organizacji, więc prośby nie można zatwierdzić.",
-  "errors.REGISTRATION_CONFLICT_CHANGED": "Nie udało się dokończyć rejestracji, ponieważ dane firmy zmieniły się w międzyczasie. Spróbuj ponownie.",
   "errors.ORGANIZATION_WRITE_CONTENDED": "W tym samym czasie trwała inna zmiana organizacji. Spróbuj ponownie za chwilę.",
   "errors.ORGANIZATION_TAX_ID_SCOPE_DUPLICATES": "Nie można ustawić zakresu numeru podatkowego na globalny, dopóki ten sam numer ma więcej niż jedna organizacja.",
   "errors.ORGANIZATION_TAX_ID_SCOPE_DUPLICATES.shared_tax_ids": "Nie można ustawić zakresu numeru podatkowego na globalny: liczba numerów podatkowych przypisanych do więcej niż jednej organizacji, łącznie z usuniętymi, wynosi {sharedTaxIdCount}. Numer, który aktywna organizacja ma przez pomyłkę, można poprawić przyciskiem Zmień numer podatkowy na jej stronie; współdzielenia z usuniętą organizacją nie da się usunąć w panelu administracyjnym, więc zakres pozostaje bez zmian, dopóki jakiś numer jest współdzielony.",

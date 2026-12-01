@@ -104,12 +104,13 @@ export const ACKNOWLEDGED_FK_EDGES: readonly AcknowledgedFkEdge[] = [
   {
     from: 'organizations',
     to: 'customer_accounts',
-    via: ['email_verification_tokens → customer_accounts'],
+    via: ['email_verification_tokens → customer_accounts', 'organization_join_requests → customer_accounts'],
     reason:
       'Email-verification tokens are a registration-flow detail owned by the ' +
-      'organizations module. The kept direction is customer_accounts → ' +
-      'organizations, which is the tenancy direction (every transacting customer ' +
-      'has an organization, feature 051).',
+      'organizations module, and so are join requests ' +
+      '(`specs/191-membership-join-requests/` data-model §1), whose registrant is an account. ' +
+      'The kept direction is customer_accounts → organizations, which is the tenancy ' +
+      'direction (every transacting customer has an organization, feature 051).',
     rule: 'tenancy-root',
     cycle: 'organizations → customer_accounts → organizations',
   },

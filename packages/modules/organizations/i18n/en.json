@@ -18,7 +18,6 @@
   "errors.ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE.placement_not_active": "The selected branch is no longer available. Choose another one.",
   "errors.ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE.account_unavailable": "The person's account is blocked or deleted, so the request cannot be approved.",
   "errors.ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE.account_moved": "The person already belongs to another organization, so the request cannot be approved.",
-  "errors.REGISTRATION_CONFLICT_CHANGED": "The registration could not be completed because the company's details changed in the meantime. Try again.",
   "errors.ORGANIZATION_WRITE_CONTENDED": "Another change to organizations was in progress. Try again in a moment.",
   "errors.ORGANIZATION_TAX_ID_SCOPE_DUPLICATES": "The tax-ID scope cannot be set to global while tax IDs are shared by more than one organization.",
   "errors.ORGANIZATION_TAX_ID_SCOPE_DUPLICATES.shared_tax_ids": "The tax-ID scope cannot be set to global: {sharedTaxIdCount} tax ID(s) are shared by more than one organization, soft-deleted organizations included. A tax ID a live organization holds by mistake can be corrected with Change tax ID on its page; one shared with a soft-deleted organization cannot be resolved from the admin, so the scope stays as it is until no tax ID is shared.",
