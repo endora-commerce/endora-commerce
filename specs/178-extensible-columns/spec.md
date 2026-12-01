@@ -421,6 +421,13 @@ decision **D-291** (spec 176 is D-289, spec 177 is D-290). None of them is open 
 - **OD-178-5 — resolved: opt-in.** `adminReads` defaults to `false`.
 - **OD-178-6 — resolved: deferred.** No HTTP `extensions` body on core admin writes; server-side
   callers pass `command.extensions`.
+  *Closed (2026-11-30) by `specs/193-admin-form-extensions/` FR-013 (D-300.57):* the deferral's
+  condition, "a host form can carry zone-contributed fields", is met by 193's slot fields. Every
+  admin route body that runs a writer of a declared form's field set accepts an optional
+  `extensions` object (at most 8 module keys) and forwards it to the Command, first on
+  `POST`/`PATCH /api/v1/admin/organizations` (#2037), then on the customer, project and opportunity
+  writes (#2046, #2059, #2048). An unclaimed key still answers `422 COMMAND_EXTENSION_UNCLAIMED`.
+  Routes that run no writer of a declared form still take no `extensions`.
 - **OD-29 (restated for D-291)** — uninstalling the declaring module keeps its columns (ledger rows
   `orphaned`); an explicit audited command drops them (FR-034, FR-081).
 
