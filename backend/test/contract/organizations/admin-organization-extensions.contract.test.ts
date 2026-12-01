@@ -9,18 +9,22 @@ import {
 import {
   EntityExtensionLoaderRegistry,
   composeModules,
+  containerPermissionChecker,
   createRootContainer,
+  entityExtensionPermissionsFrom,
 } from '@endora-commerce/platform/composition';
 import { createSchemaExtensionReads } from '@endora-commerce/platform/db';
 import { EventBus } from '@endora-commerce/platform/events';
-import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
+import { AuditLogEntry, SalesChannel, hashPassword } from '@endora-commerce/platform/kernel';
 import type { SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
+import { AdminUser, CustomerAccount, Organization } from '../../helpers/package-entities.js';
+import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
+import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 
@@ -389,6 +393,166 @@ describe('extensions on the organizations admin writes (193 T043)', () => {
       } finally {
         present = true;
       }
+    });
+
+    // Issue #2078 — a loader whose admin read names a `readPermission` is served only to an
+    // administrator who holds it. Its key is omitted for anyone else, as for a module that is off,
+    // and the rest of the record — another module's key included — still reads. The guard is the
+    // deployment's real permission `example_erp_keys:read`, asked of the real `admin_roles` checker
+    // for two administrators who may both read organizations.
+    describe('a loader guarded by readPermission (#2078)', () => {
+      const GUARDED = 'acme_guarded';
+      const READER = '00000000-0000-4000-8000-000000207801';
+      const KEY_READER = '00000000-0000-4000-8000-000000207802';
+      const READER_SESSION = { b2b_session: 'stub-2078-org-reader-session' };
+      const KEY_READER_SESSION = { b2b_session: 'stub-2078-key-reader-session' };
+      const guardedCalls: string[][] = [];
+      let guardedReads: SchemaExtensionReads;
+
+      const as = (cookies: Record<string, string>, url: string) => h.app.inject({ method: 'GET', url, cookies });
+      async function withGuarded<T>(run: () => Promise<T>): Promise<T> {
+        const kernel = h.container.resolve<SchemaExtensionReads>('schemaExtensionReads');
+        h.container.register({ schemaExtensionReads: asValue(guardedReads) });
+        try {
+          return await run();
+        } finally {
+          h.container.register({ schemaExtensionReads: asValue(kernel) });
+        }
+      }
+
+      beforeAll(async () => {
+        const em = h.em();
+        for (const [code, id, email, permissions] of [
+          ['org_reader_2078', READER, `org-reader-2078-${stamp}@example.test`, ['customers:read']],
+          ['org_key_reader_2078', KEY_READER, `org-key-reader-2078-${stamp}@example.test`, ['customers:read', 'example_erp_keys:read']],
+        ] as const) {
+          const role = await h.app.inject({
+            method: 'PUT',
+            url: `/api/v1/admin/admin-roles/${code}`,
+            cookies: SESSION,
+            payload: { code, name: code, permissions: [...permissions] },
+          });
+          expect(role.statusCode, role.body).toBe(200);
+          em.create(AdminUser, {
+            id,
+            email,
+            passwordHash: await hashPassword(STUB_CUSTOMER_PASSWORD),
+            firstName: 'Read',
+            lastName: 'Permission',
+            adminRoleId: (role.json() as { data: { id: string } }).data.id,
+            status: 'active',
+          });
+        }
+        await em.flush();
+        ADMIN_COOKIES[READER_SESSION.b2b_session] = { adminUserId: READER };
+        ADMIN_COOKIES[KEY_READER_SESSION.b2b_session] = { adminUserId: KEY_READER };
+
+        const registry = new EntityExtensionLoaderRegistry({
+          declarations: [GUARDED, PROBE].map((moduleId) => ({ moduleId, entity: 'organizations.Organization', table: `${moduleId}_refs` })),
+          // The guarded module depends on the deployment's module that declares the code.
+          permissions: entityExtensionPermissionsFrom([
+            { id: 'example_erp_keys', permissions: [{ code: 'example_erp_keys:read' }] },
+            { id: GUARDED, dependencies: ['example_erp_keys'] },
+            { id: PROBE },
+          ]),
+        });
+        composeModules(
+          [
+            {
+              id: GUARDED,
+              version: '1.0.0',
+              registerModule: (ctx) =>
+                ctx.entityExtensionLoaders([
+                  {
+                    host: 'organizations.Organization',
+                    schema: z.object({ erpKey: z.string() }),
+                    adminReads: true,
+                    readPermission: 'example_erp_keys:read',
+                    load: async (ids) => {
+                      guardedCalls.push([...ids]);
+                      return new Map(ids.map((candidate) => [candidate, { erpKey: `KEY-${candidate.slice(0, 4)}` }]));
+                    },
+                  },
+                ]),
+            },
+            {
+              id: PROBE,
+              version: '1.0.0',
+              registerModule: (ctx) =>
+                ctx.entityExtensionLoaders([
+                  {
+                    host: 'organizations.Organization',
+                    schema: z.object({ erpCode: z.string() }),
+                    adminReads: true,
+                    load: async (ids) => new Map(ids.map((candidate) => [candidate, { erpCode: `ERP-${candidate.slice(0, 4)}` }])),
+                  },
+                ]),
+            },
+          ],
+          {
+            container: createRootContainer(),
+            eventBus: new EventBus(),
+            log: { info: () => {}, warn: () => {}, error: () => {} },
+            entityExtensionLoaderRegistry: registry,
+          },
+        );
+        // The platform's own reads service, wired as the composition roots wire it: the
+        // request's actor, asked through the composed container's `admin_roles` checker.
+        guardedReads = createSchemaExtensionReads({
+          declarations: () => [],
+          state: { isPresent: () => true },
+          loaders: registry,
+          permissionChecker: containerPermissionChecker(h.container),
+        });
+      });
+
+      afterAll(() => {
+        delete ADMIN_COOKIES[READER_SESSION.b2b_session];
+        delete ADMIN_COOKIES[KEY_READER_SESSION.b2b_session];
+      });
+
+      it('serves the guarded key on the detail to an administrator who holds the permission', async () => {
+        guardedCalls.length = 0;
+        const res = await withGuarded(() => as(KEY_READER_SESSION, `/api/v1/admin/organizations/${withValue}?extensions=${GUARDED},${PROBE}`));
+        expect(res.statusCode, res.body).toBe(200);
+        expect(adminOrganizationDetailSchema.parse(res.json().data).extensions).toEqual({
+          [GUARDED]: { erpKey: `KEY-${withValue.slice(0, 4)}` },
+          [PROBE]: { erpCode: `ERP-${withValue.slice(0, 4)}` },
+        });
+        expect(guardedCalls).toEqual([[withValue]]);
+      });
+
+      it('omits the guarded key on the detail for an administrator who lacks it, and still reads the rest', async () => {
+        guardedCalls.length = 0;
+        const res = await withGuarded(() => as(READER_SESSION, `/api/v1/admin/organizations/${withValue}?extensions=${GUARDED},${PROBE}`));
+        expect(res.statusCode, res.body).toBe(200);
+        const detail = adminOrganizationDetailSchema.parse(res.json().data);
+        expect(detail.id).toBe(withValue);
+        expect(res.json().data.extensions).toStrictEqual({ [PROBE]: { erpCode: `ERP-${withValue.slice(0, 4)}` } });
+        expect(res.body).not.toContain('KEY-');
+        // Never even loaded for them.
+        expect(guardedCalls).toEqual([]);
+      });
+
+      it('serves and omits the guarded key on the list the same way', async () => {
+        const url = `/api/v1/admin/organizations${listQuery(`&extensions=${GUARDED},${PROBE}`)}`;
+        const allowed = await withGuarded(() => as(KEY_READER_SESSION, url));
+        expect(allowed.statusCode, allowed.body).toBe(200);
+        const allowedById = new Map(adminOrganizationListResponseSchema.parse(allowed.json()).data.map((record) => [record.id, record.extensions]));
+        expect(allowedById.get(withValue)).toEqual({
+          [GUARDED]: { erpKey: `KEY-${withValue.slice(0, 4)}` },
+          [PROBE]: { erpCode: `ERP-${withValue.slice(0, 4)}` },
+        });
+
+        guardedCalls.length = 0;
+        const refused = await withGuarded(() => as(READER_SESSION, url));
+        expect(refused.statusCode, refused.body).toBe(200);
+        const records = adminOrganizationListResponseSchema.parse(refused.json()).data;
+        expect(records.map((record) => record.id)).toEqual(expect.arrayContaining([withValue, withoutValue]));
+        for (const record of records) expect(Object.keys(record.extensions ?? {})).toEqual([PROBE]);
+        expect(refused.body).not.toContain('KEY-');
+        expect(guardedCalls).toEqual([]);
+      });
     });
 
     it('answers exactly as before without the parameter: no extensions key, no loader call', async () => {

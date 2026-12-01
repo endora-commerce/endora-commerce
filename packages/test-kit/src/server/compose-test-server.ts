@@ -62,7 +62,9 @@ import {
   CommandMiddlewareRegistry,
   createEntityExtensionReads,
   EntityExtensionLoaderRegistry,
+  containerPermissionChecker,
   entityExtensionDeclarationsFrom,
+  entityExtensionPermissionsFrom,
   FormRegistry,
   formDeclarationsFrom,
   commandMiddlewareFrom,
@@ -453,6 +455,8 @@ export async function composeTestServer(
       declarations: entityExtensionDeclarationsFrom(manifests),
       // 193 D-300.23 — the reader refuses before the ORM recorded them, as in `composeApp`.
       columnExtensions: recordedSchemaExtensions,
+      // Issue #2078 — every admin-read `readPermission` is judged at seal, as in `composeApp`.
+      permissions: entityExtensionPermissionsFrom(manifests),
     });
     // `specs/193-admin-form-extensions/` WP-B — as `composeApp` builds it: one
     // registry, shared by every module context and `_lifecycle`'s route,
@@ -565,6 +569,8 @@ export async function composeTestServer(
         state: effectiveState,
         // 193 FR-015 — as `composeApp` passes it.
         loaders: entityExtensionLoaderRegistry,
+        // Issue #2078 — as `composeApp` passes it.
+        permissionChecker: containerPermissionChecker(container),
       }),
       // `specs/187-side-table-extensions/` FR-054 — as `composeApp` registers it.
       entityExtensionReads: createEntityExtensionReads({

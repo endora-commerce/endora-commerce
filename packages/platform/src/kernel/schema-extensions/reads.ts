@@ -1,5 +1,9 @@
 import type { EntityManager } from '@mikro-orm/core';
+import { actorFromContext } from '../../commands/actor.js';
+import { getTenantContext, type TenantContext } from '../../tenancy/tenant-context.js';
 import { EntityExtensionLoaderOutputError } from '../entity-extensions/errors.js';
+import { ambientPermissionChecker, forbiddenReason } from '../forms/permissions.js';
+import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import type { EntityExtensionLoaderLookup } from '../entity-extensions/reads.js';
 import { extensionColumnsWithPresence, type ModulePresenceReader } from './accessor.js';
 import { ENTITY_EXTENSION_HOSTS } from './extensible-hosts.js';
@@ -27,6 +31,14 @@ import type { ColumnExtension } from './types.js';
  * both under one key on one host: the loader registry refuses that pair
  * (`loader-and-columns-on-one-host`). Unlike a read port's `include`, a key no
  * module serves is omitted, never `422 ENTITY_EXTENSION_UNCLAIMED` (R-17 rule 2).
+ *
+ * A module whose `adminReads` declaration — its columns' or its loader's —
+ * names a `readPermission` is served only to an actor who holds it (issue
+ * #2078). For anyone else its key is omitted, exactly as for a module that is
+ * off: the request is not refused, and the rest of the record still reads.
+ * The actor is the request's, asked as a slot write's `writePermission` is
+ * (`forms/permissions.ts`), and the question is asked after presence, once per
+ * module per response.
  */
 
 export type ExtensionJsonValue =
@@ -54,6 +66,25 @@ export interface SchemaExtensionReads {
     records: readonly T[],
     requested: readonly string[],
   ): Promise<ExtensionAttributeMap>;
+}
+
+/**
+ * Whether the ambient actor may be served admin reads guarded by `permission`
+ * (issue #2078) — `forbiddenReason`, the answer a slot write's
+ * `writePermission` gets: an administrator (the real one of an impersonation)
+ * through `admin_roles`' checker, the system actor exempt, a bound API key
+ * refused. With no ambient tenant context, or no checker, it fails closed.
+ */
+export async function actorMayReadExtension(
+  permission: string,
+  deps: {
+    readonly context?: () => TenantContext | undefined;
+    readonly checker?: () => AdminPermissionChecker | undefined;
+  } = {},
+): Promise<boolean> {
+  const context = (deps.context ?? getTenantContext)();
+  if (context === undefined) return false;
+  return (await forbiddenReason(actorFromContext(context), permission, deps.checker ?? ambientPermissionChecker)) === null;
 }
 
 /** A value as the wire carries it: ISO timestamps, everything else as stored. */
@@ -108,7 +139,24 @@ export function createSchemaExtensionReads(deps: {
    * no columns is omitted, as before the loaders could be read here.
    */
   readonly loaders?: EntityExtensionLoaderLookup;
+  /**
+   * `admin_roles`' checker, for a module's `readPermission` (issue #2078). The
+   * composition roots pass their composed container's
+   * (`containerPermissionChecker`): a request's platform scope cannot resolve
+   * it. Default: the ambient scope's.
+   */
+  readonly permissionChecker?: () => AdminPermissionChecker | undefined;
+  /**
+   * Whether the request's actor holds a module's `readPermission`. Default:
+   * {@link actorMayReadExtension} on the ambient actor, through
+   * `permissionChecker`.
+   */
+  readonly mayRead?: (permission: string) => Promise<boolean>;
 }): SchemaExtensionReads {
+  const mayRead =
+    deps.mayRead ??
+    ((permission: string) =>
+      actorMayReadExtension(permission, deps.permissionChecker === undefined ? {} : { checker: deps.permissionChecker }));
   return {
     async attach(em, host, records, requested) {
       const out = new Map<string, Record<string, Record<string, ExtensionJsonValue> | null>>();
@@ -121,6 +169,7 @@ export function createSchemaExtensionReads(deps: {
         const loader = entity === undefined ? undefined : deps.loaders?.loaderFor(moduleId, entity);
         if (loader === undefined || !loader.adminReads) return;
         if (!deps.state.isPresent(moduleId)) return;
+        if (loader.readPermission !== undefined && !(await mayRead(loader.readPermission))) return;
         // No catch: a loader's error is the read's error.
         const loaded = await loader.load(ids, { em });
         for (const id of ids) {
@@ -175,6 +224,7 @@ export function createSchemaExtensionReads(deps: {
           continue;
         }
         if (!deps.state.isPresent(moduleId)) continue;
+        if (declaration.readPermission !== undefined && !(await mayRead(declaration.readPermission))) continue;
         const values = await extensionColumnsWithPresence(deps.state, declaration, em).load(ids);
         for (const [id, row] of values) {
           const attributes = out.get(id) ?? {};

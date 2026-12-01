@@ -200,8 +200,15 @@ export { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 export {
   EntityExtensionLoaderRegistry,
   entityExtensionDeclarationsFrom,
+  // Issue #2078 — the permission vocabulary a loader's or a column
+  // declaration's `readPermission` is judged against at seal.
+  entityExtensionPermissionsFrom,
 } from '../kernel/entity-extensions/registry.js';
 export { createEntityExtensionReads } from '../kernel/entity-extensions/reads.js';
+// Issue #2078 — `admin_roles`' checker over a composed container, for the
+// schema-extension reads a root builds (`composeTestServer` is the consumer
+// outside this package): a request's platform scope cannot resolve it.
+export { containerPermissionChecker } from '../kernel/forms/permissions.js';
 // `specs/193-admin-form-extensions/` WP-B — the form registry a root builds once
 // and hands `composeModules` (which seals it and attaches it to the hook
 // registry), and the declarations it is sealed against, derived from the

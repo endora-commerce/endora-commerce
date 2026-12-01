@@ -23,6 +23,7 @@ export const AdminFieldContributionSchema = z.object({
   helpKey: translationKey.optional(),
   requiredPermission: PermissionRequirementSchema.optional(),   // render gate
   writePermission: z.string().optional(),       // enforced by fieldSlotHook (§4)
+  readPermission: z.string().optional(),        // the module's adminReads readPermission (§3, §4; #2078)
   /** Shown only when true; same vocabulary as overrides (field-rules.md §3). */
   visibleWhen: FieldConditionSchema.optional(),
 });
@@ -82,7 +83,15 @@ const declared = useDeclaredForm({
   `jsx(DeclaredFormProvider, { form })` twin, to know which forms a host renders
   (`unrendered-form`, `undeclared-form`).
 - The provider reads the effective overrides (`field-overrides.md` §2) and the slot contributions,
-  filtered by presence and `requiredPermission`, and computes the layout (§5).
+  filtered by presence, `requiredPermission` and `readPermission`, and computes the layout (§5).
+- **`readPermission` (issue #2078).** A slot whose contribution names a `readPermission` the
+  operator lacks is left out of the form, as one gated by `requiredPermission` is. The server omits
+  that module's key for such an operator (§4), so the slot could only render an empty value, and a
+  save would overwrite the stored one. Left out, it is not requested in `?extensions=`
+  (`extensionModules`) and never submitted. The kit does not render it as unavailable instead,
+  because that would need a new state in the one-Save mode. It would also tell the operator that a
+  field they may not read exists. A slot module that guards its reads names the same code on every
+  slot contribution of the host as on its backend declaration.
 - `useDeclaredFormSubmission()` returns `{ core, extensions }` for the host's existing request: the
   host merges `extensions` into its body. A field hidden by `hidden` or by `visibleWhen`, and a
   read-only one, is not in `core` (keeps the stored value — the host endpoint merges). The one
@@ -167,7 +176,19 @@ saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
     `adminReads` loader answers an object keyed by field, or `null`. Any other value fails the read
     with `EntityExtensionLoaderOutputError` (D-300.24).
   - A served module with no value for a record answers `null`. An absent key means the module is
-    not served there: not requested, not opted in, absent or off (187 R-17 rule 2, D-300.25).
+    not served there: not requested, not opted in, absent or off (187 R-17 rule 2, D-300.25), or
+    guarded by a `readPermission` the actor lacks (below).
+  - **`readPermission` (issue #2078).** Opting into `adminReads` serves the module's data to
+    everyone who may read the host. A module that keeps the data behind a permission of its own
+    MUST name it as `readPermission`, on the column declaration (`defineColumnExtension`) or on the
+    loader's registration, beside `adminReads: true`. Without the opt-in it is refused
+    (`read-permission-without-admin-reads`). The read asks the request's actor, after presence and
+    once per module per response, as `fieldSlotHook` asks a `writePermission`: an administrator
+    through `admin_roles`' checker (the composed container's, which a request's platform scope
+    cannot resolve), the system actor exempt, and a bound API key or no ambient context refused.
+    An actor who lacks it gets no key for the module, and the request is not refused. At seal the
+    code must be declared by the module or by a module in its dependency closure, or the
+    composition is refused with `undeclared-read-permission`.
   - A module may not serve both on one host, meaning both its loader and its D2 columns opting into
     `adminReads`. Columns without `adminReads` beside an `adminReads` loader are allowed. The loader
     registry refuses the pair at registration (`loader-and-columns-on-one-host`, rule L4). The

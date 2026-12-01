@@ -34,6 +34,16 @@ export interface EntityExtensionLoaderEntry<T> {
    * serves `adminReads` columns on the host's table — one key holds one value.
    */
   readonly adminReads?: boolean;
+  /**
+   * The permission an actor needs to be served this value on the host's admin
+   * reads (issue #2078). Absent: anyone who may read the host is served it.
+   * With it, an actor who lacks the code gets no `extensions.<moduleId>` key —
+   * the rest of the record still reads, and the read ports are not affected.
+   * Refused as `read-permission-without-admin-reads` without `adminReads: true`,
+   * and at seal as `undeclared-read-permission` unless this module, or a module
+   * it depends on, declares the code in its manifest's `permissions`.
+   */
+  readonly readPermission?: string;
   load(ids: readonly string[], ctx: { readonly em: EntityManager }): Promise<ReadonlyMap<string, T>>;
 }
 

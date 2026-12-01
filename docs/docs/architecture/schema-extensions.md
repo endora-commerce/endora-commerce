@@ -210,6 +210,36 @@ and parses each value with the loader's `schema`. The answer differs from column
 As with columns, a module that is switched off, not installed or not requested is absent from
 `extensions`, its loader is not called, and without the parameter the response is unchanged.
 
+### Guarding the reads with a permission {#guarding-admin-reads-with-a-permission}
+
+Opting into `adminReads` serves your data to **every administrator who may read the host**. If
+your module keeps its data behind a permission of its own, for example ERP keys that only holders
+of `acme_erp:read` may see, name that permission on the same declaration with `readPermission`:
+
+```ts
+defineColumnExtension({ host: 'organizations', module: 'acme_erp', adminReads: true, readPermission: 'acme_erp:read', columns: { … } });
+
+ctx.entityExtensionLoaders([
+  { host: 'organizations.Organization', schema, adminReads: true, readPermission: 'acme_erp:read', load },
+]);
+```
+
+- **An administrator without the permission gets no key for your module.** The request is not
+  refused and the rest of the record still reads. Your loader is not called and your columns are
+  not queried for that request. This is the same "absent" an administrator sees when your module
+  is switched off.
+- **`readPermission` needs `adminReads: true`.** It guards the admin reads and nothing else, so a
+  declaration or a loader that names one without the opt-in is refused
+  (`read-permission-without-admin-reads`). A host's read ports are not affected.
+- **The code must be your module's own, or declared by a module it depends on.** The platform
+  checks this when it composes and refuses any other code with `undeclared-read-permission`.
+- **Give your slot fields the same code.** A slot contribution on the host's admin form takes
+  `readPermission` too. The form leaves that slot out for an administrator who lacks the code, as
+  it does for a slot gated by `requiredPermission`. Without it, the form would render an empty slot
+  whose save could overwrite the stored value.
+
+Leave `readPermission` out only when everyone who may read the host may also see your values.
+
 ## Migrating, upgrading and verifying
 
 The platform turns your declarations into one generated migration step,
