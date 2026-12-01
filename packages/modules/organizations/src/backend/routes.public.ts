@@ -181,6 +181,8 @@ export async function registerOrganizationsPublicRoutes(
       reply.status(201);
       return {
         data: {
+          // `specs/191-membership-join-requests/` R-16 — the reply is a union on `outcome`.
+          outcome: 'organization_registered',
           organization: serializeOrganization(result.organization),
           customerAccount: await accountView(result.customerAccount, await request.responseLanguage()),
           emailVerificationSent,

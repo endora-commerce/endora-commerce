@@ -341,6 +341,16 @@ export const manifest = defineModuleManifest({
         "the column are that module's. Same mutual pair, same trade.",
     },
     {
+      moduleId: 'customer_accounts',
+      port: 'membershipPort',
+      reason:
+        '`specs/191-membership-join-requests/` (#1831, #1832): the repair arm of ' +
+        '`ensureForCustomerAccount` binds an account to its personal Organization through ' +
+        "the membership Command, and approving a join request runs that Command as a child " +
+        "of `organization.join_request.approve`; the Command and the column are that " +
+        "module's. Same mutual pair, same trade.",
+    },
+    {
       moduleId: 'price_lists',
       port: 'priceListReadPort',
       reason:
@@ -862,6 +872,16 @@ export const manifest = defineModuleManifest({
     { code: 'ORGANIZATION_HAS_CHILDREN', tokens: ['has_children'] },
     { code: 'ORGANIZATION_SUSPENDED' },
     { code: 'ORGANIZATION_TAX_ID_EXISTS' },
+    // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
+    { code: 'ORGANIZATION_JOIN_REQUEST_LIMIT' },
+    { code: 'ORGANIZATION_JOIN_REQUEST_OPEN' },
+    { code: 'ORGANIZATION_JOIN_REQUEST_DECIDED' },
+    // Every raise carries one of the four tokens.
+    {
+      code: 'ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE',
+      tokens: ['target_not_active', 'placement_not_active', 'account_unavailable', 'account_moved'],
+    },
+    { code: 'REGISTRATION_CONFLICT_CHANGED' },
     // `specs/177-tax-id-scope/` FR-015 — `{sharedTaxIdCount}` is always filled.
     { code: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES', tokens: ['shared_tax_ids'] },
     // `specs/177-tax-id-scope/` FR-033 — every raise carries one of the three tokens.

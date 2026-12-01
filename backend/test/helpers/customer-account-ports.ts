@@ -30,6 +30,7 @@ import {
   CustomerAccountLifecycleWriteService,
 } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-lifecycle-ports.js';
 import { CustomerAccountCommandService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-command-port.js';
+import { createMembershipPort } from '../../../packages/modules/customer_accounts/dist/backend/services/membership-port.js';
 import { Organization } from './package-entities.js';
 import { predefinedRoleIdOf } from './seed-organization-roles.js';
 import { transactionBoundCommandBus } from './sales-channels-service.js';
@@ -133,7 +134,10 @@ export function customerAccountCommandsFor(
  * (feature 075, Phase C) — again the real implementation. Deprecated since
  * 0.113.0, it delegates to {@link customerAccountCommandsFor}'s port, which is
  * where the entry for a block, a delete or a scrub is recorded, so a stub here
- * would make every one of those assertions vacuous.
+ * would make every one of those assertions vacuous. Its two Organization moves
+ * delegate to `membershipPort` (`specs/191-membership-join-requests/` T026),
+ * built here over the same bus; no caller of this helper moves an account, so
+ * its role and Organization lookups are left unwired.
  */
 export function customerAccountLifecycleWriteFor(
   emFactory: () => EntityManager,
@@ -145,13 +149,24 @@ export function customerAccountLifecycleWriteFor(
   options: Omit<CustomerAccountCommandsForOptions, 'commandBus' | 'personalOrganizations'> = {},
 ): CustomerAccountLifecycleWritePort {
   const twoFactor = twoFactorEnrolmentsFor(emFactory, 'customer');
-  return new CustomerAccountLifecycleWriteService(emFactory, auditLog, twoFactor, {
+  const unwired = (): never => {
+    throw new Error('customerAccountLifecycleWriteFor: the membership move is not wired for this helper');
+  };
+  return new CustomerAccountLifecycleWriteService({
     commands: customerAccountCommandsFor(emFactory, auditLog, {
       ...options,
       ...(commandBus ? { commandBus } : {}),
       personalOrganizations,
     }),
     reads: new CustomerAccountReadService(emFactory, twoFactor),
+    membership: createMembershipPort({
+      roles: { findRole: unwired, predefinedRoleId: unwired },
+      organizations: () => ({ findById: unwired }),
+      recordMerge: () => ({ getWithin: unwired }),
+      personalOrganizations: () => personalOrganizations,
+      toRecord: unwired,
+      commandBus: () => ({ run: unwired }),
+    }),
   });
 }
 

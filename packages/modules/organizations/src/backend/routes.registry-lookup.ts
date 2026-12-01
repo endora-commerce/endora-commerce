@@ -76,6 +76,9 @@ export async function registerRegistryLookupRoutes(
           enabled,
           countries: enabled ? REGISTRY_LOOKUP_COUNTRIES.map(registryLookupCountryForPicker) : [],
         },
+        // `specs/191-membership-join-requests/` — the conflict policy is `refuse`
+        // until WP-3 declares its setting; the storefront offers no note field.
+        joinRequestsOffered: false,
       },
     };
   });

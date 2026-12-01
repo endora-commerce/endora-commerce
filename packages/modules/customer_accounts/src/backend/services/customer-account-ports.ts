@@ -461,6 +461,11 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     return this.#port().markEmailVerified(customerAccountId, { verifiedAt });
   }
 
+  /**
+   * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead —
+   * `organizations`' repair arm, its one caller, binds through it
+   * (`specs/191-membership-join-requests/` T026a).
+   */
   async attachToOrganization(
     customerAccountId: string,
     organizationId: string,

@@ -128,6 +128,7 @@ function harness(options: { failAccount?: Error; failToken?: Error } = {}): Harn
     prepareCreate: async (input: CustomerAccountCreatePreparation) => {
       steps.push('hash');
       return {
+        customerAccountId: ACCOUNT_ID,
         command: ({ organizationId, organizationRoleId }) => {
           const command: Command<CustomerAccountRecord> = {
             action: 'customer_account.create',

@@ -117,6 +117,7 @@ describe('organization.register — audit state (176 T005, D-288, O-2)', () => {
     const commandBus = new CommandBus({ em: { fork: () => em } } as unknown as MikroORM, audit, events, buyerSelfService);
     const accounts: CustomerAccountMemberCommandPort = {
       prepareCreate: async (input: CustomerAccountCreatePreparation) => ({
+        customerAccountId: ACCOUNT,
         command: ({ organizationId, organizationRoleId }) => {
           const command: Command<CustomerAccountRecord> = {
             action: 'customer_account.create',

@@ -24,6 +24,7 @@ import type {
   CustomerAccountMemberCommandPort,
   CustomerAccountMemberWritePort,
   CustomerAccountReadPort,
+  MembershipPort,
   CustomerAccountRoleCommandPort,
   CustomerAuthPort,
   CustomerPasswordResetPort,
@@ -1173,6 +1174,8 @@ export function registerModule(ctx: ModuleContext): void {
                 ctx,
                 'customerAccountMemberWritePort',
               ),
+              // `specs/191-membership-join-requests/` T026a — the repair binds through it.
+              membership: lazyPort<MembershipPort>(ctx, 'membershipPort'),
             },
             auditLogService,
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),

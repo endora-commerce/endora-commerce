@@ -45,6 +45,8 @@ export interface CustomerAccountCreateDeps {
 }
 
 export interface CustomerAccountCreatePrepared {
+  /** The id every Command built from this preparation writes (191 R-10). */
+  readonly customerAccountId: string;
   command(target: { organizationId: string; organizationRoleId: string }): Command<CustomerAccountRecord>;
 }
 
@@ -54,16 +56,21 @@ export async function prepareCustomerAccountCreate(
   deps: CustomerAccountCreateDeps,
 ): Promise<CustomerAccountCreatePrepared> {
   const passwordHash = await (deps.hash ?? hashPassword)(input.password);
+  // `specs/191-membership-join-requests/` R-10 — assigned now, so a caller
+  // whose own row names the account (a join request) can write it before the
+  // child Command runs. The prepared creation is run at most once.
+  const customerAccountId = randomUUID();
   return {
-    command: (target) => makeCreateCustomerAccountCommand(deps, { ...input, ...target, passwordHash }),
+    customerAccountId,
+    command: (target) => makeCreateCustomerAccountCommand(deps, { ...input, ...target, passwordHash }, customerAccountId),
   };
 }
 
 function makeCreateCustomerAccountCommand(
   deps: CustomerAccountCreateDeps,
   input: CustomerAccountCreatePreparation & { organizationId: string; organizationRoleId: string; passwordHash: string },
+  customerAccountId: string,
 ): Command<CustomerAccountRecord> {
-  const customerAccountId = randomUUID();
   // The names of the fields the account was created with, as its audit entry
   // records them; set by `run`, which the bus calls before the two below.
   let createdFields: readonly string[] = [];

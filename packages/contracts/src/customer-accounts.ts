@@ -527,6 +527,10 @@ export interface CustomerAccountMemberWritePort {
    * `organizationRoleId` is a role **of `organizationId`**, written in the same
    * statement: the composite foreign key refuses the previous Organization's
    * role (`specs/170-organization-roles/` data-model §2, research R-34).
+   *
+   * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead, which
+   * provisions and binds in one recorded Command (`specs/191-membership-join-requests/`
+   * `contracts/membership-port.md` §5).
    */
   attachToOrganization(
     customerAccountId: string,
@@ -948,6 +952,13 @@ export type CustomerAccountCreatePreparation = Omit<CustomerAccountCreateInput, 
 
 /** A prepared account creation: the password is hashed, the Command not yet built. */
 export interface PreparedCustomerAccountCreate {
+  /**
+   * The id the account **will** carry, generated when the creation was
+   * prepared (`specs/191-membership-join-requests/` R-10): a caller whose own
+   * row must name the account before the child Command runs — a join request —
+   * reads it here. Every Command this preparation builds writes this id.
+   */
+  readonly customerAccountId: string;
   /** The `customer_account.create` Command for that Organization and role. */
   command(target: { organizationId: string; organizationRoleId: string }): CustomerAccountCreateCommand;
 }
@@ -1029,6 +1040,10 @@ export interface CustomerAccountWriteRequestMeta {
  * account held (owner ruling PR-11).
  */
 export interface CustomerAccountOrganizationMoveInput {
+  /**
+   * @deprecated since 0.114.0; ignored — the move's actor is the ambient one (Principle XIII,
+   * `specs/191-membership-join-requests/` research R-3).
+   */
   actorAdminUserId: string;
   organizationRoleId: string;
 }
@@ -1225,6 +1240,11 @@ export interface CustomerAccountLifecycleWritePort {
    * Principle XI forbids and `customer_accounts.organization_id NOT NULL` now
    * refuses at the column. What an operator detaching a member actually wants
    * is {@link detachToPersonalOrganization} below.
+   *
+   * Runs the membership Command `customer_account.organization.change` with
+   * `source: 'operator'`, which records its own entry under that action.
+   *
+   * @deprecated since 0.114.0; use {@link MembershipPort.changeOrganization} instead.
    */
   setOrganization(
     customerAccountId: string,
@@ -1244,6 +1264,12 @@ export interface CustomerAccountLifecycleWritePort {
    * audit verb, and this one keeps `customer_account.organization_unassigned` —
    * the verb an operator's history already reads, now describing what really
    * happened.
+   *
+   * Runs the membership Command in the mode `detach_to_personal`, recorded as
+   * `customer_account.organization.change`; `personalOrganizationId` must be
+   * the account's own personal Organization, else `409 VALIDATION_FAILED`.
+   *
+   * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead.
    */
   detachToPersonalOrganization(
     customerAccountId: string,
