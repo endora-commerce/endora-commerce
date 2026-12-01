@@ -8,6 +8,8 @@ import { HttpError } from '@endora-commerce/platform/http';
  * is an attempt. Checked in the pre-check and again inside
  * `organization.join_request.create` under a `for update` lock on the
  * target's Organization row, so two concurrent registrations cannot overshoot.
+ * Requests an organization merge moved to this target count for the store day
+ * they were created (research R-15): only on the merge's day, and failing closed.
  *
  * {@link dailyWindowStart} began as a module-local copy of `related_payers`'
  * `daily-limit.ts` (a cross-module import is forbidden; promoting it to the
