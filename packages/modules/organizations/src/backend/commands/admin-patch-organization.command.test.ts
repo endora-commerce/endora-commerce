@@ -6,6 +6,7 @@ import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { Organization } from '../entities/organization.entity.js';
+import { organizationFieldSetRegistration } from '../forms/organization-field-set.js';
 import { ORGANIZATION_AUDIT_KEYS } from '../services/organization-audit-state.js';
 import { makeAdminPatchOrganizationCommand } from './admin-patch-organization.command.js';
 
@@ -235,13 +236,19 @@ describe('organization.admin_patch — fieldInput, the slot projection seam (193
     expect(patch({}).fieldInput?.sent()).toEqual({});
   });
 
-  it('writes a derived value in run, and the audit state names it', async () => {
+  it('writes a derived value in run: the writer projects it in after and changed, and the audit state names it (D-300.79)', async () => {
     const h = harness();
     const command = patch({ name: S.name });
     command.fieldInput!.derive({ fulfilmentStrategy: 'any' });
     expect(command.fieldInput!.sent()).toEqual({ name: S.name, fulfilmentStrategy: 'any' });
-    await asSystem(() => h.bus.run(command));
+    const result = await asSystem(() => h.bus.run(command));
     expect(h.org.fulfilmentStrategy).toBe('any');
+    // The run-based half of `field-rules.md` §2, which `expectFieldSetWriters` leaves to this test.
+    const writer = organizationFieldSetRegistration.writers.find((entry) => entry.on.action === 'organization.admin_patch')!;
+    expect(writer.derivedInput).toBe(true);
+    const projected = writer.project(command.hookData!(result)) as { after: Record<string, unknown>; changed: string[] };
+    expect(projected.after['fulfilmentStrategy']).toBe('any');
+    expect(projected.changed).toEqual(['fulfilmentStrategy']);
     expect(h.audits[0]).toMatchObject({ stateAfter: { fulfilmentStrategy: 'any', changedFields: ['fulfilmentStrategy'] } });
   });
 

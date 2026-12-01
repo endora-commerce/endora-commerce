@@ -125,6 +125,9 @@ describe('the writers organizations registers (T042, I-5)', () => {
       'organization.admin_patch': {
         command: makeAdminPatchOrganizationCommand({ organizationId: ORG_ID, changes: { name: 'Acme' }, assertCurrent: () => undefined }),
         result: organization(),
+        // `derivedInput` (issue #2080, D-300.79): what the kit holds without `run`. That a derived
+        // value reaches the projection's `after` and `changed` is proven by the Command's own test.
+        derived: { sent: { name: 'Acme' }, refuses: { fulfilmentStrategy: 'teleport' } },
       },
       'organization.set_custom_field_values': {
         command: makeSetCustomFieldValuesCommand({ organizationId: ORG_ID, merge: async (current) => current }),

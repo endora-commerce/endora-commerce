@@ -2806,7 +2806,7 @@ included, as the field's error. It keeps the draft and does not reload.
 - *Render the detail slots with the kit's one-Save mode in the meantime.* That is the batch Save
   that D-300.59 withdrew, and it would be built only to be removed.
 
-## R-33: The slot projection (D-300.71 to D-300.78, issue #2080, 2026-12-01)
+## R-33: The slot projection (D-300.71 to D-300.79, issue #2080, 2026-12-01)
 
 Issue #2080 was found while writing the WP-G fixture (#2079, T074). `contracts/field-replacement-pattern.md`
 §2 told a deployment to hide an optional core field and have the form send its projection, and
@@ -2986,3 +2986,19 @@ nothing and is not named.
 - *Reconcile the core field from every stored slot value when the module is switched back on.*
   That is a bulk write on activation, which XVII does not allow (off is non-destructive and
   reversible), and the ruling does not ask for it.
+
+### R-33.8: What the writer test holds of `fieldInput` (D-300.79)
+
+**Decision.** `expectFieldSetWriters` stays synchronous and checks only what needs no `run`: a
+`derivedInput` writer's Command has `fieldInput`, `sent()` answers the case's `derived.sent`, and
+`derive(derived.refuses)` throws. `derive` is called last, because it changes the Command. The
+case's `derived` is required for such a writer, and writers without the flag are unchanged. That a
+derived value reaches the projection's `after` and `changed` needs `run` and an `em`, so the
+owner's Command test proves it (T156): it runs the Command through the bus and projects its hook
+data with the registered writer.
+
+**Rejected.**
+- *(a) Make `expectFieldSetWriters` asynchronous.* Its five callers and a test-kit minor changeset
+  would pay for a check that one writer needs.
+- *(b) Add a separate asynchronous helper.* It would have one caller (Principle IV), and it needs an
+  `em` fixture that the kit does not own.

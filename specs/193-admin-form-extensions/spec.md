@@ -6,7 +6,7 @@
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-31); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29) are architect rulings too, recorded below. The owner's ruling on issue #2080
-(D-300.71, 2026-11-30) and its architect rulings D-300.72 to D-300.78 (2026-12-01) are recorded
+(D-300.71, 2026-11-30) and its architect rulings D-300.72 to D-300.79 (2026-12-01) are recorded
 below; one question it raised, OQ-2080-1, is open for the owner. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
 merged in #2007, and XV 4.7.0 (the erasure and reversal sentences, R-29.2) on 2026-11-29, recorded
@@ -622,9 +622,9 @@ alternatives are in R-31.
   with `?extensions=` and keeps the draft. FR-080 requires `project.edit` in the same release, so
   T143 blocks the release, not WP-E2's merge (R-31.4).
 
-### Issue #2080 rulings: the slot projection *(D-300.71 to D-300.78, 2026-12-01)*
+### Issue #2080 rulings: the slot projection *(D-300.71 to D-300.79, 2026-12-01)*
 
-D-300.71 is the owner's. D-300.72 to D-300.78 are architect rulings that give it its shape, as the
+D-300.71 is the owner's. D-300.72 to D-300.79 are architect rulings that give it its shape, as the
 issue listed it, and change no owner answer. The reasoning and the rejected alternatives are in
 R-33. One question goes beyond the ruling and is open for the owner (OQ-2080-1, *Open questions*).
 
@@ -682,6 +682,13 @@ R-33. One question goes beyond the ruling and is open for the owner (OQ-2080-1, 
   slot's `writePermissions` code and the core field's effective `writePermission`. The agreement
   check reads the stored slot value whatever the actor's module `readPermission` (#2078), and its
   refusal carries no value (R-33.7).
+- **D-300.79** *(architect ruling)*: `expectFieldSetWriters` stays synchronous. For a `derivedInput`
+  writer the kit checks only what needs no `run`: the Command has `fieldInput`, `sent()` answers
+  the case's `derived.sent` (no key omitted, none outside the field set), and
+  `derive(derived.refuses)` throws. The case's `derived` is required for such a writer. That
+  `derive` reaches the projection's `after` and `changed` is proven by the owner's Command test,
+  which runs the Command (T156). Making the helper asynchronous and adding an asynchronous sibling
+  are rejected (R-33.8).
 
 ## User Scenarios & Testing *(mandatory)*
 

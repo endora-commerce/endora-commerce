@@ -154,11 +154,13 @@ fieldSets(entries: readonly {
   (`derived-input-rule-check-only`), which carries no `extensions`. It is not an override kind: a
   derived value is held to everything a sent value is, so it writes nothing an API caller could not.
 - Test helpers (`@endora-commerce/test-kit`): `expectFieldSetMatchesSchemas(set, { create, update })`
-  and `expectFieldSetWriters(set, commandsByAction)` — the latter runs each writer's Command in a
-  fixture and asserts the projection covers `writes`. For a `derivedInput` writer it also asserts
-  that `fieldInput.sent()` reports the caller's values, that a value handed to `derive` for each
-  `writes` key reaches the projection's `after` (and `changed` when it differs), and that `derive`
-  refuses a value the owner's write schema refuses (issue #2080).
+  and `expectFieldSetWriters(set, commandsByAction)` — the latter projects each writer's Command's
+  hook data, for a result the case gives, and asserts the projection covers `writes`. It is
+  synchronous and never calls `run`. For a `derivedInput` writer the case also gives
+  `derived: { sent, refuses }`, and the helper asserts that the Command has `fieldInput`, that
+  `sent()` answers `derived.sent` (no key omitted, none outside the field set), and, last, that
+  `derive(derived.refuses)` throws (issue #2080). That a derived value reaches the projection's
+  `after` and `changed` needs `run`: the owner's Command test proves it (D-300.79).
 
 ## §3 Conditions
 

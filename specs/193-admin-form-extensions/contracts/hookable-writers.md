@@ -119,6 +119,9 @@ A bulk edit writes no `product.update`. Here is how it writes, measured on WP-H3
    };
    ```
 
-   The writer test (`expectFieldSetWriters`) holds it. `organizations` implements it on
+   The writer test (`expectFieldSetWriters`) holds what needs no `run`: `fieldInput` is there,
+   `sent()` answers the case's `derived.sent`, and `derive` throws on `derived.refuses`. The owner's
+   Command test holds that a derived value reaches the projection's `after` and `changed`
+   (D-300.79). `organizations` implements it on
    `organization.admin_patch` first, the writer the example overlay projects onto. A writer opts in
    when a deployment needs it, and not before (Principle IV).
