@@ -25,6 +25,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const NO_CUSTOMERS = `stub-188-no-customers-${Date.now()}`;
 const REP = `stub-188-rep-${Date.now()}`;
+const CUSTOMERS_READ_ONLY = `stub-188-customers-read-${Date.now()}`;
 
 describe('the moderation queue and evaluation history (188 T050)', () => {
   let h: BackendServerHandle;
@@ -115,29 +116,34 @@ describe('the moderation queue and evaluation history (188 T050)', () => {
     await withSystemScope('188 T050: two operators without the reach', async () => {
       const em = h.em().fork();
       const noCustomers = em.create(AdminRole, { code: `no_customers_188_${stamp}`, name: 'No customers 188', permissions: ['orders:read'] });
+      // A role holding `customers:read` and nothing else, unscoped by any sales-rep assignment.
+      const customersReadOnly = em.create(AdminRole, { code: `customers_read_188_${stamp}`, name: 'Customers read 188', permissions: ['customers:read'] });
       let repRole = await em.findOne(AdminRole, { code: 'sales_representative' });
       if (!repRole) {
         repRole = em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: ['customers:read'] });
       } else if (!repRole.permissions.includes('customers:read')) {
         repRole.permissions = [...repRole.permissions, 'customers:read'];
       }
-      await em.persist([noCustomers, repRole]).flush();
+      await em.persist([noCustomers, customersReadOnly, repRole]).flush();
       const user = (role: string, label: string) =>
         em.create(AdminUser, { email: `queue-188-${label}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role, firstName: '188', lastName: label });
       const reader = user(noCustomers.id, 'none');
       const rep = user(repRole.id, 'rep');
+      const readOnly = user(customersReadOnly.id, 'read-only');
       // The history's Organization is another representative's, so `rep` is out of its reach.
       const owner = user(repRole.id, 'owner');
-      await em.persist([reader, rep, owner]).flush();
+      await em.persist([reader, rep, readOnly, owner]).flush();
       await em.persist(em.create(OrganizationSalesRepAssignment, { organizationId: withHistory, adminUserId: owner.id })).flush();
       ADMIN_COOKIES[NO_CUSTOMERS] = { adminUserId: reader.id };
       ADMIN_COOKIES[REP] = { adminUserId: rep.id };
+      ADMIN_COOKIES[CUSTOMERS_READ_ONLY] = { adminUserId: readOnly.id };
     });
   });
 
   afterAll(async () => {
     delete ADMIN_COOKIES[NO_CUSTOMERS];
     delete ADMIN_COOKIES[REP];
+    delete ADMIN_COOKIES[CUSTOMERS_READ_ONLY];
     await setPreferredLanguage(null);
     await teardownBackendServer(h);
   });
@@ -203,5 +209,14 @@ describe('the moderation queue and evaluation history (188 T050)', () => {
     expect(outOfReach.statusCode, outOfReach.body).toBe(404);
     const unknown = await get(`/api/v1/admin/organizations/${randomUUID()}/moderation-evaluations`);
     expect(unknown.statusCode).toBe(404);
+  });
+
+  it('answers a role holding only customers:read, for an organization within its reach (FR-040)', async () => {
+    const res = await get(`/api/v1/admin/organizations/${withHistory}/moderation-evaluations`, CUSTOMERS_READ_ONLY);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(moderationEvaluationListResponseSchema.parse(res.json()).items.map((item) => item.trigger)).toEqual([
+      'registry_lookup_resolved',
+      'registered',
+    ]);
   });
 });
