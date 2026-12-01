@@ -25,18 +25,20 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
  */
 describe('organization join requests (191 WP-2)', () => {
   let h: BackendServerHandle;
-  let port: OrganizationJoinRequestPort & {
+  type JoinRequests = OrganizationJoinRequestPort & {
     sweepInScope(now?: Date): Promise<{ expiredCount: number; skippedCount: number }>;
     hasExpirable(now?: Date): Promise<boolean>;
     onAccountAnonymized(customerAccountId: string): Promise<void>;
   };
+  let port: JoinRequests;
   let accounts: CustomerAccountCommandPort;
   let membership: MembershipPort;
   const stamp = Date.now().toString().slice(-8);
   let seq = 0;
   const S = { note: 'S191-NOTE', reason: 'S191-REASON' } as const;
   const asSystem = <T>(fn: () => Promise<T>): Promise<T> => enterSystemScope('test: join requests', fn);
-  const sql = <T>(query: string, params: unknown[] = []) => h.em().fork().getConnection().execute<T>(query, params);
+  const sql = <T extends object[] = object[]>(query: string, params: unknown[] = []) =>
+    h.em().fork().getConnection().execute(query, params) as Promise<T>;
 
   async function registrant(verified = true) {
     const created = await asSystem(() =>
@@ -74,9 +76,9 @@ describe('organization join requests (191 WP-2)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    port = h.container.resolve('organizationJoinRequestPort');
-    accounts = h.container.resolve('customerAccountCommandPort');
-    membership = h.container.resolve('membershipPort');
+    port = h.container.resolve<JoinRequests>('organizationJoinRequestPort');
+    accounts = h.container.resolve<CustomerAccountCommandPort>('customerAccountCommandPort');
+    membership = h.container.resolve<MembershipPort>('membershipPort');
   });
 
   afterAll(async () => {
@@ -170,7 +172,8 @@ describe('organization join requests (191 WP-2)', () => {
       if ((payload as OrganizationJoinRequestDecidedEvent).requestId === request.id) decided.push(payload as OrganizationJoinRequestDecidedEvent);
     });
     const offMoved = h.eventBus.on(CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT, (payload) => {
-      if ((payload as { customerAccountId: string }).customerAccountId === account.id) moves.push(payload as { source: string });
+      const moved = payload as unknown as { customerAccountId: string; source: string };
+      if (moved.customerAccountId === account.id) moves.push(moved);
     });
     try {
       const approved = await asSystem(() => port.approve({ requestId: request.id, expectedVersion: 1 }));
