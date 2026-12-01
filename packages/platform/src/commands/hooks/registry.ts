@@ -12,6 +12,7 @@ import {
   UndeclaredHookableActionError,
   hookLabel,
 } from './errors.js';
+import type { FieldPermissionChecker } from './field-permission.js';
 import { orderCommandHooks, type CommandHookRegistration } from './ordering.js';
 import type { OutboxData } from '@endora-commerce/contracts';
 import type {
@@ -301,6 +302,14 @@ export class CommandHookRegistry {
   /** The field-rule check of `action`, or `undefined` when none applies (no source, or no rule). */
   fieldRuleCheck(action: string): FieldRuleCheck | undefined {
     return this.#fieldRules?.fieldRuleCheck(action);
+  }
+
+  /**
+   * The field-rule check source's permission checker, which the bus hands each
+   * `beforeCommit` hook for `fieldSlotHook` (issue #2103); `undefined` with no source.
+   */
+  fieldPermissionChecker(): FieldPermissionChecker | undefined {
+    return this.#fieldRules?.permissionChecker;
   }
 
   /** Whether a composed module declares `action` a buyer self-service action (D-300.10, #2027). */

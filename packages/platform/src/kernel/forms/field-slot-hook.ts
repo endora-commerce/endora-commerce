@@ -1,5 +1,6 @@
 import { ERROR_CODES, type FieldSlotInputInvalidDetail, type FieldWriteForbiddenDetail, type HookableActionRef } from '@endora-commerce/contracts';
 import type { z } from 'zod';
+import { currentFieldPermissionChecker } from '../../commands/hooks/field-permission.js';
 import type { CommandHookContext, CommandHookEntry } from '../../commands/hooks/types.js';
 import { HttpError } from '../../http/error-envelope.js';
 import { forbiddenDetail } from './field-rule-check.js';
@@ -22,7 +23,8 @@ import { ambientPermissionChecker, forbiddenReason } from './permissions.js';
  * - `write` returns the names of the fields it changed. A changed key whose
  *   `writePermissions` code the actor lacks is `403 FIELD_WRITE_FORBIDDEN` —
  *   asked after the write, so a key the write left as it was costs no
- *   permission, and thrown, so the whole Command rolls back.
+ *   permission, and thrown, so the whole Command rolls back. It is asked of
+ *   the checker the Command Bus hands the hook, the form registry's (#2103).
  * - The changed names go to `noteAuditChanges`.
  *
  * ```ts
@@ -110,7 +112,7 @@ export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): 
     for (const key of [...new Set(changed)].sort()) {
       const permission = spec.writePermissions?.[key];
       if (permission === undefined) continue;
-      const reason = await forbiddenReason(ctx.actor, permission, ambientPermissionChecker);
+      const reason = await forbiddenReason(ctx.actor, permission, currentFieldPermissionChecker() ?? ambientPermissionChecker);
       if (reason !== null) forbidden.push(forbiddenDetail(`extensions.${moduleId}.${key}`, permission, reason));
     }
     if (forbidden.length > 0) {
