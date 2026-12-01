@@ -119,7 +119,12 @@ export function makeApproveJoinRequestCommand(
         if (!account || account.deletedAt || account.blockedAt) throw joinRequestNotApprovable('account_unavailable');
         const home = await em.findOne(Organization, { id: account.organizationId });
         if (!home || !home.isPersonal || home.personalAccountId !== account.id) throw joinRequestNotApprovable('account_moved');
-        // 5.
+        // 5. The safeguard against a cross-tenant role: the membership Command
+        //    resolves `organizationRoleId` with `findRole(placement, roleId)`,
+        //    which runs unscoped under this widening but looks the role up
+        //    among the placement's own roles only, so it pins the role to a
+        //    placement the decider is already authorised for (steps 2 and 3).
+        //    A role of any other Organization is `404`.
         return (await run(
           deps.membership().changeCommand({
             customerAccountId: row.customerAccountId,

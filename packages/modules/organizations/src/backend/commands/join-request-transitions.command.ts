@@ -91,8 +91,9 @@ export const REGISTRANT_JOIN_REQUEST_SCOPE_REASON = 'organizations: a registrant
  * Either open state → `withdrawn`: the registrant, or the system on a move by
  * another path (R-19). With `registrantAccountId` — the storefront route — the
  * request is the target's record, outside the registrant's tenant reach, so
- * the run widens to one named system scope and holds the row to that account
- * under the lock: another account's request is `404` (R-13). The actor stays
+ * the run widens to one named system scope and holds the read to that account
+ * in its `where` clause, so the widened read never loads or locks another
+ * account's request: that is `404`, as an unknown id is (R-13). The actor stays
  * the registrant, resolved by the bus before the widening.
  */
 export function makeWithdrawJoinRequestCommand(input: {

@@ -73,9 +73,15 @@ export async function lockJoinRequest(
   },
 ): Promise<OrganizationJoinRequest> {
   if (!isUuidShape(requestId)) throw joinRequestNotFound();
-  const request = await em.findOne(OrganizationJoinRequest, { id: requestId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
+  // The registrant's account goes into the `where` clause, not a check after
+  // the read: the registrant's withdraw runs under a widened scope, and a
+  // lookup by `{ id }` alone would load and lock another account's request
+  // before refusing it. Held to the account, the read can only return the
+  // caller's own row, and a miss is the same `404` as an unknown id (R-13).
+  const where =
+    options.customerAccountId === undefined ? { id: requestId } : { id: requestId, customerAccountId: options.customerAccountId };
+  const request = await em.findOne(OrganizationJoinRequest, where, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
   if (request === null) throw joinRequestNotFound();
-  if (options.customerAccountId !== undefined && request.customerAccountId !== options.customerAccountId) throw joinRequestNotFound();
   if (
     options.companyAdministratorsOf !== undefined &&
     (request.organizationId !== options.companyAdministratorsOf || request.routing !== 'organization_administrators')

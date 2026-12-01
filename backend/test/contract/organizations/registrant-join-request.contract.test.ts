@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES, registrantJoinRequestResponseSchema } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
@@ -92,6 +93,55 @@ describe('the registrant’s join request (191 WP-5, T041)', () => {
 
     const [row] = await f.sql<Array<{ state: string }>>(`select "state" from "organization_join_requests" where "id" = ?`, [request.id]);
     expect(row!.state).toBe('pending');
+  });
+
+  it('answers another account’s request and an unknown id with byte-identical 404 bodies (Constitution XI)', async () => {
+    const { company } = await f.company();
+    const owner = await f.registrant();
+    const stranger = await f.registrant();
+    const request = await f.request(owner.id, company.id);
+
+    const foreign = await withdraw(stranger.cookie, request.id, request.version);
+    const unknown = await withdraw(stranger.cookie, randomUUID(), request.version);
+    expect(foreign.statusCode, foreign.body).toBe(404);
+    expect(unknown.statusCode, unknown.body).toBe(404);
+    // Byte for byte, but for the per-request correlation id every envelope carries.
+    const withoutRequestId = (body: string): string => body.replace(/"requestId":"[^"]*"/, '"requestId":"…"');
+    expect(foreign.body).toMatch(/"requestId":"[^"]+"/);
+    expect(withoutRequestId(foreign.body)).toBe(withoutRequestId(unknown.body));
+    expect(foreign.headers['content-type']).toBe(unknown.headers['content-type']);
+  });
+
+  it('never reads or locks another account’s request under the widened scope', async () => {
+    const { company } = await f.company();
+    const owner = await f.registrant();
+    const stranger = await f.registrant();
+    const request = await f.request(owner.id, company.id);
+
+    // Another transaction holds the owner's row `for update`. A lookup by
+    // `{ id }` alone would wait on that lock; the stranger's lookup is held to
+    // their own account in the `where` clause, so the row never qualifies and
+    // the answer is `404` without waiting.
+    const holder = h.em().fork();
+    await holder.begin();
+    try {
+      await holder.execute(`select "id" from "organization_join_requests" where "id" = ? for update`, [request.id]);
+      const timedOut = Symbol('timed out');
+      const outcome = await Promise.race([
+        withdraw(stranger.cookie, request.id, request.version),
+        new Promise<typeof timedOut>((resolve) => setTimeout(() => resolve(timedOut), 3_000)),
+      ]);
+      expect(outcome, 'the stranger’s withdraw waited on the owner’s row lock').not.toBe(timedOut);
+      expect((outcome as Awaited<ReturnType<typeof withdraw>>).statusCode).toBe(404);
+    } finally {
+      await holder.rollback().catch(() => undefined);
+    }
+
+    const [row] = await f.sql<Array<{ state: string; version: number }>>(
+      `select "state", "version" from "organization_join_requests" where "id" = ?`,
+      [request.id],
+    );
+    expect(row).toEqual({ state: 'pending', version: request.version });
   });
 
   it('stops showing a decided request after 30 days', async () => {
