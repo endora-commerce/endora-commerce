@@ -24,10 +24,11 @@ export interface PolicyParticipantFrameKey {
 interface Frame extends PolicyParticipantFrameKey {
   writeAttempted: boolean;
   /**
-   * Set when the participant's promise settles, or when the evaluator stops
-   * waiting for it (a timeout). A timer or callback the participant started
-   * keeps this frame in its async context; once it is closed, that later work
-   * is no longer "deciding" and is not refused.
+   * Set when the participant's own promise settles, and only then. A timer or
+   * callback the participant started keeps this frame in its async context;
+   * once it is closed, that later work is no longer "deciding" and is not
+   * refused. A participant the evaluator stopped waiting for at its budget is
+   * still deciding until it settles, so its writes stay refused.
    */
   closed: boolean;
 }
@@ -75,14 +76,13 @@ export function refuseWriteInPolicyParticipant(attempted: 'CommandBus.run' | 'Ev
 
 /**
  * Run `fn` as participant `key`. Platform-internal: the evaluator calls it.
- * Returns the result, whether the participant tried to write, and `close`,
- * which the evaluator calls when it stops waiting (a timeout). The frame also
- * closes by itself when the participant's promise settles.
+ * Returns the result and whether the participant tried to write. The frame
+ * closes when the participant's promise settles, never earlier.
  */
 export function runInPolicyParticipantFrame<T>(
   key: PolicyParticipantFrameKey,
   fn: () => T | Promise<T>,
-): { readonly result: Promise<T>; writeAttempted(): boolean; close(): void } {
+): { readonly result: Promise<T>; writeAttempted(): boolean } {
   const frame: Frame = {
     moduleId: key.moduleId,
     participantId: key.participantId,
@@ -97,11 +97,5 @@ export function runInPolicyParticipantFrame<T>(
       frame.closed = true;
     }
   });
-  return {
-    result,
-    writeAttempted: () => frame.writeAttempted,
-    close: () => {
-      frame.closed = true;
-    },
-  };
+  return { result, writeAttempted: () => frame.writeAttempted };
 }

@@ -167,7 +167,6 @@ async function runParticipant(
   const durationMs = Math.round((performance.now() - started) * 1000) / 1000;
   if (outcome === TIMED_OUT) {
     timedOut = true;
-    frame.close();
     controller.abort();
     return { ok: false, kind: 'timeout', durationMs };
   }
