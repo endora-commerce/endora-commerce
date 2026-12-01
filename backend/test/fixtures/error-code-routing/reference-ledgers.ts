@@ -400,6 +400,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'dead: only a failed delivery can be retried. A 409. The raiser is the platform\'s ' +
       '`command_outbox.retry` Command.',
   },
+  POLICY_EVALUATION_FAILED: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 188 WP-A (FR-022) for a policy point whose evaluation the mechanism refused: a ' +
+      'participant failed on a fail-closed point, or the decision failed its schema or the owner\'s ' +
+      'invariants. A 500, nothing applied. The raiser is the platform\'s policy evaluator.',
+  },
   ORDER_STALE: {
     to: '_i18n',
     reason:
@@ -3792,6 +3799,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A retry of a command outbox row that is not dead. The noun is the command outbox, the ' +
       'platform\'s own table of afterCommit deliveries for every module; the hook module a row ' +
       'is for is a column of the row, not the owner of the refusal.',
+  },
+  POLICY_EVALUATION_FAILED: {
+    tier: 'T3',
+    reason:
+      'A policy evaluation the mechanism refused. The noun is a policy point\'s evaluation, which the ' +
+      'platform runs for every owner and every participant at once; the point and the failed ' +
+      'participants are in the details, not owners of the code.',
   },
   ORDER_STALE: {
     tier: 'T3',

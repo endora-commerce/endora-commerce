@@ -1000,6 +1000,47 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 .b2b-auth__field:has(input:focus) label,
 .b2b-auth__field:has(textarea:focus) label,
 .b2b-auth__field:has(select:focus) label { color: var(--brand-700); }
+/* A checkbox or a radio inside a field is not a text box: it keeps its own size instead of the
+   full-width bordered input above, and its label sits beside it in the line instead of floating
+   over a box that is not there — the custom fields' yes/no and choice controls on registration
+   and on the company page (issue #2067), and the push preferences. After the floating-label
+   state rules, whose specificity it matches. */
+.b2b-auth__field input:is([type='checkbox'], [type='radio']) {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--brand-600);
+  cursor: pointer;
+}
+/* The base field shows focus only through the `box-shadow` reset above, and the global focus ring
+   leaves checkboxes and radios out, so a keyboard user would see no focus here (WCAG 2.4.7) — the
+   ring `.b2b-stacked__pick` draws (PR #2076 review). */
+.b2b-auth__field input:is([type='checkbox'], [type='radio']):focus-visible {
+  outline: 2px solid var(--brand-600);
+  outline-offset: 2px;
+}
+.b2b-auth__field:has(input:is([type='checkbox'], [type='radio'])) label {
+  position: static;
+  top: auto;
+  transform: none;
+  /* Tailwind 4's `-translate-y-1/2` is the `translate` property, not `transform`. */
+  translate: none;
+  pointer-events: auto;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--color-fg);
+  cursor: pointer;
+}
+.b2b-stacked.b2b-stacked .b2b-auth__field:has(input:is([type='checkbox'], [type='radio'])) label {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--color-fg);
+}
 
 /* `.b2b-stacked` — the long-form variant of the `.b2b-auth` system (feature 180, the returns
    forms). The floating label above centres itself on the whole field, which holds only its

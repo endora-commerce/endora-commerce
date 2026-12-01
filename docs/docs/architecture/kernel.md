@@ -439,6 +439,74 @@ changing the policy first. What an operator loses by switching those modules off
 is carried where it belongs — each module closes its own catalogue at its own
 seam, and `orders` declares the sentence the confirmation dialog will render.
 
+## Policy points {#policy-points}
+
+A **policy point** is a decision one module owns and other modules take part in
+(`specs/188-policy-points/`). The owner declares it; each *participant* returns a
+verdict; the owner combines the verdicts and applies the decision with its own
+Command. A participant decides and never writes. It is
+[rung 3b of the customisation ladder](./customisation-ladder.md#3b--a-declared-policy-point).
+
+**The owner.** Publish the point's ref from `@endora-commerce/contracts` with
+`definePolicyPoint({ id, combiner, input, verdict, decision?, combine?, budgetMs?,
+onParticipantFailure?, defaultReasonCodes })`. The id is
+`<your module id>.<camelName>`. List it in your manifest as
+`policyPoints: [toPolicyPointDeclaration(ref)]`, and bind your default rule in
+`registerModule`:
+
+```ts
+const moderation = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
+  default: async (input) => ({ verdict: 'hold', reasonCode: 'mode_manual' }),
+  validate: (decision) => undefined, // your invariants; return a message to refuse
+});
+// later — from a subscriber, a route, a worker — under a tenant context:
+const { decision, trace } = await moderation.evaluate(input);
+```
+
+- **`chain`** runs your default first, then each participant with the previous
+  verdict; the decision is the last verdict. **`commutative`** evaluates every
+  participant independently and hands your `combine` their outcomes sorted by
+  module and participant id, so it must not depend on order — prove it with
+  `expectCommutativeCombine` from `@endora-commerce/test-kit/policies`.
+- Every verdict is validated against your verdict schema, and a `reasonCode` on
+  it against the codes its participant declared. A participant that throws, runs
+  out of its budget (500 ms by default, 1 to 10 000 ms), returns an invalid
+  verdict or calls `CommandBus.run` or `EventBus.emit` has failed. With
+  `onParticipantFailure` the point substitutes your verdict for it; without one
+  it is **fail-closed**: `evaluate` rejects with `PolicyEvaluationError`
+  (`POLICY_EVALUATION_FAILED`) once every participant has settled.
+- The trace has one entry per participant — decided, skipped because its module
+  is off, or failed and how — with its verdict, duration and origin. Record what
+  you need from it; the platform stores nothing.
+
+**A contributor.** Declare each participation in your manifest's
+`policyContributions` — the point, an id, the reason codes it may emit,
+`overrides: true` if a `chain` participant replaces rather than refines the
+previous verdict, and a reason — and register it with `ctx.policyParticipants`.
+Declaration and registration must match one to one. A contribution to a point no
+composed module declares is dropped at boot, and reported by
+`check:port-dependencies` (`unowned-policy-point`) when no manifest in the tree
+declares it. Translate every reason code under `<point id>.reason.<code>` in your
+own bundles, and ship `expectPolicyParticipantConformance` tests.
+
+**Trust and order.** Participants of origin `core` and `deployment` are accepted.
+An installed third-party package is accepted only for a point the deployment
+grants it in `divergence.ts` (`policyParticipantGrants`, matched on the module id
+and the installed package name); without the grant the composition refuses
+(`PackagePolicyParticipantNotGrantedError`), and a grant that describes nothing
+refuses too (`InvalidPolicyParticipantGrantError`). A grant changes no origin:
+the package still cannot decorate, and nothing outside that point reads it. On a
+`chain` point participants run in origin tiers — core, then packages, then the
+deployment — and within a tier by the dependency graph, with `policyOrder` in
+`divergence.ts` as the tie-break; two participants nothing orders refuse
+composition (`UnorderedPolicyParticipantsError`).
+
+**Seeing it.** `GET /api/v1/admin/policy-points` and the *Policy points* screen
+(behind `platform.modules.read`, in the command palette) list every point and
+participant with its position, origin, grant, live presence and any observed
+override; the boot log carries `kernel.policies`; `module:status <id>` prints the
+points a module declares and contributes to.
+
 ## The deactivation-consequence ledger
 
 The lifecycle's flip-time refusal is becoming an informed confirmation, so the

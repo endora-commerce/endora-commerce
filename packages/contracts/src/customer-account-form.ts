@@ -17,16 +17,15 @@
 import { defineAdminForm, defineFieldSet } from './admin-forms.js';
 
 /**
- * The presentation kinds of the profile fields. **No server-enforced kind is
- * invited** (`contracts/field-rules.md` §2, I-5): `customer_account.anonymized`,
- * the retention sweep's erasure, writes the e-mail and both names, and an
- * erasure must stay unrefusable (D-300.32, #2039). Registering it as a writer
- * would let a deployment's rule refuse it; leaving it unregistered while a
- * field invites a rule would leave a bus write that rule does not bind (XV).
- * Presentation kinds only, until the XV erasure carve-out is signed off
- * (D-300.54, T127); the widening is T128.
+ * What the profile fields invite: the presentation kinds, plus `validation`
+ * and `writePermission` (`specs/193-admin-form-extensions/` T128, D-300.54).
+ * Every writer of the e-mail and both names projects them (`contracts/field-rules.md`
+ * §2), except `customer_account.anonymized`, the retention sweep's erasure,
+ * which `customer_accounts` declares an erasure. Under constitution 4.7.0 XV
+ * no narrowed rule refuses it, and it stays a Command Bus write. `requiredWhen`
+ * is not invited: core already requires all three fields.
  */
-const PROFILE_ACCEPTS = ['label', 'help', 'placeholder', 'position', 'behaviour'] as const;
+const PROFILE_ACCEPTS = ['label', 'help', 'placeholder', 'position', 'behaviour', 'validation', 'writePermission'] as const;
 
 /** The customer-account field set (owner: `customer_accounts`). */
 export const CUSTOMER_ACCOUNT_FIELD_SET = defineFieldSet({

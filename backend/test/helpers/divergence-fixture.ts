@@ -159,6 +159,14 @@ export const manifest = defineModuleManifest({
   dependencies: ['organizations'],
   commandMiddleware: [{ id: 'legal-hold', phase: 'admit', actions: ['organization.'] }],
   formOverrides: [{ target: 'organization.taxId', labelKey: 'fields.nip', reason: 'Polish buyers know it as NIP.' }],
+  policyContributions: [
+    {
+      point: 'organizations.moderation',
+      id: 'vat-registered',
+      reasonCodes: ['vat_registered'],
+      reason: 'Holds a new business that is not VAT-registered, so a person checks it.',
+    },
+  ],
 });
 `;
 
@@ -172,9 +180,10 @@ export function registerModule(ctx: ModuleContext): void {
 `;
 
 /**
- * The thirteen keys the fixture's own tree derives, with a sentence each. Its
- * fourteenth entry, the `form-override-grant`, carries its reason where the
- * grant is written, as an omission does (193 FR-051).
+ * The fourteen keys the fixture's own tree derives, with a sentence each. Its
+ * two grant entries, the `form-override-grant` and the `policy-participant-grant`,
+ * carry their reasons where the grants are written, as an omission does
+ * (193 FR-051, 188 FR-016).
  */
 export const FIXTURE_REASONS: Readonly<Record<string, string>> = {
   'registration:acme_overlay:acmeRebateService':
@@ -213,6 +222,9 @@ export const FIXTURE_REASONS: Readonly<Record<string, string>> = {
   'form-override:acme_overlay:organization.taxId':
     'Core labels the field "Tax ID"; Acme’s Polish buyers know it as NIP, and the label is the ' +
     'only thing this override changes.',
+  'policy-participant:acme_overlay:organizations.moderation#vat-registered':
+    'Core approves or holds a new business by its moderation setting alone; Acme also holds one ' +
+    'that is not VAT-registered, because its finance team invoices only VAT payers.',
   'omission:core:blog':
     'Acme publishes its editorial content from its own CMS and ships no blog, so nothing in ' +
     'this deployment would ever create a post.',
@@ -269,6 +281,9 @@ export function fixtureDivergence(options: FixtureOptions = {}): DivergenceResul
     // `specs/193-admin-form-extensions/` FR-070 — the owner of the field set
     // the override and the grant name.
     fieldSetOwners: new Map([['organization', 'organizations']]),
+    // `specs/188-policy-points/` FR-016 — the point the participation and the grant name.
+    policyPoints: new Map([['organizations.moderation', { owner: 'organizations', combiner: 'commutative' as const }]]),
+    coreModules: new Set(['organizations']),
     declaration: {
       omittedModules: options.omittedModules ?? [
         { moduleId: 'blog', reason: FIXTURE_REASONS['omission:core:blog'] as string },
@@ -278,6 +293,16 @@ export function fixtureDivergence(options: FixtureOptions = {}): DivergenceResul
       formOverrideGrants: {
         organization: [
           { moduleId: 'pim_tax', packageName: '@acme/pim-tax', reason: 'The PIM tax package relabels the tax id field.' },
+        ],
+      },
+      // `specs/188-policy-points/` FR-016 — a grant carries its reason inline.
+      policyParticipantGrants: {
+        'organizations.moderation': [
+          {
+            moduleId: 'acme_credit',
+            packageName: '@acme/credit-check',
+            reason: 'The credit bureau package holds a new business whose score is below the agreed threshold.',
+          },
         ],
       },
     },

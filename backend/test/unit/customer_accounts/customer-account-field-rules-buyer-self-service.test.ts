@@ -5,7 +5,6 @@ import {
   CUSTOMER_ACCOUNT_FIELD_SET,
   type CustomerAccountRecord,
   type FieldOverride,
-  type FieldSetDeclaration,
 } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import { CommandHookRegistry, FormRegistry } from '@endora-commerce/platform/composition';
@@ -16,6 +15,10 @@ import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/t
 
 import { manifest } from '../../../../packages/modules/customer_accounts/src/manifest.js';
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
+import {
+  ANONYMIZED_CUSTOMER_NAME,
+  makeAnonymizeCustomerAccountCommand,
+} from '../../../../packages/modules/customer_accounts/src/backend/commands/customer-account-anonymize.command.js';
 import { prepareCustomerAccountCreate } from '../../../../packages/modules/customer_accounts/src/backend/commands/customer-account-create.command.js';
 import { makeSetCustomerCustomFieldValuesCommand } from '../../../../packages/modules/customer_accounts/src/backend/commands/customer-account-lifecycle.commands.js';
 import { makeUpdateCustomerAccountProfileCommand } from '../../../../packages/modules/customer_accounts/src/backend/commands/customer-account-profile.commands.js';
@@ -38,13 +41,13 @@ import { toCustomerAccountRecord } from '../../../../packages/modules/customer_a
  * registry consults on the real `CommandBus`. Every Command is
  * `customer_accounts`' own, its `run` included, on a stand-in `EntityManager`.
  *
- * **The field set invites no server-enforced kind today** (the erasure writes
- * every field of it, D-300.32), and the first case proves composition refuses
- * such a rule. The rest seal a widened copy — the same keys, inviting
- * `validation` — over the **real** registration, to prove what each writer does
- * once #2039 lets the set invite one: the self-registrations are skipped as
- * buyer self-service when the storefront says so and bound when a system
- * caller does not, and the invitation's flag reaches `customer_account.create`.
+ * The set invites `validation` and `writePermission` on every profile field
+ * since T128 (D-300.54): the self-registrations are skipped as buyer
+ * self-service when the storefront says so and bound when a system caller does
+ * not, the invitation's flag reaches `customer_account.create`, and the
+ * retention sweep's scrub, which `customer_accounts` declares an erasure, is
+ * refused by no narrowed rule (constitution 4.7.0 XV) and still committed and
+ * audited on the bus.
  */
 
 const ORG_ID = '00000000-0000-4000-8000-000000193e41';
@@ -58,11 +61,13 @@ const EMAIL_DOMAIN: FieldOverride = {
   reason: 'Accounts are created for our own staff only.',
 };
 
-/** What the set would be if it invited `validation` on every field. */
-const WIDENED: FieldSetDeclaration = {
-  ...CUSTOMER_ACCOUNT_FIELD_SET,
-  fields: CUSTOMER_ACCOUNT_FIELD_SET.fields.map((field) => ({ ...field, accepts: [...field.accepts, 'validation'] })),
-};
+/** Only a holder of the deployment's own permission may change a customer's names. */
+const NAMES_GUARDED: readonly FieldOverride[] = (['firstName', 'lastName'] as const).map((key) => ({
+  target: `customer_account.${key}`,
+  writePermission: 'acme:customer_names',
+  validation: { pattern: '^[A-Z]' },
+  reason: 'Names are corrected by the data team only.',
+}));
 
 type Row = Record<string, unknown>;
 
@@ -91,7 +96,6 @@ class FakeEm {
 
 function harness(
   options: {
-    readonly set?: FieldSetDeclaration;
     readonly overrides?: readonly FieldOverride[];
     /** `customers`' manifest dependencies, for the form it declares over the set (FR-083). */
     readonly customersDependsOn?: readonly string[];
@@ -119,10 +123,11 @@ function harness(
     customers: [...(options.customersDependsOn ?? customersManifest.dependencies ?? [])],
     acme: ['customer_accounts'],
   };
-  const set = options.set ?? CUSTOMER_ACCOUNT_FIELD_SET;
+  const set = CUSTOMER_ACCOUNT_FIELD_SET;
 
+  // The real registration, its erasure included.
   const forms = new FormRegistry();
-  forms.registerFieldSets('customer_accounts', [{ ...customerAccountFieldSetRegistration, set }]);
+  forms.registerFieldSets('customer_accounts', [customerAccountFieldSetRegistration]);
   forms.seal({
     fieldSets: [{ moduleId: 'customer_accounts', set }],
     adminForms: (customersManifest.adminForms ?? []).map((form) => ({ moduleId: 'customers', form })),
@@ -130,7 +135,7 @@ function harness(
     inputControls: [],
     hookableActions,
     moduleDependencies,
-    permissionCodes: [],
+    permissionCodes: ['acme:customer_names'],
     origins: { customer_accounts: 'core', customers: 'core', acme: 'deployment' },
     installedPackageNames: {},
   });
@@ -222,25 +227,61 @@ describe('the customer page’s form, declared by customers over customer_accoun
   });
 });
 
-describe('the customer_account field set as it ships (I-5, D-300.32)', () => {
-  it('refuses at composition a deployment rule on a field the erasure writes', () => {
-    expect(() => harness()).toThrow(/override-not-accepted|not accepted/u);
+describe('the customer_account field set as it ships (T128, D-300.54)', () => {
+  it('admits at composition a deployment rule on a field the erasure writes', () => {
+    expect(() => harness()).not.toThrow();
+    expect(() => harness({ overrides: [EMAIL_DOMAIN, ...NAMES_GUARDED] })).not.toThrow();
   });
 
   it('composes the real registration with no rule', () => {
     expect(() => harness({ overrides: [] })).not.toThrow();
   });
+
+  it('still refuses a kind the profile fields do not invite', () => {
+    expect(() =>
+      harness({ overrides: [{ target: 'customer_account.lastName', requiredWhen: { field: 'firstName', op: 'isEmpty' }, reason: 'No.' }] }),
+    ).toThrow(/override-not-accepted/u);
+  });
+});
+
+describe('the retention sweep’s erasure under a rule (T128; constitution 4.7.0 XV)', () => {
+  const rules = { overrides: [EMAIL_DOMAIN, ...NAMES_GUARDED] };
+
+  it('is refused by no narrowed rule: validation and writePermission bind the profile edit, never the erasure', async () => {
+    const h = harness(rules);
+    const row = seed(h.em, 'ada@acme.test');
+    // The same rules are in force: an operator without the permission cannot rename.
+    const error = await refusal(
+      as(operator, () => h.bus.run(makeUpdateCustomerAccountProfileCommand({ customerAccountId: row.id, patch: { firstName: 'Augusta' }, toRecord }))),
+    );
+    expect(error).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+
+    // The scrub writes an e-mail outside the domain and both names, under the sweep's system scope.
+    const outcome = await as(anonymous, () => h.bus.run(makeAnonymizeCustomerAccountCommand({ customerAccountId: row.id })));
+    expect(outcome.transitioned).toBe(true);
+    expect(row.email).toBe(`deleted+${row.id}@anonymized.invalid`);
+    expect([row.firstName, row.lastName]).toEqual([ANONYMIZED_CUSTOMER_NAME, ANONYMIZED_CUSTOMER_NAME]);
+    // Still a Command Bus write, audited (XIII).
+    expect(h.committed).toEqual(['customer_account.anonymized']);
+  });
+
+  it('is refused by none under an operator either', async () => {
+    const h = harness(rules);
+    const row = seed(h.em, 'ada@acme.test');
+    await as(operator, () => h.bus.run(makeAnonymizeCustomerAccountCommand({ customerAccountId: row.id })));
+    expect(h.committed).toEqual(['customer_account.anonymized']);
+  });
 });
 
 describe('the self-registrations under a rule (D-300.33, R-26.8)', () => {
   it('skips the storefront’s standalone registration, which its caller declares buyer self-service', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     await as(anonymous, () => h.bus.run(standalone(OUTSIDER, { buyerSelfService: true })));
     expect(h.committed).toEqual(['customer_account.register_standalone']);
   });
 
   it('binds a system createStandalone that does not declare it (fail closed)', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     const error = await refusal(as(anonymous, () => h.bus.run(standalone(OUTSIDER))));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
     expect(error.details).toEqual([expect.objectContaining({ path: 'email', code: 'pattern' })]);
@@ -248,19 +289,19 @@ describe('the self-registrations under a rule (D-300.33, R-26.8)', () => {
   });
 
   it('binds the registration under an operator, whatever its flag says', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     const error = await refusal(as(operator, () => h.bus.run(standalone(OUTSIDER, { buyerSelfService: true }))));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
   });
 
   it('lets a registration that keeps the rule through', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     await as(anonymous, () => h.bus.run(standalone('ada@acme.test')));
     expect(h.committed).toEqual(['customer_account.register_standalone']);
   });
 
   it('skips the federated sign-in, which always declares buyer self-service', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     await as(anonymous, () => h.bus.run(social(OUTSIDER)));
     expect(h.committed).toEqual(['customer_account.register_social']);
   });
@@ -268,20 +309,20 @@ describe('the self-registrations under a rule (D-300.33, R-26.8)', () => {
 
 describe('the account create and the profile edit under a rule (T088, D-300.10)', () => {
   it('skips the invitation acceptance: the caller’s flag reaches customer_account.create', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     await as(anonymous, async () => h.bus.run(await create(OUTSIDER, true)));
     expect(h.committed).toEqual(['customer_account.create']);
   });
 
   it('binds an anonymous create that does not declare it', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     const command = await create(OUTSIDER);
     const error = await refusal(as(anonymous, () => h.bus.run(command)));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
   });
 
   it('binds the operator’s member create', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     const command = await create(OUTSIDER);
     const error = await refusal(as(operator, () => h.bus.run(command)));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
@@ -289,7 +330,7 @@ describe('the account create and the profile edit under a rule (T088, D-300.10)'
   });
 
   it('binds the operator’s profile edit that changes the e-mail', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     const row = seed(h.em, 'ada@acme.test');
     const error = await refusal(
       as(operator, () =>
@@ -300,7 +341,7 @@ describe('the account create and the profile edit under a rule (T088, D-300.10)'
   });
 
   it('never holds a profile edit to a field it did not change (D-300.11)', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     const row = seed(h.em, OUTSIDER);
     await as(operator, () =>
       h.bus.run(makeUpdateCustomerAccountProfileCommand({ customerAccountId: row.id, patch: { firstName: 'Augusta' }, toRecord })),
@@ -309,7 +350,7 @@ describe('the account create and the profile edit under a rule (T088, D-300.10)'
   });
 
   it('never holds the custom-field edit, which writes no field of the set', async () => {
-    const h = harness({ set: WIDENED });
+    const h = harness();
     const row = seed(h.em, OUTSIDER);
     await as(operator, () =>
       h.bus.run(

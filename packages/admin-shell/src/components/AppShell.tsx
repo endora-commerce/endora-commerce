@@ -20,6 +20,7 @@ import {
   Search,
   Sparkles,
   Webhook,
+  Scale,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -368,6 +369,16 @@ const NAV: NavSection[] = [
         requiredPermission: ['platform.modules.read', 'platform.command_outbox.read'],
         module: null,
         weight: 900,
+      },
+      // `module: null` for the same reason (`specs/188-policy-points/` FR-015): a
+      // policy point spans the module that owns it and every module taking part.
+      {
+        to: '/platform/policy-points',
+        labelKey: 'appShell.nav.platformPolicyPoints',
+        icon: Scale,
+        requiredPermission: 'platform.modules.read',
+        module: null,
+        weight: 905,
       },
       // `module: null` for the same reason: the API description covers every
       // module's routes, so no module's presence decides whether it is there.

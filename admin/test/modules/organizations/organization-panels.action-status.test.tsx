@@ -187,7 +187,7 @@ describe('VatValidationPanel — the result beside "Validate now" (#1499)', () =
   it('mounts the region empty, then says the outcome beside the button, with no success banner', async () => {
     getSpy.mockResolvedValue({ items: [] });
     postSpy.mockResolvedValue({ outcome: 'validated', errorKind: null });
-    renderWithI18n(<VatValidationPanel organizationId={ORG} summary={summary} onChanged={vi.fn()} />, bundle);
+    renderWithI18n(<VatValidationPanel organizationId={ORG} canManage summary={summary} onChanged={vi.fn()} />, bundle);
     const validate = screen.getByRole('button', { name: 'organizations.vatValidation.action.validateNow' });
     const region = statusBeside(validate);
     expect(region.textContent).toBe('');
@@ -202,7 +202,7 @@ describe('VatValidationPanel — the result beside "Validate now" (#1499)', () =
   it('a rejected identifier is said in the error tone, still politely beside the button', async () => {
     getSpy.mockResolvedValue({ items: [] });
     postSpy.mockResolvedValue({ outcome: 'failed', errorKind: null });
-    renderWithI18n(<VatValidationPanel organizationId={ORG} summary={summary} onChanged={vi.fn()} />, bundle);
+    renderWithI18n(<VatValidationPanel organizationId={ORG} canManage summary={summary} onChanged={vi.fn()} />, bundle);
     const validate = screen.getByRole('button', { name: 'organizations.vatValidation.action.validateNow' });
     const region = statusBeside(validate);
 
@@ -218,5 +218,33 @@ describe('VatValidationPanel — the result beside "Validate now" (#1499)', () =
     expect(vatValidationResultTone('unverified')).toBe('warning');
     expect(vatValidationResultTone('deferred')).toBe('warning');
     expect(vatValidationResultTone('failed')).toBe('error');
+  });
+});
+
+describe('VatValidationPanel — an administrator without customers:manage (#2100)', () => {
+  const bundle = passthroughBundle('core', [
+    'organizations.vatValidation.title',
+    'organizations.vatValidation.lastResult',
+    'organizations.vatValidation.action.validateNow',
+    'organizations.vatValidation.action.validateAndAutoFill',
+    'organizations.vatValidation.outcome.validated',
+  ]);
+
+  it('shows the summary only: no history read, no buttons, no error', async () => {
+    renderWithI18n(
+      <VatValidationPanel
+        organizationId={ORG}
+        canManage={false}
+        summary={{ outcome: 'validated', provider: 'vies', validatedAt: '2026-11-30T10:00:00.000Z' }}
+        onChanged={vi.fn()}
+      />,
+      bundle,
+    );
+    expect(screen.getByText('organizations.vatValidation.title')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'organizations.vatValidation.action.validateNow' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'organizations.vatValidation.action.validateAndAutoFill' })).toBeNull();
+    await Promise.resolve();
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-slot="alert"]')).toBeNull();
   });
 });

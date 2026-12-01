@@ -38,6 +38,8 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `POST /api/v1/organizations/mine/addresses` | klient (`addresses.manage`) | Utworzenie adresu |
 | `PATCH /api/v1/organizations/mine/addresses/:id` | klient (`addresses.manage`) | Aktualizacja |
 | `DELETE /api/v1/organizations/mine/addresses/:id` | klient (`addresses.manage`) | Usunięcie |
+| `GET /api/v1/organizations/mine/custom-fields` | klient | Pola niestandardowe organizacji widoczne dla klientów, z wartościami, każde oznaczone jako edytowalne (`editable`) albo nie (zob. *Pola niestandardowe na koncie kupującego* poniżej) |
+| `PATCH /api/v1/organizations/mine/custom-fields` | klient (`organizations.edit_custom_fields`) | Edycja pól otwartych na koncie kupującego (`{ values }`) |
 | `GET /api/v1/admin/organizations` | administrator | Lista z `filter[status]` / `filter[vatStatus]` / `q` (nazwa albo NIP, zob. *Numery podatkowe* niżej). Organizacje osobiste są pomijane, chyba że podano `includePersonal=true`; wtedy `filter[isPersonal]=true\|false` zostawia jeden rodzaj. `customFieldFilters` — pola niestandardowe organizacji oznaczone jako filtry listy, jako JSON, w kształcie przyjmowanym przez listy zamówień i projektów; pole, którego lista nie oferuje, daje `400 CUSTOM_FIELD_FILTER_UNAVAILABLE` z jego nazwą. Przedstawiciel handlowy widzi tylko organizacje ze swojego zasięgu (zob. pod tabelą), z filtrem czy bez |
 | `GET /api/v1/admin/organizations/custom-field-filters` | administrator (`customers:read` lub `customers:manage`) | `{ data: CustomFieldListFilterField[] }` — pola niestandardowe organizacji oznaczone jako filtry listy |
 | `POST /api/v1/admin/organizations` | administrator (`customers:manage`) | Utworzenie organizacji z jej kanałami sprzedaży (zob. *Kanały sprzedaży* niżej) i wartościami pól niestandardowych (`customFieldValues`). Opcjonalne `parentId` tworzy ją jako oddział (tylko administrator platformy, zob. *Numery podatkowe* niżej) |
@@ -824,6 +826,86 @@ do `organization.customFieldValues` (a `cf.customer.<key>` do
 `firstUser.customFieldValues`), zamieniając pole liczbowe przez `Number(...)`.
 Przykład pomija kontrolki *Tak / Nie* i wielokrotnego wyboru oraz rozmieszczenie
 błędów z kroku 3.
+
+### Pola niestandardowe na koncie kupującego
+
+Wartości pól niestandardowych organizacji można też pokazać kupującemu na
+stronie jego firmy, a niektóre z nich tam edytować, już po rejestracji. Każde
+pole ustawia się w **Polach niestandardowych** w jednym z trzech stanów:
+
+| Pole jest… | Ustawienie pola |
+| --- | --- |
+| wewnętrzne | *Kto widzi wartość*: *Wewnętrzne* |
+| pokazywane kupującemu | *Kto widzi wartość*: *Klient* |
+| pokazywane i edytowalne przez administratorów organizacji | *Klient* i zaznaczone **Kupujący może edytować na swoim koncie** |
+
+Ustawienie można zmienić w każdej chwili, bez wdrożenia, a tabela definicji
+oznacza pola edytowalne na koncie etykietą *Konto kupującego*. **Kupujący może
+edytować na swoim koncie** jest dostępne tylko dla pól organizacji, z regułami
+rejestracji: pole musi być widoczne dla klientów, a pola Page Builder nie można
+otworzyć. Pole może być otwarte przy rejestracji, na koncie albo w obu
+miejscach.
+
+- **Każdy członek widzi** pola widoczne dla klientów, z wartościami, z
+  etykietami w języku sklepu. Pole wewnętrzne i jego wartość nigdy nie są
+  zwracane.
+- **Edycja wymaga uprawnienia organizacji
+  `organizations.edit_custom_fields`** (*Edytowanie dodatkowych pól
+  organizacji*). Nie jest domyślne dla członka: mają je administratorzy
+  organizacji, a administrator może nadać je roli niestandardowej. Członek bez
+  niego dostaje odmowę `403 ORGANIZATION_PERMISSION_REQUIRED` z nazwą
+  uprawnienia.
+- **Przyjmowane są tylko pola otwarte na koncie.** Wartość dowolnego innego
+  pola — wewnętrznego, otwartego tylko przy rejestracji, nieistniejącego — jest
+  odrzucana, nigdy pomijana, i nic nie zostaje zapisane.
+- **Sprawdzane są tylko wysłane pola.** Pusta wartość czyści pole opcjonalne i
+  jest odrzucana dla wymaganego. Wymagane pole, którego kupujący nie wysłał,
+  nawet puste, ani żadne pole wewnętrzne nigdy nie blokują zapisu; każda
+  niewysłana wartość zostaje bez zmian.
+- Zapis to Command `organization.set_custom_field_values`, ten sam, którego
+  używa integracja: jeden wpis audytu przy organizacji, z klientem, który
+  dokonał zmiany, i z nazwami zmienionych pól, nigdy z ich wartościami. Hooki
+  Commandów tej akcji widzą także zapis kupującego.
+
+**Odczyt.** `GET /api/v1/organizations/mine/custom-fields` zwraca pola w
+kolejności wyświetlania. `value` to `null`, gdy organizacja nie ma wartości;
+`editable` to `true` dla pola otwartego na koncie, gdy czytający ma
+uprawnienie:
+
+```json
+{ "data": [
+  { "key": "ksef_invoice_type", "valueType": "select", "required": false, "label": "KSeF invoice type",
+    "options": [{ "value": "b2b", "label": "Business" }, { "value": "b2c", "label": "Consumer" }],
+    "sortOrder": 1, "value": "b2b", "editable": true },
+  { "key": "industry", "valueType": "text", "required": false, "label": "Industry",
+    "options": [], "sortOrder": 2, "value": "Wholesale", "editable": false }
+] }
+```
+
+**Edycja.** `PATCH /api/v1/organizations/mine/custom-fields` przyjmuje pola do
+zmiany, z kluczami jak przy rejestracji, i po zapisie zwraca odczyt:
+
+```json
+{ "values": { "ksef_invoice_type": "b2c" } }
+```
+
+Odmowa to `422 CUSTOM_FIELD_VALUE_INVALID` z jednym wpisem `details` na pole, w
+kształcie jak przy rejestracji, z tą różnicą, że `field` to sam klucz:
+`{ "field": "industry", "code": "not_open_for_input", "message": "This field cannot be filled in here.", "path": "industry", "issue": "…" }`.
+Treść bez `values` albo z dowolnym innym polem to `400`.
+
+**W sklepie.** Strona firmy w referencyjnym storefroncie (`/organization`)
+pokazuje pola w sekcji *Dodatkowe informacje*: każdą wartość tak, jak czyta ją
+kupujący — etykietę opcji, *Tak* albo *Nie*, *Nie podano*, gdy wartości brak —
+a członkowi, który może edytować, formularz z polami edytowalnymi, zbudowany z
+tych samych kontrolek co formularz rejestracji. Zapis wysyła tylko pola,
+których wartość się zmieniła, a wyczyszczone jako `null`; nigdy nie wysyła pola,
+które było puste i nadal jest — dzięki temu wymagane pole, którego Organizacja
+nigdy nie wypełniła, nie blokuje zapisu innego, a nieustawione pole tak/nie nie
+zamienia się w *Nie*. Odmowa jest podana przy swoim polu, a formularz zachowuje
+wszystko, co wpisano. Storefront utworzony przed tym
+wydaniem nie pokazuje niczego, dopóki w ten sam sposób nie odczyta
+`GET /api/v1/organizations/mine/custom-fields`.
 
 ### Ustawianie wartości pól niestandardowych z kodu po stronie serwera
 

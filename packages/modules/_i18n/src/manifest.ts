@@ -229,6 +229,10 @@ export const manifest = defineModuleManifest({
     // command outbox, the platform's own table of afterCommit deliveries for
     // every module: an operator retried a row that is not dead (409).
     { code: 'COMMAND_OUTBOX_NOT_DEAD' },
+    // T3 by noun (1) — `specs/188-policy-points/` FR-022. The noun is a policy
+    // point's evaluation, which the platform runs for every owner: a 500 when a
+    // participant failed on a fail-closed point or the decision was refused.
+    { code: 'POLICY_EVALUATION_FAILED' },
     // T3 by noun (11) — `specs/192-organization-merge/` data-model §6. The noun is
     // a record merge, which the platform's merge mechanism runs for every host
     // type: `organizations` hosts one today and `projects` will host another,

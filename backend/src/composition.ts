@@ -418,6 +418,10 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     // `specs/193-admin-form-extensions/` FR-051 — and the field-set override
     // grants, which the composer seals the form registry against.
     formOverrideGrants: divergenceDeclaration.formOverrideGrants,
+    // `specs/188-policy-points/` FR-006, FR-023 — and the policy-point tie-break
+    // and package grants, which the composer seals the policy registry against.
+    policyOrder: divergenceDeclaration.policyOrder,
+    policyParticipantGrants: divergenceDeclaration.policyParticipantGrants,
     // D-101 — and the omissions from the same declaration, which the presence
     // load reads. The platform may not locate the file (D115-3), so the value
     // is supplied rather than read.

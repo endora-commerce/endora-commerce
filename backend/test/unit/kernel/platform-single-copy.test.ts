@@ -444,6 +444,11 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // (`specs/193-admin-form-extensions/` D-300.59, `field-slots.md` §4)
     // published `fieldSlotInputInvalid`, what a slot hook's `write` refuses a
     // cross-key invariant with.
+    // **99 -> 113 is the same event, on `./kernel`:** declared policy points
+    // (`specs/188-policy-points/` WP-A) published `currentPolicyParticipant`,
+    // `PolicyEvaluationError`, `PolicyParticipantWriteError` and the eleven
+    // composition refusals; the point options, participant entry, context,
+    // evaluator, evaluation and trace shapes are types and carry no identity.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -454,7 +459,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(99);
+    expect(total).toBe(113);
   });
 
   /**

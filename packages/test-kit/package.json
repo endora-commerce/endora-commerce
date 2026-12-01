@@ -37,6 +37,10 @@
       "types": "./dist/command-middleware/index.d.ts",
       "default": "./dist/command-middleware/index.js"
     },
+    "./policies": {
+      "types": "./dist/policies/index.d.ts",
+      "default": "./dist/policies/index.js"
+    },
     "./forms": {
       "types": "./dist/forms/index.d.ts",
       "default": "./dist/forms/index.js"

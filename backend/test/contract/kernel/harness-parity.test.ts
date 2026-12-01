@@ -605,6 +605,14 @@ describe('T075 — a converted module costs no test-helper edit', () => {
       expect(source, `${root} does not pass formOverrideGrants`).toContain(
         'formOverrideGrants: divergenceDeclaration.formOverrideGrants',
       );
+      // `specs/188-policy-points/` FR-006, FR-023 — the policy-point tie-break
+      // and package grants, for the same reason: a deployment that grants a
+      // package a point in production and not in its tests meets
+      // `PackagePolicyParticipantNotGrantedError` in every test.
+      expect(source, `${root} does not pass policyOrder`).toContain('policyOrder: divergenceDeclaration.policyOrder');
+      expect(source, `${root} does not pass policyParticipantGrants`).toContain(
+        'policyParticipantGrants: divergenceDeclaration.policyParticipantGrants',
+      );
       // Read once and used twice, never loaded twice: two `import()`s of one
       // file answering one question is how the omissions and the order come to
       // disagree about which declaration this deployment wrote.
@@ -649,6 +657,22 @@ describe('T075 — a converted module costs no test-helper edit', () => {
       // D-300.10, #2027 — the declared buyer self-service actions, without
       // which the bus refuses every flagged Command.
       expect(code, `${root} seals the hook registry against the buyer self-service actions`).toMatch(/buyerSelfServiceActions: buyerSelfServiceActionsFrom\(/);
+    }
+  });
+
+  it('both compositions wire the policy registry identically (188 T019)', () => {
+    // One registry per composition, with the live effective state, registered
+    // for `_lifecycle`'s plan route and handed to `composeModules` — which seals
+    // it with the origin map — against the same derivation.
+    for (const [root, source] of COMPOSITION_SOURCES) {
+      const code = codeOnly(source);
+      expect([...code.matchAll(/\bnew PolicyRegistry\s*\(/g)].length, `${root} builds the registry once`).toBe(1);
+      expect(code, `${root} asks presence of the effective state`).toMatch(
+        /new PolicyRegistry\(\{\s*isPresent: \(moduleId\) => effectiveState\.isPresent\(moduleId\),\s*log: platformLogger\(\),\s*\}\)/,
+      );
+      expect([...code.matchAll(/\bpolicyRegistry,/g)].length, `${root} registers it and composes with it`).toBeGreaterThanOrEqual(2);
+      expect(code, `${root} hands it to composeModules`).toMatch(/\bpolicyRegistry,\s*policies: \{\s*policyPoints: policyPointsFrom\(/);
+      expect(code, `${root} seals it against the contributions`).toMatch(/policyContributions: policyContributionsFrom\(/);
     }
   });
 
