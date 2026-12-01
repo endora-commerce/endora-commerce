@@ -39,10 +39,12 @@ import { CatalogAdminService } from '../services/catalog-admin.service.js';
 import { runScopedImport, type ScopedImportDeps } from '../services/scoped-values-import.js';
 import type { ScopedSavePlan } from '../services/scoped-values-save.service.js';
 import { UrlKeyService } from '../services/url-key.service.js';
+import { ProductScopesService, planProductScopeWrite, type ProductScopeWriteState } from '../services/product-scopes.service.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK,
   PRODUCT_DUPLICATE_RULE_CHECK,
   PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK,
+  PRODUCT_SCOPES_UPDATE_RULE_CHECK,
   PRODUCT_URL_KEYS_UPDATE_RULE_CHECK,
   productFieldSetRegistration,
 } from './product-field-set.js';
@@ -155,6 +157,54 @@ function urlKeyEffects() {
 
 const SCOPES: ProductScopedValuesHookScope[] = [savedScope({ level: 'global' }), savedScope({ level: 'channel_language', channelId: CHANNEL, languageCode: 'pl-PL' })];
 
+/** The product's scope rows before a scopes write: `CHANNEL` holds an `inactive` status and a window override. */
+function scopeState(): ProductScopeWriteState {
+  return {
+    productId: P1,
+    productType: 'simple',
+    globalWindow: { from: null, until: null },
+    channelRows: [
+      {
+        productId: P1,
+        channelId: CHANNEL,
+        status: 'inactive',
+        window: { from: null, until: new Date('2027-01-01T00:00:00Z') },
+        audience: null,
+        minOrderQuantityOverridden: false,
+        minOrderQuantity: null,
+        returnable: null,
+      },
+    ],
+    languageRows: [],
+    memberChannels: new Map([
+      [CHANNEL, ['pl-PL', 'de-DE']],
+      [OTHER_CHANNEL, ['pl-PL']],
+    ]),
+  };
+}
+
+/**
+ * A scopes `PATCH` (`product.scopes.update`) touching every field of the set it writes, and some it
+ * does not: at `CHANNEL` its status set, its window override removed, its audience set and its
+ * returnable flag (no field of the set); a language status at `CHANNEL` × `pl-PL`, named in another
+ * spelling; at `OTHER_CHANNEL` a minimum order quantity alone (no field of the set, so no scope of
+ * it); and the Global window.
+ */
+const SCOPES_REQUEST = {
+  channels: [
+    {
+      channelId: CHANNEL,
+      status: 'active' as const,
+      window: { inherit: true as const },
+      audience: { visibility: 'organization_restricted' as const, allowedOrganizationIds: ['00000000-0000-4000-8000-0000001930a9'] },
+      returnable: false,
+      languageStatuses: [{ languageCode: 'PL-pl', status: 'inactive' as const }],
+    },
+    { channelId: OTHER_CHANNEL, minOrderQuantity: 5 },
+  ],
+  global: { publishFrom: '2026-12-01T00:00:00.000Z' },
+};
+
 /**
  * A scoped Command after its run. The scopes it saved are what `run` collects, so before a run
  * its real hook data is `{ productId, scopes: [] }`. The projection is handed that very object,
@@ -195,15 +245,21 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
       ['product.duplicate', 'create', true, true],
       ['product.scoped_values.copy_to_channels', 'update', true, true],
       ['product.url_keys.update', 'update', true, true],
+      // WP-P3 (T112): the per-channel scope write, a scoped update.
+      ['product.scopes.update', 'update', true, true],
     ]);
     expect(productFieldSetRegistration.writers.slice(0, 4).map((writer) => writer.on)).toEqual(Object.values(PRODUCT));
   });
 
   it('keeps the rule-check-only actions module-local: not a published ref, not declared hookable (FR-113)', () => {
     expect(PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK.action).toBe(PRODUCT_BULK_UPDATE_ITEM_ACTION);
-    const local = [PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK, PRODUCT_DUPLICATE_RULE_CHECK, PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK, PRODUCT_URL_KEYS_UPDATE_RULE_CHECK].map(
-      (ref) => ref.action,
-    );
+    const local = [
+      PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK,
+      PRODUCT_DUPLICATE_RULE_CHECK,
+      PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK,
+      PRODUCT_URL_KEYS_UPDATE_RULE_CHECK,
+      PRODUCT_SCOPES_UPDATE_RULE_CHECK,
+    ].map((ref) => ref.action);
     for (const action of local) {
       expect(Object.values(PRODUCT).map((ref) => ref.action)).not.toContain(action);
       expect((manifest.hookableActions ?? []).map((declaration) => declaration.action)).not.toContain(action);
@@ -249,6 +305,10 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
     await new UrlKeyService(() => ({}) as EntityManager, {} as never, keys.bus as unknown as CommandBus)
       .update(P1, { globalKey: 'Drill', channelKeys: [{ channelId: CHANNEL, languageCode: 'pl-PL', key: 'wiertarka' }] } as never)
       .catch(() => undefined);
+    const scopesWrite = refusingBus();
+    await new ProductScopesService(() => ({}) as EntityManager, {} as never, scopesWrite.bus as unknown as CommandBus)
+      .writeStatus(P1, SCOPES_REQUEST)
+      .catch(() => undefined);
 
     expectFieldSetWriters(productFieldSetRegistration, {
       'product.create': { command: created.commands.find((c) => c.action === PRODUCT.create.action)!, result: product() },
@@ -269,6 +329,10 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
         result: { overwrites: [], applied: 1, version: '2', changedFields: ['name'] },
       },
       'product.url_keys.update': { command: keys.commands[0]!, result: urlKeyEffects() },
+      'product.scopes.update': {
+        command: afterRun(scopesWrite.commands[0]!, planProductScopeWrite(scopeState(), SCOPES_REQUEST).hookScopes),
+        result: { changedFields: ['scopedStatus', 'publicationWindow', 'audience'], warnings: [] },
+      },
     });
   });
 
@@ -428,9 +492,56 @@ describe('the writers WP-P2 registers (T110, D-300.35, D-300.50, R-27.1)', () =>
       expect(accepts(key), key).toEqual(expect.arrayContaining(['validation', 'writePermission']));
     }
     expect(accepts('name')).not.toContain('hidden');
-    // The sections not adopted yet stay presentation only.
-    for (const key of ['status', 'attributeSetId', 'categories', 'attributeValues.*']) {
+    // The sections not adopted yet stay presentation only (`status` widens with Availability, below).
+    for (const key of ['attributeSetId', 'categories', 'attributeValues.*']) {
       expect(accepts(key), key).not.toContain('validation');
+    }
+  });
+});
+
+describe('the writer WP-P3 registers (T112, D-300.35, D-300.36, R-27.2)', () => {
+  const writer = productFieldSetRegistration.writers.find((candidate) => candidate.on.action === 'product.scopes.update')!;
+
+  it('the scopes write projects each scope it changed — Channel, Channel × language and the Global window — with what it changed there', () => {
+    const projected = writer.project({ productId: P1, scopes: planProductScopeWrite(scopeState(), SCOPES_REQUEST).hookScopes }) as readonly FieldScopedProjection[];
+    expect(projected.map((entry) => [entry.scope, entry.after, 'changed' in entry ? [...entry.changed].sort() : null])).toEqual([
+      [null, { window: { from: '2026-12-01T00:00:00.000Z', until: null } }, ['window']],
+      [
+        `channel:${CHANNEL}`,
+        {
+          status: 'active',
+          // Removing the window override leaves no value at the channel: nothing to hold.
+          window: undefined,
+          audience: { visibility: 'organization_restricted', allowedOrganizationIds: ['00000000-0000-4000-8000-0000001930a9'] },
+        },
+        ['audience', 'status', 'window'],
+      ],
+      // The channel's own spelling of the language.
+      [`channel:${CHANNEL}/pl-PL`, { status: 'inactive' }, ['status']],
+    ]);
+  });
+
+  it('names a field the request re-sends unchanged nowhere, and a request that changes nothing projects no scope', () => {
+    const resent = planProductScopeWrite(scopeState(), { channels: [{ channelId: CHANNEL, status: 'inactive', returnable: true }] });
+    expect(writer.project({ productId: P1, scopes: resent.hookScopes })).toEqual([]);
+  });
+
+  it('removing a language status is a change at Channel × language, with no value left to hold', () => {
+    const state = { ...scopeState(), languageRows: [{ productId: P1, channelId: CHANNEL, languageCode: 'pl-PL', status: 'active' as const }] };
+    const removed = planProductScopeWrite(state, { channels: [{ channelId: CHANNEL, languageStatuses: [{ languageCode: 'pl-PL', status: { inherit: true } }] }] });
+    expect(writer.project({ productId: P1, scopes: removed.hookScopes })).toEqual([
+      { scope: `channel:${CHANNEL}/pl-PL`, after: { status: undefined }, changed: ['status'] },
+    ]);
+  });
+
+  it('widens status to validation and writePermission, now that every writer of it is registered', () => {
+    const status = PRODUCT_FIELD_SET.fields.find((field) => field.key === 'status')!;
+    expect(status.accepts).toEqual(expect.arrayContaining(['label', 'help', 'position', 'hidden', 'readOnly', 'validation', 'writePermission']));
+    // `audience` and `window` are composites: presentation only (D-300.35).
+    for (const key of ['audience', 'window']) {
+      const accepts = PRODUCT_FIELD_SET.fields.find((field) => field.key === key)!.accepts;
+      expect(accepts, key).not.toContain('validation');
+      expect(accepts, key).not.toContain('writePermission');
     }
   });
 });

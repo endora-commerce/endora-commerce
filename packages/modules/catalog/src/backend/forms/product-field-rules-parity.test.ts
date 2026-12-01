@@ -20,6 +20,7 @@ import {
 } from '../commands/product-hook-data.js';
 import { Product } from '../entities/product.entity.js';
 import { productFieldSetRegistration } from './product-field-set.js';
+import { planProductScopeWrite, type ProductScopeWriteState } from '../services/product-scopes.service.js';
 import type { ScopedSavePlan } from '../services/scoped-values-save.service.js';
 import { UrlKeyService, type UrlKeySideEffects } from '../services/url-key.service.js';
 
@@ -36,6 +37,12 @@ import { UrlKeyService, type UrlKeySideEffects } from '../services/url-key.servi
  * the create and the duplicate derive. The duplicate names nothing as
  * changed, so a `writePermission` never stops it, while an update by an
  * operator without the permission is refused.
+ *
+ * WP-P3, T112 (D-300.36): the same for the Availability section's `status` —
+ * a narrowed `options` binds the create, the update, both scoped writers, the
+ * bulk edit's item, the duplicate's Global copy and the per-channel scopes
+ * write (`product.scopes.update`) at Channel and Channel × language; a
+ * `writePermission` on it is asked of a write that changes a status only.
  *
  * Composed the way `composeModules` composes it: `catalog`'s real field set,
  * writer registration and manifest, and a deployment override, sealed into a
@@ -60,6 +67,15 @@ const DESCRIPTION_CAP: FieldOverride = { target: 'product.description', validati
 const URL_LETTERS: FieldOverride = { target: 'product.urlKey', validation: { pattern: '^[a-z]+$' }, reason: 'The storefront router takes letters only.' };
 /** Only a content manager renames a product. */
 const NAME_GUARD: FieldOverride = { target: 'product.name', writePermission: 'catalog:configure', reason: 'Product names are set by the content team.' };
+
+/** WP-P3: products go live through the ERP feed, never from the admin… */
+const STATUS_INACTIVE_ONLY: FieldOverride = {
+  target: 'product.status',
+  validation: { options: ['inactive'] },
+  reason: 'Products are activated by the ERP feed, never in the admin.',
+};
+/** …or only a catalogue manager publishes one. */
+const STATUS_GUARD: FieldOverride = { target: 'product.status', writePermission: 'catalog:configure', reason: 'Only the catalogue manager publishes a product.' };
 
 const LONG = 'Cordless drill 18V';
 const LONG_TEXT = 'A cordless drill with two batteries, a charger and a case.';
@@ -272,5 +288,104 @@ describe('P-5 — a writePermission on name asks the actor’s changes only (R-2
     const without = ruled([NAME_GUARD]);
     const data = { productId: P1, scopes: [savedAt({ level: 'channel_language', channelId: OTHER, languageCode: 'pl-PL' }, { name: 'Wiertarka' })] };
     expect(await without('product.scoped_values.copy_to_channels', data)).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+  });
+});
+
+/** The product's scope rows before a scopes write: a member of `CHANNEL` (`pl-PL`) and `OTHER`, no override yet. */
+function scopeState(): ProductScopeWriteState {
+  return {
+    productId: P1,
+    productType: 'simple',
+    globalWindow: { from: null, until: null },
+    channelRows: [],
+    languageRows: [],
+    memberChannels: new Map([
+      [CHANNEL, ['pl-PL']],
+      [OTHER, ['pl-PL']],
+    ]),
+  };
+}
+
+/** The hook data `product.scopes.update` supplies for a `PATCH …/scopes` body, built by its own plan. */
+const scopesWrite = (request: Parameters<typeof planProductScopeWrite>[1]) => ({ productId: P1, scopes: planProductScopeWrite(scopeState(), request).hookScopes });
+
+describe('P-5 — a tightened status binds every writer of it, at every scope it writes (WP-P3, T112, D-300.35, D-300.36)', () => {
+  const check = ruled([STATUS_INACTIVE_ONLY]);
+  const status = (scope: ScopeRef, value: string) => ({ productId: P1, scopes: [savedAt(scope, { status: value })] });
+
+  it('the create', async () => {
+    expect(refusedOn(await check('product.create', productCreateHookData(product({ status: 'active' }), [])))).toEqual(['status:not_an_option']);
+    expect(await check('product.create', productCreateHookData(product({ status: 'inactive' }), []))).toBeNull();
+  });
+
+  it('the update, and the bulk edit’s product write', async () => {
+    for (const action of ['product.update', PRODUCT_BULK_UPDATE_ITEM_ACTION]) {
+      expect(refusedOn(await check(action, productUpdateHookData(product({ status: 'active' }), ['status'], undefined))), action).toEqual(['status:not_an_option']);
+      // Not retroactive (D-300.11): an active product keeps its status through an edit of another field.
+      expect(await check(action, productUpdateHookData(product({ status: 'active' }), ['attributeSetId'], undefined)), action).toBeNull();
+    }
+  });
+
+  for (const action of [PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave.action, PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport.action]) {
+    it(`${action}, at Global, Channel and Channel × language`, async () => {
+      for (const scope of [GLOBAL, AT_CHANNEL, AT_LOCALE]) {
+        expect(refusedOn(await check(action, status(scope, 'active'))), scope.level).toEqual(['status:not_an_option']);
+        expect(await check(action, status(scope, 'inactive')), scope.level).toBeNull();
+      }
+    });
+  }
+
+  it('the duplicate: its Global copy starts inactive, and copies no Channel status (163 Q1-d)', async () => {
+    expect(await check('product.duplicate', productDuplicateHookData(product({ status: 'inactive' }), [], []))).toBeNull();
+    expect(refusedOn(await check('product.duplicate', productDuplicateHookData(product({ status: 'active' }), [], [])))).toEqual(['status:not_an_option']);
+  });
+
+  it('the scopes write, at Channel and at Channel × language — the bulk scoped-status edit runs the same Command', async () => {
+    const atChannel = scopesWrite({ channels: [{ channelId: CHANNEL, status: 'active' }] });
+    const refusal = await check('product.scopes.update', atChannel);
+    expect(refusal).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
+    expect(refusedOn(refusal)).toEqual(['status:not_an_option']);
+    const atLocale = scopesWrite({ channels: [{ channelId: OTHER, languageStatuses: [{ languageCode: 'pl-PL', status: 'active' }] }] });
+    expect(refusedOn(await check('product.scopes.update', atLocale))).toEqual(['status:not_an_option']);
+    // A status the rule allows, and removing an override, go through.
+    expect(await check('product.scopes.update', scopesWrite({ channels: [{ channelId: CHANNEL, status: 'inactive' }] }))).toBeNull();
+    const withOverride = { ...scopeState(), languageRows: [{ productId: P1, channelId: CHANNEL, languageCode: 'pl-PL', status: 'active' as const }] };
+    const removal = { productId: P1, scopes: planProductScopeWrite(withOverride, { channels: [{ channelId: CHANNEL, languageStatuses: [{ languageCode: 'pl-PL', status: { inherit: true } }] }] }).hookScopes };
+    expect(await check('product.scopes.update', removal)).toBeNull();
+  });
+
+  it('lists the writers of status it held, and they are every registered writer of it', () => {
+    const writersOfStatus = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes('status')).map((writer) => writer.on.action);
+    expect(writersOfStatus.sort()).toEqual(
+      [
+        'product.create',
+        'product.update',
+        'product.scoped_values.save',
+        'product.scoped_values.import',
+        PRODUCT_BULK_UPDATE_ITEM_ACTION,
+        'product.duplicate',
+        'product.scopes.update',
+      ].sort(),
+    );
+  });
+});
+
+describe('P-5 — a writePermission on status asks the actor’s changes only (WP-P3, R-27.9)', () => {
+  it('refuses an operator without it who changes a channel status, with 403; lets one holding it through', async () => {
+    const data = scopesWrite({ channels: [{ channelId: CHANNEL, status: 'active' }] });
+    expect(await ruled([STATUS_GUARD])('product.scopes.update', data)).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+    expect(await ruled([STATUS_GUARD], ['catalog:configure'])('product.scopes.update', data)).toBeNull();
+  });
+
+  it('does not ask it of a scopes write that leaves the status alone: a window or an audience', async () => {
+    const data = scopesWrite({
+      channels: [{ channelId: CHANNEL, window: { from: '2026-12-01T00:00:00.000Z', until: null }, audience: { visibility: 'logged_in_only', allowedOrganizationIds: [] } }],
+      global: { publishUntil: '2027-12-01T00:00:00.000Z' },
+    });
+    expect(await ruled([STATUS_GUARD])('product.scopes.update', data)).toBeNull();
+  });
+
+  it('never stops a duplicate, whose inactive start is no actor’s choice of status', async () => {
+    expect(await ruled([STATUS_GUARD])('product.duplicate', productDuplicateHookData(product({ status: 'inactive' }), [], []))).toBeNull();
   });
 });

@@ -636,15 +636,18 @@ The product editor's fields are the field set `product` and the form
 the form shows a field, and can tighten the rules a field is held to, without
 changing `catalog`.
 
-The editor adopts the form one section at a time. Today the **Content** section
-of the **Details** tab — **Name**, **URL key** and **Description** — renders
-through it, so an override of one of those fields applies at Global, at a
-channel and at a channel and language alike: a new label, a help text, a new
-position, a hidden field (**Name** cannot be hidden: a product needs one), a
-read-only field, and another module's field placed next to them. The other
+The editor adopts the form one section at a time. Today two sections of the
+**Details** tab render through it: **Content** — **Name**, **URL key** and
+**Description** — and **Availability** — **Status**, **Visibility** and
+**Publication window**. An override of one of those fields applies at Global,
+at a channel and at a channel and language alike: a new label, a help text, a
+new position, a hidden field (**Name** cannot be hidden: a product needs one), a
+read-only field, and another module's field placed next to them. When every
+field of **Availability** is hidden, the section is not shown. The other
 sections show their fields as before and accept no override yet. The
-`product.editor.field.after` zone still renders after **Name** and
-**Description**, with the same props.
+`product.editor.field.after` zone still renders after **Name**,
+**Description** and **Categories**, with the same props; **Availability** has
+no zone, as before.
 
 **Name**, **URL key** and **Description** also accept a tightened rule — a
 shorter maximum length, a pattern, a format — and a permission an operator
@@ -656,6 +659,17 @@ writing URL keys. A write that breaks a rule is refused with
 `422 FIELD_RULE_VIOLATION` and nothing is saved. A rule that makes a field
 required binds the Global value only. A permission is asked only of the person
 who changes the field: duplicating a product never needs it.
+
+**Status** accepts a tightened rule too — fewer allowed values, for example
+**Inactive** only — and a permission an operator needs to change it. The rule
+binds every write of the status: creating and editing a product, the editor's
+save, an import, a bulk edit, duplicating a product, and the status of a sales
+channel or of a channel and language (`PATCH …/products/:id/scopes`, and the
+bulk edit of a channel status, which writes through it). A write that breaks the
+rule is refused with `422 FIELD_RULE_VIOLATION` and nothing of it is saved; a
+write without the permission is refused with `403 FIELD_WRITE_FORBIDDEN`. A
+status that was set before the rule stays until someone changes it.
+**Visibility** and **Publication window** take presentation overrides only.
 
 Another module's field placed in the form is saved by the editor's one
 **Save**, with the product's other changes. Its value belongs to the product,
