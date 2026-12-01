@@ -331,11 +331,24 @@ a maintenance command run by someone with shell and database access.
 ## Reversibility & undo
 
 A command may capture per-record before/after state so an operator can **undo** it.
-The bulk product edit stores a `RevertRecord[]` on
-`catalog_bulk_operations`; `POST /admin/catalog/bulk-operations/:id/undo` restores every
-product whose current state still matches the operation, **refuses any record changed
-since with a conflict report** (never a silent clobber), is idempotent-safe on
-re-invocation, and audits the undo itself. Irreversible edits (e.g. category-bridge
+The revert state lives in an operation store of the owning module's own, written in
+the same Command — never read back from the audit log, and never taken from a client:
+
+- The bulk product edit stores a `RevertRecord[]` on `catalog_bulk_operations`;
+  `POST /api/v1/admin/catalog/bulk-operations/:id/undo` restores every product whose
+  current state still matches the operation, **refuses any record changed since with a
+  conflict report** (never a silent clobber), is idempotent-safe on re-invocation, and
+  audits the undo itself.
+- The operator form layout (`custom_fields`) stores the revert state of each
+  `custom_fields.form_layout.set` and `.reset` in `custom_field_form_layout_operations`;
+  `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` runs
+  `custom_fields.form_layout.undo`, which compares each row by id, version and content,
+  re-validates what it would restore, leaves a row changed since alone and reports it as
+  a conflict, may be retried for what was left, and answers
+  `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED` once everything is reverted. See
+  [Admin form extensions](./admin-form-extensions.md#operator-layer).
+
+There is no generic undo from the audit log. Irreversible edits (e.g. category-bridge
 changes) are marked non-reversible and offer no undo.
 
 ## Auditable write vs. escape hatch
