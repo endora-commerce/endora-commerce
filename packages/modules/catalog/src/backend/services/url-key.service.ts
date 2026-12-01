@@ -9,6 +9,7 @@ import {
   sameLanguage,
   toScopeChannel,
   isUuidShape,
+  type ProductScopedValuesHookScope,
   type ProductUrlKeysResponse,
   type PutProductUrlKeysRequest,
   type ScopeChannel,
@@ -21,6 +22,7 @@ import type { Command, CommandBus, CommandEvent } from '@endora-commerce/platfor
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
+import type { ProductUrlKeysHookData } from '../commands/product-hook-data.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
@@ -640,6 +642,9 @@ export class UrlKeyService {
         };
       },
       event: (effects) => (effects.changed ? urlKeysUpdatedEvent(productId) : undefined),
+      // `specs/193-admin-form-extensions/` T110 (D-300.35) — a scoped rule-check-only writer of
+      // the product field set: not hookable, read by the platform's field-rule check alone.
+      hookData: (effects) => urlKeysHookData(productId, writes, effects),
     };
   }
 
@@ -660,6 +665,22 @@ export class UrlKeyService {
       return outcome.result;
     });
   }
+}
+
+/**
+ * The keys a write made, one entry per scope (`ProductUrlKeysHookData`): the normalised key, or
+ * `{ inherit: true }` for a removed one. A key an integration's write skipped as taken (an
+ * `issues` entry) was not written, so it is not listed.
+ */
+function urlKeysHookData(productId: string, writes: readonly UrlKeyWrite[], effects: UrlKeySideEffects): ProductUrlKeysHookData {
+  const skipped = new Set(effects.issues.map((issue) => issue.key));
+  const scopes: ProductScopedValuesHookScope[] = [];
+  for (const write of writes) {
+    const key = write.op.op === 'set' ? normaliseUrlKey(write.op.key) : null;
+    if (key !== null && skipped.has(key)) continue;
+    scopes.push({ scope: write.scope, after: { urlKey: key ?? { inherit: true } }, changedFields: ['urlKeys'] });
+  }
+  return { productId, scopes };
 }
 
 /** Thrown inside a key write that changes nothing, so its version bump rolls back. */

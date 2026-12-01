@@ -409,6 +409,8 @@
   "productEditor.attributeSet.unlisted": "Current set (the list could not be loaded)",
   "productEditor.reference.error": "The category and attribute set lists could not be loaded, so they may look empty.",
   "productEditor.reference.retry": "Try again",
+  "productEditor.slots.readFailed": "The values of fields added by other modules could not be loaded. They are shown read-only until they are.",
+  "productEditor.slots.globalOnly": "Fields added by other modules have one value for every scope. Change them at Global.",
   "productEditor.reference.categoriesUnavailable": "The categories could not be loaded.",
   "productEditor.attributes.loading": "Loading attributes…",
   "productEditor.attributes.loadFailed": "Failed to load attributes.",

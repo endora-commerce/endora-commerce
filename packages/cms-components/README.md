@@ -33,16 +33,16 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 **Bundled dependencies**
 
 - `@endora-commerce/contracts`
-- `@tiptap/core` ^3.31.3
-- `@tiptap/extension-color` ^3.31.3
-- `@tiptap/extension-highlight` ^3.31.3
-- `@tiptap/extension-image` ^3.31.3
-- `@tiptap/extension-text-align` ^3.31.3
-- `@tiptap/extension-text-style` ^3.31.3
-- `@tiptap/react` ^3.31.3
-- `@tiptap/starter-kit` ^3.31.3
+- `@tiptap/core` ^3.35.1
+- `@tiptap/extension-color` ^3.35.1
+- `@tiptap/extension-highlight` ^3.35.1
+- `@tiptap/extension-image` ^3.35.1
+- `@tiptap/extension-text-align` ^3.35.1
+- `@tiptap/extension-text-style` ^3.35.1
+- `@tiptap/react` ^3.35.1
+- `@tiptap/starter-kit` ^3.35.1
 - `leaflet` ^1.9.4
-- `lucide-react` ^1.11.0
+- `lucide-react` ^1.82.0
 - `react-icons` ^5.5.0
 
 ## What the tarball carries

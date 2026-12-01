@@ -333,6 +333,9 @@ export function scopedValuesCopyCommand(
   productId: string,
   body: CopyScopedValueRequest,
 ): Command<ScopedValuesCopyResult> {
+  // `specs/193-admin-form-extensions/` T110 (D-300.35) — one entry per target scope, for the
+  // field-rule check: the copy is a scoped rule-check-only writer of the product field set.
+  let hookScopes: ProductScopedValuesHookScope[] = [];
   return {
     action: 'product.scoped_values.copy_to_channels',
     objectType: 'product',
@@ -341,6 +344,7 @@ export function scopedValuesCopyCommand(
       const version = await bumpScopeVersion(em, productId, body.version);
       const state = await loadScopedState(em, productId, deps);
       const copy = planCopy(state, body);
+      hookScopes = copy.plans.map(({ plan }) => scopedValuesHookScope(plan));
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
       for (const { plan } of copy.plans) {
@@ -364,5 +368,7 @@ export function scopedValuesCopyCommand(
             eventName: 'product.updated.v1',
             payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), productId, changedFields },
           },
+    // Not hookable: the platform's field-rule check alone reads it (FR-113).
+    hookData: (): ProductScopedValuesHookData => ({ productId, scopes: hookScopes }),
   };
 }

@@ -23,6 +23,7 @@ import type { ProductScopedWriteCell, ProductScopedWriteInput, ProductScopedWrit
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 import { scopeVersionTokenSchema } from './scoped-write-encoding.js';
+import { EntityExtensionsInputSchema } from './schema-extensions.js';
 
 /**
  * Catalog module contracts — Source of truth per Principle V.
@@ -813,6 +814,16 @@ const baseProductRequestObject = z.object({
   minOrderQuantity: z.number().int().min(1).max(ORDER_MINIMUM_MAX).nullable().optional(),
   /** Feature 155 — may `return`-kind cases include this product? Every type. */
   returnable: z.boolean().optional(),
+  /**
+   * `specs/193-admin-form-extensions/` FR-013, FR-127 — the slot fields' values
+   * of the modules hooked on `product.create` / `product.update`, per module id,
+   * handed to that Command unchanged; a slot value is the product's, at Global
+   * only. A key no present hook module claims is refused
+   * `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written. The admin
+   * routes forward it; `catalogProductCommandPort` takes `options.extensions`
+   * instead, and its inputs leave this member out.
+   */
+  extensions: EntityExtensionsInputSchema.optional(),
 });
 
 export const createProductRequestSchema = baseProductRequestObject.refine(
@@ -849,7 +860,8 @@ export const updateProductRequestSchema = baseProductRequestObject
     publishUntil: isoDateTimeSchema.nullable().optional(),
     /**
      * Feature 174 (R7) — optional precondition: the `products.scope_version` the caller read
-     * (`GET …/scoped-values`, opaque). When sent and stale → `409 VERSION_CONFLICT`.
+     * (`GET …/scoped-values`, opaque). When sent and stale → `409 VERSION_CONFLICT`. The admin
+     * `PATCH` answers the version it moved to as `version`, beside `data`.
      */
     version: scopeVersionTokenSchema.optional(),
   });
@@ -3449,7 +3461,7 @@ export interface CatalogProductWritePort {
    * @deprecated since 0.113.0; use {@link CatalogProductCommandPort.create} instead.
    */
   createProduct(
-    req: CreateProductRequest,
+    req: CatalogProductCreateInput,
     auditCtx?: CatalogAdminAuditContext,
   ): Promise<CatalogProductRecord>;
   /**
@@ -3457,7 +3469,7 @@ export interface CatalogProductWritePort {
    *
    * @deprecated since 0.113.0; use {@link CatalogProductCommandPort.update} instead.
    */
-  updateProduct(id: string, req: UpdateProductRequest): Promise<CatalogProductRecord>;
+  updateProduct(id: string, req: Omit<UpdateProductRequest, 'extensions'>): Promise<CatalogProductRecord>;
 
   /** @deprecated since 0.113.0; use {@link CatalogAttributeReadPort.listAll} instead. */
   listAttributes(): Promise<CatalogAttributeView[]>;
@@ -3502,8 +3514,19 @@ export interface CatalogProductWritePort {
   deleteVariant(parentProductId: string, variantId: string): Promise<void>;
 }
 
-/** {@link CatalogProductCommandPort.update}'s patch: the admin `PATCH` body without its `version`. */
-export type CatalogProductUpdateInput = Omit<UpdateProductRequest, 'version'>;
+/**
+ * {@link CatalogProductCommandPort.update}'s patch: the admin `PATCH` body without its `version`
+ * and its `extensions` — a caller hands them as `options.expectedVersion` and
+ * `options.extensions` (`specs/193-admin-form-extensions/` FR-127).
+ */
+export type CatalogProductUpdateInput = Omit<UpdateProductRequest, 'version' | 'extensions'>;
+
+/**
+ * {@link CatalogProductCommandPort.create}'s input: the admin create body without its
+ * `extensions`, which a caller hands as `options.extensions` (`specs/193-admin-form-extensions/`
+ * FR-127).
+ */
+export type CatalogProductCreateInput = Omit<CreateProductRequest, 'extensions'>;
 
 /**
  * Container name: `catalogProductCommandPort`. Owner: `catalog`
@@ -3572,7 +3595,7 @@ export type CatalogProductUpdateInput = Omit<UpdateProductRequest, 'version'>;
  */
 export interface CatalogProductCommandPort {
   /** `product.create`; the product is bound to the default sales channel unless it already has one. */
-  create(req: CreateProductRequest, options?: AggregateCommandOptions): Promise<CatalogProductRecord>;
+  create(req: CatalogProductCreateInput, options?: AggregateCommandOptions): Promise<CatalogProductRecord>;
   /**
    * `product.update` — the admin `PATCH`, **without its completeness gate** (feature 163, A-6:
    * integrations are never gated; research R-19.5): a status change is never refused

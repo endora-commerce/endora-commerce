@@ -90,19 +90,19 @@
     "@endora-commerce/email-components": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@endora-commerce/test-kit": "workspace:*",
-    "@mikro-orm/core": "^7.2.11",
-    "@mikro-orm/decorators": "^7.2.11",
-    "@mikro-orm/migrations": "^7.2.11",
-    "@mikro-orm/postgresql": "^7.2.11",
+    "@mikro-orm/core": "^7.2.13",
+    "@mikro-orm/decorators": "^7.2.13",
+    "@mikro-orm/migrations": "^7.2.13",
+    "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.9.0",
-    "@types/react": "^19.2.14",
+    "@types/react": "^19.3.3",
     "bullmq": "^5.76.1",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
-    "lucide-react": "^1.11.0",
-    "react": "^19.2.5",
+    "lucide-react": "^1.82.0",
+    "react": "^19.3.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
-    "zod": "^4.2.0"
+    "zod": "^4.6.7"
   }
 }

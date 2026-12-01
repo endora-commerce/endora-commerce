@@ -1,8 +1,10 @@
 import type {
+  CatalogProductRecord,
   ProductCreateHookData,
   ProductOutbox,
   ProductScopedValuesHookScope,
   ProductUpdateHookData,
+  ScopeRef,
 } from '@endora-commerce/contracts';
 import type { Product } from '../entities/product.entity.js';
 import { toCatalogProductRecord } from '../services/catalog-product-read.service.js';
@@ -29,6 +31,100 @@ import { opValue, type ScopedSavePlan } from '../services/scoped-values-save.ser
  * `PRODUCT_HOOKABLE_ACTIONS` and not in the manifest's `hookableActions`.
  */
 export const PRODUCT_BULK_UPDATE_ITEM_ACTION = 'product.bulk_update.item';
+
+/**
+ * `specs/193-admin-form-extensions/` WP-P2, T110 (D-300.35, D-300.50, R-27.1) — the hook data
+ * of `product.duplicate`, a **scoped rule-check-only** `create` writer of the product field set.
+ * Module-local: the action is not hookable, so no module hook ever sees it; the platform's
+ * field-rule check alone reads it.
+ *
+ * - `product` and `categoryIds` — the copy as created: its Global values, the "(copy)" name and
+ *   the slug the duplicate derives included;
+ * - `scopes` — every value the duplicate copied at Channel and Channel × language, in the
+ *   scoped save's shape (`name`, `description`, `attribute:<key>`, `window`, `audience`), so a
+ *   copied override is held to validation at its own scope (FR-045, FR-124).
+ */
+export interface ProductDuplicateHookData {
+  readonly product: CatalogProductRecord;
+  readonly categoryIds: readonly string[];
+  readonly scopes: readonly ProductScopedValuesHookScope[];
+}
+
+/**
+ * `specs/193-admin-form-extensions/` WP-P2, T110 — the hook data of `product.url_keys.update`
+ * (`PUT …/url-keys`, the CSV import, the connector port), a scoped rule-check-only writer: one
+ * entry per key it wrote, in the scoped save's shape (`urlKey`: the normalised key, or
+ * `{ inherit: true }` for a removed one). A key an integration's write skipped as taken is not
+ * written, so it is not listed. Module-local.
+ */
+export interface ProductUrlKeysHookData {
+  readonly productId: string;
+  readonly scopes: readonly ProductScopedValuesHookScope[];
+}
+
+/** A copied value override row: `languageCode` `null` is the Channel value. */
+export interface CopiedValueOverride {
+  readonly attributeKey: string;
+  readonly channelId: string;
+  readonly languageCode: string | null;
+  /** The stored `{ v }` envelope's value; `null` is a deliberately empty override. */
+  readonly value: unknown;
+}
+
+/** A copied channel scope row, as `product_channel_scopes` holds it. */
+export interface CopiedChannelRow {
+  readonly channelId: string;
+  readonly windowOverridden: boolean;
+  readonly publishFrom: Date | string | null;
+  readonly publishUntil: Date | string | null;
+  readonly visibility: string | null;
+  readonly allowedOrganizationIds: readonly string[] | null;
+}
+
+const isoOf = (value: Date | string | null): string | null => (value === null ? null : value instanceof Date ? value.toISOString() : value);
+
+/**
+ * The duplicate's copied Channel and Channel × language values, one entry per scope that holds
+ * any, keyed like the scoped save's cell paths. Only what the copy holds **as its own** is
+ * listed: an inheriting cell is no value written at that scope.
+ */
+export function duplicateHookScopes(
+  overrides: readonly CopiedValueOverride[],
+  channelRows: readonly CopiedChannelRow[],
+): ProductScopedValuesHookScope[] {
+  const scopes = new Map<string, { scope: ScopeRef; after: Record<string, unknown> }>();
+  const entry = (channelId: string, languageCode: string | null): Record<string, unknown> => {
+    const key = `${channelId}/${languageCode ?? ''}`;
+    let found = scopes.get(key);
+    if (found === undefined) {
+      const scope: ScopeRef = languageCode === null ? { level: 'channel', channelId } : { level: 'channel_language', channelId, languageCode };
+      found = { scope, after: {} };
+      scopes.set(key, found);
+    }
+    return found.after;
+  };
+  for (const row of overrides) {
+    const path = row.attributeKey === 'name' || row.attributeKey === 'description' ? row.attributeKey : `attribute:${row.attributeKey}`;
+    entry(row.channelId, row.languageCode)[path] = row.value;
+  }
+  for (const row of channelRows) {
+    const after = entry(row.channelId, null);
+    if (row.windowOverridden) after['window'] = { from: isoOf(row.publishFrom), until: isoOf(row.publishUntil) };
+    if (row.visibility !== null) after['audience'] = { visibility: row.visibility, allowedOrganizationIds: [...(row.allowedOrganizationIds ?? [])] };
+  }
+  return [...scopes.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .filter(([, { after }]) => Object.keys(after).length > 0)
+    .map(([, { scope, after }]) => ({ scope, after, changedFields: [] }));
+}
+
+export function productDuplicateHookData(
+  product: Product,
+  categoryIds: readonly string[],
+  scopes: readonly ProductScopedValuesHookScope[],
+): ProductDuplicateHookData {
+  return { product: toCatalogProductRecord(product), categoryIds: [...categoryIds], scopes: [...scopes] };
+}
 
 export function productCreateHookData(product: Product, categoryIds: readonly string[]): ProductCreateHookData {
   return { product: toCatalogProductRecord(product), categoryIds: [...categoryIds] };

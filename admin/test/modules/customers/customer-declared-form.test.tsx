@@ -53,7 +53,7 @@ vi.mock('../../../../packages/modules/customers/src/admin/panels/HistoryPanels',
 }));
 
 const { ApiError: RealApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
-const { CustomerDetail } = await import('../../../../packages/modules/customers/src/admin/pages/CustomerDetail');
+const { CustomerDetail, extensionsKeyNoteUrl } = await import('../../../../packages/modules/customers/src/admin/pages/CustomerDetail');
 
 const read = (path: string): Record<string, string> => JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
 const en = read('../packages/modules/customers/i18n/en.json');
@@ -247,5 +247,74 @@ describe('the customer page — the declared form customer_account.edit', () => 
     expect(screen.getByLabelText('Loyalty tier')).not.toHaveAttribute('aria-invalid', 'true');
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(core['saveSession.summary.show']!) }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('ERP customer number')));
+  });
+});
+
+/**
+ * `specs/193-admin-form-extensions/` T138 (D-300.56) — while a stored customer field is keyed
+ * `extensions`, the route refuses every slot value (`CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`). So the
+ * page does not offer that save: the slot fields are read-only, and a notice in their section says
+ * why and links to the upgrade note that says what to do.
+ */
+describe('the customer page — a stored customer field keyed extensions (T138)', () => {
+  const DEFINITIONS_URL = '/api/v1/admin/custom-fields/definitions?entityType=customer';
+  const TAKEN = {
+    ...DEFINITION,
+    id: '00000000-0000-4000-8000-00000000d002',
+    key: 'extensions',
+    label: { en: 'Extensions' },
+    labelDefault: 'Extensions',
+    sortOrder: 1,
+  };
+
+  function storeDefinitions(definitions: readonly unknown[]): void {
+    const fallback = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string) => (url === DEFINITIONS_URL ? { data: definitions } : fallback(url)));
+  }
+
+  it('renders the slot fields read-only, with a notice linking to the upgrade note, and offers no save of them', async () => {
+    storeDefinitions([DEFINITION, TAKEN]);
+    renderDetail(['acme_erp']);
+    const erp = await screen.findByLabelText('ERP customer number');
+    await waitFor(() => expect((erp as HTMLInputElement).value).toBe('E-0'));
+    await waitFor(() => expect(erp).toHaveAttribute('readonly'));
+    const details = screen.getByRole('region', { name: en['detail.details.title']! });
+    const notice = within(details).getByText(en['detail.details.extensionsKeyTaken']!);
+    expect(notice).toBeInTheDocument();
+    const link = within(details).getByRole('link', { name: new RegExp(en['detail.details.extensionsKeyTakenLink']!) });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://docs.commerce.endora.software/upgrading-an-instance/0.113.0/#customer-field-extensions-key',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    // The custom fields stay editable: only the slot values are refused.
+    expect(screen.getByLabelText('Loyalty tier')).not.toHaveAttribute('readonly');
+    // The definitions are read once, by the page, and handed to the custom-field panel.
+    expect(getSpy.mock.calls.filter(([url]) => url === DEFINITIONS_URL)).toHaveLength(1);
+    await expectNoAxeViolations(document.body);
+  });
+
+  it('changes nothing without such a field: the slot is editable and no notice shows', async () => {
+    storeDefinitions([DEFINITION]);
+    renderDetail(['acme_erp']);
+    const erp = await screen.findByLabelText('ERP customer number');
+    await waitFor(() => expect((erp as HTMLInputElement).value).toBe('E-0'));
+    await screen.findByLabelText('Loyalty tier');
+    expect(erp).not.toHaveAttribute('readonly');
+    expect(screen.queryByText(en['detail.details.extensionsKeyTaken']!)).toBeNull();
+    expect(screen.queryByRole('link', { name: new RegExp(en['detail.details.extensionsKeyTakenLink']!) })).toBeNull();
+    expect(getSpy.mock.calls.filter(([url]) => url === DEFINITIONS_URL)).toHaveLength(1);
+  });
+
+  it('links to the upgrade note in the admin’s language, English for any other', () => {
+    expect(extensionsKeyNoteUrl('en')).toBe(
+      'https://docs.commerce.endora.software/upgrading-an-instance/0.113.0/#customer-field-extensions-key',
+    );
+    expect(extensionsKeyNoteUrl('pl')).toBe(
+      'https://docs.commerce.endora.software/pl/upgrading-an-instance/0.113.0/#customer-field-extensions-key',
+    );
+    expect(extensionsKeyNoteUrl('pl-PL')).toBe(extensionsKeyNoteUrl('pl'));
+    expect(extensionsKeyNoteUrl('de')).toBe(extensionsKeyNoteUrl('en'));
   });
 });

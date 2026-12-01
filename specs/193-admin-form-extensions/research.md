@@ -2551,16 +2551,22 @@ the three ledgered under that reason. Registering any of them as a rule-check-on
 
 **Measured.** `opportunity-field-set.ts` projects the create with no `changed`. On a create, the
 check then counts every non-empty written key as changed. `valueMode` accepts `writePermission`,
-and every create writes its default `computed`. So under a deployment's `writePermission` on
-`valueMode`, every create, the automatic one included, would answer `403`.
+and every create writes a value mode: its default `manual` (`OpportunityService.create`) when the
+request names none. So under a deployment's `writePermission` on `valueMode`, every operator create
+would answer `403`. (The automatic creation writes `computed`, but runs under the system actor, of
+whom no permission is asked, FR-043.)
 
 **Decision.** Ratified, as the WP-E4 agent was told. The create projection returns `changed` = the
-non-empty `CREATE_WRITES` minus `valueMode` when it equals its default `computed`, on D-300.31's
+non-empty `CREATE_WRITES` minus `valueMode` when it equals its default `manual`, on D-300.31's
 pattern: `changed` names what the actor chose. Writing the default is not a choice the permission
-guards, and choosing `manual` is. The derived title of an automatic create is likewise left out
+guards, and choosing `computed` is. The derived title of an automatic create is likewise left out
 (D-300.60). Validation still holds every written key (`touched = isCreate`). Tests:
 - a create with the default `valueMode` and without the permission code answers `201`;
-- a create setting `valueMode` to `manual` without the code answers `403`.
+- a create setting `valueMode` to `computed` without the code answers `403`.
+
+*Amended 2026-11-30.* This section and D-300.63 first named the default `computed`. The service's
+default is `manual`, which #2048 built against (`opportunity-field-set.ts`, `DEFAULT_VALUE_MODE`), so
+the text now says `manual`, and `computed` is the chosen value the permission guards.
 
 **Rejected.**
 - *A `requestedFields` hook-data member.* It would say exactly what the request named, at the cost

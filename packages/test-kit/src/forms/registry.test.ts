@@ -53,6 +53,16 @@ describe('sealedFormRegistry (193 WP-L1)', () => {
     expect((await registry.effectiveForms()).response.forms[0]!.fields.find((f) => f.key === 'note')).toMatchObject({ label: { source: 'operator', text: row.labels } });
   });
 
+  it('answers the field-rule check of an action, none for an action no writer lists (193 WP-P2)', () => {
+    const registry = sealedFormRegistry({
+      fieldSets: [{ moduleId: 'widgets', set: SET }],
+      adminForms: [{ moduleId: 'widgets', form: EDIT }],
+      origins: { widgets: 'core' },
+      permissionCodes: ['widgets:rename'],
+    });
+    expect(registry.fieldRuleCheck('widgets.widget.update')).toBeUndefined();
+  });
+
   it('refuses a declaration composition would refuse', () => {
     expect(() =>
       sealedFormRegistry({
