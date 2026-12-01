@@ -98,7 +98,15 @@ export interface EntityExtensionLoaderRegistryOptions {
    * pass a reader that refuses otherwise, D-300.23). Absent: no module serves
    * columns.
    */
-  readonly columnExtensions?: () => readonly Pick<ColumnExtension, 'module' | 'host' | 'adminReads' | 'readPermission'>[];
+  readonly columnExtensions?: () => readonly Pick<ColumnExtension, 'module' | 'host' | 'adminReads'>[];
+  /**
+   * The D2 column declarations whose `readPermission` L6 judges at seal (issue
+   * #2078). A reader of its own, not {@link columnExtensions}: `composeApp`
+   * passes the same refusing reader, while `composeTestServer`, handed an ORM
+   * that is already open, answers an empty list when that ORM recorded nothing
+   * (D-300.69). Absent: no column names a `readPermission`.
+   */
+  readonly columnReadPermissions?: () => readonly Pick<ColumnExtension, 'module' | 'host' | 'readPermission'>[];
   /**
    * Every composed manifest's permission codes and dependency closure —
    * {@link entityExtensionPermissionsFrom} — what L6 judges a `readPermission`
@@ -114,11 +122,13 @@ export class EntityExtensionLoaderRegistry {
   readonly #declared = new Map<string, DeclaredEntityExtension>();
   readonly #loaders = new Map<string, RegisteredEntityExtensionLoader>();
   readonly #columnExtensions: EntityExtensionLoaderRegistryOptions['columnExtensions'];
+  readonly #columnReadPermissions: EntityExtensionLoaderRegistryOptions['columnReadPermissions'];
   readonly #permissions: EntityExtensionPermissions;
   #sealed = false;
 
   constructor(options: EntityExtensionLoaderRegistryOptions = {}) {
     this.#columnExtensions = options.columnExtensions;
+    this.#columnReadPermissions = options.columnReadPermissions;
     this.#permissions = options.permissions ?? { permissionsByModule: {}, moduleDependencies: {} };
     for (const declaration of options.declarations ?? []) {
       this.#declared.set(key(declaration.moduleId, declaration.entity), declaration);
@@ -217,7 +227,7 @@ export class EntityExtensionLoaderRegistry {
         detail: `readPermission '${loader.readPermission}' ${reason}`,
       });
     }
-    for (const columns of this.#columnExtensions?.() ?? []) {
+    for (const columns of this.#columnReadPermissions?.() ?? []) {
       if (columns.readPermission === undefined) continue;
       const reason = this.#unreachable(columns.module, columns.readPermission);
       if (reason === null) continue;

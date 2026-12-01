@@ -6,6 +6,7 @@ import { createRootContainer } from '../container.js';
 import { createModuleContext, createModuleRegistrationSink } from '../module-context.js';
 import { defineColumnExtension } from '../schema-extensions/define.js';
 import { SchemaExtensionInvalidError } from '../schema-extensions/errors.js';
+import { recordedSchemaExtensions, schemaExtensionContextRecorded } from '../schema-extensions/registry.js';
 import { EntityExtensionInvalidError } from './errors.js';
 import type { EntityExtensionLoaderEntry } from './loaders.js';
 import {
@@ -200,16 +201,28 @@ describe('readPermission (#2078)', () => {
         readPermission,
         columns: { note: { type: 'text', nullable: true } },
       });
-    const ok = new EntityExtensionLoaderRegistry({ declarations: DECLARATIONS, permissions: PERMISSIONS, columnExtensions: () => [columns('acme_core:read')] });
+    const ok = new EntityExtensionLoaderRegistry({ declarations: DECLARATIONS, permissions: PERMISSIONS, columnReadPermissions: () => [columns('acme_core:read')] });
     expect(() => ok.seal()).not.toThrow();
 
-    const refused = new EntityExtensionLoaderRegistry({ declarations: DECLARATIONS, permissions: PERMISSIONS, columnExtensions: () => [columns('acme_other:read')] });
+    const refused = new EntityExtensionLoaderRegistry({ declarations: DECLARATIONS, permissions: PERMISSIONS, columnReadPermissions: () => [columns('acme_other:read')] });
     const error = sealRefusal(refused);
     expect(error).toBeInstanceOf(SchemaExtensionInvalidError);
     expect((error as SchemaExtensionInvalidError).rule).toBe('undeclared-read-permission');
     expect(error.message).toContain('acme_links');
     expect(error.message).toContain('acme_other:read');
     expect(refused.isSealed).toBe(false);
+  });
+
+  it("reads the columns' readPermission through columnReadPermissions only, and composeApp's refusing reader refuses the seal (D-300.69)", () => {
+    // Nothing in this file configures an ORM, so nothing is recorded in this process.
+    expect(schemaExtensionContextRecorded()).toBe(false);
+    // L4's reader is not asked at seal: a loader-free registry seals whatever it holds.
+    const l4Only = new EntityExtensionLoaderRegistry({ declarations: DECLARATIONS, permissions: PERMISSIONS, columnExtensions: recordedSchemaExtensions });
+    expect(() => l4Only.seal()).not.toThrow();
+    // composeApp passes the refusing reader as columnReadPermissions too: a reordering fails loudly.
+    const composeApp = new EntityExtensionLoaderRegistry({ declarations: DECLARATIONS, permissions: PERMISSIONS, columnReadPermissions: recordedSchemaExtensions });
+    expect(sealRefusal(composeApp).message).toMatch(/before any ORM configuration/);
+    expect(composeApp.isSealed).toBe(false);
   });
 });
 

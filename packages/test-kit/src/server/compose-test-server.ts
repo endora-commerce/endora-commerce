@@ -107,6 +107,7 @@ import {
   activeSchemaExtensionContext,
   createSchemaExtensionReads,
   recordedSchemaExtensions,
+  schemaExtensionContextRecorded,
   verifyEntityExtensions,
   verifySchemaExtensions,
 } from '@endora-commerce/platform/db';
@@ -465,6 +466,10 @@ export async function composeTestServer(
       declarations: entityExtensionDeclarationsFrom(manifests),
       // 193 D-300.23 — the reader refuses before the ORM recorded them, as in `composeApp`.
       columnExtensions: recordedSchemaExtensions,
+      // D-300.69 — L6's column half: the ORM this kit is handed is already open, and an
+      // ORM records its declarations while it is configured, before it opens. So when
+      // nothing is recorded, this process's ORM projects no D2 column and "none" is true.
+      columnReadPermissions: schemaExtensionContextRecorded() ? recordedSchemaExtensions : () => [],
       // Issue #2078 — every admin-read `readPermission` is judged at seal, as in `composeApp`.
       permissions: entityExtensionPermissionsFrom(manifests),
     });

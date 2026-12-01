@@ -776,6 +776,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   const entityExtensionLoaderRegistry = new EntityExtensionLoaderRegistry({
     declarations: entityExtensionDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest)),
     columnExtensions: recordedSchemaExtensions,
+    // D-300.69 — L6's column half reads through the same refusing reader: this
+    // root configures its ORM before it composes.
+    columnReadPermissions: recordedSchemaExtensions,
     permissions: entityExtensionPermissionsFrom(resolvedRegistry.map((entry) => entry.manifest)),
   });
   // `specs/193-admin-form-extensions/` WP-B — the form registry: every module
