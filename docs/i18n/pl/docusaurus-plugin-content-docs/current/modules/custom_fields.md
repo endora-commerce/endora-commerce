@@ -73,6 +73,8 @@ otworzyć z palety poleceń (⌘K / CTRL+K, **Nowe pole niestandardowe**):
      panelu* poniżej.
    - **Zbieraj od kupującego podczas rejestracji** — dostępne tylko dla pól organizacji i klientów.
      Zob. sekcję *Zbieranie pola od kupującego* poniżej.
+   - **Kupujący może edytować na swoim koncie** — dostępne tylko dla pól organizacji. Zob. sekcję
+     *Zbieranie pola od kupującego* poniżej.
 5. **Zachowanie**
    - **Używaj jako filtra listy** — dostępne dla typów rekordów, które tabela powyżej oznacza jako
      *tak*. Zob. [Filtry list](#filtry-list).
@@ -123,8 +125,8 @@ i typ są pokazane jako stały tekst; resztę można zmienić:
   niestandardowych. Nic nie jest uzupełniane automatycznie.
 - **Kto widzi wartość** — ten sam wybór, który daje kolumna *Widoczne dla* w tabeli. Zmiana, po
   której przenoszenie wartości przestałoby działać, najpierw pyta o potwierdzenie, tak jak w tabeli.
-- **Dostęp w panelu** i **Zbieraj od kupującego podczas rejestracji**, z tymi samymi regułami co
-  przy tworzeniu pola.
+- **Dostęp w panelu**, **Zbieraj od kupującego podczas rejestracji** i **Kupujący może edytować na
+  swoim koncie**, z tymi samymi regułami co przy tworzeniu pola.
 - **Używaj jako filtra listy**, tam gdzie typ rekordu na to pozwala.
 - **Przenoś wartość do: …**, tam gdzie typ rekordu na to pozwala — jedno pole wyboru na każdy typ
   docelowy, każde z własną linią pomocy.
@@ -193,7 +195,8 @@ późniejszym e-mailu. Zaznacz w polu **Zbieraj od kupującego podczas rejestrac
   której nie mógłby potem odczytać — oraz dla pola Page Builder. Zmiana zbieranego pola na
   *Wewnętrzne* jest odrzucana, dopóki opcja jest zaznaczona.
 - Zbierane pole może być w panelu tylko do odczytu albo ukryte, chyba że jest wymagane.
-- Tabela definicji oznacza zbierane pola etykietą *Rejestracja*.
+- Tabela definicji oznacza zbierane pola etykietą *Rejestracja*, a pola, które kupujący może
+  edytować na swoim koncie, etykietą *Konto kupującego*.
 
 **Co kupujący może wysłać, a co jest odrzucane.** Rejestracja przyjmuje wartości tylko dla pól
 zaznaczonych do rejestracji — każdy inny klucz, pole wewnętrzne, pole drugiego typu rekordu albo
@@ -209,9 +212,17 @@ Zebrana wartość jest daną osobową jak reszta konta: anonimizacja klienta czy
 niestandardowych, a wpis rejestracji w dzienniku audytu zapisuje, które pola wypełniono, nigdy ich
 wartości.
 
-Zbieranie od kupującego jest dziś dostępne w jednym formularzu — rejestracji B2B. Storefront
-utworzony przed wprowadzeniem tej opcji wymaga niewielkiej zmiany, żeby pokazać pola; opisuje ją
-dokumentacja modułu `organizations`.
+**Edycja na koncie kupującego.** Pole organizacji można też otworzyć na stronie firmy na koncie
+kupującego: zaznacz **Kupujący może edytować na swoim koncie**, z tymi samymi regułami (pole
+widoczne dla klientów, nie Page Builder). Każdy członek organizacji widzi tam pola widoczne dla
+klientów; członkowie, których rola pozwala edytować dodatkowe pola organizacji — jej
+administratorzy — zmieniają pola zaznaczone. Sprawdzane są tylko wysłane pola, więc wymagane pole,
+którego kupujący nie zmieniał, ani pole wewnętrzne nigdy nie blokują zapisu. Pole może być otwarte
+przy rejestracji, na koncie albo w obu miejscach.
+
+Zbieranie od kupującego jest dostępne w tych dwóch formularzach, oba dla organizacji; pola klientów
+zbiera się tylko przy rejestracji. Storefront utworzony przed wprowadzeniem danej opcji wymaga
+niewielkiej zmiany, żeby pokazać pola; oba przypadki opisuje dokumentacja modułu `organizations`.
 
 ## Filtry list
 
@@ -448,7 +459,7 @@ przywrócenie i cofnięcie jest audytowaną zmianą z wartościami przed i po.
 
 | Metoda + ścieżka | Uprawnienie | Cel |
 | --- | --- | --- |
-| `GET /api/v1/admin/custom-fields/entity-types` | `custom_fields:read` | Obecnie dostępne typy encji, każdy z `listFilter`: czy jego pola mogą być filtrami list, `carryTargets`: typy, do których jego pola mogą przenosić wartości, bez typu, którego moduł jest wyłączony, oraz `customerInputSurfaces`: powierzchnie danych od kupującego, na których można otworzyć jego pola (`organization.register` dla `organization` i `customer`, w pozostałych przypadkach `[]`). |
+| `GET /api/v1/admin/custom-fields/entity-types` | `custom_fields:read` | Obecnie dostępne typy encji, każdy z `listFilter`: czy jego pola mogą być filtrami list, `carryTargets`: typy, do których jego pola mogą przenosić wartości, bez typu, którego moduł jest wyłączony, oraz `customerInputSurfaces`: powierzchnie danych od kupującego, na których można otworzyć jego pola (`organization.register` i `organization.account` dla `organization`, `organization.register` dla `customer`, w pozostałych przypadkach `[]`). |
 | `GET /api/v1/admin/custom-fields/definitions?entityType=…` | `custom_fields:read` | Pola danego typu, każde z `listFilter` i `carryTo` — typami, do których przenosi wartość (bez typu, którego moduł jest wyłączony). |
 | `POST /api/v1/admin/custom-fields/definitions` | `custom_fields:write` | Tworzy pole; `listFilter` jest opcjonalne, a dla typu, który go nie obsługuje, odrzucane z `422`; `carryTo` jest opcjonalne (domyślnie `[]`); `customerInput` (powierzchnie, na których pole jest otwarte, domyślnie `[]`) i `adminAccess` (`edit`, `read` lub `hidden`, domyślnie `edit`) są opcjonalne. |
 | `PATCH /api/v1/admin/custom-fields/definitions/:id` | `custom_fields:write` | Zmienia `labelDefault`, `label`, `required`, `audience`, `listFilter`, `carryTo` (całą nową listę), `customerInput` (całą nową listę) lub `adminAccess`; nieobecne pola zostają bez zmian. Oceniany jest tylko **nowo dodany** element `carryTo`, więc ponowne wysłanie przenoszenia, które w międzyczasie stało się niezgodne, jest przyjmowane, a element wskazujący wyłączony moduł zostaje zachowany niezależnie od wysłanej listy. |
@@ -513,4 +524,6 @@ który nigdy nie podaje klucza ani nie powtarza wartości. Dwa kody występują 
 (więcej niż 50 pól jednego typu rekordu). Pozostałe — `missing_required`, `wrong_type`,
 `out_of_range`, `unknown_option`, `duplicate_option` — to te same kody, z którymi odrzucane są
 wartości administratora. Która ścieżka przenosi wartości i jak nazywa każde pole w `details`,
-decyduje moduł gospodarza: dla rejestracji opisuje to dokumentacja modułu `organizations`.
+decyduje moduł gospodarza: dla rejestracji i konta kupującego opisuje to dokumentacja modułu
+`organizations`. Na koncie (`organization.account`) oceniane są tylko wysłane pola, łącznie z
+`required`, a każda niewysłana wartość zostaje bez zmian.
