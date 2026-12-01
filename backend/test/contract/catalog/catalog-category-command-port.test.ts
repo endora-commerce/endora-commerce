@@ -4,7 +4,6 @@ import {
   ERROR_CODES,
   type CatalogCategoryCommandPort,
   type CatalogCategoryReadPort,
-  type CatalogCategoryWritePort,
   type CustomFieldValuePort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
@@ -32,9 +31,7 @@ import { expectPortParity, observeWrite, type ParityObservation } from '../../he
  * custom-field values (R-20.2); `setInventoryThresholds` against `inventory`'s
  * `PATCH …/thresholds`, which now reaches the category through this port and
  * no longer counts it in its own summary (R-20.3 — the no-double-audit case).
- * Then the deprecated `catalogCategoryWritePort`: every method delegates and
- * writes the same entry. Then the port's own additions: `source`, unclaimed
- * extensions, the refusals.
+ * Then the port's own additions: `source`, unclaimed extensions, the refusals.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -291,46 +288,6 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
     const before = (await entries(b)).length;
     await asAdmin(() => port.setInventoryThresholds(b, { high: 50 }));
     expect((await entries(b)).length).toBe(before);
-  });
-
-  describe('the deprecated catalogCategoryWritePort delegates (T085)', () => {
-    let writePort: CatalogCategoryWritePort;
-    beforeAll(() => {
-      writePort = h.container.resolve<CatalogCategoryWritePort>('catalogCategoryWritePort');
-    });
-
-    it('create and update write the entries the port writes', async () => {
-      const body = () => {
-        const s = slug();
-        return { name: { en: `Deprecated ${s}` }, slug: s };
-      };
-      await expectPortParity({
-        viaRoute: () => observe((r) => r.id, () => asAdmin(() => writePort.create(body()))),
-        viaPort: () => observe((r) => r.id, () => asAdmin(() => port.create(body()))),
-      });
-      const [a, b] = [await fresh(), await fresh()];
-      await expectPortParity({
-        viaRoute: () => observe(a, () => asAdmin(() => writePort.update(a, { sortOrder: 4 })), updatedFor(a)),
-        viaPort: () => observe(b, () => asAdmin(() => port.update(b, { sortOrder: 4 })), updatedFor(b)),
-      });
-    });
-
-    it('setInventoryThresholds writes the entry the port writes', async () => {
-      const [a, b] = [await fresh(), await fresh()];
-      await expectPortParity({
-        viaRoute: () => observe(a, () => asAdmin(() => writePort.setInventoryThresholds(a, { low: 3 }))),
-        viaPort: () => observe(b, () => asAdmin(() => port.setInventoryThresholds(b, { low: 3 }))),
-      });
-    });
-
-    it('listAll answers the read port’s live tree', async () => {
-      const read = h.container.resolve<CatalogCategoryReadPort>('catalogCategoryReadPort');
-      const gone = await fresh();
-      await asAdmin(() => port.delete(gone));
-      const listed = await writePort.listAll();
-      expect(listed).toEqual(await read.listAll({ liveOnly: true }));
-      expect(listed.some((c) => c.id === gone)).toBe(false);
-    });
   });
 
   describe('the port’s own options and refusals', () => {

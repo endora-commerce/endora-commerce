@@ -1810,35 +1810,6 @@ export type OpportunityTransitionOutcome =
   | { applied: false; reason: 'already_there'; from: string }
   | { applied: false; reason: OpportunityTransitionRefusal; from: string | null; detail: string };
 
-/**
- * Container name: `opportunityTransitionPort`. Owner: `crm`.
- *
- * Moving an Opportunity from another module.
- *
- * **Call this after your own commit, never inside your transaction** — the
- * implementation obtains its own EntityManager. A refusal is a value, not an
- * exception.
- *
- * **Owner off:** the seam fails closed — resolving this port throws
- * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`. A consumer
- * must not wrap the call in a bare `catch`.
- */
-export interface OpportunityTransitionPort {
-  /**
-   * @deprecated since 0.113.0; use {@link OpportunityCommandPort.transition} instead.
-   *
-   * Delegates to it: the same Command, guards, events and outcome. `actor` is
-   * no longer read — the actor is the ambient one, as on every aggregate port
-   * (`specs/186-aggregate-ports/` R-4, research R-21.2).
-   */
-  applyStatus(input: {
-    opportunityId: string;
-    to: string;
-    actor: OpportunityStatusActor;
-    reason?: string | null;
-  }): Promise<OpportunityTransitionOutcome>;
-}
-
 /** What `opportunityCommandPort.transition` is asked: the route's body. */
 export interface OpportunityTransitionInput {
   to: string;
@@ -1871,8 +1842,8 @@ export interface OpportunityTransitionInput {
  * out-of-reach id, `422 CRM_ASSIGNEE_INVALID`, `422 CUSTOM_FIELD_VALUE_INVALID`,
  * `409 CRM_DOCUMENT_ALREADY_LINKED`, `422 CRM_LINK_ORGANIZATION_MISMATCH`, and
  * the others the routes answer. **`transition` is the exception** (FR-008): it
- * answers its refusals as an {@link OpportunityTransitionOutcome}, as
- * `opportunityTransitionPort` did, so a caller answering a third party never
+ * answers its refusals as an {@link OpportunityTransitionOutcome}, as the
+ * removed `opportunityTransitionPort` did, so a caller answering a third party never
  * reads an HTTP error to learn that a guard vetoed the move.
  *
  * **`addComment` needs an ambient administrator.** A note or message has an

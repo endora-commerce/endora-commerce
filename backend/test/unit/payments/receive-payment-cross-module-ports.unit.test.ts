@@ -717,7 +717,7 @@ describe('ReceivePaymentHandler cross-module ports (feature 075 C-W3, feature 08
 
   /**
    * The co-transactional half of the fail-closed obligation, and a different
-   * assertion from the `orderTransitionPort` one below it: that port is called
+   * assertion from the `orderCommandPort` one below it: that port is called
    * after the commit and its refusal cannot undo a durable payment, while this
    * one is called **inside** the transaction, so a switched-off owner takes the
    * whole settlement with it and the payment row is left exactly as it was.

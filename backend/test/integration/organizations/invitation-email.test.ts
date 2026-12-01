@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { CustomerAccountCommandPort, SupportedLanguage } from '@endora-commerce/contracts';
 import { Organization } from '../../helpers/package-entities.js';
 import {
   setupBackendServer,
@@ -55,7 +55,10 @@ describe('InvitationService dispatches invitation email', () => {
     const templateSends = options.templateSends;
     return new InvitationService({
       emFactory: h.em,
-      accounts: customerAccountPortsFor(h.em),
+      accounts: {
+        read: customerAccountPortsFor(h.em).read,
+        write: h.container.resolve<CustomerAccountCommandPort>('customerAccountCommandPort'),
+      },
       commandBus: (h.container.cradle as unknown as { commandBus: InvitationServiceDeps['commandBus'] }).commandBus,
       ...(options.mailer ? { mailer: options.mailer } : {}),
       acceptBaseUrl: 'https://shop.test.example',

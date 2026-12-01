@@ -37,7 +37,7 @@ describe('CustomerAccountCommandPort (186 US3)', () => {
     >();
   });
 
-  it('takes the deprecated ports’ inputs, without an actor', () => {
+  it('takes the named inputs, without an actor', () => {
     expectTypeOf<CustomerAccountCommandPort['create']>().toEqualTypeOf<
       (input: CustomerAccountCreateInput, options?: AggregateCommandOptions) => Promise<CustomerAccountRecord>
     >();

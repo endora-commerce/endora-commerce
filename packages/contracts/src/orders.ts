@@ -163,7 +163,7 @@ export const orderExternalReferenceSystemSchema = z
 const CONTROL_CHARACTER = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
 /**
- * What a writer records through {@link OrderExternalReferencePort.set}.
+ * What a writer records through {@link OrderCommandPort.setExternalReference}.
  *
  * - `reference` — the other system's number for the order. **Omitted keeps
  *   the stored one** (a writer that only reports a new state need not repeat
@@ -1535,8 +1535,8 @@ export interface OrderReadPort {
   findStatusDefinition(code: string): Promise<OrderStatusDefinitionRecord | null>;
   /**
    * Whether an order's current status is terminal, per the configured graph
-   * (`specs/186-aggregate-ports/`: moved here from `orderTransitionPort`, a
-   * read on a write port).
+   * (`specs/186-aggregate-ports/`: moved here from the removed
+   * `orderTransitionPort`, a read on a write port).
    *
    * A caller that has to refuse acting on a finished order asks this rather
    * than comparing against the string `'cancelled'`: the status set is
@@ -1836,79 +1836,6 @@ export type OrderTransitionOutcome =
   | { applied: false; reason: 'already_there'; from: string }
   | { applied: false; reason: OrderTransitionRefusal; from: string | null; detail: string };
 
-/**
- * Container name: `orderTransitionPort`. Owner: `orders`.
- *
- * The write twin of `orderStatusAnnouncePort`: that one publishes the
- * *announcement* half of a status change, this one performs the change. Three
- * sites in `payments` and `shipments` write `order.status` directly, and in
- * doing so skip graph validation, the veto guards, the audit entry and the
- * side-effects that release stock allocations and free a credit-limit
- * reservation. This port is the seam that lets them stop (feature 085).
- *
- * It is not `orderTransitionServiceAccessor`, which hands out the
- * `OrderTransitionService` class: a published port's type argument must be a
- * contract type, and that accessor also answers `null` until the plugin body
- * has run.
- *
- * **Call this after your own commit, never inside your transaction.** The
- * implementation obtains its own EntityManager, so a caller running inside
- * `em.transactional` would have the order written on a *different* pooled
- * connection that commits independently — the caller's rollback cannot reach
- * it, which is the shape `check:transaction-context` refuses (issue #200).
- * Both settlement handlers therefore write their payment or shipment row,
- * commit, and only then call this. The failure mode of that ordering lands on
- * the safe side: a crash in between leaves the payment recorded and the
- * lifecycle unmoved, which the buyer can retry, where the opposite ordering
- * would hold an order against a payment nobody recorded.
- *
- * **Refusals are outcomes, not exceptions**, because both settlement callers
- * are answering a payment service provider: a thrown refusal becomes a non-2xx
- * callback response, which every PSP retries indefinitely. The refusal has to
- * be visible to the caller and invisible to the provider.
- *
- * **Owner off:** the seam fails closed — resolving this port throws
- * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
- * half-executes. A consumer must not wrap the call in a bare `catch`, which
- * would turn that into fail-open. Whether `orders` has an off state at all is
- * its manifest's `activation` to say, not this line's: a module declaring
- * `nonDeactivatable` never enters one.
- */
-export interface OrderTransitionPort {
-  /**
-   * Move an order to status `to`, applying the configured lifecycle: graph
-   * validation, the before-guards, the audit entry and the status's
-   * side-effects. The caller invokes none of those and needs to know about
-   * none of them.
-   *
-   * Delegates to {@link OrderCommandPort.applyStatus}: the same Command, the
-   * same outcomes. `actor` is not taken from the input any more (an actor is
-   * never input, Principle XIII): the audit entry records the ambient actor,
-   * and `actor.source`, when given, is recorded as the caller's `source` code.
-   *
-   * @deprecated since 0.113.0; use {@link OrderCommandPort.applyStatus} instead.
-   */
-  applyStatus(input: {
-    orderId: string;
-    to: string;
-    actor: OrderStatusActor;
-    reason?: string | null;
-  }): Promise<OrderTransitionOutcome>;
-
-  /**
-   * Whether an order's current status is terminal, per the configured graph.
-   *
-   * A caller that has to refuse acting on a finished order asks this rather
-   * than comparing against the string `'cancelled'`: the status set is
-   * operator-configurable and a deployment may add terminal statuses of its
-   * own. `null` when there is no such order, so the caller answers 404 in its
-   * own words instead of guessing.
-   *
-   * @deprecated since 0.113.0; use {@link OrderReadPort.isTerminal} instead.
-   */
-  isTerminal(orderId: string): Promise<boolean | null>;
-}
-
 /** The container name {@link OrderExternalReferencePort} is registered under. */
 export const ORDER_EXTERNAL_REFERENCE_PORT = 'orderExternalReferencePort' as const;
 
@@ -1933,27 +1860,22 @@ export interface OrderExternalReference {
  * Container name: `orderExternalReferencePort`. Owner: `orders`
  * ({@link ORDER_EXTERNAL_REFERENCE_PORT}; issue #1030).
  *
- * What an integration that hands orders to another system — an ERP, a WMS, a
- * fulfilment connector — records **on the order**: that system's number for
- * it, where the hand-over stands, and the other system's words when it
- * refused. One entry per order and system. The operator reads them on the
+ * The reads of what an integration that hands orders to another system — an
+ * ERP, a WMS, a fulfilment connector — records **on the order**: that system's
+ * number for it, where the hand-over stands, and the other system's words when
+ * it refused. One entry per order and system. The operator reads them on the
  * admin order page, and the admin order list's search finds an order by its
  * reference. Buyer-facing reads never carry them.
  *
- * **Writes are audited Commands** (`order.external_reference.set`), each
- * recorded with the calling actor — so call it inside a tenant context, as a
- * worker does under `enterSystemScope`. A write that changes nothing records
- * nothing and does not move `updatedAt`, because a sync loop resends.
+ * **The write is {@link OrderCommandPort.setExternalReference}**
+ * (`order.external_reference.set`); the `set` this port carried was removed in
+ * 0.114.0 (`specs/186-aggregate-ports/` US12).
  *
- * **Refusals are thrown**, as the admin API's are: an order the caller cannot
- * see is `404 ORDER_NOT_FOUND`, and a write that fails
- * {@link orderExternalReferenceWriteSchema} or a system key that fails
- * {@link orderExternalReferenceSystemSchema} is `400 VALIDATION_FAILED`.
  * The reads answer an unknown order with `null` / `[]`.
  *
  * An entry outlives its writer: a system whose module is uninstalled leaves
- * its entries in place, as history. Every read and write is confined to the
- * orders the caller's tenant context can see.
+ * its entries in place, as history. Every read is confined to the orders the
+ * caller's tenant context can see.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
@@ -1963,12 +1885,6 @@ export interface OrderExternalReference {
  * `nonDeactivatable` never enters one.
  */
 export interface OrderExternalReferencePort {
-  /**
-   * Upsert this system's entry for the order: one Command, one audit row per actual change.
-   *
-   * @deprecated since 0.113.0; use {@link OrderCommandPort.setExternalReference} instead.
-   */
-  set(orderId: string, system: string, value: OrderExternalReferenceWrite): Promise<OrderExternalReference>;
   /** This system's entry for the order, or `null`. */
   get(orderId: string, system: string): Promise<OrderExternalReference | null>;
   /** Every system's entry for the order, ordered by system key. */
@@ -2096,7 +2012,7 @@ export interface OrderCommandPort {
   addComment(id: string, input: OrderCommentInput, options?: AggregateCommandOptions): Promise<OrderComment>;
   /**
    * `order.external_reference.set` — upsert one external system's entry on the
-   * order, as {@link OrderExternalReferencePort.set} did: a write that changes
+   * order: a write that changes
    * nothing records nothing and does not move `updatedAt`; an unknown order is
    * `404 ORDER_NOT_FOUND`, a value or system key outside the published schemas
    * `400 VALIDATION_FAILED`.

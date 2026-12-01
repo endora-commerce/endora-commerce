@@ -28,9 +28,8 @@ import type { TaskWorkflowRead } from './task-workflow-read.js';
 /**
  * A context owner's writes — another module creating and deleting Tasks in a
  * context it owns (`specs/163-projects-and-tasks/contracts/ports-and-events.md`
- * §1): `taskCommandPort.createMany` and `.deleteInContext`, and the deprecated
- * `taskWritePort`, which delegates to them (`specs/186-aggregate-ports/`
- * R-23.7). The caller's `source` and `extensions` reach every Command through
+ * §1): `taskCommandPort.createMany` and `.deleteInContext`
+ * (`specs/186-aggregate-ports/` R-23.7). The caller's `source` and `extensions` reach every Command through
  * `withCallerOptions`.
  *
  * `createMany` runs **one `tasks.task.create` Command per Task** under the

@@ -74,7 +74,7 @@ export function createCatalogProductCommandPort(deps: CatalogProductCommandPortD
     async update(id, req, options = {}) {
       const caller = callerOf(options);
       const version = versionTokenOf(options);
-      // No gate: the completeness gate is the operator's (A-6), as on the deprecated port.
+      // No gate: the completeness gate is the operator's (A-6), as on the removed `catalogProductWritePort`.
       const product = await deps
         .admin()
         .updateProductAudited(id, version === undefined ? req : { ...req, version }, undefined, caller);

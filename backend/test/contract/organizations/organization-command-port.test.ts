@@ -4,8 +4,6 @@ import {
   ERROR_CODES,
   SALES_CHANNEL_AUDIT_ACTIONS,
   type OrganizationCommandPort,
-  type OrganizationCustomFieldWritePort,
-  type OrganizationWritePort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
@@ -32,8 +30,8 @@ import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/s
  *
  * `update` and `setCustomFieldValues` have no admin route of their own (the
  * admin `PATCH` runs `organization.admin_patch`, which the port does not
- * offer, R-16.2): they are measured against the deprecated narrow ports that
- * ran them until now. `setSalesChannels` (US1b) also compares what the
+ * offer, R-16.2): each is held to its own entry (in 0.113.0 they were measured
+ * against the narrow ports that ran them, removed in 0.114.0). `setSalesChannels` (US1b) also compares what the
  * kernel's membership writer recorded beside the Command's entry (R-16.1), and
  * that the access cache was dropped.
  *
@@ -176,13 +174,10 @@ describe('organizationCommandPort — the admin routes’ Commands (#1821)', () 
     expect(viaPort.audit.map((e) => e.action)).toEqual(['organization.create']);
   });
 
-  it('update — organization.update, as the deprecated organizationWritePort.update', async () => {
-    const writePort = h.container.resolve<OrganizationWritePort>('organizationWritePort');
-    const [a, b] = [await fresh(), await fresh()];
-    await expectPortParity({
-      viaRoute: () => observe(a.id, () => asAdmin(() => writePort.update(a.id, { name: `Renamed A ${stamp}` }))),
-      viaPort: () => observe(b.id, () => asAdmin(() => port.update(b.id, { name: `Renamed B ${stamp}` }))),
-    });
+  it('update — organization.update, one entry naming the changed fields', async () => {
+    const b = await fresh();
+    const viaPort = await observe(b.id, () => asAdmin(() => port.update(b.id, { name: `Renamed B ${stamp}` })));
+    expect(viaPort.audit.map((e) => e.action)).toEqual(['organization.update']);
   });
 
   it('setParent — set_parent for a first parent, move for a new one, set_parent to detach', async () => {
@@ -263,14 +258,11 @@ describe('organizationCommandPort — the admin routes’ Commands (#1821)', () 
     });
   });
 
-  it('setCustomFieldValues — organization.set_custom_field_values, as the deprecated custom-field port (R-16.2)', async () => {
-    const narrow = h.container.resolve<OrganizationCustomFieldWritePort>('organizationCustomFieldWritePort');
-    const [a, b] = [await fresh(), await fresh()];
+  it('setCustomFieldValues — organization.set_custom_field_values, one entry (R-16.2)', async () => {
+    const b = await fresh();
     const merge = async (current: Record<string, unknown>) => ({ ...current, port_parity_note: 'kept' });
-    await expectPortParity({
-      viaRoute: () => observe(a.id, () => asAdmin(() => narrow.setCustomFieldValues(a.id, merge))),
-      viaPort: () => observe(b.id, () => asAdmin(() => port.setCustomFieldValues(b.id, merge))),
-    });
+    const viaPort = await observe(b.id, () => asAdmin(() => port.setCustomFieldValues(b.id, merge)));
+    expect(viaPort.audit.map((e) => e.action)).toEqual(['organization.set_custom_field_values']);
   });
 
   it('convertToCompany and changeTaxId — the routes’ Commands', async () => {

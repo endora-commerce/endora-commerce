@@ -58,7 +58,13 @@ the two would drift.
   comparison runs the **same** function over the HEAD checkout and over the materialised base tree, so
   one derivation decides what a port is on both sides.
 - Entries: `port:<containerName>` — **frozen**, `identity` (the container name and the interface it
-  binds); `port:<containerName>#<method>` — **stable**, `call`. A port's record and input types are
+  binds); `port:<containerName>#<method>` — **stable**, `call`. A port's identity is frozen **while
+  the port is present**: a changed binding or interface is `frozen-contract-changed`. Its **absence**
+  at HEAD is accepted when, at the base, **every** `port:<containerName>#<method>` carried a parseable
+  `@deprecated` (a fully deprecated port); the removal is reported under `removed`. No marker on the
+  port interface itself is required, and no ledger entry: the base markers are the evidence. If any
+  method was not deprecated at the base, each such method is `contract-removed-without-deprecation`
+  and the identity `frozen-contract-changed`. *Owner ruling of 2026-12-01 on #2107 (B2).* A port's record and input types are
   covered by the method's `call` assertion (they are reached through `Parameters<>` / `ReturnType<>`).
 - The other kinds 186 owns (hookable action id, hook data, outbox data, manifest extension fields,
   extensible host table) are rows of `contract-surface.md`, derived in the same file from the marker
@@ -149,8 +155,9 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
 - **Live** — `base` equals the run's base. A finding whose entry id **and** kind match is reported as
   `ruled` (printed by id with its D-number) and does not fail.
 - **Announced** — a live entry's `upgradeNote` must resolve to a `{#<upgradeNote>}` heading in
-  `docs/docs/upgrading-an-instance.md` **and** in
-  `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance.md`, and the section under
+  the target release's page, `docs/docs/upgrading-an-instance/<version>.md`, **and** in its Polish
+  twin, `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/<version>.md`
+  (*amended 2026-12-01:* the notes moved from one file to one page per release), and the section under
   each heading (to the next heading of the same or a higher level) must contain the entry's symbol
   (`OrganizationWritePort.create` for `port:organizationWritePort#create`) and the D-number. Otherwise
   `contract-break-unannounced`. The upgrader is the person the skipped deprecation release would have
@@ -177,7 +184,7 @@ Added to `ReleaseIntentFindingKind`:
 | --- | --- | --- |
 | `contract-removed-without-deprecation` | a stable entry at the base is absent at HEAD; the base carried no `@deprecated` on it | entry id, base tag, file at the base |
 | `contract-changed-without-deprecation` | a stable entry fails its direction; the base carried no `@deprecated` | entry id, base tag, the compiler's diagnostic text |
-| `frozen-contract-changed` | a frozen entry differs or is absent | entry id, base value, HEAD value |
+| `frozen-contract-changed` | a frozen entry differs or is absent — except a `port:<containerName>` absent at HEAD whose every method was `@deprecated` at the base (§2) | entry id, base value, HEAD value |
 | `additive-contract-narrowed` | an additive-only entry fails its direction or is absent, deprecated or not | entry id, diagnostic |
 | `deprecation-unparseable` | a `@deprecated` on a surface entry at HEAD does not match the grammar | entry id, file:line, the tag text |
 | `deprecation-backdated` | a marker new at HEAD names a version ≤ the base version | entry id, the version, the base tag |

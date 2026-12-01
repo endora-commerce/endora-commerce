@@ -1008,9 +1008,9 @@ export type OrganizationConvertToCompanyInput = Omit<
  * limits, `404 NOT_FOUND` for an unknown, soft-deleted or malformed id, and
  * each method's own below. The one difference is an unknown sales channel, on
  * `create` and `setSalesChannels`: `422 UNKNOWN_SALES_CHANNEL` where the admin
- * routes answer `VALIDATION_FAILED` (research R-16.5), the code the deprecated
- * `organizationWritePort.create` has always answered, with the same message
- * and `details` paths.
+ * routes answer `VALIDATION_FAILED` (research R-16.5), the code the removed
+ * `organizationWritePort.create` always answered, with the same message and
+ * `details` paths.
  *
  * **Options** ({@link AggregateCommandOptions}): `expectedVersion` is honoured
  * by `update`, the four moderation methods, `setRestrictions` and
@@ -1405,88 +1405,7 @@ export interface OrganizationDetailsPort {
   getMerge(mergeId: string): Promise<OrganizationMergeRecord | null>;
 }
 
-/**
- * Container name: `organizationCustomFieldWritePort`. Owner: `organizations`.
- *
- * **Deprecated since 0.113.0** (`specs/186-aggregate-ports/`): the write is
- * {@link OrganizationCommandPort.setCustomFieldValues}, with the same merge and
- * the same entry; this port delegates to it until it is removed.
- *
- * The server-side write of an Organization's custom-field values — for code
- * with no admin request to ride on: a subscriber on
- * `organization.registered.v1`, an overlay module, an integration worker. The
- * case it was published for is an `audience: internal` field (an acquisition
- * source, say) set after self-registration, which by design cannot travel
- * through the buyer's registration input. Before it the only ways were the
- * admin HTTP API or a native `UPDATE organizations SET custom_field_values`,
- * and the second breaks Principle I.
- *
- * A port of its own rather than a method on the read-only
- * {@link OrganizationDetailsPort}, mirroring
- * `CustomerAccountCommandPort.setCustomFieldValues` on the account side.
- *
- * **The merge is the caller's.** The owner loads the Organization, calls
- * `merge` with its current bag and stores what `merge` returns — inside **one
- * transaction, as one Command (`organization.set_custom_field_values`) with one
- * audit row** naming the keys that changed (`changedCustomFields`), never
- * their values (`specs/conventions/audit-state.md`). It is a callback rather
- * than a pre-merged bag because the read, the validation and the write have
- * to share that transaction, or a concurrent write is silently lost.
- *
- * **The owner does not validate.** Whatever `merge` returns is stored, so the
- * caller validates inside it through `CustomFieldValuePort.validateAndMerge`
- * (the administrator's rules — an `internal` field is accepted, unknown keys
- * are dropped, every `required` definition is enforced):
- *
- * ```ts
- * await organizationCustomFieldWritePort.setCustomFieldValues(organizationId, (current) =>
- *   customFieldValueService.validateAndMerge('organization', current, { acquisition_source: 'trade_fair' }),
- * );
- * ```
- *
- * **Failures propagate unchanged.** A throwing `merge` — `custom_fields`'
- * validation failure included — rolls the transaction back, stores nothing,
- * records nothing, and reaches the caller as it was thrown. An unknown or
- * soft-deleted Organization (or an id that is not a uuid) throws the platform's
- * `404 NOT_FOUND` HTTP error before `merge` is called, as the account port does.
- *
- * **The actor is the ambient one.** The Command Bus records the actor of the
- * caller's tenant context, never one passed in: an administrator inside an
- * admin request, and a null actor (system) for a subscriber or a worker. A
- * subscriber runs in its emitter's context, and `organization.registered.v1` is
- * emitted by the anonymous registration request, which the platform scopes as
- * system — so the entry records no actor. With no tenant context at all the bus
- * refuses before `merge` runs (`MissingTenantContextError`); a detached caller
- * (a timer, a script) opens one with `enterSystemScope`.
- *
- * **It is not transactional with registration.** Called from an
- * `organization.registered.v1` subscriber it runs after the registration
- * committed, in a transaction of its own: best effort. A failure leaves the
- * Organization registered without the value, and the event bus logs a
- * subscriber's error rather than surfacing it to the buyer.
- *
- * When `organizations` is off the method fails closed (503 `MODULE_DISABLED`);
- * the module is the platform's one tenant concept, so in practice the gate
- * cannot close.
- */
-export interface OrganizationCustomFieldWritePort {
-  /**
-   * Runs `organization.set_custom_field_values`, delegating to the aggregate
-   * port's method of the same name: the same Command, the same entry.
-   *
-   * @deprecated since 0.113.0; use {@link OrganizationCommandPort.setCustomFieldValues} instead.
-   */
-  setCustomFieldValues(
-    organizationId: string,
-    merge: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
-    options?: OrganizationCustomFieldWriteOptions,
-  ): Promise<OrganizationRecord>;
-}
-
-/** Container name of {@link OrganizationWritePort}. */
-export const ORGANIZATION_WRITE_PORT = 'organizationWritePort' as const;
-
-/** What {@link OrganizationWritePort.create} writes — the admin create's fields, plus the legal name. */
+/** What {@link OrganizationCommandPort.create} writes — the admin create's fields, plus the legal name. */
 export interface OrganizationWriteCreateInput {
   name: string;
   legalName?: string | null;
@@ -1510,7 +1429,7 @@ export interface OrganizationWriteCreateInput {
 }
 
 /**
- * The identity and contact fields {@link OrganizationWritePort.update} may
+ * The identity and contact fields {@link OrganizationCommandPort.update} may
  * change; an absent key is left as it is. The tax ID is not among them: a
  * correction is `OrganizationCommandPort.changeTaxId`.
  */
@@ -1523,124 +1442,6 @@ export interface OrganizationWriteUpdatePatch {
   registeredAddress?: OrganizationRegisteredAddress;
   /** Replaces the whole list. */
   orderConfirmationEmails?: string[];
-}
-
-export interface OrganizationWriteUpdateOptions {
-  /**
-   * The {@link OrganizationRecord.version} the caller read. When given and the
-   * row has moved on, the write is refused with `409 VERSION_CONFLICT`.
-   */
-  expectedVersion?: number;
-}
-
-/**
- * Container name: `organizationWritePort` ({@link ORGANIZATION_WRITE_PORT}).
- * Owner: `organizations`. Issue #1029.
- *
- * **Deprecated since 0.113.0, removed in a later release** (`specs/186-aggregate-ports/`):
- * every method has its replacement on {@link OrganizationCommandPort} or
- * {@link OrganizationDetailsPort}, and delegates to it meanwhile, so the
- * entries, the refusals and the actor rules below are unchanged.
- *
- * Find, create and update an Organization's own identity and contact fields
- * from another module — the case it was published for is a connector that
- * synchronises an external system's customer master (an ERP, a CRM): it looks
- * an Organization up by tax ID, creates it when there is none, and applies a
- * later change of name or address to the same row. Before it the only ways were
- * the admin HTTP API or a native write to this module's table.
- *
- * **Scope.** Identity and contact fields. Moderation (approve, reject, block),
- * re-parenting, roles, members, credit and sales-channel changes after
- * creation stay with their existing owners and surfaces; a tax-ID correction
- * and the personal-to-company conversion are {@link OrganizationCommandPort}'s;
- * custom-field values after creation are {@link OrganizationCustomFieldWritePort}'s;
- * addresses beyond the registered one are `addressServicePort`'s.
- *
- * **Each write is one Command with one audit entry.** `create` runs
- * `organization.create` — the Command the admin create runs — and `update`
- * runs `organization.update`. Both entries carry names and codes, never the
- * Organization's values (`specs/conventions/audit-state.md`): `update` records
- * the VAT status code and the sorted names of the fields it changed. An
- * `update` that changes nothing writes nothing and records nothing. The actor
- * is the ambient one, never passed in: an administrator inside an admin
- * request, a null actor for a worker in `withSystemScope`, the administrator a
- * worker acts for in `withSystemScopeActingFor`. With no tenant context the bus
- * refuses before writing (`MissingTenantContextError`).
- *
- * **Refusals are the platform's `HttpError`, typed by `code`**, so a caller can
- * record an issue for one record and go on to the next:
- *
- * - `422 VALIDATION_FAILED` — an input outside the admin API's own limits
- *   (an empty name, a tax ID that is not 8–32 characters once normalised, a
- *   country that is not two letters, an empty or duplicated channel list, an
- *   invalid e-mail);
- * - `409 DICTIONARY_ENTRY_NOT_FOUND` / `DICTIONARY_ENTRY_INACTIVE` — a country
- *   an operator has not made available, checked as the admin create checks it
- *   (on `update`, only when the country changes);
- * - `409 ORGANIZATION_TAX_ID_EXISTS` — `create` with a tax ID the active scope
- *   does not allow: in `global`, any other row holds it; in `per-tree-root`, a
- *   row outside the new Organization's tree does. Soft-deleted rows count, so
- *   `findByTaxId` may answer `[]` and `create` still refuse;
- * - `422 UNKNOWN_SALES_CHANNEL` — `create` naming a channel that does not exist;
- * - `422 CUSTOM_FIELD_VALUE_INVALID` — `create` with custom-field values the
- *   administrator's rules refuse;
- * - `404 NOT_FOUND` — `create` under an unknown or deleted parent; `update` of
- *   an unknown or soft-deleted Organization, or an id that is not a uuid;
- * - `422 ORGANIZATION_TREE_INVALID` — `create` under a parent at the depth bound;
- * - `409 VERSION_CONFLICT` — `update` with an `expectedVersion` the row has
- *   moved past, or a concurrent write that won the race;
- * - `409 ORGANIZATION_WRITE_CONTENDED` — a lock lost to a concurrent write; retry.
- *
- * When `organizations` is off every method fails closed (503
- * `MODULE_DISABLED`); the module is the platform's one tenant concept and
- * declares itself non-deactivatable, so in practice the gate cannot close.
- * Callers resolve it per use with `lazyPort`.
- */
-export interface OrganizationWritePort {
-  /**
-   * Every live Organization holding this tax ID — exactly
-   * {@link OrganizationDetailsPort.findByTaxId}: the input normalised with
-   * {@link normalizeTaxId}, the tree's root first, then by depth, creation time
-   * and id; `[]` for none. A list because in the `per-tree-root` scope a head
-   * office and its branches share one tax ID; in `global` it holds at most one.
-   * A caller that needs the single match uses
-   * {@link OrganizationDetailsPort.resolveByTaxId}.
-   *
-   * @deprecated since 0.113.0; use {@link OrganizationDetailsPort.findByTaxId} instead.
-   */
-  findByTaxId(taxId: string): Promise<OrganizationRecord[]>;
-
-  /**
-   * Runs `organization.create`, the same Command the admin create uses.
-   *
-   * @deprecated since 0.113.0; use {@link OrganizationCommandPort.create} instead.
-   */
-  create(input: OrganizationWriteCreateInput): Promise<OrganizationRecord>;
-
-  /**
-   * Updates identity and contact fields only, through the `organization.update` Command.
-   *
-   * @deprecated since 0.113.0; use {@link OrganizationCommandPort.update} instead.
-   */
-  update(
-    id: string,
-    patch: OrganizationWriteUpdatePatch,
-    options?: OrganizationWriteUpdateOptions,
-  ): Promise<OrganizationRecord>;
-}
-
-/**
- * What a server-side caller may hand `setCustomFieldValues` besides the merge
- * (`specs/176-command-hooks-outbox/` FR-018, architect ruling on #1055 Q2).
- *
- * `extensions` is extension input for the command-hook modules on
- * `organization.set_custom_field_values`, keyed by module id; each hook sees only
- * its own module's key. A key no present hook module claims is refused
- * `422 COMMAND_EXTENSION_UNCLAIMED` before the merge runs. No HTTP body carries
- * it — that field is spec 178's.
- */
-export interface OrganizationCustomFieldWriteOptions {
-  readonly extensions?: Readonly<Record<string, unknown>>;
 }
 
 /**

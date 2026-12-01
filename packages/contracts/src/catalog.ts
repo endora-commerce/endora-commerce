@@ -3403,19 +3403,7 @@ export interface CatalogAttributeOptionResult {
   updatedAt: Date;
 }
 
-/** The flags `listAttributesByFlag` accepts — a superset of the read model's. */
-export type CatalogAdminAttributeFlag =
-  | 'isSearchable'
-  | 'isFilterable'
-  | 'isComparable'
-  | 'isVariantAxis'
-  | 'isPromoRule'
-  | 'isPriceRule'
-  | 'isVisibleOnProductPage'
-  | 'isRequired'
-  | 'isMassEditable';
-
-/** What `addAttributeOption` / {@link CatalogAttributeCommandPort.addOption} append. */
+/** What {@link CatalogAttributeCommandPort.addOption} appends. */
 export interface CatalogAttributeOptionCreateInput {
   value: string;
   label?: Record<string, string>;
@@ -3424,94 +3412,12 @@ export interface CatalogAttributeOptionCreateInput {
   sortOrder?: number;
 }
 
-/** What `patchAttributeOption` / {@link CatalogAttributeCommandPort.updateOption} change; the value is immutable. */
+/** What {@link CatalogAttributeCommandPort.updateOption} changes; the value is immutable. */
 export interface CatalogAttributeOptionPatch {
   label?: Record<string, string>;
   labelDefault?: string;
   isDefault?: boolean;
   sortOrder?: number;
-}
-
-/**
- * Container name: `catalogProductWritePort`. Owner: `catalog`.
- *
- * **Deprecated since 0.113.0, removed in a later release** (`specs/186-aggregate-ports/`,
- * issue #1825): the product and variant writes are {@link CatalogProductCommandPort}'s, the
- * attribute-definition writes {@link CatalogAttributeCommandPort}'s and the two attribute
- * reads {@link CatalogAttributeReadPort}'s. Every method delegates to its replacement
- * meanwhile, so the entries, the refusals and the records below are unchanged.
- *
- * `pim_ergonode` is the only consumer, and it is the whole reason this port is
- * narrow: an import run creates and updates products, attributes and variants,
- * and touches nothing else on `CatalogAdminService`'s considerable surface.
- *
- * `createProduct` and the two variant writes return **records**, where the
- * service returns entities. That substitution is the point of the port.
- *
- * **Owner off:** the seam fails closed — resolving this port throws
- * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
- * half-executes. Whether `catalog` has an off state at all is its manifest's
- * `activation` to say, not this line's: a module declaring
- * `nonDeactivatable` never enters one.
- */
-export interface CatalogProductWritePort {
-  /**
-   * `auditCtx` is not read: the actor is the ambient one.
-   *
-   * @deprecated since 0.113.0; use {@link CatalogProductCommandPort.create} instead.
-   */
-  createProduct(
-    req: CatalogProductCreateInput,
-    auditCtx?: CatalogAdminAuditContext,
-  ): Promise<CatalogProductRecord>;
-  /**
-   * A `version` in `req` travels as the replacement's `options.expectedVersion`.
-   *
-   * @deprecated since 0.113.0; use {@link CatalogProductCommandPort.update} instead.
-   */
-  updateProduct(id: string, req: Omit<UpdateProductRequest, 'extensions'>): Promise<CatalogProductRecord>;
-
-  /** @deprecated since 0.113.0; use {@link CatalogAttributeReadPort.listAll} instead. */
-  listAttributes(): Promise<CatalogAttributeView[]>;
-  /**
-   * The read port's flags are a subset of these: `isRequired` and `isMassEditable` have no
-   * equivalent there, so a caller filters {@link CatalogAttributeReadPort.listAll} for them.
-   *
-   * @deprecated since 0.113.0; use {@link CatalogAttributeReadPort.listByFlag} instead.
-   */
-  listAttributesByFlag(flag: CatalogAdminAttributeFlag): Promise<CatalogAttributeView[]>;
-  /** @deprecated since 0.113.0; use {@link CatalogAttributeCommandPort.create} instead. */
-  createAttribute(req: CreateAttributeRequest): Promise<CatalogAttributeView>;
-  /** @deprecated since 0.113.0; use {@link CatalogAttributeCommandPort.update} instead. */
-  updateAttributeByIdOrKey(
-    idOrKey: string,
-    req: UpdateAttributeRequest,
-    auditCtx?: CatalogAdminAuditContext,
-  ): Promise<CatalogAttributeView>;
-  /** @deprecated since 0.113.0; use {@link CatalogAttributeCommandPort.addOption} instead. */
-  addAttributeOption(
-    attributeIdOrKey: string,
-    input: CatalogAttributeOptionCreateInput,
-  ): Promise<CatalogAttributeOptionResult>;
-  /** @deprecated since 0.113.0; use {@link CatalogAttributeCommandPort.updateOption} instead. */
-  patchAttributeOption(
-    optionId: string,
-    input: CatalogAttributeOptionPatch,
-  ): Promise<CatalogAttributeOptionResult>;
-
-  /** @deprecated since 0.113.0; use {@link CatalogProductCommandPort.createVariant} instead. */
-  createVariant(
-    parentProductId: string,
-    req: CreateVariantRequest,
-  ): Promise<CatalogProductVariantRecord>;
-  /** @deprecated since 0.113.0; use {@link CatalogProductCommandPort.updateVariant} instead. */
-  updateVariant(
-    parentProductId: string,
-    variantId: string,
-    req: UpdateVariantRequest,
-  ): Promise<CatalogProductVariantRecord>;
-  /** @deprecated since 0.113.0; use {@link CatalogProductCommandPort.deleteVariant} instead. */
-  deleteVariant(parentProductId: string, variantId: string): Promise<void>;
 }
 
 /**
@@ -3547,7 +3453,7 @@ export type CatalogProductCreateInput = Omit<CreateProductRequest, 'extensions'>
  * created product is bound to, the variant writes' `product.updated.v1`
  * `['variants']`. **The completeness gate is not here** (feature 163, A-6): a
  * status change through `update` is never refused `SCOPE_INCOMPLETE` and answers
- * no warning, as the deprecated port and the imports never did.
+ * no warning, as the removed `catalogProductWritePort` and the imports never did.
  *
  * | Method | Command (audit action) | Admin route |
  * | --- | --- | --- |
@@ -3645,12 +3551,24 @@ export interface CatalogProductCommandPort {
     options?: AggregateCommandOptions,
   ): Promise<CatalogProductRecord>;
   /**
-   * A connector's scoped write — the Command `product.scoped_values.import`, exactly as the
-   * deprecated `catalogProductScopeWritePort.applyScopes` ran it: per-cell tolerant, the
-   * integration allowlist, no completeness gate, URL keys never forced (see
-   * `CatalogProductScopeWritePort` for the cell rules and refusals). `options.source` is the
-   * entry's `source` (`null` when absent); unlike the deprecated port it need not name a
-   * registered module, only match `aggregateCommandSourceSchema` (research R-19.3).
+   * A connector's scoped write (feature 174 v2, `contracts/pim-locale-mapping.md` §4) — one
+   * Command `product.scoped_values.import` per call (one audit entry, `source` in it,
+   * `product.updated.v1` after commit, `products.scope_version` bumped), per-cell tolerant (each
+   * refused cell is reported with a `ProductScopedWriteRefusalCode`, the rest applied; a
+   * call where every cell is refused writes, audits and bumps nothing). Each value is checked
+   * against its field's own schema (the save's — lengths `PRODUCT_NAME_MAX`,
+   * `PRODUCT_DESCRIPTION_MAX`, attribute value types and options) and `validateScopedWrite`
+   * (`required_empty`, `not_emptyable`, `inherit_at_global`); every subject id must be the
+   * product's. Never the completeness gate (A-6); URL keys through the URL-key service in
+   * `integration` mode — a key another product holds is reported in `urlKeys`, a redirect is
+   * never taken over (FR-093). Allowlist: `integrationWritableField`.
+   *
+   * The call itself is refused — nothing written — with `404 PRODUCT_NOT_FOUND` for an unknown
+   * or deleted product, and `422 VALIDATION_FAILED` `details.field = 'cells'` for more than
+   * `PRODUCT_SCOPED_WRITE_CELLS_MAX` cells or the same (field, scope) twice.
+   * `options.source` is the entry's `source` (`null` when absent); unlike the removed
+   * `catalogProductScopeWritePort.applyScopes` it need not name a registered module, only match
+   * `aggregateCommandSourceSchema` (research R-19.3).
    */
   applyScopedValues(
     id: string,
@@ -3708,7 +3626,7 @@ export interface CatalogAttributeCommandPort {
 
 /*
  * Feature 174 (T083) — `catalogProductValueOverrideWritePort` (feature 089) is retired: a connector's
- * Channel and Channel × language values are cells of `catalogProductScopeWritePort` v2
+ * Channel and Channel × language values are cells of `catalogProductCommandPort.applyScopedValues`
  * (`ProductScopedWriteInput`, `contracts/pim-locale-mapping.md` §4).
  */
 
@@ -3737,67 +3655,6 @@ export interface CategoryInventoryThresholdPatch {
   high?: number | null;
   medium?: number | null;
   low?: number | null;
-}
-
-/**
- * Container name: `catalogCategoryWritePort`. Owner: `catalog`.
- *
- * **Deprecated since 0.113.0** (`specs/186-aggregate-ports/` US8, issue
- * #1826): the writes are {@link CatalogCategoryCommandPort}'s and the list is
- * {@link CatalogCategoryReadPort.listAll}. Every method delegates to them —
- * the same Commands, the same entries — until the port is removed.
- *
- * `pim_ergonode` again, and again narrow: an import run lists the tree,
- * creates the categories it is missing and updates the ones that moved.
- *
- * `setInventoryThresholds` is the fourth method and belongs to a different
- * consumer: `inventory` stores the per-category half of its display-band
- * thresholds in three columns on this module's `categories` table, and wrote
- * them by holding the entity. It is deliberately **not** a key on
- * {@link UpdateCategoryInput}: `update` runs the `category.update` Command and
- * emits the search-reindex event, which a threshold patch should not. Since
- * 0.113.0 it is a Command of its own, `category.inventory_thresholds.set`,
- * audited by this module, and `inventory`'s `low_stock_threshold.update`
- * summary no longer counts the category half (research R-20.3). The columns'
- * owner is still the question underneath, and the answer that retires the
- * method is moving them into `inventory_thresholds` with
- * `scopeKind = 'category'`, which is a data migration and not a cut.
- *
- * **Owner off:** the seam fails closed — resolving this port throws
- * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
- * half-executes. Whether `catalog` has an off state at all is its manifest's
- * `activation` to say, not this line's: a module declaring
- * `nonDeactivatable` never enters one.
- */
-export interface CatalogCategoryWritePort {
-  /**
-   * The live tree, ordered by sort order then slug — the read port's
-   * `listAll({ liveOnly: true })`, which this delegates to.
-   *
-   * @deprecated since 0.113.0; use {@link CatalogCategoryReadPort.listAll} instead.
-   */
-  listAll(): Promise<CatalogCategoryRecord[]>;
-  /**
-   * Runs `category.create`, delegating to the aggregate port: the same
-   * Command, the same entry.
-   *
-   * @deprecated since 0.113.0; use {@link CatalogCategoryCommandPort.create} instead.
-   */
-  create(input: CreateCategoryRequest): Promise<CatalogCategoryRecord>;
-  /**
-   * Runs `category.update`, delegating to the aggregate port: the same
-   * Command, the same entry.
-   *
-   * @deprecated since 0.113.0; use {@link CatalogCategoryCommandPort.update} instead.
-   */
-  update(id: string, input: UpdateCategoryInput): Promise<CatalogCategoryRecord>;
-  /**
-   * Runs `category.inventory_thresholds.set`, delegating to the aggregate
-   * port. Rejects an unknown or soft-deleted category with 404 `NOT_FOUND`.
-   *
-   * @deprecated since 0.113.0; use {@link CatalogCategoryCommandPort.setInventoryThresholds} instead.
-   */
-  setInventoryThresholds(id: string, patch: CategoryInventoryThresholdPatch): Promise<void>;
 }
 
 /** {@link CatalogCategoryCommandPort.move}'s input: the category's place in the tree. */
@@ -3858,8 +3715,8 @@ export interface CatalogCategoryCommandPort {
   /**
    * `category.create` — the admin create. Custom-field values in the input are
    * validated with the administrator's rules inside the Command. The input is
-   * parsed with the admin schema, so a connector moving here from the
-   * deprecated port must send a slug that already passes the kebab-case
+   * parsed with the admin schema, so a connector moving here from the removed
+   * `catalogCategoryWritePort` must send a slug that already passes the kebab-case
    * pattern (a slug cut to length can end in a hyphen and is refused).
    * Not atomic with the default sales-channel bind: as on the admin route, the
    * bind runs after the create commits (issue #1970).

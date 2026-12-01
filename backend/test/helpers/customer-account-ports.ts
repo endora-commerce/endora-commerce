@@ -4,7 +4,6 @@ import type {
   CustomerAccountAdminSearchPort,
   CustomerAccountAnonymizedEventV1,
   CustomerAccountCommandPort,
-  CustomerAccountLifecycleWritePort,
   CustomerAccountMemberWritePort,
   CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
@@ -25,10 +24,7 @@ import {
   CustomerAccountMemberWriteService,
   CustomerAccountReadService,
 } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-ports.js';
-import {
-  CustomerAccountAdminSearchService,
-  CustomerAccountLifecycleWriteService,
-} from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-lifecycle-ports.js';
+import { CustomerAccountAdminSearchService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-lifecycle-ports.js';
 import { CustomerAccountCommandService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-command-port.js';
 import { Organization } from './package-entities.js';
 import { predefinedRoleIdOf } from './seed-organization-roles.js';
@@ -37,33 +33,23 @@ import { twoFactorEnrolmentsFor } from './two-factor-enrolments.js';
 
 /**
  * The two `customer_accounts` ports a hand-built `organizations` service needs
- * (feature 075, Phase C).
+ * (feature 075, Phase C): the read port and what is left of the member write
+ * port, `attachToOrganization` (its other writes were removed in 0.114.0 and
+ * are {@link customerAccountCommandsFor}'s).
  *
  * The **real** implementations rather than stubs: they are the same classes
  * the container registers, so a test that builds a service by hand exercises
  * the same write path the composed one does. What the container adds on top is
  * the effective-state gate, and a test that wants the 503 flips the module
  * state against the shared harness instead of substituting a fake here.
- *
- * `write.create` runs the `customer_account.create` Command since
- * `specs/176-command-hooks-outbox/` (FR-004), so a test that creates an account
- * through it passes the bus; without one the creation refuses.
  */
-export function customerAccountPortsFor(
-  emFactory: () => EntityManager,
-  commandBus?: CommandBus,
-): {
+export function customerAccountPortsFor(emFactory: () => EntityManager): {
   read: CustomerAccountReadPort;
   write: CustomerAccountMemberWritePort;
 } {
   return {
     read: new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
-    write: new CustomerAccountMemberWriteService(
-      emFactory,
-      twoFactorEnrolmentsFor(emFactory, 'customer'),
-      undefined,
-      commandBus ? { commandBus } : undefined,
-    ),
+    write: new CustomerAccountMemberWriteService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
   };
 }
 
@@ -129,35 +115,8 @@ export function customerAccountCommandsFor(
 }
 
 /**
- * The account lifecycle port `customers`' hand-built services need
- * (feature 075, Phase C) — again the real implementation. Deprecated since
- * 0.113.0, it delegates to {@link customerAccountCommandsFor}'s port, which is
- * where the entry for a block, a delete or a scrub is recorded, so a stub here
- * would make every one of those assertions vacuous.
- */
-export function customerAccountLifecycleWriteFor(
-  emFactory: () => EntityManager,
-  auditLog: AuditLogService,
-  commandBus?: CommandBus,
-  personalOrganizations: PersonalOrganizationProvisionApi = personalOrganizationProvisionFor(
-    emFactory,
-  ),
-  options: Omit<CustomerAccountCommandsForOptions, 'commandBus' | 'personalOrganizations'> = {},
-): CustomerAccountLifecycleWritePort {
-  const twoFactor = twoFactorEnrolmentsFor(emFactory, 'customer');
-  return new CustomerAccountLifecycleWriteService(emFactory, auditLog, twoFactor, {
-    commands: customerAccountCommandsFor(emFactory, auditLog, {
-      ...options,
-      ...(commandBus ? { commandBus } : {}),
-      personalOrganizations,
-    }),
-    reads: new CustomerAccountReadService(emFactory, twoFactor),
-  });
-}
-
-/**
  * D-178 — `organizations`' co-transactional provisioning seam, the real
- * implementation, for the same reason the two ports above are real: it is what
+ * implementation, for the same reason the ports above are real: it is what
  * makes `createStandalone` write the account **and** its personal organisation
  * in one transaction, and a stub here would make every assertion about that
  * atomicity vacuous.

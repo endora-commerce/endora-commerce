@@ -1,16 +1,33 @@
 /**
- * `CustomerAccountMemberWritePort.create` (`specs/176-command-hooks-outbox/`
- * T003, FR-004): the port keeps its contract and runs the one
- * `customer_account.create` Command through the bus, so the creation has one
- * implementation and the bus writes its one audit entry. The port's own
- * hand-written audit call for the creation is gone (Principle XIII).
+ * `CustomerAccountCommandPort.create` (`specs/176-command-hooks-outbox/` T003,
+ * FR-004; until 0.114.0 also `CustomerAccountMemberWritePort.create`): it runs
+ * the one `customer_account.create` Command through the bus, so the creation
+ * has one implementation and the bus writes its one audit entry (Principle
+ * XIII).
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { CustomerAccountMemberWriteService } from './customer-account-ports.js';
+import { CustomerAccountCommandService } from './customer-account-command-port.js';
+
+/** The aggregate port over a bus alone: what a member write needs, nothing else wired. */
+function memberCommands(em: unknown, commandBus: CommandBus): CustomerAccountCommandService {
+  const unwired = (what: string) => (): never => {
+    throw new Error(`test: ${what} is not wired`);
+  };
+  return new CustomerAccountCommandService({
+    commandBus,
+    emFactory: () => em as never,
+    twoFactorEnrolments: async () => new Set<string>(),
+    roles: { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
+    isPersonal: unwired('the personal-Organization check'),
+    personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
+    sessions: { destroyAllForCustomer: unwired('the session store') },
+    afterCommit: unwired('the after-commit scope'),
+  });
+}
 
 const ORG = randomUUID();
 const ROLE = randomUUID();
@@ -58,21 +75,18 @@ const INPUT = {
 };
 
 const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
-  withSystemScope('customer_accounts unit test: the member write port', fn);
+  withSystemScope('customer_accounts unit test: the account create', fn);
 
-describe('CustomerAccountMemberWriteService.create — runs the Command (176 T003)', () => {
-  it('runs customer_account.create through the bus; the port writes no audit entry of its own', async () => {
+describe('CustomerAccountCommandService.create — runs the Command (176 T003)', () => {
+  it('runs customer_account.create through the bus, which writes its one entry', async () => {
     const { em, rows } = fakeEm();
     const viaBus = recorder();
-    const direct = recorder();
     const bus = new CommandBus({ em } as never, viaBus.audit as never, {
       run: async <T>(fn: () => Promise<T>) => fn(),
       emit: vi.fn(),
     } as never);
     const run = vi.spyOn(bus, 'run');
-    const service = new CustomerAccountMemberWriteService(() => em as never, async () => new Set<string>(), direct.audit as never, {
-      commandBus: bus,
-    });
+    const service = memberCommands(em, bus);
 
     const record = await asSystem(() => service.create(INPUT));
 
@@ -80,16 +94,7 @@ describe('CustomerAccountMemberWriteService.create — runs the Command (176 T00
     const command = run.mock.calls[0]![0] as Command<unknown>;
     expect(command).toMatchObject({ action: 'customer_account.create', objectType: 'customer_account', objectId: record.id });
     expect(viaBus.entries.map((entry) => entry.action)).toEqual(['customer_account.create']);
-    expect(direct.entries).toEqual([]);
     expect(rows).toHaveLength(1);
     expect(record).toMatchObject({ organizationId: ORG, organizationRoleId: ROLE, email: INPUT.email });
-  });
-
-  it('refuses without a bus rather than writing unaudited', async () => {
-    const { em, rows } = fakeEm();
-    const service = new CustomerAccountMemberWriteService(() => em as never, async () => new Set<string>());
-
-    await expect(asSystem(() => service.create(INPUT))).rejects.toThrow(/Command/);
-    expect(rows).toEqual([]);
   });
 });

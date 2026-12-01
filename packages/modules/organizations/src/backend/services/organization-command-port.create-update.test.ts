@@ -10,15 +10,17 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command, CommandOutcome } from '@endora-commerce/platform/commands';
 import { OrganizationCommandService } from './organization-command-port.js';
-import { OrganizationWriteService } from './organization-write-port.js';
 
 /**
- * `organizationWritePort` (issue #1029) against an in-memory `EntityManager`
- * and a bus that runs each Command directly, so the action, the audit states
- * and the `skipAudit` decision are read off the outcome exactly as the bus would
- * receive them. The bus itself (one entry, the ambient actor, one transaction)
- * is the platform's and is tested there; the composed port against the database
- * is `backend/test/contract/organizations/organization-write-port.contract.test.ts`.
+ * `organizationCommandPort.create` and `.update` — the connector's find, create
+ * and update of issue #1029, first published as `organizationWritePort` and
+ * since its removal in 0.114.0 (`specs/186-aggregate-ports/` US12) the
+ * aggregate port's — against an in-memory `EntityManager` and a bus that runs
+ * each Command directly, so the action, the audit states and the `skipAudit`
+ * decision are read off the outcome exactly as the bus would receive them. The
+ * bus itself (one entry, the ambient actor, one transaction) is the platform's
+ * and is tested there; the composed port against the database is
+ * `backend/test/contract/organizations/organization-write-port.contract.test.ts`.
  */
 
 const CHANNEL_A = '00000000-0000-4000-8000-0000000c0a01';
@@ -120,7 +122,6 @@ function harness(options: { refuseCountry?: string } = {}) {
   const ran: RanCommand[] = [];
   const bound: Array<{ entityId: string; channelIds: readonly string[] }> = [];
   const countryChecks: Array<{ code: string; mode: DictionaryWriteMode }> = [];
-  const lookups: string[] = [];
   const validatedValues: Array<Record<string, unknown>> = [];
   const commandBus = {
     run: async <T>(command: Command<T>): Promise<T> => {
@@ -140,10 +141,7 @@ function harness(options: { refuseCountry?: string } = {}) {
       }
     },
   };
-  // Since `specs/186-aggregate-ports/` T031 the narrow port delegates to the
-  // aggregate port: built here as the composition builds it, so every case
-  // below holds the delegation to the narrow port's published behaviour.
-  const commands = new OrganizationCommandService({
+  const port = new OrganizationCommandService({
     commandBus,
     accounts: { listByOrganization: async () => [] },
     aggregate: {
@@ -171,16 +169,7 @@ function harness(options: { refuseCountry?: string } = {}) {
       adminUsers: { findById: async () => null },
     },
   });
-  const port = new OrganizationWriteService({
-    commands,
-    lookup: {
-      findByTaxId: async (taxId) => {
-        lookups.push(taxId);
-        return [];
-      },
-    },
-  });
-  return { em, port, ran, bound, countryChecks, lookups, validatedValues };
+  return { em, port, ran, bound, countryChecks, validatedValues };
 }
 
 function createInput(overrides: Partial<OrganizationWriteCreateInput> = {}): OrganizationWriteCreateInput {
@@ -206,16 +195,7 @@ async function refusal(promise: Promise<unknown>): Promise<{ statusCode: number;
   throw new Error('expected a refusal');
 }
 
-describe('organizationWritePort — findByTaxId', () => {
-  it('is the read model\'s lookup: every live holder, as a list', async () => {
-    const { port, lookups } = harness();
-    expect(await port.findByTaxId('pl 526-000-12-46')).toEqual([]);
-    // The read model normalises; the port hands the input over unchanged.
-    expect(lookups).toEqual(['pl 526-000-12-46']);
-  });
-});
-
-describe('organizationWritePort — create', () => {
+describe('organizationCommandPort — create', () => {
   it('runs organization.create, binds the channels and records the legal name', async () => {
     const { port, ran, bound } = harness();
     const record = await port.create(
@@ -312,7 +292,7 @@ describe('organizationWritePort — create', () => {
   });
 });
 
-describe('organizationWritePort — update', () => {
+describe('organizationCommandPort — update', () => {
   it('runs organization.update over the identity fields, with only those in the audit states', async () => {
     const { em, port, ran } = harness();
     const org = em.seedOrganization({ name: 'Old Co', legalName: null, orderConfirmationEmails: [] });

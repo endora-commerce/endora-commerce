@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   OpportunityTransitionVetoError,
+  type OpportunityCommandPort,
   type OpportunityReadPort,
   type OpportunityTransitionGuardRegistryPort,
-  type OpportunityTransitionPort,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { resolveTenantContext } from '@endora-commerce/platform/composition';
@@ -30,7 +30,8 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
  * `specs/143-crm-sales-opportunities/contracts/events-and-ports.md` §4).
  *
  * `opportunityReadPort` answers plain records — never an entity — under the
- * **caller's** tenant scope. `opportunityTransitionPort` moves an Opportunity
+ * **caller's** tenant scope. `opportunityCommandPort.transition` (which
+ * replaced `opportunityTransitionPort`, removed in 0.114.0) moves an Opportunity
  * through its workflow and answers every refusal as a value, so a caller in
  * another module never has to read an HTTP error to learn what happened. Both
  * are gated: resolving either while `crm` is off throws `ModuleDisabledError`.
@@ -41,7 +42,7 @@ describe('crm published ports (User Story 14)', () => {
   let organizationB: string;
 
   const readPort = () => h.container.resolve<OpportunityReadPort>('opportunityReadPort');
-  const transitionPort = () => h.container.resolve<OpportunityTransitionPort>('opportunityTransitionPort');
+  const transitionPort = () => h.container.resolve<OpportunityCommandPort>('opportunityCommandPort');
 
   /** Call a port as the platform administrator. */
   const asPlatform = <T>(body: () => Promise<T>): Promise<T> =>
@@ -153,10 +154,10 @@ describe('crm published ports (User Story 14)', () => {
     });
   });
 
-  describe('opportunityTransitionPort', () => {
+  describe('opportunityCommandPort.transition', () => {
     const apply = (opportunityId: string, to: string) =>
       asPlatform(() =>
-        transitionPort().applyStatus({ opportunityId, to, actor: { kind: 'system' }, reason: 'from a port' }),
+        transitionPort().transition(opportunityId, { to, reason: 'from a port' }),
       );
 
     it('applies a permitted transition and says from where to where', async () => {
@@ -180,7 +181,7 @@ describe('crm published ports (User Story 14)', () => {
       });
       const theirs = await createCrmOpportunity(h, { organizationId: organizationB });
       const outcome = await confinedTo([organizationA], () =>
-        transitionPort().applyStatus({ opportunityId: theirs.id, to: 'qualified', actor: { kind: 'system' } }),
+        transitionPort().transition(theirs.id, { to: 'qualified' }),
       );
       expect(outcome).toMatchObject({ applied: false, reason: 'not_found', from: null });
       expect(await statusOf(theirs.id)).toBe('new');
@@ -237,7 +238,7 @@ describe('crm published ports (User Story 14)', () => {
           );
           await expect(
             asPlatform(async () =>
-              transitionPort().applyStatus({ opportunityId: opportunity.id, to: 'qualified', actor: { kind: 'system' } }),
+              transitionPort().transition(opportunity.id, { to: 'qualified' }),
             ),
           ).rejects.toBeInstanceOf(ModuleDisabledError);
         });

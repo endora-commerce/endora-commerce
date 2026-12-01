@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
-  ORGANIZATION_WRITE_PORT,
+  type OrganizationCommandPort,
+  type OrganizationDetailsPort,
   type OrganizationWriteCreateInput,
-  type OrganizationWritePort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry, SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import {
@@ -20,8 +20,12 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
 
 /**
- * Issue #1029 — `organizationWritePort`, resolved from the composed container as
- * a connector module would resolve it through `lazyPort`, against the database:
+ * Issue #1029 — a connector's find, create and update of an Organization, first
+ * published as `organizationWritePort` and, since its removal in 0.114.0
+ * (`specs/186-aggregate-ports/` US12), `organizationDetailsPort.findByTaxId` with
+ * `organizationCommandPort.create` / `.update` — resolved from the composed
+ * container as a connector module would resolve them through `lazyPort`,
+ * against the database:
  *
  * - `findByTaxId` answers the live Organization with that tax id, or `null`;
  * - `create` runs `organization.create` (one audit entry, the channels bound in
@@ -37,14 +41,15 @@ import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js'
  * no off state to drive; the gate is the same `providePort` registration as
  * every other.
  */
-describe('organizationWritePort [contract]', () => {
+describe('a connector’s Organization find, create and update [contract] (#1029)', () => {
   let h: BackendServerHandle;
   const stamp = Date.now().toString().slice(-8);
   let seq = 0;
   let channelA: string;
   let channelB: string;
 
-  const port = (): OrganizationWritePort => h.container.resolve<OrganizationWritePort>(ORGANIZATION_WRITE_PORT);
+  const port = (): OrganizationCommandPort => h.container.resolve<OrganizationCommandPort>('organizationCommandPort');
+  const details = (): OrganizationDetailsPort => h.container.resolve<OrganizationDetailsPort>('organizationDetailsPort');
   const asWorker = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: an ERP connector sync', fn);
   const taxId = (): string => `PL1029W${stamp}${(seq++).toString().padStart(2, '0')}`;
 
@@ -100,7 +105,7 @@ describe('organizationWritePort [contract]', () => {
 
   it('creates through organization.create, audited with the worker actor, and finds it by tax id', async () => {
     const payload = input({ salesChannelIds: [channelA, channelB] });
-    expect(await asWorker(() => port().findByTaxId(payload.taxId))).toEqual([]);
+    expect(await asWorker(() => details().findByTaxId(payload.taxId))).toEqual([]);
 
     // Written as an operator might type it; stored normalised, as everywhere.
     const typed = `${payload.taxId.slice(0, 2).toLowerCase()} ${payload.taxId.slice(2, 6)}-${payload.taxId.slice(6)}`;
@@ -130,7 +135,7 @@ describe('organizationWritePort [contract]', () => {
     expect(JSON.stringify(audit[0]?.stateAfter)).not.toContain(payload.taxId);
 
     // The read model's lookup: a list, the input normalised.
-    expect((await asWorker(() => port().findByTaxId(typed))).map((o) => o.id)).toEqual([created.id]);
+    expect((await asWorker(() => details().findByTaxId(typed))).map((o) => o.id)).toEqual([created.id]);
   });
 
   it('refuses a taken tax id — a soft-deleted holder included — and an unknown channel, writing nothing', async () => {
@@ -142,7 +147,7 @@ describe('organizationWritePort [contract]', () => {
     });
 
     await h.em().getConnection().execute(`update organizations set deleted_at = now() where id = ?`, [first.id]);
-    expect(await asWorker(() => port().findByTaxId(taken))).toEqual([]);
+    expect(await asWorker(() => details().findByTaxId(taken))).toEqual([]);
     expect(await refusal(asWorker(() => port().create(input({ taxId: taken }))))).toEqual({
       statusCode: 409,
       code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS,
@@ -153,7 +158,7 @@ describe('organizationWritePort [contract]', () => {
       statusCode: 422,
       code: ERROR_CODES.UNKNOWN_SALES_CHANNEL,
     });
-    expect(await asWorker(() => port().findByTaxId(orphan.taxId))).toEqual([]);
+    expect(await asWorker(() => details().findByTaxId(orphan.taxId))).toEqual([]);
   });
 
   it('creates a branch under a parent and stores validated custom-field values', async () => {
@@ -242,6 +247,6 @@ describe('organizationWritePort [contract]', () => {
         MissingTenantContextError,
       );
     });
-    expect(await asWorker(() => port().findByTaxId(payload.taxId))).toEqual([]);
+    expect(await asWorker(() => details().findByTaxId(payload.taxId))).toEqual([]);
   });
 });

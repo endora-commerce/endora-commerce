@@ -446,7 +446,7 @@ export interface ProductScopedWriteCell {
 }
 
 /**
- * Feature 174 — what an integration writes through {@link CatalogProductScopeWritePort} (v2):
+ * Feature 174 — what an integration writes through `CatalogProductCommandPort.applyScopedValues` (v2):
  * only the named (field, scope) cells are touched (FR-044), so writing Global values removes
  * no operator override.
  */
@@ -566,41 +566,6 @@ export function integrationWritableField(field: string): boolean {
   return /^(name|description|urlKey|status|window|attribute:[a-z0-9_]{1,64}|gallery:[0-9a-f-]{36}:altText|attachment:[0-9a-f-]{36}:(name|description)|packagingUnit:[0-9a-f-]{36}:name)$/.test(
     field,
   );
-}
-
-/**
- * Container name: `catalogProductScopeWritePort`. Owner: `catalog` (R17, feature 174 v2,
- * `contracts/pim-locale-mapping.md` §4).
- *
- * **Deprecated since 0.113.0, removed in a later release** (`specs/186-aggregate-ports/`,
- * issue #1825): the write is `CatalogProductCommandPort.applyScopedValues`, the same Command
- * with the same cells; this port checks its registered `source` and delegates to it meanwhile.
- *
- * Scoped writes for connectors: one Command `product.scoped_values.import` per call (one audit
- * entry, `source` in it, `product.updated.v1` after commit, `products.scope_version` bumped),
- * per-cell tolerant (each refused cell is reported with a {@link ProductScopedWriteRefusalCode},
- * the rest applied; a call where every cell is refused writes, audits and bumps nothing). Each
- * value is checked against its field's own schema (the save's — lengths `PRODUCT_NAME_MAX`,
- * `PRODUCT_DESCRIPTION_MAX`, attribute value types and options) and `validateScopedWrite`
- * (`required_empty`, `not_emptyable`, `inherit_at_global`); every subject id must be the
- * product's. Never the completeness gate (A-6); URL keys through the URL-key service in
- * `integration` mode — a key another product holds is reported in `urlKeys`, a redirect is never
- * taken over (FR-093). Allowlist: {@link integrationWritableField}.
- *
- * The call itself is refused — nothing written — with:
- * - `404 PRODUCT_NOT_FOUND` for an unknown or deleted product;
- * - `422 VALIDATION_FAILED` `details.field = 'source'` when `options.source` is not a module id
- *   (`^[a-z][a-z0-9_]{1,63}$`) present in the module registry;
- * - `422 VALIDATION_FAILED` `details.field = 'cells'` for more than
- *   {@link PRODUCT_SCOPED_WRITE_CELLS_MAX} cells or the same (field, scope) twice.
- */
-export interface CatalogProductScopeWritePort {
-  /** @deprecated since 0.113.0; use {@link CatalogProductCommandPort.applyScopedValues} instead. */
-  applyScopes(
-    productId: string,
-    input: ProductScopedWriteInput,
-    options: { source: string },
-  ): Promise<ProductScopedWriteResult>;
 }
 
 // --- 4. Admin shapes (admin-scopes-api.md) -----------------------------------------

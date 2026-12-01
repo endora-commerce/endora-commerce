@@ -49,7 +49,7 @@ describe('OrganizationCommandPort (186 US1)', () => {
     >();
   });
 
-  it('takes the deprecated write port’s inputs for create and update', () => {
+  it('takes the named create input and update patch', () => {
     expectTypeOf<OrganizationCommandPort['create']>().toEqualTypeOf<
       (input: OrganizationWriteCreateInput, options?: AggregateCommandOptions) => Promise<OrganizationRecord>
     >();

@@ -73,7 +73,7 @@ export const triggerVatValidationSchema = z.object({
 });
 export type TriggerVatValidationInput = z.infer<typeof triggerVatValidationSchema>;
 
-// ── organizationWritePort (issue #1029) ──────────────────────────────────
+// ── organizationCommandPort create / update (issue #1029) ───────────────
 //
 // The port is an in-process call, but what a connector hands it comes from
 // another system: these hold it to the admin API's own limits, so a record the

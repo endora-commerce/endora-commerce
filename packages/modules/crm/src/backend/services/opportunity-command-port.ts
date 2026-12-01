@@ -134,8 +134,8 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   }
 
   /**
-   * The published transition port's reading of a move, now this port's
-   * (`opportunityTransitionPort` delegates here): the workflow is consulted
+   * The reading of a move the removed `opportunityTransitionPort` published,
+   * now this port's: the workflow is consulted
    * before `apply`, so `unknown_status` and `not_permitted` are decided up
    * front and a `CRM_TRANSITION_VETOED` left in the `catch` is a guard's
    * decision. The Opportunity is read through the scoped EntityManager: one
