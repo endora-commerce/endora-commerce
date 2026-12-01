@@ -385,7 +385,7 @@
   "settingLabels.organizations.join_requests.decided_by.options.organization_administrators": "Administratorzy firmy (operator, gdy firma nie ma administratora lub nie jest aktywna)",
   "settingLabels.organizations.join_requests.decided_by.options.operator": "Operator",
   "settingLabels.organizations.registration.conflict_policy.name": "Rejestracja — istniejący NIP",
-  "settingLabels.organizations.registration.conflict_policy.description": "Co się dzieje, gdy firma rejestruje się z NIP-em, który ma już inna firma w sklepie: odmowa rejestracji albo utworzenie konta osoby i wysłanie firmie prośby o dołączenie.",
+  "settingLabels.organizations.registration.conflict_policy.description": "Odmów rejestracji na NIP, który ma już firma, albo utwórz konto i poproś firmę o przyjęcie tej osoby.",
   "settingLabels.organizations.registration.conflict_policy.options.refuse": "Odmów rejestracji",
   "settingLabels.organizations.registration.conflict_policy.options.join_request": "Utwórz konto i poproś firmę o akceptację",
   "settingLabels.organizations.join_requests.expiry_days.name": "Prośby o dołączenie — liczba dni do wygaśnięcia",

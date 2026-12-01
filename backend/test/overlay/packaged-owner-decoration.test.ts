@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES } from '../../src/composition.generated.js';
 import { generatedListCommandHooks } from '../helpers/generated-list-command-hooks.js';
 import { generatedListForms } from '../helpers/generated-list-forms.js';
+import { generatedListPolicies } from '../helpers/generated-list-policies.js';
 import { EventBus } from '@endora-commerce/platform/events';
 import { composeModules, type ModuleEntry } from '@endora-commerce/platform/composition';
 import { createRootContainer } from '@endora-commerce/platform/composition';
@@ -202,6 +203,8 @@ function compose(entries: readonly ModuleEntry[]): { cradle: Record<string, unkn
   const hooks = generatedListCommandHooks();
   // `specs/193-admin-form-extensions/` WP-E1 — a module of the list registers its field set's writers.
   const forms = generatedListForms(entries.map((entry) => entry.id));
+  // `specs/188-policy-points/` — `organizations` binds its policy points (191: `organizations.registrationConflict`).
+  const policies = generatedListPolicies(entries.map((entry) => entry.id));
   composeModules(entries, {
     container,
     eventBus: new EventBus(),
@@ -215,6 +218,8 @@ function compose(entries: readonly ModuleEntry[]): { cradle: Record<string, unkn
     commandHooks: hooks.data,
     formRegistry: forms.registry,
     forms: forms.data,
+    policyRegistry: policies.registry,
+    policies: policies.data,
     // `specs/189-command-middleware/` — the overlay module contributes an
     // `observe` command middleware, which a root with no middleware registry
     // refuses. Sealed against its own manifest's declaration.

@@ -886,7 +886,7 @@ export const manifest = defineModuleManifest({
       name: 'Join request approved (customer)',
       group: 'organizations',
       variables: [
-        { key: 'organizationName', label: 'Organization joined', sampleValue: 'Acme Kraków' },
+        { key: 'organizationName', label: 'Organization joined', sampleValue: 'Acme North Branch' },
         { key: 'companyName', label: 'Company it is part of (branch only)', sampleValue: 'Acme Sp. z o.o.' },
       ],
     },

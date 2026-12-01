@@ -385,7 +385,7 @@
   "settingLabels.organizations.join_requests.decided_by.options.organization_administrators": "The company's administrators (the operator when the company has none or is not active)",
   "settingLabels.organizations.join_requests.decided_by.options.operator": "The operator",
   "settingLabels.organizations.registration.conflict_policy.name": "Registration — a tax ID that already exists",
-  "settingLabels.organizations.registration.conflict_policy.description": "What happens when a business registers with a tax ID a company already holds: refuse the registration, or create the person's account and send the company a request to join.",
+  "settingLabels.organizations.registration.conflict_policy.description": "Refuse a registration on a tax ID a company already holds, or create the account and ask the company to accept it.",
   "settingLabels.organizations.registration.conflict_policy.options.refuse": "Refuse the registration",
   "settingLabels.organizations.registration.conflict_policy.options.join_request": "Create the account and ask the company to accept it",
   "settingLabels.organizations.join_requests.expiry_days.name": "Join requests — days until a request expires",
