@@ -16,6 +16,13 @@ describe('daily limit', () => {
     expect(dailyWindowStart(new Date('2026-11-18T10:00:00Z'), 'UTC').toISOString()).toBe('2026-11-18T00:00:00.000Z');
   });
 
+  it('takes the offset midnight itself had on the days the clocks change in Europe/Warsaw', () => {
+    // 2026-03-29: clocks go forward at 02:00 local. Midnight was still +01:00, so 23:00Z on the 28th.
+    expect(dailyWindowStart(new Date('2026-03-29T10:00:00Z'), 'Europe/Warsaw').toISOString()).toBe('2026-03-28T23:00:00.000Z');
+    // 2026-10-25: clocks go back at 03:00 local. Midnight was still +02:00, so 22:00Z on the 24th.
+    expect(dailyWindowStart(new Date('2026-10-25T10:00:00Z'), 'Europe/Warsaw').toISOString()).toBe('2026-10-24T22:00:00.000Z');
+  });
+
   it('allows below the limit and refuses at it with 429 RELATED_PAYER_REQUEST_LIMIT', () => {
     expect(() => assertWithinDailyLimit(4, 5)).not.toThrow();
     expect(() => assertWithinDailyLimit(5, 5)).toThrow(
