@@ -89,12 +89,15 @@ const SLOT: AdminFieldContribution = {
   component: () => Promise.resolve({ default: SlotInput }),
 };
 
+/** A slot anchored after `name`: where `name` is moved, the layout puts it beside it. */
+const SLOT_AFTER_NAME: AdminFieldContribution = { ...SLOT, key: 'erpTitle', anchor: { field: 'name', position: 'after' }, labelKey: 'slot.erpTitle' };
+
 const CONTRIBUTIONS: AdminContributions = {
   zones: [zoneComponent('product.editor.field.after', () => Promise.resolve({ default: FieldZoneProbe as never }))],
 };
-const REGISTRY = (withSlot: boolean) => [
+const REGISTRY = (withSlot: boolean | AdminFieldContribution) => [
   { moduleId: ZONE_MODULE, contributions: CONTRIBUTIONS },
-  ...(withSlot ? [{ moduleId: SLOT_MODULE, contributions: { fields: [SLOT] } as AdminContributions }] : []),
+  ...(withSlot ? [{ moduleId: SLOT_MODULE, contributions: { fields: [withSlot === true ? SLOT : withSlot] } as AdminContributions }] : []),
 ];
 
 const field = (key: string, section: string, order: number, extra: Partial<EffectiveField> = {}): EffectiveField => ({
@@ -167,13 +170,31 @@ const MEDIA_TAB = en['productEditor.tab.media']!;
 const DETAILS_TAB = en['productEditor.tab.details']!;
 const NAME = en['productEditor.field.name']!;
 const CATEGORIES = en['productEditor.section.categories']!;
-const keptNotice = (label: string): string => en['productEditor.formLayout.keptOnTab']!.replace('{field}', label);
-const SLOT_NOTICE = en['productEditor.formLayout.slotOnDetails']!;
+const CONTENT = en['productEditor.section.content']!;
+/** The notice's line for a field kept on its tab, naming the section the layout placed it in. */
+const keptNotice = (label: string, section: string): string =>
+  en['productEditor.formLayout.keptOnTab']!.replace('{field}', label).replace('{section}', section);
+/** The notice's line for a slot laid out off Details, naming the section the layout placed it in. */
+const slotNotice = (label: string, section: string): string =>
+  en['productEditor.formLayout.slotOnDetails']!.replace('{field}', label).replace('{section}', section);
+const NOTICE = 'product-form-layout-notice';
+
+/** The one notice of the tab: static (it is there when the tab loads), so no `alert` role and no live role. */
+function theNotice(): HTMLElement {
+  const notices = screen.getAllByTestId(NOTICE);
+  expect(notices).toHaveLength(1);
+  const notice = notices[0]!;
+  expect(notice).not.toHaveAttribute('role');
+  return notice;
+}
+
+/** The label the kit renders for a slot field's input. */
+const slotLabelOf = (input: HTMLElement): string => document.querySelector(`label[for="${input.id}"]`)!.textContent!.trim();
 
 /** A heading whose text starts with `title` (the immediate or global-only badge follows it). */
 const headingNamed = (title: string): RegExp => new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
 
-async function open(tab: 'media' | 'details', query: string, forms: EffectiveFormsResponse, withSlot = false): Promise<void> {
+async function open(tab: 'media' | 'details', query: string, forms: EffectiveFormsResponse, withSlot: boolean | AdminFieldContribution = false): Promise<void> {
   handed.clear();
   images = [IMG_A, IMG_B];
   setUpEditorApi({ read });
@@ -276,7 +297,7 @@ describe('the Media section renders the declared form product.edit, at every sco
         expect(name).toHaveAttribute('id', 'pf-name');
         const urlKey = within(content).getByRole('textbox', { name: new RegExp(`^${en['productEditor.field.urlKey']!}`) });
         expect(before(name, urlKey)).toBe(true);
-        expect(screen.getByText(keptNotice(NAME))).toBeInTheDocument();
+        expect(within(theNotice()).getByText(keptNotice(NAME, MEDIA_TAB))).toBeInTheDocument();
         fireEvent.click(screen.getByRole('tab', { name: MEDIA_TAB }));
         await screen.findByRole('heading', { name: headingNamed(GALLERY) });
         // The product's name field, not an attachment's own name.
@@ -289,7 +310,7 @@ describe('the Media section renders the declared form product.edit, at every sco
         const gallery = await screen.findByRole('heading', { name: headingNamed(GALLERY) });
         const attachments = screen.getByRole('heading', { name: headingNamed(ATTACHMENTS) });
         expect(before(gallery, attachments)).toBe(true);
-        expect(screen.getByText(keptNotice(GALLERY))).toBeInTheDocument();
+        expect(within(theNotice()).getByText(keptNotice(GALLERY, CONTENT))).toBeInTheDocument();
         fireEvent.click(screen.getByRole('tab', { name: DETAILS_TAB }));
         await screen.findByRole('region', { name: en['productEditor.section.content']! });
         expect(screen.queryByRole('heading', { name: headingNamed(GALLERY) })).toBeNull();
@@ -302,10 +323,25 @@ describe('the Media section renders the declared form product.edit, at every sco
         expect(categories.contains(slot)).toBe(true);
         const lastField = categories.querySelector('[data-field="product:categoryIds"]')!;
         expect(before(lastField, slot)).toBe(true);
-        expect(screen.getByText(SLOT_NOTICE)).toBeInTheDocument();
+        expect(within(theNotice()).getByText(slotNotice(slotLabelOf(slot), MEDIA_TAB))).toBeInTheDocument();
         fireEvent.click(screen.getByRole('tab', { name: MEDIA_TAB }));
         await screen.findByRole('heading', { name: headingNamed(GALLERY) });
         expect(screen.queryByTestId('slot-erp-media')).toBeNull();
+        expect(screen.queryByTestId(NOTICE)).toBeNull();
+      });
+
+      it('a slot anchored on a field moved to another tab renders after the last Details field; one notice names both', async () => {
+        await open('details', query, editForm({ name: { section: 'media', order: -1 } }), SLOT_AFTER_NAME);
+        const slot = await screen.findByTestId('slot-erp-media');
+        const categories = screen.getByRole('region', { name: CATEGORIES });
+        expect(categories.contains(slot)).toBe(true);
+        expect(before(categories.querySelector('[data-field="product:categoryIds"]')!, slot)).toBe(true);
+        // `name` is back in Content, and the slot did not follow it there.
+        const content = screen.getByRole('region', { name: CONTENT });
+        expect(content.contains(slot)).toBe(false);
+        const notice = theNotice();
+        expect(within(notice).getByText(keptNotice(NAME, MEDIA_TAB))).toBeInTheDocument();
+        expect(within(notice).getByText(slotNotice(slotLabelOf(slot), MEDIA_TAB))).toBeInTheDocument();
       });
     });
   }
@@ -364,7 +400,7 @@ describe('with no override and the slot module off (P-1, P-6)', () => {
     expect(before(screen.getByTestId('zone-attachments'), attachments)).toBe(true);
     expect(document.querySelectorAll('[data-zone="product.editor.field.after"]')).toHaveLength(2);
     expect(screen.queryByTestId('slot-erp-media')).toBeNull();
-    expect(screen.queryByText(SLOT_NOTICE)).toBeNull();
+    expect(screen.queryByTestId(NOTICE)).toBeNull();
     expect(currentSearch(view).get('tab')).toBe('media');
   });
 });

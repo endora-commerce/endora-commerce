@@ -636,9 +636,10 @@ Gdy obie są ukryte, zakładka nie jest pokazywana, a link do niej otwiera **Szc
 
 Pozycja przenosi pole tylko w obrębie jego własnej zakładki. Pole umieszczone na innej zakładce —
 **Nazwa** na **Multimedia i pliki** albo **Galeria** w sekcji **Treść** — zostaje w swojej sekcji,
-na swoim miejscu, a zakładka, na której zostaje, mówi o tym. Pole innego modułu umieszczone na
-zakładce **Multimedia i pliki** albo **Atrybuty** jest pokazywane na zakładce **Szczegóły**, po
-ostatnim polu, a zakładka **Szczegóły** o tym mówi.
+na swoim miejscu. Pole innego modułu umieszczone na zakładce **Multimedia i pliki** albo
+**Atrybuty**, albo obok pola tam przeniesionego, jest pokazywane na zakładce **Szczegóły**, po
+ostatnim polu. Każda zakładka pokazuje jedno powiadomienie, które wymienia każde zatrzymane pole i
+sekcję, w której umieścił je układ.
 
 **Nazwa**, **Klucz URL** i **Opis** przyjmują też zaostrzoną regułę — krótszą długość maksymalną,
 wzorzec, format — oraz uprawnienie potrzebne operatorowi do ich zmiany. Reguła wiąże każdy zapis

@@ -2955,11 +2955,18 @@ to. A whole `h2` section moved into a Details section would nest inside another 
 **Decision.** The editor's sections belong to tabs, and the map is `catalog`'s
 (`src/admin/lib/product-form-tabs.ts`). An effective `position` is honoured only inside the tab of
 the field's declared section. A field laid out on another tab is put back in its declared section,
-before the first field declared after it there, and the tab it stays on says so. A slot laid out on
-Media or Attributes renders after the last Details field, with a notice on Details. The editor
-applies the map to the declared form's layout before rendering it, so the kit and the contracts
-are unchanged. A slot anchored on a field that was moved across tabs is laid out next to that
-field, so it follows the same rule: on Media or Attributes it goes after the last Details field.
+before the first field declared after it there. A slot laid out on Media or Attributes renders after
+the last Details field. Each tab shows one notice, which names every field or slot it kept and the
+section the layout placed it in. The notice is already there when the tab loads, so it is a static
+banner with no live role. The editor applies the map to the declared form's layout before
+rendering it, so the kit and the contracts are unchanged.
+
+A slot anchored on a field that was moved across tabs is laid out next to that field. When that
+puts it on Media or Attributes, D-300.82's slot case applies: it goes after the last Details field,
+with the notice, and does not follow the field back to its declared section. An admin-kit layout
+hook in `useDeclaredForm` that would let a host rewrite the effective form before layout, so that
+such a slot followed its field, is the route only if a second host or a real case asks for it. It is
+not owed work.
 
 **Rejected.**
 - *B: allow moves across tabs.* Media would need a field-grid frame, slot status lines and a

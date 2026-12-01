@@ -26,12 +26,23 @@ export const PRODUCT_FORM_SECTION_TABS: Readonly<Record<string, ProductEditorFor
   attributes: 'attributes',
 };
 
+/** A field or slot the editor did not follow, and the section the layout placed it in. */
+export interface KeptItem {
+  /** A core key, or a slot's wire key `<moduleId>.<key>`. */
+  readonly key: string;
+  /** The section of the form the layout put it in, on another tab. */
+  readonly placedIn: string;
+}
+
 /** What a layout move across tabs left where it was declared. */
 export interface KeptOnTab {
   /** Core keys moved to another tab, kept in their declared section. */
-  readonly fields: readonly string[];
-  /** Slot wire keys laid out on Media or Attributes, rendered after the last Details field. */
-  readonly slots: readonly string[];
+  readonly fields: readonly KeptItem[];
+  /**
+   * Slots laid out on Media or Attributes, rendered after the last Details field — a slot
+   * anchored on a field moved across tabs included, since it was laid out beside that field.
+   */
+  readonly slots: readonly KeptItem[];
 }
 
 const tabOf = (section: string): ProductEditorFormTab => PRODUCT_FORM_SECTION_TABS[section] ?? 'details';
@@ -50,8 +61,8 @@ export function keepWithinTabs(
   }
 
   const items = new Map<string, FormLayoutItem[]>(laid.map((section) => [section.key, [...section.items]]));
-  const keptFields: string[] = [];
-  const keptSlots: FormLayoutItem[] = [];
+  const keptFields: KeptItem[] = [];
+  const keptSlots: { item: FormLayoutItem; placedIn: string }[] = [];
 
   // 1. A field on another tab than its declared section's goes back to that section.
   const returning: FormLayoutItem[] = [];
@@ -63,7 +74,7 @@ export function keepWithinTabs(
       if (home === undefined || tabOf(home) === tabOf(section.key)) continue;
       own.splice(own.indexOf(item), 1);
       returning.push(item);
-      keptFields.push(item.key);
+      keptFields.push({ key: item.key, placedIn: section.key });
     }
   }
   for (const item of returning) {
@@ -84,13 +95,13 @@ export function keepWithinTabs(
     for (const item of [...own]) {
       if (item.kind !== 'slot') continue;
       own.splice(own.indexOf(item), 1);
-      keptSlots.push(item);
+      keptSlots.push({ item, placedIn: section.key });
     }
   }
   if (keptSlots.length > 0) {
     const details = form.sections.filter((section) => tabOf(section.key) === 'details').map((section) => section.key);
     const last = [...details].reverse().find((key) => (items.get(key)?.length ?? 0) > 0) ?? details[details.length - 1]!;
-    items.set(last, [...(items.get(last) ?? []), ...keptSlots]);
+    items.set(last, [...(items.get(last) ?? []), ...keptSlots.map((kept) => kept.item)]);
   }
 
   if (keptFields.length === 0 && keptSlots.length === 0) return { sections: [...laid], kept: { fields: [], slots: [] } };
@@ -98,5 +109,5 @@ export function keepWithinTabs(
   const sections = form.sections
     .map((section) => ({ key: section.key, items: items.get(section.key) ?? [] }))
     .filter((section) => section.items.length > 0);
-  return { sections, kept: { fields: keptFields, slots: keptSlots.map((item) => item.key) } };
+  return { sections, kept: { fields: keptFields, slots: keptSlots.map((kept) => ({ key: kept.item.key, placedIn: kept.placedIn })) } };
 }

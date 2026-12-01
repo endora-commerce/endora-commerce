@@ -1657,6 +1657,7 @@
   "module.name": "Catalog",
   "module.description": "Products, variants, categories, attributes, attribute sets, gallery, attachments, links, and bundles.",
   "module.nonDeactivatableReason": "Products, variants and categories. A commerce platform without a catalogue is a different product, not a reduced one.",
-  "productEditor.formLayout.keptOnTab": "{field} is placed on another tab by a form layout. It stays here, in its own section: a field moves within its tab only.",
-  "productEditor.formLayout.slotOnDetails": "A field added by another module is placed on another tab by a form layout. It is shown here, after the last Details field."
+  "productEditor.formLayout.keptOnTab": "{field} stays here: the form layout places it in {section}, on another tab.",
+  "productEditor.formLayout.slotOnDetails": "{field} is shown here, after the last Details field: the form layout places it in {section}, on another tab.",
+  "productEditor.formLayout.withinTab": "A form layout moves a field within its own tab only."
 }

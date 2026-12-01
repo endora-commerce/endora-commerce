@@ -670,9 +670,10 @@ shows its fields as before and accepts no override yet.
 
 A position moves a field within its own tab only. A field placed on another tab
 — **Name** on **Media & files**, or **Gallery** in **Content** — stays in its
-own section, in its own place, and the tab it stays on says so. Another module's
-field placed on **Media & files** or **Attributes** is shown on **Details**,
-after the last field, and **Details** says so.
+own section, in its own place. Another module's field placed on **Media &
+files** or **Attributes**, or placed next to a field moved there, is shown on
+**Details**, after the last field. Each tab shows one notice that names every
+field it kept and the section the layout put it in.
 
 **Name**, **URL key** and **Description** also accept a tightened rule — a
 shorter maximum length, a pattern, a format — and a permission an operator

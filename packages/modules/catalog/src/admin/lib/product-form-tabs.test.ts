@@ -55,7 +55,7 @@ describe('the product editor tab map (D-300.82)', () => {
     const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laid);
     expect(sections.find((section) => section.key === 'content')!.items).toEqual([field('name'), field('urlKey'), field('description')]);
     expect(sections.find((section) => section.key === 'media')!.items).toEqual([field('gallery'), field('attachments')]);
-    expect(kept).toEqual({ fields: ['name'], slots: [] });
+    expect(kept).toEqual({ fields: [{ key: 'name', placedIn: 'media' }], slots: [] });
   });
 
   it('keeps a Media field moved into Details on Media, at its declared place', () => {
@@ -69,7 +69,7 @@ describe('the product editor tab map (D-300.82)', () => {
     const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laid);
     expect(sections.find((section) => section.key === 'content')!.items).toEqual([field('name'), field('urlKey'), field('description')]);
     expect(sections.find((section) => section.key === 'media')!.items).toEqual([field('gallery'), field('attachments')]);
-    expect(kept).toEqual({ fields: ['gallery'], slots: [] });
+    expect(kept).toEqual({ fields: [{ key: 'gallery', placedIn: 'content' }], slots: [] });
   });
 
   it('brings back a section the move emptied, in declared order', () => {
@@ -83,7 +83,7 @@ describe('the product editor tab map (D-300.82)', () => {
     const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laid);
     expect(sections.map((section) => section.key)).toEqual(['identity', 'content', 'availability', 'media', 'attributes']);
     expect(sections.find((section) => section.key === 'media')!.items).toEqual([field('gallery'), field('attachments')]);
-    expect(kept.fields).toEqual(['gallery']);
+    expect(kept.fields).toEqual([{ key: 'gallery', placedIn: 'attributes' }]);
   });
 
   it('moves a slot laid out on Media or Attributes after the last Details field, and reports it', () => {
@@ -99,7 +99,13 @@ describe('the product editor tab map (D-300.82)', () => {
     expect(sections.find((section) => section.key === 'categories')!.items).toEqual([field('categories'), slot('acme.ok'), slot('acme.erp'), slot('acme.attr')]);
     expect(sections.find((section) => section.key === 'media')!.items).toEqual([field('gallery'), field('attachments')]);
     expect(sections.find((section) => section.key === 'attributes')!.items).toEqual([field('attributeValues.*')]);
-    expect(kept).toEqual({ fields: [], slots: ['acme.erp', 'acme.attr'] });
+    expect(kept).toEqual({
+      fields: [],
+      slots: [
+        { key: 'acme.erp', placedIn: 'media' },
+        { key: 'acme.attr', placedIn: 'attributes' },
+      ],
+    });
   });
 
   it('puts such a slot in the last Details section still laid out when the later ones are empty', () => {
@@ -113,6 +119,22 @@ describe('the product editor tab map (D-300.82)', () => {
       { key: 'identity', items: [field('type')] },
       { key: 'content', items: [field('name'), slot('acme.erp')] },
     ]);
-    expect(kept.slots).toEqual(['acme.erp']);
+    expect(kept.slots).toEqual([{ key: 'acme.erp', placedIn: 'media' }]);
+  });
+
+  it('sends a slot anchored on a field moved across tabs after the last Details field: it was laid out off Details (D-300.82)', () => {
+    // `name` moved onto Media, a slot anchored after it laid out beside it there.
+    const laid: FormLayoutSection[] = [
+      { key: 'identity', items: [field('type'), field('attributeSetId')] },
+      { key: 'content', items: [field('urlKey'), field('description')] },
+      { key: 'availability', items: [field('status'), field('audience'), field('window')] },
+      { key: 'categories', items: [field('categories')] },
+      { key: 'media', items: [field('gallery'), field('name'), slot('acme.afterName'), field('attachments')] },
+    ];
+    const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laid);
+    expect(sections.find((section) => section.key === 'content')!.items).toEqual([field('name'), field('urlKey'), field('description')]);
+    expect(sections.find((section) => section.key === 'categories')!.items).toEqual([field('categories'), slot('acme.afterName')]);
+    expect(sections.find((section) => section.key === 'media')!.items).toEqual([field('gallery'), field('attachments')]);
+    expect(kept).toEqual({ fields: [{ key: 'name', placedIn: 'media' }], slots: [{ key: 'acme.afterName', placedIn: 'media' }] });
   });
 });

@@ -13,8 +13,9 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
 import { createContext, useContext } from 'react';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { AdminZone } from '@endora-commerce/admin-kit/zones';
+import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useEffectiveForm } from '@endora-commerce/admin-kit/lib';
+import { AdminZone, useAdminFormContributions } from '@endora-commerce/admin-kit/zones';
 import {
   PRODUCT_FIELD_SET,
   PRODUCT_FORMS,
@@ -604,26 +605,62 @@ const DECLARED_TAB = new Map<string, ProductEditorFormTab>(
   PRODUCT_FORMS.edit.sections.flatMap((section) => section.keys.map((key): [string, ProductEditorFormTab] => [key, PRODUCT_FORM_SECTION_TABS[section.key] ?? 'details'])),
 );
 
+/** The name an operator knows each section of `product.edit` by: its heading, or its tab where it has none. */
+const SECTION_LABELS: Readonly<Record<string, string>> = {
+  identity: 'productEditor.section.identity',
+  content: 'productEditor.section.content',
+  availability: 'productEditor.section.availability',
+  categories: 'productEditor.section.categories',
+  media: 'productEditor.tab.media',
+  attributes: 'productEditor.tab.attributes',
+};
+
 /**
- * `specs/193-admin-form-extensions/` D-300.82 (FR-128) — what a tab says of a form-layout move
- * the editor did not follow: a field of this tab placed on another stays in its own section, and,
- * on Details, a module's field placed on Media or Attributes is shown after the last Details
- * field. Nothing when there is no such move.
+ * A slot field's label as the declared form renders it (D-300.17): the operator row's, in the
+ * reader's language, else the contribution's own from its module's bundle.
+ */
+function useSlotLabel(): (wire: string) => string {
+  const { t, language } = useTranslationContext();
+  const contributions = useAdminFormContributions();
+  const { form } = useEffectiveForm(PRODUCT_FORMS.edit.id);
+  return (wire) => {
+    const row = form?.slots?.find((slot) => slot.key === wire)?.label;
+    if (row !== undefined) {
+      const text = row.source === 'code' ? t(row.module, row.key) : row.text[language];
+      if (text !== undefined) return text;
+    }
+    const slot = contributions.fields.find((field) => `${field.module}.${field.key}` === wire);
+    return slot === undefined ? wire : t(slot.module, slot.labelKey);
+  };
+}
+
+/**
+ * `specs/193-admin-form-extensions/` D-300.82 (FR-128) — the one notice a tab gives of the
+ * form-layout moves the editor did not follow, naming each field or slot it kept and the section
+ * the layout placed it in: a field of this tab placed on another stays in its own section, and,
+ * on Details, a module's field laid out on Media or Attributes is shown after the last Details
+ * field. It is there when the tab loads, so it is a static banner, with no live role. Nothing
+ * when there is no such move.
  */
 export function FormLayoutTabNotice({ tab }: { tab: ProductEditorFormTab }): ReactNode {
   const t = useTranslation('catalog');
+  const slotLabel = useSlotLabel();
   const { keptOnTab } = useProductContentForm().declared;
-  const fields = keptOnTab.fields.filter((key) => DECLARED_TAB.get(key) === tab && KEY_LABELS[key] !== undefined);
-  const slots = tab === 'details' && keptOnTab.slots.length > 0;
-  if (fields.length === 0 && !slots) return null;
+  const section = (key: string): string => (SECTION_LABELS[key] === undefined ? key : t(SECTION_LABELS[key]));
+  const fields = keptOnTab.fields.filter((kept) => DECLARED_TAB.get(kept.key) === tab && KEY_LABELS[kept.key] !== undefined);
+  const slots = tab === 'details' ? keptOnTab.slots : [];
+  if (fields.length === 0 && slots.length === 0) return null;
   return (
-    <Alert variant="warning" data-testid="product-form-layout-notice">
+    <Alert variant="warning" live="off" data-testid="product-form-layout-notice">
       <AlertDescription>
+        <p className="m-0">{t('productEditor.formLayout.withinTab')}</p>
         <ul className="list-disc pl-5">
-          {fields.map((key) => (
-            <li key={key}>{t('productEditor.formLayout.keptOnTab', { field: t(KEY_LABELS[key]!) })}</li>
+          {fields.map((kept) => (
+            <li key={kept.key}>{t('productEditor.formLayout.keptOnTab', { field: t(KEY_LABELS[kept.key]!), section: section(kept.placedIn) })}</li>
           ))}
-          {slots ? <li>{t('productEditor.formLayout.slotOnDetails')}</li> : null}
+          {slots.map((kept) => (
+            <li key={kept.key}>{t('productEditor.formLayout.slotOnDetails', { field: slotLabel(kept.key), section: section(kept.placedIn) })}</li>
+          ))}
         </ul>
       </AlertDescription>
     </Alert>
