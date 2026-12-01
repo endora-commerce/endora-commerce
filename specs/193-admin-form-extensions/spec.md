@@ -3,9 +3,10 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-31); the
-phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 9 rulings D-300.17 to D-300.67
-(2026-11-28 and 29) are architect rulings too, recorded below. No question is open. The
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-32); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
+(2026-11-28 and 29) and the phase 10 ruling D-300.68 (2026-12-01) are architect rulings too,
+recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
 merged in #2007, and XV 4.7.0 (the erasure and reversal sentences, R-29.2) on 2026-11-29, recorded
 on #2039, which takes effect in the release after 0.113.0 (Governance step 4).
@@ -629,6 +630,22 @@ alternatives are in R-31.
   recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
   configured, before it opens, so nothing can be recorded later and "none" is true there.
 
+### Phase 10 architect ruling *(D-300.68, 2026-12-01, raised by WP-F)*
+
+This does not change an owner answer, so it needs none. The reasoning and the rejected alternatives
+are in R-32.
+
+- **D-300.68** *(architect ruling, raised by WP-F)*: The `/platform/form-extensions` screen reads
+  `GET /api/v1/admin/form-extensions`. `_lifecycle` registers it beside `/command-hooks`, behind
+  `platform.modules.read`. It answers, from the sealed form model with no presence filter, every
+  declared form with its owner and declaring module, and each field's core declaration. Each field
+  carries its code overrides, one entry per module with `origin`, `kinds` and `moduleEnabled` read
+  live. A form whose owner or declaring module is off is listed and marked, not dropped. Slot fields
+  come from the admin's bundled contributions, with their module's state from the presence
+  projection. The operator layer is not on this screen. FR-023's single source is a rule about
+  rendering, and this read is a report that no form renders from
+  (`contracts/form-extensions-screen.md`).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1: A module adds its own field to a core form (Priority: P1)
@@ -839,6 +856,11 @@ A module that is switched off shows as "switched off".
    or with ⌘K "Form extensions", **Then** it lists every declared form, read-only.
 2. **Given** a module that declares an override and is switched off, **Then** its override is listed
    as switched off, and the form renders without it.
+3. **Given** a form whose field set's owner, or whose declaring module, is switched off, **Then** the
+   form is still listed, with its fields and overrides, and marked as not rendered, naming the
+   module (D-300.68).
+4. **Given** a module that contributes a slot field and is switched off, **Then** its slot field is
+   listed under the form as switched off.
 
 ---
 
@@ -1057,8 +1079,9 @@ they are, with the same props. The four PIM modules render their protection togg
   the effective overrides of every declared form, filtered by presence and computed from the
   composition (§2 of `contracts/field-overrides.md`). It is gated by an authenticated admin with no
   permission code, on `/api/v1/admin/module-presence`'s terms. It answers an `ETag` and
-  `Cache-Control: private, no-cache` (D-300.21). The admin MUST take every override from it and
-  MUST NOT bundle a second copy.
+  `Cache-Control: private, no-cache` (D-300.21). The admin MUST take every override it renders from
+  it and MUST NOT bundle a second copy. No form renders from any other read; FR-072's report read
+  is not a rendering source (D-300.68).
 - **FR-024**: The admin MUST refresh the effective forms whenever it refreshes module presence, and
   after any operator-layout write. The server MUST compute them per process from the composition, the
   effective presence and the operator layer. The memo MUST be invalidated by
@@ -1148,7 +1171,10 @@ they are, with the same props. The four PIM modules render their protection togg
   Overrides and anchors that name an alias MUST be warned during that release and refused after it.
 - **FR-072**: The admin shell MUST add a read-only `/platform/form-extensions` screen, gated by
   `platform.modules.read`, with a palette action declared by `_lifecycle` (XVI). The screen reuses
-  the policy-points screen's primitives (IX).
+  the policy-points screen's primitives (IX). It reads `GET /api/v1/admin/form-extensions`, which
+  `_lifecycle` MUST serve behind the same code, with switched-off modules' declarations listed and
+  marked rather than dropped; slot fields come from the admin's bundled contributions
+  (`contracts/form-extensions-screen.md`, D-300.68).
 - **FR-073**: The Docusaurus site MUST gain `architecture/admin-form-extensions.md` and its Polish
   translation, covering the guide, the replacement pattern and the trust table.
   `customisation-ladder.md` MUST replace its *Reserved, and deliberately unnumbered* section with
