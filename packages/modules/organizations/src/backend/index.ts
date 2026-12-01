@@ -169,7 +169,7 @@ import { OrganizationPaymentMethodLink } from './entities/organization-payment-m
 import { OrganizationSalesRepAssignment } from './entities/organization-sales-rep-assignment.entity.js';
 import { OrganizationTaxIdValidation } from './entities/organization-tax-id-validation.entity.js';
 import { OrganizationJoinRequest } from './entities/organization-join-request.entity.js';
-import { registerJoinRequests } from './join-requests.js';
+import { joinRequestRoutingReads, registerJoinRequests } from './join-requests.js';
 import { OrganizationTaxIdPolicy } from './entities/organization-tax-id-policy.entity.js';
 import { OrganizationWarehouseLink } from './entities/organization-warehouse-link.entity.js';
 
@@ -1086,6 +1086,7 @@ export function registerModule(ctx: ModuleContext): void {
       roleCache: () => cradle().organizationRoleCache,
       warn: (message, error) => ctx.log.warn({ err: error }, message),
       notifier: () => mergeNotifier,
+      joinRequestRouting: joinRequestRoutingReads(ctx),
     }),
   );
   ctx.routes(async (app) => {

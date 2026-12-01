@@ -40,7 +40,7 @@ the repair arm remain. Nothing of #1832 (WP-2 onwards) is on `master`.
 WP-0, WP-1 and WP-2 are implemented on this branch, one commit each; WP-3 onwards waits for
 `specs/188-policy-points/` (PR #2097). WP-2's Commands, placement service, port, routing, limits,
 subscribers and worker are in place; its open ends are noted on the tasks: the registration
-origin of `create` (T034, with WP-3's T046), the concurrency tests T056c and the limit race of T064,
+origin of `create` (T034, with WP-3's T046 — architect verdict A3), the concurrency tests T056c and the limit race of T064,
 the two veto cases of T056b, the sentinel sweep of T036, and the notices (WP-4).
 
 ---
@@ -74,6 +74,7 @@ the two veto cases of T056b, the sentinel sweep of T036, and the notices (WP-4).
 - [x] T014 Create `OrganizationJoinRequest` with MikroORM 7 legacy decorators — `packages/modules/organizations/src/backend/entities/organization-join-request.entity.ts` (data-model.md §1) — **done (WP-2)**: also listed in the module's `entities` array
 - [x] T015 Scaffold the migration with `pnpm --filter backend run migration:new` in `packages/modules/organizations/src/migrations/` (table, four indexes, partial unique index, checks, the three FKs — target, placement, account), run `composer:generate`, commit the registries — **done (WP-2), adapted**: `20261201T090839_organizations_join_requests.ts`; the barrel `src/migrations/index.ts` lists it (a hand-kept barrel, not generated); registry regenerated. **Adaptation**: the routed check is `state not in ('pending','approved','rejected') or routing is not null` instead of data-model's "`routing is not null` when `state <> 'awaiting_email_confirmation'`", because a request withdrawn or expired before its e-mail was confirmed was never routed (data-model's own transition table allows both)
 - [x] T016 [P] Add `organization_join_requests → customer_accounts` to `backend/test/unit/db/acknowledged-fk-edges.ts` and run `backend/test/unit/db/fk-dependency-drift.test.ts` and `migration-ownership.test.ts` — **done (WP-2)**: the edge is a second `via` of the existing `organizations → customer_accounts` entry (no new entry); `fk-dependency-drift`, `migration-ownership`, `migrations-registry` green
+- [x] T017a Organization merge participation (architect verdict A2, 2026-12-01; `specs/192-organization-merge/` `contracts/merge-mechanism.md` §1): `OrganizationJoinRequest.organizationId` is `re_point` in `host-structure` (`placementOrganizationId` stays `kept`); the structure step (`commands/merge-structure.command.ts` step 2b) moves the loser's **open** requests to the survivor, bumps their `version`, and re-routes each `pending` one with R-12 against the merged company (the survivor's status; the survivor's plus the loser's active Administrators, since the loser's join it only in the members phase); a decided request stays on the loser; the preview counts `OrganizationJoinRequest.organizationId` — **done**: `backend/test/integration/organizations/join-request-merge.test.ts` (open requests moved, decided kept, re-routed twice incl. the loser-administrators sum, the request's own audit entries unchanged and the structure entry naming it with the loser, approvable on the survivor and `404` under the loser's stale tenant reach); `organization-merge.e2e.test.ts` seeds one open request (SC-001 filters decided rows); `check:merge-participation` clean
 - [x] T017 [P] Add `ORGANIZATION_JOIN_REQUEST_AUDIT_KEYS` (with `placement`) and the snapshot helper to `packages/modules/organizations/src/backend/services/organization-audit-state.ts` with its subset unit test — **done (WP-2)**: `ORGANIZATION_JOIN_REQUEST_AUDIT_KEYS` + `joinRequestAuditState`; test `services/organization-join-request-audit-keys.test.ts`
 
 **Checkpoint**: contracts built, table migrates up and down, tenancy classification green.
@@ -127,7 +128,7 @@ the two veto cases of T056b, the sentinel sweep of T036, and the notices (WP-4).
 
 ### Tests first
 
-- [ ] T034 [P] [US2] Failing Command tests for `create` (registration origin): one transaction writes the personal Organization, the account (child entry), the request (`awaiting_email_confirmation`) and the token; any failure leaves none; the race answers `409 REGISTRATION_CONFLICT_CHANGED`; port origin with a confirmed e-mail creates `pending` — `packages/modules/organizations/src/backend/commands/join-request-create.command.test.ts` — **partly done (WP-2)**: `create` from the **port** origin (existing account, `pending` and routed when the e-mail is confirmed; one-open; daily limit under the target lock), proved in `backend/test/integration/organizations/join-requests.test.ts`. **Missing**: the **registration** origin (the personal Organization and the account as children, the token, the race `409 REGISTRATION_CONFLICT_CHANGED`) — its inputs are WP-3's registration branch (T046), left with it
+- [ ] T034 [P] [US2] Failing Command tests for `create` (registration origin): one transaction writes the personal Organization, the account (child entry), the request (`awaiting_email_confirmation`) and the token; any failure leaves none; the race answers `409 REGISTRATION_CONFLICT_CHANGED`; port origin with a confirmed e-mail creates `pending` — `packages/modules/organizations/src/backend/commands/join-request-create.command.test.ts` — **partly done (WP-2)**: `create` from the **port** origin (existing account, `pending` and routed when the e-mail is confirmed; one-open; daily limit under the target lock), proved in `backend/test/integration/organizations/join-requests.test.ts`. **Missing**: the **registration** origin (the personal Organization and the account as children, the token, the race `409 REGISTRATION_CONFLICT_CHANGED`) — its inputs are WP-3's registration branch (T046). **Deferred to WP-3 (architect verdict A3, 2026-12-01)**: the registration origin's failing-first tests land in WP-3, in this file, before T046 is implemented
 - [x] T035 [P] [US2] Failing tests for `submit` and `withdraw` (states, lock, version, `409 ORGANIZATION_JOIN_REQUEST_DECIDED`) — `packages/modules/organizations/src/backend/commands/join-request-transitions.command.test.ts` — **done (WP-2), relocated**: `submit`, `withdraw`, `reject` with states, version and lock proved in `backend/test/integration/organizations/join-requests.test.ts` (no unit file with a fake EntityManager: the lock and the checks are SQL)
 - [ ] T036 [P] [US2] Failing audit sentinel tests for every join-request Command (note, typed name, reason, e-mail, target id, and for `approve` a branch placement's id and name as sentinels; `placement: 'branch'` present) — `packages/modules/organizations/src/backend/services/organization-audit-sentinels.test.ts` (extend) — **partly done (WP-2)**: sentinel assertions in `backend/test/integration/organizations/join-requests.test.ts` for create (note, target id), reject (reason) and approve into a branch (branch id); the `expectNoAuditValues` sweep over every Command in `organization-audit-sentinels.test.ts` is **not** extended
 - [x] T037 [P] [US2] Failing `expectHookableCommand` tests for the six refs — `packages/modules/organizations/src/backend/commands/organization-hookable-actions.test.ts` (extend) — **done (WP-2), relocated**: `commands/join-request-hookable-actions.test.ts` (the six refs in the manifest; `expectHookableCommand` per Command; approve's placement in hook data, outbox and event)
@@ -269,14 +270,14 @@ US2. US4 and US6 need US2's Commands and can run in parallel with US3.
 | FR-008, FR-009 | T021, T055 |
 | FR-011 | T022, T026, T027 |
 | FR-020 – FR-023 | T029, T030, T032 |
-| FR-030, FR-031, FR-043 | T034, T038, T043, T044, T046 |
+| FR-030, FR-031, FR-043 | T034 (registration origin: WP-3, verdict A3), T038, T043, T044, T046 |
 | FR-032, FR-033 | T035, T040, T043, T048 |
 | FR-034, FR-035, FR-040 | T056, T056b, T060a |
 | FR-036, FR-037 | T035, T056, T060a |
 | FR-038 | T065, T067 |
 | FR-039 | T036, T037, T043, T060 |
 | FR-041 | T052, T060a |
-| FR-042, FR-045 | T034, T045 |
+| FR-042, FR-045 | T034 (registration origin: WP-3, verdict A3), T045 |
 | FR-044 | T038, T053 |
 | FR-046, FR-047 | T042, T050 |
 | FR-048 | T040, T040a, T046a, T048 |
@@ -298,3 +299,4 @@ US2. US4 and US6 need US2's Commands and can run in parallel with US3.
 | FR-106 | T039 (no placement in any registrant reply), T057a |
 | FR-107 | T063, T063a, T071, T074 |
 | FR-011 (`attachToOrganization`) | T022a, T026a |
+| Organization merge (verdict A2) | T017a |

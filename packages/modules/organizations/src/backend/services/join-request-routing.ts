@@ -5,7 +5,8 @@ import type { OrganizationJoinRequestOperatorReason, OrganizationJoinRequestRout
  * R-12, FR-064, FR-065) — computed once, at `submit`, and stored on the
  * request; never recomputed (the `related_payers` `request-routing.ts`
  * precedent: a decider list that shifts under a request is a request nobody
- * owns). Pure.
+ * owns) — save when an Organization merge moves the request to another
+ * target, whose structure step routes it again (architect verdict A2). Pure.
  *
  * - the setting says `operator` → the operator (`setting`);
  * - the target is not `active` (blocked, rejected, awaiting verification) →

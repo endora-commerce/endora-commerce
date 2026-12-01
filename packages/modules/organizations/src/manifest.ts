@@ -1074,6 +1074,11 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationRole', property: 'organizationId', disposition: 'union' },
           { entity: 'OrganizationInvitation', property: 'organizationId', disposition: 're_point' },
           { entity: 'OrganizationSalesRepAssignment', property: 'organizationId', disposition: 'union' },
+          // `specs/191-membership-join-requests/` (architect verdict A2): an open
+          // join request follows the survivor, re-routed against the merged
+          // company; a decided one stays the record of the loser it was
+          // addressed to (the structure step moves the open ones only).
+          { entity: 'OrganizationJoinRequest', property: 'organizationId', disposition: 're_point' },
         ],
       },
       {
@@ -1086,11 +1091,7 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationTaxIdValidation', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
-          // `specs/191-membership-join-requests/` — a join request stays the record of the
-          // Organization it was addressed to, and an approval keeps where it placed the
-          // person. An open request on a merged loser can no longer be approved (its
-          // target is archived, `404`) and is left to the expiry sweep.
-          { entity: 'OrganizationJoinRequest', property: 'organizationId', disposition: 'kept' },
+          // `specs/191-membership-join-requests/` — an approval keeps where it placed the person.
           { entity: 'OrganizationJoinRequest', property: 'placementOrganizationId', disposition: 'kept' },
         ],
       },
