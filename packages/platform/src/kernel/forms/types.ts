@@ -58,10 +58,22 @@ export interface FieldSetWriter {
   readonly writes: readonly string[];
 }
 
-/** One `ctx.fieldSets` entry: the owner's own field set and its writers. */
+/** One `ctx.fieldSets` entry: the owner's own field set, its writers and its erasures. */
 export interface FieldSetRegistration {
   readonly set: FieldSetDeclaration;
   readonly writers: readonly FieldSetWriter[];
+  /**
+   * The owner's erasures of the entity (`specs/193-admin-form-extensions/`
+   * D-300.54; constitution 4.7.0 XV): Commands that remove or overwrite
+   * personal data to meet a legal or retention obligation. An erasure is never
+   * a writer, so no narrowed validation, `requiredWhen` or `writePermission`
+   * refuses it; it still runs on the Command Bus and is audited (XIII). Only
+   * the set's owner registers the set, so only the owner declares one. A
+   * declared erasure that is also a writer of the set is refused
+   * (`erasure-is-writer`). It does not count as a writer for
+   * `accepts-unenforceable`.
+   */
+  readonly erasures?: readonly { readonly action: string; readonly objectType: string }[];
 }
 
 /** One `ctx.fieldFormats` entry: a module format's server validator (FR-033). */

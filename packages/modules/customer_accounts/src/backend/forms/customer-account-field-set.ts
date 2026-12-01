@@ -19,15 +19,16 @@ import {
  * with a pure projection from its hook data to the field values. The platform's
  * field-rule check runs first in each writer's `beforeCommit` phase over that
  * projection, so a rule binds the admin, the integration port and a worker
- * alike — once the set invites one.
+ * alike.
  *
- * It invites none yet: `customer_account.anonymized`, the erasure, writes every
- * field of the set and must stay unrefusable (D-300.32, #2039). The writers are
- * registered now so that slot hooks ride on the hookable ones and so that the
- * widening, when #2039 allows it, is a change to `accepts` alone. Which Command
- * is a writer, which is ledgered and which writes no field of the set is held,
- * derived from the sources, by `customer-account-field-set.writers.test.ts`
- * (D-300.49).
+ * `customer_account.anonymized`, the retention sweep's scrub, writes every
+ * field of the set and is **not** a writer: it is declared an erasure
+ * (T128, D-300.54). Under constitution 4.7.0 XV no narrowed validation,
+ * `requiredWhen` or `writePermission` refuses an erasure the owning module
+ * declares; it stays a Command Bus write, audited. That is what lets the set
+ * invite `validation` and `writePermission`. Which Command is a writer, an
+ * erasure, ledgered or no write of the set is held, derived from the sources,
+ * by `customer-account-field-set.writers.test.ts` (D-300.49).
  *
  * The two self-registrations are writers too (D-300.33): rule-check-only,
  * skipped as buyer self-service when the storefront declares it, bound when a
@@ -101,4 +102,8 @@ export const customerAccountFieldSetRegistration: FieldSetRegistration = {
       project: registrationProjection,
     },
   ],
+  // The retention sweep's scrub (`makeAnonymizeCustomerAccountCommand`): it
+  // overwrites the e-mail and both names once a deleted account's restore
+  // window has passed. An erasure, never a writer (constitution 4.7.0 XV).
+  erasures: [{ action: 'customer_account.anonymized', objectType: 'customer_account' }],
 };
