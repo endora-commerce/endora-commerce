@@ -163,6 +163,8 @@ export const PAGE_BUILDER_FIELD_TEXT = {
   'richImage.preview': 'Chosen image',
   // The rich-text editor's full-screen mode, a dialog named for assistive technology (#1652).
   'richText.fullscreen': 'Text editor — full screen',
+  // The rich-text editor's own text box: a `role="textbox"` needs a name.
+  'richText.editor': 'Text editor',
   // The rich-text editors' toolbars (#1680): the rich text's, and the inline text's bold, italic and link.
   'richText.blockType': 'Block type',
   'richText.block.p': 'Paragraph',

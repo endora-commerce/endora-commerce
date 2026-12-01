@@ -58,12 +58,12 @@
   "devDependencies": {
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.11",
-    "@mikro-orm/decorators": "^7.2.11",
-    "@mikro-orm/migrations": "^7.2.11",
-    "@mikro-orm/postgresql": "^7.2.11",
+    "@mikro-orm/core": "^7.2.13",
+    "@mikro-orm/decorators": "^7.2.13",
+    "@mikro-orm/migrations": "^7.2.13",
+    "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.9.0",
-    "nodemailer": "^10.1.4",
+    "nodemailer": "^10.6.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }
