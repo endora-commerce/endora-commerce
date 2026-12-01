@@ -60,7 +60,9 @@ Każdą odpowiedź na pytanie „kto może” na tej stronie egzekwuje istnieją
 
 **Mechanizm.** Ustawienie zadeklarowane przez moduł, na ekranie `/settings`. Pola niestandardowe
 definiowane w czasie działania — gdy trzeba „dodać pole”. Graf statusów zamówienia. Aktywacja
-przez operatora na `/platform/modules`.
+przez operatora na `/platform/modules`. Wygląd zadeklarowanego formularza panelu — etykiety,
+położenie, pola ukryte i tylko do odczytu — na ekranie **Układ formularzy**
+(`/custom-fields/forms`).
 
 **Koszt.** Żaden. Przetrwa każdą aktualizację, bo to dane.
 
@@ -475,16 +477,45 @@ aktualizacje: D1 i D2 to dwa sposoby dodania schematu, których aktualizacja rdz
 
 ---
 
-## Zarezerwowane i celowo bez numeru: nadpisywanie wkładów modułów
+## Zadeklarowane rozszerzenia formularzy: dostosowanie formularza rdzenia {#declared-form-extensions}
 
-*Włączanie i zmiana kolejności wkładów modułu* — pozycji w strefie panelu administracyjnego, wpisu
-nawigacji, akcji palety poleceń — byłoby osobnym stopniem, poniżej stopnia 2, bo nie zmienia
-niczyjego zachowania, tylko to, co jest oferowane. **Taki stopień nie istnieje**: wkład w strefę ma
-wagę, ale nie ma flagi `enabled`, a wdrożenie nie może zmienić żadnej z tych wartości. Strefa z
-czterema wkładami jest uporządkowana wyłącznie według wag wybranych przez ich autorów.
+**Mechanizm.** Formularz panelu z rdzenia, którego właściciel deklaruje swoje pola — zestaw pól i
+jego formularze, w `@endora-commerce/contracts` — można zmieniać z zewnątrz na cztery sposoby:
+**pole slotu**, które twój moduł dodaje w zadeklarowanym punkcie zaczepienia i sam przechowuje;
+**nadpisanie pola** w `formOverrides` twojego manifestu, które zmienia etykietę, położenie, ukrywa
+albo ustawia tylko do odczytu pole rdzenia lub zaostrza jego walidację; **kontrolka wejściowa**,
+której wynik pasuje do typu wartości pola; oraz **zachowanie** (maska wprowadzania, wartość
+wyprowadzana) w twojej warstwie panelu. Każde pole podaje w `accepts`, na co pozwala. Zmiany wyglądu
+wprowadzane przez operatora biznesowego na ekranie **Układ formularzy** to ten sam mechanizm na
+stopniu 0: dane, bez wdrożenia. Pełny przewodnik to
+[Rozszerzenia formularzy panelu](./admin-form-extensions.md).
 
-Ten stopień jest tu zarezerwowany i nienumerowany, a nie wymieniony na liście, bo numerowanie
-nieistniejącego stopnia to dokładnie ten błąd, którego dotyczy powyższa korekta stopnia 3.
+**Koszt.** Powiązanie z kluczami, sekcjami i `accepts` zestawu pól, które należą do powierzchni
+kontraktu wersjonowanej przez właściciela, oraz krawędź zależności do właściciela. Kompozycja
+odrzuca nadpisanie, na które pole nie pozwala, regułę luzującą rdzeń i ukrycie pola wymaganego przez
+rdzeń, zanim zarejestruje się pierwszy moduł. Pole slotu korzysta z zapisów właściciela z hookami
+(stopień 2b), więc kosztuje tyle, co hook polecenia.
+
+**Traci.** Nic strukturalnego. Zaostrzoną regułę platforma egzekwuje przy każdym zapisie, który
+Command Bus wykonuje dla rekordu — w formularzu, API, imporcie, porcie i workerze — a typ pola w
+rdzeniu nigdy się nie zmienia. Inny typ to nowe pole obok pola rdzenia: wzorzec zastąpienia na stronie
+przewodnika.
+
+**Kto.** Pola slotów: każdy, między właścicielami. Nadpisania pola innego modułu: moduł nakładkowy
+twojego wdrożenia, w granicach `accepts`; zainstalowany pakiet tylko na podstawie zgody w twoim
+`divergence.ts`; nigdy moduł rdzenia. Tabela jest na stronie przewodnika, w części *Kto może co
+zrobić*.
+
+**Kiedy to jest odpowiedź.** Formularz ma oferować pole, które przechowuje twój moduł, wyglądać
+inaczej, wymagać mniej albo trzymać wartość ostrzejszej reguły — przy każdej ścieżce zapisu, nie
+tylko w formularzu. W raporcie rozbieżności nadpisanie to wpis `form-override` na stopniu 2: `accepts`
+pola jest zaproszeniem właściciela, tak jak akcja z hookami.
+
+**Nadal nie jest stopniem: włączanie i zmiana kolejności wkładów.** Wyłączanie albo zmiana
+kolejności wkładów w strefę panelu, wpisu nawigacji albo akcji palety poleceń nie istnieje: wkład w
+strefę ma wagę, ale nie ma flagi `enabled`, a wdrożenie nie może zmienić żadnej z tych wartości. Nie
+ma numeru, bo numerowanie nieistniejącego stopnia to dokładnie ten błąd, którego dotyczy powyższa
+korekta stopnia 3.
 
 ---
 

@@ -46,6 +46,7 @@ const sidebars = {
         'architecture/contract-surface',
         'architecture/schema-extensions',
         'architecture/side-table-extensions',
+        'architecture/admin-form-extensions',
         'architecture/permissions',
         'architecture/pim-connector',
       ],

@@ -1,8 +1,8 @@
-# Admin surfaces a module owns — permissions, the command palette and zone-panel saves
+# Admin surfaces a module owns — permissions, the command palette, zone-panel saves and form extensions
 
 **Open this before adding or changing an admin permission code, a route gated by
-`requireAdmin(...)`, a command-palette action, an AppShell nav entry, or a zone host or zone
-panel that writes.** One of the bodies
+`requireAdmin(...)`, a command-palette action, an AppShell nav entry, a zone host or zone
+panel that writes, or a core admin form that adopts a declared form.** One of the bodies
 `AGENTS.md` routes to; it is the single home for these rules, so never restate them in
 `AGENTS.md` or in a tool-specific pointer file.
 
@@ -232,6 +232,73 @@ read-only lists) needs no session, and a zone of such a host carries no handle.
 7. **Tests.** An adopting host's test registers a test-only participant from a module of its own
    and proves it joins the count, the order and the partial-failure retry with no host change
    (spec 180 SC-006).
+
+## Form extensions — adopting a declared form
+
+**A core admin form that other modules may extend declares its fields, registers every writer of
+them, and renders through the admin kit.** Provenance: `specs/193-admin-form-extensions/`
+(FR-001 – FR-016, FR-041, FR-080 – FR-083, FR-113; constitution XV, *Core forms*); the contracts
+are `contracts/form-field-declaration.md`, `field-rules.md` and `field-slots.md` there. The
+published guide is `docs/docs/architecture/admin-form-extensions.md`. A form is adopted in full or
+not at all: a host that renders a declared form owes every item below in the merge request that
+first renders it, and a field set that invites a server-enforced kind owes items 3 and 4 before
+any field accepts one.
+
+1. **Declare in contracts.** The field set and its forms go in
+   `packages/contracts/src/<host>-form.ts` with `defineFieldSet` and `defineAdminForm`, beside the
+   host's body schemas. The field set's id is the record its owner writes (the `objectType` of its
+   Commands), a form id is `<fieldSetId>.<form>`, and field keys are the write contract's names.
+   `required` means the create must carry a value: a nullable key, an array with no minimum, a key
+   the create defaults and a family member are not required. `accepts` starts as small as the
+   host can honour and widens later (it is `stable`, `write`, in `contract-surface.md`); list in
+   `systemValues` every fixed value a system path of yours writes. Each id and key is contract
+   surface from the release that ships it.
+2. **Declare in the manifests.** The owner lists the set in `fieldSets`. The module whose screen
+   renders a form lists it in `adminForms`, in the merge request that first renders it, and depends
+   on the field set's owner — `check:admin-forms` refuses a rendered form no manifest lists
+   (`undeclared-form`) and a listed form nothing renders (`unrendered-form`).
+3. **Register every writer.** `ctx.fieldSets([{ set, writers }])` from the owner's backend lists
+   every Command the bus runs that writes a field of the set, with a pure `project` from its hook
+   data to `{ before, after }` or `{ after, changed }` and the keys it `writes`: a hookable action
+   offering `beforeCommit`, or, for any other Command, a `ruleCheckOnly` writer that supplies
+   `hookData`. A per-record write that a stored-revert undo reverses never runs under a hookable
+   action (176 §6); register it rule-check-only. A create's `changed` names only what the actor
+   chose, so a derived or fixed value never meets `writePermission`. A writer of scoped values is
+   `scoped` and projects one entry per scope it saves. A field that accepts `validation`,
+   `requiredWhen` or `writePermission` must be projected by every writer that lists it
+   (`accepts-unenforceable` refuses a field **no** writer lists).
+4. **Hold completeness with a derived writer test.** In the owner's package, beside the
+   registration, a test collects every action the owner's sources hand the bus — object literals
+   with `action`, the first argument of its audited-write helpers, parameter-borne actions through
+   their call sites, both branches of a ternary — and every published port method whose first
+   parameter is an `EntityManager`, fails on one it cannot resolve, and classifies each as a
+   registered writer, ledgered with a reason, or no write of the set, with a reason; staleness is
+   checked against the full set, and zero collected fails (D-300.49). The five shipped instances are
+   the precedent (`*-writer-completeness.test.ts`, `product-writers.test.ts`,
+   `customer-account-field-set.writers.test.ts`). Beside it, `expectFieldSetMatchesSchemas` and
+   `expectFieldSetWriters` from `@endora-commerce/test-kit/forms`.
+5. **Carry `extensions` on every admin route that runs a writer.** Its body accepts an optional
+   `extensions` object (at most 8 module keys) and forwards it to the Command, which answers a key
+   no present hook module claims with `422 COMMAND_EXTENSION_UNCLAIMED`. A published port that
+   reaches the Command forwards `options.extensions` the same way. The admin detail read **and**
+   the write's answer serve `?extensions=<moduleId>[,…]`. A body that keeps custom-field values flat
+   beside its own keys reserves the key `extensions` for that entity first (D-300.56).
+6. **Render through the kit.** `useDeclaredForm({ form, … })`, `<DeclaredFormProvider form declared>`
+   and a `DeclaredFormSection` per section, wrapping the host's own renderers rather than replacing
+   them; the host's existing tests pass unedited, or the merge request names each one that asserted
+   the old behaviour. Slot values ride in the host's one request and are not save-session
+   participants (§ *Zone-panel editors save once*, item 3). A host whose facts each save on their
+   own uses `slotSave: { mode: 'inline', save }` instead, and its write takes the row lock and
+   advances its concurrency token on every write, an `extensions`-only one included, and re-reads
+   with `?extensions=` after a `409`.
+7. **Say who is a buyer.** A storefront Command that writes the set as the buyer's own declares
+   `buyerSelfService: true` and is listed in its module's manifest `buyerSelfServiceActions`, and
+   a caller that passes the flag on a port does so only for a buyer; `buyer-self-service-inventory.test.ts`
+   lists every source that sets it.
+8. **Before the merge request.** `check:admin-forms`, `check:divergence`, `composer:generate` and
+   `manifests:generate` with no diff, the permission inventory for any owner-declared
+   `writePermission` code, and the owner's module page saying which fields accept what. For the
+   product editor, `scripts/check-paid-admin-layers.sh` as `check-inventory.md` describes it.
 
 ## The generated admin registry conflicts, and is regenerated rather than merged
 
