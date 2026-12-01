@@ -153,8 +153,12 @@ run(ctx):
   - An organization with no evaluation shows "No automatic evaluation".
   - Every enum value is rendered through `defineEnumLabels` (`specs/conventions/module-i18n.md`).
 - **Palette.** The `organizations` manifest gains the action `open-moderation-queue`:
-  `targetRoute: '/organizations?status=pending_verification'`, `requiredPermission:
-  'customers:read'`, with `labelKey`, `descriptionKey` and `keywordsKey` in both bundles.
+  `targetRoute: '/organizations/moderation'`, `requiredPermission: 'customers:read'`, with
+  `labelKey`, `descriptionKey` and `keywordsKey` in both bundles. *Amended 2026-12-01 (plan risk
+  R-b):* a `targetRoute` takes no query string (`packages/contracts/src/admin-actions.ts`, and
+  `specs/conventions/module-admin-surfaces.md`, "Deep-link actions need an actual route"), so the
+  action opens its own static route, which renders the list with `initialStatus:
+  'pending_verification'`. `/organizations?status=pending_verification` still works as a deep link.
 
 ## 6. Behaviour with no contributed rule (FR-045)
 
