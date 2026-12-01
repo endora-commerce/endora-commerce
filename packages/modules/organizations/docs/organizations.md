@@ -426,7 +426,10 @@ registry lookup resolves after an administrator's retry — that second
 evaluation is recorded and applied only when at least one contributed rule
 takes part, so with none a resolved lookup changes nothing, as before.
 Otherwise the setting alone would approve an Organization registered under
-`manual` once the setting became `auto`.
+`manual` once the setting became `auto`. When a contributed rule does take
+part, the re-evaluation is a fresh decision under the **current** setting: an
+Organization still pending from `manual` can then be approved if the setting is
+now `auto` and no rule holds — for instance when your rule always approves.
 
 - **The default rule is the setting.** `auto` approves (reason `mode_auto`),
   `manual` holds (`mode_manual`), and a setting that cannot be read holds

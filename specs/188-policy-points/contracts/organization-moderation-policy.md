@@ -104,6 +104,11 @@ moderation policy', …)`.
    contributed rule nothing changes, and before WP-B a resolved lookup never approved anything; the
    default rule alone would approve an organization registered under `manual` once the setting
    became `auto`. Read off the trace, so the platform's evaluator surface is unchanged.
+   *Owner ruling (2026-12-01):* "took part" is not "read the lookup". When a contributed rule takes
+   part, the whole point is evaluated under the **current** setting, so an Organization registered
+   under `manual` and still pending can be approved after the setting became `auto` (for instance
+   when the contributed rule always approves). This is accepted, not a defect: the deployment
+   contributed that rule, and US4 defines re-evaluation as a fresh decision.
 4. Run `organization.moderation.record_evaluation` on the Command Bus (§4). Its actor is `system`,
    the ambient actor of the system scope above.
 

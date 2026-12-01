@@ -424,7 +424,10 @@ odroczone (`deferred`) sprawdzenie w rejestrze organizacji czekającej na weryfi
 po ponowieniu przez administratora — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
 bierze w niej udział co najmniej jedna dodana reguła, więc bez nich rozstrzygnięte sprawdzenie, jak
 dotąd, niczego nie zmienia. Inaczej samo ustawienie zatwierdziłoby organizację zarejestrowaną w
-trybie `manual`, gdy ustawienie zmieniło się na `auto`.
+trybie `manual`, gdy ustawienie zmieniło się na `auto`. Gdy dodana reguła bierze udział, ponowna
+ocena jest nową decyzją według **bieżącego** ustawienia: organizacja wciąż czekająca z trybu
+`manual` może wtedy zostać zatwierdzona, jeśli ustawienie to teraz `auto`, a żadna reguła nie
+wstrzymuje — na przykład gdy twoja reguła zawsze zatwierdza.
 
 - **Domyślną regułą jest ustawienie.** `auto` zatwierdza (powód `mode_auto`), `manual` wstrzymuje
   (`mode_manual`), a ustawienie, którego nie da się odczytać, wstrzymuje (`default_unreadable`).
