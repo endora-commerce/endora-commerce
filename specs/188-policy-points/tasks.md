@@ -359,6 +359,15 @@ it is a separate issue (to be filed, D-295 item 7).
 - [x] T059 [US4] Add `ctx.subscribe('organization.tax_id_validation.resolved.v1', …)` in
   `packages/modules/organizations/src/backend/index.ts`. It calls the same reactor with trigger
   `registry_lookup_resolved`.
+- [x] T059a [US4] Review fix (PR #2108, FR-045): re-evaluation on a resolved lookup records and
+  applies a decision **only when a contributed rule takes part** — a trace entry other than the
+  owner's `default` that is not `skipped-absent`. With none, the reactor writes nothing, exactly as
+  before WP-B; otherwise `auto` set after a `manual` registration would approve on a retry. — In
+  `evaluateOrganizationModeration` (`contracts/organization-moderation-policy.md` §3 step 3a), read
+  off the trace so no platform surface changed. Tests: the integration case *a deferred lookup
+  resolving later under auto approves nothing and records nothing* (no fixture; failed before the
+  fix with the Organization `active`), and the reactor unit cases for default-only, contributed but
+  switched off, and contributed; T057 above still re-evaluates with the fixture's rule.
 
 ## Phase 10: WP-B polish (MR-2)
 

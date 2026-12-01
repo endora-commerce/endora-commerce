@@ -102,7 +102,7 @@ correction to the value already stored), `organization.tax_id_validation.resolve
 organizationId, outcome }` — emitted after a tax-ID validation when the
 Organization's previous outcome was `deferred`, the new one is not, and the
 Organization is still pending; this module's own subscriber evaluates the
-moderation policy again on it).
+moderation policy again on it when at least one contributed rule takes part).
 
 ## Extension points
 
@@ -422,7 +422,11 @@ Whether a new Organization is approved automatically is a **policy point**,
 `organizations.moderation` (`specs/188-policy-points/`; the mechanism is
 described in *Policy points* in the kernel guide). It is evaluated after a
 self-registration commits, and again when a pending Organization's `deferred`
-registry lookup resolves after an administrator's retry.
+registry lookup resolves after an administrator's retry — that second
+evaluation is recorded and applied only when at least one contributed rule
+takes part, so with none a resolved lookup changes nothing, as before.
+Otherwise the setting alone would approve an Organization registered under
+`manual` once the setting became `auto`.
 
 - **The default rule is the setting.** `auto` approves (reason `mode_auto`),
   `manual` holds (`mode_manual`), and a setting that cannot be read holds
@@ -437,7 +441,9 @@ registry lookup resolves after an administrator's retry.
   operator's decision, as before.
 - **A failing rule holds.** A rule that throws, takes longer than its 5-second
   budget, or answers outside its contract counts as `hold`, with the reason
-  `participant_failed` naming the rule.
+  `participant_failed` naming the rule. The evaluation runs before the
+  storefront registration answers, so a slow rule can add up to its 5-second
+  budget to the registration.
 - **`manual` never approves.** Because hold wins and `manual` holds, no
   contributed rule can approve an Organization under `manual`. To approve
   automatically *with exceptions*, set `auto` and write each exception as a

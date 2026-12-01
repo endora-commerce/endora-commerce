@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   isUuidShape,
+  POLICY_DEFAULT_PARTICIPANT_ID,
   type CustomerAccountReadPort,
   type ModerationInputDigest,
   type OrganizationModerationDecision,
@@ -97,7 +98,9 @@ async function firstAccountEmailDomain(deps: ModerationReactorDeps, organization
  * 3. Evaluate outside any transaction, so a rule calling an ERP within its
  *    5 s budget holds none open. A refused decision is logged and nothing is
  *    written: the Organization stays pending, which is fail-safe.
- * 4. Run the record Command, which applies the decision only if the
+ * 4. On the `registry_lookup_resolved` trigger, stop unless a contributed
+ *    rule took part — see {@link contributedRuleTookPart}.
+ * 5. Run the record Command, which applies the decision only if the
  *    Organization is still pending at that version (FR-039).
  */
 export async function evaluateOrganizationModeration(
@@ -150,6 +153,17 @@ export async function evaluateOrganizationModeration(
     return null;
   }
 
+  // FR-045: with no contributed rule nothing changes, and before WP-B a
+  // resolved registry lookup never approved anything. The default rule alone
+  // is the moderation setting, which the registration already applied; read
+  // again here it would approve an Organization registered under `manual`
+  // the moment the setting became `auto` and an administrator re-ran the
+  // lookup. So a resolved lookup is acted on only when a contributed rule —
+  // the thing that can read the lookup — decided or failed.
+  if (trigger === 'registry_lookup_resolved' && !contributedRuleTookPart(evaluation.trace, POINT_OWNER)) {
+    return null;
+  }
+
   return deps.commandBus.run(
     makeRecordModerationEvaluationCommand({
       organizationId: org.id,
@@ -159,5 +173,27 @@ export async function evaluateOrganizationModeration(
       trace: evaluation.trace,
       inputDigest,
     }),
+  );
+}
+
+/** The module that owns `organizations.moderation`, and so its default rule. */
+const POINT_OWNER = 'organizations';
+
+/**
+ * Whether any rule other than the owner's default decided or failed in this
+ * evaluation. A contributed rule whose module is switched off is
+ * `skipped-absent` and does not count: off behaves as if never installed
+ * (Principle XVII). Read off the trace, so the platform's published
+ * evaluator surface is unchanged; with no contributed rule the evaluation
+ * ran the default rule only, which reads the setting and writes nothing.
+ */
+function contributedRuleTookPart(
+  trace: ReadonlyArray<{ readonly moduleId: string; readonly participantId: string; readonly outcome: string }>,
+  ownerModuleId: string,
+): boolean {
+  return trace.some(
+    (entry) =>
+      !(entry.moduleId === ownerModuleId && entry.participantId === POLICY_DEFAULT_PARTICIPANT_ID) &&
+      entry.outcome !== 'skipped-absent',
   );
 }

@@ -134,8 +134,12 @@ export class OrganizationModerationService {
    * contributed rule `auto` still approves — through the approve Command, now
    * as a child of `organization.moderation.record_evaluation`, with the source
    * `organizations.moderation` — and `manual` still holds (FR-045). Either
-   * way the evaluation is recorded. Returns `null` when nothing was evaluated:
-   * the Organization is missing or not pending, or the decision was refused.
+   * way the evaluation is recorded. A resolved lookup is acted on only when a
+   * contributed rule took part: the default rule alone is not applied again,
+   * so a lookup resolving never approves where it did not before WP-B.
+   * Returns `null` when nothing was recorded: the Organization is missing or
+   * not pending, the decision was refused, or a resolved lookup met no
+   * contributed rule.
    */
   async evaluateModeration(
     organizationId: string,

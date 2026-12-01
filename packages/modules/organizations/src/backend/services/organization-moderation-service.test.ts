@@ -77,6 +77,9 @@ interface ReactorHarnessOptions {
   readonly mode?: 'auto' | 'manual';
   readonly members?: ReadonlyArray<{ email: string; organizationRoleId: string | null }>;
   readonly channels?: readonly string[];
+  /** Contributed rules beside the default; `present` false means their module is switched off. */
+  readonly contributed?: readonly ('approve' | 'hold')[];
+  readonly contributedPresent?: boolean;
 }
 
 function reactor(options: ReactorHarnessOptions = {}) {
@@ -106,7 +109,19 @@ function reactor(options: ReactorHarnessOptions = {}) {
     pointId: point.id,
     evaluate: async (input) => {
       evaluated.push(input);
-      return evaluatePolicyPointForTest(point, { default: moderationDefaultRule(async () => options.mode ?? 'manual') }, input);
+      return evaluatePolicyPointForTest(
+        point,
+        {
+          default: moderationDefaultRule(async () => options.mode ?? 'manual'),
+          participants: (options.contributed ?? []).map((verdict, index) => ({
+            moduleId: `contributor_${index}`,
+            declaration: { point: point.id, id: 'rule', reasonCodes: [`rule_${verdict}`], reason: 'A unit-test rule.' },
+            decide: () => ({ verdict, reasonCode: `rule_${verdict}` }),
+          })),
+          ...(options.contributedPresent === false ? { isPresent: (moduleId: string) => !moduleId.startsWith('contributor_') } : {}),
+        },
+        input,
+      );
     },
   };
   const commands: Array<Command<unknown>> = [];
@@ -172,13 +187,13 @@ describe('the moderation reactor (188 T039, FR-031, FR-035)', () => {
 
   it('records the decision with the version it read, the trigger and a codes-only digest', async () => {
     const h = reactor({ mode: 'auto' });
-    await h.run('registry_lookup_resolved');
+    await h.run('registered');
     expect(h.commands).toHaveLength(1);
     const [recorded] = await h.recorded();
     expect(recorded).toMatchObject({
       organizationId: ORG,
       organizationVersion: 5,
-      trigger: 'registry_lookup_resolved',
+      trigger: 'registered',
       verdict: 'approve',
       reasons: [{ moduleId: 'organizations', participantId: 'default', code: 'mode_auto', codeOwner: 'organizations' }],
       inputDigest: { country: 'PL', registryLookupOutcome: 'validated', registryProvider: 'mf_pl', isPersonal: false },
@@ -199,5 +214,38 @@ describe('the moderation reactor (188 T039, FR-031, FR-035)', () => {
       expect(h.evaluated).toEqual([]);
       expect(h.commands).toEqual([]);
     }
+  });
+});
+
+/**
+ * FR-045 — with no contributed rule nothing changes, and before WP-B a
+ * resolved registry lookup never approved anything. So the resolved-lookup
+ * trigger records and applies a decision only when a contributed rule took
+ * part; the default rule alone (the moderation setting) is not re-applied.
+ */
+describe('the resolved-lookup trigger needs a contributed rule (188 T057, FR-036, FR-045)', () => {
+  it('with only the default rule, under auto, records nothing and approves nothing', async () => {
+    const h = reactor({ mode: 'auto' });
+    expect(await h.run('registry_lookup_resolved')).toBeNull();
+    expect(h.commands).toEqual([]);
+  });
+
+  it('with every contributed rule switched off, records nothing (XVII)', async () => {
+    const h = reactor({ mode: 'auto', contributed: ['approve'], contributedPresent: false });
+    expect(await h.run('registry_lookup_resolved')).toBeNull();
+    expect(h.commands).toEqual([]);
+  });
+
+  it('with a contributed rule taking part, records the re-evaluation', async () => {
+    const h = reactor({ mode: 'auto', contributed: ['approve'] });
+    await h.run('registry_lookup_resolved');
+    expect(h.commands).toHaveLength(1);
+    expect((await h.recorded())[0]).toMatchObject({ trigger: 'registry_lookup_resolved', verdict: 'approve' });
+  });
+
+  it('the registration trigger still records the default rule alone', async () => {
+    const h = reactor({ mode: 'auto' });
+    await h.run('registered');
+    expect(h.commands).toHaveLength(1);
   });
 });

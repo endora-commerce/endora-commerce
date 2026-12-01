@@ -181,6 +181,50 @@ describe('organization moderation policy — no contributed rule (188 T041)', ()
     expect(await h.em().fork().count(EmailDelivery, { messageId: { $like: `organization.approved.${organizationId}.%` } })).toBe(0);
   });
 
+  it('a deferred lookup resolving later under auto approves nothing and records nothing (FR-045, T057)', async () => {
+    // Registered under `manual` with a deferred registry lookup; the harness's
+    // fake answers `validated` for a tax ID ending in 00000.
+    await setModerationMode(h, 'manual');
+    const em = h.em().fork();
+    const stamp = `${String(Date.now()).slice(-6)}${(registrationSeq++).toString().padStart(2, '0')}`;
+    const organization = em.create(Organization, {
+      name: `Moderation 188 resolved ${stamp}`,
+      taxId: `PL9${stamp}00000`,
+      vatStatus: 'vat_payer',
+      registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+      vatValidationOutcome: 'deferred',
+      vatValidationProvider: 'vies',
+      vatValidatedAt: new Date(),
+    });
+    await em.persist(organization).flush();
+    h.eventBus.emit('organization.registered.v1' as never, {
+      eventId: crypto.randomUUID(),
+      occurredAt: new Date().toISOString(),
+      organizationId: organization.id,
+    } as never);
+    await expect.poll(async () => (await evaluationRows(h, organization.id)).length).toBe(1);
+
+    // The setting becomes `auto`, then an administrator re-runs the lookup and it resolves.
+    await setModerationMode(h, 'auto');
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/organizations/${organization.id}/vat-validations`,
+      cookies: ADMIN,
+      payload: { providerHint: 'vies' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    // A re-evaluation would have been dispatched by the route's own request; one more round trip settles it.
+    const settle = await h.app.inject({ method: 'GET', url: `/api/v1/admin/organizations/${organization.id}`, cookies: ADMIN });
+    expect(settle.statusCode, settle.body).toBe(200);
+
+    expect((await h.em().fork().findOneOrFail(Organization, { id: organization.id })).vatValidationOutcome).toBe('validated');
+    expect(await statusOf(h, organization.id)).toBe('pending_verification');
+    expect(await evaluationRows(h, organization.id)).toHaveLength(1);
+    const actions = (await auditEntries(h, organization.id)).map((entry) => entry.action);
+    expect(actions.filter((action) => action === 'organization.moderation.record_evaluation')).toHaveLength(1);
+    expect(actions).not.toContain('organization.approved');
+  });
+
   it('rejects nothing under either setting (SC-005)', async () => {
     const created: string[] = [];
     for (const mode of ['auto', 'manual'] as const) {

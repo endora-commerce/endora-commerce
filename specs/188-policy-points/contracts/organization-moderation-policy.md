@@ -98,6 +98,12 @@ moderation policy', …)`.
    participant failure here, because the point declares a substitute. It can be raised by
    `decision-refused`. If it is, log `organizations.moderation.evaluation_refused` with the trace's
    codes, write nothing and return. The organization stays pending, which is fail-safe.
+3a. On trigger `registry_lookup_resolved`, return without writing anything unless at least one
+   contributed rule took part: a trace entry other than the owner's `default` whose outcome is not
+   `skipped-absent` (a switched-off module's rule does not count, Principle XVII). FR-045: with no
+   contributed rule nothing changes, and before WP-B a resolved lookup never approved anything; the
+   default rule alone would approve an organization registered under `manual` once the setting
+   became `auto`. Read off the trace, so the platform's evaluator surface is unchanged.
 4. Run `organization.moderation.record_evaluation` on the Command Bus (§4). Its actor is `system`,
    the ambient actor of the system scope above.
 

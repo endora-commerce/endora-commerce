@@ -99,7 +99,8 @@ zatwierdzeniu korekty NIP, i nie dla korekty na wartość, która jest już zapi
 `organization.tax_id_validation.resolved.v1` (`OrganizationTaxIdValidationResolvedEvent`:
 `{ eventId, occurredAt, organizationId, outcome }` — wysyłane po walidacji NIP, gdy poprzedni wynik
 organizacji był `deferred`, nowy nie jest, a organizacja nadal czeka na weryfikację; subskrybent
-tego modułu ponownie ocenia na nim politykę moderacji).
+tego modułu ponownie ocenia na nim politykę moderacji, gdy bierze w niej udział co najmniej jedna
+dodana reguła).
 
 ## Punkty rozszerzenia
 
@@ -420,7 +421,10 @@ To, czy nowa organizacja zostaje zatwierdzona automatycznie, jest **punktem poli
 `organizations.moderation` (`specs/188-policy-points/`; mechanizm opisuje sekcja *Punkty polityki*
 w przewodniku po jądrze). Jest oceniany po zatwierdzeniu samodzielnej rejestracji i ponownie, gdy
 odroczone (`deferred`) sprawdzenie w rejestrze organizacji czekającej na weryfikację rozstrzygnie się
-po ponowieniu przez administratora.
+po ponowieniu przez administratora — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
+bierze w niej udział co najmniej jedna dodana reguła, więc bez nich rozstrzygnięte sprawdzenie, jak
+dotąd, niczego nie zmienia. Inaczej samo ustawienie zatwierdziłoby organizację zarejestrowaną w
+trybie `manual`, gdy ustawienie zmieniło się na `auto`.
 
 - **Domyślną regułą jest ustawienie.** `auto` zatwierdza (powód `mode_auto`), `manual` wstrzymuje
   (`mode_manual`), a ustawienie, którego nie da się odczytać, wstrzymuje (`default_unreadable`).
@@ -433,7 +437,8 @@ po ponowieniu przez administratora.
 - **Nic nie odrzuca.** Werdykt `reject` nie istnieje. Odrzucenie jest, jak dotąd, decyzją operatora.
 - **Reguła, która zawiodła, wstrzymuje.** Reguła, która rzuci wyjątek, przekroczy swój 5-sekundowy
   limit czasu albo odpowie niezgodnie z kontraktem, liczy się jako `hold`, z powodem
-  `participant_failed` wskazującym tę regułę.
+  `participant_failed` wskazującym tę regułę. Ocena odbywa się, zanim rejestracja w sklepie
+  odpowie, więc wolna reguła może wydłużyć rejestrację o swój limit, do 5 sekund.
 - **`manual` nigdy nie zatwierdza.** Ponieważ wstrzymanie wygrywa, a `manual` wstrzymuje, żadna
   dodana reguła nie zatwierdzi organizacji w trybie `manual`. Aby zatwierdzać automatycznie *z
   wyjątkami*, ustaw `auto` i zapisz każdy wyjątek jako regułę, która wstrzymuje. Reguła, która
