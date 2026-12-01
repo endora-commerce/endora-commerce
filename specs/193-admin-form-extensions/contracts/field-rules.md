@@ -73,7 +73,8 @@ fieldSets(entries: readonly {
     namespace. A module lists every rule-check-only action it runs: `organizations` lists
     `organization.merge.finalize`, `organization.personal.provision` and `organization.update`;
     `customer_accounts` lists `customer_account.register_standalone` and
-    `customer_account.register_social`; `catalog` lists `product.bulk_update.item`.
+    `customer_account.register_social`; `catalog` lists `product.bulk_update.item`,
+    `product.duplicate`, `product.scoped_values.copy_to_channels` and `product.url_keys.update`.
     `defineModuleManifest` refuses an action listed twice in one manifest, or listed there and in
     the same manifest's `hookableActions`.
   - **Fallback.** An action no manifest lists belongs to the module that declares hookable actions

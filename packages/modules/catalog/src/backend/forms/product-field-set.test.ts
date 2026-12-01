@@ -439,6 +439,11 @@ describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
   it('lists exactly the rule-check-only writers this module registers', () => {
     const ruleCheckOnly = productFieldSetRegistration.writers.filter((writer) => writer.ruleCheckOnly === true).map((writer) => writer.on.action);
     expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
-    expect(manifest.ruleCheckActions).toEqual(['product.bulk_update.item']);
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([
+      'product.bulk_update.item',
+      'product.duplicate',
+      'product.scoped_values.copy_to_channels',
+      'product.url_keys.update',
+    ]);
   });
 });

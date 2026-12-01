@@ -1045,8 +1045,10 @@ export const manifest = defineModuleManifest({
    */
   hookableActions: Object.values(PRODUCT_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
-  // bulk edit's per-product write, a rule-check-only writer of the product set.
-  ruleCheckActions: ['product.bulk_update.item'],
+  // rule-check-only writers of the product set: the bulk edit's per-product
+  // write, the duplicate, the copy of scoped values to channels and the URL
+  // key update.
+  ruleCheckActions: ['product.bulk_update.item', 'product.duplicate', 'product.scoped_values.copy_to_channels', 'product.url_keys.update'],
   /**
    * `specs/193-admin-form-extensions/` WP-P1 (FR-120, R-23) — the product field
    * set: the backend registers its writers with `ctx.fieldSets` (the four
