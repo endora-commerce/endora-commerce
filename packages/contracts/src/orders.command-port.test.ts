@@ -19,7 +19,7 @@ import type {
  * port's published shape: one method per operation of
  * `contracts/order-command-port.md`, each ending in the aggregate ports'
  * options; `place` is not declared yet (US11, issue #1887). The read the
- * deprecated `orderTransitionPort` carried moves to the read port, and the
+ * removed `orderTransitionPort` carried moves to the read port, and the
  * record carries the payer.
  */
 describe('OrderCommandPort (186 US4)', () => {

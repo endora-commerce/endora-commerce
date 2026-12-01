@@ -615,7 +615,7 @@ export async function registerOrganizationsAdminRoutes(
       // changes and the custom-field merge on one transaction, with the one
       // audit entry this edit has always recorded — naming what changed, never
       // a value (D-288, #470 O-2). The merge is the step
-      // `organizationCustomFieldWritePort` runs, so the two writes of the bag
+      // `organizationCommandPort.setCustomFieldValues` runs, so the two writes of the bag
       // cannot drift. Feature 055 — the value service only validates; this
       // module owns the write (Principle XIV).
       const valueService = customFieldValues;

@@ -99,21 +99,3 @@ obejmuje już tylko progi globalne i progi produktów.
 Treści strony kategorii (ma własny ekran), importu kategorii (import zbiorczy),
 przypisywania produktów do kategorii (to edycja produktu) ani kanałów sprzedaży
 kategorii poza domyślnym nadawanym przy tworzeniu.
-
-## Wcześniejszy port
-
-`catalogCategoryWritePort` jest **przestarzały od wersji 0.113.0** i zostanie
-usunięty w jednej z kolejnych wersji. Każda metoda nadal działa i zapisuje te
-same wpisy:
-
-| Stare wywołanie | Nowe wywołanie |
-| --- | --- |
-| `catalogCategoryWritePort.listAll()` | `catalogCategoryReadPort.listAll({ liveOnly: true })` |
-| `catalogCategoryWritePort.create(input)` | `catalogCategoryCommandPort.create(input, options?)` |
-| `catalogCategoryWritePort.update(id, input)` | `catalogCategoryCommandPort.update(id, input, options?)` |
-| `catalogCategoryWritePort.setInventoryThresholds(id, patch)` | `catalogCategoryCommandPort.setInventoryThresholds(id, patch, options?)` |
-
-Dwie różnice przy przejściu: nowe `create` i `update` sprawdzają dane wejściowe
-według reguł punktu końcowego panelu, czego stare metody nie robiły; a od wersji
-0.113.0 zmiana progów jest zapisywana jako `category.inventory_thresholds.set`,
-niezależnie od portu.

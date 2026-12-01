@@ -11,15 +11,14 @@ import {
   type CatalogAttributeCommandAdmin,
   type CatalogProductCommandAdmin,
 } from './catalog-command-ports.js';
-import { createCatalogProductScopeWritePort, createCatalogProductWritePort } from './catalog-write-ports.js';
 
 /**
  * `specs/186-aggregate-ports/` T071–T074 (issue #1825) — what the two catalog
  * aggregate ports add to the service methods the admin routes call, without a
  * database: `source` refused before anything runs, the caller's options handed
  * to the service method as the Command's caller options, `expectedVersion` as
- * the editor version the `PATCH` takes, the scoped write's Command and its
- * call-level refusals, and the deprecated ports delegating. The writes
+ * the editor version the `PATCH` takes, and the scoped write's Command and its
+ * call-level refusals. The writes
  * themselves are `[PG]`: `backend/test/contract/catalog/catalog-product-command-port.test.ts`.
  */
 const P1 = '00000000-0000-4000-8000-0000000000a1';
@@ -208,93 +207,5 @@ describe('catalogAttributeCommandPort — the attribute routes’ service method
 
     await expect(port.delete('color', { source: 'X' })).rejects.toMatchObject({ statusCode: 422 });
     expect(calls['deleteAttribute']).toHaveLength(1);
-  });
-});
-
-describe('the deprecated ports delegate (0.113.0)', () => {
-  function fakePorts() {
-    const products = {
-      create: vi.fn(async () => ({ id: P1 })),
-      update: vi.fn(async () => ({ id: P1 })),
-      createVariant: vi.fn(async () => ({ id: V1 })),
-      updateVariant: vi.fn(async () => ({ id: V1 })),
-      deleteVariant: vi.fn(async () => undefined),
-      applyScopedValues: vi.fn(async () => ({ applied: 1, refused: [], urlKeys: [] })),
-    } as unknown as CatalogProductCommandPort;
-    const attributes = {
-      create: vi.fn(async () => ({ id: 'a' })),
-      update: vi.fn(async () => ({ id: 'a' })),
-      addOption: vi.fn(async () => ({ id: 'o' })),
-      updateOption: vi.fn(async () => ({ id: 'o' })),
-    } as unknown as CatalogAttributeCommandPort;
-    return { products, attributes };
-  }
-
-  it('catalogProductWritePort: each write is the command port’s, the version moved into the options', async () => {
-    const { products, attributes } = fakePorts();
-    const port = createCatalogProductWritePort({
-      products: () => products,
-      attributes: () => attributes,
-      attributeReads: () => ({ listAttributes: async () => [], listAttributesByFlag: async () => [] }),
-    });
-    await port.createProduct({ sku: 'S' } as never, { actorAdminUserId: 'ignored' });
-    await port.updateProduct(P1, { name: 'N', version: '12' });
-    await port.updateProduct(P1, { name: 'M' });
-    await port.createVariant(P1, { sku: 'V' } as never);
-    await port.updateVariant(P1, V1, { stockLevel: 2 });
-    await port.deleteVariant(P1, V1);
-    await port.createAttribute({ key: 'k' } as never);
-    await port.updateAttributeByIdOrKey('k', { isSearchable: true } as never);
-    await port.addAttributeOption('k', { value: 'v', labelDefault: 'V' });
-    await port.patchAttributeOption('o', { sortOrder: 2 });
-
-    expect(products.create).toHaveBeenCalledWith({ sku: 'S' });
-    expect(products.update).toHaveBeenNthCalledWith(1, P1, { name: 'N' }, { expectedVersion: 12 });
-    expect(products.update).toHaveBeenNthCalledWith(2, P1, { name: 'M' }, {});
-    expect(products.createVariant).toHaveBeenCalledWith(P1, { sku: 'V' });
-    expect(products.updateVariant).toHaveBeenCalledWith(P1, V1, { stockLevel: 2 });
-    expect(products.deleteVariant).toHaveBeenCalledWith(P1, V1);
-    expect(attributes.create).toHaveBeenCalledWith({ key: 'k' });
-    expect(attributes.update).toHaveBeenCalledWith('k', { isSearchable: true });
-    expect(attributes.addOption).toHaveBeenCalledWith('k', { value: 'v', labelDefault: 'V' });
-    expect(attributes.updateOption).toHaveBeenCalledWith('o', { sortOrder: 2 });
-  });
-
-  it('catalogProductWritePort.updateProduct: a malformed version token is refused 422, nothing written', async () => {
-    const { admin, calls } = productAdmin();
-    const products = productPort(admin);
-    const port = createCatalogProductWritePort({
-      products: () => products,
-      attributes: () => ({}) as never,
-      attributeReads: () => ({ listAttributes: async () => [], listAttributesByFlag: async () => [] }),
-    });
-    for (const version of ['', '0x1F', ' 7 ', '1e3', '-1']) {
-      await expect(port.updateProduct(P1, { name: 'N', version } as never), version).rejects.toMatchObject({
-        statusCode: 422,
-        code: 'VALIDATION_FAILED',
-      });
-    }
-    expect(calls).toEqual({});
-    await port.updateProduct(P1, { name: 'N', version: '42' });
-    expect(calls['updateProductAudited']).toEqual([[P1, { name: 'N', version: '42' }, undefined, { source: undefined, extensions: undefined }]]);
-  });
-
-  it('catalogProductScopeWritePort: the registered-module rule, then applyScopedValues with the source', async () => {
-    const { products } = fakePorts();
-    const port = createCatalogProductScopeWritePort({
-      products: () => products,
-      isRegisteredModule: (id) => id === 'pim_connector',
-    });
-    await expect(port.applyScopes(P1, { cells: [cell('name')] }, { source: 'pim_connector' })).resolves.toEqual({
-      applied: 1,
-      refused: [],
-      urlKeys: [],
-    });
-    expect(products.applyScopedValues).toHaveBeenCalledWith(P1, { cells: [cell('name')] }, { source: 'pim_connector' });
-    await expect(port.applyScopes(P1, { cells: [cell('name')] }, { source: 'not_registered' })).rejects.toMatchObject({
-      statusCode: 422,
-      details: { field: 'source' },
-    });
-    expect(products.applyScopedValues).toHaveBeenCalledOnce();
   });
 });

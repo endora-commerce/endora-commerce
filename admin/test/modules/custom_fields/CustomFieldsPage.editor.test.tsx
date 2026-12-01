@@ -93,6 +93,12 @@ vi.mock('../../../../packages/modules/custom_fields/src/admin/api/custom-fields-
 
 /** Every prop set the behaviour block was rendered with — the seam value-carry extends. */
 const behaviourProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+/**
+ * While `on`, every render of the behaviour block takes `ms` of wall-clock time:
+ * a render of the editor longer than React's scheduler frame (5 ms), as a
+ * loaded CI host makes it, so React yields before it runs the commit's effects.
+ */
+const slowRender = vi.hoisted(() => ({ on: false, ms: 10 }));
 vi.mock('../../../../packages/modules/custom_fields/src/admin/components/DefinitionBehaviourFields', async () => {
   const actual = await vi.importActual<
     typeof import('../../../../packages/modules/custom_fields/src/admin/components/DefinitionBehaviourFields')
@@ -101,6 +107,12 @@ vi.mock('../../../../packages/modules/custom_fields/src/admin/components/Definit
     ...actual,
     DefinitionBehaviourFields: (props: Parameters<typeof actual.DefinitionBehaviourFields>[0]): ReactNode => {
       behaviourProps.push(props as unknown as Record<string, unknown>);
+      if (slowRender.on) {
+        const until = performance.now() + slowRender.ms;
+        while (performance.now() < until) {
+          // A render that overruns the scheduler's frame.
+        }
+      }
       return <actual.DefinitionBehaviourFields {...props} />;
     },
   };
@@ -128,6 +140,7 @@ beforeEach(() => {
   client.updateOption.mockResolvedValue({ id: NORTH_ID, value: 'north' });
   client.removeOption.mockResolvedValue(undefined);
   behaviourProps.length = 0;
+  slowRender.on = false;
   nativeDialogs = [
     vi.spyOn(window, 'confirm').mockImplementation(() => false),
     vi.spyOn(window, 'prompt').mockImplementation(() => null),
@@ -163,6 +176,55 @@ async function openEditor(
   const editor = await findEditor(title);
   pageLoad.active = false;
   return editor;
+}
+
+/**
+ * Opens the editor the way a loaded host does, and hands it over at the one
+ * moment `openEditor` cannot pin down: the form is committed to the page, but
+ * React has not yet run that commit's effects.
+ *
+ * The page's read is held, then answered outside `act`, so React commits on its
+ * own scheduler. The render that mounts the form overruns the scheduler's
+ * frame (`slowRender`), so React yields after the commit and runs the effects
+ * in a later task. The form is resolved from a `MutationObserver` — a microtask
+ * straight after the commit, before that task. On CI the same window is opened
+ * by load alone: `openEditor`'s `findBy` settles on a `setTimeout(0)`, which a
+ * descheduled run fires before the scheduler's `setImmediate`.
+ */
+async function openEditorBeforeItsEffects(): Promise<HTMLElement> {
+  const reads: Array<(definition: CustomFieldDefinitionDto) => void> = [];
+  client.get.mockImplementation(() => new Promise((resolve) => reads.push(resolve)));
+  renderCustomFieldsRoutes({ CustomFieldsPage, CustomFieldEditorPage }, { bundle: BUNDLE });
+  await waitFor(() =>
+    expect(within(screen.getByLabelText('Record type')).getAllByRole('option').map((o) => o.textContent)).toContain('Order'),
+  );
+  fireEvent.change(screen.getByLabelText('Record type'), { target: { value: 'order' } });
+  await chooseRowAction('region', 'edit', en as Record<string, string>);
+  // StrictMode reads twice; the page keeps the later read.
+  await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+  await screen.findByRole('heading', { name: 'Edit field' });
+  const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };
+  const previous = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+  actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+  slowRender.on = true;
+  try {
+    const committed = new Promise<HTMLElement>((resolve) => {
+      const observer = new MutationObserver(() => {
+        const form = document.querySelector<HTMLElement>('form[aria-label="Edit region"]');
+        if (form === null) return;
+        observer.disconnect();
+        resolve(form);
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    for (const read of reads) read(REGION);
+    return await committed;
+  } finally {
+    // The re-read after an option action answers at once again.
+    client.get.mockResolvedValue(REGION);
+    slowRender.on = false;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = previous;
+  }
 }
 
 /** Back on the list after the editor is done: the form is gone and the address is the list's. */
@@ -507,6 +569,29 @@ describe('CustomFieldsPage — the definition editor', () => {
     fireEvent.click(within(optionRow(editor, 'South')).getByRole('button', { name: 'Keep' }));
     expect(within(optionRow(editor, 'South')).getByRole('button', { name: 'Remove' })).toHaveFocus();
     expect(client.removeOption).not.toHaveBeenCalled();
+  });
+
+  it('focuses Keep when Remove is pressed before the editor has run its first effects', async () => {
+    const editor = await openEditorBeforeItsEffects();
+    // The click lands in the window: React runs the rows' mount effects only now, before the click's render.
+    fireEvent.click(within(optionRow(editor, 'South')).getByRole('button', { name: 'Remove' }));
+    expect(editor).toBeInTheDocument();
+    expect(within(optionRow(editor, 'South')).getByRole('button', { name: 'Keep' })).toHaveFocus();
+    fireEvent.click(within(optionRow(editor, 'South')).getByRole('button', { name: 'Keep' }));
+    expect(within(optionRow(editor, 'South')).getByRole('button', { name: 'Remove' })).toHaveFocus();
+    expect(client.removeOption).not.toHaveBeenCalled();
+  });
+
+  it('keeps an option label typed before the editor has run its first effects, and saves it', async () => {
+    const editor = await openEditorBeforeItsEffects();
+    const polish = within(optionRow(editor, 'North')).getByLabelText('Polish label');
+    // The change lands in the window: the row's mount effects run only now, after the typed value is queued.
+    fireEvent.change(polish, { target: { value: 'Północ' } });
+    expect(polish).toHaveValue('Północ');
+    fireEvent.blur(polish);
+    await waitFor(() =>
+      expect(client.updateOption).toHaveBeenCalledWith(REGION.id, NORTH_ID, { label: { en: 'North', pl: 'Północ' } }),
+    );
   });
 
   for (const [shape, error] of [

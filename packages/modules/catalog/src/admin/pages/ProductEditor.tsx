@@ -277,7 +277,7 @@ function ScopedProductEditor({
 
   // --- Slot fields (`specs/193-admin-form-extensions/` WP-P2, FR-127) ----------------------
   /**
-   * The *Content* section's declared form, held here so a staged slot value survives a tab
+   * The declared form of the adopted sections (*Identity*, *Content*, *Availability*), held here so a staged slot value survives a tab
    * switch and folds into the one Save. Its slot values are the product's, at Global: read with
    * `?extensions=` for exactly the modules whose slots it renders, and written by the host part
    * on `product.update` (`PATCH …/products/:id` with `extensions`). `null` until read.

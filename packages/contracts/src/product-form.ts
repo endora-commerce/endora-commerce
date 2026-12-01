@@ -61,6 +61,15 @@ const REQUIRED_FIELD_ACCEPTS = ['label', 'help', 'position', 'readOnly'] as cons
 const CONTENT_FIELD_ACCEPTS = [...FIELD_ACCEPTS, 'validation', 'writePermission'] as const;
 const CONTENT_REQUIRED_FIELD_ACCEPTS = [...REQUIRED_FIELD_ACCEPTS, 'validation', 'writePermission'] as const;
 
+/**
+ * WP-P3 (Availability; T112, D-300.35, D-300.36): `status` widens likewise, now that its last bus
+ * writer, the per-channel scopes write (`product.scopes.update`), is registered beside the create,
+ * the update, both scoped writers, the bulk edit's item and the duplicate. A deployment may narrow
+ * its `options` (held per scope, FR-124) and guard it with a `writePermission`. `audience` and
+ * `window` are composites, which admit no tightening: they stay presentation only.
+ */
+const AVAILABILITY_STATUS_ACCEPTS = [...FIELD_ACCEPTS, 'validation', 'writePermission'] as const;
+
 /** The product field set (owner: `catalog`). */
 export const PRODUCT_FIELD_SET = defineFieldSet({
   id: 'product',
@@ -78,8 +87,8 @@ export const PRODUCT_FIELD_SET = defineFieldSet({
     // Required on the create body, where `null` is "none": not required.
     { key: 'description', type: 'string', required: false, bounds: { maxLength: PRODUCT_DESCRIPTION_MAX }, accepts: CONTENT_FIELD_ACCEPTS },
 
-    // Availability — scoped. Optional on create, which starts a product `inactive`.
-    { key: 'status', type: 'enum', options: productStatusSchema.options, required: false, accepts: FIELD_ACCEPTS },
+    // Availability — scoped. Optional on create, which starts a product `inactive`. Widened in WP-P3.
+    { key: 'status', type: 'enum', options: productStatusSchema.options, required: false, accepts: AVAILABILITY_STATUS_ACCEPTS },
     // `{ visibility, allowedOrganizationIds }` — composite, so no tightening and no control.
     { key: 'audience', type: 'composite', required: false, accepts: FIELD_ACCEPTS },
     // `{ from, until }` — composite likewise.

@@ -53,7 +53,7 @@ import { toOrganizationRecord } from '../services/organization-details-port.js';
  */
 /**
  * What `organization.create` writes: the admin create's body, plus the legal
- * name only `organizationWritePort.create` sets (issue #1029). Its audit entry
+ * name only `organizationCommandPort.create` sets (issue #1029). Its audit entry
  * names `legalName` among `changedFields` when one was stored.
  */
 export type CreateOrganizationInput = Omit<AdminOrganizationCreateBody, 'extensions'> & {

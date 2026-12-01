@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountMemberWritePort, CustomerAccountReadPort } from '@endora-commerce/contracts';
+import type { CustomerAccountCommandPort, CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { describe, expect, it } from 'vitest';
 
@@ -59,7 +59,7 @@ function harness(status: OrganizationStatus): {
         async markEmailVerified(id: string) {
           stamped.push(id);
         },
-      } as unknown as CustomerAccountMemberWritePort,
+      } as unknown as Pick<CustomerAccountCommandPort, 'markEmailVerified'>,
     },
     {
       recordWithin: (_em: unknown, entry: unknown) => {
