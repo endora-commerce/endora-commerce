@@ -920,6 +920,7 @@ export function registerModule(ctx: ModuleContext): void {
             joinRequests: {
               registration: composedJoinRequests().registration,
               verification: composedJoinRequests().verification,
+              pendingCount: composedJoinRequests().pendingCount,
             },
             // Feature 173 — read per registration; the store is this module's own.
             registryLookup: {

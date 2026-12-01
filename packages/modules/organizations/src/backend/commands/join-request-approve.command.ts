@@ -5,6 +5,7 @@ import {
   type MembershipPort,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { Organization } from '../entities/organization.entity.js';
 import { joinRequestAuditState } from '../services/organization-audit-state.js';
 import { joinRequestDeciderOf, type JoinRequestPlacementService } from '../services/join-request-placement.js';
@@ -58,7 +59,17 @@ export interface ApproveJoinRequestInput {
   readonly placementOrganizationId?: string | undefined;
   readonly organizationRoleId?: string | undefined;
   readonly expectedVersion?: number | undefined;
+  /** A company administrator's route: the request must be this Organization's and routed to its administrators, else `404`. */
+  readonly decidingOrganizationId?: string | undefined;
 }
+
+/**
+ * The account half of an approval (steps 4 and 5) reads and moves an account
+ * that lives in its personal Organization — outside a company administrator's
+ * tenant reach, and the request's own registrant. The bus resolved the actor
+ * before this widening, so the move is still audited as the decider's.
+ */
+export const JOIN_REQUEST_APPROVAL_SCOPE_REASON = 'organizations: an approval moves the request’s own registrant';
 
 export function makeApproveJoinRequestCommand(
   deps: ApproveJoinRequestDeps,
@@ -74,7 +85,11 @@ export function makeApproveJoinRequestCommand(
     run: async ({ em, actor, run }) => {
       if (!run) throw new Error('organization.join_request.approve runs the membership move as a child Command; run it on the bus.');
       // 1.
-      const row = await lockJoinRequest(em, input.requestId, { states: ['pending'], expectedVersion: input.expectedVersion });
+      const row = await lockJoinRequest(em, input.requestId, {
+        states: ['pending'],
+        expectedVersion: input.expectedVersion,
+        companyAdministratorsOf: input.decidingOrganizationId,
+      });
       // 2.
       const eligible = await deps.placements.assertEligible(em, row, joinRequestDeciderOf(actor), input.placementOrganizationId);
       // 3.
@@ -98,20 +113,22 @@ export function makeApproveJoinRequestCommand(
       }
       if (target.status !== 'active') throw joinRequestNotApprovable('target_not_active');
       if (placement.status !== 'active') throw joinRequestNotApprovable('placement_not_active');
-      // 4.
-      const account = await deps.accounts().findById(row.customerAccountId);
-      if (!account || account.deletedAt || account.blockedAt) throw joinRequestNotApprovable('account_unavailable');
-      const home = await em.findOne(Organization, { id: account.organizationId });
-      if (!home || !home.isPersonal || home.personalAccountId !== account.id) throw joinRequestNotApprovable('account_moved');
-      // 5.
-      const moved = (await run(
-        deps.membership().changeCommand({
-          customerAccountId: row.customerAccountId,
-          organizationId: placement.id,
-          ...(input.organizationRoleId ? { organizationRoleId: input.organizationRoleId } : {}),
-          source: MEMBERSHIP_CHANGE_SOURCES.joinRequest,
-        }) as unknown as Command<{ readonly organizationRoleId: string }>,
-      )) as { readonly organizationRoleId: string };
+      const moved = await withSystemScope(JOIN_REQUEST_APPROVAL_SCOPE_REASON, async () => {
+        // 4.
+        const account = await deps.accounts().findById(row.customerAccountId);
+        if (!account || account.deletedAt || account.blockedAt) throw joinRequestNotApprovable('account_unavailable');
+        const home = await em.findOne(Organization, { id: account.organizationId });
+        if (!home || !home.isPersonal || home.personalAccountId !== account.id) throw joinRequestNotApprovable('account_moved');
+        // 5.
+        return (await run(
+          deps.membership().changeCommand({
+            customerAccountId: row.customerAccountId,
+            organizationId: placement.id,
+            ...(input.organizationRoleId ? { organizationRoleId: input.organizationRoleId } : {}),
+            source: MEMBERSHIP_CHANGE_SOURCES.joinRequest,
+          }) as unknown as Command<{ readonly organizationRoleId: string }>,
+        )) as { readonly organizationRoleId: string };
+      });
       // 6.
       const before = joinRequestAuditState(row);
       const decider = deciderOf(actor, 'organization_administrator');

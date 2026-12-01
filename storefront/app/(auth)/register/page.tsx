@@ -42,6 +42,27 @@ export default async function RegisterPage({
   const { locale } = await getServerContext();
   const t = tForLocale(locale);
 
+  // `specs/191-membership-join-requests/` FR-050 — the registrant asked to join
+  // an existing company; the page names neither the company nor the tax ID.
+  if (params.status === 'join-requested') {
+    return (
+      <>
+        <Hook code="register.top" />
+        <div className="b2b-auth">
+          <h1>{t('auth.register.joinRequested.heading')}</h1>
+          <p className="b2b-auth__success" role="status">
+            {t('auth.register.joinRequested.sent')}
+          </p>
+          <p className="b2b-auth__hint">
+            {t('auth.register.pending.verifiedPrompt')}{' '}
+            <LocalizedLink href="/login">{t('nav.login')}</LocalizedLink>.
+          </p>
+        </div>
+        <Hook code="register.bottom" />
+      </>
+    );
+  }
+
   if (params.status === 'pending') {
     return (
       <>
@@ -79,6 +100,7 @@ export default async function RegisterPage({
         <RegisterForm
           locale={locale}
           lookupEnabled={options.enabled}
+          joinRequestsOffered={options.joinRequestsOffered}
           customFields={customFields}
           {...(initialState ? { initialState } : {})}
           action={registerFormAction}

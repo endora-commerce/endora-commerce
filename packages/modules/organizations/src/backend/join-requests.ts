@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
@@ -13,6 +14,8 @@ import {
   type CustomerRolePort,
   type MembershipPort,
   type OrganizationJoinRequestPort,
+  type OrganizationPermissionPort,
+  type OrganizationRoleReadPort,
   type SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -42,6 +45,8 @@ import type { RegistrationJoinRequests } from './services/registration-service.j
 import { TaxIdScopeService } from './services/tax-id-scope-service.js';
 import { JoinRequestPlacementService } from './services/join-request-placement.js';
 import { JoinRequestService } from './services/join-request-service.js';
+import { JoinRequestViews } from './services/join-request-views.js';
+import { pendingJoinRequestCount, registerJoinRequestRoutes } from './routes.join-requests.js';
 import { createJoinRequestTimeZoneValidator, joinRequestTimeZoneOf } from './services/join-request-time-zone.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import type { SalesRepAssignmentPort } from './services/sales-rep-assignment-service.js';
@@ -60,6 +65,8 @@ interface JoinRequestsCradle {
   readonly moduleQueueRedis: Redis | undefined;
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly storefrontBaseUrl: string;
+  readonly requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
+  readonly customerContextResolver: (req: FastifyRequest) => { customerAccountId: string; organizationId: string };
 }
 
 /** The join-request settings' defaults, platform-wide; a value outside its range reads as its default (data-model §2). */
@@ -108,6 +115,8 @@ export interface JoinRequestsComposition {
   readonly verification: EmailVerificationJoinRequests;
   /** FR-091 — the setting is `join_request`: the storefront offers the note field. */
   readonly offered: () => Promise<boolean>;
+  /** WP-5 — the members list's `pendingJoinRequestCount`. */
+  readonly pendingCount: (organizationId: string) => Promise<number>;
 }
 
 /** Research R-26 — the gate `customers` owns, read by code; anything but `true` is closed. */
@@ -175,6 +184,33 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
    * gate. A transient over one long-lived service, as every port here.
    */
   ctx.di.providePort<OrganizationJoinRequestPort>('organizationJoinRequestPort', ctx.asFunction(() => service).singleton());
+
+  /**
+   * WP-5 (`contracts/storefront-api.md` §2 – §3) — the registrant's and the
+   * company administrators' routes. The approval's dependencies are the
+   * service's, so a route and the port approve alike.
+   */
+  const views = new JoinRequestViews({
+    emFactory: () => cradle().emFactory(),
+    accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+    roles: () => lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
+  });
+  ctx.routes(async (app) => {
+    await registerJoinRequestRoutes(app, {
+      emFactory: () => cradle().emFactory(),
+      commandBus: () => cradle().commandBus,
+      approve: {
+        placements,
+        accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+        membership: () => lazyPort<MembershipPort>(ctx, 'membershipPort'),
+      },
+      placements,
+      views,
+      organizationPermissions: () => lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
+      requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
+      resolveCustomerContext: (req) => cradle().customerContextResolver(req),
+    });
+  });
 
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
     const { customerAccountId } = payload as { customerAccountId?: unknown };
@@ -294,5 +330,6 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
     },
     verification: { submitOpenFor: (customerAccountId) => service.submitOpenFor(customerAccountId) },
     offered: async () => (await conflictPolicySetting().catch(() => null)) === 'join_request',
+    pendingCount: (organizationId) => pendingJoinRequestCount(cradle().emFactory(), organizationId),
   };
 }

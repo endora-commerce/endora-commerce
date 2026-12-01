@@ -264,6 +264,8 @@ export interface OrganizationsModuleOptions {
   joinRequests?: {
     readonly registration: RegistrationJoinRequests;
     readonly verification: EmailVerificationJoinRequests;
+    /** WP-5 — the members list's `pendingJoinRequestCount` (`storefront-api.md` §3). */
+    readonly pendingCount?: (organizationId: string) => Promise<number>;
   };
 }
 
@@ -376,6 +378,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       resolveCustomerContext: options.resolveCustomerContext,
       exposeTestProbe: options.exposeTestProbe ?? false,
       latestInvitationToken,
+      ...(options.joinRequests?.pendingCount ? { pendingJoinRequestCount: options.joinRequests.pendingCount } : {}),
     });
     await registerOrganizationRoleRoutes(app, {
       roleService: options.roleService,

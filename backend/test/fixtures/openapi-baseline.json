@@ -9916,6 +9916,24 @@
         }
       }
     },
+    "/api/v1/me/join-request": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/me/join-request/{id}/withdraw": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/me/newsletter": {
       "get": {
         "responses": {
@@ -10264,6 +10282,42 @@
     },
     "/api/v1/organizations/mine/invitations/{id}": {
       "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/mine/join-requests": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/mine/join-requests/{id}/approve": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/mine/join-requests/{id}/placements": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/mine/join-requests/{id}/reject": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"

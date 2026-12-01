@@ -97,7 +97,7 @@ export class OrganizationJoinRequest {
   @Property({ type: 'datetime', nullable: true })
   decidedAt?: Date | null = null;
 
-  @Property({ type: 'string', length: 16, nullable: true })
+  @Property({ type: 'string', length: 32, nullable: true })
   decidedByKind?: OrganizationJoinRequestDecidedByKind | null = null;
 
   /** The deciding customer account or admin user; `null` for `system`. */

@@ -154,6 +154,63 @@ export const adminJoinRequestViewSchema = companyJoinRequestViewSchema.extend({
 });
 export type AdminJoinRequestView = z.infer<typeof adminJoinRequestViewSchema>;
 
+// --- lists (WP-5, WP-6) -----------------------------------------------------------
+
+/** `GET /api/v1/me/join-request` — the registrant's latest request, open or decided in the last 30 days. */
+export const registrantJoinRequestResponseSchema = z.object({ data: registrantJoinRequestViewSchema.nullable() });
+export type RegistrantJoinRequestResponse = z.infer<typeof registrantJoinRequestResponseSchema>;
+
+export const JOIN_REQUEST_LIST_PAGE_SIZE_DEFAULT = 20;
+export const JOIN_REQUEST_LIST_PAGE_SIZE_MAX = 100;
+
+const pageQuery = {
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(JOIN_REQUEST_LIST_PAGE_SIZE_MAX).default(JOIN_REQUEST_LIST_PAGE_SIZE_DEFAULT),
+};
+
+/** Offset paging: `page` is 1-based, `total` the rows the filters match across every page. */
+const joinRequestListMetaSchema = z.object({
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+});
+
+/**
+ * `GET /api/v1/organizations/mine/join-requests` (`storefront-api.md` §3):
+ * `pending` oldest first; `decided` the last 90 days, newest decision first.
+ */
+export const companyJoinRequestListQuerySchema = z.object({
+  state: z.enum(['pending', 'decided']).default('pending'),
+  ...pageQuery,
+});
+export type CompanyJoinRequestListQuery = z.infer<typeof companyJoinRequestListQuerySchema>;
+
+export const companyJoinRequestListResponseSchema = z.object({
+  data: z.array(companyJoinRequestViewSchema),
+  meta: joinRequestListMetaSchema,
+});
+export type CompanyJoinRequestListResponse = z.infer<typeof companyJoinRequestListResponseSchema>;
+
+/**
+ * `GET /api/v1/admin/organization-join-requests` (`admin-api.md` §2). `state`
+ * is one state, `decided` (approved, rejected, withdrawn, expired) or `all`;
+ * `sort` is `createdAt` (oldest first, the default) or `-createdAt`.
+ */
+export const adminJoinRequestListQuerySchema = z.object({
+  state: z.enum([...ORGANIZATION_JOIN_REQUEST_STATES, 'decided', 'all']).default('pending'),
+  routing: organizationJoinRequestRoutingSchema.optional(),
+  organizationId: uuidSchema.optional(),
+  sort: z.enum(['createdAt', '-createdAt']).default('createdAt'),
+  ...pageQuery,
+});
+export type AdminJoinRequestListQuery = z.infer<typeof adminJoinRequestListQuerySchema>;
+
+export const adminJoinRequestListResponseSchema = z.object({
+  data: z.array(adminJoinRequestViewSchema),
+  meta: joinRequestListMetaSchema,
+});
+export type AdminJoinRequestListResponse = z.infer<typeof adminJoinRequestListResponseSchema>;
+
 // --- placements (research R-30) --------------------------------------------------
 
 export const JOIN_REQUEST_PLACEMENTS_LIMIT_DEFAULT = 50;

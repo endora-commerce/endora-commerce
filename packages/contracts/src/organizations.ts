@@ -744,7 +744,16 @@ export const organizationMemberSchema = z.object({
 });
 export type OrganizationMember = z.infer<typeof organizationMemberSchema>;
 
-export const organizationMemberListResponseSchema = z.object({ data: z.array(organizationMemberSchema) });
+export const organizationMemberListResponseSchema = z.object({
+  data: z.array(organizationMemberSchema),
+  /**
+   * `specs/191-membership-join-requests/` (`storefront-api.md` §3) — the
+   * caller's company's pending join requests routed to its administrators, so
+   * the members screen can show its *Join requests* tab without a second call.
+   * Absent from a server without join requests.
+   */
+  pendingJoinRequestCount: z.number().int().nonnegative().optional(),
+});
 export type OrganizationMemberListResponse = z.infer<typeof organizationMemberListResponseSchema>;
 
 /** A pending invitation — `GET /api/v1/organizations/mine/invitations`. */

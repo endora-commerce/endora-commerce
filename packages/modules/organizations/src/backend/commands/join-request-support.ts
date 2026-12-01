@@ -58,11 +58,30 @@ export function joinRequestNotApprovable(issue: OrganizationJoinRequestNotApprov
 export async function lockJoinRequest(
   em: EntityManager,
   requestId: string,
-  options: { readonly states: readonly OrganizationJoinRequestState[]; readonly expectedVersion?: number | undefined },
+  options: {
+    readonly states: readonly OrganizationJoinRequestState[];
+    readonly expectedVersion?: number | undefined;
+    /** The registrant's own route: another account's request is `404` (R-13). */
+    readonly customerAccountId?: string | undefined;
+    /**
+     * A company administrator's route (`storefront-api.md` §3): the request must
+     * be addressed to this Organization and routed to its administrators, else
+     * `404` — roll-up widens where a person may be placed, never which requests
+     * an administrator decides.
+     */
+    readonly companyAdministratorsOf?: string | undefined;
+  },
 ): Promise<OrganizationJoinRequest> {
   if (!isUuidShape(requestId)) throw joinRequestNotFound();
   const request = await em.findOne(OrganizationJoinRequest, { id: requestId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
   if (request === null) throw joinRequestNotFound();
+  if (options.customerAccountId !== undefined && request.customerAccountId !== options.customerAccountId) throw joinRequestNotFound();
+  if (
+    options.companyAdministratorsOf !== undefined &&
+    (request.organizationId !== options.companyAdministratorsOf || request.routing !== 'organization_administrators')
+  ) {
+    throw joinRequestNotFound();
+  }
   if (!options.states.includes(request.state)) throw joinRequestDecided();
   if (options.expectedVersion !== undefined && options.expectedVersion !== request.version) throw joinRequestDecided();
   return request;

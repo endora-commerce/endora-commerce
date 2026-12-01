@@ -1,5 +1,6 @@
 import { JOIN_REQUEST_REJECTION_REASON_MAX, ORGANIZATION_JOIN_REQUEST_OPEN_STATES } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { joinRequestAuditState } from '../services/organization-audit-state.js';
@@ -83,8 +84,22 @@ export function makeSubmitJoinRequestCommand(deps: SubmitJoinRequestDeps, input:
   };
 }
 
-/** Either open state → `withdrawn`: the registrant, or the system on a move by another path (R-19). */
-export function makeWithdrawJoinRequestCommand(input: { readonly requestId: string; readonly expectedVersion?: number }): JoinRequestCommand {
+/** The named hatch of the registrant's own withdrawal (research R-13). */
+export const REGISTRANT_JOIN_REQUEST_SCOPE_REASON = 'organizations: a registrant withdraws their own join request';
+
+/**
+ * Either open state → `withdrawn`: the registrant, or the system on a move by
+ * another path (R-19). With `registrantAccountId` — the storefront route — the
+ * request is the target's record, outside the registrant's tenant reach, so
+ * the run widens to one named system scope and holds the row to that account
+ * under the lock: another account's request is `404` (R-13). The actor stays
+ * the registrant, resolved by the bus before the widening.
+ */
+export function makeWithdrawJoinRequestCommand(input: {
+  readonly requestId: string;
+  readonly expectedVersion?: number;
+  readonly registrantAccountId?: string;
+}): JoinRequestCommand {
   return {
     objectType: JOIN_REQUEST_OBJECT_TYPE,
     objectId: input.requestId,
@@ -92,17 +107,24 @@ export function makeWithdrawJoinRequestCommand(input: { readonly requestId: stri
     ...hookable,
     event: (outcome) => joinRequestDecidedEvent(outcome.view),
     run: async ({ em, actor }) => {
-      const row = await lockJoinRequest(em, input.requestId, { states: ORGANIZATION_JOIN_REQUEST_OPEN_STATES, expectedVersion: input.expectedVersion });
-      const before = joinRequestAuditState(row);
-      const decider = deciderOf(actor, 'registrant');
-      row.state = 'withdrawn';
-      row.decidedAt = new Date();
-      row.decidedByKind = decider.kind;
-      row.decidedById = decider.id;
-      row.version += 1;
-      await em.flush();
-      const audit = transitionAudit(before, row);
-      return { result: outcomeOf(row), before: audit.before, after: audit.after };
+      const withdraw = async () => {
+        const row = await lockJoinRequest(em, input.requestId, {
+          states: ORGANIZATION_JOIN_REQUEST_OPEN_STATES,
+          expectedVersion: input.expectedVersion,
+          ...(input.registrantAccountId === undefined ? {} : { customerAccountId: input.registrantAccountId }),
+        });
+        const before = joinRequestAuditState(row);
+        const decider = deciderOf(actor, 'registrant');
+        row.state = 'withdrawn';
+        row.decidedAt = new Date();
+        row.decidedByKind = decider.kind;
+        row.decidedById = decider.id;
+        row.version += 1;
+        await em.flush();
+        const audit = transitionAudit(before, row);
+        return { result: outcomeOf(row), before: audit.before, after: audit.after };
+      };
+      return input.registrantAccountId === undefined ? withdraw() : withSystemScope(REGISTRANT_JOIN_REQUEST_SCOPE_REASON, withdraw);
     },
   };
 }
@@ -112,6 +134,8 @@ export function makeRejectJoinRequestCommand(input: {
   readonly requestId: string;
   readonly reason?: string | null;
   readonly expectedVersion?: number;
+  /** A company administrator's route: the request must be this Organization's and routed to its administrators, else `404`. */
+  readonly decidingOrganizationId?: string;
 }): JoinRequestCommand {
   const reason = cleanText(input.reason, JOIN_REQUEST_REJECTION_REASON_MAX);
   return {
@@ -121,7 +145,11 @@ export function makeRejectJoinRequestCommand(input: {
     ...hookable,
     event: (outcome) => joinRequestDecidedEvent(outcome.view),
     run: async ({ em, actor }) => {
-      const row = await lockJoinRequest(em, input.requestId, { states: ['pending'], expectedVersion: input.expectedVersion });
+      const row = await lockJoinRequest(em, input.requestId, {
+        states: ['pending'],
+        expectedVersion: input.expectedVersion,
+        ...(input.decidingOrganizationId === undefined ? {} : { companyAdministratorsOf: input.decidingOrganizationId }),
+      });
       const before = joinRequestAuditState(row);
       const decider = deciderOf(actor, 'organization_administrator');
       row.state = 'rejected';

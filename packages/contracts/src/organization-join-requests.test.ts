@@ -5,16 +5,22 @@ import {
   REGISTRATION_CONFLICT_POLICY_POINT,
   RegistrationConflictInputSchema,
   RegistrationConflictVerdictSchema,
+  adminJoinRequestListQuerySchema,
+  adminJoinRequestListResponseSchema,
   adminJoinRequestViewSchema,
   approveJoinRequestBodySchema,
+  companyJoinRequestListQuerySchema,
+  companyJoinRequestListResponseSchema,
   companyJoinRequestViewSchema,
   joinRequestPlacementListSchema,
   organizationJoinRequestNotApprovableIssueSchema,
   organizationJoinRequestViewSchema,
+  registrantJoinRequestResponseSchema,
   registrantJoinRequestViewSchema,
   rejectJoinRequestBodySchema,
   withdrawJoinRequestBodySchema,
 } from './organization-join-requests.js';
+import { organizationMemberListResponseSchema } from './organizations.js';
 import { toPolicyPointDeclaration } from './policy-points.js';
 
 /**
@@ -214,5 +220,70 @@ describe('the registration-conflict policy schemas', () => {
       onFailure: 'refuse',
       defaultReasonCodes: [],
     });
+  });
+});
+
+describe('the list envelopes and queries (WP-5, WP-6)', () => {
+  it('the registrant reply is one view or null', () => {
+    expect(registrantJoinRequestResponseSchema.parse({ data: null }).data).toBeNull();
+    const own = {
+      id: ID,
+      state: 'pending',
+      requestedTaxId: 'PL5260001246',
+      requestedName: null,
+      note: null,
+      createdAt: AT,
+      expiresAt: AT,
+      decidedAt: null,
+      rejectionReason: null,
+      version: 1,
+    };
+    expect(registrantJoinRequestResponseSchema.parse({ data: own }).data?.state).toBe('pending');
+  });
+
+  it('the company query defaults to pending, page 1 of 20, and coerces the query string', () => {
+    expect(companyJoinRequestListQuerySchema.parse({})).toEqual({ state: 'pending', page: 1, pageSize: 20 });
+    expect(companyJoinRequestListQuerySchema.parse({ state: 'decided', page: '2', pageSize: '50' })).toEqual({
+      state: 'decided',
+      page: 2,
+      pageSize: 50,
+    });
+    expect(() => companyJoinRequestListQuerySchema.parse({ state: 'approved' })).toThrow();
+    expect(() => companyJoinRequestListQuerySchema.parse({ pageSize: '101' })).toThrow();
+  });
+
+  it('the company list is a page of company views', () => {
+    const parsed = companyJoinRequestListResponseSchema.parse({ data: [companyView], meta: { page: 1, pageSize: 20, total: 1 } });
+    expect(parsed.data).toHaveLength(1);
+  });
+
+  it('the admin query defaults to pending, oldest first, and takes routing and an Organization', () => {
+    expect(adminJoinRequestListQuerySchema.parse({})).toEqual({ state: 'pending', sort: 'createdAt', page: 1, pageSize: 20 });
+    expect(
+      adminJoinRequestListQuerySchema.parse({ state: 'decided', routing: 'operator', organizationId: TARGET, sort: '-createdAt' }),
+    ).toMatchObject({ state: 'decided', routing: 'operator', organizationId: TARGET, sort: '-createdAt' });
+    expect(adminJoinRequestListQuerySchema.parse({ state: 'all' }).state).toBe('all');
+    expect(() => adminJoinRequestListQuerySchema.parse({ organizationId: 'nope' })).toThrow();
+    expect(() => adminJoinRequestListQuerySchema.parse({ sort: 'name' })).toThrow();
+  });
+
+  it('the admin list is a page of admin views', () => {
+    const item = {
+      ...companyView,
+      organization: { id: TARGET, name: 'Acme', status: 'active' },
+      routing: 'operator',
+      operatorReason: 'setting',
+      origin: 'registration',
+      salesChannelId: null,
+    };
+    expect(adminJoinRequestListResponseSchema.parse({ data: [item], meta: { page: 1, pageSize: 20, total: 1 } }).meta.total).toBe(1);
+  });
+});
+
+describe('the members list (WP-5, storefront-api.md §3)', () => {
+  it('carries an optional pendingJoinRequestCount beside the members', () => {
+    expect(organizationMemberListResponseSchema.parse({ data: [] }).pendingJoinRequestCount).toBeUndefined();
+    expect(organizationMemberListResponseSchema.parse({ data: [], pendingJoinRequestCount: 3 }).pendingJoinRequestCount).toBe(3);
+    expect(() => organizationMemberListResponseSchema.parse({ data: [], pendingJoinRequestCount: -1 })).toThrow();
   });
 });
