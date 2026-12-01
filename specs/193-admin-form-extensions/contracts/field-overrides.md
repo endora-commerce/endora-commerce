@@ -65,12 +65,21 @@ export const EffectiveFieldSchema = z.object({
   readOnly: z.boolean(), hidden: z.boolean(),
   control: z.string().nullable(),                         // null = the host's own renderer
   visibleWhen: FieldConditionSchema.optional(),
-  validation: FieldValidationTighteningSchema.optional(), // merged conjunction
+  validation: EffectiveValidationSchema.optional(),       // merged conjunction (below)
   requiredWhen: FieldConditionSchema.optional(),
   writePermission: z.string().optional(),                 // effective (owner's or deployment's)
   overriddenBy: z.array(z.object({ module: z.string(), origin: z.enum(MODULE_ORIGINS), kinds: z.array(z.string()) })),
   /** Kinds the operator layer set on this field (operator-form-layout.md §3). */
   operatorKinds: z.array(z.string()),
+});
+/** Issue #2030: every pattern and every format in force, each held on its own (field-rules.md §1). */
+export const EffectiveValidationSchema = FieldValidationTighteningSchema.extend({
+  patterns: z.array(patternSource).min(1).optional(),     // module order; absent: none
+  formats: z.array(z.string()).min(1).optional(),         // module order, no repeats; absent: none
+  /** @deprecated since 0.114.0 — the one pattern when exactly one is in force; absent otherwise. */
+  pattern: patternSource.optional(),
+  /** @deprecated since 0.114.0 — the one format when exactly one is in force; absent otherwise. */
+  format: z.string().optional(),
 });
 export const EffectiveTextSchema = z.discriminatedUnion('source', [
   z.object({ source: z.literal('code'), module: z.string(), key: z.string() }),
@@ -97,6 +106,12 @@ export const EffectiveFormsResponseSchema = z.object({
 });
 ```
 
+- **Patterns and formats (issue #2030).** `validation.patterns` and `validation.formats` list every
+  present module's pattern and format on the field, and the admin tests each on its own, as the
+  field-rule check does (field-rules.md §5 – §6). The sources are never joined into one expression:
+  a backreference would re-bind across them and a shared group name would not compile. The single
+  `pattern` and `format` keys are deprecated and served for one release, filled from the list's
+  only element when it has exactly one and absent otherwise.
 - Only forms for which the owner of the form's field set and the module that renders the form are
   effectively present; only overrides of **present** declaring modules (FR-052); a `control` of an
   absent module resolves to `null`.

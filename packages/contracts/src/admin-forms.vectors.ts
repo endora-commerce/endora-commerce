@@ -188,6 +188,33 @@ export const FIELD_FORMAT_VECTORS: Readonly<
   },
 };
 
+/**
+ * One value against several modules' patterns (`field-rules.md` §1, §6, issue
+ * #2030): it holds only when it matches **each** pattern, tested on its own,
+ * compiled with `u` and anywhere in the value. The server's check and the
+ * admin-kit both run this table. The first rows are the two ways joining the
+ * sources into one expression went wrong: a backreference re-bound to another
+ * pattern's group, and a group name two patterns share, which no single
+ * expression may declare twice.
+ */
+export interface FieldPatternVector {
+  readonly name: string;
+  readonly patterns: readonly string[];
+  readonly value: string;
+  readonly expected: boolean;
+}
+
+export const FIELD_PATTERN_VECTORS: readonly FieldPatternVector[] = [
+  { name: 'a backreference binds its own pattern’s group (digits)', patterns: ['^(\\d)\\1$', '^([a-z])\\1'], value: '11', expected: false },
+  { name: 'a backreference binds its own pattern’s group (letters)', patterns: ['^(\\d)\\1$', '^([a-z])\\1'], value: 'aa1', expected: false },
+  { name: 'the second pattern alone holds its own backreference', patterns: ['^([a-z])\\1'], value: 'aa1', expected: true },
+  { name: 'unanchored backreferences hold each in its own pattern', patterns: ['(\\d)\\1', '([a-z])\\1'], value: '11xbb', expected: true },
+  { name: 'unanchored backreferences: one pattern unmatched', patterns: ['(\\d)\\1', '([a-z])\\1'], value: '12xbb', expected: false },
+  { name: 'two patterns may name a group alike', patterns: ['^(?<code>[A-Z]{2})', '(?<code>\\d{2})$'], value: 'PL12', expected: true },
+  { name: 'a shared group name: the second pattern unmatched', patterns: ['^(?<code>[A-Z]{2})', '(?<code>\\d{2})$'], value: 'PL1x', expected: false },
+  { name: 'one pattern', patterns: ['^[A-Z]{2}\\d+$'], value: 'PL123', expected: true },
+];
+
 // ---------------------------------------------------------------------------
 // Layout (`field-slots.md` §5, SC-005)
 // ---------------------------------------------------------------------------

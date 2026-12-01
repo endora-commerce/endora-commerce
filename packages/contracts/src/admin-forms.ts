@@ -691,6 +691,19 @@ export function defineAdminForm<const F extends AdminFormDeclaration>(f: F): F {
  * (`override-loosens-rule`, composition); several modules' tightenings on one
  * field merge by conjunction.
  */
+/** ECMAScript source, compiled with the `u` flag on both ends. */
+const patternSource = z
+  .string()
+  .max(256)
+  .refine((source) => {
+    try {
+      new RegExp(source, 'u');
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'The pattern does not compile as an ECMAScript regular expression with the u flag.');
+
 export const FieldValidationTighteningSchema = z.strictObject({
   required: z.literal(true).optional(),
   minLength: z.number().int().nonnegative().optional(),
@@ -698,18 +711,7 @@ export const FieldValidationTighteningSchema = z.strictObject({
   min: z.number().optional(),
   max: z.number().optional(),
   /** ECMAScript source, compiled with the `u` flag on both ends. */
-  pattern: z
-    .string()
-    .max(256)
-    .refine((source) => {
-      try {
-        new RegExp(source, 'u');
-        return true;
-      } catch {
-        return false;
-      }
-    }, 'The pattern does not compile as an ECMAScript regular expression with the u flag.')
-    .optional(),
+  pattern: patternSource.optional(),
   options: z.array(z.string().min(1)).min(1).readonly().optional(),
   /** A {@link FIELD_FORMATS} id or a module format; usually implied by a control. */
   format: z.string().optional(),
@@ -998,6 +1000,33 @@ export const EffectiveTextSchema = z.discriminatedUnion('source', [
 ]);
 export type EffectiveText = z.infer<typeof EffectiveTextSchema>;
 
+/**
+ * A field's tightenings merged across the present modules, by conjunction
+ * (`field-rules.md` §1, issue #2030): the bounds and options as one value
+ * each, and every pattern and every format as a list. A value holds only when
+ * it matches **each** pattern, tested on its own and anywhere in the value,
+ * and passes **each** format — as the server's field-rule check tests them.
+ */
+export const EffectiveValidationSchema = FieldValidationTighteningSchema.extend({
+  /** Every present module's pattern, in module order; each held on its own. Absent: none. */
+  patterns: z.array(patternSource).min(1).readonly().optional(),
+  /** Every present module's format, in module order, without repeats; each held. Absent: none. */
+  formats: z.array(z.string()).min(1).readonly().optional(),
+  /**
+   * The one pattern, when exactly one module set one; absent otherwise.
+   *
+   * @deprecated since 0.114.0; use {@link EffectiveValidation.patterns} instead.
+   */
+  pattern: patternSource.optional(),
+  /**
+   * The one format, when exactly one is in force; absent otherwise.
+   *
+   * @deprecated since 0.114.0; use {@link EffectiveValidation.formats} instead.
+   */
+  format: z.string().optional(),
+});
+export type EffectiveValidation = z.infer<typeof EffectiveValidationSchema>;
+
 export const EffectiveFieldSchema = z.object({
   key: z.string(),
   label: EffectiveTextSchema.optional(),
@@ -1013,7 +1042,7 @@ export const EffectiveFieldSchema = z.object({
   control: z.string().nullable(),
   visibleWhen: FieldConditionSchema.optional(),
   /** The merged conjunction. */
-  validation: FieldValidationTighteningSchema.optional(),
+  validation: EffectiveValidationSchema.optional(),
   requiredWhen: FieldConditionSchema.optional(),
   /** Effective: the owner's or the deployment's. */
   writePermission: z.string().optional(),

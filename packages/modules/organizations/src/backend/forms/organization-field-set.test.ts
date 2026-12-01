@@ -281,3 +281,11 @@ describe('the manifest declares the field set, its forms and the buyer write (FR
     ).toBeUndefined();
   });
 });
+
+describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
+  it('lists exactly the rule-check-only writers this module registers', () => {
+    const ruleCheckOnly = organizationFieldSetRegistration.writers.filter((writer) => writer.ruleCheckOnly === true).map((writer) => writer.on.action);
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual(['organization.merge.finalize', 'organization.personal.provision', 'organization.update']);
+  });
+});

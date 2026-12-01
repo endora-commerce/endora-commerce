@@ -16,6 +16,7 @@ import {
 import {
   FIELD_CONDITION_VECTORS,
   FIELD_FORMAT_VECTORS,
+  FIELD_PATTERN_VECTORS,
 } from '@endora-commerce/contracts/admin-forms.vectors';
 import {
   ApiError,
@@ -108,7 +109,7 @@ function effectiveForms(overrides: Partial<Record<string, Partial<EffectiveField
     taxId: { label: { source: 'code', module: 'acme_overlay', key: 'labels.nip' } },
     phone: {
       label: { source: 'operator', text: { en: 'Mobile', pl: 'Komórka' } },
-      validation: { required: true, maxLength: 20, format: 'tel' },
+      validation: { required: true, maxLength: 20, formats: ['tel'], format: 'tel' },
       control: 'platform.tel',
       operatorKinds: ['label'],
     },
@@ -541,6 +542,50 @@ describe('client rules', () => {
       });
       expect(violations.some((violation) => violation.code === 'required'), vector.name).toBe(vector.expected);
     }
+  });
+
+  describe('several patterns and formats on one field (#2030, field-rules.md §1)', () => {
+    const set = defineFieldSet({
+      id: 'probe',
+      ownerModuleId: 'probe',
+      fields: [{ key: 'target', type: 'string', required: false, accepts: ['validation'] }],
+    });
+    const codes = (validation: EffectiveField['validation'], value: string) =>
+      clientFieldViolations({
+        mode: 'create',
+        fieldSet: set,
+        fields: [{ key: 'target', section: 's', order: 0, readOnly: false, hidden: false, control: null, ...(validation === undefined ? {} : { validation }), overriddenBy: [], operatorKinds: [] }],
+        keys: ['target'],
+        values: { target: value },
+      }).map((violation) => violation.code);
+
+    it('answers each shared pattern vector, testing each pattern on its own as the server does', () => {
+      for (const vector of FIELD_PATTERN_VECTORS) {
+        expect(codes({ patterns: vector.patterns }, vector.value).includes('pattern'), vector.name).toBe(!vector.expected);
+      }
+    });
+
+    it('holds every platform format it serves, and leaves a module format to the server', () => {
+      expect(codes({ formats: ['email', 'url'] }, 'anna@example.com')).toEqual(['format']);
+      expect(codes({ formats: ['email', 'acme.corp_domain'] }, 'anna@example.com')).toEqual([]);
+      expect(codes({ formats: ['acme.corp_domain', 'email'] }, 'anna')).toEqual(['format']);
+    });
+
+    it('names the format the value breaks', () => {
+      const [violation] = clientFieldViolations({
+        mode: 'create',
+        fieldSet: set,
+        fields: [{ key: 'target', section: 's', order: 0, readOnly: false, hidden: false, control: null, validation: { formats: ['email', 'url'] }, overriddenBy: [], operatorKinds: [] }],
+        keys: ['target'],
+        values: { target: 'anna@example.com' },
+      });
+      expect(violation).toMatchObject({ code: 'format', params: { format: 'url' } });
+    });
+
+    it('still reads the deprecated single pattern and format from a server that serves no list', () => {
+      expect(codes({ pattern: '^[A-Z]+$' }, 'abc')).toEqual(['pattern']);
+      expect(codes({ format: 'email' }, 'anna')).toEqual(['format']);
+    });
   });
 
   it('answers each platform format vector as the server’s validators do', () => {

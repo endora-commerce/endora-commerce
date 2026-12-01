@@ -3,11 +3,13 @@ import type { DeclaredFormController } from '@endora-commerce/admin-kit/componen
 
 /**
  * `specs/193-admin-form-extensions/` WP-P2 (FR-121, FR-127) — the declared form `product.edit`
- * of the editor's *Content* section, held by the editor itself rather than by the tab, so the
- * slot values an operator staged survive a tab switch and fold into the editor's one Save
- * (FR-016): `ProductEditor` builds it with `useProductContentFormController` (`DetailsTab.tsx`,
- * beside the section's renderers and their zone mounts), reads the slot values with
- * `?extensions=` and saves them on `product.update`; `ContentSection` renders it from here.
+ * of the editor's adopted sections (*Content* from WP-P2, *Availability* from WP-P3, *Identity*
+ * from WP-P4), held by the editor itself rather than by the tab, so the slot values an operator
+ * staged survive a tab switch and fold into the editor's one Save (FR-016): `ProductEditor` builds
+ * it with `useProductContentFormController` (`DetailsTab.tsx`, beside the sections' renderers and
+ * their zone mounts), reads the slot values with `?extensions=` and saves them on
+ * `product.update`; `IdentitySection`, `ContentSection` and `AvailabilitySection` render it from
+ * here.
  */
 
 /** Where the slot values' read stands: no slot rendered, reading, failed, or read. */
