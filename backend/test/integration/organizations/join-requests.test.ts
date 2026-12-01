@@ -341,6 +341,8 @@ describe('organization join requests (191 WP-2)', () => {
       const request = await asSystem(() => port.requestToJoin({ customerAccountId: account.id, organizationId: company.id }));
       const [home] = await sql<Array<{ organization_id: string }>>(`select "organization_id" from "customer_accounts" where "id" = ?`, [account.id]);
       const before = await h.em().fork().count(AuditLogEntry, { objectId: { $in: [request.id, account.id] } });
+      // WP-4 — the create's own notice row (its `afterCommit` hook) predates the veto.
+      const outboxBefore = await sql(`select 1 from "command_outbox" where "object_id" in (?, ?)`, [request.id, account.id]);
 
       const hooks = sealedCommandHookRegistry({
         hookableActions: [
@@ -384,7 +386,7 @@ describe('organization join requests (191 WP-2)', () => {
       expect(await asSystem(() => port.findOpenForAccount(account.id))).toMatchObject({ id: request.id, state: 'pending', version: 1 });
       expect(await sql(`select "organization_id" from "customer_accounts" where "id" = ?`, [account.id])).toEqual([home]);
       expect(await h.em().fork().count(AuditLogEntry, { objectId: { $in: [request.id, account.id] } })).toBe(before);
-      expect(await sql(`select 1 from "command_outbox" where "object_id" in (?, ?)`, [request.id, account.id])).toEqual([]);
+      expect(await sql(`select 1 from "command_outbox" where "object_id" in (?, ?)`, [request.id, account.id])).toEqual(outboxBefore);
       expect(decided).toEqual([]);
     });
   });
