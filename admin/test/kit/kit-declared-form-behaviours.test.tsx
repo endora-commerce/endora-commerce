@@ -83,13 +83,14 @@ function probe(target: string): AdminFieldBehaviour & { readonly behaviour: Retu
   return { target, behaviour: vi.fn(() => Promise.resolve({ default: { mask: (raw: string) => raw.toUpperCase() } })) };
 }
 
-function mount(entries: readonly { moduleId: string; behaviours: readonly AdminFieldBehaviour[] }[], forms: EffectiveFormsResponse) {
+/** `forms: undefined` leaves the provider to fetch them. */
+function mount(entries: readonly { moduleId: string; behaviours: readonly AdminFieldBehaviour[] }[], forms: EffectiveFormsResponse | undefined) {
   return render(
     <TranslationProvider language="en" initialBundle={{}}>
       <AuthProvider initial={adminSession({ permissions: [] })}>
         <ModulePresenceProvider initial={modulePresence({ present: ['probe_owner', ...entries.map((entry) => entry.moduleId)] })}>
           <AdminContributionsProvider entries={entries.map((entry) => ({ moduleId: entry.moduleId, contributions: { fieldBehaviours: [...entry.behaviours] } }))}>
-            <EffectiveFormsProvider initial={forms}>
+            <EffectiveFormsProvider {...(forms === undefined ? {} : { initial: forms })}>
               <Probe />
             </EffectiveFormsProvider>
           </AdminContributionsProvider>
@@ -202,6 +203,23 @@ describe('fieldBehaviours — trust and the invitation (R-13, field-rules.md §4
       fireEvent.change(screen.getByLabelText('Open'), { target: { value: 'a' } });
       fireEvent.change(screen.getByLabelText('Open'), { target: { value: 'ab' } });
       expect(seen().filter((message) => message.includes("'acme_core:probe.open'"))).toHaveLength(1);
+    });
+
+    it('does not warn about an admitted module while the effective forms are still loading', async () => {
+      const seen = warnings();
+      let answer: (response: Response) => void = () => undefined;
+      const original = globalThis.fetch;
+      globalThis.fetch = (() => new Promise<Response>((resolve) => (answer = resolve))) as typeof fetch;
+      onTestFinished(() => {
+        globalThis.fetch = original;
+      });
+      const admitted = probe('probe.open');
+      mount([{ moduleId: 'acme_overlay', behaviours: [admitted] }], undefined);
+      await screen.findByLabelText('Open');
+      expect(admitted.behaviour).not.toHaveBeenCalled();
+      answer(new Response(JSON.stringify(effective(['acme_overlay'])), { status: 200, headers: { 'content-type': 'application/json' } }));
+      await waitFor(() => expect(admitted.behaviour).toHaveBeenCalled());
+      expect(seen()).toEqual([]);
     });
   });
 });

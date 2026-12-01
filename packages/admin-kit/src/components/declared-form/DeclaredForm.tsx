@@ -389,7 +389,7 @@ function behaviourVerdict(
 export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDeclaredFormOptions<F>): DeclaredFormController {
   const { form, fieldSet } = options;
   const mode = form.mode;
-  const { form: effective } = useEffectiveForm(form.id);
+  const { form: effective, status: effectiveStatus } = useEffectiveForm(form.id);
   const contributions = useAdminFormContributions();
   const { hasPermission } = useAuth();
   // Without a presence provider no module is present: no slot, no module
@@ -450,9 +450,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     verdict !== null && 'refused' in verdict ? [{ id: `${behaviour.module}:${behaviour.target}`, reason: verdict.refused }] : [],
   );
   const warnedBehaviours = useRef(new Set<string>());
-  const refusedBehaviourKey = refusedBehaviours.map((refusal) => refusal.id).join('|');
+  // Warned once the effective forms have answered: until then a module the
+  // server will admit reads as refused, and the warning would be a false alarm.
+  const effectiveSettled = effectiveStatus === 'ready' || effectiveStatus === 'error';
+  const refusedBehaviourKey = effectiveSettled ? refusedBehaviours.map((refusal) => refusal.id).join('|') : '';
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
+    if (!import.meta.env.DEV || !effectiveSettled) return;
     for (const refusal of refusedBehaviours) {
       if (warnedBehaviours.current.has(refusal.id)) continue;
       warnedBehaviours.current.add(refusal.id);
