@@ -17,7 +17,10 @@ To stopień **D2** drabiny danych opisanej na stronie
 dodać pole niestandardowe w czasie działania bez żadnego kodu (D0), a tabela poboczna, której
 właścicielem jest twój moduł (D1), niczego od gospodarza nie wymaga. Po zadeklarowane kolumny
 sięgaj wtedy, gdy wartość należy do wiersza gospodarza — jest z nim odczytywana, indeksowana i
-unikalna w jego obrębie.
+unikalna w jego obrębie. Gdy jej miejsce jest obok wiersza, w tabeli należącej do twojego
+modułu, zajrzyj na stronę [Rozszerzenia przez tabele poboczne](./side-table-extensions.md). Ta
+strona opisuje deklarację, kontrole, atomowy zapis przez hook polecenia i odczyt przez port
+odczytu gospodarza.
 
 ## Co możesz rozszerzyć
 
@@ -169,10 +172,11 @@ występuje w `extensions` i nie powoduje błędu; bez parametru odpowiedź się 
 na ich pokazanie jest strefa twojego pakietu na ekranie szczegółów organizacji — nie ma nowego
 miejsca w interfejsie.
 
-### Ten sam klucz z tabeli bocznej
+### Ten sam klucz z tabeli pobocznej {#serving-the-same-key-from-a-side-table}
 
-Moduł, który trzyma swoją wartość we własnej tabeli bocznej (szczebel D1: wpis `extends` w
-manifeście i loader zarejestrowany przez `ctx.entityExtensionLoaders`), może udostępniać ten sam
+Moduł, który trzyma swoją wartość we własnej tabeli pobocznej (stopień D1: wpis `extends` w
+manifeście i loader zarejestrowany przez `ctx.entityExtensionLoaders`, opisane na stronie
+[Rozszerzenia przez tabele poboczne](./side-table-extensions.md)), może udostępniać ten sam
 klucz `?extensions=<moduleId>` w odczytach gospodarza w panelu administracyjnym. Włącza to w
 loaderze, przez `adminReads: true` (domyślnie `false`):
 

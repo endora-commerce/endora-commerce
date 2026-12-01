@@ -2441,7 +2441,8 @@ acceptance:instance:
 # not.
 #
 # **The `changes:` list is every input the build reads**, which is wider than
-# "the docs tree": the site's own tree and its translation state, every module
+# "the docs tree": the site's own tree and its translation state, the platform
+# manifest whose version the navbar shows as the latest release, every module
 # package's `docs/` layer, the generator that writes the sidebar fragment, the
 # artefact helper the generator shares with the CLI, the verifier that judges
 # the emitted build and the two records it judges it against (the URL inventory
@@ -2461,6 +2462,7 @@ acceptance:instance:
         - docs/i18n/**/*
         - docs/locales.config.json
         - docs/translation-skip.json
+        - packages/platform/package.json
         - packages/modules/*/docs/**/*
         - backend/scripts/generate-composer.ts
         - backend/scripts/check-docs-translations.ts
@@ -2858,6 +2860,14 @@ build:admin:
 # Publish the documentation site — an rsync and a symlink flip, and nothing else
 # (`specs/133-docs-site-publication/contracts/publication-pipeline.md` §2)
 # ---------------------------------------------------------------------------
+#
+# **Historical, and no longer the twin's trigger.** The canonical publication is
+# `.github/workflows/publish-docs.yml`, which since the release-tag change publishes
+# a `vX.Y.Z` tag and not the default branch. This job is left as it stood rather
+# than ported in step: the historical GitLab repository receives no pushes and
+# creates no pipelines (`specs/129-github-canonical-migration/contracts/gate-window.md`
+# §2), so a rule here would change nothing that runs, and `docs-publication.test.ts`
+# holds this job to the contract it was written against.
 #
 # It shares the credentials the retired application `deploy` job used (D-274)
 # and nothing else. There is no

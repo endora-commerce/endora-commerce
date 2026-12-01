@@ -65,6 +65,16 @@ export interface EditorFieldProps<T> {
   required?: boolean;
   wide?: boolean;
   headExtra?: ReactNode;
+  /**
+   * `specs/193-admin-form-extensions/` FR-121 (`contracts/product-editor-adoption.md` §3) — the
+   * renderer seam of a section adopted through `DeclaredFormSection`: the effective label and help
+   * a deployment's or an operator's override sets, in place of the editor's own, and a read-only
+   * override on top of the editor's scope rules (an override, or a `writePermission` the operator
+   * lacks). Scope, inheritance, the view and `globalOnly` are untouched.
+   */
+  labelOverride?: string | undefined;
+  helpOverride?: string | undefined;
+  presentationReadOnly?: boolean;
 }
 
 /** One field of the read at the editor scope, wired to the store. */
@@ -76,7 +86,10 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
   const menuRef = useRef<HTMLButtonElement | null>(null);
   const view = (props.view ?? (state.data ? fieldViewAt(state.data, props.fieldPath) : null)) as ScopedFieldView<T> | null;
   if (!view) return null;
-  const copy = copyOffer(ctx, props, view);
+  const label = props.labelOverride ?? props.label;
+  const help = props.helpOverride ?? props.help;
+  const readOnly = ctx.readOnly || props.presentationReadOnly === true;
+  const copy = copyOffer(ctx, { ...props, label }, view, readOnly);
   const staged = state.staged.has(props.fieldPath);
   let note = props.note;
   let headExtra = props.headExtra;
@@ -99,7 +112,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
               variant="ghost"
               size="icon"
               className="size-7 max-lg:size-11"
-              aria-label={t('productEditor.copy.menu', { field: props.label })}
+              aria-label={t('productEditor.copy.menu', { field: label })}
             >
               <MoreHorizontal aria-hidden="true" />
             </Button>
@@ -114,7 +127,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
           <CopyToChannelsDialog
             productId={ctx.productId}
             fieldPath={props.fieldPath}
-            fieldLabel={props.label}
+            fieldLabel={label}
             from={copy.from}
             sourceScopeLabel={ctx.scopeLabel}
             languageName={copy.languageName}
@@ -129,7 +142,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
             }}
             onCopied={(version, count): void => {
               setCopyOpen(false);
-              ctx.afterCopy(version, props.label, count);
+              ctx.afterCopy(version, label, count);
             }}
           />
         ) : null}
@@ -139,7 +152,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
   return (
     <ScopedField<T>
       id={fieldDomId(props.fieldPath)}
-      label={props.label}
+      label={label}
       fieldPath={props.fieldPath}
       view={view}
       scope={state.scope}
@@ -147,7 +160,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
       parentScopeLabel={ctx.parentScopeLabel}
       staged={state.staged.get(props.fieldPath) as ScopedWriteOp<T> | undefined}
       onStage={(op): void => dispatch({ type: 'stage', path: props.fieldPath, op: op as ScopedWriteOp<unknown> | undefined })}
-      readOnly={ctx.readOnly}
+      readOnly={readOnly}
       globalOnly={props.globalOnly ?? false}
       onJumpToScope={(scope): void => ctx.jumpTo(scope, props.fieldPath)}
       renderControl={props.render}
@@ -155,7 +168,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
       textField={props.textField ?? false}
       emptyMeaning={props.emptyMeaning}
       note={note}
-      help={props.help}
+      help={help}
       missing={ctx.missingText(props.fieldPath)}
       required={props.required ?? view.required}
       wide={props.wide ?? false}
@@ -167,17 +180,18 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
 /**
  * "Copy to other channels in <language>" (§8, §11): a text field set at C×L in its own right
  * (an own empty value only when the field is optional, FR-086), a field the read sets per
- * language, an operator who may write, and at least one other member channel offering the
- * language. `null` when the action is absent.
+ * language, an operator who may write it (no read-only override either), and at least one other
+ * member channel offering the language. `null` when the action is absent.
  */
 function copyOffer<T>(
   ctx: ProductEditorContextValue,
   props: EditorFieldProps<T>,
   view: ScopedFieldView<T>,
+  readOnly: boolean,
 ): { from: { channelId: string; languageCode: string }; languageName: string; value: string | null; targets: CopyTarget[] } | null {
   const scope = ctx.state.scope;
   const data = ctx.state.data;
-  if (scope.level !== 'channel_language' || !data || ctx.readOnly || !props.textField || props.globalOnly) return null;
+  if (scope.level !== 'channel_language' || !data || readOnly || !props.textField || props.globalOnly) return null;
   if (!view.levels.includes('CL') || !view.supportedHere) return null;
   if (view.source !== 'set' && view.source !== 'set_empty') return null;
   if (view.source === 'set_empty' && (props.required ?? view.required)) return null;

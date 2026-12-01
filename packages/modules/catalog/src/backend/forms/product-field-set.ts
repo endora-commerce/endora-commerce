@@ -10,7 +10,7 @@ import {
   type ScopeRef,
 } from '@endora-commerce/contracts';
 import type { FieldScopedProjection, FieldSetRegistration } from '@endora-commerce/platform/kernel';
-import { PRODUCT_BULK_UPDATE_ITEM_ACTION } from '../commands/product-hook-data.js';
+import { PRODUCT_BULK_UPDATE_ITEM_ACTION, type ProductDuplicateHookData, type ProductUrlKeysHookData } from '../commands/product-hook-data.js';
 
 /**
  * The writers of the product field set (`specs/193-admin-form-extensions/`
@@ -33,14 +33,24 @@ import { PRODUCT_BULK_UPDATE_ITEM_ACTION } from '../commands/product-hook-data.j
  *   queued. A stored-revert undo reverses it, so it is **not** hookable
  *   (D-300.8): a **rule-check-only** writer, which admits the field-rule check
  *   alone (FR-113). Its undo, `product.bulk_update.undo`, is not a writer.
+ * - WP-P2 (T110, D-300.35) — three more **rule-check-only** writers, each
+ *   scoped (FR-124), so the Content section's `name`, `description` and
+ *   `urlKey` can be held by every bus write of them:
+ *   - `product.duplicate`, a scoped **create**: the Global copy, then every
+ *     Channel and Channel × language scope it copies a value to. A copied
+ *     override is held to validation at its own scope; the derived slug is
+ *     held too, and nothing is `changed`, so `writePermission` never stops a
+ *     duplicate (D-300.50, R-27.9);
+ *   - `product.scoped_values.copy_to_channels` — one entry per target scope;
+ *   - `product.url_keys.update` — one entry per key it wrote.
  *
  * `writes` lists only what the projection returns (I-5). The attribute-value
  * family is written by the global update and the bulk edit too, but
  * `ProductUpdateHookData.changedFields` names `attributeValues` alone, not the
  * members that changed, so neither projects a member's change and neither lists
- * the family: it is written, and not projected, there. That is one of the
- * reasons every product field invites presentation kinds only for now
- * (`product-form.ts`); `product-writers.test.ts` derives every bus write of
+ * the family: it is written, and not projected, there. The duplicate and the
+ * copy also copy gallery and attachment values, composites that admit no rule,
+ * and do not project them. `product-writers.test.ts` derives every bus write of
  * `catalog` from its sources and classifies it against the set (D-300.49).
  */
 
@@ -159,6 +169,16 @@ function pick(values: Readonly<Record<string, unknown>>, writes: readonly string
   return out;
 }
 
+/**
+ * The duplicate's Global projection: the copy as created. It writes what the create writes, and
+ * the publication window it copies; the gallery and the attachments are composites it copies and
+ * does not project (no rule can bind a composite, D-300.35).
+ */
+const DUPLICATE_WRITES = [...CREATE_WRITES, 'window'] as const satisfies readonly ProductFieldKey[];
+/** What the copy to other channels carries: a text field, or a text attribute (R21); gallery and attachment texts are composites. */
+const COPY_WRITES = ['name', 'description', ATTRIBUTE_FAMILY] as const satisfies readonly ProductFieldKey[];
+const URL_KEYS_WRITES = ['urlKey'] as const satisfies readonly ProductFieldKey[];
+
 /** The field set's keys an update's `changedFields` names, among what this writer writes. */
 function changedOf(changedFields: readonly string[], writes: readonly string[]): string[] {
   const keys = new Set<string>();
@@ -186,17 +206,70 @@ function scopeLabel(scope: ScopeRef): string | null {
 const isInherit = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && (value as { inherit?: unknown }).inherit === true;
 
+/** Whether `writes` lists `key`, or the family a member `key` belongs to. */
+const writesKey = (writes: readonly string[], key: string): boolean =>
+  writes.includes(key) || (key.startsWith(ATTRIBUTE_MEMBER) && writes.includes(ATTRIBUTE_FAMILY));
+
+/** A scope's cells (`ProductScopedValuesHookScope.after`) under the field set's keys, among what `writes` lists. */
+function scopeValues(after: Readonly<Record<string, unknown>>, writes: readonly string[]): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const [path, value] of Object.entries(after)) {
+    const key = path.startsWith('attribute:') ? `${ATTRIBUTE_MEMBER}${path.slice('attribute:'.length)}` : SCOPED_PATH_KEYS[path];
+    if (key !== undefined && writesKey(writes, key)) values[key] = isInherit(value) ? undefined : value;
+  }
+  return values;
+}
+
 /** One projection per saved scope: the values the scope's cells leave, and the keys they wrote. */
-function scopedProjection(data: unknown): FieldScopedProjection[] {
-  return (data as ProductScopedValuesHookData).scopes.map((saved) => {
-    const values: Record<string, unknown> = {};
-    for (const [path, value] of Object.entries(saved.after)) {
-      const key = path.startsWith('attribute:') ? `${ATTRIBUTE_MEMBER}${path.slice('attribute:'.length)}` : SCOPED_PATH_KEYS[path];
-      if (key !== undefined) values[key] = isInherit(value) ? undefined : value;
-    }
-    return { scope: scopeLabel(saved.scope), after: pick(values, SCOPED_WRITES), changed: Object.keys(values) };
+function scopedProjectionOf(writes: readonly ProductFieldKey[]) {
+  return (data: unknown): FieldScopedProjection[] =>
+    (data as ProductScopedValuesHookData).scopes.map((saved) => {
+      const values = scopeValues(saved.after, writes);
+      return { scope: scopeLabel(saved.scope), after: pick(values, writes), changed: Object.keys(values) };
+    });
+}
+const scopedProjection = scopedProjectionOf(SCOPED_WRITES);
+
+/**
+ * `product.duplicate` (D-300.35, D-300.50): a **create** at every scope it copies — the Global
+ * copy from its record, then each Channel and Channel × language scope it holds values at — so
+ * every copied value, a copied override included, is held to validation at its own scope, and
+ * `required` binds the Global entry only (FR-124). `changed` names what the duplicate's request
+ * supplies, which is nothing: a copied value is not the actor's choice and the derived URL key is
+ * not either, so `writePermission` never stops a duplicate (R-27.9).
+ */
+function duplicateProjection(data: unknown): FieldScopedProjection[] {
+  const { product, categoryIds, scopes } = data as ProductDuplicateHookData;
+  return [
+    { scope: null, after: pick(recordValues(product, categoryIds), DUPLICATE_WRITES), changed: [] },
+    ...scopes.map((copied) => ({ scope: scopeLabel(copied.scope), after: pick(scopeValues(copied.after, DUPLICATE_WRITES), DUPLICATE_WRITES), changed: [] })),
+  ];
+}
+
+/**
+ * `product.url_keys.update` (D-300.35): the keys `PUT …/url-keys`, the CSV import and the
+ * connector port wrote, one entry per scope, as the scoped save projects its `urlKey` cell.
+ */
+function urlKeysProjection(data: unknown): FieldScopedProjection[] {
+  return (data as ProductUrlKeysHookData).scopes.map((written) => {
+    const values = scopeValues(written.after, URL_KEYS_WRITES);
+    return { scope: scopeLabel(written.scope), after: pick(values, URL_KEYS_WRITES), changed: Object.keys(values) };
   });
 }
+
+/**
+ * The module-local refs of the rule-check-only writers WP-P2 registers (T110): never published,
+ * never in the manifest's `hookableActions` — a hook registered on one is refused at composition
+ * (`UndeclaredHookableActionError`). Each Command supplies its hook data for the field-rule check
+ * alone.
+ */
+export const PRODUCT_DUPLICATE_RULE_CHECK = hookableAction<ProductDuplicateHookData>('product.duplicate', 'product', ['beforeCommit']);
+export const PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK = hookableAction<ProductScopedValuesHookData>(
+  'product.scoped_values.copy_to_channels',
+  'product',
+  ['beforeCommit'],
+);
+export const PRODUCT_URL_KEYS_UPDATE_RULE_CHECK = hookableAction<ProductUrlKeysHookData>('product.url_keys.update', 'product', ['beforeCommit']);
 
 /** What `registerModule` hands `ctx.fieldSets`. */
 export const productFieldSetRegistration: FieldSetRegistration = {
@@ -225,5 +298,16 @@ export const productFieldSetRegistration: FieldSetRegistration = {
       writes: BULK_ITEM_WRITES,
       project: updateProjection(BULK_ITEM_WRITES),
     },
+    // WP-P2 (T110, D-300.35): the remaining bus writers of name, description and urlKey.
+    { on: PRODUCT_DUPLICATE_RULE_CHECK, ruleCheckOnly: true, scoped: true, mode: 'create', writes: DUPLICATE_WRITES, project: duplicateProjection },
+    {
+      on: PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK,
+      ruleCheckOnly: true,
+      scoped: true,
+      mode: 'update',
+      writes: COPY_WRITES,
+      project: scopedProjectionOf(COPY_WRITES),
+    },
+    { on: PRODUCT_URL_KEYS_UPDATE_RULE_CHECK, ruleCheckOnly: true, scoped: true, mode: 'update', writes: URL_KEYS_WRITES, project: urlKeysProjection },
   ],
 };

@@ -16,8 +16,9 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  * `organization.create`, `organization.register` and (since
  * `specs/193-admin-form-extensions/` T139) `customer_account.create`, (since
  * WP-E2) `projects.project.create` and `.update`, (since WP-E4)
- * `crm.opportunity.create` and `.update`, and (since T144)
- * `organization.admin_patch`, so the plan has a population rather
+ * `crm.opportunity.create` and `.update`, (since T144)
+ * `organization.admin_patch`, and (since WP-P2) `product.create` and
+ * `.update`, so the plan has a population rather
  * than being green over an empty list.
  */
 
@@ -43,6 +44,9 @@ const FIXTURE_HOOKS = [
   { action: 'organization.create', phase: 'afterCommit', position: null, id: 'deliver-create' },
   { action: 'organization.register', phase: 'beforeCommit', position: 1, id: 'observe-register' },
   { action: 'organization.register', phase: 'afterCommit', position: null, id: 'deliver-register' },
+  // 193 WP-P2 — the product create and Global edit, acting only on a slice of the fixture's own.
+  { action: 'product.create', phase: 'beforeCommit', position: 1, id: 'observe-product-create' },
+  { action: 'product.update', phase: 'beforeCommit', position: 1, id: 'observe-product-update' },
   // 193 WP-E2 — the Project create and edit, acting only on a slice of the fixture's own.
   { action: 'projects.project.create', phase: 'beforeCommit', position: 1, id: 'observe-project-create' },
   { action: 'projects.project.update', phase: 'beforeCommit', position: 1, id: 'observe-project-update' },

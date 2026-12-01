@@ -12,6 +12,7 @@ import {
 } from '@endora-commerce/platform/db';
 import {
   buildStaticRegistry,
+  LifecycleError,
   loadModulePresence,
   ModuleLifecycleOrchestrator,
 } from '@endora-commerce/platform/lifecycle';
@@ -39,6 +40,10 @@ import { deploymentDatabase, type DeploymentDatabase } from '../../helpers/deplo
  * ships it converges it back and recreates the table, empty, at the next
  * `migrate` — verified again by the same statement.
  *
+ * Before it, the host's side of the lifecycle (`specs/187-side-table-extensions/`
+ * US5, T050): deleting an Organization cascades its key, and `organizations`
+ * cannot be uninstalled from under the module.
+ *
  * On the deployment's own template (`deploymentDatabase`), as every
  * overlay-table test is.
  */
@@ -53,6 +58,8 @@ let orchestrator: ModuleLifecycleOrchestrator;
 let bootAgain: () => Promise<void>;
 let own: readonly string[];
 let organizationId: string;
+let entries: Awaited<ReturnType<typeof resolvedManifestEntries>>;
+let configured: Awaited<ReturnType<typeof configuredMigrations>>;
 
 const em = (): EntityManager => orm.em.fork();
 
@@ -66,6 +73,40 @@ async function tableExists(): Promise<boolean> {
 async function keyCount(): Promise<number> {
   const rows = (await em().getConnection().execute(`select count(*)::int as "n" from "${TABLE}"`)) as { n: number }[];
   return rows[0]?.n ?? -1;
+}
+
+/** An Organization row and its ERP key, written as the hook would leave them. */
+async function keyedOrganization(name: string, erpKey: string): Promise<string> {
+  const id = randomUUID();
+  await em()
+    .getConnection()
+    .execute(
+      `insert into "organizations"
+         ("id","name","tax_id","status","vat_status","registered_address","path","created_at","updated_at")
+       values (?, ?, ?, 'active', 'vat_payer', '{}'::jsonb, ?, now(), now())`,
+      [id, name, `ERP${id.slice(0, 13).replace(/-/g, '').toUpperCase()}`, `/${id}/`],
+    );
+  await em().getConnection().execute(`insert into "${TABLE}" ("organization_id","erp_key") values (?, ?)`, [id, erpKey]);
+  return id;
+}
+
+async function keysOf(organizationIds: readonly string[]): Promise<Map<string, string>> {
+  const rows = (await em()
+    .getConnection()
+    .execute(`select "organization_id", "erp_key" from "${TABLE}" where "organization_id" in (?) order by "erp_key"`, [
+      [...organizationIds],
+    ])) as { organization_id: string; erp_key: string }[];
+  return new Map(rows.map((row) => [row.organization_id, row.erp_key]));
+}
+
+async function lifecycleRefusal(operation: Promise<unknown>): Promise<LifecycleError> {
+  try {
+    await operation;
+  } catch (error) {
+    if (error instanceof LifecycleError) return error;
+    throw error;
+  }
+  throw new Error('expected a lifecycle refusal');
 }
 
 async function verify(): Promise<{ report: EntityExtensionReport; statements: number; warnings: string[] }> {
@@ -88,8 +129,8 @@ beforeAll(async () => {
   orm = await MikroORM.init(await database.config());
   redis = new Redis(process.env['REDIS_URL'] ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
 
-  const entries = await resolvedManifestEntries(database.env);
-  const configured = await configuredMigrations(database.env);
+  entries = await resolvedManifestEntries(database.env);
+  configured = await configuredMigrations(database.env);
   own = configured.ownership.migrationNamesFor(MODULE_ID) ?? [];
   const omissions = (await loadDivergenceDeclaration(database.env)).omittedModules.map((entry) => entry.moduleId);
   orchestrator = new ModuleLifecycleOrchestrator({
@@ -158,22 +199,57 @@ describe('example_erp_keys through a hard uninstall [integration]', () => {
   });
 
   it('keeps its keys through a soft uninstall and restores over them', async () => {
-    organizationId = randomUUID();
-    await em()
-      .getConnection()
-      .execute(
-        `insert into "organizations"
-           ("id","name","tax_id","status","vat_status","registered_address","path","created_at","updated_at")
-         values (?, 'ERP keys lifecycle', ?, 'active', 'vat_payer', '{}'::jsonb, ?, now(), now())`,
-        [organizationId, `ERP${organizationId.slice(0, 13).replace(/-/g, '').toUpperCase()}`, `/${organizationId}/`],
-      );
-    await em()
-      .getConnection()
-      .execute(`insert into "${TABLE}" ("organization_id","erp_key") values (?, 'SAP-LIFECYCLE')`, [organizationId]);
+    organizationId = await keyedOrganization('ERP keys lifecycle', 'SAP-LIFECYCLE');
 
     expect((await orchestrator.uninstall(MODULE_ID, { hard: false })).revertedMigrations).toEqual([]);
     expect(await keyCount()).toBe(1);
     expect((await orchestrator.install(MODULE_ID)).appliedMigrations).toEqual([]);
+    expect(await keyCount()).toBe(1);
+  });
+
+  it('a hard delete of an Organization takes its side row with it, and no other (187 US5 scenario 3)', async () => {
+    const doomed = await keyedOrganization('ERP keys doomed', 'SAP-DOOMED');
+    expect(await keysOf([organizationId, doomed])).toEqual(new Map([[organizationId, 'SAP-LIFECYCLE'], [doomed, 'SAP-DOOMED']]));
+
+    await em().getConnection().execute('delete from "organizations" where "id" = ?', [doomed]);
+
+    expect(await keysOf([organizationId, doomed])).toEqual(new Map([[organizationId, 'SAP-LIFECYCLE']]));
+  });
+
+  it('refuses to uninstall organizations, the host, while it is installed — soft and hard (187 US5 scenario 4)', async () => {
+    // `organizations` declares itself non-deactivatable, and D-69 refuses its
+    // uninstall on that lock before the dependents check is reached.
+    for (const hard of [false, true]) {
+      const refused = await lifecycleRefusal(orchestrator.uninstall('organizations', { hard }));
+      expect(refused.kind).toBe('non-deactivatable');
+    }
+    expect((await em().findOne(ModuleRegistration, { moduleId: 'organizations' }))?.state).toBe('installed');
+    expect(await keyCount()).toBe(1);
+  });
+
+  it('and with that lock lifted, the dependents block names example_erp_keys (187 FR-062)', async () => {
+    // The same registry, with `organizations`' activation lock removed, so the
+    // refusal falls through to the rule FR-062 names: the overlay module that
+    // declares a side table on the host is one of its installed dependents.
+    const registry = buildStaticRegistry(entries);
+    const host = registry.modules.get('organizations');
+    if (host === undefined) throw new Error('organizations is not in the registry');
+    const { activation: _lock, ...unlocked } = host.manifest;
+    const modules = new Map(registry.modules);
+    modules.set('organizations', { ...host, manifest: unlocked as typeof host.manifest });
+    const unlockedOrchestrator = new ModuleLifecycleOrchestrator({
+      orm,
+      redis,
+      em,
+      auditLog: new AuditLogService(em),
+      registry: { ...registry, modules },
+      migrationOwnership: configured.ownership,
+    });
+
+    const refused = await lifecycleRefusal(unlockedOrchestrator.uninstall('organizations', { hard: false }));
+    expect(refused.kind).toBe('dependents-block');
+    expect(refused.details['dependents']).toEqual(expect.arrayContaining([MODULE_ID]));
+    expect((await em().findOne(ModuleRegistration, { moduleId: 'organizations' }))?.state).toBe('installed');
     expect(await keyCount()).toBe(1);
   });
 

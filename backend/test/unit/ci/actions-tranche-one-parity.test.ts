@@ -44,7 +44,7 @@ import { readJobs } from '../../helpers/ci-jobs.js';
  * (`inventory-absent`) on a tree without it. The inventory is published under
  * D-247's option A, alone of its directory, in the change that added the row
  * below (129 T042b, N1b). Its publication twin, `publish-docs.yml` (T046b), is
- * not a port of a GitLab job's triggers — it publishes on a path-filtered push —
+ * not a port of a GitLab job's triggers — it publishes on a release-tag push —
  * and is held by `docs-publish-workflow.test.ts`.
  */
 

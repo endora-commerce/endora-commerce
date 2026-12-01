@@ -1,7 +1,9 @@
 /**
  * `custom_fields`' admin surface — the list, the definition editor's two
  * routes (issue #1804) and one sidebar entry (feature 091, Phase 4, batch 9;
- * `specs/091-module-owned-admin-surfaces/contracts/admin-contribution.md`).
+ * `specs/091-module-owned-admin-surfaces/contracts/admin-contribution.md`),
+ * and the operator form layout's list, editor and sidebar entry
+ * (`specs/193-admin-form-extensions/` FR-096).
  *
  * **Its drain was four incoming reaches and it is zero**, and the reason is
  * worth more than the count. `admin-registrations.ts` filed those four under
@@ -44,6 +46,8 @@ import type { AdminContributions } from '@endora-commerce/admin-kit/contribution
 
 /** The list: definitions per entity type. */
 const ROUTE_PATH = '/custom-fields';
+/** The operator form layout: the declared forms, and one form's editor. */
+const FORM_LAYOUT_PATH = `${ROUTE_PATH}/forms`;
 
 /**
  * The code the definition reads enforce, and the one the manifest's
@@ -84,6 +88,20 @@ export const contributions: AdminContributions = {
       component: () => import('./pages/CustomFieldEditorPage.js'),
       requiredPermission: CUSTOM_FIELDS_READ_PERMISSION,
     },
+    // `specs/193-admin-form-extensions/` FR-096 — the operator form layout. Both
+    // read under `custom_fields:read`, the code its two GET routes enforce; the
+    // editor offers its writes only under `custom_fields:forms` (FR-095).
+    // `forms` is a static segment, so it outranks `/:id` above.
+    {
+      path: FORM_LAYOUT_PATH,
+      component: () => import('./pages/FormLayoutPage.js'),
+      requiredPermission: CUSTOM_FIELDS_READ_PERMISSION,
+    },
+    {
+      path: `${FORM_LAYOUT_PATH}/:formId`,
+      component: () => import('./pages/FormLayoutEditorPage.js'),
+      requiredPermission: CUSTOM_FIELDS_READ_PERMISSION,
+    },
   ],
   nav: [
     {
@@ -105,6 +123,16 @@ export const contributions: AdminContributions = {
       // extend Organizations, Orders, Customers, Categories and more, so the
       // row belongs to no one domain.
       weight: 300,
+      requiredPermission: CUSTOM_FIELDS_READ_PERMISSION,
+    },
+    // FR-096 / `operator-form-layout.md` §6 — under *Platform*, right after
+    // *Custom fields* and before Import/export (400).
+    {
+      to: FORM_LAYOUT_PATH,
+      labelKey: 'nav.formLayout.label',
+      icon: 'ClipboardList',
+      section: 'platform',
+      weight: 310,
       requiredPermission: CUSTOM_FIELDS_READ_PERMISSION,
     },
   ],

@@ -409,6 +409,8 @@
   "productEditor.attributeSet.unlisted": "Bieżący zestaw (nie udało się wczytać listy)",
   "productEditor.reference.error": "Nie udało się wczytać list kategorii i zestawów atrybutów, więc mogą wyglądać na puste.",
   "productEditor.reference.retry": "Spróbuj ponownie",
+  "productEditor.slots.readFailed": "Nie udało się wczytać wartości pól dodanych przez inne moduły. Do tego czasu są tylko do odczytu.",
+  "productEditor.slots.globalOnly": "Pola dodane przez inne moduły mają jedną wartość we wszystkich zakresach. Zmieniaj je w zakresie Global.",
   "productEditor.reference.categoriesUnavailable": "Nie udało się wczytać kategorii.",
   "productEditor.attributes.loading": "Wczytywanie atrybutów…",
   "productEditor.attributes.loadFailed": "Nie udało się wczytać atrybutów.",

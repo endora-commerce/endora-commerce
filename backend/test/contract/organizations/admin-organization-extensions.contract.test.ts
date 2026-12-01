@@ -22,6 +22,7 @@ import {
 } from '../../helpers/test-server.js';
 import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 
 /**
  * `specs/193-admin-form-extensions/` WP-E1, T043 (FR-013, SC-001; OD-178-6) —
@@ -414,7 +415,12 @@ describe('extensions on the organizations admin writes (193 T043)', () => {
     });
 
     it('is served hidden by the effective forms, overridden by the deployment’s module', async () => {
-      const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/effective-forms', cookies: SESSION });
+      // `example` composes a second module that overrides these two fields,
+      // `form_extension_fixture` (193 WP-G), and the harness starts every module
+      // activated; off, the override list is this fixture's alone.
+      const res = await withModuleOff('form_extension_fixture', 'deactivated', () =>
+        h.app.inject({ method: 'GET', url: '/api/v1/admin/effective-forms', cookies: SESSION }),
+      );
       expect(res.statusCode, res.body).toBe(200);
       const edit = EffectiveFormsResponseSchema.parse(res.json()).forms.find((form) => form.id === 'organization.edit');
       expect(edit, 'organization.edit is served').toBeDefined();

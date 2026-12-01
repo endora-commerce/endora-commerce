@@ -1,5 +1,6 @@
 import {
   PRODUCT_FIELD_SET,
+  PRODUCT_FORMS,
   PRODUCT_HOOKABLE_ACTIONS,
   defineModuleManifest,
   defineModuleRecentActivity,
@@ -1048,14 +1049,18 @@ export const manifest = defineModuleManifest({
   ruleCheckActions: ['product.bulk_update.item'],
   /**
    * `specs/193-admin-form-extensions/` WP-P1 (FR-120, R-23) — the product field
-   * set, declared before the editor renders it: the backend registers its
-   * writers with `ctx.fieldSets` (the four actions above, and the bulk edit's
-   * `product.bulk_update.item` as a rule-check-only writer). Its form,
-   * `PRODUCT_FORMS.edit` (`product.edit`), is listed in `adminForms` by the
-   * merge request that first renders a section of it (WP-P2):
-   * `check:admin-forms` refuses a listed form no host renders.
+   * set: the backend registers its writers with `ctx.fieldSets` (the four
+   * actions above, and as rule-check-only writers the bulk edit's
+   * `product.bulk_update.item`, the duplicate, the copy to other channels and
+   * the URL-key write).
    */
   fieldSets: [PRODUCT_FIELD_SET],
+  /**
+   * WP-P2 (T111, D-300.37) — `product.edit`, listed from the merge request whose
+   * editor first renders it through `DeclaredFormProvider`: the Details tab's
+   * *Content* section. The other sections adopt one merge request at a time.
+   */
+  adminForms: [PRODUCT_FORMS.edit],
 
   /**
    * `specs/192-organization-merge/` T064 (`contracts/participant-dispositions.md`

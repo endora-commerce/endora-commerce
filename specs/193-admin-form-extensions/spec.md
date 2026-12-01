@@ -5,10 +5,10 @@
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-31); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 9 rulings D-300.17 to D-300.67
-(2026-11-28 and 29) are architect rulings too, recorded below. No question waits on the owner: the
-XV erasure carve-out drafted in R-29.2 was approved on #2039 on 2026-11-29, as constitution 4.7.0,
-taking effect in the release after 0.113.0 (T127). The constitution amendment this feature drafted (XV, 4.6.0) was approved by
-the owner on 2026-11-27 and merged in #2007 (Governance step 4).
+(2026-11-28 and 29) are architect rulings too, recorded below. No question is open. The
+constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
+merged in #2007, and XV 4.7.0 (the erasure and reversal sentences, R-29.2) on 2026-11-29, recorded
+on #2039, which takes effect in the release after 0.113.0 (Governance step 4).
 **Input**: Issue #2006, "Admin form extensions: field slots, deployment field overrides, control
 replacement". The owner approved its direction, and the issue compares the approach with Magento 2,
 Sylius and Medusa v2.
@@ -488,11 +488,11 @@ the rejected alternatives are in R-29.
 - **D-300.54** *(architect ruling, raised by WP-E3; amended after review)*: Presentation kinds
   only on the `customer_account` set is accepted for now, because it is compliant: no field invites
   a server-enforced kind, so XV has nothing to bind on `customer_account.anonymized`. The XV erasure
-  carve-out, which the owner approved in principle on #2039, is drafted in R-29.2 as constitution
-  4.7.0 (MINOR). It names the module that owns the entity and the three server-enforced kinds it
-  exempts. Drafting it now does not reverse the owner's answer that it comes with the organization
-  scrub's move onto the bus: T127 asks the owner which timing to take. Once the owner signs it, a
-  follow-up (T128) does three things: it declares `customer_account.anonymized` an erasure, it
+  carve-out is drafted in R-29.2 as constitution 4.7.0 (MINOR). It names the module that owns the
+  entity and the three server-enforced kinds it exempts. **The owner approved it on 2026-11-29**
+  (T127, recorded on #2039), together with the reversal sentence, and set the timing: the release
+  after 0.113.0. The amendment is on `docs/constitution-4.7.0`. Once that merges, a follow-up
+  (T128) does three things: it declares `customer_account.anonymized` an erasure, it
   classifies the erasure as such in the derived writer test (D-300.49), and it widens the profile
   fields.
 - **D-300.55** *(architect ruling, raised by WP-E3)*: A slot-only section is confirmed. `details`
@@ -578,9 +578,11 @@ alternatives are in R-30.
   which WP-E4 adds. Registering them is the route when a case asks (R-30.4).
 - **D-300.63** *(architect ruling, raised by the review of WP-E4)*: The opportunity create
   writer's projection returns `changed`: the non-empty `CREATE_WRITES`, minus `valueMode` when it
-  equals its default (`computed`), on D-300.31's pattern. Without it, every create would meet a
-  deployment's `writePermission` on `valueMode` and answer `403`. Writing the default is not a
-  choice that needs the permission. Choosing `manual` is (R-30.5).
+  equals its default (`manual`, `OpportunityService.create`), on D-300.31's pattern. Without it,
+  every create would meet a deployment's `writePermission` on `valueMode` and answer `403`. Writing
+  the default is not a choice that needs the permission. Choosing `computed` is (R-30.5). *(Amended
+  2026-11-30: the ruling first named the default `computed`; the service's default is `manual`,
+  which is what #2048 built against.)*
 
 ### Phase 9 architect rulings *(D-300.64 to D-300.67, 2026-11-29, raised by WP-E2)*
 

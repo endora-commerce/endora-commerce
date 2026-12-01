@@ -26,6 +26,14 @@ export const newPath = (entityType: SupportedEntityType): string =>
 export const editPath = (id: string): string => `${LIST_PATH}/${encodeURIComponent(id)}`;
 
 /**
+ * `specs/193-admin-form-extensions/` FR-096 — the operator form layout: the
+ * list of declared forms and one form's editor. `forms` is a static segment,
+ * so it outranks the definition editor's `/:id`.
+ */
+export const FORMS_PATH = '/custom-fields/forms';
+export const formLayoutPath = (formId: string): string => `${FORMS_PATH}/${encodeURIComponent(formId)}`;
+
+/**
  * Pre-API fallback so a screen renders before the entity-types fetch resolves.
  * Only types that declare no owner module: a type that follows a module (a
  * Quote Request follows `quote_requests`, an Opportunity `crm`) is offered once

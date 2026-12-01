@@ -16,7 +16,10 @@ This is rung **D2** of the data ladder on
 [The customisation ladder](./customisation-ladder.md). Try the lower rungs first: an operator
 can add a runtime custom field without any code (D0), and a side table your module owns (D1)
 needs nothing from the host at all. Reach for declared columns when the value belongs on the
-host row — read with it, indexed with it, unique across it.
+host row — read with it, indexed with it, unique across it. When it belongs beside the row
+instead, in a table your module owns, see [Side-table extensions](./side-table-extensions.md).
+That page covers the declaration, the checks, the atomic write through a command hook and the
+read through the host's read port.
 
 ## What you may extend
 
@@ -172,10 +175,11 @@ that is switched off, not installed or not exposing the host is simply absent fr
 package's admin zone on the organization detail screen is the place to show them — there is no
 new UI slot.
 
-### Serving the same key from a side table
+### Serving the same key from a side table {#serving-the-same-key-from-a-side-table}
 
 A module that keeps its value in a side table of its own (rung D1: an `extends` entry in its
-manifest and a loader registered with `ctx.entityExtensionLoaders`) can serve the same
+manifest and a loader registered with `ctx.entityExtensionLoaders`, described on
+[Side-table extensions](./side-table-extensions.md)) can serve the same
 `?extensions=<moduleId>` key on the host's admin reads. It opts in on the loader, with
 `adminReads: true` (the default is `false`):
 

@@ -70,7 +70,7 @@ import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merg
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
-import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
@@ -741,6 +741,12 @@ export function registerModule(ctx: ModuleContext): void {
             cursorSeal,
             ...(moduleQueueRedis === undefined ? {} : { redis: moduleQueueRedis }),
             runBulkOperationWorker: catalogRunBulkOperationWorker,
+            // `specs/193-admin-form-extensions/` D-300.1, FR-127 — `?extensions=` on the admin
+            // product detail and `PATCH`; resolved per call from the kernel registration.
+            schemaExtensionReads: {
+              attach: (em, host, records, requested) =>
+                ctx.cradle<{ schemaExtensionReads: SchemaExtensionReads }>().schemaExtensionReads.attach(em, host, records, requested),
+            },
             log: ctx.log,
             // The lifecycle gate, threaded in rather than imported. The
             // consumer is built inside the attach function — it needs `app.log`

@@ -413,9 +413,16 @@ overlay module of #1856.
 - **FR-061**: Switching the extension module off MUST keep its rows; its hooks are skipped (176), its
   loader is skipped (FR-055), its routes are off. Host writes, responses and audit rows MUST be
   byte-identical whether the module is on, off or absent.
+  *Clarified (2026-11-30):* this holds for host writes that carry no `extensions.<moduleId>` input.
+  A write that carries one while the module is off is refused with `422 COMMAND_EXTENSION_UNCLAIMED`
+  (spec 176) and writes nothing, which is how XVII's "as if never installed" applies to such input.
+  Held by `backend/test/integration/overlay/example-erp-keys.test.ts`.
 - **FR-062**: Hard uninstall of the extension module runs its own migrations' `down()`, which drops
   its own table; hard uninstall of the host is refused by `dependents-block` while a declaring module
   is installed. No new uninstall behaviour.
+  *Clarified (2026-11-30):* a host that is `nonDeactivatable`, such as `organizations`, is refused
+  earlier, with `non-deactivatable` (D-69), so `dependents-block` is reached only for a deactivatable
+  host. Both are held by `backend/test/integration/_lifecycle/example-erp-keys-uninstall.integration.test.ts`.
 
 ### Preservation, governance, documentation
 
@@ -435,6 +442,10 @@ overlay module of #1856.
 - **FR-080**: Extension attributes on admin **HTTP** responses for side tables (the D2
   `?extensions=` wire) are not offered in this feature (owner ruling OR-10; research R-17). Adding them
   later is a non-breaking extension.
+  *Superseded (2026-11-30) by `specs/193-admin-form-extensions/` FR-015 / D-300.1:* a loader may
+  now opt into admin HTTP reads with `adminReads: true`, served on the host's `?extensions=` wire,
+  and the loader registry refuses a module that serves one host through both a loader and D2
+  columns (`loader-and-columns-on-one-host`). Without `adminReads`, FR-080 still holds.
 - **FR-081**: Filtering or sorting a host list by side-table values, search indexing, exports, PDFs,
   storefront responses and events carry no side-table data.
 - **FR-082**: Generating a side table from a declaration is not offered; the module writes its own

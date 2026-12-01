@@ -24,7 +24,7 @@ import argon2 from 'argon2';
  * what makes the kernel the right home rather than a second module.
  */
 
-const HASH_OPTIONS: argon2.Options = {
+const HASH_OPTIONS: argon2.HashOptions = {
   type: argon2.argon2id,
   memoryCost: 19_456,
   timeCost: 2,

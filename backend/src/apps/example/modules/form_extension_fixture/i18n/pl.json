@@ -1,0 +1,14 @@
+{
+  "errors.FORM_EXTENSION_FIXTURE_PROJECTION_MISMATCH": "Strategia realizacji musi odpowiadać polityce wysyłki: zmień politykę wysyłki.",
+  "forms.customerNumber.help": "Numer, pod którym zna tego klienta Twój ERP: wielkie litery, cyfry i myślniki, zaczyna się od litery.",
+  "forms.customerNumber.label": "Numer klienta w ERP",
+  "forms.dispatchPolicy.help": "Jak zamówienia tego klienta opuszczają magazyny. Ustawia też strategię realizacji.",
+  "forms.dispatchPolicy.label": "Polityka wysyłki",
+  "forms.dispatchPolicy.none": "Nie ustawiono",
+  "forms.dispatchPolicy.options.anyWarehouse": "Dowolny magazyn",
+  "forms.dispatchPolicy.options.clearStock": "Najpierw niskie stany",
+  "forms.dispatchPolicy.options.nearestWarehouse": "Najbliższy magazyn",
+  "forms.dispatchPolicy.options.preserveStock": "Chroń niskie stany",
+  "forms.taxId.help": "Numer identyfikacji podatkowej, tak jak na fakturach. Spacje i myślniki są usuwane podczas wpisywania.",
+  "forms.taxId.label": "NIP"
+}

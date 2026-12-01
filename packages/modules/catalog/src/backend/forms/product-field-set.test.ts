@@ -27,13 +27,25 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { FieldScopedProjection } from '@endora-commerce/platform/kernel';
 import { expectFieldSetMatchesSchemas, expectFieldSetWriters, type FieldSetSchemaPaths } from '@endora-commerce/test-kit/forms';
 import { manifest } from '../../manifest.js';
-import { PRODUCT_BULK_UPDATE_ITEM_ACTION, scopedValuesHookScope } from '../commands/product-hook-data.js';
-import { scopedValuesSaveCommand, type ScopedValuesCommandDeps } from '../commands/scoped-values.commands.js';
+import {
+  PRODUCT_BULK_UPDATE_ITEM_ACTION,
+  duplicateHookScopes,
+  scopedValuesHookScope,
+  type ProductDuplicateHookData,
+} from '../commands/product-hook-data.js';
+import { scopedValuesCopyCommand, scopedValuesSaveCommand, type ScopedValuesCommandDeps } from '../commands/scoped-values.commands.js';
 import { Product } from '../entities/product.entity.js';
 import { CatalogAdminService } from '../services/catalog-admin.service.js';
 import { runScopedImport, type ScopedImportDeps } from '../services/scoped-values-import.js';
 import type { ScopedSavePlan } from '../services/scoped-values-save.service.js';
-import { PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK, productFieldSetRegistration } from './product-field-set.js';
+import { UrlKeyService } from '../services/url-key.service.js';
+import {
+  PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK,
+  PRODUCT_DUPLICATE_RULE_CHECK,
+  PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK,
+  PRODUCT_URL_KEYS_UPDATE_RULE_CHECK,
+  productFieldSetRegistration,
+} from './product-field-set.js';
 
 const P1 = '00000000-0000-4000-8000-0000001930a1';
 const CHANNEL = '00000000-0000-4000-8000-0000001930c1';
@@ -87,8 +99,20 @@ function capturingBus<T>(answer: T) {
   return { commands, bus };
 }
 
-function admin(bus: { run: CommandBus['run'] }): CatalogAdminService {
-  return new CatalogAdminService(() => ({}) as EntityManager, { emit: () => undefined } as never, undefined, undefined, bus as unknown as CommandBus);
+function admin(bus: { run: CommandBus['run'] }, em: Partial<EntityManager> = {}): CatalogAdminService {
+  return new CatalogAdminService(() => em as EntityManager, { emit: () => undefined } as never, undefined, undefined, bus as unknown as CommandBus);
+}
+
+/** A bus stand-in that keeps the Command it is handed and refuses it, so nothing after the run is read. */
+function refusingBus() {
+  const commands: Array<Command<unknown>> = [];
+  const bus = {
+    run: async <R>(command: Command<R>): Promise<R> => {
+      commands.push(command as Command<unknown>);
+      throw new Error('captured');
+    },
+  };
+  return { commands, bus };
 }
 
 /**
@@ -115,6 +139,18 @@ function savedScope(scope: ScopedSavePlan['scope']): ProductScopedValuesHookScop
     changedFields: ['name', 'description', 'scopedStatus', 'publicationWindow', 'audience', 'urlKeys', 'attributeValues', 'attributeSetId', 'categoryIds', 'gallery'],
   } as unknown as ScopedSavePlan;
   return scopedValuesHookScope(plan, { after: { 'seo:title': 'Wiertarka' }, changedFields: [...plan.changedFields, 'seo'] });
+}
+
+const OTHER_CHANNEL = '00000000-0000-4000-8000-0000001930c2';
+
+/** What a key write answers when it wrote every key it was given. */
+function urlKeyEffects() {
+  return {
+    changed: true,
+    before: { slug: 'drill', keys: [], redirectsDeleted: [] },
+    after: { slug: 'drill', keys: [{ channelId: CHANNEL, languageCode: 'pl-PL', key: 'wiertarka' }], redirectsInserted: [] },
+    issues: [],
+  };
 }
 
 const SCOPES: ProductScopedValuesHookScope[] = [savedScope({ level: 'global' }), savedScope({ level: 'channel_language', channelId: CHANNEL, languageCode: 'pl-PL' })];
@@ -145,7 +181,7 @@ describe('PRODUCT_FIELD_SET agrees with the bodies that write it (FR-003)', () =
 });
 
 describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
-  it('lists the four hookable actions and the bulk edit’s item write, which alone is rule-check-only', () => {
+  it('lists the four hookable actions, then the rule-check-only writers: the bulk edit’s item, the duplicate, the copy and the URL keys (D-300.35)', () => {
     expect(productFieldSetRegistration.set).toBe(PRODUCT_FIELD_SET);
     expect(
       productFieldSetRegistration.writers.map((writer) => [writer.on.action, writer.mode, writer.scoped === true, writer.ruleCheckOnly === true]),
@@ -155,14 +191,23 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
       ['product.scoped_values.save', 'update', true, false],
       ['product.scoped_values.import', 'update', true, false],
       ['product.bulk_update.item', 'update', false, true],
+      // WP-P2 (T110): the duplicate is a scoped create; the copy and the URL keys scoped updates.
+      ['product.duplicate', 'create', true, true],
+      ['product.scoped_values.copy_to_channels', 'update', true, true],
+      ['product.url_keys.update', 'update', true, true],
     ]);
     expect(productFieldSetRegistration.writers.slice(0, 4).map((writer) => writer.on)).toEqual(Object.values(PRODUCT));
   });
 
-  it('keeps the bulk edit’s action module-local: not a published ref, not declared hookable (FR-113)', () => {
+  it('keeps the rule-check-only actions module-local: not a published ref, not declared hookable (FR-113)', () => {
     expect(PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK.action).toBe(PRODUCT_BULK_UPDATE_ITEM_ACTION);
-    expect(Object.values(PRODUCT).map((ref) => ref.action)).not.toContain(PRODUCT_BULK_UPDATE_ITEM_ACTION);
-    expect((manifest.hookableActions ?? []).map((declaration) => declaration.action)).not.toContain(PRODUCT_BULK_UPDATE_ITEM_ACTION);
+    const local = [PRODUCT_BULK_UPDATE_ITEM_RULE_CHECK, PRODUCT_DUPLICATE_RULE_CHECK, PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK, PRODUCT_URL_KEYS_UPDATE_RULE_CHECK].map(
+      (ref) => ref.action,
+    );
+    for (const action of local) {
+      expect(Object.values(PRODUCT).map((ref) => ref.action)).not.toContain(action);
+      expect((manifest.hookableActions ?? []).map((declaration) => declaration.action)).not.toContain(action);
+    }
   });
 
   it('projects what each writer writes, from its own Command — the scoped two per saved scope', async () => {
@@ -192,6 +237,18 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
     );
     const body: SaveScopedValuesRequest = { scope: { channelId: CHANNEL, languageCode: 'pl-PL' }, version: '1', changes: { name: 'Wiertarka' } } as never;
     const scopedResult = { state: {} as never, scope: SCOPES[1]!.scope, changedFields: ['name'], warnings: [] };
+    const duplicated = capturingBus(product());
+    await admin(duplicated.bus, { findOne: (async () => product()) as never }).duplicateProduct(P1);
+    const copy = scopedValuesCopyCommand({} as ScopedValuesCommandDeps, P1, {
+      field: 'name',
+      from: { channelId: CHANNEL, languageCode: 'pl-PL' },
+      toChannelIds: [OTHER_CHANNEL],
+      version: '1',
+    } as never);
+    const keys = refusingBus();
+    await new UrlKeyService(() => ({}) as EntityManager, {} as never, keys.bus as unknown as CommandBus)
+      .update(P1, { globalKey: 'Drill', channelKeys: [{ channelId: CHANNEL, languageCode: 'pl-PL', key: 'wiertarka' }] } as never)
+      .catch(() => undefined);
 
     expectFieldSetWriters(productFieldSetRegistration, {
       'product.create': { command: created.commands.find((c) => c.action === PRODUCT.create.action)!, result: product() },
@@ -205,6 +262,13 @@ describe('the writers catalog registers (T053, I-5, D-300.8)', () => {
         result: { applied: 1, refused: [], urlKeys: [], changedFields: ['name'] },
       },
       'product.bulk_update.item': { command: bulk.commands.find((c) => c.action === PRODUCT_BULK_UPDATE_ITEM_ACTION)!, result: product() },
+      // Before its run the duplicate has copied nothing: its own hook data is the Global copy alone.
+      'product.duplicate': { command: duplicated.commands.find((c) => c.action === PRODUCT_DUPLICATE_RULE_CHECK.action)!, result: product() },
+      'product.scoped_values.copy_to_channels': {
+        command: afterRun(copy, [savedScope({ level: 'channel_language', channelId: OTHER_CHANNEL, languageCode: 'pl-PL' })]),
+        result: { overwrites: [], applied: 1, version: '2', changedFields: ['name'] },
+      },
+      'product.url_keys.update': { command: keys.commands[0]!, result: urlKeyEffects() },
     });
   });
 
@@ -276,14 +340,98 @@ describe('what each writer lists in writes (I-5)', () => {
   });
 });
 
-describe('the manifest declares the field set, and no form yet (T055)', () => {
+describe('the manifest declares the field set and the form its editor renders (T055, T111)', () => {
   it('lists PRODUCT_FIELD_SET in fieldSets', () => {
     expect(manifest.fieldSets).toEqual([PRODUCT_FIELD_SET]);
   });
 
-  it('does not list product.edit in adminForms until a host renders it (WP-P2; check:admin-forms `unrendered-form`)', () => {
+  it('lists product.edit in adminForms from the merge request whose editor first renders it (WP-P2, D-300.37)', () => {
     expect(PRODUCT_FORMS.edit.id).toBe('product.edit');
-    expect(manifest.adminForms ?? []).toEqual([]);
+    expect(manifest.adminForms).toEqual([PRODUCT_FORMS.edit]);
+  });
+});
+
+describe('the writers WP-P2 registers (T110, D-300.35, D-300.50, R-27.1)', () => {
+  const writer = (action: string) => productFieldSetRegistration.writers.find((candidate) => candidate.on.action === action)!;
+
+  it('the duplicate projects the copy’s Global values, the slug it derives included, and one entry per copied scope — naming nothing as changed', () => {
+    const scopes = duplicateHookScopes(
+      [
+        { attributeKey: 'name', channelId: CHANNEL, languageCode: null, value: 'Drill Retail' },
+        { attributeKey: 'description', channelId: CHANNEL, languageCode: 'pl-PL', value: null },
+        { attributeKey: 'material', channelId: CHANNEL, languageCode: 'pl-PL', value: 'Stal' },
+      ],
+      [
+        {
+          channelId: CHANNEL,
+          windowOverridden: true,
+          publishFrom: null,
+          publishUntil: new Date('2027-01-01T00:00:00Z'),
+          visibility: null,
+          allowedOrganizationIds: null,
+        },
+        // A channel row holding nothing the set has (an MOQ alone) is no scope of it.
+        { channelId: OTHER_CHANNEL, windowOverridden: false, publishFrom: null, publishUntil: null, visibility: null, allowedOrganizationIds: null },
+      ],
+    );
+    const data: ProductDuplicateHookData = {
+      product: { ...product(), slug: 'drill-copy', name: 'Drill (copy)', status: 'inactive' } as never,
+      categoryIds: [CATEGORY],
+      scopes,
+    };
+    const [global, channel, locale, ...rest] = writer('product.duplicate').project(data) as readonly FieldScopedProjection[];
+    expect(rest).toEqual([]);
+    expect(global).toMatchObject({ scope: null, changed: [] });
+    expect(global!.after).toMatchObject({ name: 'Drill (copy)', urlKey: 'drill-copy', status: 'inactive', categories: [CATEGORY], 'attributeValues.material': 'Steel' });
+    expect(channel).toMatchObject({ scope: `channel:${CHANNEL}`, changed: [] });
+    expect(channel!.after).toMatchObject({ name: 'Drill Retail', window: { from: null, until: '2027-01-01T00:00:00.000Z' }, urlKey: undefined });
+    expect(locale).toMatchObject({ scope: `channel:${CHANNEL}/pl-PL`, changed: [] });
+    expect(locale!.after).toMatchObject({ description: null, 'attributeValues.material': 'Stal', name: undefined });
+  });
+
+  it('the copy to channels projects one entry per target scope, with the copied field as changed, and no gallery or attachment text', () => {
+    const target = savedScope({ level: 'channel_language', channelId: OTHER_CHANNEL, languageCode: 'pl-PL' });
+    const [only, ...rest] = writer('product.scoped_values.copy_to_channels').project({ productId: P1, scopes: [target] }) as readonly FieldScopedProjection[];
+    expect(rest).toEqual([]);
+    expect(only!.scope).toBe(`channel:${OTHER_CHANNEL}/pl-PL`);
+    expect(only!.after).toMatchObject({ name: 'Wiertarka', description: null, 'attributeValues.material': 'Stal' });
+    expect(Object.keys(only!.after).filter((key) => !['name', 'description'].includes(key) && !key.startsWith('attributeValues.'))).toEqual([]);
+    expect('changed' in only! ? [...only.changed].sort() : null).toEqual(['attributeValues.material', 'description', 'name']);
+  });
+
+  it('the URL-key write projects each key it wrote at its scope, normalised, and not one an integration skipped', async () => {
+    const keys = refusingBus();
+    await new UrlKeyService(() => ({}) as EntityManager, {} as never, keys.bus as unknown as CommandBus)
+      .importKeys(
+        P1,
+        [
+          { channelId: null, languageCode: null, key: 'Drill' },
+          { channelId: CHANNEL, languageCode: null, key: null },
+          { channelId: CHANNEL, languageCode: 'pl-PL', key: 'wiertarka' },
+        ],
+        'pim_akeneo',
+      )
+      .catch(() => undefined);
+    const command = keys.commands[0]!;
+    expect(command.action).toBe('product.url_keys.update');
+    const effects = { ...urlKeyEffects(), issues: [{ key: 'wiertarka', holder: { productId: 'other' } }] };
+    const projected = writer('product.url_keys.update').project(command.hookData!(effects as never)) as readonly FieldScopedProjection[];
+    expect(projected.map((entry) => [entry.scope, entry.after['urlKey'], 'changed' in entry ? entry.changed : null])).toEqual([
+      [null, 'drill', ['urlKey']],
+      [`channel:${CHANNEL}`, undefined, ['urlKey']],
+    ]);
+  });
+
+  it('widens name, description and urlKey to validation and writePermission, now that every writer of them is registered', () => {
+    const accepts = (key: string): readonly string[] => PRODUCT_FIELD_SET.fields.find((field) => field.key === key)!.accepts;
+    for (const key of ['name', 'description', 'urlKey']) {
+      expect(accepts(key), key).toEqual(expect.arrayContaining(['validation', 'writePermission']));
+    }
+    expect(accepts('name')).not.toContain('hidden');
+    // The sections not adopted yet stay presentation only.
+    for (const key of ['status', 'attributeSetId', 'categories', 'attributeValues.*']) {
+      expect(accepts(key), key).not.toContain('validation');
+    }
   });
 });
 

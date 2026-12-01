@@ -28,6 +28,12 @@ import { join } from 'node:path';
 import { planInstance, type PlanInput } from '../new-instance/template.js';
 import { PREVIOUS_WIRING } from './wiring-renderings.js';
 
+/**
+ * The steps of the 0.113.0 upgrade notes, which say how to bring an edit over to a wiring file's
+ * new rendering. Each release's notes are a page of their own on the documentation site.
+ */
+const UPGRADE_NOTES_0_113_0 = 'https://docs.commerce.endora.software/upgrading-an-instance/0.113.0/#after-0-113-0-steps';
+
 /** The files the upgrade owns while they are a release's, relative to the instance root. */
 export const WIRING_FILES = [
   'backend/src/index.ts',
@@ -172,7 +178,7 @@ export function planWiring(instanceDir: string): WiringPlan {
     if (text === target) continue;
     const released = PREVIOUS_WIRING.some((entry) => entry.files[path] !== undefined && fill(entry.files[path]) === text);
     if (released) changes.push({ what: path, file, after: target });
-    else edited.push({ what: path, remedy: 're-apply your edit to the new rendering in the 0.113.0 upgrade note' });
+    else edited.push({ what: path, remedy: `re-apply your edit to the new rendering in the 0.113.0 upgrade notes, ${UPGRADE_NOTES_0_113_0}` });
   }
 
   const apps = join(instanceDir, APPS_CONFIG);

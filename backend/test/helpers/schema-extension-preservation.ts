@@ -13,6 +13,14 @@ import { MikroORM, type Options } from '@mikro-orm/postgresql';
  * forward is reported naming the table, the element and the first migration
  * after which it was absent.
  *
+ * Side tables ride the same walk (`specs/187-side-table-extensions/` FR-070,
+ * research R-16): for every `sideTableHosts` table, right after the migration
+ * that creates it, a `preservation_<host>_links` table keyed by a cascading
+ * foreign key to the host's `id` — the shape a declared side table has — and
+ * after every later step that foreign key must still exist, still point at the
+ * host and still cascade. A host rebuild with `drop table … cascade` drops it
+ * silently, which is the break the upgrade promise of a side table is about.
+ *
  * It drives the migrator, so it lives here rather than in a test file: the
  * callers run it on a database of their own (`throwawayDatabase`), never on the
  * invocation's shared run database — the reason `test/migrator-driving-tests.ts`
@@ -30,6 +38,8 @@ export interface PreservationFinding {
 export interface PreservationReport {
   /** table → the migration after which it was seeded (the one that created it). */
   readonly seededAfter: ReadonlyMap<string, string>;
+  /** side-table host → the migration after which its `preservation_<host>_links` was created. */
+  readonly sideTablesSeededAfter: ReadonlyMap<string, string>;
   readonly findings: readonly PreservationFinding[];
   /** How many migrations were applied, one at a time. */
   readonly steps: number;
@@ -110,6 +120,45 @@ function missingElements(table: string, rows: readonly CatalogRow[]): string[] {
   return missing;
 }
 
+/** The sample side table on `host` (research R-16). */
+export const sideTableOf = (host: string): string => `preservation_${host}_links`;
+
+function sideTableSql(host: string): string {
+  return (
+    `create table "${sideTableOf(host)}" ("host_id" uuid not null primary key, ` +
+    `constraint "${sideTableOf(host)}_host_fk" foreign key ("host_id") references "${host}" ("id") on delete cascade)`
+  );
+}
+
+interface SideTableRow {
+  readonly kind: 'host' | 'fk';
+  /** The host table for `host`, the side table for `fk`. */
+  readonly name: string;
+  readonly target: string | null;
+  /** `pg_constraint.confdeltype`: `c` is `on delete cascade`. */
+  readonly action: string | null;
+}
+
+/** One round trip per step: which side-table hosts exist, and every foreign key the side tables carry. */
+const SIDE_TABLE_SQL = `
+  select 'host' as kind, t.table_name as name, null as target, null as action
+    from information_schema.tables t
+   where t.table_schema = current_schema() and t.table_name in (?)
+  union all
+  select 'fk', side.relname, target.relname, c.confdeltype::text
+    from pg_constraint c
+    join pg_class side on side.oid = c.conrelid
+    join pg_class target on target.oid = c.confrelid
+    join pg_namespace n on n.oid = side.relnamespace
+   where n.nspname = current_schema() and c.contype = 'f' and side.relname in (?)`;
+
+function sideTableMissing(host: string, rows: readonly SideTableRow[]): string[] {
+  const cascading = rows.some(
+    (row) => row.kind === 'fk' && row.name === sideTableOf(host) && row.target === host && row.action === 'c',
+  );
+  return cascading ? [] : [`foreign key ${sideTableOf(host)} → ${host} on delete cascade`];
+}
+
 /**
  * Walk `config`'s migration order on the empty database `url`, seeding and
  * re-checking `hosts`. Opens and closes its own ORM.
@@ -118,10 +167,13 @@ export async function walkPreservation(input: {
   readonly url: string;
   readonly config: Options;
   readonly hosts: readonly string[];
+  /** Tables to hang a sample side table on (187 FR-070); none by default. */
+  readonly sideTableHosts?: readonly string[];
 }): Promise<PreservationReport> {
   const started = Date.now();
   const orm = await MikroORM.init({ ...input.config, clientUrl: input.url, debug: false });
   const seededAfter = new Map<string, string>();
+  const sideTablesSeededAfter = new Map<string, string>();
   const findings: PreservationFinding[] = [];
   const reported = new Set<string>();
   let steps = 0;
@@ -130,9 +182,30 @@ export async function walkPreservation(input: {
     const connection = orm.em.getConnection();
     const pending = (await migrator.getPending()).map((migration) => migration.name);
     const hosts = [...input.hosts];
+    const sideHosts = [...(input.sideTableHosts ?? [])];
+    const sideTables = sideHosts.map(sideTableOf);
+    const report = (table: string, element: string, afterMigration: string): void => {
+      const key = `${table}:${element}`;
+      if (reported.has(key)) return;
+      reported.add(key);
+      findings.push({ table, element, afterMigration });
+    };
     for (const name of pending) {
       await migrator.up({ migrations: [name] });
       steps += 1;
+      if (sideHosts.length > 0) {
+        const sideRows = (await connection.execute(SIDE_TABLE_SQL, [sideHosts, sideTables], 'all')) as SideTableRow[];
+        for (const host of sideHosts) {
+          if (!sideTablesSeededAfter.has(host)) {
+            if (!sideRows.some((row) => row.kind === 'host' && row.name === host)) continue;
+            await connection.execute(sideTableSql(host));
+            sideTablesSeededAfter.set(host, name);
+            continue;
+          }
+          for (const element of sideTableMissing(host, sideRows)) report(sideTableOf(host), element, name);
+        }
+      }
+      if (hosts.length === 0) continue;
       const rows = (await connection.execute(CATALOG_SQL, [hosts, hosts, hosts], 'all')) as CatalogRow[];
       for (const table of hosts) {
         const exists = rows.some((row) => row.kind === 'table' && row.table_name === table);
@@ -143,27 +216,24 @@ export async function walkPreservation(input: {
           continue;
         }
         const missing = exists ? missingElements(table, rows) : ['table'];
-        for (const element of missing) {
-          const key = `${table}:${element}`;
-          if (reported.has(key)) continue;
-          reported.add(key);
-          findings.push({ table, element, afterMigration: name });
-        }
+        for (const element of missing) report(table, element, name);
       }
     }
   } finally {
     await orm.close(true);
   }
-  return { seededAfter, findings, steps, elapsedMs: Date.now() - started };
+  return { seededAfter, sideTablesSeededAfter, findings, steps, elapsedMs: Date.now() - started };
 }
 
 /** One line per finding, for an assertion message. */
 export function describeFindings(findings: readonly PreservationFinding[]): string {
   return findings
-    .map(
-      (finding) =>
-        `${finding.table}: ${finding.element} is gone after ${finding.afterMigration} — a core migration ` +
-        `rebuilt an extensible table without carrying its x_* columns forward`,
+    .map((finding) =>
+      finding.element.startsWith('foreign key ')
+        ? `${finding.table}: ${finding.element} is gone after ${finding.afterMigration} — a core migration ` +
+          `rebuilt a side-table host and dropped the foreign key a declared side table hangs on`
+        : `${finding.table}: ${finding.element} is gone after ${finding.afterMigration} — a core migration ` +
+          `rebuilt an extensible table without carrying its x_* columns forward`,
     )
     .join('\n');
 }
