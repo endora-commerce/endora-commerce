@@ -863,6 +863,9 @@ export function RichContentEditorField({
       immediatelyRender: false,
       editorProps: {
         attributes: {
+          // TipTap draws the field as a `role="textbox"`, which needs a name.
+          'aria-label': text('richText.editor'),
+          'aria-multiline': 'true',
           class: `cmsc-rich-editor ${RICH_CONTENT_PROSE_CLASS} cmsc:outline-none cmsc:min-h-[140px] cmsc:[&_p]:my-[8px] cmsc:[&_h1]:my-[8px] cmsc:[&_h2]:my-[8px] cmsc:[&_h3]:my-[8px] cmsc:[&_h4]:my-[8px] cmsc:[&_ul]:my-[8px] cmsc:[&_ol]:my-[8px] cmsc:[&_blockquote]:my-[8px]`,
         },
       },

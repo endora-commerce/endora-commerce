@@ -303,6 +303,8 @@ export function ReferenceField(props: ReferenceFieldProps): ReactNode {
   );
   /** Picked from a search under the field: a document is inserted as what it is, not as "a document". */
   const [pickedTypes, setPickedTypes] = useState<Map<string, RecordReferenceType>>(new Map());
+  /** The field's element attributes, drawn by ProseMirror (set below, under "The field's attributes"). */
+  const viewAttributes = useRef<Record<string, string>>({});
 
   const describe = useCallback((type: RecordReferenceType, refId: string) => {
     return known.current.get(keyOf(type, refId)) ?? null;
@@ -347,6 +349,10 @@ export function ReferenceField(props: ReferenceFieldProps): ReactNode {
       immediatelyRender: true,
       shouldRerenderOnTransaction: false,
       editorProps: {
+        // Read through a ref rather than set on the live editor: `useEditor`
+        // (@tiptap/react 3.35) re-applies the options it was given whenever
+        // they differ from the editor's, which wiped attributes set any other way.
+        attributes: () => viewAttributes.current,
         handleKeyDown: (_view, event) => latest.current.onKey(event),
         // A pasted token is a reference, as a chosen one is.
         handlePaste: (_view, event) => {
@@ -835,9 +841,11 @@ export function ReferenceField(props: ReferenceFieldProps): ReactNode {
   };
   const attributeKey = JSON.stringify(attributes);
   useLayoutEffect(() => {
+    viewAttributes.current = JSON.parse(attributeKey) as Record<string, string>;
     const live = mounted(editor);
     if (!live) return;
-    live.setOptions({ editorProps: { ...live.options.editorProps, attributes: JSON.parse(attributeKey) } });
+    // Redraws the element's attributes from the ref.
+    live.view.updateState(live.view.state);
   }, [editor, attributeKey]);
 
   // --- Formatting ----------------------------------------------------------------

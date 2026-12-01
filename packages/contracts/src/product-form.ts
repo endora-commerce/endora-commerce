@@ -12,8 +12,9 @@
 // editor's scoped save through them (`expectFieldSetMatchesSchemas`).
 //
 // Declared first, rendered later (R-23): WP-P1 declares the set and registers
-// its writers; WP-P2 to WP-P7 swap the editor's sections one by one, and only
-// then does `catalog`'s manifest list the form.
+// its writers; WP-P2 to WP-P7 swap the editor's sections one by one. WP-P2
+// (Content) is the first to render the form, so `catalog`'s manifest lists it
+// from there (D-300.37).
 //
 // Field-set and form ids are frozen identities; keys and section keys are
 // stable; `accepts` may widen (contract-surface rows, form-field-declaration §5).
@@ -26,7 +27,7 @@ import { PRODUCT_URL_KEY_MAX } from './product-url-keys.js';
 /**
  * What every product field invites, before a server-enforced kind is added.
  *
- * Presentation only, on every field, and that is the owner's I-5 argument
+ * Presentation only, on every field not widened yet, and that is the owner's I-5 argument
  * rather than a placeholder (`contracts/field-rules.md` §2): `validation`,
  * `requiredWhen` and `writePermission` are invited only on a field **every**
  * bus writer of which projects it, and each product field has a writer that is
@@ -49,6 +50,17 @@ const FIELD_ACCEPTS = ['label', 'help', 'position', 'hidden', 'readOnly'] as con
 /** A field required on create may not be hidden (`accepts-hidden-on-required`). */
 const REQUIRED_FIELD_ACCEPTS = ['label', 'help', 'position', 'readOnly'] as const;
 
+/**
+ * WP-P2 (Content; T110, D-300.35): `name`, `description` and `urlKey` widen past presentation,
+ * because every bus writer of them is now registered — the create and the update, both scoped
+ * writers, the duplicate (a scoped create, its copied overrides and the slug it derives included),
+ * the copy to other channels and the URL-key write. A deployment may tighten them (`validation`,
+ * held per scope, FR-124) and guard them (`writePermission`, asked of an actor's changed fields
+ * only), which is what US10 scenario 3 needs. No `requiredWhen`: no case asks for one.
+ */
+const CONTENT_FIELD_ACCEPTS = [...FIELD_ACCEPTS, 'validation', 'writePermission'] as const;
+const CONTENT_REQUIRED_FIELD_ACCEPTS = [...REQUIRED_FIELD_ACCEPTS, 'validation', 'writePermission'] as const;
+
 /** The product field set (owner: `catalog`). */
 export const PRODUCT_FIELD_SET = defineFieldSet({
   id: 'product',
@@ -60,11 +72,11 @@ export const PRODUCT_FIELD_SET = defineFieldSet({
     { key: 'attributeSetId', type: 'reference', references: 'attribute_set', required: false, accepts: FIELD_ACCEPTS },
 
     // Content — scoped (Global, Channel, Channel × language).
-    { key: 'name', type: 'string', required: true, bounds: { minLength: 1, maxLength: PRODUCT_NAME_MAX }, accepts: REQUIRED_FIELD_ACCEPTS },
+    { key: 'name', type: 'string', required: true, bounds: { minLength: 1, maxLength: PRODUCT_NAME_MAX }, accepts: CONTENT_REQUIRED_FIELD_ACCEPTS },
     // Derived from the name on create; written by the scoped save and the URL-key screen.
-    { key: 'urlKey', type: 'string', required: false, bounds: { maxLength: PRODUCT_URL_KEY_MAX }, accepts: FIELD_ACCEPTS },
+    { key: 'urlKey', type: 'string', required: false, bounds: { maxLength: PRODUCT_URL_KEY_MAX }, accepts: CONTENT_FIELD_ACCEPTS },
     // Required on the create body, where `null` is "none": not required.
-    { key: 'description', type: 'string', required: false, bounds: { maxLength: PRODUCT_DESCRIPTION_MAX }, accepts: FIELD_ACCEPTS },
+    { key: 'description', type: 'string', required: false, bounds: { maxLength: PRODUCT_DESCRIPTION_MAX }, accepts: CONTENT_FIELD_ACCEPTS },
 
     // Availability — scoped. Optional on create, which starts a product `inactive`.
     { key: 'status', type: 'enum', options: productStatusSchema.options, required: false, accepts: FIELD_ACCEPTS },
@@ -100,9 +112,10 @@ export const PRODUCT_FIELD_SET = defineFieldSet({
 
 /**
  * The form the product editor renders: `product.edit`, in the editor's own
- * sections (`product-editor-adoption.md` §1). Not listed in `catalog`'s
- * manifest until a host renders it (WP-P2): `check:admin-forms` refuses a
- * listed form no host renders (`unrendered-form`).
+ * sections (`product-editor-adoption.md` §1). Listed in `catalog`'s manifest
+ * from WP-P2, whose *Content* section is the first the editor renders through
+ * `DeclaredFormSection` (D-300.37); the other sections adopt one merge request
+ * at a time, and until then accept no override.
  */
 export const PRODUCT_FORMS = {
   edit: defineAdminForm({

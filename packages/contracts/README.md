@@ -17,7 +17,7 @@ A shared library package of **Endora Commerce**, the modular B2B/B2C commerce pl
 
 **Bundled dependencies**
 
-- `zod` ^4.2.0
+- `zod` ^4.6.7
 
 ## What the tarball carries
 

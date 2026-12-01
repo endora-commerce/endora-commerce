@@ -852,6 +852,11 @@ export interface ModuleContext {
    * set, and a field that accepts a server-enforced kind no writer writes
    * (`accepts-unenforceable`). Calling this after composition throws.
    *
+   * `erasures` names the owner's Commands that erase personal data for a
+   * legal or retention obligation (D-300.54, constitution 4.7.0 XV). They are
+   * never writers, so no narrowed rule refuses them; one also registered as a
+   * writer is refused (`erasure-is-writer`).
+   *
    * ```ts
    * ctx.fieldSets([
    *   { set: ORGANIZATION_FIELD_SET, writers: [
@@ -1496,11 +1501,15 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
           `[kernel] module '${module.id}' registered a field set, but this composition root mounts no form registry.`,
         );
       }
-      // Rebuilt rather than spread, so nothing an entry carries besides its two
-      // fields reaches the registry.
+      // Rebuilt rather than spread, so nothing an entry carries besides its
+      // declared fields reaches the registry.
       formRegistry.registerFieldSets(
         module.id,
-        entries.map((entry) => ({ set: entry.set, writers: entry.writers })),
+        entries.map((entry) => ({
+          set: entry.set,
+          writers: entry.writers,
+          ...(entry.erasures === undefined ? {} : { erasures: entry.erasures }),
+        })),
       );
     },
 

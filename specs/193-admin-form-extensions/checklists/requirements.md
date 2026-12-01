@@ -31,4 +31,12 @@
 
 - `tasks.md` written after D-300 (2026-11-27).
 - Constitution 4.6.0 (XV) drafted on PR #2010's 4.5.0, approved by the owner on 2026-11-27.
+- Sign-off confirmed recorded (WP-DOC, T079, 2026-11-30): the 4.6.0 Sync Impact Report in
+  `.specify/memory/constitution.md` reads "APPROVED by the owner on 2026-11-27 (Governance step 4)",
+  merged in #2007, and its text is in force (XV *Core forms* bullet and the surface list). The
+  follow-on 4.7.0 (XV erasure and reversal limits, R-29.2) reads "APPROVED by the owner on
+  2026-11-29 … recorded on issue #2039", merged in #2055, in force from the release after 0.113.0.
+  The ⏳ alignment items both reports leave to WP-DOC — the ladder, `admin-form-extensions.md`
+  (with the two 4.7.0 limits), `contract-surface.md` and `module-admin-surfaces.md` — are delivered
+  by WP-DOC; the reports themselves are kept unchanged, as each later report states.
 - `.specify/feature.json` was not written: the brief restricts writes to this directory.

@@ -11,9 +11,15 @@ import type { PolicyTraceEntry } from './types.js';
 
 const label = (moduleId: string, participantId: string): string => `'${moduleId}#${participantId}'`;
 
-/** A participant failed on a fail-closed point, or the decision was invalid or refused. 500 `POLICY_EVALUATION_FAILED`. */
+/**
+ * A participant failed on a fail-closed point, or the decision was invalid or
+ * refused. 500 `POLICY_EVALUATION_FAILED`. The message the client sees is
+ * generic; `detail` (participant ids, what `combine` threw, the owner's
+ * refusal) stays on the server, and the evaluator logs it.
+ */
 export class PolicyEvaluationError extends HttpError {
   readonly pointId: string;
+  readonly detail: string;
   override readonly cause: 'participant-failed' | 'decision-refused' | 'decision-invalid';
   readonly trace: readonly PolicyTraceEntry[];
 
@@ -23,12 +29,13 @@ export class PolicyEvaluationError extends HttpError {
     trace: readonly PolicyTraceEntry[],
     detail: string,
   ) {
-    super(500, ERROR_CODES.POLICY_EVALUATION_FAILED, `[policies] policy point '${pointId}' was not decided (${cause}): ${detail}`, {
+    super(500, ERROR_CODES.POLICY_EVALUATION_FAILED, `Policy point '${pointId}' could not be decided.`, {
       pointId,
       cause,
     });
     this.name = 'PolicyEvaluationError';
     this.pointId = pointId;
+    this.detail = detail;
     this.cause = cause;
     this.trace = trace;
   }

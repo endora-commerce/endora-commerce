@@ -83,6 +83,13 @@ safe across platform upgrades.
 - **OR-10 (OQ-187-2 = defer, 2026-11-23)** — Side-table attributes are not offered on admin HTTP
   responses (the D2 `?extensions=` wire) in this feature; FR-080 stands. They can be added later as a
   non-breaking extension. Research R-17 records the cost of doing it now.
+  *Narrowly reopened (2026-11-27) by `specs/193-admin-form-extensions/` D-300.1 (owner, OQ-193-1 = A),
+  built in #2033 (FR-015):* a loader registered with `adminReads: true` is served on the adopting
+  host's admin `?extensions=<moduleId>` wire, as the non-breaking extension this ruling foresaw. Its
+  value is an object keyed by field, or `null` for a record with none (D-300.24, D-300.25), and a
+  module may not serve one host from both such a loader and D2 columns that opt into admin reads
+  (`loader-and-columns-on-one-host`, D-300.22). A loader without `adminReads` is unchanged, and so is
+  every other admin response. See FR-080's note.
 
 ## Clarifications
 
@@ -510,6 +517,8 @@ overlay module of #1856.
   B (a platform default-on filter) is a possible follow-up, not this feature's. OQ-187-1 is closed.
 - **D-294 (owner, 2026-11-23, answer to OQ-187-2)** — OR-10: defer. Admin HTTP `?extensions=` for
   side tables is out of scope, and FR-080 stands. It can be added later as a non-breaking extension.
-  OQ-187-2 is closed. The cost of the alternative is in research R-17.
+  OQ-187-2 is closed. The cost of the alternative is in research R-17. *Narrowly reopened by
+  `specs/193-admin-form-extensions/` D-300.1 for loaders that opt in with `adminReads: true` (see
+  OR-10 above).*
 - **D-294 architect rulings (2026-11-23)** — research.md R-1 – R-16, none of which reopens an owner
   ruling.

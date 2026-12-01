@@ -53,7 +53,14 @@ It depends on which way the value travels between you and the platform:
 | Hook data and outbox data | the type arguments of `HookableActionRef` | additive-only | read |
 | Manifest extension fields | `hookableActions`, `schemaExtensions` and the fields later releases add to the manifest schema | stable | write |
 | Extensible host table | `CUSTOM_FIELD_HOST_BINDINGS` (`table`, `valueColumn`, `ownerModuleId`) and the host's primary key | frozen | identity |
+| Field-set id and admin form id | the `defineFieldSet` and `defineAdminForm` constants in `@endora-commerce/contracts` | frozen | identity |
+| Field key and section key | the members of those constants | stable | identity |
+| A field's value type and core bounds | the field declaration | stable | read |
+| A field's `accepts` | the field declaration | stable | write |
+| Platform input control id and output type | `PLATFORM_INPUT_CONTROLS` | stable | identity |
+| Field format id and field-rule violation code | `FIELD_FORMATS` and `FIELD_RULE_CODES` | additive-only | identity / read |
 
+The form-extension rows are explained on [Admin form extensions](./admin-form-extensions.md#contract-surface).
 Kinds announced for later releases — side-table `extends` declarations, policy points, and
 command-middleware `meta` and `outcome` — join this table with the release that ships them.
 

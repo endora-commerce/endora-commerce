@@ -23,7 +23,12 @@ export const POLICY_COMBINERS = ['chain', 'commutative'] as const satisfies read
 export type PolicyFailureKind = 'threw' | 'timeout' | 'invalid-verdict' | 'write-attempt';
 export const POLICY_FAILURE_KINDS = ['threw', 'timeout', 'invalid-verdict', 'write-attempt'] as const satisfies readonly PolicyFailureKind[];
 
-/** `<ownerModuleId>.<camelName>` — the prefix before the dot is the owner's module id (FR-002). */
+/**
+ * `<ownerModuleId>.<camelName>` — the prefix before the dot is the owner's module id (FR-002).
+ * The prefix must start with a letter, so a platform-internal module whose id starts with `_`
+ * (`_lifecycle`, `_i18n`) cannot own a policy point; such a module may still contribute a
+ * participant to another module's point.
+ */
 export const POLICY_POINT_ID_RE = /^[a-z][a-z0-9_]*\.[a-z][A-Za-z0-9]*$/;
 /** A participant id, kebab-case, unique per (module, point). The owner's own is `default`. */
 export const POLICY_PARTICIPANT_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;

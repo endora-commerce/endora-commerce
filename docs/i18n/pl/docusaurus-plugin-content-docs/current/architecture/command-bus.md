@@ -347,12 +347,26 @@ zatrzymać polecenie serwisowe uruchomione przez kogoś z dostępem do powłoki 
 ## Cofanie zmian
 
 Polecenie może zapisać stan przed zmianą i po niej dla każdego rekordu, aby operator mógł je
-**cofnąć**. Masowa edycja produktów przechowuje `RevertRecord[]` w `catalog_bulk_operations`;
-`POST /admin/catalog/bulk-operations/:id/undo` przywraca każdy produkt, którego bieżący stan nadal
-odpowiada operacji, **odrzuca każdy rekord zmieniony w międzyczasie, zgłaszając konflikt** (nigdy
-nie nadpisuje go po cichu), można je bezpiecznie wywołać ponownie i samo cofnięcie też jest
-audytowane. Zmiany, których nie da się cofnąć (np. zmiany powiązań kategorii), są oznaczone jako
-nieodwracalne i nie oferują cofnięcia.
+**cofnąć**. Stan do cofnięcia trafia do magazynu operacji należącego do modułu właściciela,
+zapisywanego w tym samym poleceniu — nigdy nie jest odczytywany z dziennika audytu ani przyjmowany
+od klienta:
+
+- Masowa edycja produktów przechowuje `RevertRecord[]` w `catalog_bulk_operations`;
+  `POST /api/v1/admin/catalog/bulk-operations/:id/undo` przywraca każdy produkt, którego bieżący
+  stan nadal odpowiada operacji, **odrzuca każdy rekord zmieniony w międzyczasie, zgłaszając
+  konflikt** (nigdy nie nadpisuje go po cichu), można je bezpiecznie wywołać ponownie i samo
+  cofnięcie też jest audytowane.
+- Operatorski układ formularzy (`custom_fields`) przechowuje stan do cofnięcia każdego
+  `custom_fields.form_layout.set` i `.reset` w `custom_field_form_layout_operations`;
+  `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` wykonuje
+  `custom_fields.form_layout.undo`, które porównuje każdy wiersz po identyfikatorze, wersji i
+  treści, ponownie waliduje to, co miałoby przywrócić, zostawia wiersz zmieniony w międzyczasie i
+  zgłasza go jako konflikt, pozwala ponowić cofnięcie tego, co zostało, i odpowiada
+  `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`, gdy wszystko jest już cofnięte. Zob.
+  [Rozszerzenia formularzy panelu](./admin-form-extensions.md#operator-layer).
+
+Nie ma ogólnego cofania z dziennika audytu. Zmiany, których nie da się cofnąć (np. zmiany powiązań
+kategorii), są oznaczone jako nieodwracalne i nie oferują cofnięcia.
 
 ## Zapis audytowany a jawne wyłączenie
 

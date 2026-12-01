@@ -51,6 +51,7 @@ import {
   ERROR_CODES,
   productArchivedModeSchema,
   productStatusSchema,
+  ExtensionsQuerySchema,
   type AttributeOption,
   type AttributeOptionListResponse,
 } from '@endora-commerce/contracts';
@@ -116,7 +117,8 @@ import type { Product } from './entities/product.entity.js';
 import type { CatalogAttributeView } from './services/catalog-attribute-read.service.js';
 import type { AttributeOptionResult } from './commands/attribute-commands.js';
 import type { Category } from './entities/category.entity.js';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminFactory, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import type { EntityManager } from '@mikro-orm/postgresql';
 
 /**
  * Admin write surface for the catalog. Every route is gated by an admin session
@@ -256,6 +258,23 @@ export interface CatalogAdminDeps {
    * Optional so tests that don't wire it up stay green.
    */
   auditLogService?: AuditPort;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.1, FR-127 — the platform's admin-read
+   * attachment, for `?extensions=` on the product detail and the `PATCH`'s answer: the
+   * requested modules' `adminReads` side-table values. Absent, the detail is served as it
+   * always was, with an empty `extensions` when one was asked for.
+   */
+  schemaExtensionReads?: Pick<SchemaExtensionReads, 'attach'>;
+  /** The scoped EntityManager the attachment reads on. Required with `schemaExtensionReads`. */
+  emFactory?: () => EntityManager;
+}
+
+/** The host table side-table loaders serve a product's admin reads under. */
+const PRODUCT_HOST_TABLE = 'products';
+
+/** The module ids `?extensions=` names, in order, or none. */
+function requestedExtensions(raw: string | undefined): string[] {
+  return raw === undefined ? [] : raw.split(',');
 }
 
 export async function registerCatalogAdminRoutes(
@@ -263,6 +282,21 @@ export async function registerCatalogAdminRoutes(
   deps: CatalogAdminDeps,
 ): Promise<void> {
   const { adminService, requireAdmin } = deps;
+
+  /**
+   * D-300.1 — the requested modules' admin-read values on a product this route already
+   * read. Without the parameter the detail is returned as it is, byte for byte; with it, it
+   * carries `extensions`, holding only the modules that serve the product in admin reads and
+   * are present (`null` for a served module holding nothing for it).
+   */
+  const withExtensions = async <T extends { id: string }>(detail: T, requested: readonly string[]): Promise<T | (T & { extensions: Record<string, unknown> })> => {
+    if (requested.length === 0) return detail;
+    const attributes =
+      deps.schemaExtensionReads === undefined || deps.emFactory === undefined
+        ? new Map<string, Record<string, Record<string, unknown> | null>>()
+        : await deps.schemaExtensionReads.attach(deps.emFactory(), PRODUCT_HOST_TABLE, [detail], requested);
+    return { ...detail, extensions: attributes.get(detail.id) ?? {} };
+  };
 
   /**
    * Feature 002 T155 — fire-and-forget audit log helper used by the
@@ -314,7 +348,9 @@ export async function registerCatalogAdminRoutes(
     },
     async (request, reply) => {
       refuseNotedPriceFields(request, 'product');
-      const body = createProductRequestSchema.parse(request.body);
+      // `specs/193-admin-form-extensions/` FR-013, FR-127 — `extensions` is the slot fields'
+      // values, handed to `product.create`'s hooks unchanged.
+      const { extensions, ...body } = createProductRequestSchema.parse(request.body);
       const auditCtx = deps.resolveAdminAuditContext?.(request);
       const product = await adminService.createProduct(
         body,
@@ -330,6 +366,7 @@ export async function registerCatalogAdminRoutes(
               requestId: request.id,
             }
           : undefined,
+        extensions === undefined ? undefined : { extensions },
       );
       reply.status(201);
       return { data: serializeAdminProduct(product) };
@@ -345,16 +382,35 @@ export async function registerCatalogAdminRoutes(
     },
     async (request) => {
       refuseNotedPriceFields(request, 'product');
-      const body = updateProductRequestSchema.parse(request.body);
+      // `specs/193-admin-form-extensions/` FR-127 — parsed first: a malformed list is refused
+      // before anything is written. The answer carries the named modules' values, as the
+      // detail read does, so a slot save shows what it saved.
+      const { extensions: requested } = ExtensionsQuerySchema.parse(request.query ?? {});
+      // FR-013, FR-127 — `extensions` is the slot fields' values, handed to `product.update`'s
+      // hooks unchanged; the product always runs that Command, so an `extensions`-only body
+      // runs it too, under the body's `version` (D-300.65 for projects).
+      const { extensions, ...body } = updateProductRequestSchema.parse(request.body);
       // Feature 054 — audited co-transactionally via the Command Bus; the actor
       // is derived from the ambient TenantContext (not from the request body).
       // Feature 163 (FR-060, US6 #3) — a change of the global switch runs the
       // completeness gate in the platform's mode; `warn` saves and answers the
       // warnings, `refuse` answers 422 SCOPE_INCOMPLETE with nothing saved.
       const warnings: ScopeWarning[] = [];
+      let version: string | undefined;
       const completeness = body.status !== undefined ? await adminService.completenessMode() : undefined;
-      const product = await adminService.updateProductAudited(request.params.id, body, { completeness, warnings });
-      return { data: serializeAdminProduct(product), warnings };
+      const product = await adminService.updateProductAudited(
+        request.params.id,
+        body,
+        { completeness, warnings, onVersion: (moved) => (version = moved) },
+        extensions === undefined ? undefined : { extensions },
+      );
+      // The editor version the write moved to: the editor's one Save sends its scoped write
+      // next under it (`specs/193-admin-form-extensions/` WP-P2).
+      return {
+        data: await withExtensions(serializeAdminProduct(product), requestedExtensions(requested)),
+        warnings,
+        ...(version === undefined ? {} : { version }),
+      };
     },
   );
 
@@ -719,14 +775,18 @@ export async function registerCatalogAdminRoutes(
       channelId?: string;
       languageCode?: string;
       includeOverridesMap?: string | boolean;
+      extensions?: string;
     };
   }>(
     '/api/v1/admin/catalog/products/:id',
     { preHandler: requireAdmin('catalog:read') },
     async (request) => {
+      // `specs/193-admin-form-extensions/` D-300.1 — parsed first: a malformed list is refused
+      // before anything is read.
+      const { extensions: requested } = ExtensionsQuerySchema.parse({ extensions: request.query.extensions });
       const product = await adminService.getProductById(request.params.id);
       const categoryIds = await adminService.getProductCategoryIds(request.params.id);
-      const base = { ...serializeAdminProduct(product), categoryIds };
+      const base = await withExtensions({ ...serializeAdminProduct(product), categoryIds }, requestedExtensions(requested));
       const channelIdRaw = request.query.channelId;
       const languageCodeRaw = request.query.languageCode;
       const includeOverridesMap =

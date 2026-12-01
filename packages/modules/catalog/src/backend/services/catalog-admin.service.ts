@@ -18,6 +18,7 @@ import {
   type UpdateAttributeRequest,
   type UpdateProductRequest,
   type ProductArchivedMode,
+  type ProductScopedValuesHookScope,
   type ProductStatus,
   type ProductStockFilter,
   type ScopeCompletenessGateMode,
@@ -172,7 +173,9 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
+  duplicateHookScopes,
   productCreateHookData,
+  productDuplicateHookData,
   productOutbox,
   productUpdateHookData,
 } from '../commands/product-hook-data.js';
@@ -289,6 +292,13 @@ export interface ProductUpdateGate {
    * its actor from the ambient context, whose admin id is `null` for a key).
    */
   apiKeyId?: string | null | undefined;
+  /**
+   * `specs/193-admin-form-extensions/` WP-P2 (FR-127) — handed the editor version
+   * (`products.scope_version`) the write moved to, so the admin `PATCH` can answer it and
+   * the editor's one Save can send its scoped write next under it. Called inside the
+   * transaction: a caller reads it only once the write has returned.
+   */
+  onVersion?: ((version: string) => void) | undefined;
 }
 
 /** Issue #241 — value equality for a product field the update compares before it writes. */
@@ -836,7 +846,8 @@ export class CatalogAdminService {
     }
     // Feature 174 (R7, contract §6) — a product-row write is Save-overwritable: it moves the
     // editor's version, and a `version` the caller sends is compared first (stale → 409).
-    await bumpScopeVersion(em, id, req.version);
+    const version = await bumpScopeVersion(em, id, req.version);
+    gate?.onVersion?.(version);
     const stateBefore: Record<string, unknown> = {
       sku: product.sku,
       name: product.name,
@@ -1141,9 +1152,14 @@ export class CatalogAdminService {
       after: Record<string, unknown> | null;
     }>,
     caller?: CallerOptions,
+    /**
+     * `specs/193-admin-form-extensions/` T110 — the Command's hook data, for a write that is a
+     * (rule-check-only) writer of the product field set: the bus asks for it after `run`.
+     */
+    hookData?: (result: T) => unknown,
   ): Promise<T> {
     if (this.commandBus) {
-      const command: Command<T> = { action, objectType, objectId, run: ({ em }) => write(em) };
+      const command: Command<T> = { action, objectType, objectId, run: ({ em }) => write(em), ...(hookData ? { hookData } : {}) };
       return this.commandBus.run(caller ? withCallerOptions(command, caller) : command);
     }
     // Unaudited without a Command Bus, but still one transaction: the URL-key
@@ -1172,6 +1188,11 @@ export class CatalogAdminService {
     // warehouse thresholds): a Command cannot nest inside another's transaction. URL keys are never
     // copied beyond the fresh Global key, and status is reset at every scope (163 Q1-d).
     const dupId = randomUUID();
+    // `specs/193-admin-form-extensions/` T110 (D-300.35, D-300.50) — the duplicate is a scoped
+    // rule-check-only create writer of the product field set: what it copied, read back on the
+    // Command's em after the copy, is held to the field rules at every scope it was copied to.
+    let copiedCategoryIds: string[] = [];
+    let copiedScopes: ProductScopedValuesHookScope[] = [];
     const dup = await this.#auditedWrite('product.duplicate', 'product', dupId, async (cem) => {
       // Inside the Command's transaction (Phase 16 review): the slug's URL-key lock is
       // a transaction lock, so on a bare em it was released before the insert.
@@ -1236,6 +1257,7 @@ export class CatalogAdminService {
          returning id`,
         [dupId, source.id],
       )) as Array<{ id: string }>;
+      ({ categoryIds: copiedCategoryIds, scopes: copiedScopes } = await this.#copiedValues(cem, dupId));
       return {
         result: created,
         before: null,
@@ -1247,7 +1269,7 @@ export class CatalogAdminService {
           contentAttributeCount: copiedContent.length,
         },
       };
-    });
+    }, undefined, (result) => productDuplicateHookData(result, copiedCategoryIds, copiedScopes));
 
     // The channel assortment, through the kernel's membership service (issue
     // #185). This was an `insert … select` against the bridge table, which is
@@ -1280,6 +1302,59 @@ export class CatalogAdminService {
     });
 
     return dup;
+  }
+
+  /**
+   * `specs/193-admin-form-extensions/` T110 — what a duplicate holds once its rows are copied, read
+   * on the Command's em: its categories, and its own values at Channel and Channel × language in
+   * the scoped save's shape ({@link duplicateHookScopes}), for the field-rule check.
+   */
+  async #copiedValues(
+    em: EntityManager,
+    productId: string,
+  ): Promise<{ categoryIds: string[]; scopes: ProductScopedValuesHookScope[] }> {
+    // One after another: the three reads share the Command's transaction and its one connection.
+    const categories = await em.execute<Array<{ category_id: string }>>(
+      `select "category_id" from "product_categories" where "product_id" = ? order by "category_id"`,
+      [productId],
+    );
+    const overrides = await em.execute<Array<{ attribute_key: string; channel_id: string; language_code: string | null; value: { v?: unknown } | null }>>(
+      `select "attribute_key", "channel_id", "language_code", "value" from "product_value_overrides" where "product_id" = ?`,
+      [productId],
+    );
+    const channelRows = await em.execute<
+      Array<{
+        sales_channel_id: string;
+        window_overridden: boolean;
+        publish_from: Date | string | null;
+        publish_until: Date | string | null;
+        visibility: string | null;
+        allowed_organization_ids: string[] | null;
+      }>
+    >(
+      `select "sales_channel_id", "window_overridden", "publish_from", "publish_until", "visibility", "allowed_organization_ids"
+         from "product_channel_scopes" where "product_id" = ?`,
+      [productId],
+    );
+    return {
+      categoryIds: categories.map((row) => row.category_id),
+      scopes: duplicateHookScopes(
+        overrides.map((row) => ({
+          attributeKey: row.attribute_key,
+          channelId: row.channel_id,
+          languageCode: row.language_code,
+          value: row.value?.v ?? null,
+        })),
+        channelRows.map((row) => ({
+          channelId: row.sales_channel_id,
+          windowOverridden: row.window_overridden,
+          publishFrom: row.publish_from,
+          publishUntil: row.publish_until,
+          visibility: row.visibility,
+          allowedOrganizationIds: row.allowed_organization_ids,
+        })),
+      ),
+    };
   }
 
   /**
