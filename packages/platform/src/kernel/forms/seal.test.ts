@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CUSTOMER_ACCOUNT_FIELD_SET,
+  CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   PRESENTATION_OVERRIDES,
   defineAdminForm,
   defineFieldSet,
   hookableAction,
+  toHookableActionDeclaration,
   type FieldOverride,
   type ModuleOrigin,
 } from '@endora-commerce/contracts';
@@ -249,6 +252,104 @@ describe('sealForms — the owner side (193 T019, form-field-declaration.md §2 
     ).not.toThrow();
   });
 
+  describe('writer-owner-not-a-dependency (#2030, field-rules.md §2)', () => {
+    // `widgets` depends on `widget_base`; `acme` depends on `widgets`; `nodeps` on nothing.
+    const owned = (extra: { hookable?: FormSealInput['hookableActions']; writers: FieldSetWriter[] }): Partial<FormSealInput> => ({
+      hookableActions: [...input().hookableActions, ...(extra.hookable ?? [])],
+      moduleDependencies: { ...input().moduleDependencies, widgets: ['widget_base'], widget_base: [] },
+      writers: [{ moduleId: 'widgets', set: WIDGET, writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE), ...extra.writers] }],
+    });
+    const BASE_UPDATE = hookableAction<unknown>('widget_base.update', 'widget_base', ['beforeCommit']);
+    const BASE_REINDEX = hookableAction<unknown>('widget_base.reindex.item', 'widget_base', ['beforeCommit']);
+    const GADGET_UPDATE = hookableAction<unknown>('gadget.update', 'gadget', ['beforeCommit']);
+    const GADGET_BULK = hookableAction<unknown>('gadget.bulk_update.item', 'gadget', ['beforeCommit']);
+    const ACME_SYNC = hookableAction<unknown>('acme_widget.sync', 'widget', ['beforeCommit']);
+    const ORDER_PLACE = hookableAction<unknown>('order.place', 'order', ['beforeCommit']);
+    const declared = (moduleId: string, action: string) => ({ moduleId, action, objectType: action.split('.')[0]!, phases: ['beforeCommit' as const] });
+
+    it('admits a writer on an action the owner declares', () => {
+      expect(() => sealForms(input(owned({ writers: [] })))).not.toThrow();
+    });
+
+    it('admits a writer on an action a module the owner depends on declares', () => {
+      expect(() => sealForms(input(owned({ hookable: [declared('widget_base', 'widget_base.update')], writers: [writer(BASE_UPDATE)] })))).not.toThrow();
+    });
+
+    it('admits a rule-check-only writer on an action in the owner’s own namespace', () => {
+      expect(() => sealForms(input(owned({ writers: [writer(WIDGET_BULK, { ruleCheckOnly: true })] })))).not.toThrow();
+    });
+
+    it('admits a rule-check-only writer on an action in a dependency’s namespace', () => {
+      expect(() =>
+        sealForms(input(owned({ hookable: [declared('widget_base', 'widget_base.update')], writers: [writer(BASE_REINDEX, { ruleCheckOnly: true })] }))),
+      ).not.toThrow();
+    });
+
+    it('refuses a writer on an action of a module the owner does not depend on', () => {
+      const error = refusal(owned({ hookable: [declared('nodeps', 'gadget.update')], writers: [writer(GADGET_UPDATE)] }));
+      expect(error).toMatchObject({ code: 'writer-owner-not-a-dependency', moduleId: 'widgets', fieldSet: 'widget' });
+      expect(error.message).toContain('nodeps');
+    });
+
+    it('refuses a writer on an action of a module that depends on the owner, not the reverse', () => {
+      expect(refusal(owned({ hookable: [declared('acme', 'acme_widget.sync')], writers: [writer(ACME_SYNC)] })).code).toBe('writer-owner-not-a-dependency');
+    });
+
+    it('refuses a rule-check-only writer in the namespace of a module the owner does not depend on', () => {
+      expect(
+        refusal(owned({ hookable: [declared('nodeps', 'gadget.update')], writers: [writer(GADGET_BULK, { ruleCheckOnly: true })] })).code,
+      ).toBe('writer-owner-not-a-dependency');
+    });
+
+    it('refuses a rule-check-only writer in a namespace no composed module declares', () => {
+      expect(refusal(owned({ writers: [writer(ORDER_PLACE, { ruleCheckOnly: true })] })).code).toBe('writer-owner-not-a-dependency');
+    });
+
+    describe('ruleCheckActions: the explicit owner (#2030 ruling on #2086)', () => {
+      const GADGET_REINDEX = hookableAction<unknown>('gadget.reindex.item', 'gadget', ['beforeCommit']);
+      const listed = (...entries: [string, string][]) => entries.map(([moduleId, action]) => ({ moduleId, action }));
+
+      it('admits a rule-check-only writer on an action a dependency lists, in another module’s namespace', () => {
+        expect(() =>
+          sealForms(
+            input({
+              ...owned({ hookable: [declared('nodeps', 'gadget.update')], writers: [writer(GADGET_REINDEX, { ruleCheckOnly: true })] }),
+              ruleCheckActions: listed(['widget_base', 'gadget.reindex.item']),
+            }),
+          ),
+        ).not.toThrow();
+      });
+
+      it('refuses a rule-check-only writer in the owner’s own namespace when another module lists the action', () => {
+        const error = refusal({ ...owned({ writers: [writer(WIDGET_BULK, { ruleCheckOnly: true })] }), ruleCheckActions: listed(['nodeps', 'widget.bulk_update.item']) });
+        expect(error).toMatchObject({ code: 'writer-owner-not-a-dependency', moduleId: 'widgets', fieldSet: 'widget' });
+        expect(error.message).toContain('nodeps');
+      });
+
+      it('keeps the namespace fallback for an action no manifest lists', () => {
+        expect(() =>
+          sealForms(input({ ...owned({ writers: [writer(WIDGET_BULK, { ruleCheckOnly: true })] }), ruleCheckActions: listed(['nodeps', 'gadget.reindex.item']) })),
+        ).not.toThrow();
+      });
+
+      it('duplicate-rule-check-action: two modules list one action', () => {
+        const error = refusal({ ruleCheckActions: listed(['widgets', 'widget.bulk_update.item'], ['acme', 'widget.bulk_update.item']) });
+        expect(error.code).toBe('duplicate-rule-check-action');
+        expect(error.message).toMatch(/acme.*widgets|widgets.*acme/);
+      });
+
+      it('rule-check-action-hookable: a listed action some module declares hookable', () => {
+        expect(refusal({ ruleCheckActions: listed(['acme', 'widget.update']) })).toMatchObject({ code: 'rule-check-action-hookable', moduleId: 'acme' });
+      });
+    });
+
+    it('shared-action-namespace: two modules declare hookable actions in one namespace', () => {
+      const error = refusal({ hookableActions: [...input().hookableActions, declared('acme', 'widget.sync')] });
+      expect(error.code).toBe('shared-action-namespace');
+      expect(error.message).toMatch(/'widget'/);
+    });
+  });
+
   it('accepts-unenforceable: a field accepting a server-enforced kind no writer writes', () => {
     const writes = ALL_KEYS.filter((key) => key !== 'emails');
     expect(
@@ -356,10 +457,16 @@ describe('sealForms — overrides (193 T019, field-overrides.md §3)', () => {
     ).toBe('override-contradiction');
   });
 
-  it('override-contradiction: two different formats on one field', () => {
-    expect(
-      refuse(override('acme', { target: 'widget.code', validation: { format: 'email' } }), override('acme_two', { target: 'widget.code', validation: { format: 'tel' } })).code,
-    ).toBe('override-contradiction');
+  it('admits two modules’ formats on one field: both hold, by conjunction (#2030, field-rules.md §1)', () => {
+    const sealed = sealForms(
+      input({
+        formOverrides: [
+          override('acme', { target: 'widget.code', validation: { format: 'email' } }),
+          override('acme_two', { target: 'widget.code', validation: { format: 'acme.nip' } }),
+        ],
+      }),
+    );
+    expect(sealed.warnings).toEqual([]);
   });
 
   it('control-format-conflict: a validation.format other than the control\u2019s own (FR-033)', () => {
@@ -639,5 +746,110 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
       code: 'accepts-unenforceable',
       field: 'emails',
     });
+  });
+
+  // Issue #2105 item 1 — the declaration is held to the owner and to the record its writers write.
+  describe('erasure-owner-mismatch: the erasure is an action of the field set’s owner', () => {
+    it('refuses an action in a namespace no module owns (a typo of the namespace)', () => {
+      const error = refusal(withErasures([{ action: 'widgt.anonymized', objectType: 'widget' }]));
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'widgets', fieldSet: 'widget' });
+      expect(error.message).toMatch(/widgt\.anonymized/u);
+    });
+
+    it('refuses a hookable action another module declares, naming that module', () => {
+      const error = refusal({
+        ...withErasures([{ action: 'gadget.update', objectType: 'widget' }]),
+        hookableActions: [
+          ...input().hookableActions,
+          { moduleId: 'other_core', action: 'gadget.update', objectType: 'widget', phases: ['beforeCommit'] },
+        ],
+      });
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'widgets', fieldSet: 'widget' });
+      expect(error.message).toMatch(/'other_core'/u);
+    });
+
+    it('refuses an action another module lists in ruleCheckActions, even in the owner’s namespace', () => {
+      const error = refusal({
+        ...withErasures([{ action: 'widget.purge', objectType: 'widget' }]),
+        ruleCheckActions: [{ moduleId: 'other_core', action: 'widget.purge' }],
+      });
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'widgets' });
+      expect(error.message).toMatch(/'other_core'/u);
+    });
+  });
+
+  describe('erasure-object-type-mismatch: the erasure writes the record the set’s writers write', () => {
+    it('refuses an objectType other than the writers’', () => {
+      const error = refusal(withErasures([{ action: 'widget.anonymized', objectType: 'widgets' }]));
+      expect(error).toMatchObject({ code: 'erasure-object-type-mismatch', moduleId: 'widgets', fieldSet: 'widget' });
+      expect(error.message).toMatch(/'widgets'/u);
+      expect(error.message).toMatch(/'widget'/u);
+    });
+
+    it('is strict when the writers disagree: no objectType is every writer’s', () => {
+      const IMPORT = hookableAction<unknown>('widget.import', 'widget_row', ['beforeCommit']);
+      expect(
+        refusal({
+          writers: [
+            {
+              moduleId: 'widgets',
+              set: WIDGET,
+              writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE), writer(IMPORT, { ruleCheckOnly: true, mode: 'update' })],
+              erasures: [WIDGET_ERASED],
+            },
+          ],
+        }).code,
+      ).toBe('erasure-object-type-mismatch');
+    });
+
+    it('is strict when the set has no writer: there is no record to match', () => {
+      expect(refusal({ writers: [{ moduleId: 'widgets', set: WIDGET, writers: [], erasures: [WIDGET_ERASED] }] }).code).toBe(
+        'erasure-object-type-mismatch',
+      );
+    });
+  });
+
+  it('admits the shape customer_accounts declares: an unlisted, non-hookable action in the owner’s namespace', () => {
+    const owner = 'customer_accounts';
+    const profile = ['email', 'firstName', 'lastName'];
+    const ruleCheckOnly = (action: string): FieldSetWriter => ({
+      on: hookableAction<unknown>(action, 'customer_account', ['beforeCommit']),
+      ruleCheckOnly: true,
+      mode: 'create',
+      project: () => ({ after: {}, changed: [] }),
+      writes: profile,
+    });
+    const hookable = (ref: (typeof CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS)[keyof typeof CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS], mode: 'create' | 'update'): FieldSetWriter => ({
+      on: ref,
+      mode,
+      project: () => ({ after: {}, changed: [] }),
+      writes: profile,
+    });
+    const sealed = sealForms(
+      input({
+        fieldSets: [{ moduleId: owner, set: CUSTOMER_ACCOUNT_FIELD_SET }],
+        adminForms: [],
+        hookableActions: Object.values(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS).map((ref) => ({ moduleId: owner, ...toHookableActionDeclaration(ref) })),
+        ruleCheckActions: [
+          { moduleId: owner, action: 'customer_account.register_standalone' },
+          { moduleId: owner, action: 'customer_account.register_social' },
+        ],
+        moduleDependencies: { [owner]: [] },
+        writers: [
+          {
+            moduleId: owner,
+            set: CUSTOMER_ACCOUNT_FIELD_SET,
+            writers: [
+              hookable(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.create, 'create'),
+              hookable(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.updateProfile, 'update'),
+              ruleCheckOnly('customer_account.register_standalone'),
+              ruleCheckOnly('customer_account.register_social'),
+            ],
+            erasures: [{ action: 'customer_account.anonymized', objectType: 'customer_account' }],
+          },
+        ],
+      }),
+    );
+    expect(sealed.writersByAction.has('customer_account.anonymized')).toBe(false);
   });
 });
