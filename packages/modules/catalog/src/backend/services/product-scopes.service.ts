@@ -7,6 +7,8 @@ import {
   type AudienceRule,
   type OrganizationDetailsPort,
   type PatchProductScopesRequest,
+  type ProductScopedValuesHookData,
+  type ProductScopedValuesHookScope,
   type ProductChannelLanguageScopeRecord,
   type ProductChannelScopeRecord,
   type ProductScopes,
@@ -101,6 +103,15 @@ export interface ProductScopeWritePlan {
   changedFields: ScopeChangedField[];
   before: ScopeAuditState;
   after: ScopeAuditState;
+  /**
+   * `specs/193-admin-form-extensions/` WP-P3, T112 (D-300.36) — what the write leaves of the
+   * product field set at each scope it changes, in the scoped save's shape, for the field-rule
+   * check: `product.scopes.update` is a scoped rule-check-only writer of `status`, `audience` and
+   * `window`. Only a field whose value moves is listed — a re-sent value is no change (D-300.11) —
+   * as its new value, or `{ inherit: true }` where the override goes. The Global window first,
+   * then each channel in request order, each followed by its languages.
+   */
+  hookScopes: ProductScopedValuesHookScope[];
 }
 
 type ChannelPatch = PatchProductScopesRequest['channels'][number];
@@ -148,6 +159,7 @@ export function planProductScopeWrite(
     changedFields: [],
     before: { channels: [] },
     after: { channels: [] },
+    hookScopes: [],
   };
 
   for (const entry of request.channels) {
@@ -164,6 +176,10 @@ export function planProductScopeWrite(
       Object.assign(afterEntry, channelProjection(next));
       for (const field of channelChanges(current, next)) changed.add(field);
       plan.channelRows.push({ channelId: entry.channelId, next: inheritsEverything(next) ? null : next });
+      const hookAfter = channelHookValues(current, next);
+      if (Object.keys(hookAfter).length > 0) {
+        plan.hookScopes.push({ scope: { level: 'channel', channelId: entry.channelId }, after: hookAfter, changedFields: Object.keys(hookAfter) });
+      }
     }
 
     const seenLanguages = new Set<string>();
@@ -185,7 +201,14 @@ export function planProductScopeWrite(
       const nextStatus = refuseEmpty(op, 'status', { level: 'channel_language', channelId: entry.channelId, languageCode });
       beforeEntry.languageStatuses.push({ languageCode, status: current ?? INHERIT });
       afterEntry.languageStatuses.push({ languageCode, status: nextStatus ?? INHERIT });
-      if (current !== nextStatus) changed.add('scopedStatus');
+      if (current !== nextStatus) {
+        changed.add('scopedStatus');
+        plan.hookScopes.push({
+          scope: { level: 'channel_language', channelId: entry.channelId, languageCode },
+          after: { status: nextStatus ?? INHERIT },
+          changedFields: ['status'],
+        });
+      }
       plan.languageRows.push({ channelId: entry.channelId, languageCode, next: nextStatus });
     }
 
@@ -204,6 +227,7 @@ export function planProductScopeWrite(
     plan.after.global = windowProjection(plan.globalWindow, 'publish');
     if (!sameInstant(from, state.globalWindow.from) || !sameInstant(until, state.globalWindow.until)) {
       changed.add('publicationWindow');
+      plan.hookScopes.unshift({ scope: { level: 'global' }, after: { window: windowProjection(plan.globalWindow, 'plain') }, changedFields: ['window'] });
     }
   }
 
@@ -341,6 +365,22 @@ function channelChanges(before: ProductChannelScopeRecord, after: ProductChannel
     fields.push('orderRules');
   }
   return fields;
+}
+
+/**
+ * `specs/193-admin-form-extensions/` T112 — the product field set's values a channel row write
+ * moved, under the scoped save's cell paths (`status`, `window`, `audience`): the new value, or
+ * `{ inherit: true }` where the override goes. The minimum order quantity and the returnable flag
+ * are no field of the set.
+ */
+function channelHookValues(before: ProductChannelScopeRecord, after: ProductChannelScopeRecord): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  if (before.status !== after.status) values['status'] = after.status ?? INHERIT;
+  if (!sameWindow(before.window, after.window)) values['window'] = after.window === null ? INHERIT : windowProjection(after.window, 'plain');
+  if (JSON.stringify(before.audience) !== JSON.stringify(after.audience)) {
+    values['audience'] = after.audience === null ? INHERIT : { visibility: after.audience.visibility, allowedOrganizationIds: [...after.audience.allowedOrganizationIds] };
+  }
+  return values;
 }
 
 /** A channel row whose every field inherits holds no override and is deleted (FR-012). */
@@ -858,6 +898,9 @@ export class ProductScopesService {
     request: PatchProductScopesRequest,
     completeness: ScopeCompletenessGateMode | undefined,
   ): Command<ScopeCommandResult> {
+    // `specs/193-admin-form-extensions/` T112 (D-300.36) — each scope the write changes, for the
+    // field-rule check: the scopes write is a scoped rule-check-only writer of the product field set.
+    let hookScopes: ProductScopedValuesHookScope[] = [];
     return {
       action: 'product.scopes.update',
       objectType: 'product',
@@ -890,6 +933,7 @@ export class ProductScopesService {
           },
           request,
         );
+        hookScopes = plan.hookScopes;
         if (plan.changedFields.length === 0) {
           return { result: { changedFields: [], warnings: [] }, skipAudit: true };
         }
@@ -951,6 +995,9 @@ export class ProductScopesService {
                 changedFields,
               },
             },
+      // Not hookable (the bulk scoped-status edit runs it, and is reversible, D-300.8): the
+      // platform's field-rule check alone reads it (FR-113).
+      hookData: (): ProductScopedValuesHookData => ({ productId, scopes: hookScopes }),
     };
   }
 }

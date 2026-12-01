@@ -694,7 +694,9 @@ error the form shows. Switching the overlay module off restores the core form an
 6. **Given** two modules of one deployment overriding the `label` of one field, **When** the platform
    composes, **Then** it is refused with `override-conflict`, naming both. Two tightened validation
    rules on one field compose by conjunction, and a pair that no value can satisfy is refused with
-   `override-contradiction`.
+   `override-contradiction`. *Note (issue #2030):* which pairs that covers is `contracts/field-rules.md`
+   §1, as #2030 amended it. Several formats or several patterns on one field are not refused: each
+   holds on its own, and whether a value can pass them all is not decided at composition.
 7. **Given** a `hidden` or `readOnly` override, **When** an API caller writes that field, **Then** the
    write is accepted exactly as core accepts it. Hiding and read-only are presentation and never
    access control (FR-062).

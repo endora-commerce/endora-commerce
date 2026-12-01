@@ -232,6 +232,9 @@ export const manifest = defineModuleManifest({
     'customer_account.register_standalone',
     'customer_account.register_social',
   ],
+  // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
+  // registrations, rule-check-only writers of the account profile's field set.
+  ruleCheckActions: ['customer_account.register_standalone', 'customer_account.register_social'],
   // `specs/193-admin-form-extensions/` WP-E3 (FR-001, FR-080) — the account
   // profile's field set, whose writers the backend registers with
   // `ctx.fieldSets`. The form over it is `customers`', which renders the

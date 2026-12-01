@@ -1,0 +1,10 @@
+---
+'@endora-commerce/contracts': minor
+---
+
+**The effective forms serve every pattern and every format as a list** (issue #2030, `specs/193-admin-form-extensions/` `contracts/field-rules.md` §1, `field-overrides.md` §2). The new keys are additive; the deprecated `pattern` is a **behaviour change** (below).
+
+- `EffectiveFieldSchema.validation` is now `EffectiveValidationSchema` (type `EffectiveValidation`): `FieldValidationTighteningSchema` plus `patterns: string[]` and `formats: string[]`. Each lists every present module's pattern or format on the field, and a value holds only when it matches each pattern, tested on its own, and passes each format. Both keys are absent when nothing is in force.
+- **Deprecated:** `EffectiveValidation.pattern` and `EffectiveValidation.format`. They are served for one more release, filled from the list's only element when it has exactly one, and absent otherwise. Old: `field.validation?.pattern`. New: `field.validation?.patterns ?? []`, testing each source on its own. Old: `field.validation?.format`. New: `field.validation?.formats ?? []`. A declared override (`FieldValidationTighteningSchema`) is unchanged: it still states one `pattern` and one `format`.
+- **Behaviour change in `validation.pattern`.** It used to carry every module's patterns joined into one expression. It is now **absent when more than one pattern is in force**, so an admin kit older than this release, which reads only `pattern`, skips its own pattern check in the browser on such a field. The server still enforces every pattern, so the write is refused with `422 FIELD_RULE_VIOLATION` instead of before the round trip. Read `patterns`. `validation.format` is likewise absent when more than one format is in force, a case the platform refused before this release.
+- `@endora-commerce/contracts/admin-forms.vectors` gains `FIELD_PATTERN_VECTORS` (`FieldPatternVector`): values against several patterns, including a backreference in each of two patterns and a group name two patterns share, which the server and the admin kit both run.
