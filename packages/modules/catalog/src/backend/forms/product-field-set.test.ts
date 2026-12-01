@@ -545,3 +545,17 @@ describe('the writer WP-P3 registers (T112, D-300.35, D-300.36, R-27.2)', () => 
     }
   });
 });
+
+describe('the Identity section WP-P4 adopts widens nothing (T063, D-300.35, R-27.1)', () => {
+  const accepts = (key: string): readonly string[] => PRODUCT_FIELD_SET.fields.find((field) => field.key === key)!.accepts;
+
+  it('keeps type at label, help and position: required on create and fixed after it, so never hidden, locked or tightened', () => {
+    expect([...accepts('type')].sort()).toEqual(['help', 'label', 'position']);
+  });
+
+  it('keeps attributeSetId presentation only, though every writer of it is registered: no case asks for a rule on it', () => {
+    expect([...accepts('attributeSetId')].sort()).toEqual(['help', 'hidden', 'label', 'position', 'readOnly']);
+    const writersOfSet = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes('attributeSetId')).map((writer) => writer.on.action);
+    expect(writersOfSet.length).toBeGreaterThan(0);
+  });
+});
