@@ -244,7 +244,19 @@ export function computeEffectiveForms(
     const set = sealed.fieldSets.get(form.fieldSet)!;
     if (!isPresent(set.ownerModuleId) || !isPresent(form.moduleId)) continue;
     const slots = formSlots(set, form, isPresent, operatorRows);
-    forms.push({ id: form.id, fieldSet: form.fieldSet, fields: formFields(set, form, isPresent, rows), ...(slots.length === 0 ? {} : { slots }) });
+    // Issue #2099 (D-300.80): the codes the slot modules' `fieldSlotHook`s
+    // enforce, the one source the admin renders a slot read-only from; an off
+    // module's are not served. Sealed in (module id, key) order.
+    const slotPermissions = (sealed.slotWritePermissions.get(set.id) ?? [])
+      .filter((entry) => isPresent(entry.moduleId))
+      .map((entry) => ({ key: `${entry.moduleId}.${entry.key}`, writePermission: entry.writePermission }));
+    forms.push({
+      id: form.id,
+      fieldSet: form.fieldSet,
+      fields: formFields(set, form, isPresent, rows),
+      ...(slots.length === 0 ? {} : { slots }),
+      ...(slotPermissions.length === 0 ? {} : { slotPermissions }),
+    });
   }
   return { forms };
 }

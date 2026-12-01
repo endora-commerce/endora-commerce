@@ -57,6 +57,11 @@ export const FORM_COMPOSITION_CODES = [
   // Formats.
   'foreign-field-format',
   'duplicate-field-format',
+  // Slot fields (field-slots.md §4, issue #2099, D-300.80).
+  /** Two `fieldSlotHook`s of one module give one slot key of one field set different `writePermissions` codes. */
+  'slot-write-permission-conflict',
+  /** A `fieldSlotHook` `writePermissions` code that neither the module nor a module it depends on declares. */
+  'undeclared-slot-write-permission',
 ] as const;
 export type FormCompositionCode = (typeof FORM_COMPOSITION_CODES)[number];
 

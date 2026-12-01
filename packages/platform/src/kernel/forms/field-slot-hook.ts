@@ -100,6 +100,15 @@ export function fieldSlotInputInvalid(moduleId: string, issues: readonly { reado
   );
 }
 
+/**
+ * The `writePermissions` a {@link fieldSlotHook} entry carries, under a symbol
+ * private to the platform (issue #2099, D-300.80): `ctx.commandHooks` hands it
+ * to the form registry, which judges it at the seal and serves it to the admin
+ * as the effective forms' `slotPermissions`. Not exported from any barrel, so
+ * no published type changes; an entry built by hand carries none.
+ */
+const SLOT_WRITE_PERMISSIONS: unique symbol = Symbol('fieldSlotHook.writePermissions');
+
 export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): CommandHookEntry[] {
   if (!spec.schema.safeParse({}).success) throw new FieldSlotValueRequiredError(spec.id);
   const handler = async (ctx: CommandHookContext<unknown>): Promise<void> => {
@@ -120,12 +129,20 @@ export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): 
     }
     if (changed.length > 0) ctx.noteAuditChanges(changed);
   };
-  return spec.on.map(
-    (ref): CommandHookEntry => ({
+  return spec.on.map((ref): CommandHookEntry => {
+    const entry: CommandHookEntry = {
       id: spec.on.length === 1 ? spec.id : `${spec.id}-${slug(ref.action)}`,
       on: ref,
       phase: 'beforeCommit',
       handler,
-    }),
-  );
+    };
+    // Issue #2099: what `ctx.commandHooks` forwards to the form registry.
+    if (spec.writePermissions !== undefined) Object.defineProperty(entry, SLOT_WRITE_PERMISSIONS, { value: { ...spec.writePermissions } });
+    return entry;
+  });
+}
+
+/** An entry's {@link fieldSlotHook} `writePermissions`, or `undefined`. */
+export function slotWritePermissionsOf(entry: CommandHookEntry): Readonly<Record<string, string>> | undefined {
+  return (entry as { readonly [SLOT_WRITE_PERMISSIONS]?: Readonly<Record<string, string>> })[SLOT_WRITE_PERMISSIONS];
 }

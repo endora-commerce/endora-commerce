@@ -30,6 +30,7 @@ export function formDeclarationsFrom(
     ruleCheckActions: manifests.flatMap((manifest) => (manifest.ruleCheckActions ?? []).map((action) => ({ moduleId: manifest.id, action }))),
     moduleDependencies: moduleDependencyClosureFrom(manifests),
     permissionCodes: [...new Set(manifests.flatMap((manifest) => (manifest.permissions ?? []).map((permission) => permission.code)))].sort(),
+    permissionsByModule: Object.fromEntries(manifests.map((manifest) => [manifest.id, (manifest.permissions ?? []).map((permission) => permission.code)])),
     formOverrideGrants: formOverrideGrants ?? {},
   };
 }
