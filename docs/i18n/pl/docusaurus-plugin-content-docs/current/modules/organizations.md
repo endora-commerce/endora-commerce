@@ -898,9 +898,12 @@ Treść bez `values` albo z dowolnym innym polem to `400`.
 pokazuje pola w sekcji *Dodatkowe informacje*: każdą wartość tak, jak czyta ją
 kupujący — etykietę opcji, *Tak* albo *Nie*, *Nie podano*, gdy wartości brak —
 a członkowi, który może edytować, formularz z polami edytowalnymi, zbudowany z
-tych samych kontrolek co formularz rejestracji. Zapis wysyła każde pole
-edytowalne, a wyczyszczone jako `null`; odmowa jest podana przy swoim polu, a
-formularz zachowuje wszystko, co wpisano. Storefront utworzony przed tym
+tych samych kontrolek co formularz rejestracji. Zapis wysyła tylko pola,
+których wartość się zmieniła, a wyczyszczone jako `null`; nigdy nie wysyła pola,
+które było puste i nadal jest — dzięki temu wymagane pole, którego Organizacja
+nigdy nie wypełniła, nie blokuje zapisu innego, a nieustawione pole tak/nie nie
+zamienia się w *Nie*. Odmowa jest podana przy swoim polu, a formularz zachowuje
+wszystko, co wpisano. Storefront utworzony przed tym
 wydaniem nie pokazuje niczego, dopóki w ten sam sposób nie odczyta
 `GET /api/v1/organizations/mine/custom-fields`.
 

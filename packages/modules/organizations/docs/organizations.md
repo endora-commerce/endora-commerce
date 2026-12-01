@@ -926,9 +926,11 @@ A body without `values`, or with any other member, is `400`.
 shows the fields under *Additional information*: each value as the buyer reads
 it — an option's label, *Yes* or *No*, *Not provided* for none — and, for a
 member who may edit, a form with the editable fields, built from the same
-controls as the registration form. Saving sends every editable field, an
-emptied one as `null`; a refusal is said beside its field and keeps everything
-as typed. A storefront scaffolded before this release shows nothing until it
+controls as the registration form. Saving sends only the fields whose value
+changed, an emptied one as `null`, and never one that was empty and still is —
+so a required field the Organization never filled does not block saving
+another, and an unset yes/no does not become *No*. A refusal is said beside its
+field and keeps everything as typed. A storefront scaffolded before this release shows nothing until it
 reads `GET /api/v1/organizations/mine/custom-fields` the same way.
 
 ### Setting custom-field values from server-side code

@@ -768,19 +768,6 @@ export const manifest = defineModuleManifest({
     },
   ],
   /**
-   * This module's first i18n bundle — D-129's remaining sweep, MR 7.
-   *
-   * It exists because a **declaring** module that contributes no bundle file is
-   * `check:error-translations` exit 2 for the whole tree rather than a finding
-   * (`specs/090-module-owned-error-codes/contracts/error-translation-population.md`
-   * §2.1, §2.3; `d129-sweep.md` §3.4). The bundle lives at the **package
-   * root**, not under `dist`: `manifest-locations.ts` resolves a packaged
-   * module's `manifestPath` to its `package.json`, so `dirname` is the package
-   * directory. The file is a **flat** `{"a.b.c": "text"}` map, because a nested
-   * object fails `TranslationBundleEntriesSchema` and the boot reconciler logs
-   * and skips it — silently.
-   */
-  /**
    * What a member's organization role may do with the Organization itself.
    * The buyer vocabulary, granted by an Organization's administrator on the
    * storefront, never an operator code.
@@ -799,6 +786,19 @@ export const manifest = defineModuleManifest({
       memberDefault: false,
     },
   ],
+  /**
+   * This module's first i18n bundle — D-129's remaining sweep, MR 7.
+   *
+   * It exists because a **declaring** module that contributes no bundle file is
+   * `check:error-translations` exit 2 for the whole tree rather than a finding
+   * (`specs/090-module-owned-error-codes/contracts/error-translation-population.md`
+   * §2.1, §2.3; `d129-sweep.md` §3.4). The bundle lives at the **package
+   * root**, not under `dist`: `manifest-locations.ts` resolves a packaged
+   * module's `manifestPath` to its `package.json`, so `dirname` is the package
+   * directory. The file is a **flat** `{"a.b.c": "text"}` map, because a nested
+   * object fails `TranslationBundleEntriesSchema` and the boot reconciler logs
+   * and skips it — silently.
+   */
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   /**

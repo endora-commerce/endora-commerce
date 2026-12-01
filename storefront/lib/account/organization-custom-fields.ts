@@ -39,8 +39,11 @@ export const IDLE_ACCOUNT_CUSTOM_FIELDS: AccountCustomFieldsState = { error: nul
 
 /**
  * The patch a posted form sends, read against the editable fields only — a
- * posted name the form did not offer is never sent. Every editable field is
- * sent, and an emptied one as `null`, so clearing a value clears it.
+ * posted name the form did not offer is never sent. Only a field whose value
+ * changed is sent, and an emptied one as `null`, so clearing a value clears
+ * it. A field that was empty and still is never is: a required field the
+ * Organization never filled would refuse the whole save, and an unset yes/no
+ * (an unticked checkbox posts `false`) would turn into "No" (PR #2076 review).
  */
 export function accountCustomFieldsFromFormData(
   formData: FormData,
@@ -51,9 +54,31 @@ export function accountCustomFieldsFromFormData(
   for (const field of editable) {
     const value = typedCustomFieldValue(formData, customFieldName(ACCOUNT_CUSTOM_FIELDS_GROUP, field.key), field);
     typed[field.key] = value;
-    values[field.key] = customFieldRequestValue(value, field) ?? null;
+    const sent = customFieldRequestValue(value, field) ?? null;
+    if (!unchanged(field, sent)) values[field.key] = sent;
   }
   return { typed, values };
+}
+
+/** Whether `sent` says what the field already stores — an unticked yes/no counting as none for an unset one. */
+function unchanged(field: CustomerCustomField, sent: unknown): boolean {
+  const stored = storedValue(field.value);
+  if (stored === null) return sent === null || (field.valueType === 'boolean' && sent === false);
+  if (Array.isArray(stored) && Array.isArray(sent)) return sameMembers(stored, sent);
+  return stored === sent;
+}
+
+/** Whether two multiselect answers pick the same options, in any order. */
+function sameMembers(a: readonly unknown[], b: readonly unknown[]): boolean {
+  const picked = new Set(a.map(String));
+  return a.length === b.length && b.every((v) => picked.has(String(v)));
+}
+
+/** A stored value with every kind of "none" read as `null`. */
+function storedValue(value: unknown): unknown {
+  if (value === undefined || value === null || value === '') return null;
+  if (Array.isArray(value) && value.length === 0) return null;
+  return value;
 }
 
 /** A `422 CUSTOM_FIELD_VALUE_INVALID` envelope's refusals, keyed as the form names its fields. */

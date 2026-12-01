@@ -1017,6 +1017,13 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
   accent-color: var(--brand-600);
   cursor: pointer;
 }
+/* The base field shows focus only through the `box-shadow` reset above, and the global focus ring
+   leaves checkboxes and radios out, so a keyboard user would see no focus here (WCAG 2.4.7) — the
+   ring `.b2b-stacked__pick` draws (PR #2076 review). */
+.b2b-auth__field input:is([type='checkbox'], [type='radio']):focus-visible {
+  outline: 2px solid var(--brand-600);
+  outline-offset: 2px;
+}
 .b2b-auth__field:has(input:is([type='checkbox'], [type='radio'])) label {
   position: static;
   top: auto;

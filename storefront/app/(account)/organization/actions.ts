@@ -20,10 +20,12 @@ import { getSessionCookie } from '../../../lib/session';
  *
  * The fields are read again here, so each posted `cf.organization.<key>` is
  * understood by its value type and only the fields this member may edit are
- * sent. A success lands on the page with `?status=saved`; a refusal answers as
- * `useActionState` state — its code, each refused field, and everything as
- * typed — so nothing typed travels in a URL (owner ruling on PR #715). Whether
- * the member may edit, and which fields, is the API's to judge.
+ * sent, and of those only the ones whose value changed; a save that changes
+ * nothing sends nothing. A success lands on the page with `?status=saved`; a
+ * refusal answers as `useActionState` state — its code, each refused field,
+ * and everything as typed — so nothing typed travels in a URL (owner ruling on
+ * PR #715). Whether the member may edit, and which fields, is the API's to
+ * judge.
  */
 
 const PAGE = '/organization';
@@ -39,6 +41,7 @@ export async function updateOrganizationCustomFieldsAction(
   if (editable.length === 0) return await localeRedirect(PAGE);
 
   const { typed, values } = accountCustomFieldsFromFormData(formData, editable);
+  if (Object.keys(values).length === 0) return await localeRedirect(`${PAGE}?status=saved`);
   try {
     await updateOrganizationCustomFields(session, ctx, values);
   } catch (err) {

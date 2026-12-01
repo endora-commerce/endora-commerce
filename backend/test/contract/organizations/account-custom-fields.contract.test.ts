@@ -273,4 +273,30 @@ describe('GET / PATCH /api/v1/organizations/mine/custom-fields — organization.
       expect((await storedBag())[KEY.segment]).toBeUndefined();
     });
   });
+
+  describe('the predefined roles — an existing Organization, no custom role', () => {
+    async function as(kind: 'administrator' | 'member'): Promise<void> {
+      await assignOrganizationRole(h.em(), TEST_REGULAR_USER_ID, await predefinedRoleIdOf(h.em(), TEST_ORGANIZATION_ID, kind));
+      dropOrganizationRoleCache(h, TEST_ORGANIZATION_ID);
+    }
+
+    it('lets an Administrator edit', async () => {
+      await as('administrator');
+      const fields = ((await read()).json() as { data: Field[] }).data;
+      expect(fields.find((f) => f.key === KEY.industry)?.editable).toBe(true);
+      const res = await patch({ [KEY.industry]: 'distribution' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((await storedBag())[KEY.industry]).toBe('distribution');
+    });
+
+    it('refuses a Member, who still reads the fields', async () => {
+      await as('member');
+      const fields = ((await read()).json() as { data: Field[] }).data;
+      expect(fields.find((f) => f.key === KEY.industry)).toMatchObject({ value: 'distribution', editable: false });
+      const res = await patch({ [KEY.industry]: 'retail' });
+      expect(res.statusCode).toBe(403);
+      expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.ORGANIZATION_PERMISSION_REQUIRED);
+      expect((await storedBag())[KEY.industry]).toBe('distribution');
+    });
+  });
 });

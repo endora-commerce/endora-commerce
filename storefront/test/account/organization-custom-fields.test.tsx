@@ -14,7 +14,10 @@ import { visibleText } from './i18n/text';
  * buyer understands it (an option's label, Yes / No, "Not provided" for none).
  * A member who may edit them — the API says so per field with `editable` —
  * gets a form with those fields instead, seeded with the stored values. The
- * save sends every editable field: an emptied one as `null`, so it is cleared.
+ * save sends only the fields whose value changed — an emptied one as `null`, so
+ * it is cleared — and never one that was empty and still is, so a required
+ * field the Organization never filled does not block saving another, and an
+ * unset yes/no does not turn into "No" (PR #2076 review).
  * A refusal comes back as state, with each refused field named beside it and
  * everything as typed; a success lands on the page with a saved notice.
  *
@@ -155,7 +158,7 @@ describe('/organization — the fields a member may edit', () => {
     expect(visibleText(await page({ status: 'saved' }))).toContain('Your changes have been saved.');
   });
 
-  it('sends every editable field, an emptied one as null, and lands on the page saved', async () => {
+  it('sends the changed fields, an emptied one as null, and lands on the page saved', async () => {
     const target = await rejection(
       updateOrganizationCustomFieldsAction(
         IDLE_ACCOUNT_CUSTOM_FIELDS,
@@ -169,6 +172,88 @@ describe('/organization — the fields a member may edit', () => {
     );
     expect(target).toBe('redirect /organization?status=saved');
     expect(sent).toEqual([{ ksef_type: 'b2c', industry: null }]);
+  });
+
+  it('never sends a field left as it was stored', async () => {
+    await rejection(
+      updateOrganizationCustomFieldsAction(
+        IDLE_ACCOUNT_CUSTOM_FIELDS,
+        form([
+          ['cf.organization.ksef_type', 'b2b'],
+          ['cf.organization.industry', 'Retail'],
+        ]),
+      ),
+    );
+    expect(sent).toEqual([{ industry: 'Retail' }]);
+  });
+
+  it('never sends a field that was empty and still is — a required one included', async () => {
+    fields = [
+      { ...INDUSTRY, editable: true },
+      { ...SOURCE, editable: true, required: true },
+      { ...EXPORTS, value: null, editable: true },
+      field({ key: 'regions', label: 'Regions', valueType: 'multiselect', options: [{ value: 'eu', label: 'EU' }], editable: true }),
+    ];
+    await rejection(
+      updateOrganizationCustomFieldsAction(
+        IDLE_ACCOUNT_CUSTOM_FIELDS,
+        form([
+          ['cf.organization.industry', 'Retail'],
+          ['cf.organization.source', ''],
+          // An unticked checkbox posts only its hidden `false`.
+          ['cf.organization.exports', 'false'],
+        ]),
+      ),
+    );
+    expect(sent).toEqual([{ industry: 'Retail' }]);
+  });
+
+  it('reads a number and a multiselect as stored, whatever their spelling or order', async () => {
+    fields = [
+      field({ key: 'staff', label: 'Staff', valueType: 'number', value: 5, editable: true }),
+      field({
+        key: 'regions',
+        label: 'Regions',
+        valueType: 'multiselect',
+        options: [
+          { value: 'eu', label: 'EU' },
+          { value: 'us', label: 'US' },
+        ],
+        value: ['eu', 'us'],
+        editable: true,
+      }),
+    ];
+    await rejection(
+      updateOrganizationCustomFieldsAction(
+        IDLE_ACCOUNT_CUSTOM_FIELDS,
+        form([
+          ['cf.organization.staff', '5,0'],
+          ['cf.organization.regions', 'us'],
+          ['cf.organization.regions', 'eu'],
+        ]),
+      ),
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it('sends an unticked yes/no that was stored as yes', async () => {
+    fields = [{ ...EXPORTS, editable: true }];
+    await rejection(updateOrganizationCustomFieldsAction(IDLE_ACCOUNT_CUSTOM_FIELDS, form([['cf.organization.exports', 'false']])));
+    expect(sent).toEqual([{ exports: false }]);
+  });
+
+  it('sends nothing and lands on the page saved when nothing changed', async () => {
+    const target = await rejection(
+      updateOrganizationCustomFieldsAction(
+        IDLE_ACCOUNT_CUSTOM_FIELDS,
+        form([
+          ['cf.organization.ksef_type', 'b2b'],
+          ['cf.organization.industry', ' Wholesale '],
+        ]),
+      ),
+    );
+    expect(target).toBe('redirect /organization?status=saved');
+    expect(sent).toEqual([]);
   });
 
   it('answers a refusal as state, each refused field named beside it, everything as typed', async () => {
