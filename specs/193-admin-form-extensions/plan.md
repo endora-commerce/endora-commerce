@@ -143,6 +143,7 @@ docs/docs/architecture/admin-form-extensions.md (+pl), customisation-ladder.md (
 | 6 | **L2** | custom_fields | The operator screen, palette, sidebar | L1, C |
 | 6 | **F** | admin-shell + `_lifecycle` | `/platform/form-extensions` screen and palette action | B |
 | 6 | **G** | example overlay | Fixture: slot, overrides, control, `requiredWhen`, mask, replacement pattern; off-state; 4-path parity on organization; a rule on one product field | E1, P1 |
+| 7 | **SP1 – SP3** | platform + contracts + test-kit; organizations; example overlay + docs | The slot projection (issue #2080, D-300.71 to D-300.78, FR-017): `fieldSlotHook` `projects`, the bus's projection step and agreement check, `Command.fieldInput`, writer `derivedInput`, the `projection-*` seal refusals, re-pathed rule details; `organization.admin_patch` opts in; the fixture drops its hand-written check (T147 – T160) | B, E1, G |
 | 8 | **DOC** | docs + conventions | Architecture page (en + pl), ladder, contract-surface rows, module-admin-surfaces checklist, changesets, upgrade note (additive) | all |
 
 **The cut line.** The release ships with every phase-5 adoption. If the product editor slips, it can
@@ -178,6 +179,19 @@ None. There is no new runtime dependency and no unjustified violation.
 
 **PASS.** This depends on the XV amendment to 4.6.0, approved by the owner on 2026-11-27 and merged
 in #2007. IX, XIII and XVII were reviewed and need no change.
+
+**Issue #2080 (SP1 – SP3): PASS, with no new dependency.**
+- **I.** The slot module imports nothing of the owner. It names the published field-set
+  declaration and hook refs, and the owner consents per writer (`derivedInput`).
+- **II.** The new types and detail fields are additive, in `@endora-commerce/contracts`.
+- **III.** T147 to T158 are red first.
+- **XI.** The derived write runs in the host Command's tenant-scoped transaction.
+- **XIII.** One Command and one audit entry name both the core key and the slot key.
+- **XV.** The deployment changes nothing in core. The `organizations` opt-in is the owner's own
+  change, made in this feature.
+- **XVII.** The step is gated per Command on presence, and off rewrites nothing.
+
+OQ-2080-1 is open for the owner and blocks only T160.
 
 ## Handoff summary for `endora-commerce-dev`
 

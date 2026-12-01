@@ -283,6 +283,69 @@ T141 and T142 go into WP-E2. T143 is a WP-E2 follow-up that waits for #2048 (WP-
 - [x] T145 [T] (WP-E1 follow-up, T043's third bullet) A contract test: `GET /api/v1/admin/organizations/:id?extensions=<fixture>` serves a B2 `adminReads` loader's value under `extensions.<fixture>`, `null` for a record with no value, and the key absent for a module not requested. Done in #2073 (through a probe reader, as the projects and crm tests do; `compose-app.ts` handing the real loader registry over is not exercised, see #2073).
 - [x] T146 [T] (WP-E1 follow-up, T043's fourth bullet) A contract test: with a deployment override hiding a field of `organization.edit` (I-9), `PATCH /api/v1/admin/organizations/:id` naming that field still writes it, and the effective form still serves it hidden. Done in #2073.
 
+## Issue #2080: the slot projection (D-300.71 to D-300.78, R-33)
+
+Three merge requests, in order: **SP1** (contracts, platform, test-kit), **SP2** (`organizations`),
+**SP3** (the example overlay and the docs). SP3 also needs WP-G's fixture (#2079), which is on
+`master`. T160 waits for the owner's answer to OQ-2080-1. Run `pnpm run build:packages` before
+every test run, and rebuild the edited package before the next MR's tests.
+
+### WP-SP1 contracts, platform and test-kit (FR-017; `contracts/field-slots.md` §4.1, `field-rules.md` §2 and §5, `field-overrides.md` §3)
+- [ ] T147 [T][P] `packages/contracts/src/admin-forms.test.ts`: `FieldValueOf<F, K>` by `expectTypeOf` over a literal field set with one key of each `FieldValueType` (`enum` gives the union of its `options`; `string`, `reference`, `date` and `datetime` give `string`; `integer` and `decimal` give `number`; `boolean`; the array types give arrays; `composite` gives `unknown`), and `FieldValueOf<typeof ORGANIZATION_FIELD_SET, 'fulfilmentStrategy'>` is the core strategy union. `FieldRuleViolationDetail` and `FieldWriteForbiddenDetail` accept an optional `projectedOnto: string`. `ERROR_CODES` has `COMMAND_FIELD_INPUT_MISSING` and `FIELD_PROJECTION_INVALID`.
+- [ ] T148 Implement T147 in `packages/contracts/src/admin-forms.ts` and `errors.ts`, export from the barrel, and add an additive `@endora-commerce/contracts` changeset.
+- [ ] T149 [T][P] `packages/platform/src/kernel/forms/field-slot-hook.test.ts`: `projects` is optional, and without it the returned entries are unchanged (the existing tests pass unedited). With it, each returned entry carries the same `slotProjection` declaration (module id stamped later). `expectTypeOf` refusals: a `key` outside the field set, a `from` outside the slice, a `project` returning a value outside `FieldValueOf`. `packages/platform/src/commands/hooks/registry.test.ts`: the sealed registry answers `slotProjections()` with one record per hook id and its module id, and `projectionSource(action)` is `undefined` until `useFieldProjections` is called, and attaching twice throws.
+- [ ] T150 [T][P] `packages/platform/src/kernel/forms/seal.test.ts`: one test per refusal, each naming the module, the hook id, the field set and the key: `projection-unknown-field` (an unknown key, an alias, a family member, an uncomposed field set), `projection-unknown-slot-key`, `projection-never-written`, `projection-scoped-writer`, `projection-writer-not-derivable`, `derived-input-rule-check-only`, `projection-code-undeclared`, and `projection-conflict` for two modules and for two entries of one module, with one of the modules switched off (the seal is presence-blind). A valid projection seals.
+- [ ] T151 [T][P] `packages/platform/src/commands/command-bus.projection.test.ts` (new, beside `command-bus.field-rules.test.ts`), with a fake writer Command implementing `fieldInput`:
+  - **Order.** The projection step runs after `COMMAND_EXTENSION_UNCLAIMED` and the buyer-self-service guard, and before `capture`: a `capture` spy sees the derived input. `derive` is called once, with every module's values, keys sorted.
+  - **Agreement and rules.** The agreement check runs before the field-rule check and the module hooks (spy order). The field-rule check sees the derived value in the hook data.
+  - **Refusals.** An invalid slice is `422 FIELD_SLOT_INPUT_INVALID` with `capture` never called. A sent matching core value is accepted. A sent disagreeing one is `422 <mismatchCode>` with `details: [{ path: '<key>' }]` and no audit entry. A slot value with a defined projection on an action whose writer does not write the key is `422 FIELD_SLOT_INPUT_INVALID` at the slot's path. A `project` answering `undefined` derives and refuses nothing.
+  - **Agreement check.** An update changing the key without `from` and disagreeing with `current` is `422 <mismatchCode>`. A `current` of `null` with an `undefined` projection is accepted. A create uses `project(null)` and never calls `current`. An update that does not change the key never calls `current`.
+  - **Off and no projection.** A projecting module that is off derives and checks nothing, and its slice is `COMMAND_EXTENSION_UNCLAIMED`. An action with no projection calls neither `sent` nor `current`.
+  - **Defects.** A Command without `fieldInput` is `500 COMMAND_FIELD_INPUT_MISSING`. A `derive` that throws is `500 FIELD_PROJECTION_INVALID`, whose message names the module, hook and key and does not contain the value.
+  - **Children.** The step runs for a child Command run through `ctx.run` with its own `extensions`.
+- [ ] T152 [T][P] `packages/platform/src/kernel/forms/field-rule-check.test.ts`: with `projected` naming a derived key, a `422` and a `403` entry on it carry the slot path and `projectedOnto`. A key the caller sent keeps its own path. The buyer-self-service skip is unchanged. Without `projected`, every existing test passes unedited.
+- [ ] T153 Implement T149 to T152:
+  - `packages/platform/src/commands/command.ts`: `Command.fieldInput`.
+  - `commands/hooks/types.ts`: `slotProjection` on the `beforeCommit` entry, and `FieldRuleCheckContext.projected`.
+  - `commands/hooks/registry.ts`: collect the projections at seal, `useFieldProjections`, `projectionSource`.
+  - `commands/hooks/errors.ts`: the two `500` builders.
+  - `commands/command-bus.ts`: the projection step in `execute`, and the agreement check at the head of `runBeforeCommitHooks`. The agreement check runs on an action with a projection but no other hook, too.
+  - `kernel/forms/types.ts`: `derivedInput`.
+  - `kernel/forms/field-slot-hook.ts`: `projects`, `FieldSlotProjections`, `FieldSlotProjection`.
+  - `kernel/forms/seal.ts`: the refusals, and `errorCodes` and `projections` on `FormSealInput`. `formCompositionFrom` derives `errorCodes`.
+  - `kernel/forms/registry.ts`: `FormRegistry` is the projection source.
+  - `kernel/forms/field-rule-check.ts`: the re-pathing.
+  - `composeModules`: calls `useFieldProjections` beside `useFieldRuleCheck`.
+  - `_lifecycle`: `FIELD_PROJECTION_INVALID` and `COMMAND_FIELD_INPUT_MISSING` in its manifest `errorCodes` (following `COMMAND_HOOK_DATA_MISSING`'s precedent for where a `COMMAND_*` code is translated), the `fieldSlots.notProjectedHere` sentence, en + pl.
+  - The `./kernel` barrel exports the new types; run `check:platform-surface`. Add a `@endora-commerce/platform` changeset.
+- [ ] T154 [T] `packages/test-kit/src/forms/index.test.ts`: `expectFieldSetWriters` fails for a `derivedInput` writer whose Command has no `fieldInput`, whose `sent()` omits a sent key, whose `derive` does not reach the projection's `after` and `changed`, or whose `derive` accepts a value its schema refuses. It passes a correct one. Writers without the flag are untouched.
+- [ ] T155 Implement T154 in `packages/test-kit/src/forms/index.ts`, with a changeset.
+
+### WP-SP2 `organizations` (`hookable-writers.md` §4 item 6)
+- [ ] T156 [T] `packages/modules/organizations/src/backend/forms/organization-field-set.test.ts` (or the module's existing writer test): `organization.admin_patch` is registered `derivedInput: true`, no other writer is, and `expectFieldSetWriters` passes with T154's assertions. `admin-patch-organization.command.test.ts`:
+  - `sent()` answers the patch's field-set keys only;
+  - `derive({ fulfilmentStrategy })` is written by `run` and named in the audit state's `changedFields`;
+  - `derive({ fulfilmentStrategy: 'teleport' })` throws;
+  - a derived value equal to the stored one is not named.
+- [ ] T157 Implement T156: `fieldInput` on `makeAdminPatchOrganizationCommand`, parsing each value with `adminPatchOrganizationRequestSchema`'s schema for that key, and the flag on the writer. Add an `organizations` changeset.
+
+### WP-SP3 example overlay and docs (US5, SC-004; FR-017, FR-073)
+- [ ] T158 [T] Amend `backend/test/integration/overlay/form-extension-fixture-replacement.test.ts`:
+  - A slot-only `PATCH` sets `fulfilmentStrategy` to the projection, with one `organization.admin_patch` entry whose `changedFields` is `['fulfilmentStrategy']` and whose `extensions.form_extension_fixture.changedFields` is `['dispatchPolicy']`.
+  - A slot-only `PATCH` to a policy with the same projection does not name `fulfilmentStrategy`.
+  - The two existing mismatch tests keep their code and now also assert `details[0].path === 'fulfilmentStrategy'`.
+  - The matching both-fields write is still `200`.
+  - A `POST /api/v1/admin/organizations` with `extensions.form_extension_fixture.dispatchPolicy` is `422 FIELD_SLOT_INPUT_INVALID` at `extensions.form_extension_fixture.dispatchPolicy`, and nothing is written.
+  - The off test also asserts that a slot-only `PATCH` while off is `422 COMMAND_EXTENSION_UNCLAIMED`, and that, back on, a core-only `PATCH` that disagrees with the kept policy is refused with the fixture's code.
+
+  `form-extension-fixture-off-state.test.ts` (T073) passes unedited.
+- [ ] T159 Implement T158:
+  - **The fixture.** In `backend.ts`, delete the `dispatch-projection` entry and declare `projects` on the `organization-profile` hook (`fieldSet: ORGANIZATION_FIELD_SET`, `mismatchCode: FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH`, one entry `{ key: 'fulfilmentStrategy', from: 'dispatchPolicy', project, current }`, with `project` answering `undefined` for `null`). In `hooks/profile.ts`, delete `checkDispatchProjection` and add the `current` reader over `storedProfile`. Rewrite the doc comments in `manifest.ts`, `backend.ts` and `hooks/profile.ts`.
+  - **The divergence.** In `backend/src/apps/example/divergence.ts`, remove the `#dispatch-projection` reason and extend the `organization-profile-organization-admin-patch` reason with the projection. Regenerate `divergence.generated.ts` and `.md`, and run `check:divergence`.
+  - **The pattern contract and the docs.** Amend `contracts/field-replacement-pattern.md` if the implementation moved anything. In `docs/docs/architecture/admin-form-extensions.md`, rewrite *The replacement pattern* steps 3 and 4: the `verbatim-from` block becomes the `projects` excerpt of `backend.ts`. Replace *What holds today, for an optional core field* with what the platform does (derive, rules at the slot's path, the mismatch refusal, audit, the writers of `on` only, the `create` refusal, off) and the permission advice of D-300.78. In *What the server holds*, add a short *A replaced core field* subsection. In *What is on the contract surface*, add `projects`, `fieldInput` and `derivedInput`. Edit the Polish twin under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/` in the same MR, then run `docs:translations:pin` and `check:docs-translations` (`docs/docs/contributing/documentation-i18n.md`).
+  - **The conventions.** Add the contract-surface rows for the three new published names in `specs/conventions/contract-surface.md`.
+- [ ] T160 *(waits for OQ-2080-1; only if the owner rules (b))* [T] `seal.test.ts`: a projection whose core key has a writer neither in `on` nor named in `unprojected` is refused (`projection-writer-unacknowledged`); a named one seals; `unprojected` naming an action that does not write the key is refused. The divergence derivation lists each named writer under the hook's `command-hook` entry. Then implement it, name `organization.merge.start` and `organization.merge.finalize` in the fixture with their reasons, and amend `field-slots.md` §4.1 and the docs. If the owner rules (a), close T160 with a docs-only note. If the owner rules (c), it is re-planned.
+
 ## Dependencies (summary)
 
 ```text
@@ -295,4 +358,5 @@ H3 ─┤  A ─┬─ B ─────┤      ├─ E3 (H1)
     └──────────────────────  L1 (B) ─ L2 (C) ;  F (B) ;  DOC last
 
 T143 (E2's detail swap) after E4 (#2048), and before T080.
+#2080: SP1 (B) ─ SP2 (E1) ─ SP3 (G); T160 after the owner answers OQ-2080-1.
 ```
