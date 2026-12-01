@@ -4,7 +4,10 @@
 
 Declared policy points (`specs/188-policy-points/` WP-A, #1839). `ModuleContext` gains
 `ctx.policyPoint(ref, { default, validate? })`, which returns the evaluator an owner calls, and
-`ctx.policyParticipants([{ id, point, decide }])`. `./kernel` publishes their types
+`ctx.policyParticipants([{ id, point, decide }])`. Both are **required members** of the
+`ModuleContext` interface: code that builds its own `ModuleContext` (a hand-rolled test double, a
+custom composition root) must add them, or take the context from `composeModuleForTest`, which
+provides both. `./kernel` publishes their types
 (`PolicyPointOptions`, `PolicyParticipantEntry`, `PolicyParticipantContext`, `PolicyEvaluator`,
 `PolicyEvaluation`, `PolicyTraceEntry`), `currentPolicyParticipant`, `PolicyEvaluationError`
 (500 `POLICY_EVALUATION_FAILED`), `PolicyParticipantWriteError` and the composition errors, among

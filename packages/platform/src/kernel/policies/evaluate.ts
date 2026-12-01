@@ -48,12 +48,41 @@ type Run =
 
 const TIMED_OUT = Symbol('timed-out');
 
+/**
+ * The parsed input, as the participants receive it: a deep-frozen structured
+ * clone. `zod` hands some values through by reference (`z.any`, `z.unknown`,
+ * `z.custom`, `z.instanceof`), and freezing them in place would freeze the
+ * caller's live objects. A value `structuredClone` cannot copy (a function, a
+ * class instance with private state) is refused: a point's input is plain
+ * data (`contracts/policy-points-api.md` §1).
+ */
+function frozenInput<T>(value: T): T {
+  return deepFreeze(structuredClone(value));
+}
+
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const key of Object.keys(value as object)) deepFreeze((value as Record<string, unknown>)[key]);
   }
   return value;
+}
+
+/**
+ * The point was not decided. The detail (which participant, what `combine`
+ * threw, the owner's refusal) is logged here, where it is known, and kept on
+ * the error for the server; the client's envelope carries only a generic
+ * sentence with the point id and the cause.
+ */
+function notDecided(
+  pointId: string,
+  cause: PolicyEvaluationError['cause'],
+  trace: readonly PolicyTraceEntry[],
+  detail: string,
+  deps: PolicyEvaluationDeps,
+): PolicyEvaluationError {
+  deps.log.error({ point: pointId, cause, detail, trace }, 'kernel.policy-not-decided');
+  return new PolicyEvaluationError(pointId, cause, trace, detail);
 }
 
 /** Wrap `previous` so the evaluator can tell whether a chain participant read it (research R-5). */
@@ -138,6 +167,7 @@ async function runParticipant(
   const durationMs = Math.round((performance.now() - started) * 1000) / 1000;
   if (outcome === TIMED_OUT) {
     timedOut = true;
+    frame.close();
     controller.abort();
     return { ok: false, kind: 'timeout', durationMs };
   }
@@ -211,7 +241,7 @@ export async function evaluateSealedPolicyPoint(
   if (getTenantContext() === undefined) {
     throw new MissingTenantContextError(`policy point '${ref.id}' is evaluated outside any tenant context`);
   }
-  const input = deepFreeze(ref.input.parse(rawInput));
+  const input = frozenInput(ref.input.parse(rawInput));
   const trace: PolicyTraceEntry[] = [];
   let failedClosed = false;
   let decision: unknown;
@@ -260,7 +290,7 @@ export async function evaluateSealedPolicyPoint(
       try {
         decision = ref.combine(Object.freeze(outcomes));
       } catch (error) {
-        throw new PolicyEvaluationError(ref.id, 'decision-invalid', trace, `combine threw: ${String(error)}`);
+        throw notDecided(ref.id, 'decision-invalid', trace, `combine threw: ${String(error)}`, deps);
       }
     }
   }
@@ -268,14 +298,14 @@ export async function evaluateSealedPolicyPoint(
   // §4 step 6 — fail-closed, after every participant has settled.
   if (failedClosed) {
     const failed = trace.filter((entry) => entry.outcome === 'failed').map((entry) => `${entry.moduleId}#${entry.participantId} (${entry.failure})`);
-    throw new PolicyEvaluationError(ref.id, 'participant-failed', trace, `participant failed: ${failed.join(', ')}`);
+    throw notDecided(ref.id, 'participant-failed', trace, `participant failed: ${failed.join(', ')}`, deps);
   }
   // §4 step 7 — the decision schema, then the owner's invariants.
   const parsed = ref.decision.safeParse(decision);
   if (!parsed.success) {
-    throw new PolicyEvaluationError(ref.id, 'decision-invalid', trace, 'the decision does not match the point\'s decision schema');
+    throw notDecided(ref.id, 'decision-invalid', trace, 'the decision does not match the point\'s decision schema', deps);
   }
   const refusal = point.validate?.(parsed.data, input);
-  if (refusal !== undefined) throw new PolicyEvaluationError(ref.id, 'decision-refused', trace, refusal);
+  if (refusal !== undefined) throw notDecided(ref.id, 'decision-refused', trace, refusal, deps);
   return { decision: parsed.data, trace: Object.freeze(trace) };
 }

@@ -80,6 +80,42 @@ describe('the participant frame (188 T012)', () => {
     expect(seen).toEqual([{ moduleId: 'acme_run', participantId: 'runs', pointId: 'owner.vote' }]);
   });
 
+  it('closes the frame when the participant settles: work it scheduled for later may write', async () => {
+    const events = new EventBus();
+    const registry = new PolicyRegistry();
+    const evaluator = registry.definePoint('owner', REF, { default: () => ({ ok: true }) });
+    let later: Promise<unknown> | undefined;
+    registry.registerParticipants('acme_timer', [
+      {
+        id: 'schedules',
+        point: REF,
+        decide: () => {
+          later = new Promise((resolve) => {
+            setTimeout(() => {
+              try {
+                resolve({ frame: currentPolicyParticipant(), emitted: (events.emit('acme.later', { eventId: 'e', occurredAt: 'now' }), true) });
+              } catch (error) {
+                resolve({ error });
+              }
+            }, 5);
+          });
+          return { ok: true };
+        },
+      },
+    ]);
+    registry.seal(
+      {
+        policyPoints: [{ moduleId: 'owner', ...toPolicyPointDeclaration(REF) }],
+        policyContributions: [{ moduleId: 'acme_timer', point: REF.id, id: 'schedules', reasonCodes: [], reason: REASON }],
+        moduleDependencies: {},
+      },
+      { origins: { owner: 'core', acme_timer: 'deployment' }, installedPackageNames: {} },
+    );
+    const result = await withSystemScope('purity test', () => evaluator.evaluate({}));
+    expect(result.decision).toBe(true);
+    expect(await later).toEqual({ frame: undefined, emitted: true });
+  });
+
   it('is unset outside every participant', () => {
     expect(currentPolicyParticipant()).toBeUndefined();
   });

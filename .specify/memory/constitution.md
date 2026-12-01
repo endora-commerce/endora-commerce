@@ -58,8 +58,8 @@ Deferred items / TODOs:
 SYNC IMPACT REPORT
 ==================
 Version change: 4.7.0 → 4.8.0
-Status: PROPOSED on 2026-11-30, awaiting the owner's approval (Governance
-step 4). Drafted for `specs/187-side-table-extensions/` FR-071 (T056); chains
+Status: APPROVED by the owner on 2026-11-30 (Governance step 4): merged as
+PR #2091. First recorded as PROPOSED. Drafted for `specs/187-side-table-extensions/` FR-071 (T056); chains
 from 4.7.0 as merged by PR #2055, per spec 178's R-A3 rule.
 
 Rationale: MINOR. Two principles gain one statement each, written down for a

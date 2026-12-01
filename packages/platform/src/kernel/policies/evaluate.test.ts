@@ -108,6 +108,17 @@ describe('evaluate — input and chain (188 T011, FR-005, FR-006)', () => {
     }
   });
 
+  it('freezes a copy of the input, never the caller’s own objects that zod passes through by reference', async () => {
+    const loose = definePolicyPoint({ id: 'owner.loose', combiner: 'chain', input: z.object({ bag: z.unknown() }), verdict: value, defaultReasonCodes: [] });
+    const bag = { live: 1 };
+    let received: { bag: unknown } | undefined;
+    const evaluator = build(loose, { default: (i: { bag: unknown }) => ((received = i), { value: 0 }) }, []);
+    await inScope(() => evaluator.evaluate({ bag }));
+    expect(Object.isFrozen(bag)).toBe(false);
+    expect(Object.isFrozen(received!.bag)).toBe(true);
+    expect(received!.bag).toEqual(bag);
+  });
+
   it('runs the default first, then each participant with the previous verdict; the decision is the last verdict', async () => {
     const evaluator = build(chainRef(), { default: () => ({ value: 1, reasonCode: 'base' }) }, [
       { moduleId: 'b_mod', id: 'double', decide: ((_: Input, p: Value) => ({ value: p.value * 2 })) as never },
@@ -200,6 +211,20 @@ describe('evaluate — participant failures (188 T011, FR-009, FR-010)', () => {
     expect(failure.statusCode).toBe(500);
     expect(failure.pointId).toBe('owner.vote');
     expect(failure.trace.find((entry) => entry.moduleId === 'a_throw')).toMatchObject({ outcome: 'failed', failure: 'threw' });
+  });
+
+  it('tells the client a generic sentence and keeps the detail for the server log', async () => {
+    const errors: unknown[][] = [];
+    const log = { info: () => undefined, warn: () => undefined, error: (...args: unknown[]) => void errors.push(args) };
+    const evaluator = build(voteRef({ combine: () => { throw new Error('secret-internal'); } }), { default: () => ({ value: 1 }) }, [
+      { moduleId: 'a_mod', id: 'one', decide: (() => ({ value: 1 })) as never },
+    ], { log });
+    const failure = (await inScope(() => evaluator.evaluate(INPUT)).catch((caught: unknown) => caught)) as PolicyEvaluationError;
+    expect(failure).toBeInstanceOf(PolicyEvaluationError);
+    expect(failure.message).toBe("Policy point 'owner.vote' could not be decided.");
+    expect(failure.message).not.toMatch(/secret-internal|a_mod/);
+    expect(failure.detail).toMatch(/combine threw: Error: secret-internal/);
+    expect(errors).toEqual([[expect.objectContaining({ point: 'owner.vote', cause: 'decision-invalid', detail: failure.detail }), 'kernel.policy-not-decided']]);
   });
 });
 

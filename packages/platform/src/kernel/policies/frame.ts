@@ -23,6 +23,13 @@ export interface PolicyParticipantFrameKey {
 
 interface Frame extends PolicyParticipantFrameKey {
   writeAttempted: boolean;
+  /**
+   * Set when the participant's promise settles, or when the evaluator stops
+   * waiting for it (a timeout). A timer or callback the participant started
+   * keeps this frame in its async context; once it is closed, that later work
+   * is no longer "deciding" and is not refused.
+   */
+  closed: boolean;
 }
 
 const storage = new AsyncLocalStorage<Frame>();
@@ -49,7 +56,7 @@ export class PolicyParticipantWriteError extends Error {
 /** The participant currently deciding on this async path, or `undefined` outside every participant. */
 export function currentPolicyParticipant(): PolicyParticipantFrameKey | undefined {
   const frame = storage.getStore();
-  return frame === undefined
+  return frame === undefined || frame.closed
     ? undefined
     : { moduleId: frame.moduleId, participantId: frame.participantId, pointId: frame.pointId };
 }
@@ -61,20 +68,40 @@ export function currentPolicyParticipant(): PolicyParticipantFrameKey | undefine
  */
 export function refuseWriteInPolicyParticipant(attempted: 'CommandBus.run' | 'EventBus.emit'): void {
   const frame = storage.getStore();
-  if (frame === undefined) return;
+  if (frame === undefined || frame.closed) return;
   frame.writeAttempted = true;
   throw new PolicyParticipantWriteError(frame, attempted);
 }
 
 /**
  * Run `fn` as participant `key`. Platform-internal: the evaluator calls it.
- * Returns the result and whether the participant tried to write.
+ * Returns the result, whether the participant tried to write, and `close`,
+ * which the evaluator calls when it stops waiting (a timeout). The frame also
+ * closes by itself when the participant's promise settles.
  */
 export function runInPolicyParticipantFrame<T>(
   key: PolicyParticipantFrameKey,
   fn: () => T | Promise<T>,
-): { readonly result: Promise<T>; writeAttempted(): boolean } {
-  const frame: Frame = { moduleId: key.moduleId, participantId: key.participantId, pointId: key.pointId, writeAttempted: false };
-  const result = storage.run(frame, async () => fn());
-  return { result, writeAttempted: () => frame.writeAttempted };
+): { readonly result: Promise<T>; writeAttempted(): boolean; close(): void } {
+  const frame: Frame = {
+    moduleId: key.moduleId,
+    participantId: key.participantId,
+    pointId: key.pointId,
+    writeAttempted: false,
+    closed: false,
+  };
+  const result = storage.run(frame, async () => {
+    try {
+      return await fn();
+    } finally {
+      frame.closed = true;
+    }
+  });
+  return {
+    result,
+    writeAttempted: () => frame.writeAttempted,
+    close: () => {
+      frame.closed = true;
+    },
+  };
 }
