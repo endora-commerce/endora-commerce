@@ -2,8 +2,8 @@
 SYNC IMPACT REPORT
 ==================
 Version change: 4.8.0 → 4.9.0
-Status: PROPOSED on 2026-11-30, awaiting the owner's approval (Governance
-step 4). Drafted for `specs/188-policy-points/` FR-020 (T034, WP-A, issue
+Status: APPROVED by the owner on 2026-12-01 (Governance step 4), merged
+as PR #2097; first recorded as PROPOSED on 2026-11-30. Drafted for `specs/188-policy-points/` FR-020 (T034, WP-A, issue
 #1839, ruling D-295); chains from 4.8.0 as merged by PR #2091, per spec 178's
 R-A3 rule.
 
@@ -1969,4 +1969,4 @@ corrective issues for any drift.
 to constitutional weight lives in `README.md` and the generated project
 documentation site.
 
-**Version**: 4.9.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-11-30
+**Version**: 4.9.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-12-01
