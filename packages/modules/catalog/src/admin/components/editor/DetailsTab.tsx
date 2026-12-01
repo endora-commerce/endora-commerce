@@ -12,7 +12,7 @@ import {
   type ScopedFieldControlProps,
 } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
-import { useContext } from 'react';
+import { createContext, useContext } from 'react';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import {
@@ -34,9 +34,9 @@ import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
  * (status, audience, publication window) and Categories (global only). Every field is a
  * `ScopedField`; nothing here saves on its own.
  *
- * `specs/193-admin-form-extensions/` WP-P2, WP-P3 — Content ({@link ContentSection}) and
- * Availability ({@link AvailabilitySection}) are laid out by the declared form `product.edit`; the
- * other sections adopt it one merge request at a time.
+ * `specs/193-admin-form-extensions/` WP-P2 to WP-P4 — Identity ({@link IdentitySection}), Content
+ * ({@link ContentSection}) and Availability ({@link AvailabilitySection}) are laid out by the
+ * declared form `product.edit`; the other sections adopt it one merge request at a time.
  *
  * The URL key renders here, outside the `product.editor.seo` zone, so it stays when `seo` is
  * off (§11).
@@ -109,46 +109,7 @@ export function DetailsTab({
         </Alert>
       ) : null}
 
-      <Section title={t('productEditor.section.identity')}>
-        <EditorField<string>
-          fieldPath="product:sku"
-          label={t('productEditor.field.sku')}
-          view={globalOnlyView(product.sku, true)}
-          globalOnly
-          required
-          render={(p): ReactNode => <TextControl {...p} mono maxLength={255} />}
-        />
-        <EditorField<string>
-          fieldPath="product:type"
-          label={t('productEditor.field.type')}
-          view={globalOnlyView(t(`productEditor.type.${product.type}`))}
-          globalOnly
-          note={scope.level === 'global' ? t('productEditor.field.type.fixed') : undefined}
-          render={(p): ReactNode => <Input {...p.inputProps} readOnly value={p.value ?? ''} />}
-        />
-        <EditorField<string>
-          fieldPath="product:attributeSetId"
-          label={t('productEditor.field.attributeSet')}
-          view={globalOnlyView(product.attributeSetId, true)}
-          globalOnly
-          required
-          render={(p): ReactNode => (
-            <SelectControl
-              {...p}
-              options={[
-                ...attributeSets.map((s) => ({
-                  value: s.id,
-                  label: `${s.code}${s.isSystem ? t('productEditor.attributeSet.systemSuffix') : ''}`,
-                })),
-                // The list could not be read: keep the current set selectable rather than blank.
-                ...(referenceError && p.value && !attributeSets.some((s) => s.id === p.value)
-                  ? [{ value: p.value, label: t('productEditor.attributeSet.unlisted') }]
-                  : []),
-              ]}
-            />
-          )}
-        />
-      </Section>
+      <IdentitySection attributeSets={attributeSets} referenceError={referenceError} />
 
       <ContentSection />
 
@@ -196,6 +157,107 @@ export function DetailsTab({
  * the description.
  */
 const IN_FIELD_GRID = 'contents space-y-0 [&>*]:pb-3';
+
+/** What the Identity section's attribute-set renderer reads of the tab: the set list, and whether it failed. */
+interface IdentityReference {
+  readonly attributeSets: DetailsTabProps['attributeSets'];
+  readonly referenceError: boolean;
+}
+
+const IdentityReferenceContext = createContext<IdentityReference>({ attributeSets: [], referenceError: false });
+
+/**
+ * `specs/193-admin-form-extensions/` WP-P4, T063 (FR-121, FR-122; `product-editor-adoption.md`
+ * §3) — the *Identity* section is the section `identity` of the declared form `product.edit`
+ * (`type`, `attributeSetId`), laid out as {@link ContentSection} is: each renderer is the field's
+ * existing global-only `EditorField`, with its view and notes exactly as before, handed the
+ * effective label, help and read-only state, and a module's slot field sits at its anchor.
+ *
+ * The SKU is no key of the product field set (contract §1): it renders first, outside the form,
+ * as the URL redirects do in Content, accepts no override, and keeps the section shown whatever
+ * the form hides. The section mounts no zone, and never did. With no override and no slot it is
+ * unchanged (P-1).
+ */
+function IdentitySection({ attributeSets, referenceError }: IdentityReference): ReactNode {
+  const t = useTranslation('catalog');
+  const ctx = useProductEditor();
+  const { declared } = useProductContentForm();
+  const product = ctx.state.data?.product;
+  if (!product) return null;
+
+  return (
+    <IdentityReferenceContext.Provider value={{ attributeSets, referenceError }}>
+      <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+        <EditorSection title={t('productEditor.section.identity')}>
+          <SectionSlotStatus section="identity" />
+          <ScopedFieldGrid>
+            <EditorField<string>
+              fieldPath="product:sku"
+              label={t('productEditor.field.sku')}
+              view={globalOnlyView(product.sku, true)}
+              globalOnly
+              required
+              render={(p): ReactNode => <TextControl {...p} mono maxLength={255} />}
+            />
+            <DeclaredFormSection section="identity" className={IN_FIELD_GRID} />
+          </ScopedFieldGrid>
+        </EditorSection>
+      </DeclaredFormProvider>
+    </IdentityReferenceContext.Provider>
+  );
+}
+
+/** `type` — fixed at create, so always shown read-only, with its note at Global, as before. */
+function TypeField({ declared }: { declared: DeclaredFieldInputProps }): ReactNode {
+  const t = useTranslation('catalog');
+  const ctx = useProductEditor();
+  const type = ctx.state.data?.product.type;
+  if (type === undefined) return null;
+  return (
+    <EditorField<string>
+      fieldPath="product:type"
+      label={t('productEditor.field.type')}
+      {...presentation(declared)}
+      view={globalOnlyView(t(`productEditor.type.${type}`))}
+      globalOnly
+      note={ctx.state.scope.level === 'global' ? t('productEditor.field.type.fixed') : undefined}
+      render={(p): ReactNode => <Input {...p.inputProps} readOnly value={p.value ?? ''} />}
+    />
+  );
+}
+
+/** `attributeSetId` — the set select, named from the tab's list; the current set stays selectable when the list failed. */
+function AttributeSetField({ declared }: { declared: DeclaredFieldInputProps }): ReactNode {
+  const t = useTranslation('catalog');
+  const { attributeSets, referenceError } = useContext(IdentityReferenceContext);
+  const product = useProductEditor().state.data?.product;
+  if (!product) return null;
+  return (
+    <EditorField<string>
+      fieldPath="product:attributeSetId"
+      label={t('productEditor.field.attributeSet')}
+      {...presentation(declared)}
+      view={globalOnlyView(product.attributeSetId, true)}
+      globalOnly
+      required
+      render={(p): ReactNode => (
+        <SelectControl
+          {...p}
+          options={[
+            ...attributeSets.map((s) => ({
+              value: s.id,
+              label: `${s.code}${s.isSystem ? t('productEditor.attributeSet.systemSuffix') : ''}`,
+            })),
+            // The list could not be read: keep the current set selectable rather than blank.
+            ...(referenceError && p.value && !attributeSets.some((s) => s.id === p.value)
+              ? [{ value: p.value, label: t('productEditor.attributeSet.unlisted') }]
+              : []),
+          ]}
+        />
+      )}
+    />
+  );
+}
 
 /**
  * `specs/193-admin-form-extensions/` WP-P2, T063 (FR-121, FR-122; `product-editor-adoption.md`
@@ -366,7 +428,7 @@ const NO_VALUES: Readonly<Record<string, unknown>> = {};
 const IGNORE_CHANGE = (): void => undefined;
 
 /**
- * A key of `product.edit` whose section has not adopted the declared form yet (WP-P4 – WP-P7): its
+ * A key of `product.edit` whose section has not adopted the declared form yet (WP-P5 – WP-P7): its
  * own section renders it outside the form, so the form renders nothing for it
  * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
  */
@@ -458,8 +520,9 @@ export function useProductContentFormController(options: ProductContentFormOptio
       status: { field: (p): ReactNode => <StatusField declared={p} /> },
       audience: { field: (p): ReactNode => <AudienceField declared={p} /> },
       window: { field: (p): ReactNode => <WindowField declared={p} /> },
-      type: NOT_ADOPTED,
-      attributeSetId: NOT_ADOPTED,
+      // WP-P4 (T063): the Identity section.
+      type: { field: (p): ReactNode => <TypeField declared={p} /> },
+      attributeSetId: { field: (p): ReactNode => <AttributeSetField declared={p} /> },
       categories: NOT_ADOPTED,
       gallery: NOT_ADOPTED,
       attachments: NOT_ADOPTED,
