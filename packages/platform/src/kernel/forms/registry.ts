@@ -8,10 +8,11 @@ import type {
   FormLayoutOverrideRow,
   FormLayoutOverrideSource,
 } from '@endora-commerce/contracts';
-import type { FieldRuleCheck, FieldRuleCheckSource } from '../../commands/hooks/types.js';
+import type { FieldProjectionSource, FieldProjectionStep, FieldRuleCheck, FieldRuleCheckSource } from '../../commands/hooks/types.js';
 import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import { computeEffectiveForms } from './effective-forms.js';
 import type { FormCompositionWarning } from './errors.js';
+import { fieldProjectionStepFor } from './field-projection.js';
 import { fieldRuleCheckFor } from './field-rule-check.js';
 import { formatValidator } from './formats.js';
 import { operatorLayoutDetail, operatorLayoutForms, operatorLayoutRekeys, validateOperatorLayout, type FormLayoutRekey } from './operator-layout.js';
@@ -23,7 +24,8 @@ import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
  * The form registry (`specs/193-admin-form-extensions/` WP-B): one per
  * composed application, shared by every `ModuleContext` (which registers
  * writers and formats into it), the Command Bus (which asks it for an
- * action's field-rule check, through the command-hook registry) and
+ * action's field-rule check and slot projection step, through the
+ * command-hook registry) and
  * `_lifecycle`'s `GET /api/v1/admin/effective-forms`.
  *
  * `composeModules` **seals** it after the command-hook registry, handing it
@@ -61,6 +63,7 @@ const EMPTY_SEALED: SealedForms = {
   fieldSets: new Map(),
   forms: [],
   writersByAction: new Map(),
+  projectionsByAction: new Map(),
   controls: new Map(),
   formats: new Map(),
   warnings: [],
@@ -93,12 +96,13 @@ export interface FormLayoutRegistry {
   bumpLayoutGeneration(): void;
 }
 
-export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
+export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource, FormLayoutRegistry {
   readonly #options: FormRegistryOptions;
   readonly #writers: { moduleId: string; registration: FieldSetRegistration }[] = [];
   readonly #formats: ({ moduleId: string } & FieldFormatRegistration)[] = [];
   #sealed: SealedForms | undefined;
   #checks = new Map<string, FieldRuleCheck>();
+  #projections = new Map<string, FieldProjectionStep>();
   #validateFormat: (format: string, value: string) => boolean = formatValidator(new Map());
   #generation = 0;
   #memo: { key: string; rows: readonly FormLayoutOverrideRow[]; value: EffectiveForms } | undefined;
@@ -158,6 +162,11 @@ export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
       if (check !== undefined) checks.set(action, check);
     }
     this.#checks = checks;
+    const projections = new Map<string, FieldProjectionStep>();
+    for (const [action, plans] of sealed.projectionsByAction) {
+      projections.set(action, fieldProjectionStepFor(action, plans, { isPresent: deps.isPresent }));
+    }
+    this.#projections = projections;
     this.#sealed = sealed;
     return sealed.warnings;
   }
@@ -165,6 +174,15 @@ export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
   /** {@link FieldRuleCheckSource}: one map lookup; `undefined` before the seal and for an action with no rule. */
   fieldRuleCheck(action: string): FieldRuleCheck | undefined {
     return this.#checks.get(action);
+  }
+
+  /**
+   * {@link FieldProjectionSource} (`specs/193-admin-form-extensions/` issue
+   * #2080): one map lookup; `undefined` before the seal and for an action no
+   * slot projection names.
+   */
+  fieldProjection(action: string): FieldProjectionStep | undefined {
+    return this.#projections.get(action);
   }
 
   /** A platform or registered module format's validator; `false` for a format nobody validates. */

@@ -20,6 +20,8 @@
   "errors.FIELD_RULE_VIOLATION": "Niektóre wartości naruszają reguły tego formularza. Nic nie zostało zapisane; popraw zaznaczone pola.",
   "errors.FIELD_WRITE_FORBIDDEN": "Nie możesz zmienić niektórych z tych pól. Nic nie zostało zapisane.",
   "errors.FIELD_SLOT_INPUT_INVALID": "Niektóre wartości dodane do tego formularza przez rozszerzenie są nieprawidłowe. Nic nie zostało zapisane.",
+  "errors.FIELD_PROJECTION_INVALID": "Zainstalowane rozszerzenie wyliczyło wartość, której ten rekord nie przyjmuje, więc nic nie zostało zapisane. Skontaktuj się z administratorem zainstalowanych rozszerzeń.",
+  "fieldSlots.notProjectedHere": "Tej wartości nie można tu ustawić: ustawia ona także pole, którego ta operacja nie zapisuje.",
   "fieldRules.required": "To pole jest wymagane.",
   "fieldRules.too_short": "Wpisz co najmniej {limit} znaków.",
   "fieldRules.too_long": "Wpisz najwyżej {limit} znaków.",

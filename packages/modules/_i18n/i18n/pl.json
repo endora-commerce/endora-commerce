@@ -2840,6 +2840,7 @@
   "errors.COMMAND_EXTENSION_UNCLAIMED": "To żądanie zawiera dane rozszerzenia, których żaden aktywny moduł nie przyjmuje dla tej operacji, więc nic nie zostało zapisane.",
   "errors.COMMAND_HOOK_CYCLE": "Ta zmiana została odrzucona, ponieważ rozszerzenie próbowało powtórzyć ją wewnątrz niej samej. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.COMMAND_HOOK_DATA_MISSING": "Tej zmiany nie udało się przekazać zainstalowanym rozszerzeniom, więc nic nie zostało zapisane. Skontaktuj się z administratorem zainstalowanych rozszerzeń.",
+  "errors.COMMAND_FIELD_INPUT_MISSING": "Ta zmiana nie mogła przyjąć wartości od zainstalowanego rozszerzenia, więc nic nie zostało zapisane. Skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.POLICY_EVALUATION_FAILED": "Ta czynność została zatrzymana, ponieważ jedna z reguł, które o niej decydują, nie podjęła decyzji. Nic nie zostało zapisane; spróbuj ponownie lub poproś administratora o sprawdzenie reguły.",
   "errors.COMMAND_ADMISSION_TIMEOUT": "Nie udało się na czas sprawdzić tej zmiany pod kątem reguł dopuszczania obowiązujących we wdrożeniu, więc nic nie zostało zapisane. Spróbuj ponownie za chwilę.",
   "errors.COMMAND_ADMISSION_FAILED": "Nie udało się sprawdzić tej zmiany pod kątem reguł dopuszczania obowiązujących we wdrożeniu, więc nic nie zostało zapisane. Spróbuj ponownie później lub skontaktuj się z administratorem.",

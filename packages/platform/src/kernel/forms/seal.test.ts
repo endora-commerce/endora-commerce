@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   PRESENTATION_OVERRIDES,
   defineAdminForm,
@@ -12,6 +13,8 @@ import {
   InvalidFormOverrideGrantError,
   PackageFormOverrideNotGrantedError,
 } from './errors.js';
+import type { SlotProjectionDeclaration } from '../../commands/hooks/types.js';
+import { FormRegistry } from './registry.js';
 import { sealForms, type FormSealInput } from './seal.js';
 import type { FieldSetWriter } from './types.js';
 
@@ -743,5 +746,119 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
       code: 'accepts-unenforceable',
       field: 'emails',
     });
+  });
+});
+
+describe('sealForms — slot projections (193 T150, issue #2080, field-overrides.md §3)', () => {
+  const Slice = z.strictObject({ policy: z.enum(['near', 'far']).nullable().optional(), note: z.string().optional() });
+  type Entry = SlotProjectionDeclaration['entries'][number];
+  const entry = (extra: Partial<Entry> = {}): Entry => ({ key: 'kind', from: 'policy', project: () => 'a', current: async () => null, ...extra });
+  const projection = (moduleId: string, extra: Partial<SlotProjectionDeclaration> = {}) => ({
+    moduleId,
+    hookId: extra.hookId ?? 'erp-kind',
+    projection: {
+      hookId: 'erp-kind',
+      on: ['widget.update'],
+      schema: Slice,
+      fieldSet: WIDGET,
+      mismatchCode: 'ACME_KIND_MISMATCH',
+      entries: [entry()],
+      ...extra,
+    } satisfies SlotProjectionDeclaration,
+  });
+  const derivable = [writer(WIDGET_CREATE), writer(WIDGET_UPDATE, { derivedInput: true })];
+  const codes = [
+    { moduleId: 'acme', code: 'ACME_KIND_MISMATCH' },
+    { moduleId: 'acme_two', code: 'ACME_KIND_MISMATCH' },
+  ];
+  const projected = (extra: Partial<FormSealInput> = {}): Partial<FormSealInput> => ({
+    writers: [{ moduleId: 'widgets', set: WIDGET, writers: derivable }],
+    errorCodes: codes,
+    projections: [projection('acme')],
+    ...extra,
+  });
+  /** The refusal, held to name the module, the hook, the field set and the key. */
+  const named = (extra: Partial<FormSealInput>, code: string, moduleId = 'acme', hookId = 'erp-kind', field = 'kind') => {
+    const error = refusal(projected(extra));
+    expect(error).toMatchObject({ code, moduleId, fieldSet: 'widget', field });
+    expect(error.message).toContain(`'${hookId}'`);
+    return error;
+  };
+
+  it('seals a valid projection, and plans it on the actions of its on', () => {
+    const sealed = sealForms(input(projected()));
+    const plans = sealed.projectionsByAction.get('widget.update');
+    expect(plans?.map((plan) => [plan.moduleId, plan.hookId, plan.writer?.on.action])).toEqual([['acme', 'erp-kind', 'widget.update']]);
+    expect(sealed.projectionsByAction.has('widget.create')).toBe(false);
+  });
+
+  it('projection-unknown-field: an unknown key, an alias, a family member, an uncomposed field set', () => {
+    named({ projections: [projection('acme', { entries: [entry({ key: 'colour' })] })] }, 'projection-unknown-field', 'acme', 'erp-kind', 'colour');
+    named({ projections: [projection('acme', { entries: [entry({ key: 'oldCode' })] })] }, 'projection-unknown-field', 'acme', 'erp-kind', 'oldCode');
+    named(
+      { projections: [projection('acme', { entries: [entry({ key: 'attributeValues.color' })] })] },
+      'projection-unknown-field',
+      'acme',
+      'erp-kind',
+      'attributeValues.color',
+    );
+    const gadget = defineFieldSet({ id: 'gadget', ownerModuleId: 'gadgets', fields: [{ key: 'kind', type: 'string', required: false, accepts: [] }] });
+    const error = refusal(projected({ projections: [projection('acme', { fieldSet: gadget })] }));
+    expect(error).toMatchObject({ code: 'projection-unknown-field', moduleId: 'acme', fieldSet: 'gadget', field: 'kind' });
+  });
+
+  it('projection-unknown-slot-key: from is not a key of the slot schema', () => {
+    named({ projections: [projection('acme', { entries: [entry({ from: 'tier' })] })] }, 'projection-unknown-slot-key');
+  });
+
+  it('projection-never-written: no action of on writes the key', () => {
+    const writes = ALL_KEYS.filter((key) => key !== 'kind');
+    named(
+      { writers: [{ moduleId: 'widgets', set: WIDGET, writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE, { writes, derivedInput: true })] }] },
+      'projection-never-written',
+    );
+  });
+
+  it('projection-scoped-writer: a scoped writer of on writes the key', () => {
+    named(
+      { writers: [{ moduleId: 'widgets', set: WIDGET, writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE, { scoped: true, derivedInput: true })] }] },
+      'projection-scoped-writer',
+    );
+  });
+
+  it('projection-writer-not-derivable: a writer of on writes the key without derivedInput', () => {
+    named({ writers: [{ moduleId: 'widgets', set: WIDGET, writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE)] }] }, 'projection-writer-not-derivable');
+  });
+
+  it('derived-input-rule-check-only: a rule-check-only writer registers derivedInput', () => {
+    const error = refusal({
+      writers: [{ moduleId: 'widgets', set: WIDGET, writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE), writer(WIDGET_BULK, { ruleCheckOnly: true, derivedInput: true })] }],
+    });
+    expect(error).toMatchObject({ code: 'derived-input-rule-check-only', moduleId: 'widgets', fieldSet: 'widget' });
+    expect(error.message).toContain('widget.bulk_update.item');
+  });
+
+  it('projection-code-undeclared: the mismatch code is not in the module’s errorCodes', () => {
+    named({ errorCodes: [{ moduleId: 'acme_two', code: 'ACME_KIND_MISMATCH' }] }, 'projection-code-undeclared');
+  });
+
+  it('projection-conflict: two modules project onto one key, presence-blind', () => {
+    const registry = new FormRegistry({ isPresent: (moduleId) => moduleId !== 'acme_two' });
+    registry.registerFieldSets('widgets', [{ set: WIDGET, writers: derivable }]);
+    const { writers: _writers, formats: _formats, ...rest } = input(projected({ projections: [projection('acme'), projection('acme_two', { hookId: 'erp-kind-two' })] }));
+    let error: unknown;
+    try {
+      registry.seal(rest);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(FormCompositionError);
+    expect(error).toMatchObject({ code: 'projection-conflict', moduleId: 'acme_two', fieldSet: 'widget', field: 'kind' });
+    expect((error as Error).message).toContain("'erp-kind-two'");
+    expect((error as Error).message).toContain("'erp-kind'");
+  });
+
+  it('projection-conflict: two entries of one module onto one key', () => {
+    named({ projections: [projection('acme', { entries: [entry(), entry({ from: 'note' })] })] }, 'projection-conflict');
   });
 });

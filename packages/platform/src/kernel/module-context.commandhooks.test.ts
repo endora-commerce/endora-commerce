@@ -154,3 +154,32 @@ describe('ModuleContext.commandHooks (176 T024)', () => {
     ).toThrow(/acme_erp[\s\S]*command-hook registry/);
   });
 });
+
+describe('ModuleContext.commandHooks — a slot projection (193 issue #2080)', () => {
+  it('hands the registry the projection fieldSlotHook stamps on its entries', async () => {
+    const { z } = await import('zod');
+    const { fieldSlotHook } = await import('./forms/field-slot-hook.js');
+    const registry = new CommandHookRegistry();
+    const ctx = createModuleContext({
+      module: { id: 'acme_erp', version: '1.0.0' },
+      container: createRootContainer(),
+      eventBus: new EventBus(),
+      sink: createModuleRegistrationSink(),
+      log,
+      commandHookRegistry: registry,
+    });
+    const fieldSet = { id: 'widget', ownerModuleId: 'widgets', fields: [{ key: 'kind', type: 'string' as const, required: false, accepts: [] }] };
+    const entries = fieldSlotHook({
+      id: 'erp-kind',
+      on: [WIDGET_CREATE],
+      schema: z.strictObject({ tier: z.string().optional() }),
+      write: async () => [],
+      projects: { fieldSet, mismatchCode: 'ACME_MISMATCH', entries: [{ key: 'kind', from: 'tier', project: (value) => value ?? undefined, current: async () => null }] },
+    });
+    ctx.commandHooks(entries);
+    registry.seal(DECLARED);
+    expect(registry.slotProjections()).toEqual([
+      { moduleId: 'acme_erp', hookId: 'erp-kind', projection: entries[0]!.phase === 'beforeCommit' ? entries[0]!.slotProjection : undefined },
+    ]);
+  });
+});

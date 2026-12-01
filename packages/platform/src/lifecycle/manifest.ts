@@ -130,8 +130,17 @@ export const manifest = defineModuleManifest({
    * platform enforces on every module's writers; the module whose rule it is
    * is named in each `details[]` entry, not by the code. Each entry's own
    * sentence is under `fieldRules.<code>` in this bundle.
+   *
+   * `FIELD_PROJECTION_INVALID` (issue #2080, D-300.73) is the same noun's: a
+   * slot projection, enforced by the platform on every owner's writer, derived
+   * a value the owner refused. A 500, a slot module's defect.
    */
-  errorCodes: [{ code: 'FIELD_RULE_VIOLATION' }, { code: 'FIELD_WRITE_FORBIDDEN' }, { code: 'FIELD_SLOT_INPUT_INVALID' }],
+  errorCodes: [
+    { code: 'FIELD_RULE_VIOLATION' },
+    { code: 'FIELD_WRITE_FORBIDDEN' },
+    { code: 'FIELD_SLOT_INPUT_INVALID' },
+    { code: 'FIELD_PROJECTION_INVALID' },
+  ],
   /**
    * Principle XVI. The screen that says what this deployment offers and what
    * the business has switched on is reachable from ⌘K, not only from a nav

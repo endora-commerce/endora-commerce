@@ -16,6 +16,7 @@ import {
   type ModuleOrigin,
 } from '@endora-commerce/contracts';
 import type { HookableActionOwnership } from '../../commands/hooks/registry.js';
+import type { SlotProjectionEntry, SlotProjectionRecord, SlotProjectionSchema } from '../../commands/hooks/types.js';
 import {
   FormCompositionError,
   InvalidFormOverrideGrantError,
@@ -56,6 +57,11 @@ export interface FormDeclarationsInput {
   readonly permissionCodes: readonly string[];
   /** The deployment's `formOverrideGrants`, from its `divergence.ts`. */
   readonly formOverrideGrants?: Readonly<Record<string, readonly { readonly moduleId: string; readonly packageName: string; readonly reason: string }[]>> | undefined;
+  /**
+   * Every composed module's manifest `errorCodes`, with its module (issue
+   * #2080): a slot projection's `mismatchCode` is one of its own. Absent: none.
+   */
+  readonly errorCodes?: readonly { readonly moduleId: string; readonly code: string }[] | undefined;
 }
 
 /** {@link FormDeclarationsInput}, plus what only the composer and the modules' registrations supply. */
@@ -73,6 +79,11 @@ export interface FormSealInput extends FormDeclarationsInput {
   }[];
   /** `ctx.fieldFormats` registrations. */
   readonly formats: readonly ({ readonly moduleId: string } & FieldFormatRegistration)[];
+  /**
+   * The slot projections the sealed command-hook registry collected from
+   * `fieldSlotHook` (`CommandHookRegistry.slotProjections`, issue #2080). Absent: none.
+   */
+  readonly projections?: readonly SlotProjectionRecord[] | undefined;
 }
 
 /** One override, resolved against its field set. */
@@ -133,11 +144,28 @@ export interface SealedWriter {
   readonly writer: FieldSetWriter;
 }
 
+/**
+ * One slot projection on one action of its `on` (issue #2080, D-300.73): what
+ * the projection step and the agreement check run.
+ */
+export interface SealedProjection {
+  readonly moduleId: string;
+  readonly hookId: string;
+  readonly fieldSet: string;
+  readonly mismatchCode: string;
+  readonly schema: SlotProjectionSchema;
+  readonly entries: readonly SlotProjectionEntry[];
+  /** The action's writer of the field set; `undefined` when the action writes none of it. */
+  readonly writer: FieldSetWriter | undefined;
+}
+
 export interface SealedForms {
   readonly fieldSets: ReadonlyMap<string, SealedFieldSet>;
   /** Every form, in (field set, declaration) order. */
   readonly forms: readonly SealedForm[];
   readonly writersByAction: ReadonlyMap<string, readonly SealedWriter[]>;
+  /** Action → its slot projections, in (module id, hook id) order (issue #2080). */
+  readonly projectionsByAction: ReadonlyMap<string, readonly SealedProjection[]>;
   /** Control id → its declaring module (`null` for a platform control) and declaration. */
   readonly controls: ReadonlyMap<string, { readonly moduleId: string | null; readonly control: InputControlDeclaration }>;
   /** Module format id → its registering module and validator. */
@@ -523,6 +551,14 @@ export function sealForms(input: FormSealInput): SealedForms {
             { moduleId, fieldSet: set.id },
             `writer '${action}' is rule-check-only, and '${declaration.moduleId}' declares it hookable`,
             'A write a stored-revert undo reverses runs under an action of its own that is never hookable (FR-113): rename the action, or drop ruleCheckOnly.',
+          );
+        }
+        if (writer.derivedInput === true) {
+          throw new FormCompositionError(
+            'derived-input-rule-check-only',
+            { moduleId, fieldSet: set.id },
+            `writer '${action}' is rule-check-only and registers derivedInput`,
+            'A rule-check-only writer carries no extensions, so no slot projection reaches it (issue #2080): drop derivedInput.',
           );
         }
       } else if (declaration === undefined || !declaration.phases.includes('beforeCommit')) {
@@ -1033,13 +1069,140 @@ export function sealForms(input: FormSealInput): SealedForms {
     }
   }
 
+  const projectionsByAction = sealProjections(input, sets, registered);
+
   return {
     fieldSets,
     forms: [...fieldSets.values()].flatMap((set) => set.forms),
     writersByAction,
+    projectionsByAction,
     controls,
     formats,
     warnings,
     modules: new Set(Object.keys(input.origins)),
   };
+}
+
+/** The keys of a slot schema's shape, when it is an object schema; `undefined` otherwise. */
+function shapeKeys(schema: SlotProjectionSchema): readonly string[] | undefined {
+  const shape = (schema as { readonly shape?: unknown }).shape;
+  return typeof shape === 'object' && shape !== null ? Object.keys(shape) : undefined;
+}
+
+/**
+ * The slot projections (`specs/193-admin-form-extensions/` issue #2080,
+ * D-300.72 to D-300.76; `contracts/field-overrides.md` §3), judged against
+ * the field sets, the writers and each module's error codes, and planned per
+ * action of each hook's `on`. Presence-blind, as the override seal is: a
+ * module that is off still owns its projection, and switching it on must not
+ * turn a composition into a conflicting one.
+ */
+function sealProjections(
+  input: FormSealInput,
+  sets: ReadonlyMap<string, { readonly moduleId: string; readonly set: FieldSetDeclaration; readonly resolve: (key: string) => ResolvedKey | undefined }>,
+  registered: ReadonlyMap<string, readonly FieldSetWriter[]>,
+): Map<string, SealedProjection[]> {
+  const codes = new Set((input.errorCodes ?? []).map(({ moduleId, code }) => `${moduleId}\0${code}`));
+  const claimed = new Map<string, string>();
+  const byAction = new Map<string, SealedProjection[]>();
+  const records = [...(input.projections ?? [])].sort((a, b) => byCodePoint(a.moduleId, b.moduleId) || byCodePoint(a.hookId, b.hookId));
+  for (const { moduleId, hookId, projection } of records) {
+    const setId = projection.fieldSet.id;
+    const hook = `fieldSlotHook '${hookId}'`;
+    const declared = sets.get(setId);
+    const slotKeys = shapeKeys(projection.schema);
+    const writersOf = (action: string): FieldSetWriter | undefined => (registered.get(setId) ?? []).find((writer) => writer.on.action === action);
+    for (const entry of projection.entries) {
+      const subject = { moduleId, fieldSet: setId, field: entry.key };
+      if (declared === undefined) {
+        throw new FormCompositionError(
+          'projection-unknown-field',
+          subject,
+          `${hook} projects onto field set '${setId}', which no composed module declares`,
+          'Project onto a field set a composed module declares, and depend on its owner.',
+        );
+      }
+      const resolved = declared.resolve(entry.key);
+      if (resolved === undefined || resolved.alias || resolved.key !== entry.key || resolved.field.key.endsWith('.*')) {
+        throw new FormCompositionError(
+          'projection-unknown-field',
+          subject,
+          `${hook} projects onto '${entry.key}', which is not a live key of the field set`,
+          'Project onto a live key the field set declares: never a deprecated alias, a family or a family member.',
+        );
+      }
+      if (slotKeys !== undefined && !slotKeys.includes(entry.from)) {
+        throw new FormCompositionError(
+          'projection-unknown-slot-key',
+          subject,
+          `${hook} projects from '${entry.from}', which its slot schema does not declare (${slotKeys.join(', ') || 'no key'})`,
+          'Name a key of the slot schema as from.',
+        );
+      }
+      if (!codes.has(`${moduleId}\0${projection.mismatchCode}`)) {
+        throw new FormCompositionError(
+          'projection-code-undeclared',
+          subject,
+          `${hook} refuses a disagreeing value with '${projection.mismatchCode}', which the module’s manifest does not declare in errorCodes`,
+          `Declare '${projection.mismatchCode}' in the manifest’s errorCodes and translate it under errors.${projection.mismatchCode}.`,
+        );
+      }
+      const writing = projection.on.flatMap((action) => {
+        const writer = writersOf(action);
+        return writer !== undefined && writer.writes.includes(entry.key) ? [writer] : [];
+      });
+      if (writing.length === 0) {
+        throw new FormCompositionError(
+          'projection-never-written',
+          subject,
+          `${hook} projects onto '${entry.key}', and no action of its on (${projection.on.join(', ')}) is a writer of '${setId}' that writes it`,
+          'Hook a writer of the field set that lists the key in writes, or drop the projection.',
+        );
+      }
+      for (const writer of writing) {
+        if (writer.scoped === true) {
+          throw new FormCompositionError(
+            'projection-scoped-writer',
+            subject,
+            `${hook} projects onto '${entry.key}' on '${writer.on.action}', a scoped writer`,
+            'A projection writes the global value only (FR-127): leave the scoped writer out of on.',
+          );
+        }
+        if (writer.derivedInput !== true) {
+          throw new FormCompositionError(
+            'projection-writer-not-derivable',
+            subject,
+            `${hook} projects onto '${entry.key}' on '${writer.on.action}', whose writer does not register derivedInput`,
+            `Ask '${declared.moduleId}', the owner, to register derivedInput: true on the writer and implement fieldInput on its Command (hookable-writers.md §4 item 6).`,
+          );
+        }
+      }
+      const target = `${setId}.${entry.key}`;
+      const label = `fieldSlotHook '${hookId}' of '${moduleId}'`;
+      const other = claimed.get(target);
+      if (other !== undefined) {
+        throw new FormCompositionError(
+          'projection-conflict',
+          subject,
+          `${hook} projects onto '${target}', and so does ${other}`,
+          'One core field is the projection of one value: drop one projection, whichever module is switched on.',
+        );
+      }
+      claimed.set(target, label);
+    }
+    for (const action of projection.on) {
+      const list = byAction.get(action) ?? [];
+      list.push({
+        moduleId,
+        hookId,
+        fieldSet: setId,
+        mismatchCode: projection.mismatchCode,
+        schema: projection.schema,
+        entries: projection.entries,
+        writer: writersOf(action),
+      });
+      byAction.set(action, list);
+    }
+  }
+  return byAction;
 }
