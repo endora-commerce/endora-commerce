@@ -674,8 +674,8 @@ that no form shows is not listed — [your divergence report](#divergence) lists
 deployment declares.
 
 The screen reads `GET /api/v1/admin/form-extensions` (`platform.modules.read`, answer shape
-`FormExtensionsResponseSchema` in `packages/contracts/src/admin-forms.ts`), served by
-`packages/platform/src/lifecycle/routes.admin.ts`. It is a report that no form renders from — the
+`FormExtensionsResponseSchema` in `packages/contracts/src/admin-forms.ts`), which the
+[`_lifecycle`](../module-reference/lifecycle.md) module registers. It is a report that no form renders from — the
 effective forms stay the one rendering source — and it never reads the operator layer
 (`specs/193-admin-form-extensions/` D-300.68).
 

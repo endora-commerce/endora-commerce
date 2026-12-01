@@ -690,8 +690,8 @@ a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienion
 [raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie.
 
 Ekran czyta `GET /api/v1/admin/form-extensions` (`platform.modules.read`, kształt odpowiedzi
-`FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), obsługiwane przez
-`packages/platform/src/lifecycle/routes.admin.ts`. To raport, z którego nie renderuje się żaden
+`FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), rejestrowane przez moduł
+[`_lifecycle`](../module-reference/lifecycle.md). To raport, z którego nie renderuje się żaden
 formularz — jedynym źródłem renderowania pozostają efektywne formularze — i który nigdy nie czyta
 warstwy operatora (`specs/193-admin-form-extensions/` D-300.68).
 
