@@ -652,12 +652,27 @@ language, they show the product's value read-only, as before, with the new label
 and without a help text. A read-only **Categories** shows the product's
 categories by name, without the category tree. When every field of
 **Availability** or **Categories** is hidden, the section is not shown. The
-other sections show their fields as before and accept no override yet. The
 `product.editor.field.after` zone still renders after **Name**,
 **Description** and **Categories**, with the same props; **Identity** and
 **Availability** have no zone, as before. A hidden field takes its zone with
 it: hiding **Categories** or **Description** hides what other modules show
 after it.
+
+The **Media & files** tab renders through the form too. **Gallery** and
+**Attachments** are each a whole section: a new label replaces the section's
+heading, a help text is a line under it, and a position puts one section before
+the other. The images, the files and their fields are as before, and adding,
+removing and reordering still apply at once. Neither can be made read-only. A
+hidden one is not shown, and neither is the `product.editor.field.after` zone
+that renders before it, with the same props as before. When both are hidden the
+tab is not shown, and a link to it opens **Details**. The **Attributes** tab
+shows its fields as before and accepts no override yet.
+
+A position moves a field within its own tab only. A field placed on another tab
+— **Name** on **Media & files**, or **Gallery** in **Content** — stays in its
+own section, in its own place, and the tab it stays on says so. Another module's
+field placed on **Media & files** or **Attributes** is shown on **Details**,
+after the last field, and **Details** says so.
 
 **Name**, **URL key** and **Description** also accept a tightened rule — a
 shorter maximum length, a pattern, a format — and a permission an operator
@@ -680,7 +695,8 @@ rule is refused with `422 FIELD_RULE_VIOLATION` and nothing of it is saved; a
 write without the permission is refused with `403 FIELD_WRITE_FORBIDDEN`. A
 status that was set before the rule stays until someone changes it.
 **Visibility** and **Publication window** take presentation overrides only, and
-so do **Type**, **Attribute Set** and **Categories**.
+so do **Type**, **Attribute Set**, **Categories**, **Gallery** and
+**Attachments**.
 
 Another module's field placed in the form is saved by the editor's one
 **Save**, with the product's other changes. Its value belongs to the product,

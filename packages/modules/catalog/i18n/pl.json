@@ -1656,5 +1656,7 @@
   "attributeSets.field.codePlaceholder": "elektronika",
   "module.name": "Katalog",
   "module.description": "Produkty, warianty, kategorie, atrybuty, zestawy atrybutów, galeria, załączniki, powiązania i pakiety.",
-  "module.nonDeactivatableReason": "Produkty, warianty i kategorie. Platforma handlowa bez katalogu to inny produkt, a nie okrojona wersja tego samego."
+  "module.nonDeactivatableReason": "Produkty, warianty i kategorie. Platforma handlowa bez katalogu to inny produkt, a nie okrojona wersja tego samego.",
+  "productEditor.formLayout.keptOnTab": "{field}: układ formularza umieszcza to pole na innej karcie. Pole zostaje tutaj, w swojej sekcji: można je przenieść tylko w obrębie karty.",
+  "productEditor.formLayout.slotOnDetails": "Pole dodane przez inny moduł jest umieszczone przez układ formularza na innej karcie. Jest wyświetlane tutaj, po ostatnim polu karty Szczegóły."
 }

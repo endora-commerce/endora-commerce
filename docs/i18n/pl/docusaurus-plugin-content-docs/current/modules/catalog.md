@@ -619,11 +619,26 @@ pomocy i pozycję. **SKU** nie jest polem formularza: tak jak dotąd jest pierws
 tylko na poziomie **Global**, więc na poziomie kanału albo kanału i języka pokazują wartość produktu
 tylko do odczytu, tak jak dotąd, z nową etykietą i bez tekstu pomocy. **Kategorie** tylko do odczytu
 pokazują nazwy kategorii produktu, bez drzewa kategorii. Gdy wszystkie pola sekcji **Dostępność**
-albo **Kategorie** są ukryte, sekcja nie jest pokazywana. Pozostałe sekcje pokazują pola tak jak
-dotąd i na razie nie przyjmują nadpisań. Strefa `product.editor.field.after` nadal renderuje się po
+albo **Kategorie** są ukryte, sekcja nie jest pokazywana. Strefa `product.editor.field.after` nadal
+renderuje się po
 **Nazwie**, **Opisie** i **Kategoriach**, z tymi samymi właściwościami; sekcje **Tożsamość** i
 **Dostępność**, tak jak dotąd, nie mają strefy. Ukryte pole ukrywa też swoją strefę: ukrycie
 **Kategorii** albo **Opisu** ukrywa to, co inne moduły pokazują po nim.
+
+Przez formularz renderowana jest też zakładka **Multimedia i pliki**. **Galeria** i **Załączniki**
+to każde osobna, cała sekcja: nowa etykieta zastępuje nagłówek sekcji, tekst pomocy jest wierszem
+pod nim, a pozycja ustawia jedną sekcję przed drugą. Zdjęcia, pliki i ich pola są takie jak dotąd, a
+dodawanie, usuwanie i zmiana kolejności nadal działają od razu. Żadnej z nich nie można ustawić
+tylko do odczytu. Ukryta sekcja nie jest pokazywana, podobnie jak strefa
+`product.editor.field.after`, która renderuje się przed nią, z tymi samymi właściwościami co dotąd.
+Gdy obie są ukryte, zakładka nie jest pokazywana, a link do niej otwiera **Szczegóły**. Zakładka
+**Atrybuty** pokazuje pola tak jak dotąd i na razie nie przyjmuje nadpisań.
+
+Pozycja przenosi pole tylko w obrębie jego własnej zakładki. Pole umieszczone na innej zakładce —
+**Nazwa** na **Multimedia i pliki** albo **Galeria** w sekcji **Treść** — zostaje w swojej sekcji,
+na swoim miejscu, a zakładka, na której zostaje, mówi o tym. Pole innego modułu umieszczone na
+zakładce **Multimedia i pliki** albo **Atrybuty** jest pokazywane na zakładce **Szczegóły**, po
+ostatnim polu, a zakładka **Szczegóły** o tym mówi.
 
 **Nazwa**, **Klucz URL** i **Opis** przyjmują też zaostrzoną regułę — krótszą długość maksymalną,
 wzorzec, format — oraz uprawnienie potrzebne operatorowi do ich zmiany. Reguła wiąże każdy zapis
@@ -642,7 +657,8 @@ zbiorczą edycję statusu w kanale, która zapisuje przez niego). Zapis, który 
 odrzucany z `422 FIELD_RULE_VIOLATION` i nic z niego nie zostaje zapisane; zapis bez uprawnienia
 jest odrzucany z `403 FIELD_WRITE_FORBIDDEN`. Status ustawiony przed wprowadzeniem reguły pozostaje,
 dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują tylko nadpisania
-prezentacji, podobnie jak **Rodzaj**, **Zestaw atrybutów** i **Kategorie**.
+prezentacji, podobnie jak **Rodzaj**, **Zestaw atrybutów**, **Kategorie**, **Galeria** i
+**Załączniki**.
 
 Pole innego modułu umieszczone w formularzu zapisuje jeden przycisk **Zapisz** edytora, razem z
 pozostałymi zmianami produktu. Jego wartość należy do produktu, a nie do kanału czy języka, więc

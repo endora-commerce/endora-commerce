@@ -50,3 +50,7 @@ derive (D-300.35).
 section that is not adopted renders exactly as it does today, and accepts no override. The
 divergence report and the operator screen list it as `not-adopted`, so a release can stop between
 sections.
+
+For `gallery` and `attachments` the renderer returns the existing zone mount and section component,
+with `labelOverride` as the heading and `helpOverride` as its description. Neither key accepts
+`readOnly`. Positions apply within a tab only (D-300.82).
