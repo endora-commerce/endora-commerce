@@ -188,6 +188,24 @@ export const manifest = defineModuleManifest({
       weight: 320,
     },
     /**
+     * The form-extensions screen (`specs/193-admin-form-extensions/` FR-072,
+     * US7, `contracts/form-extensions-screen.md` §4): what every module and the
+     * deployment declare about each admin form, switched-off modules included.
+     * Kernel-served, because a form spans its owner and every module that
+     * overrides it. Gated on the code its read enforces.
+     */
+    {
+      id: 'open-form-extensions',
+      labelKey: 'actions.openFormExtensions.label',
+      descriptionKey: 'actions.openFormExtensions.description',
+      icon: 'ClipboardList',
+      targetRoute: '/platform/form-extensions',
+      requiredPermission: 'platform.modules.read',
+      keywords: ['forms', 'fields', 'overrides', 'extensions', 'deployment'],
+      keywordsKey: 'actions.openFormExtensions.keywords',
+      weight: 325,
+    },
+    /**
      * The outbox tab on its own (architect ruling 2 on #1080): an operator who
      * may read the outbox and not the plan is a degraded role, not a broken
      * one, and reaches the deliveries directly. One code per action, so the

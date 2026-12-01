@@ -1057,6 +1057,64 @@ export const EffectiveFormsResponseSchema = z.object({
 export type EffectiveFormsResponse = z.infer<typeof EffectiveFormsResponseSchema>;
 
 // ---------------------------------------------------------------------------
+// Form extensions (`form-extensions-screen.md` §2) — `GET /api/v1/admin/form-extensions`
+// ---------------------------------------------------------------------------
+//
+// A declaration report for `/platform/form-extensions` (FR-072, D-300.68):
+// every sealed form, whatever its modules' presence, with what each module
+// declares on it. No form renders from it; the effective forms remain the one
+// rendering source (FR-023).
+
+/** A module's id and its live effective presence (`isPresent`), as `/command-hooks` reports it. */
+export const FormExtensionsModuleSchema = z.object({
+  module: z.string(),
+  moduleEnabled: z.boolean(),
+});
+export type FormExtensionsModule = z.infer<typeof FormExtensionsModuleSchema>;
+
+/** One module's code overrides of one field on one form. */
+export const FormExtensionsOverrideSchema = z.object({
+  module: z.string(),
+  /** The same tuple `EffectiveFieldSchema.overriddenBy` uses, held equal to `MODULE_ORIGINS`. */
+  origin: z.enum(EFFECTIVE_ORIGINS),
+  /** Presentation kinds on this form, server-enforced kinds on every form; `FIELD_OVERRIDE_KINDS` order. */
+  kinds: z.array(z.enum(FIELD_OVERRIDE_KINDS)).min(1),
+  moduleEnabled: z.boolean(),
+});
+export type FormExtensionsOverride = z.infer<typeof FormExtensionsOverrideSchema>;
+
+export const FormExtensionsFieldSchema = z.object({
+  /** The live key, as the form declares it. */
+  key: z.string(),
+  /** The section the form declares it in (before any `position` override). */
+  section: z.string(),
+  type: z.enum(FIELD_VALUE_TYPES),
+  /** Required on create by core. */
+  required: z.boolean(),
+  /** The kinds the owner invites (R-8). */
+  accepts: z.array(z.enum(FIELD_OVERRIDE_KINDS)),
+  overrides: z.array(FormExtensionsOverrideSchema),
+});
+export type FormExtensionsField = z.infer<typeof FormExtensionsFieldSchema>;
+
+export const FormExtensionsFormSchema = z.object({
+  id: z.string(),
+  fieldSet: z.string(),
+  mode: z.enum(['create', 'edit']),
+  /** The field set's owner. */
+  owner: FormExtensionsModuleSchema,
+  /** The module whose manifest lists the form in `adminForms`, which renders it. */
+  declaredBy: FormExtensionsModuleSchema,
+  fields: z.array(FormExtensionsFieldSchema),
+});
+export type FormExtensionsForm = z.infer<typeof FormExtensionsFormSchema>;
+
+export const FormExtensionsResponseSchema = z.object({
+  forms: z.array(FormExtensionsFormSchema),
+});
+export type FormExtensionsResponse = z.infer<typeof FormExtensionsResponseSchema>;
+
+// ---------------------------------------------------------------------------
 // Operator layer port (`operator-form-layout.md` §1, §4)
 // ---------------------------------------------------------------------------
 

@@ -12,6 +12,11 @@ import {
   FIELD_VALUE_TYPES,
   FORM_LAYOUT_CHANGED_CHANNEL,
   FieldOverrideSchema,
+  FormExtensionsFieldSchema,
+  FormExtensionsFormSchema,
+  FormExtensionsModuleSchema,
+  FormExtensionsOverrideSchema,
+  FormExtensionsResponseSchema,
   FieldSetDeclarationSchema,
   FieldValidationTighteningSchema,
   InputControlDeclarationSchema,
@@ -476,6 +481,55 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveTextSchema.safeParse({ source: 'operator', text: { en: 'A', pl: 'B' } }).success).toBe(true);
     expect(EffectiveTextSchema.safeParse({ source: 'operator', key: 'a.b' }).success).toBe(false);
     expect(EffectiveTextSchema.safeParse({ source: 'bundle', key: 'a.b' }).success).toBe(false);
+  });
+});
+
+describe('FormExtensionsResponseSchema (193 T070, form-extensions-screen.md §2)', () => {
+  const field = {
+    key: 'title',
+    section: 'main',
+    type: 'string',
+    required: true,
+    accepts: ['label', 'validation'],
+    overrides: [
+      { module: 'acme', origin: 'deployment', kinds: ['label', 'validation'], moduleEnabled: false },
+      { module: 'billing_ext', origin: 'package', kinds: ['validation'], moduleEnabled: true },
+    ],
+  };
+  const form = {
+    id: 'opportunity.edit',
+    fieldSet: 'opportunity',
+    mode: 'edit',
+    owner: { module: 'crm', moduleEnabled: false },
+    declaredBy: { module: 'crm', moduleEnabled: false },
+    fields: [field],
+  };
+
+  it('accepts a form whose owner is off, with overrides from an off and an on module', () => {
+    expect(FormExtensionsResponseSchema.safeParse({ forms: [form] }).success).toBe(true);
+    expect(FormExtensionsResponseSchema.safeParse({ forms: [] }).success).toBe(true);
+  });
+
+  it('refuses an override with no kinds, an unknown kind and an unknown origin', () => {
+    const withOverride = (override: Record<string, unknown>) => ({ ...field, overrides: [{ ...field.overrides[0], ...override }] });
+    expect(FormExtensionsFieldSchema.safeParse(withOverride({ kinds: [] })).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse(withOverride({ kinds: ['colour'] })).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse(withOverride({ origin: 'overlay' })).success).toBe(false);
+    expect(FormExtensionsOverrideSchema.safeParse({ module: 'acme', origin: 'core', kinds: ['label'] }).success).toBe(false);
+  });
+
+  it('refuses an unknown mode, type or accepted kind', () => {
+    expect(FormExtensionsFormSchema.safeParse({ ...form, mode: 'view' }).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse({ ...field, type: 'blob' }).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse({ ...field, accepts: ['colour'] }).success).toBe(false);
+  });
+
+  it('carries exactly the module origins and every override kind', () => {
+    for (const origin of MODULE_ORIGINS) {
+      expect(FormExtensionsOverrideSchema.safeParse({ module: 'a', origin, kinds: ['label'], moduleEnabled: true }).success, origin).toBe(true);
+    }
+    expect(FormExtensionsOverrideSchema.safeParse({ module: 'a', origin: 'core', kinds: [...FIELD_OVERRIDE_KINDS], moduleEnabled: true }).success).toBe(true);
+    expect(FormExtensionsModuleSchema.safeParse({ module: 'crm' }).success).toBe(false);
   });
 });
 
