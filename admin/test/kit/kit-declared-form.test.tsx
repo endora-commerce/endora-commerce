@@ -742,6 +742,56 @@ describe('submission', () => {
 });
 
 // ---------------------------------------------------------------------------
+// A slot whose module's admin reads need a permission (issue #2078)
+// ---------------------------------------------------------------------------
+
+describe('a slot whose module’s admin reads need a readPermission (#2078)', () => {
+  const GUARDED = [
+    {
+      moduleId: 'acme_locked',
+      contributions: {
+        fields: [slot({ key: 'code', labelKey: 'slot.code', anchor: { field: 'taxId', position: 'after' }, readPermission: 'erp_keys:read' })],
+      },
+    },
+    CONTRIBUTIONS[0]!,
+  ];
+
+  function mountGuarded(permissions: readonly string[], extensions: Readonly<Record<string, Readonly<Record<string, unknown>>>>) {
+    return render(
+      <TranslationProvider language="en" initialBundle={bundleFor('en')} initialFallbackBundle={bundleFor('en')}>
+        <AuthProvider initial={adminSession({ permissions })}>
+          <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_locked', 'acme_erp'] })}>
+            <AdminContributionsProvider entries={GUARDED}>
+              <EffectiveFormsProvider initial={effectiveForms()}>
+                <Host mode="edit" initial={CREATE_VALUES} extensions={extensions} />
+              </EffectiveFormsProvider>
+            </AdminContributionsProvider>
+          </ModulePresenceProvider>
+        </AuthProvider>
+      </TranslationProvider>,
+    );
+  }
+
+  it('renders the slot with its stored value, and reads its module, for an operator who holds the permission', async () => {
+    mountGuarded(['customers:rename', 'erp_keys:read'], { acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } });
+    expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveValue('K-1');
+    expect(declaredController().extensionModules).toEqual(['acme_erp', 'acme_locked']);
+  });
+
+  it('leaves the slot out for an operator who lacks it — no empty value a save could overwrite the stored one with', async () => {
+    // The platform omitted the module's key: the operator may not read it.
+    mountGuarded(['customers:rename'], { acme_erp: { code: 'E-1' } });
+    expect(await screen.findByRole('textbox', { name: 'ERP code' })).toHaveValue('E-1');
+    expect(screen.queryByLabelText('Locked code')).toBeNull();
+    // Not asked for, so the host's ?extensions= read does not name it.
+    expect(declaredController().extensionModules).toEqual(['acme_erp']);
+    // Nothing the form submits can reach the guarded module's slice.
+    fireEvent.change(screen.getByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-2' } });
+    expect(declaredController().submission().extensions).toEqual({ acme_erp: { code: 'E-2' } });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The switched-off slot (spec Edge Cases, FR-052)
 // ---------------------------------------------------------------------------
 

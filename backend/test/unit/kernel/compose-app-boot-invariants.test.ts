@@ -143,3 +143,47 @@ describe('composeApp encrypts plaintext secrets at boot (issue #700)', () => {
     expect(composeApp).toMatch(/new ManifestReconciler\(em\(\), \{[^}]*cache: settings\.cache/);
   });
 });
+
+/**
+ * Issue #2078 — a module's admin-read `readPermission` needs two things from the
+ * root, and both fail silently without the wiring: the loader registry judges a
+ * code against the manifests' permission vocabulary at seal, and the
+ * schema-extension reads ask `admin_roles` through the composed container,
+ * which a request's platform scope cannot resolve (the ambient fallback finds
+ * nothing there and withholds every guarded key from every holder).
+ *
+ * The test root's half is held at runtime by
+ * `test/integration/overlay/example-erp-keys.test.ts`, where `example_erp_keys`
+ * serves its key under `example_erp_keys:read` through the composed service with
+ * no override. `composeApp` is the root this repository never composes, so its
+ * half is held here, on the source, as the invariants above are.
+ */
+describe('composeApp wires the admin-read permission (#2078)', () => {
+  /** The text of the first call to `callee` in `source`, up to its closing bracket. */
+  function callOf(source: string, callee: string): string {
+    const start = source.indexOf(`${callee}(`);
+    expect(start, `composeApp no longer calls ${callee}`).toBeGreaterThan(-1);
+    let depth = 0;
+    for (let index = start + callee.length; index < source.length; index += 1) {
+      const char = source[index];
+      if (char === '(') depth += 1;
+      else if (char === ')') {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, index + 1);
+      }
+    }
+    throw new Error(`unbalanced call to ${callee}`);
+  }
+
+  it('hands the schema-extension reads the composed container’s permission checker', () => {
+    expect(callOf(composeApp, 'createSchemaExtensionReads')).toMatch(
+      /permissionChecker:\s*containerPermissionChecker\(container\)/u,
+    );
+  });
+
+  it('hands the loader registry the manifests’ permission vocabulary', () => {
+    expect(callOf(composeApp, 'new EntityExtensionLoaderRegistry')).toMatch(
+      /permissions:\s*entityExtensionPermissionsFrom\(/u,
+    );
+  });
+});
