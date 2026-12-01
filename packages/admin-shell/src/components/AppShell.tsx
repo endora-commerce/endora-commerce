@@ -9,6 +9,7 @@ import {
   Boxes,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   Home as HomeIcon,
   Menu,
   LayoutDashboard,
@@ -339,7 +340,7 @@ const NAV: NavSection[] = [
     // configuration opens the list and the developer tools close it (Serial
     // Position): Modules 100, Settings 200, Custom fields 300, Import/export
     // 400, Bulk operations 500, Webhooks 600, Global search 700, PWA 800,
-    // Command hooks 900, API description 1000.
+    // Command hooks 900, Form extensions 950, API description 1000.
     //
     // A contribution still naming the deprecated `'system'` section is filed
     // here (`SECTION_ALIASES`).
@@ -379,6 +380,18 @@ const NAV: NavSection[] = [
         requiredPermission: 'platform.modules.read',
         module: null,
         weight: 905,
+      },
+      // `module: null` for the same reason (`specs/193-admin-form-extensions/`
+      // FR-072): a form spans its owner and every module that overrides it,
+      // and the screen exists to show which of them are switched off. Gated on
+      // the code its read enforces.
+      {
+        to: '/platform/form-extensions',
+        labelKey: 'appShell.nav.platformFormExtensions',
+        icon: ClipboardList,
+        requiredPermission: 'platform.modules.read',
+        module: null,
+        weight: 950,
       },
       // `module: null` for the same reason: the API description covers every
       // module's routes, so no module's presence decides whether it is there.

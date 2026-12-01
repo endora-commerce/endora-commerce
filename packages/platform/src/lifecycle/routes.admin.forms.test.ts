@@ -2,8 +2,10 @@ import { EventEmitter } from 'node:events';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  ERROR_CODES,
   EffectiveFormsResponseSchema,
   FORM_LAYOUT_CHANGED_CHANNEL,
+  FormExtensionsResponseSchema,
   PRESENTATION_OVERRIDES,
   defineAdminForm,
   defineFieldSet,
@@ -13,10 +15,11 @@ import {
   type ModuleOrigin,
 } from '@endora-commerce/contracts';
 import { buildServer } from '../composition/index.js';
+import { HttpError } from '../http/error-envelope.js';
 import { FormRegistry } from '../kernel/forms/registry.js';
 import type { FormSealInput } from '../kernel/forms/seal.js';
 import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
-import { registerEffectiveFormsRoutes, watchFormLayoutChanges } from './routes.admin.js';
+import { registerEffectiveFormsRoutes, registerFormExtensionsAdminRoutes, watchFormLayoutChanges } from './routes.admin.js';
 
 /**
  * `specs/193-admin-form-extensions/` T024 (FR-023, FR-024, FR-052, FR-094,
@@ -95,7 +98,7 @@ afterEach(async () => {
   app = undefined;
 });
 
-async function serve(options: { rows?: FormLayoutOverrideRow[]; requireAdmin?: RequireAdminFactory } = {}): Promise<Harness> {
+async function serve(options: { rows?: FormLayoutOverrideRow[]; requireAdmin?: RequireAdminFactory; extensionsGuard?: RequireAdminFactory } = {}): Promise<Harness> {
   const present = new Set(['widgets', 'acme', 'acme_ui']);
   let version = 1;
   let listed = 0;
@@ -117,7 +120,10 @@ async function serve(options: { rows?: FormLayoutOverrideRow[]; requireAdmin?: R
     sessionCookieSecret: 'test-secret-do-not-use-in-production',
     openApi: { title: 'forms test', version: 'test', serverUrl: 'http://localhost' },
     disableRateLimit: true,
-    modules: [(instance): void => registerEffectiveFormsRoutes(instance, { registry, requireAdmin })],
+    modules: [
+      (instance): void => registerEffectiveFormsRoutes(instance, { registry, requireAdmin }),
+      (instance): void => registerFormExtensionsAdminRoutes(instance, { registry, requireAdmin: options.extensionsGuard ?? standInAdminGuard }),
+    ],
   });
   await app.ready();
   return { app, registry, present, rows, bumpPresence: () => void (version += 1), listed: () => listed };
@@ -276,5 +282,58 @@ describe('GET /api/v1/admin/effective-forms (193 T024)', () => {
     const { response } = await failing.effectiveForms();
     expect(response.forms).toHaveLength(2);
     void h;
+  });
+});
+
+/**
+ * Stands in for the admin guard: a request carrying `x-admin: <codes>` holds
+ * those codes; one with none has no session.
+ */
+const standInAdminGuard: RequireAdminFactory = (permission) => async (request) => {
+  const header = request.headers['x-admin'];
+  if (typeof header !== 'string') throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'Admin session required.');
+  if (permission && !header.split(',').includes(permission)) throw new HttpError(403, ERROR_CODES.FORBIDDEN, `Missing permission: ${permission}.`);
+};
+
+const extensions = (h: Harness, headers: Record<string, string> = { 'x-admin': 'platform.modules.read' }) =>
+  h.app.inject({ method: 'GET', url: '/api/v1/admin/form-extensions', headers });
+
+describe('GET /api/v1/admin/form-extensions (193 T070, form-extensions-screen.md §1)', () => {
+  it('answers the response schema behind requireAdmin(platform.modules.read)', async () => {
+    const codes: (string | undefined)[] = [];
+    const h = await serve({ extensionsGuard: (code) => (codes.push(code), standInAdminGuard(code)) });
+    const res = await extensions(h);
+    expect(res.statusCode).toBe(200);
+    const body = FormExtensionsResponseSchema.parse(res.json());
+    expect(body.forms.map((form) => form.id)).toEqual(['widget.create', 'widget.edit']);
+    expect(codes).toEqual(['platform.modules.read']);
+    expect((await extensions(h, { 'x-admin': 'custom_fields:read' })).statusCode).toBe(403);
+    expect((await extensions(h, {})).statusCode).toBe(401);
+  });
+
+  it('lists switched-off modules, marked, where the effective forms drop them', async () => {
+    const h = await serve();
+    h.present.delete('widgets');
+    h.present.delete('acme_ui');
+    h.bumpPresence();
+    const body = FormExtensionsResponseSchema.parse((await extensions(h)).json());
+    expect(body.forms.map((form) => [form.id, form.owner.moduleEnabled])).toEqual([
+      ['widget.create', false],
+      ['widget.edit', false],
+    ]);
+    const code = body.forms[1]!.fields.find((field) => field.key === 'code')!;
+    expect(code.overrides).toEqual([
+      { module: 'acme', origin: 'deployment', kinds: ['label', 'validation', 'writePermission'], moduleEnabled: true },
+      { module: 'acme_ui', origin: 'deployment', kinds: ['control'], moduleEnabled: false },
+    ]);
+    expect(EffectiveFormsResponseSchema.parse((await get(h)).json()).forms).toEqual([]);
+  });
+
+  it('sends no ETag and never calls the operator layer', async () => {
+    const h = await serve({ rows: [row({ formId: 'widget.edit', fieldKey: 'code', labels: { en: 'Code', pl: 'Kod' } })] });
+    const res = await extensions(h);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['etag']).toBeUndefined();
+    expect(h.listed()).toBe(0);
   });
 });
