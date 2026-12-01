@@ -4,6 +4,7 @@ import {
   adminOrderDetailSchema,
   ERROR_CODES,
   ORDER_EXTERNAL_REFERENCE_PORT,
+  type OrderCommandPort,
   type OrderExternalReferencePort,
 } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
@@ -17,9 +18,10 @@ import { CRM_ADMIN, seedCrmOrder } from '../../helpers/seed-crm.js';
 import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 
 /**
- * Issue #1030 — `orderExternalReferencePort`, resolved from the composed
- * container the way a connector module resolves it: an external system's
- * number for an order, the hand-over's state and the other system's words,
+ * Issue #1030 — `orderCommandPort.setExternalReference` and
+ * `orderExternalReferencePort`'s reads, resolved from the composed container
+ * the way a connector module resolves them: an external system's number for an
+ * order, the hand-over's state and the other system's words,
  * recorded on the order with no admin HTTP call, audited per actual change
  * with the calling actor, and refused for an order the caller cannot see.
  *
@@ -41,6 +43,8 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
   let orderId: string;
   let foreignOrderId: string;
   const port = () => h.container.resolve<OrderExternalReferencePort>(ORDER_EXTERNAL_REFERENCE_PORT);
+  // The write is the aggregate port's; `orderExternalReferencePort.set` was removed in 0.114.0.
+  const commands = () => h.container.resolve<OrderCommandPort>('orderCommandPort');
   const asAdmin = <T>(fn: () => Promise<T>) =>
     runWithTenantContext({ mode: 'all', actor: { kind: 'admin', id: TEST_ADMIN_ID } }, fn);
   const asSystem = <T>(fn: () => Promise<T>) => enterSystemScope('test: a connector records its reference', fn);
@@ -69,7 +73,7 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
   });
 
   it('records a reference and its state, audited with the calling admin', async () => {
-    const written = await asAdmin(() => port().set(orderId, SYSTEM, { state: 'synced', reference: 'ZS/2026/1042' }));
+    const written = await asAdmin(() => commands().setExternalReference(orderId, SYSTEM, { state: 'synced', reference: 'ZS/2026/1042' }));
     expect(written).toMatchObject({ orderId, system: SYSTEM, reference: 'ZS/2026/1042', state: 'synced', message: null });
 
     const rows = await audit(orderId);
@@ -84,14 +88,14 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
 
   it('records nothing for a resend that changes nothing, and keeps `updatedAt`', async () => {
     const before = await asSystem(() => port().get(orderId, SYSTEM));
-    const again = await asSystem(() => port().set(orderId, SYSTEM, { state: 'synced', reference: 'ZS/2026/1042' }));
+    const again = await asSystem(() => commands().setExternalReference(orderId, SYSTEM, { state: 'synced', reference: 'ZS/2026/1042' }));
     expect(again.updatedAt.getTime()).toBe(before!.updatedAt.getTime());
     expect(await audit(orderId)).toHaveLength(1);
   });
 
   it('records a refusal as a second change, from a system actor', async () => {
     await asSystem(() =>
-      port().set(orderId, SYSTEM, { state: 'error', message: 'Item 1042 is blocked for sale' }),
+      commands().setExternalReference(orderId, SYSTEM, { state: 'error', message: 'Item 1042 is blocked for sale' }),
     );
     const rows = await audit(orderId);
     expect(rows).toHaveLength(2);
@@ -104,7 +108,7 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
   });
 
   it('reads the entry back, lists it, and finds the order by its reference', async () => {
-    await asSystem(() => port().set(orderId, `${SYSTEM}_wms`, { state: 'pending' }));
+    await asSystem(() => commands().setExternalReference(orderId, `${SYSTEM}_wms`, { state: 'pending' }));
     const listed = await asSystem(() => port().listForOrder(orderId));
     expect(listed.map((row) => row.system)).toEqual([SYSTEM, `${SYSTEM}_wms`]);
     expect(await asSystem(() => port().findOrderIds(SYSTEM, 'ZS/2026/1042'))).toEqual([orderId]);
@@ -123,7 +127,7 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
 
   it('refuses an unknown order with ORDER_NOT_FOUND and writes nothing', async () => {
     const unknown = randomUUID();
-    expect(await refusal(asSystem(() => port().set(unknown, SYSTEM, { state: 'pending' })))).toMatchObject({
+    expect(await refusal(asSystem(() => commands().setExternalReference(unknown, SYSTEM, { state: 'pending' })))).toMatchObject({
       statusCode: 404,
       code: ERROR_CODES.ORDER_NOT_FOUND,
     });
@@ -132,18 +136,18 @@ describe('orders — orderExternalReferencePort (issue #1030)', () => {
 
   it('refuses a malformed system key or message with VALIDATION_FAILED', async () => {
     for (const call of [
-      () => port().set(orderId, 'ERP System', { state: 'pending' }),
-      () => port().set(orderId, SYSTEM, { state: 'error', message: 'x'.repeat(1001) }),
+      () => commands().setExternalReference(orderId, 'ERP System', { state: 'pending' }),
+      () => commands().setExternalReference(orderId, SYSTEM, { state: 'error', message: 'x'.repeat(1001) }),
     ]) {
       expect(await refusal(asSystem(call))).toMatchObject({ statusCode: 400, code: ERROR_CODES.VALIDATION_FAILED });
     }
   });
 
   it('confines reads and writes to the orders the caller can see', async () => {
-    await asSystem(() => port().set(foreignOrderId, SYSTEM, { state: 'synced', reference: 'ZS/2026/9999' }));
+    await asSystem(() => commands().setExternalReference(foreignOrderId, SYSTEM, { state: 'synced', reference: 'ZS/2026/9999' }));
 
     await asOrganization(TEST_ORGANIZATION_ID, async () => {
-      expect(await refusal(port().set(foreignOrderId, SYSTEM, { state: 'pending' }))).toMatchObject({
+      expect(await refusal(commands().setExternalReference(foreignOrderId, SYSTEM, { state: 'pending' }))).toMatchObject({
         statusCode: 404,
         code: ERROR_CODES.ORDER_NOT_FOUND,
       });

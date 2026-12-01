@@ -7,12 +7,12 @@ import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { MissingTenantContextError, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { OrganizationCommandService } from './organization-command-port.js';
-import { OrganizationCustomFieldWriteService } from './organization-custom-field-write-port.js';
 
 /**
  * The server-side custom-field write `organizations` publishes
- * (`organizationCustomFieldWritePort`): one Command, the caller's merge between
- * the owner's load and its write, one audit row.
+ * (`organizationCommandPort.setCustomFieldValues`; it was
+ * `organizationCustomFieldWritePort` until 0.114.0): one Command, the caller's
+ * merge between the owner's load and its write, one audit row.
  *
  * The bus is the platform's real {@link CommandBus} over a fake ORM whose
  * `transactional` marks the span of the transaction, so "inside one
@@ -139,18 +139,14 @@ function harness() {
     },
   } as unknown as AuditPort;
   const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>());
-  // Delegating to the aggregate port since `specs/186-aggregate-ports/` T031,
-  // as the composition builds it.
-  const port = new OrganizationCustomFieldWriteService(
-    new OrganizationCommandService({ commandBus: bus, accounts: { listByOrganization: async () => [] } }),
-  );
+  const port = new OrganizationCommandService({ commandBus: bus, accounts: { listByOrganization: async () => [] } });
   return { port, rows, state, flushes, audits };
 }
 
 /** The system context a subscriber or worker runs in. */
 const asSystem = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('organizations unit test: subscriber-style caller', fn);
 
-describe('OrganizationCustomFieldWriteService.setCustomFieldValues', () => {
+describe('OrganizationCommandService.setCustomFieldValues', () => {
   it('runs the merge inside the Command transaction and writes its result with one audit row', async () => {
     const h = harness();
     const seen: Array<{ current: Record<string, unknown>; inTransaction: boolean }> = [];

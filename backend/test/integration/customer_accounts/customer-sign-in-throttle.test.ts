@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import {
   CUSTOMER_KNOWN_DEVICE_COOKIE_NAME,
   CUSTOMER_KNOWN_DEVICE_MAX_AGE_SECONDS,
-  type CustomerAccountMemberWritePort,
+  type CustomerAccountCommandPort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import {
@@ -68,9 +68,9 @@ describe('customer authentication throttle', () => {
     const email = `throttle-buyer-${sequence}-${process.pid}@example.test`;
     const members = (
       h.container.cradle as unknown as {
-        customerAccountMemberWritePort: CustomerAccountMemberWritePort;
+        customerAccountCommandPort: CustomerAccountCommandPort;
       }
-    ).customerAccountMemberWritePort;
+    ).customerAccountCommandPort;
     const created = await members.create({
       organizationId: TEST_ORGANIZATION_ID,
       email,

@@ -8,7 +8,6 @@ import {
   orderExternalReferenceWriteSchema,
   type AdminOrderExternalReference,
   type OrderExternalReference as OrderExternalReferenceRecord,
-  type OrderCommandPort,
   type OrderExternalReferencePort,
   type OrderExternalReferenceWrite,
 } from '@endora-commerce/contracts';
@@ -22,19 +21,11 @@ import { OrderExternalReference } from '../entities/order-external-reference.ent
 export const ORDER_EXTERNAL_REFERENCE_SET_ACTION = 'order.external_reference.set';
 
 /**
- * `orderExternalReferencePort` (issue #1030) — what an integration records on
- * an order about the external system it hands the order to.
- *
- * **Refusals come first.** A system key or a value that fails the published
- * schema is a `400 VALIDATION_FAILED` before any Command runs; a malformed
- * order id is the `404 ORDER_NOT_FOUND` an unknown one is.
- *
- * **One Command per write, `order.external_reference.set`.** The order row is
- * read `for update` inside the Command's transaction, which both refuses an
- * order the caller's tenant context cannot see and serialises two writers of
- * the same order, so the unique `(order_id, system)` row is created once. A
- * write whose outcome equals the stored entry answers `skipAudit` and touches
- * nothing — a sync loop resends, and a resend is not a change.
+ * `orderExternalReferencePort` (issue #1030) — the reads of what an integration
+ * records on an order about the external system it hands the order to. The
+ * write is `orderCommandPort.setExternalReference`, which runs
+ * {@link setOrderExternalReference}; the port's own `set` was removed in
+ * 0.114.0 (`specs/186-aggregate-ports/` US12).
  *
  * The reads are plain reads on the module's own entity, which is org-scoped:
  * the tenant filter is what confines them, and a malformed argument answers
@@ -44,25 +35,8 @@ export class OrderExternalReferenceService implements OrderExternalReferencePort
   constructor(
     private readonly deps: {
       emFactory: () => EntityManager;
-      commandBus: Pick<CommandBus, 'run'>;
-      /**
-       * `specs/186-aggregate-ports/` US4 (T060) — the aggregate port `set`
-       * delegates to, resolved per call. Absent (a unit test building this
-       * service alone), `set` runs the same Command itself.
-       */
-      commands?: () => Pick<OrderCommandPort, 'setExternalReference'>;
     },
   ) {}
-
-  /** @deprecated since 0.113.0; use {@link OrderCommandPort.setExternalReference} instead. */
-  async set(
-    orderId: string,
-    system: string,
-    value: OrderExternalReferenceWrite,
-  ): Promise<OrderExternalReferenceRecord> {
-    if (this.deps.commands) return this.deps.commands().setExternalReference(orderId, system, value);
-    return setOrderExternalReference(this.deps.commandBus, { orderId, system, value });
-  }
 
   async get(orderId: string, system: string): Promise<OrderExternalReferenceRecord | null> {
     if (!isUuidShape(orderId) || !orderExternalReferenceSystemSchema.safeParse(system).success) return null;
@@ -87,12 +61,18 @@ export class OrderExternalReferenceService implements OrderExternalReferencePort
 }
 
 /**
- * `order.external_reference.set` — the write {@link OrderExternalReferenceService.set}
- * and `orderCommandPort.setExternalReference` both run. Refusals first: a
- * system key or a value outside the published schemas is `400
- * VALIDATION_FAILED` before any Command runs, a malformed order id the `404
- * ORDER_NOT_FOUND` an unknown one is. `caller` is the port caller's `source`
- * and extension input.
+ * `order.external_reference.set` — the write `orderCommandPort.setExternalReference`
+ * runs. Refusals first: a system key or a value outside the published schemas
+ * is `400 VALIDATION_FAILED` before any Command runs, a malformed order id the
+ * `404 ORDER_NOT_FOUND` an unknown one is. `caller` is the port caller's
+ * `source` and extension input.
+ *
+ * **One Command per write.** The order row is read `for update` inside the
+ * Command's transaction, which both refuses an order the caller's tenant
+ * context cannot see and serialises two writers of the same order, so the
+ * unique `(order_id, system)` row is created once. A write whose outcome
+ * equals the stored entry answers `skipAudit` and touches nothing — a sync
+ * loop resends, and a resend is not a change.
  */
 export async function setOrderExternalReference(
   commandBus: Pick<CommandBus, 'run'>,

@@ -16,7 +16,7 @@ import type { OrderTransitionService } from './order-transition-service.js';
 /**
  * A status change answered as an {@link OrderTransitionOutcome} rather than
  * thrown — the shape `orderCommandPort.applyStatus` publishes (and the
- * deprecated `orderTransitionPort.applyStatus` before it), and the one the
+ * removed `orderTransitionPort.applyStatus` before it), and the one the
  * buyer's own cancellation reads (feature 085; `specs/186-aggregate-ports/` US4).
  *
  * Module-internal, so the buyer's cancellation — a customer-session route,

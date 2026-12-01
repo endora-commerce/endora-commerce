@@ -221,3 +221,11 @@ describe('who declares a write buyer self-service (D-300.10 as amended by D-300.
     expect(manifest.adminForms ?? []).toEqual([]);
   });
 });
+
+describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
+  it('lists exactly the rule-check-only writers this module registers', () => {
+    const ruleCheckOnly = customerAccountFieldSetRegistration.writers.filter((candidate) => candidate.ruleCheckOnly === true).map((candidate) => candidate.on.action);
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual(['customer_account.register_social', 'customer_account.register_standalone']);
+  });
+});

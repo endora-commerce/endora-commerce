@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   TASKS_EVENTS,
+  type TaskCommandPort,
   type TaskContextDescriptor,
   type TaskContextRegistryPort,
   type TaskReadPort,
-  type TaskWritePort,
 } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
@@ -17,8 +17,11 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 
 /**
- * `taskWritePort` — another module creating and deleting Tasks in a context it
- * owns (`specs/163-projects-and-tasks/contracts/ports-and-events.md` §1).
+ * `taskCommandPort.createMany` and `.deleteInContext` — another module creating
+ * and deleting Tasks in a context it owns
+ * (`specs/163-projects-and-tasks/contracts/ports-and-events.md` §1; the
+ * `taskWritePort` that carried them was removed in 0.114.0,
+ * `specs/186-aggregate-ports/` US12).
  *
  * One `tasks.task.create` Command per Task, so each has its own audit row and
  * its own `tasks.task.created.v1`; at most 100 per call; the context's type
@@ -30,7 +33,7 @@ describe('tasks — the write port', () => {
   const visible = new Set<string>();
   const asAdmin = <T>(fn: () => Promise<T>) =>
     runWithTenantContext({ mode: 'all', actor: { kind: 'admin', id: TEST_ADMIN_ID } }, fn);
-  const writePort = () => h.container.resolve<TaskWritePort>('taskWritePort');
+  const writePort = () => h.container.resolve<TaskCommandPort>('taskCommandPort');
   const readPort = () => h.container.resolve<TaskReadPort>('taskReadPort');
 
   async function taskCount(contextId: string): Promise<number> {

@@ -36,7 +36,7 @@ import type { UrlKeyService, UrlKeyWrite } from './url-key.service.js';
 
 /**
  * Feature 174, US4 (T083, T084; `contracts/pim-locale-mapping.md` §4, R13a, R21) — the integration
- * write of scoped values: a PIM connector through `catalogProductScopeWritePort`, a products
+ * write of scoped values: a PIM connector through `catalogProductCommandPort.applyScopedValues`, a products
  * import through `catalogBulkImportPort`. One Command `product.scoped_values.import` per product.
  *
  * Every cell goes through the **save's** planner (`planScopedSave`), one cell at a time, so an
@@ -64,8 +64,6 @@ export interface ScopedImportExtras {
 
 export type ScopedImportResult = ProductScopedWriteResult & { changedFields: string[] };
 
-const SOURCE_SHAPE = /^[a-z][a-z0-9_]{1,63}$/;
-
 const scopeKey = (scope: ScopeRef): string =>
   scope.level === 'global'
     ? 'G'
@@ -74,27 +72,11 @@ const scopeKey = (scope: ScopeRef): string =>
       : `CL:${scope.channelId}/${scope.languageCode.toLowerCase()}`;
 
 /**
- * The call-level checks of the connector port (R13a, R21): a registered source module, at most
- * {@link PRODUCT_SCOPED_WRITE_CELLS_MAX} cells, no (field, scope) twice. Throws
- * `422 VALIDATION_FAILED` naming `source` or `cells`; nothing is written.
- */
-export function assertIntegrationCall(
-  cells: readonly ProductScopedWriteCell[],
-  source: string,
-  isRegisteredModule: (moduleId: string) => boolean,
-): void {
-  if (!SOURCE_SHAPE.test(source) || !isRegisteredModule(source)) {
-    throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The source is not a registered module.', { field: 'source' });
-  }
-  assertIntegrationCells(cells);
-}
-
-/**
  * The call-level checks of every integration write that do not concern its caller: at most
  * {@link PRODUCT_SCOPED_WRITE_CELLS_MAX} cells, each a valid write op, no (field, scope) twice.
- * `catalogProductCommandPort.applyScopedValues` runs these alone (its `source` is the aggregate
- * ports' code, `specs/186-aggregate-ports/` research R-19.3); the deprecated connector port runs
- * them after its registered-module rule.
+ * `catalogProductCommandPort.applyScopedValues` runs these (its `source` is the aggregate ports'
+ * code, `specs/186-aggregate-ports/` research R-19.3; the registered-module rule went with the
+ * removed `catalogProductScopeWritePort` in 0.114.0).
  */
 export function assertIntegrationCells(cells: readonly ProductScopedWriteCell[]): void {
   if (cells.length > PRODUCT_SCOPED_WRITE_CELLS_MAX) {

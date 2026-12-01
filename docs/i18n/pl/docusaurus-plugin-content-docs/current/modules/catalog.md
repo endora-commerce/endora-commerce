@@ -547,11 +547,10 @@ duplikowania produktu, edycji masowej i importu masowego (`catalogBulkImportPort
 jednego zakresu w edytorze zakresów. Kategorie są osobnym agregatem. Modułu `catalog` nie da się
 wyłączyć, więc porty są zawsze dostępne.
 
-**Przestarzałe od 0.113.0**, usuwane w jednym z kolejnych wydań: `catalogProductWritePort` (każdy
-zapis przechodzi do metody tej samej operacji powyżej; `listAttributes` i `listAttributesByFlag`
-do `catalogAttributeReadPort`) oraz `catalogProductScopeWritePort.applyScopes` (do
-`applyScopedValues`, z tymi samymi komórkami i `source`). Do tego czasu oba delegują do nowych
-portów, więc ich wpisy i odmowy się nie zmieniają.
+**Usunięte w 0.114.0**, po wycofaniu w 0.113.0: `catalogProductWritePort` (każdy zapis to metoda
+tej samej operacji powyżej; `listAttributes` i `listAttributesByFlag` należą do
+`catalogAttributeReadPort`) oraz `catalogProductScopeWritePort.applyScopes` (teraz
+`applyScopedValues`, z tymi samymi komórkami i `source`).
 
 ### Akcje dostępne dla hooków
 
@@ -568,7 +567,7 @@ platformy po zatwierdzeniu, co najmniej raz. Sposób działania hooków opisuje 
 | `product.create` | `PRODUCT_HOOKABLE_ACTIONS.create` | `POST /api/v1/admin/catalog/products`, `PUT /api/v1/catalog/products/by-sku/:sku` dla nowego SKU oraz `catalogProductCommandPort.create` |
 | `product.update` | `PRODUCT_HOOKABLE_ACTIONS.update` | `PATCH /api/v1/admin/catalog/products/:id`, `PUT /api/v1/catalog/products/by-sku/:sku` dla istniejącego SKU, `catalogProductCommandPort.update` i `catalogProductCommandPort.setCustomFieldValues` |
 | `product.scoped_values.save` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave` | zapis jednego zakresu w edytorze produktu, `PUT /api/v1/admin/catalog/products/:id/scoped-values` |
-| `product.scoped_values.import` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport` | `catalogProductCommandPort.applyScopedValues`, przestarzałe `catalogProductScopeWritePort.applyScopes` oraz każdy produkt importu produktów |
+| `product.scoped_values.import` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport` | `catalogProductCommandPort.applyScopedValues` oraz każdy produkt importu produktów |
 
 Wszystkie cztery oferują obie fazy. Hook `beforeCommit` dostaje:
 
@@ -608,13 +607,20 @@ Pola edytora produktu to zestaw pól `product` i formularz `product.edit` (`PROD
 `PRODUCT_FORMS.edit` w `@endora-commerce/contracts`). Wdrożenie albo inny moduł może zmienić sposób,
 w jaki formularz pokazuje pole, i zaostrzyć reguły, którym pole podlega, bez zmieniania `catalog`.
 
-Edytor przechodzi na formularz sekcja po sekcji. Dziś przez formularz renderowana jest sekcja
-**Treść** zakładki **Szczegóły** — **Nazwa**, **Klucz URL** i **Opis** — więc nadpisanie jednego z
-tych pól działa tak samo na poziomie globalnym, kanału oraz kanału i języka: nowa etykieta, tekst
-pomocy, nowa pozycja, ukryte pole (**Nazwy** nie można ukryć: produkt musi ją mieć), pole tylko do
-odczytu i pole innego modułu umieszczone obok nich. Pozostałe sekcje pokazują pola tak jak dotąd i
-na razie nie przyjmują nadpisań. Strefa `product.editor.field.after` nadal renderuje się po
-**Nazwie** i **Opisie**, z tymi samymi właściwościami.
+Edytor przechodzi na formularz sekcja po sekcji. Dziś przez formularz renderowane są trzy sekcje
+zakładki **Szczegóły**: **Tożsamość** — **Rodzaj** i **Zestaw atrybutów** — **Treść** — **Nazwa**,
+**Klucz URL** i **Opis** — oraz **Dostępność** — **Status**, **Widoczność** i **Okres publikacji**.
+Nadpisanie jednego z tych pól działa tak samo na poziomie globalnym, kanału oraz kanału i języka:
+nowa etykieta, tekst pomocy, nowa pozycja, ukryte pole (**Nazwy** i **Rodzaju** nie można ukryć:
+produkt musi je mieć), pole tylko do odczytu i pole innego modułu umieszczone obok nich. **Rodzaj**
+jest zawsze tylko do odczytu, więc przyjmuje tylko etykietę, tekst pomocy i pozycję. **SKU** nie jest
+polem formularza: tak jak dotąd jest pierwsze w sekcji **Tożsamość** i nie przyjmuje nadpisań.
+**Rodzaj** i **Zestaw atrybutów** ustawia się tylko na poziomie **Global**, więc na poziomie kanału
+albo kanału i języka pokazują wartość produktu tylko do odczytu, tak jak dotąd, z nową etykietą i bez
+tekstu pomocy. Gdy wszystkie pola sekcji **Dostępność** są ukryte, sekcja nie jest pokazywana.
+Pozostałe sekcje pokazują pola tak jak dotąd i na razie nie przyjmują nadpisań. Strefa
+`product.editor.field.after` nadal renderuje się po **Nazwie**, **Opisie** i **Kategoriach**, z tymi
+samymi właściwościami; sekcje **Tożsamość** i **Dostępność**, tak jak dotąd, nie mają strefy.
 
 **Nazwa**, **Klucz URL** i **Opis** przyjmują też zaostrzoną regułę — krótszą długość maksymalną,
 wzorzec, format — oraz uprawnienie potrzebne operatorowi do ich zmiany. Reguła wiąże każdy zapis
@@ -624,6 +630,16 @@ języka, oraz klucz URL, który dostaje), kopiowanie wartości do innych kanał�
 Zapis, który łamie regułę, jest odrzucany z `422 FIELD_RULE_VIOLATION` i nic nie zostaje zapisane.
 Reguła, która czyni pole wymaganym, wiąże tylko wartość globalną. O uprawnienie pyta się tylko
 osobę, która zmienia pole: zduplikowanie produktu nigdy go nie wymaga.
+
+**Status** również przyjmuje zaostrzoną regułę — mniej dozwolonych wartości, na przykład tylko
+**Nieaktywny** — oraz uprawnienie potrzebne operatorowi do jego zmiany. Reguła wiąże każdy zapis
+statusu: utworzenie i edycję produktu, zapis w edytorze, import, edycję zbiorczą, duplikowanie
+produktu oraz status kanału sprzedaży albo kanału i języka (`PATCH …/products/:id/scopes` oraz
+zbiorczą edycję statusu w kanale, która zapisuje przez niego). Zapis, który łamie regułę, jest
+odrzucany z `422 FIELD_RULE_VIOLATION` i nic z niego nie zostaje zapisane; zapis bez uprawnienia
+jest odrzucany z `403 FIELD_WRITE_FORBIDDEN`. Status ustawiony przed wprowadzeniem reguły pozostaje,
+dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują tylko nadpisania
+prezentacji, podobnie jak **Rodzaj** i **Zestaw atrybutów**.
 
 Pole innego modułu umieszczone w formularzu zapisuje jeden przycisk **Zapisz** edytora, razem z
 pozostałymi zmianami produktu. Jego wartość należy do produktu, a nie do kanału czy języka, więc

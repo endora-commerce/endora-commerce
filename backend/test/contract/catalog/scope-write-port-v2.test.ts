@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   PRODUCT_DESCRIPTION_MAX,
   PRODUCT_NAME_MAX,
-  type CatalogProductScopeWritePort,
+  type CatalogProductCommandPort,
   type ProductScopedWriteCell,
 } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -11,7 +11,8 @@ import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/sco
 
 /**
  * Feature 174, US4 (T077; `contracts/pim-locale-mapping.md` §4, R13a, R21; FR-044, US4 #6) — the
- * connector's scoped write, `catalogProductScopeWritePort.applyScopes` v2:
+ * connector's scoped write v2, `catalogProductCommandPort.applyScopedValues` (it was
+ * `catalogProductScopeWritePort.applyScopes`, removed in 0.114.0):
  *
  * - only the named (field, scope) cells are touched — a Global-only write keeps every operator
  *   override (US4 #6, FR-044);
@@ -23,14 +24,14 @@ import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/sco
  *   `validateScopedWrite` (`required_empty`, `inherit_at_global`), per cell, the rest applied;
  * - every subject id must be the product's (`subject_not_found`), a channel the product's
  *   (`SCOPE_INVALID`), a level the field's (`FIELD_NOT_AT_SCOPE`);
- * - the call is refused whole for an unregistered `source`, more than 2 000 cells or a duplicate
+ * - the call is refused whole for a malformed `source`, more than 2 000 cells or a duplicate
  *   (field, scope);
  * - one audit entry per call (`product.scoped_values.import`, `source` in it), the version bumped,
  *   `product.updated.v1` once; a call that applies nothing audits and bumps nothing;
  * - a URL key goes through the URL-key service in `integration` mode: a held key is reported,
  *   never taken over.
  */
-describe('174 US4 — catalogProductScopeWritePort v2 (T077)', () => {
+describe('174 US4 — the connector scoped write v2 (T077)', () => {
   let h: BackendServerHandle;
   let fx: ScopedValuesFixture;
   let channel: string;
@@ -39,10 +40,9 @@ describe('174 US4 — catalogProductScopeWritePort v2 (T077)', () => {
   let colour: string;
   const SOURCE = 'pim_connector';
 
-  const port = () =>
-    (h.container.cradle as unknown as { catalogProductScopeWritePort: CatalogProductScopeWritePort }).catalogProductScopeWritePort;
+  const port = () => h.container.resolve<CatalogProductCommandPort>('catalogProductCommandPort');
   const apply = (productId: string, cells: ProductScopedWriteCell[], source = SOURCE) =>
-    withSystemScope('174 scope write port v2 test', () => port().applyScopes(productId, { cells }, { source }));
+    withSystemScope('174 scope write port v2 test', () => port().applyScopedValues(productId, { cells }, { source }));
 
   const G = { level: 'global' } as const;
   const C = () => ({ level: 'channel', channelId: channel }) as const;
@@ -220,15 +220,10 @@ describe('174 US4 — catalogProductScopeWritePort v2 (T077)', () => {
     expect((await fx.read(other)).gallery.items[0]!.altText.value).toBe('Alt 0');
   });
 
-  it('refuses the whole call for an unregistered source, more than 2 000 cells or a duplicate cell', async () => {
+  it('refuses the whole call for a malformed source, more than 2 000 cells or a duplicate cell', async () => {
     const id = await fx.product({ channels: [channel] });
     const name = { scope: G, field: 'name', op: set('Never') } as const;
-    await expect(apply(id, [name], 'not_a_module')).rejects.toMatchObject({
-      statusCode: 422,
-      code: 'VALIDATION_FAILED',
-      details: { field: 'source' },
-    });
-    await expect(apply(id, [name], 'Bad Source!')).rejects.toMatchObject({ statusCode: 422, details: { field: 'source' } });
+    await expect(apply(id, [name], 'Bad Source!')).rejects.toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
     const many = Array.from({ length: 2001 }, (_, i) => ({ scope: CL('pl-PL'), field: `attribute:${note}`, op: set(String(i)) }) as const);
     await expect(apply(id, many)).rejects.toMatchObject({ statusCode: 422, details: { field: 'cells' } });
     await expect(apply(id, [name, { ...name, op: set('Twice') }])).rejects.toMatchObject({

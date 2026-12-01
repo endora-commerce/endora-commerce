@@ -353,7 +353,7 @@ export interface OrdersModuleOptions {
   exposeOrderTransitionService?: (service: OrderTransitionService) => void;
   /**
    * Feature 085 — exposes the configured OrderStatusGraphService, so
-   * `orderTransitionPort` reads terminality and edge existence from the same
+   * `orderCommandPort` and `orderReadPort` read terminality and edge existence from the same
    * instance the routes and the transition engine use. It caches the graph
    * in-process and invalidates only on its own writes, so a second instance
    * built beside it would answer from a cache no admin edit ever clears.

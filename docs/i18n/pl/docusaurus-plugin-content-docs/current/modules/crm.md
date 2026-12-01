@@ -2424,7 +2424,6 @@ serwera* niżej). Ich typy eksportuje `@endora-commerce/contracts`.
 | Nazwa w kontenerze | Typ | Co robi |
 | --- | --- | --- |
 | `opportunityReadPort` | `OpportunityReadPort` | `findById(id)`, `findByIds(ids)`, `findByDocument(kind, documentId)`, `listOpenForOrganization(organizationId)` i `search({ q, limit })` (numer lub tytuł, najwyżej 20). Każda zwraca zwykłe wartości `OpportunityRecord` — id, numer, tytuł, organizację, kod i rodzaj statusu, osobę przypisaną, wartość, walutę, daty — albo `null` / pustą listę. `statusName(code, language)` nazywa status tak jak ekrany CRM: jego nazwą w tym języku, a w razie jej braku nazwą domyślną albo kodem. `listNotes({ organizationId?, authorAdminUserId?, createdFrom?, createdBefore?, cursor?, limit })` wypisuje notatki zapisane przy szansach, od najstarszej, stronami po najwyżej 100 — zobacz *Odczyt notatek* niżej. |
-| `opportunityTransitionPort` | `OpportunityTransitionPort` | **Przestarzały od 0.113.0, usuwany w 0.114.0.** `applyStatus({ opportunityId, to, actor, reason? })` wywołuje teraz `opportunityCommandPort.transition(opportunityId, { to, reason })` i zwraca ten sam wynik; przekazany `actor` nie jest już odczytywany. |
 
 ```ts
 import type { OpportunityCommandPort } from '@endora-commerce/contracts';

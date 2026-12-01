@@ -81,7 +81,7 @@ z `{ "op": "empty" }`), pozostaje wartością, gdy konektor wysyła ją wewnątr
 
 ## Co konektor może zapisywać
 
-`catalogProductScopeWritePort` przyjmuje: `name`, `description`, `attribute:<key>` (atrybuty
+Zapis konektora, `catalogProductCommandPort.applyScopedValues`, przyjmuje: `name`, `description`, `attribute:<key>` (atrybuty
 z zestawu atrybutów produktu, sprawdzane według typu wartości i poziomów),
 `gallery:<itemId>:altText`, `attachment:<id>:name` i `:description`, `packagingUnit:<id>:name`,
 `urlKey`, `status` oraz okres publikacji `window`. Status, okres publikacji i klucz URL przechodzą

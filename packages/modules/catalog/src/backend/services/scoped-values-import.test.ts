@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES, type ProductScopedWriteCell } from '@endora-commerce/contracts';
 
-import { assertIntegrationCall } from './scoped-values-import.js';
+import { assertIntegrationCells } from './scoped-values-import.js';
 
 /**
- * Feature 174 (C2/C3 security review warn 2) — the connector port takes `ScopedWriteOp`s from
+ * Feature 174 (C2/C3 security review warn 2) — the connector write takes `ScopedWriteOp`s from
  * untyped callers (a JS or PHP bridge), so the op's shape is checked at runtime: anything but
  * exactly `{ op: 'set', value }`, `{ op: 'empty' }` or `{ op: 'inherit' }` refuses the call,
  * and a bare value (the pre-174 shape) never becomes an inherit that deletes an override.
  */
-describe('assertIntegrationCall — the op shape at runtime', () => {
-  const registered = () => true;
+describe('assertIntegrationCells — the op shape at runtime', () => {
   const cell = (op: unknown): ProductScopedWriteCell =>
     ({ scope: { level: 'global' }, field: 'name', op }) as unknown as ProductScopedWriteCell;
 
@@ -25,7 +24,7 @@ describe('assertIntegrationCall — the op shape at runtime', () => {
     ['the save encoding', { inherit: true }],
     ['an array', ['set', 'x']],
   ])('refuses %s as 422 VALIDATION_FAILED naming the cell', (_label, op) => {
-    const call = () => assertIntegrationCall([cell({ op: 'set', value: 'ok' }), cell(op)].map((c, i) => ({ ...c, field: i === 0 ? 'description' : 'name' })), 'pim_connector', registered);
+    const call = () => assertIntegrationCells([cell({ op: 'set', value: 'ok' }), cell(op)].map((c, i) => ({ ...c, field: i === 0 ? 'description' : 'name' })));
     expect(call).toThrow(expect.objectContaining({ statusCode: 422, code: ERROR_CODES.VALIDATION_FAILED, details: { field: 'cells', index: 1 } }));
   });
 
@@ -35,6 +34,6 @@ describe('assertIntegrationCall — the op shape at runtime', () => {
     ['empty', { op: 'empty' }],
     ['inherit', { op: 'inherit' }],
   ])('accepts %s', (_label, op) => {
-    expect(() => assertIntegrationCall([cell(op)], 'pim_connector', registered)).not.toThrow();
+    expect(() => assertIntegrationCells([cell(op)])).not.toThrow();
   });
 });

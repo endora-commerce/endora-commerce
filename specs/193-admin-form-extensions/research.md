@@ -162,7 +162,9 @@ anything registers, and an overlay module's presence gates it with no extra wiri
   (`override-conflict`).
 - Validation tightenings compose by conjunction. Each one only narrows, so the conjunction is still
   a narrowing. An unsatisfiable pair, such as `minLength > maxLength` or an empty options
-  intersection, is refused as `override-contradiction`.
+  intersection, is refused as `override-contradiction`. *Note (issue #2030):* the refused pairs are
+  those of `contracts/field-rules.md` §1, as #2030 amended it. Several formats or several patterns
+  on one field are not refused; each holds on its own.
 
 **Rationale.** The owner opts each field in, so the owner keeps control of its contract (XV:
 "contract-gated overrides"). Conjunction is safe because no tightening can loosen another, while

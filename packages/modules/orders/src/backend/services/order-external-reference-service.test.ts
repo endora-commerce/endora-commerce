@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { OrderExternalReferenceWrite } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { Order } from '../entities/order.entity.js';
 import { OrderExternalReference } from '../entities/order-external-reference.entity.js';
-import { OrderExternalReferenceService } from './order-external-reference-service.js';
+import { OrderExternalReferenceService, setOrderExternalReference } from './order-external-reference-service.js';
 
 /**
- * Issue #1030 — `orderExternalReferencePort`, held here to its decisions over
- * an in-memory stand-in for the Command's `EntityManager`: what it refuses
- * before any Command runs, what a write records, and that a write changing
- * nothing records nothing. The same port against PostgreSQL, the tenant
- * filter and the real Command Bus is
+ * Issue #1030 — `order.external_reference.set` (the write
+ * `orderCommandPort.setExternalReference` runs) and `orderExternalReferencePort`'s
+ * reads, held here to their decisions over an in-memory stand-in for the
+ * Command's `EntityManager`: what the write refuses before any Command runs,
+ * what it records, and that a write changing nothing records nothing. The same
+ * against PostgreSQL, the tenant filter and the real Command Bus is
  * `backend/test/contract/orders/external-reference-port.test.ts`.
  */
 
@@ -65,7 +67,15 @@ function harness(orders: Array<{ id: string; organizationId: string }> = [{ id: 
       return outcome.result;
     },
   } as unknown as CommandBus;
-  const port = new OrderExternalReferenceService({ emFactory: () => em, commandBus });
+  const reads = new OrderExternalReferenceService({ emFactory: () => em });
+  // The write is `orderCommandPort.setExternalReference`'s Command; the port keeps the reads.
+  const port = {
+    set: (orderId: string, system: string, value: OrderExternalReferenceWrite) =>
+      setOrderExternalReference(commandBus, { orderId, system, value }),
+    get: reads.get.bind(reads),
+    listForOrder: reads.listForOrder.bind(reads),
+    findOrderIds: reads.findOrderIds.bind(reads),
+  };
   return { port, rows, audit, commands };
 }
 
