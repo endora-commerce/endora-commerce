@@ -105,3 +105,129 @@ export function buildJoinRequestConfirmationEmail(input: BuildJoinRequestConfirm
     },
   };
 }
+
+export const JOIN_REQUEST_RECEIVED_EMAIL_CODE = 'organization_join_request_received';
+export const JOIN_REQUEST_APPROVED_EMAIL_CODE = 'organization_join_request_approved';
+export const JOIN_REQUEST_REJECTED_EMAIL_CODE = 'organization_join_request_rejected';
+export const JOIN_REQUEST_EXPIRED_EMAIL_CODE = 'organization_join_request_expired';
+
+function notice(idPrefix: string, subject: Record<'en-US' | 'pl-PL', string>, body: Record<'en-US' | 'pl-PL', { heading: string; text: string[]; cta?: string }>, ctaHref?: string) {
+  const tree = (language: 'en-US' | 'pl-PL') =>
+    simpleEmailBodyTree({
+      idPrefix,
+      heading: body[language].heading,
+      text: body[language].text.join('\n'),
+      ...(body[language].cta && ctaHref ? { ctaLabel: body[language].cta, ctaHref } : {}),
+    });
+  return {
+    defaultSubject: subject as Record<string, string>,
+    defaultContent: { schema_version: 1, languages: { 'en-US': tree('en-US'), 'pl-PL': tree('pl-PL') } } as Record<string, unknown>,
+    languages: LANGS,
+  };
+}
+
+/** To every active Administrator of the target, in their own language, when a request is routed to the company. */
+export const JOIN_REQUEST_RECEIVED_DEFAULT = notice(
+  'join-received',
+  {
+    'en-US': '{{var registrantName}} asks to join your company',
+    'pl-PL': '{{var registrantName}} prosi o dołączenie do Twojej firmy',
+  },
+  {
+    'en-US': {
+      heading: 'A request to join your company',
+      text: [
+        'Hi,',
+        '',
+        '{{var registrantName}} ({{var registrantEmail}}) registered with your company\'s tax ID {{var taxId}} and asks to join it.',
+        'The company name they typed: {{var requestedName}}.',
+        '',
+        'Approve or reject the request before {{var expiresOn}}; after that it expires.',
+      ],
+      cta: 'Review the request',
+    },
+    'pl-PL': {
+      heading: 'Prośba o dołączenie do Twojej firmy',
+      text: [
+        'Witaj,',
+        '',
+        '{{var registrantName}} ({{var registrantEmail}}) zarejestrował(a) się z NIP-em Twojej firmy {{var taxId}} i prosi o dołączenie do niej.',
+        'Wpisana nazwa firmy: {{var requestedName}}.',
+        '',
+        'Zaakceptuj albo odrzuć prośbę przed {{var expiresOn}}; potem wygaśnie.',
+      ],
+      cta: 'Przejrzyj prośbę',
+    },
+  },
+  '{{var reviewUrl}}',
+);
+
+/**
+ * To the registrant. Two variants by `companyName` (`contracts/join-requests.md`
+ * §4): set only when the placement is a branch of the company.
+ */
+export const JOIN_REQUEST_APPROVED_DEFAULT = notice(
+  'join-approved',
+  {
+    'en-US': 'You are now a member of {{var organizationName}}',
+    'pl-PL': 'Jesteś teraz członkiem organizacji {{var organizationName}}',
+  },
+  {
+    'en-US': {
+      heading: 'Your request was approved',
+      text: [
+        'Hi,',
+        '',
+        'You are now a member of {{var organizationName}}{{if companyName}}, part of {{var companyName}}{{/if}}.',
+        '',
+        'Sign in to shop with your company\'s prices and terms.',
+      ],
+    },
+    'pl-PL': {
+      heading: 'Twoja prośba została zaakceptowana',
+      text: [
+        'Witaj,',
+        '',
+        'Jesteś teraz członkiem organizacji {{var organizationName}}{{if companyName}}, należącej do {{var companyName}}{{/if}}.',
+        '',
+        'Zaloguj się, aby kupować z cenami i warunkami swojej firmy.',
+      ],
+    },
+  },
+);
+
+export const JOIN_REQUEST_REJECTED_DEFAULT = notice(
+  'join-rejected',
+  {
+    'en-US': 'Your request to join {{var requestedName}} was rejected',
+    'pl-PL': 'Twoja prośba o dołączenie do {{var requestedName}} została odrzucona',
+  },
+  {
+    'en-US': {
+      heading: 'Your request was rejected',
+      text: ['Hi,', '', 'Your request to join {{var requestedName}} was rejected.', '{{if reason}}Reason: {{var reason}}{{/if}}', '', 'Your account stays open.'],
+    },
+    'pl-PL': {
+      heading: 'Twoja prośba została odrzucona',
+      text: ['Witaj,', '', 'Twoja prośba o dołączenie do {{var requestedName}} została odrzucona.', '{{if reason}}Powód: {{var reason}}{{/if}}', '', 'Twoje konto pozostaje aktywne.'],
+    },
+  },
+);
+
+export const JOIN_REQUEST_EXPIRED_DEFAULT = notice(
+  'join-expired',
+  {
+    'en-US': 'Your request to join {{var requestedName}} has expired',
+    'pl-PL': 'Twoja prośba o dołączenie do {{var requestedName}} wygasła',
+  },
+  {
+    'en-US': {
+      heading: 'Your request has expired',
+      text: ['Hi,', '', 'Nobody decided your request to join {{var requestedName}} in time, so it has expired.'],
+    },
+    'pl-PL': {
+      heading: 'Twoja prośba wygasła',
+      text: ['Witaj,', '', 'Nikt nie rozpatrzył na czas Twojej prośby o dołączenie do {{var requestedName}}, więc wygasła.'],
+    },
+  },
+);

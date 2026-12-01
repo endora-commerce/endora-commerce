@@ -3,9 +3,8 @@ import {
   ERROR_CODES,
   OrganizationCannotTransactError,
   registerOrganizationResponseSchema,
-  type OrganizationReadPort,
 } from '@endora-commerce/contracts';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { SalesChannel, type OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';

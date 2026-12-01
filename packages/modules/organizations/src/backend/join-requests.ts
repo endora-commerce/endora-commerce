@@ -4,8 +4,12 @@ import { z } from 'zod';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
+  ORGANIZATION_HOOKABLE_ACTIONS,
   REGISTRATION_CONFLICT_POLICY_POINT,
+  type AdminNotificationRecordPort,
   type CustomerAccountReadPort,
+  type CustomerNotificationRecordPort,
+  type TransactionalEmailSender,
   type CustomerRolePort,
   type MembershipPort,
   type OrganizationJoinRequestPort,
@@ -17,8 +21,12 @@ import {
   lazyPort,
   type ModuleContext,
   type SalesChannelMembershipPort,
+  type SalesChannelResolutionPort,
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { JoinRequestNotifications } from './services/join-request-notifications.js';
+import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { ORGANIZATIONS_SETTING_CODES } from '../manifest.js';
 import type { JoinRequestSettings } from './commands/join-request-create.command.js';
 import { makeProvisionPersonalOrganizationCommand } from './commands/provision-personal-organization.command.js';
@@ -50,6 +58,8 @@ interface JoinRequestsCradle {
   readonly settingsReadPort: SettingsReadPort;
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
+  readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
+  readonly storefrontBaseUrl: string;
 }
 
 /** The join-request settings' defaults, platform-wide; a value outside its range reads as its default (data-model §2). */
@@ -190,6 +200,75 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
       },
     });
   });
+
+  /**
+   * WP-4 (`contracts/join-requests.md` §4, research R-17) — the notices, from
+   * the `afterCommit` outbox rows of this module's own actions. The drain pins
+   * a handler to the request's target; the registrant is outside it, so each
+   * delivery widens to a named system scope and re-reads the request by id.
+   */
+  const notifications = new JoinRequestNotifications({
+    emFactory: () => cradle().emFactory(),
+    accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+    administratorRoleId: (organizationId) => predefinedRoleIdOn(cradle().emFactory(), organizationId, 'administrator'),
+    sender: () => cradle().transactionalEmailSenderAccessor(),
+    language: async (salesChannelId) => {
+      const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
+      const channel = salesChannelId ? await channels.getById(salesChannelId) : await channels.getSystemDefault();
+      return channel?.defaultLanguage ?? 'en-US';
+    },
+    storefrontOrigin: (salesChannelId) =>
+      createStorefrontOriginResolver(
+        (channelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', channelId, z.string()),
+        cradle().storefrontBaseUrl,
+      )(salesChannelId),
+    // Both owners are switchable and only degrade this module: presence is
+    // asked in front of each port, never caught behind it (D-60).
+    centre: () =>
+      effectiveState.isPresent('customer_notifications')
+        ? lazyPort<CustomerNotificationRecordPort>(ctx, 'customerNotificationRecordPort')
+        : null,
+    bell: () =>
+      effectiveState.isPresent('admin_notifications')
+        ? lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort')
+        : null,
+    log: (message, context) => ctx.log.warn(context, message),
+  });
+  const deliver = (run: () => Promise<void>) => withSystemScope('organizations: tell the parties of a join request', run);
+  ctx.commandHooks([
+    {
+      // A port `create` for a confirmed address is routed at once (R-11): told like a submit.
+      id: 'notify-join-request-created',
+      on: ORGANIZATION_HOOKABLE_ACTIONS.joinRequestCreate,
+      phase: 'afterCommit',
+      handler: ({ data }) => deliver(() => notifications.submitted(data.requestId, data)),
+    },
+    {
+      id: 'notify-join-request-submitted',
+      on: ORGANIZATION_HOOKABLE_ACTIONS.joinRequestSubmit,
+      phase: 'afterCommit',
+      handler: ({ data }) => deliver(() => notifications.submitted(data.requestId, data)),
+    },
+    {
+      id: 'notify-join-request-approved',
+      on: ORGANIZATION_HOOKABLE_ACTIONS.joinRequestApprove,
+      phase: 'afterCommit',
+      handler: ({ data }) => deliver(() => notifications.decided(data.requestId, data)),
+    },
+    {
+      id: 'notify-join-request-rejected',
+      on: ORGANIZATION_HOOKABLE_ACTIONS.joinRequestReject,
+      phase: 'afterCommit',
+      handler: ({ data }) => deliver(() => notifications.decided(data.requestId, data)),
+    },
+    {
+      // FR-038 — the registrant hears their request expired undecided; a withdrawal tells nobody.
+      id: 'notify-join-request-expired',
+      on: ORGANIZATION_HOOKABLE_ACTIONS.joinRequestExpire,
+      phase: 'afterCommit',
+      handler: ({ data }) => deliver(() => notifications.decided(data.requestId, data)),
+    },
+  ] as const);
 
   return {
     registration: {

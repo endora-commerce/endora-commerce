@@ -520,6 +520,17 @@ export const manifest = defineModuleManifest({
         'happening.',
     },
     {
+      moduleId: 'customer_notifications',
+      name: 'customerNotificationRecordPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a registrant gets no entry about their join request\'s decision in the storefront notification centre; the e-mail still goes out',
+      reason:
+        '`specs/191-membership-join-requests/` R-17, FR-053 — the outbox handlers of the approve, reject ' +
+        'and expire Commands write one centre entry for the registrant. They ask `effectiveState.isPresent` ' +
+        'in front of the port and skip the entry without it; nothing in this module fails closed on it.',
+    },
+    {
       moduleId: 'credit_limits',
       name: 'creditLimitReadPort',
       kind: 'refuses-without',
@@ -854,6 +865,46 @@ export const manifest = defineModuleManifest({
         { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'taxId', label: 'Tax ID', sampleValue: 'PL5260001246' },
         { key: 'confirmUrl', label: 'Confirmation link', sampleValue: 'https://shop.example/verify?token=…' },
+      ],
+    },
+    // The notices of `contracts/join-requests.md` §4, sent from the outbox rows.
+    {
+      code: 'organization_join_request_received',
+      name: 'Join request received (company administrators)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'taxId', label: 'Tax ID', sampleValue: 'PL5260001246' },
+        { key: 'registrantName', label: 'Registrant name', sampleValue: 'Jan Kowalski' },
+        { key: 'registrantEmail', label: 'Registrant e-mail', sampleValue: 'jan@example.com' },
+        { key: 'reviewUrl', label: 'Review link', sampleValue: 'https://shop.example/organization/members' },
+        { key: 'expiresOn', label: 'Expiry date', sampleValue: '2026-12-15' },
+      ],
+    },
+    {
+      code: 'organization_join_request_approved',
+      name: 'Join request approved (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'organizationName', label: 'Organization joined', sampleValue: 'Acme Kraków' },
+        { key: 'companyName', label: 'Company it is part of (branch only)', sampleValue: 'Acme Sp. z o.o.' },
+      ],
+    },
+    {
+      code: 'organization_join_request_rejected',
+      name: 'Join request rejected (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'reason', label: 'Rejection reason', sampleValue: 'We could not confirm you work here.' },
+      ],
+    },
+    {
+      code: 'organization_join_request_expired',
+      name: 'Join request expired (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
       ],
     },
   ],

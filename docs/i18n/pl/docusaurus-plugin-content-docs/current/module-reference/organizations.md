@@ -52,6 +52,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `credentials` | nie | contributes-to `configurationTypeRegistry` |
 | `credentials` | nie | degrades-without `credentialsService` — pobieranie danych firmy przy rejestracji nie może korzystać z GUS; polskie wyszukiwania używają wyłącznie Białej listy podatników VAT Ministerstwa Finansów |
 | `credit_limits` | nie | refuses-without `creditLimitReadPort` — wyszukiwanie w strukturze organizacji, która jednostka nadrzędna ma limit kredytowy, jest odrzucane — nie korzysta z niego żaden ekran, bo jedynym wywołującym jest usługa samego tego modułu |
+| `customer_notifications` | nie | degrades-without `customerNotificationRecordPort` — osoba rejestrująca nie dostaje w centrum powiadomień sklepu wpisu o decyzji w sprawie jej prośby o dołączenie; e-mail nadal jest wysyłany |
 | `webhooks` | nie | contributes-to `webhookEventRegistry` |
 
 ## Uprawnienia
@@ -93,6 +94,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `organizations.join_requests.time_zone` | Join requests — time zone of the daily limit | `string` |
 | `organizations.moderation.mode` | Moderation mode for new Organizations | `string` |
 | `organizations.notifications.new_registration_recipients` | New Organization registration — email recipients | `json` |
+| `organizations.registration.conflict_policy` | Registration — a tax ID that already exists | `string` |
 | `organizations.registration.gus_credentials` | Registration — GUS REGON credentials | `credential_ref` |
 | `organizations.registration.registry_lookup_enabled` | Registration — company registry lookup | `boolean` |
 | `organizations.registration.registry_lookup_pl_sources` | Registration — registries for Polish NIPs | `string` |

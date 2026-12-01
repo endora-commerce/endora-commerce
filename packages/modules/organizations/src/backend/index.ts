@@ -162,8 +162,16 @@ import {
 } from './email-templates/transactional-defaults.js';
 import { PASSWORD_RESET_EMAIL_CODE } from './services/password-reset-email.js';
 import {
+  JOIN_REQUEST_APPROVED_DEFAULT,
+  JOIN_REQUEST_APPROVED_EMAIL_CODE,
   JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
   JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT,
+  JOIN_REQUEST_EXPIRED_DEFAULT,
+  JOIN_REQUEST_EXPIRED_EMAIL_CODE,
+  JOIN_REQUEST_RECEIVED_DEFAULT,
+  JOIN_REQUEST_RECEIVED_EMAIL_CODE,
+  JOIN_REQUEST_REJECTED_DEFAULT,
+  JOIN_REQUEST_REJECTED_EMAIL_CODE,
 } from './email-templates/join-request-defaults.js';
 import { registerOrganizationCountryReferences } from './services/organization-country-reference.js';
 import { EmailVerificationToken } from './entities/email-verification-token.entity.js';
@@ -1551,6 +1559,10 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register(PASSWORD_RESET_EMAIL_CODE, PASSWORD_RESET_DEFAULT, 'organizations');
     // `specs/191-membership-join-requests/` `contracts/join-requests.md` §4.
     defaults.register(JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT, 'organizations');
+    defaults.register(JOIN_REQUEST_RECEIVED_EMAIL_CODE, JOIN_REQUEST_RECEIVED_DEFAULT, 'organizations');
+    defaults.register(JOIN_REQUEST_APPROVED_EMAIL_CODE, JOIN_REQUEST_APPROVED_DEFAULT, 'organizations');
+    defaults.register(JOIN_REQUEST_REJECTED_EMAIL_CODE, JOIN_REQUEST_REJECTED_DEFAULT, 'organizations');
+    defaults.register(JOIN_REQUEST_EXPIRED_EMAIL_CODE, JOIN_REQUEST_EXPIRED_DEFAULT, 'organizations');
   });
 
 
