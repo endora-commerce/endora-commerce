@@ -1598,6 +1598,22 @@ blokada, odblokowanie), walidacja VAT, kanały sprzedaży, role i opiekunowie ha
   wystawione już zamówienia, faktury i dokumenty ofert zachowują swój. Weryfikacja numeru
   podatkowego nie zmienia statusu VAT.
 
+## Prośby o dołączenie {#join-requests}
+
+Gdy ustawienie `organizations.registration.conflict_policy` ma wartość `join_request`, osoba
+rejestrująca się z NIP-em istniejącej firmy nie dostaje odmowy. Zamiast tego dostaje konto w
+organizacji prywatnej i **prośbę o dołączenie** do tej firmy. W zależności od
+`organizations.join_requests.decided_by` i stanu firmy decydują Administratorzy firmy w sklepie
+albo operator w kolejce. Zatwierdzenie przenosi konto do firmy albo do oddziału, który może
+wybrać decydujący, przez `customer_account.organization.change` z `membershipPort` z
+`source: 'join_request'`. Prośba jest rekordem firmy docelowej (`@OrgScoped` na
+`organization_id`). Scalenie organizacji przenosi otwarte prośby scalanej organizacji do tej,
+która zostaje, i kieruje je ponownie.
+
+Ustawienia, obie strony procesu, zatwierdzanie do oddziału, kolejkę operatora, powiadomienia,
+punkt polityki, hooki i ścieżki API opisuje
+[przewodnik po prośbach o dołączenie](./organization-join-requests.md).
+
 ## Scalanie zduplikowanych organizacji {#merging-duplicate-organizations}
 
 **Scalenie** oznacza, że dwie organizacje od początku były jedną: duplikat (organizacja

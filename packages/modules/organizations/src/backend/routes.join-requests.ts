@@ -152,11 +152,11 @@ export async function registerJoinRequestRoutes(app: FastifyInstance, deps: Join
               state: { $in: [...DECIDED_STATES] },
               decidedAt: { $gte: new Date(Date.now() - COMPANY_DECIDED_DAYS * DAY_MS) },
             };
-      const [rows, total] = await deps.emFactory().findAndCount(OrganizationJoinRequest, where, {
-        orderBy: query.state === 'pending' ? { createdAt: 'asc', id: 'asc' } : { decidedAt: 'desc', id: 'asc' },
-        limit: query.pageSize,
-        offset: (query.page - 1) * query.pageSize,
-      });
+      const page = { limit: query.pageSize, offset: (query.page - 1) * query.pageSize };
+      const [rows, total] =
+        query.state === 'pending'
+          ? await deps.emFactory().findAndCount(OrganizationJoinRequest, where, { ...page, orderBy: { createdAt: 'asc', id: 'asc' } })
+          : await deps.emFactory().findAndCount(OrganizationJoinRequest, where, { ...page, orderBy: { decidedAt: 'desc', id: 'asc' } });
       const data = await deps.views.company(rows, { language: await request.responseLanguage(), reaches: (id) => orgInScope(id) });
       return { data, meta: { page: query.page, pageSize: query.pageSize, total } };
     },

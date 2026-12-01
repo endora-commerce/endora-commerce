@@ -1662,6 +1662,22 @@ the roles and the sales representatives.
   decides the tax on every order the organization places from then on; orders, invoices and quote
   documents already issued keep theirs. Validating the tax ID does not change the VAT status.
 
+## Join requests {#join-requests}
+
+When the setting `organizations.registration.conflict_policy` is `join_request`, a person who
+registers with the tax ID of an existing company does not get a refusal. Instead, they get an
+account in a personal organization and a **join request** to that company. Depending on
+`organizations.join_requests.decided_by` and the company's state, the company's Administrators
+decide on the storefront or an operator decides in the queue. An approval moves the account
+into the company, or into a branch the decider may choose, through `membershipPort`'s
+`customer_account.organization.change` with `source: 'join_request'`. The request is the
+target company's record (`@OrgScoped` on `organization_id`). An Organization merge moves the
+loser's open requests to the survivor and routes them again.
+
+The settings, both sides of the flow, approving into a branch, the operator's queue, the
+notifications, the policy point, the hooks and the routes are described in the
+[join-request guide](./organization-join-requests.md).
+
 ## Merging duplicate organizations {#merging-duplicate-organizations}
 
 A **merge** declares that two organizations were always one: the duplicate (the *loser*) is
