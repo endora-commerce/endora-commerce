@@ -229,6 +229,7 @@
   "appShell.nav.platformModules": "Modules",
   "appShell.nav.platformApiDescription": "API description",
   "appShell.nav.platformCommandHooks": "Command hooks",
+  "appShell.nav.platformFormExtensions": "Form extensions",
   "appShell.nav.pwa": "PWA",
   "appShell.noRole.description": "Without a role this account cannot open any section of the admin panel. Ask another administrator to assign you a role on the Users screen.",
   "appShell.noRole.title": "Your administrator account has no role",

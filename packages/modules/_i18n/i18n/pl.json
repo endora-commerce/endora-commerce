@@ -229,6 +229,7 @@
   "appShell.nav.platformModules": "Moduły",
   "appShell.nav.platformApiDescription": "Opis API",
   "appShell.nav.platformCommandHooks": "Hooki modułów",
+  "appShell.nav.platformFormExtensions": "Rozszerzenia formularzy",
   "appShell.nav.pwa": "PWA",
   "appShell.noRole.description": "Bez roli to konto nie może otworzyć żadnej sekcji panelu administracyjnego. Poproś innego administratora o przypisanie roli na ekranie Użytkownicy.",
   "appShell.noRole.title": "Twoje konto administratora nie ma przypisanej roli",
