@@ -366,6 +366,36 @@ export { fieldSlotHook, fieldSlotInputInvalid, type FieldSlotHookSpec } from './
  * the root's form registry, resolved as `formRegistry` (WP-L1).
  */
 export type { FormLayoutRegistry, FormLayoutRekey } from './forms/registry.js';
+/**
+ * `specs/188-policy-points/` WP-A — what an owner hands `ctx.policyPoint` and
+ * gets back, what a contributor hands `ctx.policyParticipants`, the trace an
+ * evaluation returns, the participant frame accessor, and the errors a module
+ * may meet at composition or at evaluation (`contracts/policy-points-api.md`
+ * §2). The registry is the host's (`./composition`).
+ */
+export type {
+  PolicyEvaluation,
+  PolicyEvaluator,
+  PolicyParticipantContext,
+  PolicyParticipantEntry,
+  PolicyPointOptions,
+  PolicyTraceEntry,
+} from './policies/types.js';
+export { currentPolicyParticipant, PolicyParticipantWriteError } from './policies/frame.js';
+export {
+  DuplicatePolicyParticipantError,
+  DuplicatePolicyPointError,
+  InvalidPolicyParticipantGrantError,
+  OverrideOnCommutativePointError,
+  PackagePolicyParticipantNotGrantedError,
+  PolicyEvaluationError,
+  PolicyOrderContradictionError,
+  PolicyOrderOnCommutativePointError,
+  PolicyPointNotInManifestError,
+  UndeclaredPolicyParticipantError,
+  UndeclaredPolicyPointError,
+  UnorderedPolicyParticipantsError,
+} from './policies/errors.js';
 export type {
   ColumnExtension,
   ColumnExtensionInput,

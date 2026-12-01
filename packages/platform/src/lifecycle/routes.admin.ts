@@ -11,6 +11,8 @@ import {
   ModuleListResponseSchema,
   apiInterceptorListSchema,
   CommandHookPlanResponseSchema,
+  PolicyPointPlanResponseSchema,
+  type PolicyPointPlanResponse,
   CommandOutboxListQuerySchema,
   CommandOutboxListResponseSchema,
   CommandOutboxRetryParamsSchema,
@@ -33,6 +35,7 @@ import type { CommandBus } from '../commands/index.js';
 import type { ApiInterceptorRegistry } from '../http/interceptors/index.js';
 import type { CommandHookRegistry } from '../commands/hooks/registry.js';
 import type { FormRegistry } from '../kernel/forms/registry.js';
+import type { PolicyRegistry } from '../kernel/policies/registry.js';
 import { subscribeWhenReady, type HandshakeAwareSubscriber } from '../kernel/cache/subscribe-when-ready.js';
 import { enterSystemScope } from '../kernel/scope.js';
 import { listCommandOutbox, makeRetryCommandOutboxCommand } from '../commands/outbox/admin.js';
@@ -387,6 +390,29 @@ export function registerCommandHookAdminRoutes(app: FastifyInstance, deps: Comma
       schema: { response: { 200: CommandHookPlanResponseSchema } },
     },
     async (): Promise<CommandHookPlanResponse> => deps.registry.plan(),
+  );
+}
+
+export interface PolicyPointAdminDeps {
+  registry: PolicyRegistry;
+  requireAdmin: RequireAdminFactory;
+}
+
+/**
+ * `specs/188-policy-points/` FR-015, FR-026 — the read-only plan of policy
+ * points, beside the command-hook plan: every declared point, and every
+ * participant at its `chain` position, with `moduleEnabled` read live, its
+ * origin, and whether a grant admitted it. Participants are shipped module
+ * code, so there is no write surface. Behind `platform.modules.read`.
+ */
+export function registerPolicyPointAdminRoutes(app: FastifyInstance, deps: PolicyPointAdminDeps): void {
+  app.get(
+    '/api/v1/admin/policy-points',
+    {
+      preHandler: deps.requireAdmin('platform.modules.read'),
+      schema: { response: { 200: PolicyPointPlanResponseSchema } },
+    },
+    async (): Promise<PolicyPointPlanResponse> => deps.registry.plan(),
   );
 }
 

@@ -13,6 +13,7 @@
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
+import { refuseWriteInPolicyParticipant } from '../kernel/policies/frame.js';
 
 export interface EventBase {
   eventId: string;
@@ -44,6 +45,8 @@ export class EventBus<Events extends Record<string, EventBase> = Record<string, 
   }
 
   emit<K extends keyof Events & string>(eventName: K, payload: Events[K]): void {
+    // `specs/188-policy-points/` FR-005 — a policy participant decides and never emits.
+    refuseWriteInPolicyParticipant('EventBus.emit');
     const scope = scopeStorage.getStore();
     if (scope) {
       scope.pending.push({ eventName, payload });

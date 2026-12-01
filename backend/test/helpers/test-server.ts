@@ -1449,6 +1449,10 @@ export async function setupBackendServer(
     // `specs/193-admin-form-extensions/` FR-051 — and the field-set override
     // grants, as `composition.ts` passes them.
     formOverrideGrants: divergenceDeclaration.formOverrideGrants,
+    // `specs/188-policy-points/` FR-006, FR-023 — and the policy-point tie-break
+    // and package grants, as `composition.ts` passes them.
+    policyOrder: divergenceDeclaration.policyOrder,
+    policyParticipantGrants: divergenceDeclaration.policyParticipantGrants,
     // Feature 072 (T073) — the real subscriber client only where a test asks for
     // it. One armed subscription per composition, across ~225 files, is how this
     // harness accumulated ~1 GB of retention (task #32); the kit registers an

@@ -66,10 +66,11 @@ function codeOf(relativePath: string): string {
 }
 
 /**
- * The eight routes `App.tsx` declares that belong to no module, in source order,
+ * The nine routes `App.tsx` declares that belong to no module, in source order,
  * each with the reason it is the admin application's own. Issue #859 added the
  * fifth, `/login`; `specs/176-command-hooks-outbox/` P4 the two command-hook tabs;
- * issue #1519 the Profile's Security tab.
+ * issue #1519 the Profile's Security tab; `specs/188-policy-points/` the
+ * policy-point screen.
  *
  * **It was four until feature 134's wave 1**, and losing one is the interesting
  * part rather than a tidy-up. `/settings/dhl-parcel` was a `<Navigate>` to a
@@ -107,6 +108,10 @@ const HOST_ROUTES = [
   // presence may decide it. Kernel resident backing routes, as above.
   '/platform/command-hooks',
   '/platform/command-hooks/outbox',
+  // The policy-point screen (`specs/188-policy-points/` FR-015): a point spans
+  // the module that owns it and every module taking part, so no one module's
+  // presence may decide it. Kernel resident backing route, as above.
+  '/platform/policy-points',
   // The signed-in admin's own profile.
   '/profile',
   // Its Security tab (issue #1519). The destination is the host's: the host
@@ -117,7 +122,7 @@ const HOST_ROUTES = [
 ];
 
 /**
- * The five `AppShell.tsx` destinations that belong to no module, in source
+ * The six `AppShell.tsx` destinations that belong to no module, in source
  * order — which is `NAV`'s two sections and then `PALETTE_ITEMS`.
  */
 const HOST_NAV = [
@@ -129,6 +134,8 @@ const HOST_NAV = [
   // The command-hook screen, in the `platform` section, for the reason its
   // routes are the host's above.
   '/platform/command-hooks',
+  // The policy-point screen, beside it, for the same reason (188 FR-015).
+  '/platform/policy-points',
   // The API description, in the `platform` section, for the reason its route
   // is the host's above — last in source order since issue #1519, matching its
   // weight, which puts it at the end of the section.
@@ -141,7 +148,7 @@ const HOST_NAV = [
 ];
 
 describe('SC-007 — the admin application declares its own registrations and no module’s', () => {
-  it('declares exactly the eight host routes, and those eight', () => {
+  it('declares exactly the nine host routes, and those nine', () => {
     const app = codeOf('../packages/admin-shell/src/App.tsx');
     // Every `<Route` the host declares with a **literal** destination: `index`,
     // or a `path="…"` string. Three `<Route` elements in that file are not
@@ -166,7 +173,7 @@ describe('SC-007 — the admin application declares its own registrations and no
     expect(declared).toContain('*');
   });
 
-  it('declares exactly the five host nav entries, and those five', () => {
+  it('declares exactly the six host nav entries, and those six', () => {
     const shell = codeOf('../packages/admin-shell/src/components/AppShell.tsx');
     // `module: null` is the shell's own attribution for a destination no module
     // owns. It is read here rather than counted blind: the `to` beside each one

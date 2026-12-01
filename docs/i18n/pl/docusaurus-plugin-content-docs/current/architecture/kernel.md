@@ -409,6 +409,70 @@ pominął status, bez wcześniejszej zmiany zasady. To, co operator traci, wył�
 opisano tam, gdzie trzeba — każdy moduł zamyka swój katalog we własnym punkcie rozszerzenia, a
 `orders` deklaruje zdanie, które wyświetli okno potwierdzenia.
 
+## Punkty decyzyjne {#policy-points}
+
+**Punkt decyzyjny** (policy point) to decyzja, której właścicielem jest jeden moduł i w której
+biorą udział inne moduły (`specs/188-policy-points/`). Właściciel ją deklaruje; każdy *uczestnik*
+zwraca werdykt; właściciel łączy werdykty i stosuje decyzję własnym poleceniem. Uczestnik decyduje
+i nigdy niczego nie zapisuje. To
+[stopień 3b drabiny dostosowań](./customisation-ladder.md#3b--a-declared-policy-point).
+
+**Właściciel.** Opublikuj referencję punktu z `@endora-commerce/contracts` przez
+`definePolicyPoint({ id, combiner, input, verdict, decision?, combine?, budgetMs?,
+onParticipantFailure?, defaultReasonCodes })`. Identyfikator ma postać
+`<id twojego modułu>.<nazwaCamelCase>`. Wpisz go do manifestu jako
+`policyPoints: [toPolicyPointDeclaration(ref)]` i powiąż regułę domyślną w `registerModule`:
+
+```ts
+const moderation = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
+  default: async (input) => ({ verdict: 'hold', reasonCode: 'mode_manual' }),
+  validate: (decision) => undefined, // your invariants; return a message to refuse
+});
+// later — from a subscriber, a route, a worker — under a tenant context:
+const { decision, trace } = await moderation.evaluate(input);
+```
+
+- **`chain`** uruchamia najpierw twoją regułę domyślną, potem każdego uczestnika z poprzednim
+  werdyktem; decyzją jest ostatni werdykt. **`commutative`** ocenia każdego uczestnika niezależnie i
+  przekazuje twojej funkcji `combine` ich wyniki posortowane po module i identyfikatorze uczestnika,
+  więc nie może ona zależeć od kolejności — udowodnij to przez `expectCommutativeCombine` z
+  `@endora-commerce/test-kit/policies`.
+- Każdy werdykt jest sprawdzany schematem werdyktu, a jego `reasonCode` — z kodami zadeklarowanymi
+  przez uczestnika. Uczestnik, który rzuci wyjątek, przekroczy limit czasu (domyślnie 500 ms, od 1
+  do 10 000 ms), zwróci nieprawidłowy werdykt albo wywoła `CommandBus.run` lub `EventBus.emit`, jest
+  nieudany. Z `onParticipantFailure` punkt podstawia za niego twój werdykt; bez tego działa
+  **bezpiecznie przy błędzie**: `evaluate` odrzuca z `PolicyEvaluationError`
+  (`POLICY_EVALUATION_FAILED`), gdy wszyscy uczestnicy się zakończą.
+- Ślad ma jeden wpis na uczestnika — zdecydował, pominięty, bo jego moduł jest wyłączony, albo
+  nieudany i w jaki sposób — z werdyktem, czasem trwania i pochodzeniem. Zapisz z niego to, czego
+  potrzebujesz; platforma niczego nie przechowuje.
+
+**Uczestnik.** Zadeklaruj każdy udział w `policyContributions` swojego manifestu — punkt,
+identyfikator, kody powodów, które może zwracać, `overrides: true`, jeśli uczestnik punktu `chain`
+zastępuje poprzedni werdykt zamiast go doprecyzowywać, oraz uzasadnienie — i zarejestruj go przez
+`ctx.policyParticipants`. Deklaracja i rejestracja muszą sobie odpowiadać jeden do jednego. Udział w
+punkcie, którego nie deklaruje żaden skomponowany moduł, jest odrzucany przy starcie, a
+`check:port-dependencies` zgłasza go (`unowned-policy-point`), gdy nie deklaruje go żaden manifest w
+drzewie. Przetłumacz każdy kod powodu pod kluczem `<id punktu>.reason.<kod>` we własnych pakietach
+tłumaczeń i dołącz testy `expectPolicyParticipantConformance`.
+
+**Zaufanie i kolejność.** Uczestnicy o pochodzeniu `core` i `deployment` są przyjmowani.
+Zainstalowany pakiet zewnętrzny jest przyjmowany tylko dla punktu, który wdrożenie przyzna mu w
+`divergence.ts` (`policyParticipantGrants`, dopasowanie po identyfikatorze modułu i nazwie
+zainstalowanego pakietu); bez tego kompozycja odmawia (`PackagePolicyParticipantNotGrantedError`), a
+wpis, który niczego nie opisuje, też zatrzymuje start (`InvalidPolicyParticipantGrantError`).
+Dopuszczenie nie zmienia pochodzenia: pakiet nadal nie może dekorować, a poza tym punktem nic go nie
+odczytuje. W punkcie `chain` uczestnicy działają warstwami pochodzenia — rdzeń, potem pakiety, potem
+wdrożenie — a w obrębie warstwy według grafu zależności, z `policyOrder` w `divergence.ts` jako
+rozstrzygnięciem remisu; dwaj uczestnicy, których nic nie porządkuje, zatrzymują kompozycję
+(`UnorderedPolicyParticipantsError`).
+
+**Jak to zobaczyć.** `GET /api/v1/admin/policy-points` i ekran *Punkty decyzyjne* (za uprawnieniem
+`platform.modules.read`, dostępny z palety poleceń) wymieniają każdy punkt i uczestnika z pozycją,
+pochodzeniem, dopuszczeniem, bieżącą obecnością i zaobserwowanym nadpisaniem; log startowy zawiera
+`kernel.policies`; `module:status <id>` wypisuje punkty, które moduł deklaruje i w których bierze
+udział.
+
 ## Rejestr skutków wyłączenia
 
 Odmowa w chwili przełączenia modułu w cyklu życia zmienia się w świadome potwierdzenie, więc
