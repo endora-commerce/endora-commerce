@@ -965,6 +965,9 @@ export const manifest = defineModuleManifest({
    * manifest lists here.
    */
   buyerSelfServiceActions: ['organization.register'],
+  // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
+  // Commands that write the organization set and are never hookable (D-300.27).
+  ruleCheckActions: ['organization.merge.finalize', 'organization.personal.provision', 'organization.update'],
   /**
    * `specs/193-admin-form-extensions/` WP-E1 (FR-001, FR-080) — the first
    * adopter. The organization field set, whose writers the backend registers

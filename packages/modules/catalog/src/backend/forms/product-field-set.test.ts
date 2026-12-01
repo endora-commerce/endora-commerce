@@ -499,6 +499,20 @@ describe('the writers WP-P2 registers (T110, D-300.35, D-300.50, R-27.1)', () =>
   });
 });
 
+describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
+  it('lists exactly the rule-check-only writers this module registers', () => {
+    const ruleCheckOnly = productFieldSetRegistration.writers.filter((writer) => writer.ruleCheckOnly === true).map((writer) => writer.on.action);
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([
+      'product.bulk_update.item',
+      'product.duplicate',
+      'product.scoped_values.copy_to_channels',
+      'product.scopes.update',
+      'product.url_keys.update',
+    ]);
+  });
+});
+
 describe('the writer WP-P3 registers (T112, D-300.35, D-300.36, R-27.2)', () => {
   const writer = productFieldSetRegistration.writers.find((candidate) => candidate.on.action === 'product.scopes.update')!;
 
