@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOTP, Secret } from 'otpauth';
 import {
   SESSION_COOKIE_NAME,
-  type CustomerAccountMemberWritePort,
+  type CustomerAccountCommandPort,
   type CustomerPasswordResetPort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
@@ -118,9 +118,9 @@ describe('customer password change and reset — sessions, reset tokens, pending
     h = await setupBackendServer();
     const members = (
       h.container.cradle as unknown as {
-        customerAccountMemberWritePort: CustomerAccountMemberWritePort;
+        customerAccountCommandPort: CustomerAccountCommandPort;
       }
-    ).customerAccountMemberWritePort;
+    ).customerAccountCommandPort;
     const created = await members.create({
       organizationId: TEST_ORGANIZATION_ID,
       email: EMAIL,

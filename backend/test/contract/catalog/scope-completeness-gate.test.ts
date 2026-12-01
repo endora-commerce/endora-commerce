@@ -2,8 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import {
   ERROR_CODES,
-  type CatalogProductScopeWritePort,
-  type CatalogProductWritePort,
+  type CatalogProductCommandPort,
   type ScopeOverviewResponse,
 } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -24,7 +23,7 @@ import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/sco
  *   PATCH — with nothing saved;
  * - bulk status, global and scoped, changes the passing products and skips the
  *   failing ones as `completeness_gate` (US6 #4);
- * - the integration ports (`catalogProductScopeWritePort`, `catalogProductWritePort`)
+ * - the integration writes (`catalogProductCommandPort.applyScopedValues` and `.update`)
  *   are never gated (A-6);
  * - M3 → A: joining a channel, a channel gaining a language, a window-only and an
  *   audience-only scopes PATCH, Archive and Restore never fire it, even in `refuse` —
@@ -296,7 +295,7 @@ describe('completeness gate (spec 163, T078)', () => {
       await setMode('refuse');
       const scoped = await product('port-scope');
       await asSystem(() =>
-        port<CatalogProductScopeWritePort>('catalogProductScopeWritePort').applyScopes(
+        port<CatalogProductCommandPort>('catalogProductCommandPort').applyScopedValues(
           scoped,
           { cells: [{ scope: { level: 'channel', channelId: b2c.id }, field: 'status', op: { op: 'set', value: 'active' } }] },
           { source: 'pim_connector' },
@@ -304,7 +303,7 @@ describe('completeness gate (spec 163, T078)', () => {
       );
       expect(await channelRow(scoped, b2c.id)).toBe('active');
       const global = await product('port-global');
-      await asSystem(() => port<CatalogProductWritePort>('catalogProductWritePort').updateProduct(global, { status: 'active' }));
+      await asSystem(() => port<CatalogProductCommandPort>('catalogProductCommandPort').update(global, { status: 'active' }));
       expect((await status(global)).status).toBe('active');
     });
 

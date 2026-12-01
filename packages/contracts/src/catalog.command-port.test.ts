@@ -10,7 +10,6 @@ import type {
   CatalogProductRecord,
   CatalogProductUpdateInput,
   CatalogProductVariantRecord,
-  CatalogProductWritePort,
   CreateAttributeRequest,
   CreateProductRequest,
   UpdateProductRequest,
@@ -73,9 +72,9 @@ describe('CatalogAttributeCommandPort (186 US6)', () => {
     >();
   });
 
-  it('keeps the deprecated port’s option inputs, now named', () => {
-    expectTypeOf<Parameters<CatalogProductWritePort['addAttributeOption']>[1]>().toEqualTypeOf<CatalogAttributeOptionCreateInput>();
-    expectTypeOf<Parameters<CatalogProductWritePort['patchAttributeOption']>[1]>().toEqualTypeOf<CatalogAttributeOptionPatch>();
+  it('takes the named option inputs', () => {
+    expectTypeOf<Parameters<CatalogAttributeCommandPort['addOption']>[1]>().toEqualTypeOf<CatalogAttributeOptionCreateInput>();
+    expectTypeOf<Parameters<CatalogAttributeCommandPort['updateOption']>[1]>().toEqualTypeOf<CatalogAttributeOptionPatch>();
     expectTypeOf<CatalogAttributeCommandPort['addOption']>().returns.resolves.toEqualTypeOf<CatalogAttributeOptionResult>();
   });
 });

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, productPath, type CatalogProductScopeWritePort } from '@endora-commerce/contracts';
+import { ERROR_CODES, productPath, type CatalogProductCommandPort } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ADMIN, scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
@@ -96,8 +96,8 @@ describe('174 US2 — URL keys at G, C and C×L (T030)', () => {
     ]);
 
     // The connector port reports the redirect holder and writes nothing (no takeover, ever).
-    const port = (h.container.cradle as unknown as { catalogProductScopeWritePort: CatalogProductScopeWritePort }).catalogProductScopeWritePort;
-    const viaPort = await port.applyScopes(
+    const port = h.container.resolve<CatalogProductCommandPort>('catalogProductCommandPort');
+    const viaPort = await port.applyScopedValues(
       p2,
       { cells: [{ scope: { level: 'channel_language', channelId: channel, languageCode: 'pl-PL' }, field: 'urlKey', op: { op: 'set', value: key('old') } }] },
       { source: 'pim_connector' },

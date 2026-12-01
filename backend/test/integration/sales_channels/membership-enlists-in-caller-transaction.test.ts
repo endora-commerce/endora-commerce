@@ -118,7 +118,7 @@ describe('the membership writer enlists in the caller’s transaction (#1926)', 
   });
 
   it('standalone registration (a plain transaction): the drop sees the committed binding and precedes the event', async () => {
-    const port = h.container.cradle['customerAccountLifecycleWritePort'] as {
+    const port = h.container.cradle['customerAccountCommandPort'] as {
       createStandalone(input: {
         email: string;
         password: string;

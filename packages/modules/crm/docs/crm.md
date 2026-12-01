@@ -2326,7 +2326,6 @@ classes: `opportunityReadPort` to read, and `opportunityCommandPort` to write
 | Container name | Type | What it does |
 | --- | --- | --- |
 | `opportunityReadPort` | `OpportunityReadPort` | `findById(id)`, `findByIds(ids)`, `findByDocument(kind, documentId)`, `listOpenForOrganization(organizationId)` and `search({ q, limit })` (number or title, at most 20). Each answers plain `OpportunityRecord` values — id, number, title, organization, status code and kind, assignee, value, currency, dates — or `null` / an empty list. `statusName(code, language)` names a status as CRM's screens do: its name in that language, else its default name, else the code. `listNotes({ organizationId?, authorAdminUserId?, createdFrom?, createdBefore?, cursor?, limit })` lists the notes written on opportunities, oldest first, a page of at most 100 at a time — see *Reading notes* below. |
-| `opportunityTransitionPort` | `OpportunityTransitionPort` | **Deprecated since 0.113.0, removed in 0.114.0.** `applyStatus({ opportunityId, to, actor, reason? })` now runs `opportunityCommandPort.transition(opportunityId, { to, reason })` and answers the same outcome; the `actor` you pass is no longer read. |
 
 ```ts
 import type { OpportunityCommandPort } from '@endora-commerce/contracts';

@@ -1282,35 +1282,6 @@ export const NewContextTaskSchema = z
 export type NewContextTask = z.input<typeof NewContextTaskSchema>;
 
 /**
- * Container name: `taskWritePort`. Owner: `tasks`.
- *
- * Creating and deleting Tasks from another module.
- *
- * `createMany` runs one `tasks.task.create` Command per Task under the ambient
- * actor, at most {@link TASK_WRITE_PORT_BATCH_MAX} per call; the context's type
- * must be registered by a present module. New Tasks start in the workflow's
- * initial status and are published, never drafts. A `sourceKey` already present
- * in the context is skipped and its existing id returned, in input order (R-19).
- * **Call it after your own commit** — the implementation obtains its own
- * EntityManager (163 R-8).
- *
- * **Owner off:** the seam fails closed — resolving this port throws
- * `ModuleDisabledError`. A consumer must not wrap the call in a bare `catch`.
- */
-export interface TaskWritePort {
-  /**
-   * @deprecated since 0.113.0; use {@link TaskCommandPort.createMany} instead.
-   */
-  createMany(input: { context: TaskContext; tasks: NewContextTask[] }): Promise<{ ids: string[] }>;
-  /**
-   * Every Task of one context — used when the context's record is deleted.
-   *
-   * @deprecated since 0.113.0; use {@link TaskCommandPort.deleteInContext} instead.
-   */
-  deleteInContext(q: { contextType: string; contextId: string }): Promise<{ deleted: number }>;
-}
-
-/**
  * What `TaskCommandPort.update` may change — the fields the admin `PATCH`
  * writes in `tasks.task.update`: the title, the description, the due date and
  * time, the start date and the context (`specs/186-aggregate-ports/` R-23.1).

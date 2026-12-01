@@ -8,7 +8,6 @@ import type {
   CustomFieldValuePort,
   CustomerAccountMemberCommandPort,
   CustomerAccountCommandPort,
-  CustomerAccountMemberWritePort,
   CustomerAccountReadPort,
   CustomerAuthPort,
   CustomerPasswordResetPort,
@@ -71,12 +70,11 @@ export interface OrganizationsModuleOptions {
   passwordResetService: CustomerPasswordResetPort;
   customerRoleService: CustomerRolePort;
   /**
-   * `customer_accounts`' published read and member write (feature 075, Phase
-   * C). Registration, invitation accept, the member panel, `GET /me` and the
-   * Org-Admin gate all reached this module's entity directly before the cut.
+   * `customer_accounts`' published read (feature 075, Phase C). Registration,
+   * invitation accept, the member panel, `GET /me` and the Org-Admin gate all
+   * reached this module's entity directly before the cut.
    */
   customerAccountRead: CustomerAccountReadPort;
-  customerAccountWrite: CustomerAccountMemberWritePort;
   /**
    * `customer_accounts`' account creation as a Command factory
    * (`specs/176-command-hooks-outbox/` FR-002): registration's first account
@@ -86,7 +84,9 @@ export interface OrganizationsModuleOptions {
   /**
    * `specs/186-aggregate-ports/` US3 (issue #1822) — the CustomerAccount
    * aggregate port the operator's member panel runs its writes through: create,
-   * role, roll-up, profile, removal and the break-glass recovery.
+   * role, roll-up, profile, removal and the break-glass recovery — and, since
+   * `customerAccountMemberWritePort` lost them in 0.114.0, the invitation
+   * accept's account and the e-mail verification stamp.
    */
   customerAccountCommandPort: CustomerAccountCommandPort;
   /**
@@ -269,7 +269,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     const latestTokenByEmail = new Map<string, string>();
     const accountPorts = {
       read: options.customerAccountRead,
-      write: options.customerAccountWrite,
+      write: options.customerAccountCommandPort,
     };
     // `specs/176-command-hooks-outbox/` — registration is one
     // `organization.register` Command; the first account is its child.

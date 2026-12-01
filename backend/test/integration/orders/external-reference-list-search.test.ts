@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ORDER_EXTERNAL_REFERENCE_PORT, type OrderExternalReferencePort } from '@endora-commerce/contracts';
+import type { OrderCommandPort } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -47,11 +47,11 @@ describe('admin orders list — search by external reference (issue #1030)', () 
     erpOrderId = (await seedCrmOrder(em)).id;
     wmsOrderId = (await seedCrmOrder(em)).id;
     plainOrderId = (await seedCrmOrder(em)).id;
-    const port = h.container.resolve<OrderExternalReferencePort>(ORDER_EXTERNAL_REFERENCE_PORT);
+    const port = h.container.resolve<OrderCommandPort>('orderCommandPort');
     await enterSystemScope('test: connectors record their references', async () => {
-      await port.set(erpOrderId, 'erp_connector', { state: 'synced', reference: `ZS/${RUN}/1042` });
-      await port.set(wmsOrderId, 'wms_connector', { state: 'synced', reference: `WMS-${RUN}-7` });
-      await port.set(plainOrderId, 'erp_connector', { state: 'error', message: `Order ZS/${RUN}/1042 refused` });
+      await port.setExternalReference(erpOrderId, 'erp_connector', { state: 'synced', reference: `ZS/${RUN}/1042` });
+      await port.setExternalReference(wmsOrderId, 'wms_connector', { state: 'synced', reference: `WMS-${RUN}-7` });
+      await port.setExternalReference(plainOrderId, 'erp_connector', { state: 'error', message: `Order ZS/${RUN}/1042 refused` });
     });
   });
 

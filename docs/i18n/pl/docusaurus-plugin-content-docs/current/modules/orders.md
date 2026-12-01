@@ -1052,8 +1052,7 @@ eksportowana jako `ORDER_EXTERNAL_REFERENCE_PORT`). Oba rozwiązuj przy każdym 
 
 - `setExternalReference` tworzy lub aktualizuje wpis systemu. Pominięty `reference` zachowuje
   zapisany numer, a `null` go czyści; pominięty `message` oznacza brak komunikatu, więc zgłoszenie
-  `synced` po `error` nie zostawia starego odrzucenia. `orderExternalReferencePort.set(orderId,
-  system, value)` robi to samo i jest przestarzałe od wersji 0.113.0.
+  `synced` po `error` nie zostawia starego odrzucenia.
 - `get(orderId, system)` i `listForOrder(orderId)` odczytują wpisy, a
   `findOrderIds(system, reference)` znajduje zamówienia o dokładnie tym numerze — zwykle jedno.
 
@@ -1143,22 +1142,6 @@ w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPayme
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
 
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
-
-### Przestarzałe: `orderTransitionPort` i `orderExternalReferencePort.set`
-
-Przestarzałe od wersji 0.113.0; zostaną usunięte w jednym z kolejnych wydań. Do tego czasu każde
-deleguje do swojego zamiennika, więc zapisuje te same wpisy i zwraca te same wyniki i odmowy co
-wcześniej:
-
-| Przestarzałe wywołanie | Zamiast tego |
-| --- | --- |
-| `orderTransitionPort.applyStatus({ orderId, to, actor, reason })` | `orderCommandPort.applyStatus(orderId, { to, reason }, { source })` |
-| `orderTransitionPort.isTerminal(orderId)` | `orderReadPort.isTerminal(orderId)` |
-| `orderExternalReferencePort.set(orderId, system, value)` | `orderCommandPort.setExternalReference(orderId, system, value)` |
-
-Przestarzałe `applyStatus` nie bierze już aktora z danych wejściowych: wpis audytu wskazuje aktora
-z otoczenia, jak każdy inny zapis, a `source` przekazanego aktora (`payment`, `shipment`, …) jest
-zapisywany jako `source` wpisu. Odczyty `orderExternalReferencePort` zostają.
 
 ## Punkty rozszerzenia
 

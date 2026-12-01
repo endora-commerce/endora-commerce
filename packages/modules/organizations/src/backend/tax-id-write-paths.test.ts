@@ -72,8 +72,6 @@ describe('the writes of organizations.tax_id and path', () => {
     expect(callers.map((path) => relative(BACKEND, path)).sort()).toEqual([
       'merge/organization-merge-host.ts',
       'routes.admin.ts',
-      // `organization-write-port.ts` delegates to the command port since
-      // `specs/186-aggregate-ports/` T031 and names no factory.
       'services/organization-command-port.ts',
       'services/registration-service.ts',
     ]);

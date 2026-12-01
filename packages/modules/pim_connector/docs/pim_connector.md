@@ -79,7 +79,7 @@ cell. A value whose shape looks like an operation (for example a custom field ho
 
 ## What a connector may write
 
-The `catalogProductScopeWritePort` accepts: `name`, `description`, `attribute:<key>` (attributes
+The connector write, `catalogProductCommandPort.applyScopedValues`, accepts: `name`, `description`, `attribute:<key>` (attributes
 of the product's attribute set, checked against their value type and levels),
 `gallery:<itemId>:altText`, `attachment:<id>:name` and `:description`, `packagingUnit:<id>:name`,
 `urlKey`, `status` and the publication `window`. Status, window and URL key go through the same
