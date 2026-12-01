@@ -140,8 +140,9 @@ order is deterministic: the core fields in their declared order after overrides,
 each anchor by weight, module id and key. Two modules on one anchor, position and weight are
 ordered by that tie-break and reported as the warning `ambiguous-slot-order`. A slot may anchor on
 a core key, a section, or a slot of its own module, never on another module's slot.
-`requiredPermission` hides the slot from an admin who lacks it; `visibleWhen` shows it only while
-a condition holds.
+`requiredPermission` hides the slot from an admin who lacks it, and so does `readPermission`, the
+code your module's admin reads are served under; `visibleWhen` shows it only while a condition
+holds.
 
 **The server half** is a `beforeCommit` hook on the host's writers, which the platform builds for
 you with `fieldSlotHook` (`@endora-commerce/platform/kernel`):
@@ -599,8 +600,17 @@ from changing a value, use a **write permission**.
 - **API keys and the system.** A bound API key that changes a field with a write permission is
   refused, because its scopes do not reach the Command yet. The system — a worker, an import, an
   integration callback — is not subject to write permissions; tightened validation still binds it.
-- **Reading is not restricted per field.** A field set has no per-field read permission; what an
-  admin may read is decided by the host's own routes.
+- **Reading a slot module's values.** A core field has no read permission of its own; what an admin
+  may read of the record is decided by the host's own routes. A slot module's values can be
+  guarded: a module whose `adminReads` loader or columns name a `readPermission` is served under
+  `extensions.<moduleId>` only to an admin who holds it, and the key is absent for anyone else
+  ([Guarding the reads with a permission](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
+  Give each of the module's slot contributions the same `readPermission`, so the form leaves the
+  slot out for that admin instead of rendering an empty value a save could overwrite.
+- **Pair `readPermission` with a `writePermission`.** `readPermission` gates reading only: an admin
+  who lacks it can still write the slot through the API. When nobody without the read code should
+  change the value, give the slot the same code (or a stronger one) as its `writePermission` and in
+  `fieldSlotHook`'s `writePermissions`.
 
 The permission codes this mechanism uses:
 

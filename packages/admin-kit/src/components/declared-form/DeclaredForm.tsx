@@ -392,10 +392,16 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     (slot) => slot.fieldSet === fieldSet.id && (slot.forms === undefined || slot.forms.includes(form.id)),
   );
   // Presence and permission decided before any chunk is loaded (as `useAdminZone`).
+  // Issue #2078 — a slot whose module's admin reads need a `readPermission` the
+  // operator lacks is left out, as one gated by `requiredPermission` is: the
+  // platform omits that module's key for them, so the slot could only show an
+  // empty value whose save would overwrite the stored one. Left out, it is
+  // neither read (`extensionModules`) nor submitted.
   const slots = formSlots.filter(
     (slot) =>
       discarded.has(wireOf(slot)) ||
       (!dropped.has(slot.module) &&
+        (slot.readPermission === undefined || hasPermission(slot.readPermission)) &&
         isVisible({ module: slot.module, ...(slot.requiredPermission === undefined ? {} : { requiredPermission: slot.requiredPermission }) })),
   );
   const slotByWire = new Map(slots.map((slot) => [wireOf(slot), slot]));

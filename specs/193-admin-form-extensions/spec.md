@@ -620,6 +620,15 @@ alternatives are in R-31.
   follow-up (T143) that waits for #2048. On `PROJECT_CHANGED`, its slot save re-reads the detail
   with `?extensions=` and keeps the draft. FR-080 requires `project.edit` in the same release, so
   T143 blocks the release, not WP-E2's merge (R-31.4).
+- **D-300.69** *(architect ruling, raised by issue #2078)*: Extends D-300.23. The loader registry
+  has two column readers. `columnExtensions` stays L4's reader, asked only for an `adminReads`
+  loader, and both composition roots pass the refusing `recordedSchemaExtensions`, so the
+  composition-level test of D-300.23 stands. `columnReadPermissions` is the only reader of L6's
+  column half (`undeclared-read-permission` on a D2 column's `readPermission`), read at seal.
+  `composeApp`, which configures its ORM before it composes, passes the refusing reader.
+  `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
+  recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
+  configured, before it opens, so nothing can be recorded later and "none" is true there.
 
 ### Phase 10 architect ruling *(D-300.68, 2026-12-01, raised by WP-F)*
 

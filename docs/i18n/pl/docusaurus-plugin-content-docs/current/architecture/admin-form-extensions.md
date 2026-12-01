@@ -143,8 +143,9 @@ sloty przy każdym punkcie zaczepienia według wagi, identyfikatora modułu i kl
 tym samym punkcie zaczepienia, pozycji i wadze są porządkowane tą regułą rozstrzygania i zgłaszane
 jako ostrzeżenie `ambiguous-slot-order`. Slot może zaczepić się o klucz rdzenia, sekcję albo slot
 własnego modułu, nigdy o slot innego modułu. `requiredPermission` ukrywa slot przed
-administratorem, który tego uprawnienia nie ma; `visibleWhen` pokazuje go tylko, gdy warunek jest
-spełniony.
+administratorem, który tego uprawnienia nie ma, podobnie jak `readPermission`, czyli kod, pod
+którym udostępniane są odczyty panelu twojego modułu; `visibleWhen` pokazuje go tylko, gdy warunek
+jest spełniony.
 
 **Część serwerowa** to hook `beforeCommit` na zapisujących gospodarza, który platforma buduje za
 ciebie funkcją `fieldSlotHook` (`@endora-commerce/platform/kernel`):
@@ -611,8 +612,18 @@ zapisu**.
 - **Klucze API i system.** Powiązany klucz API, który zmienia pole z uprawnieniem zapisu, jest
   odrzucany, bo jego zakresy nie docierają jeszcze do polecenia. System — worker, import, wywołanie
   zwrotne integracji — nie podlega uprawnieniom zapisu; zaostrzona walidacja nadal go wiąże.
-- **Odczyt nie jest ograniczany per pole.** Zestaw pól nie ma uprawnienia odczytu dla pojedynczego
-  pola; to, co administrator może odczytać, rozstrzygają trasy samego gospodarza.
+- **Odczyt wartości modułu slotu.** Pole rdzenia nie ma własnego uprawnienia odczytu; to, co
+  administrator może odczytać z rekordu, rozstrzygają trasy samego gospodarza. Wartości modułu slotu
+  można chronić: moduł, którego loader albo kolumny z `adminReads` wskazują `readPermission`, jest
+  udostępniany pod `extensions.<moduleId>` tylko administratorowi z tym uprawnieniem, a dla
+  pozostałych klucza nie ma
+  ([Ochrona odczytów uprawnieniem](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
+  Nadaj każdemu wkładowi slotu tego modułu ten sam `readPermission`, aby formularz pominął slot u
+  takiego administratora, zamiast pokazać pustą wartość, którą zapis mógłby nadpisać.
+- **Łącz `readPermission` z `writePermission`.** `readPermission` ogranicza tylko odczyt:
+  administrator bez niego nadal może zapisać slot przez API. Jeśli nikt bez kodu odczytu nie powinien
+  zmieniać wartości, nadaj slotowi ten sam kod (albo mocniejszy) jako `writePermission` i w mapie
+  `writePermissions` w `fieldSlotHook`.
 
 Kody uprawnień, których używa ten mechanizm:
 

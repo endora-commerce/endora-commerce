@@ -133,6 +133,7 @@ export {
 export {
   activeSchemaExtensionContext,
   recordedSchemaExtensions,
+  schemaExtensionContextRecorded,
   type SchemaExtensionContext,
 } from '../kernel/schema-extensions/registry.js';
 export {

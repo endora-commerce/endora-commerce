@@ -122,6 +122,7 @@ import {
   recordedSchemaExtensions,
 } from '../kernel/schema-extensions/registry.js';
 import { createSchemaExtensionReads } from '../kernel/schema-extensions/reads.js';
+import { containerPermissionChecker } from '../kernel/forms/permissions.js';
 import { verifySchemaExtensions } from '../db/schema-extension-verifier.js';
 import { verifyEntityExtensions } from '../db/entity-extension-verifier.js';
 import { activeEntityExtensionContext } from '../kernel/entity-extensions/context.js';
@@ -129,6 +130,7 @@ import { createEntityExtensionReads } from '../kernel/entity-extensions/reads.js
 import {
   EntityExtensionLoaderRegistry,
   entityExtensionDeclarationsFrom,
+  entityExtensionPermissionsFrom,
 } from '../kernel/entity-extensions/registry.js';
 import { createRegistrationOwnership } from '../kernel/module-context.js';
 import { FormRegistry } from '../kernel/forms/registry.js';
@@ -769,10 +771,15 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   // registers, sealed by `composeModules` below; `entityExtensionReads` reads it.
   // 193 FR-015 — and against the ORM's column declarations, so a module cannot
   // serve one host's `extensions.<moduleId>` from both (L4). The reader refuses
-  // before the ORM configuration recorded them (D-300.23).
+  // before the ORM configuration recorded them (D-300.23). Issue #2078 — and,
+  // at seal, every admin-read `readPermission` against the manifests' codes.
   const entityExtensionLoaderRegistry = new EntityExtensionLoaderRegistry({
     declarations: entityExtensionDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest)),
     columnExtensions: recordedSchemaExtensions,
+    // D-300.69 — L6's column half reads through the same refusing reader: this
+    // root configures its ORM before it composes.
+    columnReadPermissions: recordedSchemaExtensions,
+    permissions: entityExtensionPermissionsFrom(resolvedRegistry.map((entry) => entry.manifest)),
   });
   // `specs/193-admin-form-extensions/` WP-B — the form registry: every module
   // context registers its field sets' writers and its formats into it,
@@ -919,6 +926,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       // `specs/193-admin-form-extensions/` FR-015 — and the side-table loaders
       // that opt into admin reads.
       loaders: entityExtensionLoaderRegistry,
+      // Issue #2078 — a module's `readPermission` asked of this composition's
+      // `admin_roles`, which a request's platform scope cannot resolve.
+      permissionChecker: containerPermissionChecker(container),
     }),
     // `specs/187-side-table-extensions/` FR-054 — side-table values on the
     // extensible hosts' read ports, over the loaders the modules registered and
