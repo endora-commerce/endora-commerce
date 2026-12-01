@@ -22,6 +22,7 @@ import {
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { expectFieldSetMatchesSchemas, expectFieldSetWriters } from '@endora-commerce/test-kit/forms';
 import { manifest } from '../../manifest.js';
+import { makeAnonymizeCustomerAccountCommand } from '../commands/customer-account-anonymize.command.js';
 import { prepareCustomerAccountCreate } from '../commands/customer-account-create.command.js';
 import { makeSetCustomerCustomFieldValuesCommand } from '../commands/customer-account-lifecycle.commands.js';
 import { makeUpdateCustomerAccountProfileCommand } from '../commands/customer-account-profile.commands.js';
@@ -99,7 +100,7 @@ describe('CUSTOMER_ACCOUNT_FIELD_SET agrees with the account’s admin write bod
 });
 
 describe('the writers customer_accounts registers (T048, I-5)', () => {
-  it('lists every bus write of a field of the set it can hold — the erasure is the one it cannot (D-300.32)', () => {
+  it('lists every bus write of a field of the set as a writer, except the erasure (D-300.54)', () => {
     expect(customerAccountFieldSetRegistration.set).toBe(CUSTOMER_ACCOUNT_FIELD_SET);
     expect(customerAccountFieldSetRegistration.writers.map((candidate) => candidate.on.action).sort()).toEqual([
       'customer.custom_fields.update',
@@ -108,6 +109,15 @@ describe('the writers customer_accounts registers (T048, I-5)', () => {
       'customer_account.register_standalone',
       'customer_account.update_profile',
     ]);
+  });
+
+  it('declares the retention sweep’s anonymisation an erasure, the Command’s own action (T128, constitution 4.7.0 XV)', () => {
+    const command = makeAnonymizeCustomerAccountCommand({ customerAccountId: ACCOUNT_ID });
+    expect(customerAccountFieldSetRegistration.erasures).toEqual([{ action: command.action, objectType: command.objectType }]);
+    expect(command.action).toBe('customer_account.anonymized');
+    // Never a writer as well: a deployment's rule would then refuse it.
+    const writers = new Set(customerAccountFieldSetRegistration.writers.map((candidate) => candidate.on.action));
+    expect(writers.has(command.action)).toBe(false);
   });
 
   it('projects what each writer writes, from its own Command', async () => {

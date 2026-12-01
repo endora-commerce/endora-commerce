@@ -24,7 +24,7 @@ import {
 } from './errors.js';
 import { formatValidator, isPlatformFormat } from './formats.js';
 import { byCodePoint, contradictionOf, mergeValidation, violationsOf, type MergedValidation, type ValidationContribution } from './rules.js';
-import type { FieldFormatRegistration, FieldSetWriter } from './types.js';
+import type { FieldFormatRegistration, FieldSetRegistration, FieldSetWriter } from './types.js';
 
 /**
  * `FormRegistry.seal` (`specs/193-admin-form-extensions/` FR-021, FR-051,
@@ -65,7 +65,12 @@ export interface FormSealInput extends FormDeclarationsInput {
   /** The installed package name of each `package` module. */
   readonly installedPackageNames: Readonly<Record<string, string>>;
   /** `ctx.fieldSets` registrations. */
-  readonly writers: readonly { readonly moduleId: string; readonly set: FieldSetDeclaration; readonly writers: readonly FieldSetWriter[] }[];
+  readonly writers: readonly {
+    readonly moduleId: string;
+    readonly set: FieldSetDeclaration;
+    readonly writers: readonly FieldSetWriter[];
+    readonly erasures?: FieldSetRegistration['erasures'];
+  }[];
   /** `ctx.fieldFormats` registrations. */
   readonly formats: readonly ({ readonly moduleId: string } & FieldFormatRegistration)[];
 }
@@ -482,7 +487,7 @@ export function sealForms(input: FormSealInput): SealedForms {
   const declarations = new Map(input.hookableActions.map((declaration) => [declaration.action, declaration]));
   const actionOwner = actionOwnership(input.hookableActions, input.ruleCheckActions ?? []);
   const registered = new Map<string, readonly FieldSetWriter[]>();
-  for (const { moduleId, set, writers } of input.writers) {
+  for (const { moduleId, set, writers, erasures } of input.writers) {
     const declared = sets.get(set.id);
     if (declared === undefined) {
       throw new FormCompositionError(
@@ -539,6 +544,22 @@ export function sealForms(input: FormSealInput): SealedForms {
             'List the live keys the writer changes and projects.',
           );
         }
+      }
+    }
+    // D-300.54 (constitution 4.7.0 XV): an erasure is admitted beside a
+    // server-enforced kind because it is never a writer, so no narrowed rule
+    // reaches it. Registered as a writer too, a deployment's rule would refuse
+    // it. It stays out of `registered`, so `accepts-unenforceable` does not
+    // count it.
+    const writerActions = new Set(writers.map((writer) => writer.on.action));
+    for (const erasure of erasures ?? []) {
+      if (writerActions.has(erasure.action)) {
+        throw new FormCompositionError(
+          'erasure-is-writer',
+          { moduleId, fieldSet: set.id },
+          `'${erasure.action}' is declared an erasure and registered as a writer of the set`,
+          'An erasure is never held to a narrowed rule (constitution XV): list it in erasures only, or drop it from erasures if it is not an erasure.',
+        );
       }
     }
     registered.set(set.id, writers);

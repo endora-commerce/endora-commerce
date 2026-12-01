@@ -138,7 +138,12 @@ export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
     if (this.#sealed !== undefined) throw new Error('[forms] the form registry is already sealed.');
     const sealed = sealForms({
       ...input,
-      writers: this.#writers.map(({ moduleId, registration }) => ({ moduleId, set: registration.set, writers: registration.writers })),
+      writers: this.#writers.map(({ moduleId, registration }) => ({
+        moduleId,
+        set: registration.set,
+        writers: registration.writers,
+        ...(registration.erasures === undefined ? {} : { erasures: registration.erasures }),
+      })),
       formats: this.#formats,
     });
     this.#validateFormat = formatValidator(sealed.formats);

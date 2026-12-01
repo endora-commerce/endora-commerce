@@ -26,6 +26,8 @@ export const FORM_COMPOSITION_CODES = [
   /** Two modules declare hookable actions in one namespace (field-rules.md §2). */
   'shared-action-namespace',
   'accepts-unenforceable',
+  /** An action the owner declares an erasure is also a writer of the set (field-rules.md §2, D-300.54). */
+  'erasure-is-writer',
   // Both sides.
   'unknown-field',
   'unknown-permission',
