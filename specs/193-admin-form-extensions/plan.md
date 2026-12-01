@@ -93,6 +93,7 @@ specs/193-admin-form-extensions/
 │   ├── form-field-declaration.md   field-slots.md        field-overrides.md
 │   ├── input-controls.md           field-rules.md        field-replacement-pattern.md
 │   ├── operator-form-layout.md     hookable-writers.md   product-editor-adoption.md
+│   ├── form-extensions-screen.md
 └── checklists/requirements.md
 ```
 
@@ -113,7 +114,9 @@ packages/contracts/src/{organization,project,customer-account,opportunity,produc
 packages/modules/organizations | projects | customers (+customer_accounts) | crm                 WP-E1..E4
 packages/modules/catalog/src/admin/** , catalog backend fieldSets                                WP-P1..P7
 packages/modules/custom_fields/src/{backend,admin,migrations}, i18n                              WP-L1, WP-L2
-packages/admin-shell/src/modules/platform/FormExtensionsPage.tsx                                 WP-F
+packages/admin-shell/src/modules/platform/FormExtensionsPage.tsx, form-extensions-api.ts;
+  platform kernel/forms/form-extensions.ts, lifecycle/routes.admin.ts
+  (GET /api/v1/admin/form-extensions, D-300.68); contracts admin-forms.ts (FormExtensions*)      WP-F
 backend/src/apps/example/modules/form_extension_fixture/                                         WP-G
 scripts/check-paid-admin-layers.sh                                                               WP-P1
 docs/docs/architecture/admin-form-extensions.md (+pl), customisation-ladder.md (+pl),
@@ -141,7 +144,7 @@ docs/docs/architecture/admin-form-extensions.md (+pl), customisation-ladder.md (
 | 7 | **P7** | catalog | Attributes family: `ProductUpdateHookData.changedAttributeKeys`, `product.attribute_values.rename_key` writer, language maps projected as arrays; widens `attributeValues.*` (D-300.35) | P6 |
 | 5 | **L1** | custom_fields | Table and migration, entity, Commands (set, reset, rekey), routes, port, cache and invalidation, permission, errors, i18n | B |
 | 6 | **L2** | custom_fields | The operator screen, palette, sidebar | L1, C |
-| 6 | **F** | admin-shell + `_lifecycle` | `/platform/form-extensions` screen and palette action | B |
+| 6 | **F** | admin-shell + `_lifecycle` | `GET /api/v1/admin/form-extensions` (D-300.68, `contracts/form-extensions-screen.md`); `/platform/form-extensions` screen and palette action | B |
 | 6 | **G** | example overlay | Fixture: slot, overrides, control, `requiredWhen`, mask, replacement pattern; off-state; 4-path parity on organization; a rule on one product field | E1, P1 |
 | 8 | **DOC** | docs + conventions | Architecture page (en + pl), ladder, contract-surface rows, module-admin-surfaces checklist, changesets, upgrade note (additive) | all |
 
