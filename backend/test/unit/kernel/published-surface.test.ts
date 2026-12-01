@@ -889,8 +889,14 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // `specs/187-side-table-extensions/` B1 — the side-table loader registry and
   // the reads service a root registers over it, beside the middleware registry
   // for its reason; the test kit's `composeTestServer` is the consumer.
-  'kernel/entity-extensions/registry.ts': ['EntityExtensionLoaderRegistry', 'entityExtensionDeclarationsFrom'],
+  // Issue #2078 — and the permission vocabulary its seal judges a
+  // `readPermission` against.
+  'kernel/entity-extensions/registry.ts': ['EntityExtensionLoaderRegistry', 'entityExtensionDeclarationsFrom', 'entityExtensionPermissionsFrom'],
   'kernel/entity-extensions/reads.ts': ['createEntityExtensionReads'],
+  // Issue #2078 — `admin_roles`' checker over a composed container, which a
+  // root hands the schema-extension reads it registers (a request's platform
+  // scope cannot resolve it); the test kit's `composeTestServer` is the consumer.
+  'kernel/forms/permissions.ts': ['containerPermissionChecker'],
   // `specs/193-admin-form-extensions/` WP-B — the form registry a root builds
   // once and hands `composeModules`, and the declarations it is sealed against,
   // beside the loader registry for its reason; the test kit's

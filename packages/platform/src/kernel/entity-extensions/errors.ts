@@ -37,7 +37,10 @@ export type EntityExtensionRule =
   | 'duplicate-loader'
   | 'registration-after-seal'
   // Admin reads — `specs/193-admin-form-extensions/` FR-015.
-  | 'loader-and-columns-on-one-host';
+  | 'loader-and-columns-on-one-host'
+  // Admin read permission — issue #2078.
+  | 'read-permission-without-admin-reads'
+  | 'undeclared-read-permission';
 
 export interface EntityExtensionInvalidDetails {
   readonly rule: EntityExtensionRule;
