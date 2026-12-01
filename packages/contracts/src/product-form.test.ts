@@ -35,7 +35,7 @@ const KEYS = [
 ] as const;
 
 /** The keys a section work package has widened past presentation, with its writers registered (D-300.35). */
-const WIDENED = new Set<string>(['name', 'urlKey', 'description']);
+const WIDENED = new Set<string>(['name', 'urlKey', 'description', 'status']);
 
 describe('PRODUCT_FIELD_SET (FR-120)', () => {
   it('declares the keys of contract §1, in order, owned by catalog', () => {
@@ -65,7 +65,7 @@ describe('PRODUCT_FIELD_SET (FR-120)', () => {
     }
   });
 
-  it('widens the Content fields, and only them, to validation and writePermission (WP-P2, T110, D-300.35)', () => {
+  it('widens the Content fields and the Availability status, and only them, to validation and writePermission (WP-P2 T110, WP-P3 T112, D-300.35)', () => {
     const presentation = new Set<string>(PRESENTATION_OVERRIDES);
     for (const field of PRODUCT_FIELD_SET.fields as readonly FieldDeclaration[]) {
       if (!WIDENED.has(field.key)) continue;
