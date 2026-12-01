@@ -218,11 +218,13 @@ const SUBJECTS: readonly Subject[] = [
       ['/organizations/change-tax-id', 'organizations:change-tax-id'],
       // `specs/192-organization-merge/` — the merge flow, the merges list and one merge's progress.
       ['/organizations/merge', 'organizations:merge'],
+      // `specs/191-membership-join-requests/` WP-6 — the operator's join-request queue.
+      ['/organizations/join-requests', 'organizations:read-join-requests'],
       ['/organizations/merges', 'organizations:merge'],
       ['/organizations/merges/:mergeId', ['customers:read', 'customers:manage']],
       ['/organizations/:id', ['customers:read', 'customers:manage']],
     ],
-    navTargets: ['/organizations'],
+    navTargets: ['/organizations', '/organizations/join-requests'],
     retiredSharedKeys: [
       'appShell.nav.organizations',
       'appShell.palette.sub.customerAccounts',
@@ -281,6 +283,15 @@ const SWITCHABLE = SUBJECTS.filter((subject) => !subject.locked);
 /** Every code that opens a subject's landing route, as a list to grant. */
 function codesFor(subject: Subject): readonly string[] {
   return typeof subject.permission === 'string' ? [subject.permission] : subject.permission;
+}
+
+/**
+ * Every code a module's own routes require: what an operator needs to see all
+ * of its sidebar rows, when a row (as `organizations`' join-request queue, spec
+ * 191) is gated on a code other than the landing route's.
+ */
+function allRouteCodesFor(subject: Subject): readonly string[] {
+  return [...new Set(subject.routes.flatMap(([, permission]) => (typeof permission === 'string' ? [permission] : permission)))];
 }
 
 let presentModules = new Set<string>();
@@ -443,7 +454,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     // assertion in this repository puts one first: an absence proves nothing
     // until the presence has been seen.
     presentModules = new Set([subject.module]);
-    permissions = new Set([...codesFor(subject), subject.nearMiss]);
+    permissions = new Set([...allRouteCodesFor(subject), subject.nearMiss]);
     renderAt('/');
     for (const target of subject.navTargets) {
       expect(sidebarHrefs(), target).toContain(target);
@@ -557,7 +568,7 @@ describe('the switchable module withdraws everything the operator switches off',
     // cannot have, because there nothing is present at all.
     const others = SUBJECTS.filter((entry) => entry.module !== subject.module);
     presentModules = new Set(SUBJECTS.map((entry) => entry.module));
-    permissions = new Set(SUBJECTS.flatMap((entry) => [...codesFor(entry), entry.nearMiss]));
+    permissions = new Set(SUBJECTS.flatMap((entry) => [...allRouteCodesFor(entry), entry.nearMiss]));
     const on = renderAt('/');
     for (const target of subject.navTargets) {
       expect(sidebarHrefs(), target).toContain(target);
