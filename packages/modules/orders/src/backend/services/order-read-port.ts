@@ -64,7 +64,7 @@ export class OrderReadService implements OrderReadPort {
   }
 
   /**
-   * `specs/186-aggregate-ports/` — moved here from the deprecated
+   * `specs/186-aggregate-ports/` — moved here from the removed
    * `orderTransitionPort`. Asked of the graph, never of a status code this
    * file recognises: the set is operator-configurable and a deployment may add
    * terminal statuses of its own.

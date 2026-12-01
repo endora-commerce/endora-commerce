@@ -11,7 +11,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 /**
  * The checks an Organization write makes before its Command runs, shared by
  * the admin create (`POST /api/v1/admin/organizations`) and
- * `organizationWritePort` (issue #1029) so the two cannot drift apart.
+ * `organizationCommandPort.create` (issue #1029) so the two cannot drift apart.
  */
 
 /**

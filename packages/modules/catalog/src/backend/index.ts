@@ -28,7 +28,6 @@ import type {
   PromptActionToolRegistryPort,
   CatalogCategoryCommandPort,
   CatalogCategoryReadPort,
-  CatalogCategoryWritePort,
   CatalogGalleryPort,
   CatalogBundlePort,
   CatalogGroupedPort,
@@ -36,14 +35,12 @@ import type {
   CatalogProductFilterPort,
   CatalogProductLinkPort,
   CatalogProductReadPort,
-  CatalogProductWritePort,
   CatalogProductCommandPort,
   CatalogAttributeCommandPort,
   CatalogPromoAttributePort,
   CatalogQuickSearchPort,
   CatalogProductAvailabilityPort,
   CatalogProductUrlKeyReadPort,
-  CatalogProductScopeWritePort,
   SeoProductMetaPort,
   SeoProductMetaWritePort,
   ScopeRef,
@@ -146,9 +143,6 @@ import {
   createCatalogProductCommandPort,
 } from './services/catalog-command-ports.js';
 import {
-  createCatalogCategoryWritePort,
-  createCatalogProductScopeWritePort,
-  createCatalogProductWritePort,
   createCatalogPromoAttributePort,
 } from './services/catalog-write-ports.js';
 import type {
@@ -991,22 +985,9 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
-  // Deprecated since 0.113.0 (#1825): every write delegates to the two ports above.
-  ctx.di.providePort<CatalogProductWritePort>(
-    'catalogProductWritePort',
-    ctx
-      .asFunction(() =>
-        createCatalogProductWritePort({
-          products: () => lazyPort<CatalogProductCommandPort>(ctx, 'catalogProductCommandPort'),
-          attributes: () => lazyPort<CatalogAttributeCommandPort>(ctx, 'catalogAttributeCommandPort'),
-          attributeReads: () => ctx.cradle<CatalogCradle>().catalogAdminService,
-        }),
-      )
-      .singleton(),
-  );
-
   // Feature 174 (T083) — `catalogProductValueOverrideWritePort` (feature 089) is retired: a
-  // connector's Channel and Channel × language values go through `catalogProductScopeWritePort` v2.
+  // connector's Channel and Channel × language values go through
+  // `catalogProductCommandPort.applyScopedValues`.
 
   /**
    * The value-key rename seam (`specs/134-paid-module-extraction/research.md`
@@ -1034,19 +1015,6 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
-  /** Deprecated since 0.113.0 — every method delegates (`catalog-write-ports.ts`). */
-  ctx.di.providePort<CatalogCategoryWritePort>(
-    'catalogCategoryWritePort',
-    ctx
-      .asFunction(() =>
-        createCatalogCategoryWritePort({
-          service: () => ctx.cradle<CatalogCradle>().categoryAdminService,
-          commandPort: () => lazyPort<CatalogCategoryCommandPort>(ctx, 'catalogCategoryCommandPort'),
-          readPort: () => lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
-        }),
-      )
-      .singleton(),
-  );
   // --- end Category aggregate port ---
 
   /**
@@ -1145,25 +1113,6 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
           ),
-      )
-      .singleton(),
-  );
-
-  /**
-   * Feature 174 (T083; `contracts/pim-locale-mapping.md` §4) — the scoped write of connectors, v2.
-   * Deprecated since 0.113.0 (#1825): `source` must be a module of the registry (R21), then the
-   * call is `catalogProductCommandPort.applyScopedValues` — one Command
-   * `product.scoped_values.import`, per-cell refusals, the integration allowlist (R13a), a URL key
-   * another product holds reported, never taken over (FR-093).
-   */
-  ctx.di.providePort<CatalogProductScopeWritePort>(
-    'catalogProductScopeWritePort',
-    ctx
-      .asFunction(() =>
-        createCatalogProductScopeWritePort({
-          products: () => lazyPort<CatalogProductCommandPort>(ctx, 'catalogProductCommandPort'),
-          isRegisteredModule: (moduleId) => effectiveState.presence(moduleId) !== undefined,
-        }),
       )
       .singleton(),
   );

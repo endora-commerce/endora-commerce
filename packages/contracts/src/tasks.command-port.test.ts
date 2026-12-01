@@ -12,7 +12,6 @@ import type {
   TaskRecord,
   TaskStatusMove,
   TaskUpdatePatch,
-  TaskWritePort,
   UpdateTaskBody,
 } from './tasks.js';
 
@@ -20,8 +19,8 @@ import type {
  * `specs/186-aggregate-ports/` T092 (issue #1829) — the Task aggregate port's
  * published shape: one method per operation of `contracts/task-command-port.md`,
  * each taking the admin body and ending in the aggregate ports' options; the
- * record carrying the custom-field values (FR-015); and the deprecated write
- * port's methods matching the ones that replace them.
+ * record carrying the custom-field values (FR-015); and the context owner's
+ * two writes, `createMany` and `deleteInContext`.
  */
 describe('TaskCommandPort (186 US10)', () => {
   it('declares the operations of the Task aggregate', () => {
@@ -101,17 +100,16 @@ describe('TaskCommandPort (186 US10)', () => {
     expectTypeOf<TaskStatusMove>().toEqualTypeOf<{ readonly to: string; readonly from?: string }>();
   });
 
-  it('keeps the deprecated write port’s two methods on the aggregate port', () => {
+  it('carries the context owner’s two writes', () => {
     expectTypeOf<Parameters<TaskCommandPort['createMany']>[0]>().toEqualTypeOf<{
       context: TaskContext;
       tasks: NewContextTask[];
     }>();
-    expectTypeOf<Parameters<TaskWritePort['createMany']>[0]>().toEqualTypeOf<
-      Parameters<TaskCommandPort['createMany']>[0]
-    >();
-    expectTypeOf<ReturnType<TaskWritePort['deleteInContext']>>().toEqualTypeOf<
-      ReturnType<TaskCommandPort['deleteInContext']>
-    >();
+    expectTypeOf<Parameters<TaskCommandPort['deleteInContext']>[0]>().toEqualTypeOf<{
+      contextType: string;
+      contextId: string;
+    }>();
+    expectTypeOf<ReturnType<TaskCommandPort['deleteInContext']>>().toEqualTypeOf<Promise<{ deleted: number }>>();
   });
 
   it('carries the custom-field values on the record', () => {
