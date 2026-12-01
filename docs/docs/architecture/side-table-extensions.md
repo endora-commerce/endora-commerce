@@ -285,7 +285,17 @@ yours. Your module registers one **loader** for the host, beside the hook:
 <!-- verbatim-from: backend/src/apps/example/modules/example_erp_keys/backend.ts -->
 
 ```ts
-ctx.entityExtensionLoaders([{ host: EXAMPLE_ERP_KEYS_HOST, schema: ExampleErpKeyExtensionSchema, load: loadErpKeys }]);
+ctx.entityExtensionLoaders([
+  {
+    host: EXAMPLE_ERP_KEYS_HOST,
+    schema: ExampleErpKeyExtensionSchema,
+    load: loadErpKeys,
+    // Also on the Organization admin reads (`?extensions=example_erp_keys`),
+    // and only to an admin holding this module's own read code (issue #2078).
+    adminReads: true,
+    readPermission: EXAMPLE_ERP_KEYS_PERMISSION,
+  },
+]);
 ```
 
 <!-- verbatim-from: backend/src/apps/example/modules/example_erp_keys/ports.ts -->
@@ -317,6 +327,12 @@ record then carries `extensions: { example_erp_keys: { erpKey: 'SAP-42' } }`, or
 `{ example_erp_keys: null }` when the organization has no key. The read ports of the nine aggregates
 (every host above except the two note tables, which have no read port of their own) accept
 `include` on the methods that return records.
+
+The same loader also serves the organizations admin detail and list reads under
+`?extensions=example_erp_keys`, because it opts in with `adminReads: true`. Its `readPermission`
+keeps the keys there for admins holding `example_erp_keys:read`; every other admin gets no
+`example_erp_keys` key ([Guarding the reads with a permission](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
+The read ports are not affected by either option.
 
 - **One call per read.** The loader is called once with the ids of every record the port is
   about to return, however many there are. Without `include`, it is never called and the

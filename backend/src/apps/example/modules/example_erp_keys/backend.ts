@@ -49,7 +49,8 @@ interface ExampleErpKeysCradle {
  *     is imported;
  *  3. `ctx.entityExtensionLoaders` — the loader behind
  *     `include: ['extensions.example_erp_keys']` on `organizations.Organization`,
- *     the host the manifest `extends`;
+ *     the host the manifest `extends`, and behind `?extensions=example_erp_keys`
+ *     on its admin reads, under `example_erp_keys:read`;
  *  4. `ctx.merge.participate` — what an Organization merge does with the
  *     loser's key (`merge.ts`), as the manifest's `merge.participates` declares;
  *  5. `ctx.routes` — the one gated admin read, under the lifecycle gate.
@@ -73,7 +74,17 @@ export function registerModule(ctx: ModuleContext): void {
     },
   ]);
 
-  ctx.entityExtensionLoaders([{ host: EXAMPLE_ERP_KEYS_HOST, schema: ExampleErpKeyExtensionSchema, load: loadErpKeys }]);
+  ctx.entityExtensionLoaders([
+    {
+      host: EXAMPLE_ERP_KEYS_HOST,
+      schema: ExampleErpKeyExtensionSchema,
+      load: loadErpKeys,
+      // Also on the Organization admin reads (`?extensions=example_erp_keys`),
+      // and only to an admin holding this module's own read code (issue #2078).
+      adminReads: true,
+      readPermission: EXAMPLE_ERP_KEYS_PERMISSION,
+    },
+  ]);
 
   ctx.merge.participate(
     'organization',
