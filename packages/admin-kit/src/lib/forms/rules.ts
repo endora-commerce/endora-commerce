@@ -82,9 +82,25 @@ function validationModule(field: EffectiveField): string | undefined {
 }
 
 /**
+ * Compiled patterns, one per source the effective forms served: a validation
+ * pass tests every element against an already-built `RegExp`. A `u`-flag
+ * pattern without `g` or `y` keeps no state between tests.
+ */
+const PATTERNS = new Map<string, RegExp>();
+function compiled(source: string): RegExp {
+  let pattern = PATTERNS.get(source);
+  if (pattern === undefined) {
+    pattern = new RegExp(source, 'u');
+    PATTERNS.set(source, pattern);
+  }
+  return pattern;
+}
+
+/**
  * The rules a present value breaks — the server's `violationsOf`, element by
- * element on an array, a pattern tested anywhere in the value with the `u`
- * flag. An empty value breaks only `required`, which the caller decides.
+ * element on an array, each pattern tested on its own and anywhere in the value
+ * with the `u` flag, and each format. An empty value breaks only `required`,
+ * which the caller decides.
  */
 function violationsOf(type: FieldValueType, field: EffectiveField, value: unknown): Omit<ClientFieldViolation, 'path'>[] {
   if (isEmptyFieldValue(value)) return [];
@@ -95,13 +111,19 @@ function violationsOf(type: FieldValueType, field: EffectiveField, value: unknow
     if (!found.some((existing) => existing.code === violation.code)) found.push({ ...violation, ...message });
   };
   const wholeNumber = type === 'decimal' && field.control === 'platform.integer';
+  // Every pattern and every format, each on its own (issue #2030). A server
+  // that serves no list still serves the deprecated single key.
+  const patterns = rules.patterns ?? (rules.pattern === undefined ? [] : [rules.pattern]);
+  const formats = rules.formats ?? (rules.format === undefined ? [] : [rules.format]);
   for (const element of Array.isArray(value) ? value : [value]) {
     if (typeof element === 'string' && STRING_TYPES.has(type)) {
       if (rules.minLength !== undefined && element.length < rules.minLength) once({ code: 'too_short', params: { limit: rules.minLength } });
       if (rules.maxLength !== undefined && element.length > rules.maxLength) once({ code: 'too_long', params: { limit: rules.maxLength } });
-      if (rules.pattern !== undefined && !new RegExp(rules.pattern, 'u').test(element)) once({ code: 'pattern' });
-      if (rules.format !== undefined && checkPlatformFieldFormat(rules.format, element) === false) {
-        once({ code: 'format', params: { format: rules.format } });
+      for (const pattern of patterns) {
+        if (!compiled(pattern).test(element)) once({ code: 'pattern' });
+      }
+      for (const format of formats) {
+        if (checkPlatformFieldFormat(format, element) === false) once({ code: 'format', params: { format } });
       }
     }
     if (rules.options !== undefined && (typeof element === 'string' || typeof element === 'number')) {

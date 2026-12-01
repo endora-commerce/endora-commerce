@@ -80,6 +80,14 @@ export interface ColumnExtensionInput<
   readonly columns: C;
   /** Expose the columns on the host's admin reads under `?extensions=` (OD-178-5: opt-in). */
   readonly adminReads?: boolean;
+  /**
+   * The permission an actor needs to be served these columns on the host's
+   * admin reads (issue #2078). Absent: anyone who may read the host is served
+   * them. With it, an actor who lacks the code gets no key for this module —
+   * the rest of the record still reads. Needs `adminReads: true`; at seal it
+   * must name a permission this module or one it depends on declares.
+   */
+  readonly readPermission?: string;
 }
 
 /** The brand that tells a platform-made declaration from a look-alike object. */
@@ -95,6 +103,8 @@ export interface ColumnExtension<
   readonly module: M;
   readonly columns: Readonly<C>;
   readonly adminReads: boolean;
+  /** The declared `readPermission`; absent when the declaration names none. */
+  readonly readPermission?: string;
   /** `<module>:<host>` — unique per platform (V11). */
   readonly id: `${M}:${H}`;
   readonly [columnExtensionBrand]: true;

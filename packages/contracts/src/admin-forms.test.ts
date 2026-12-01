@@ -32,6 +32,7 @@ import {
   type FormLayoutOverrideSource,
   type SectionKeyOf,
 } from './admin-forms.js';
+import { FIELD_PATTERN_VECTORS } from './admin-forms.vectors.js';
 import type { AdminContributions } from './admin-contributions.js';
 import { MODULE_ORIGINS } from './modules.js';
 
@@ -392,6 +393,11 @@ describe('AdminFieldContributionSchema (193 T013, field-slots.md §1)', () => {
     ).toBe(true);
   });
 
+  it('carries the permission the module’s admin reads are served under (#2078)', () => {
+    const parsed = AdminFieldContributionSchema.parse({ ...slot, readPermission: 'acme_erp:read' });
+    expect(parsed.readPermission).toBe('acme_erp:read');
+  });
+
   it.each([
     ['a field anchor with a section position', { ...slot, anchor: { field: 'taxId', position: 'end' } }],
     ['a section anchor with a field position', { ...slot, anchor: { section: 'identity', position: 'after' } }],
@@ -401,6 +407,8 @@ describe('AdminFieldContributionSchema (193 T013, field-slots.md §1)', () => {
     ['a fractional weight', { ...slot, weight: 1.5 }],
     ['a missing label', { ...slot, labelKey: undefined }],
     ['an empty forms list', { ...slot, forms: [] }],
+    ['an empty readPermission (#2078)', { ...slot, readPermission: '' }],
+    ['a readPermission that is not one code (#2078)', { ...slot, readPermission: ['acme_erp:read'] }],
   ])('refuses %s', (_name, value) => {
     expect(AdminFieldContributionSchema.safeParse(value).success).toBe(false);
   });
@@ -463,6 +471,35 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveFieldSchema.safeParse({ ...field, overriddenBy: [{ module: 'acme', origin: 'overlay', kinds: [] }] }).success).toBe(false);
     expect(EffectiveFieldSchema.safeParse({ ...field, order: 1.5 }).success).toBe(false);
     expect(EffectiveFieldSchema.safeParse({ ...field, control: undefined }).success).toBe(false);
+  });
+
+  it('serves every format and every pattern as a list, beside the deprecated single keys (#2030)', () => {
+    const validation = {
+      patterns: ['^(\\d)\\1$', '^(?<a>[a-z])'],
+      formats: ['email', 'acme.corp_domain'],
+    };
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation }).success).toBe(true);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: ['^a$'], pattern: '^a$', formats: ['email'], format: 'email' } }).success).toBe(true);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: [] } }).success).toBe(false);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { formats: [] } }).success).toBe(false);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: ['('] } }).success).toBe(false);
+  });
+
+  it('every pattern vector compiles alone and answers as each pattern tested on its own (#2030)', () => {
+    for (const vector of FIELD_PATTERN_VECTORS) {
+      for (const pattern of vector.patterns) expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: [pattern] } }).success, pattern).toBe(true);
+      expect(vector.patterns.every((pattern) => new RegExp(pattern, 'u').test(vector.value)), vector.name).toBe(vector.expected);
+    }
+  });
+
+  it('a group name two patterns share cannot be one expression, which is why the list is served unjoined', () => {
+    const shared = FIELD_PATTERN_VECTORS.find((vector) => vector.name === 'two patterns may name a group alike')!;
+    expect(() => new RegExp(shared.patterns.map((pattern) => `(?=[\\s\\S]*?(?:${pattern}))`).join(''), 'u')).toThrow(SyntaxError);
+  });
+
+  it('keeps the lists off a declared tightening: one override states one pattern and one format', () => {
+    expect(FieldValidationTighteningSchema.safeParse({ patterns: ['^a$'] }).success).toBe(false);
+    expect(FieldValidationTighteningSchema.safeParse({ formats: ['email'] }).success).toBe(false);
   });
 
   it('carries exactly the module origins', () => {

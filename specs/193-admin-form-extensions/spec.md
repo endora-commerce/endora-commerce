@@ -619,6 +619,15 @@ alternatives are in R-31.
   follow-up (T143) that waits for #2048. On `PROJECT_CHANGED`, its slot save re-reads the detail
   with `?extensions=` and keeps the draft. FR-080 requires `project.edit` in the same release, so
   T143 blocks the release, not WP-E2's merge (R-31.4).
+- **D-300.69** *(architect ruling, raised by issue #2078)*: Extends D-300.23. The loader registry
+  has two column readers. `columnExtensions` stays L4's reader, asked only for an `adminReads`
+  loader, and both composition roots pass the refusing `recordedSchemaExtensions`, so the
+  composition-level test of D-300.23 stands. `columnReadPermissions` is the only reader of L6's
+  column half (`undeclared-read-permission` on a D2 column's `readPermission`), read at seal.
+  `composeApp`, which configures its ORM before it composes, passes the refusing reader.
+  `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
+  recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
+  configured, before it opens, so nothing can be recorded later and "none" is true there.
 - **D-300.70** *(architect ruling, raised by WP-P5)*: A hidden product field renders no
   `product.editor.field.after` mount. The mount is the `note` of the field's `EditorField` (R-23),
   so the field takes it along when hidden, as `description` has done since WP-P2 and `categories`
@@ -700,7 +709,9 @@ error the form shows. Switching the overlay module off restores the core form an
 6. **Given** two modules of one deployment overriding the `label` of one field, **When** the platform
    composes, **Then** it is refused with `override-conflict`, naming both. Two tightened validation
    rules on one field compose by conjunction, and a pair that no value can satisfy is refused with
-   `override-contradiction`.
+   `override-contradiction`. *Note (issue #2030):* which pairs that covers is `contracts/field-rules.md`
+   §1, as #2030 amended it. Several formats or several patterns on one field are not refused: each
+   holds on its own, and whether a value can pass them all is not decided at composition.
 7. **Given** a `hidden` or `readOnly` override, **When** an API caller writes that field, **Then** the
    write is accepted exactly as core accepts it. Hiding and read-only are presentation and never
    access control (FR-062).
