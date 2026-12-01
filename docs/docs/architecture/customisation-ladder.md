@@ -64,7 +64,9 @@ Every "who may" answer on this page is enforced by a guard that exists
 
 **Mechanism.** A Setting the module declares, on `/settings`. Runtime custom
 fields, for "add a field". The order status graph. Operator activation on
-`/platform/modules`.
+`/platform/modules`. The presentation of a declared admin form — labels,
+positions, hidden and read-only fields — on **Form layout**
+(`/custom-fields/forms`).
 
 **Costs.** Nothing. It survives every upgrade, because it is data.
 
@@ -427,17 +429,49 @@ is obliged, and checked, not to break.
 
 ---
 
-## Reserved, and deliberately unnumbered: contribution overrides
+## Declared form extensions: adjusting a core form {#declared-form-extensions}
 
-*Enabling and reordering a module's contributions* — an admin zone's
-contributors, a navigation entry, a palette action — would be a rung of its own,
-below rung 2, because it changes nothing's behaviour and only what is offered.
-**It does not exist**: a zone contribution carries a weight and no `enabled`
-flag, and a deployment cannot touch any of them. A zone with four contributors is
-ordered entirely by weights their own authors chose.
+**Mechanism.** A core admin form whose owner declares its fields — a field set
+and its forms, in `@endora-commerce/contracts` — can be changed from outside
+in four ways: a **slot field** your module adds at a declared anchor and stores
+itself; a **field override** in your manifest's `formOverrides` that relabels,
+moves, hides or makes read-only a core field, or tightens its validation; an
+**input control** whose output fits the field's value type; and a **behaviour**
+(an input mask, a derived value) in your admin layer. Each field lists in
+`accepts` what it allows. A business operator's presentation changes on the
+**Form layout** screen are the same mechanism at rung 0: data, with no deploy.
+The full guide is [Admin form extensions](./admin-form-extensions.md).
 
-It is reserved and unnumbered here rather than listed, because numbering a rung
-that does not exist is exactly the defect rung 3's correction above is about.
+**Costs.** A coupling to the field set's keys, sections and `accepts`, which
+are contract surface the owner versions, and a dependency edge on the owner.
+Composition refuses an override the field does not accept, a rule that
+loosens core and a field hidden that core requires, before the first module
+registers. A slot field rides on the owner's hookable writes (rung 2b), so it
+costs what a command hook costs.
+
+**Loses.** Nothing structural. A tightened rule is held by the platform on
+every write the Command Bus runs for the record — the form, the API, imports,
+ports and workers alike — and the core type of a field never changes. A
+different type is a new field beside the core one: the replacement pattern on
+the guide's page.
+
+**Who.** Slot fields: everyone, across owners. Overrides of another module's
+field: your deployment's overlay module, within `accepts`; an installed package
+only under a grant in your `divergence.ts`; never a core module. The table is
+on the guide's page, under *Who may do what*.
+
+**When it is the answer.** A form should offer a field your module stores,
+read differently, ask for less or hold a value to a stricter rule — on every
+write path, not only in the form. In your divergence report an override is a
+`form-override` entry at rung 2: the field's `accepts` is the owner's
+invitation, as a hookable action is.
+
+**Still not a rung: enabling and reordering contributions.** Switching off or
+reordering an admin zone's contributors, a navigation entry or a palette
+action does not exist: a zone contribution carries a weight and no `enabled`
+flag, and a deployment cannot touch any of them. It is not numbered, because
+numbering a rung that does not exist is exactly the defect rung 3's correction
+above is about.
 
 ---
 

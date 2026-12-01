@@ -403,7 +403,7 @@ tylko nazwę pola i powód, nigdy wartość; same wartości pól niestandardowyc
 tylko z `custom_fields:read`. Wpis zapisany, zanim nazwy pól zaczęto w nim przechowywać, nazywa pole
 jego kluczem — bieżąca definicja pola nie jest odczytywana.
 
-## Układ formularzy
+## Układ formularzy {#form-layout}
 
 **Układ formularzy** (`/custom-fields/forms`, w sekcji *Platforma* obok *Pól niestandardowych*, albo
 *Układ formularzy* w palecie poleceń) zmienia wygląd formularzy samego panelu — formularzy

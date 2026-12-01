@@ -53,7 +53,14 @@ Zależy to od tego, w którą stronę wartość płynie między tobą a platform
 | Dane hooka i dane outboksu | argumenty typu `HookableActionRef` | tylko-addytywny | odczyt |
 | Pola rozszerzeń manifestu | `hookableActions`, `schemaExtensions` i pola, które kolejne wydania dodają do schematu manifestu | stabilny | zapis |
 | Rozszerzalna tabela hosta | `CUSTOM_FIELD_HOST_BINDINGS` (`table`, `valueColumn`, `ownerModuleId`) i klucz główny hosta | zamrożony | tożsamość |
+| Identyfikator zestawu pól i formularza panelu | stałe `defineFieldSet` i `defineAdminForm` w `@endora-commerce/contracts` | zamrożony | tożsamość |
+| Klucz pola i klucz sekcji | elementy tych stałych | stabilny | tożsamość |
+| Typ wartości pola i jego granice w rdzeniu | deklaracja pola | stabilny | odczyt |
+| `accepts` pola | deklaracja pola | stabilny | zapis |
+| Identyfikator kontrolki platformy i typ jej wyniku | `PLATFORM_INPUT_CONTROLS` | stabilny | tożsamość |
+| Identyfikator formatu pola i kod naruszenia reguły pola | `FIELD_FORMATS` i `FIELD_RULE_CODES` | tylko-addytywny | tożsamość / odczyt |
 
+Wiersze rozszerzeń formularzy objaśnia strona [Rozszerzenia formularzy panelu](./admin-form-extensions.md#contract-surface).
 Rodzaje zapowiedziane na kolejne wydania — deklaracje `extends` tabel pobocznych, punkty polityk
 oraz `meta` i `outcome` middleware komend — dołączą do tej tabeli razem z wydaniem, które je
 dostarczy.
