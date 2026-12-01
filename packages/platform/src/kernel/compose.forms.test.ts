@@ -96,6 +96,22 @@ describe('composeModules — the form registry (193 T025)', () => {
     expect(booted).toBe(false);
   });
 
+  it('hands the seal an owner’s erasures: one is never checked, and one registered as a writer is refused (193 T128)', () => {
+    const writer = { on: UPDATE, mode: 'update' as const, writes: ['code'], project: (data: unknown) => ({ after: data as Record<string, unknown>, changed: ['code'] }) };
+    const erasing = (erasures: readonly { action: string; objectType: string }[]): ModuleEntry => ({
+      ...owner,
+      registerModule: (ctx) => ctx.fieldSets([{ set: SET, writers: [writer], erasures }]),
+    });
+    const acme: ModuleEntry = { id: 'acme', version: '1.0.0', overlay: true, registerModule: () => undefined };
+    const rule = declarations([{ target: 'widget.code', validation: { maxLength: 4 }, reason: 'Short codes.' }]);
+
+    const { commandHookRegistry } = compose([erasing([{ action: 'widget.anonymized', objectType: 'widget' }]), acme], rule);
+    expect(commandHookRegistry.fieldRuleCheck('widget.update')).toBeDefined();
+    expect(commandHookRegistry.fieldRuleCheck('widget.anonymized')).toBeUndefined();
+
+    expect(() => compose([erasing([UPDATE]), acme], rule)).toThrow(/erasure-is-writer/);
+  });
+
   it('a context built after composition refuses a registration', () => {
     const { composed } = compose([owner], declarations());
     expect(() => composed.contextFor('widgets').fieldFormats([{ id: 'widgets.code', validate: () => true }])).toThrow(/sealed/);

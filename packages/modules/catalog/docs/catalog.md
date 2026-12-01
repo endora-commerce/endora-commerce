@@ -571,12 +571,11 @@ duplicating a product, bulk edit and bulk import (`catalogBulkImportPort`), and
 the scoped editor's save of one scope. Categories are a separate aggregate.
 `catalog` cannot be switched off, so the ports are always available.
 
-**Deprecated since 0.113.0**, removed in a later release:
-`catalogProductWritePort` (each write moves to the method of the same operation
-above; `listAttributes` and `listAttributesByFlag` to `catalogAttributeReadPort`)
-and `catalogProductScopeWritePort.applyScopes` (to `applyScopedValues`, with the
-same cells and `source`). Both delegate to the new ports meanwhile, so their
-entries and refusals are unchanged.
+**Removed in 0.114.0**, after their deprecation in 0.113.0:
+`catalogProductWritePort` (each write is the method of the same operation
+above; `listAttributes` and `listAttributesByFlag` are `catalogAttributeReadPort`'s)
+and `catalogProductScopeWritePort.applyScopes` (now `applyScopedValues`, with the
+same cells and `source`).
 
 ### Hookable actions
 
@@ -594,7 +593,7 @@ commit, at least once. How hooks run is on the *Command Bus* architecture page.
 | `product.create` | `PRODUCT_HOOKABLE_ACTIONS.create` | `POST /api/v1/admin/catalog/products`, `PUT /api/v1/catalog/products/by-sku/:sku` for a new SKU, and `catalogProductCommandPort.create` |
 | `product.update` | `PRODUCT_HOOKABLE_ACTIONS.update` | `PATCH /api/v1/admin/catalog/products/:id`, `PUT /api/v1/catalog/products/by-sku/:sku` for an existing SKU, `catalogProductCommandPort.update` and `catalogProductCommandPort.setCustomFieldValues` |
 | `product.scoped_values.save` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave` | the product editor's save of one scope, `PUT /api/v1/admin/catalog/products/:id/scoped-values` |
-| `product.scoped_values.import` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport` | `catalogProductCommandPort.applyScopedValues`, the deprecated `catalogProductScopeWritePort.applyScopes`, and each product of a products import |
+| `product.scoped_values.import` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport` | `catalogProductCommandPort.applyScopedValues` and each product of a products import |
 
 All four offer both phases. A `beforeCommit` hook is handed:
 

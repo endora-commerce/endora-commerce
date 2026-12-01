@@ -6,6 +6,16 @@ import { HttpError } from '@endora-commerce/platform/http';
  * midnight in the store's time zone, as an instant.
  */
 export function dailyWindowStart(now: Date, timeZone: string): Date {
+  const wall = wallClockOf(now, timeZone);
+  const localMidnightAsUtc = Date.UTC(wall.year, wall.month - 1, wall.day);
+  // A first guess with the offset now, corrected by the offset at that guess: on a day the clocks
+  // change the two differ, and the second is the offset midnight itself had.
+  const guess = new Date(localMidnightAsUtc - wall.offsetMs);
+  return new Date(localMidnightAsUtc - wallClockOf(guess, timeZone).offsetMs);
+}
+
+/** The wall-clock date of `instant` in `timeZone`, and that zone's UTC offset then. */
+function wallClockOf(instant: Date, timeZone: string): { year: number; month: number; day: number; offsetMs: number } {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
@@ -15,13 +25,16 @@ export function dailyWindowStart(now: Date, timeZone: string): Date {
     minute: '2-digit',
     second: '2-digit',
     hourCycle: 'h23',
-  }).formatToParts(now);
+  }).formatToParts(instant);
   const part = (type: string) => Number(parts.find((p) => p.type === type)!.value);
-  // The wall clock now, read as if it were UTC, minus now: the zone's offset at this instant.
+  // The wall clock, read as if it were UTC, minus the instant: the zone's offset at that instant.
   const wallAsUtc = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
-  const offsetMs = wallAsUtc - Math.floor(now.getTime() / 1000) * 1000;
-  const localMidnightAsUtc = Date.UTC(part('year'), part('month') - 1, part('day'));
-  return new Date(localMidnightAsUtc - offsetMs);
+  return {
+    year: part('year'),
+    month: part('month'),
+    day: part('day'),
+    offsetMs: wallAsUtc - Math.floor(instant.getTime() / 1000) * 1000,
+  };
 }
 
 /**

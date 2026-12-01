@@ -98,20 +98,3 @@ only the global and per-product thresholds.
 The category's page content (its own screen), category import (the bulk
 import), assigning products to a category (a product edit) and a category's
 sales channels beyond the default one given on creation.
-
-## The earlier port
-
-`catalogCategoryWritePort` is **deprecated since 0.113.0** and will be removed
-in a later release. Every method still works and writes the same entries:
-
-| Old call | New call |
-| --- | --- |
-| `catalogCategoryWritePort.listAll()` | `catalogCategoryReadPort.listAll({ liveOnly: true })` |
-| `catalogCategoryWritePort.create(input)` | `catalogCategoryCommandPort.create(input, options?)` |
-| `catalogCategoryWritePort.update(id, input)` | `catalogCategoryCommandPort.update(id, input, options?)` |
-| `catalogCategoryWritePort.setInventoryThresholds(id, patch)` | `catalogCategoryCommandPort.setInventoryThresholds(id, patch, options?)` |
-
-Two differences when you move: the new `create` and `update` check their input
-against the admin endpoint's rules, which the old methods did not; and since
-0.113.0 a threshold change is recorded as `category.inventory_thresholds.set`,
-through either port.

@@ -44,8 +44,7 @@ import type { TaskWritePortService } from './task-write-port.js';
  * both paths reach the same effects (research R-22.1, R-23.1). The caller's
  * `source` and `extensions` are added to those Commands by `withCallerOptions`,
  * inside the services, never by a second Command. `createMany` and
- * `deleteInContext` are the context owner's writes the deprecated
- * `taskWritePort` delegates to (R-23.7).
+ * `deleteInContext` are the context owner's writes (R-23.7).
  *
  * The answer is the published record, read after the write by its id
  * (`TaskAccess.rowAfterWrite`), so a write that took the Task out of the

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { CustomerAccountMemberWriteService } from './customer-account-ports.js';
+import { CustomerAccountCommandService } from './customer-account-command-port.js';
 
 /**
  * Feature 175 (`specs/175-buyer-input-custom-fields/` research R-5, FR-025): the
@@ -13,6 +13,23 @@ import { CustomerAccountMemberWriteService } from './customer-account-ports.js';
  * never re-validates (a second validation would run after the Organization
  * flush, the window FR-024 closes).
  */
+
+/** The aggregate port over a bus alone: what a member write needs, nothing else wired. */
+function memberCommands(em: unknown, commandBus: CommandBus): CustomerAccountCommandService {
+  const unwired = (what: string) => (): never => {
+    throw new Error(`test: ${what} is not wired`);
+  };
+  return new CustomerAccountCommandService({
+    commandBus,
+    emFactory: () => em as never,
+    twoFactorEnrolments: async () => new Set<string>(),
+    roles: { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
+    isPersonal: unwired('the personal-Organization check'),
+    personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
+    sessions: { destroyAllForCustomer: unwired('the session store') },
+    afterCommit: unwired('the after-commit scope'),
+  });
+}
 
 const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000c1751';
 const ROLE_ID = '00000000-0000-4000-8000-0000000c1752';
@@ -42,9 +59,7 @@ function harness() {
     run: async <T>(fn: () => Promise<T>) => fn(),
     emit: () => undefined,
   } as never);
-  const members = new CustomerAccountMemberWriteService(() => em, async () => new Set<string>(), undefined, {
-    commandBus: bus,
-  });
+  const members = memberCommands(em, bus);
   const service = {
     create: (input: Parameters<typeof members.create>[0]) =>
       withSystemScope('customer_accounts unit test: account custom-field values', () => members.create(input)),
@@ -61,7 +76,7 @@ const BASE = {
   organizationRoleId: ROLE_ID,
 };
 
-describe('CustomerAccountMemberWriteService.create — custom-field values (feature 175)', () => {
+describe('CustomerAccountCommandService.create — custom-field values (feature 175)', () => {
   it('persists the bag exactly as given', async () => {
     const { service, created } = harness();
     const bag = { phone: '+48 600 000 000', newsletter: true };

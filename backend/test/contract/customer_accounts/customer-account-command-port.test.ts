@@ -4,8 +4,6 @@ import {
   ERROR_CODES,
   type AuthSessionPort,
   type CustomerAccountCommandPort,
-  type CustomerAccountLifecycleWritePort,
-  type CustomerAccountMemberWritePort,
   type CustomerAccountPreferencePort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry, hashPassword } from '@endora-commerce/platform/kernel';
@@ -39,11 +37,12 @@ import { manifest as customersManifest } from '../../../../packages/modules/cust
  * (`contracts/customer-account-command-port.md` § *Inventory*); those are left
  * out of the comparison, by action.
  *
- * Operations with no admin route of their own are measured against the
- * deprecated port that ran them until now: `promoteToOrganizationAdmin`,
- * `markEmailVerified` (the member write port), `anonymize` (the lifecycle
- * port), `setPreferredLanguage` (the preference port, which the buyer's own
- * page runs, R-17.4), and `createStandalone` against the public registration.
+ * Operations with no admin route of their own: `promoteToOrganizationAdmin`,
+ * `markEmailVerified` and `anonymize` are held to their own entries (in 0.113.0
+ * they were measured against the narrow ports, whose methods were removed in
+ * 0.114.0); `setPreferredLanguage` is measured against the preference port,
+ * which the buyer's own page runs (R-17.4), and `createStandalone` against the
+ * public registration.
  *
  * Then the port's own additions: `source` recorded beside the actor, a
  * malformed `source` and an unclaimed extension refused with nothing written,
@@ -268,18 +267,15 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
     expect((await reread(b.account.id)).deletedAt).toBeInstanceOf(Date);
   });
 
-  it('promoteToOrganizationAdmin, markEmailVerified — as the deprecated member write port', async () => {
-    const members = h.container.resolve<CustomerAccountMemberWritePort>('customerAccountMemberWritePort');
-    const [a, b] = [await member(), await member()];
-    await expectPortParity({
-      viaRoute: () => observe('organization', a.org.id, () => asAdmin(() => members.promoteToOrganizationAdmin(a.account.id))),
-      viaPort: () => observe('organization', b.org.id, () => asAdmin(() => port.promoteToOrganizationAdmin(b.account.id))),
-    });
+  it('promoteToOrganizationAdmin, markEmailVerified — one entry each', async () => {
+    const b = await member();
+    const promoted = await observe('organization', b.org.id, () => asAdmin(() => port.promoteToOrganizationAdmin(b.account.id)));
+    expect(promoted.audit.map((e) => e.action)).toEqual(['customer_account.promote_organization_admin']);
     const verifiedAt = new Date();
-    await expectPortParity({
-      viaRoute: () => observe('customer_account', a.account.id, () => asAdmin(() => members.markEmailVerified(a.account.id, verifiedAt))),
-      viaPort: () => observe('customer_account', b.account.id, () => asAdmin(() => port.markEmailVerified(b.account.id, { verifiedAt }))),
-    });
+    const verified = await observe('customer_account', b.account.id, () =>
+      asAdmin(() => port.markEmailVerified(b.account.id, { verifiedAt })),
+    );
+    expect(verified.audit.map((e) => e.action)).toEqual(['customer_account.email_verified']);
   });
 
   it('setPreferredLanguage — customer_account.set_preferred_language, as the buyer’s own preference port', async () => {
@@ -295,15 +291,12 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
     expect(viaPort.audit[0]?.stateAfter).toEqual({ changedFields: ['preferredLanguage'], source: null });
   });
 
-  it('anonymize — customer_account.anonymized, as the deprecated lifecycle port', async () => {
-    const lifecycle = h.container.resolve<CustomerAccountLifecycleWritePort>('customerAccountLifecycleWritePort');
+  it('anonymize — customer_account.anonymized, under the sweep’s system actor', async () => {
     const deleted = { deletedAt: new Date('2026-01-01T00:00:00Z') };
-    const [a, b] = [await member(deleted), await member(deleted)];
+    const b = await member(deleted);
     const sweep = <T>(fn: () => Promise<T>) => withSystemScope('test: the retention sweep', fn);
-    const { port: viaPort } = await expectPortParity({
-      viaRoute: () => observe('customer_account', a.account.id, () => sweep(() => lifecycle.anonymize(a.account.id))),
-      viaPort: () => observe('customer_account', b.account.id, () => sweep(() => port.anonymize(b.account.id))),
-    });
+    const viaPort = await observe('customer_account', b.account.id, () => sweep(() => port.anonymize(b.account.id)));
+    expect(viaPort.audit.map((e) => e.action)).toEqual(['customer_account.anonymized']);
     expect(viaPort.audit[0]?.actorAdminUserId ?? null).toBeNull();
     expect((await reread(b.account.id)).anonymizedAt).toBeInstanceOf(Date);
   });

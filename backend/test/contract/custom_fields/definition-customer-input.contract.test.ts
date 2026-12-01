@@ -204,7 +204,8 @@ describe('Custom Fields — buyer input and admin access on definitions [contrac
     expect(res.statusCode).toBe(200);
     const infos = (res.json().data as unknown[]).map((info) => customFieldEntityTypeInfoSchema.parse(info));
     const byType = new Map(infos.map((info) => [info.entityType, info.customerInputSurfaces]));
-    expect(byType.get('organization')).toEqual(OPEN);
+    // The account page edits the Organization's values only.
+    expect(byType.get('organization')).toEqual([...OPEN, 'organization.account']);
     expect(byType.get('customer')).toEqual(OPEN);
     expect(byType.get('order')).toEqual([]);
     expect(byType.get('category')).toEqual([]);

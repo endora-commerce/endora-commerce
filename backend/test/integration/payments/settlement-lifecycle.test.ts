@@ -18,7 +18,7 @@ import { Payment } from '../../helpers/package-entities.js';
 
 /**
  * Feature 085 Phase D — what the settlement ingress does to an order's
- * lifecycle now that it goes through `orderTransitionPort` instead of assigning
+ * lifecycle now that it goes through `orderCommandPort` instead of assigning
  * `order.status`.
  *
  * The two cases that open this file are the defect the feature exists to close,

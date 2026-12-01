@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import type { ModuleListItem } from '@endora-commerce/contracts';
+import type { ModuleListItem, ModuleManifest, ModuleOrigin } from '@endora-commerce/contracts';
+import type { RegisteredManifestEntry } from '../manifest-registry.js';
+import { moduleOriginOf } from '../services/module-origin.js';
 import type { MigrationOrigin } from '../../db/migration-order.js';
 import { buildStaticRegistry } from '../services/static-registry.js';
 import { orchestratorFor, type MigrationCatalogue, type OperatorRuntime } from './operator-runtime.js';
@@ -142,6 +144,73 @@ async function withMigrations(
   return rows.map((row) => ({ ...row, migrations: moduleMigrationsOf(catalogue, row.id, executed) }));
 }
 
+// ---- Policy points (`specs/188-policy-points/` FR-017) -----------------------
+
+const TIERS: readonly ModuleOrigin[] = ['core', 'package', 'deployment'];
+
+/**
+ * A chain contribution's position at **module** granularity, from the
+ * manifests alone (`contracts/admin-and-introspection.md` §4): the default is
+ * 1, then the origin tiers, then the dependency closure within a tier. The
+ * deployment's `policyOrder` is not read — this command composes nothing and
+ * reads no declaration (D-157.2) — so a tie the manifests leave open prints
+ * `unordered with <module>`. A first-party package reads as `package` here,
+ * because the first-party list is the composer's to apply.
+ */
+function chainPosition(moduleId: string, pointId: string, entries: readonly RegisteredManifestEntry[]): string {
+  const byId = new Map(entries.map((entry) => [entry.manifest.id, entry]));
+  const closure = (id: string): Set<string> => {
+    const seen = new Set<string>();
+    const stack = [...(byId.get(id)?.manifest.dependencies ?? [])];
+    while (stack.length > 0) {
+      const next = stack.pop()!;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      stack.push(...(byId.get(next)?.manifest.dependencies ?? []));
+    }
+    return seen;
+  };
+  const tierOf = (id: string): number => {
+    const entry = byId.get(id);
+    return TIERS.indexOf(entry === undefined ? 'core' : moduleOriginOf(entry.origin, false));
+  };
+  const contributors = entries
+    .filter((entry) => (entry.manifest.policyContributions ?? []).some((c) => c.point === pointId))
+    .map((entry) => entry.manifest.id);
+  const mine = closure(moduleId);
+  let before = 0;
+  for (const other of contributors.filter((id) => id !== moduleId).sort()) {
+    if (tierOf(other) < tierOf(moduleId)) before += 1;
+    else if (tierOf(other) > tierOf(moduleId)) continue;
+    else if (mine.has(other)) before += 1;
+    else if (!closure(other).has(moduleId)) return `unordered with ${other}`;
+  }
+  return `position ${before + 2}`;
+}
+
+function formatPolicies(manifest: ModuleManifest, entries: readonly RegisteredManifestEntry[]): string {
+  const points = manifest.policyPoints ?? [];
+  const contributions = manifest.policyContributions ?? [];
+  if (points.length === 0 && contributions.length === 0) return '';
+  const combinerOf = new Map(entries.flatMap((entry) => (entry.manifest.policyPoints ?? []).map((p) => [p.id, p.combiner] as const)));
+  const block = (label: string, lines: readonly string[]): string =>
+    lines.length === 0 ? '' : lines.map((line, index) => `${(index === 0 ? label : '').padEnd(26)}${line}\n`).join('');
+  return (
+    '\n' +
+    block(
+      'Policy points declared:',
+      points.map((p) => `${p.id} (${p.combiner}, ${p.budgetMs} ms, ${p.onFailure})`),
+    ) +
+    block(
+      'Policy contributions:',
+      contributions.map((c) => {
+        const extra = combinerOf.get(c.point) === 'chain' ? `, ${chainPosition(manifest.id, c.point, entries)}` : '';
+        return `${c.point}#${c.id} (reason codes: ${c.reasonCodes.length}${extra})`;
+      }),
+    )
+  );
+}
+
 export async function runStatusCommand(
   argv: readonly string[],
   rt: OperatorRuntime,
@@ -176,14 +245,31 @@ export async function runStatusCommand(
     listed = applyFilter(listed, args.filter);
     const rows = await withMigrations(rt, listed);
 
+    // FR-017 — one module asked for by id carries its policy declarations, as
+    // its migrations; the whole table does not.
+    const single = args.id && rows.length === 1 ? rt.entries.find((entry) => entry.manifest.id === rows[0]!.id) : undefined;
     if (args.json) {
-      rt.out(JSON.stringify({ modules: rows }, null, 2) + '\n');
+      const withPolicies =
+        single === undefined
+          ? rows
+          : [
+              {
+                ...rows[0]!,
+                policyPoints: single.manifest.policyPoints ?? [],
+                policyContributions: single.manifest.policyContributions ?? [],
+              },
+            ];
+      rt.out(JSON.stringify({ modules: withPolicies }, null, 2) + '\n');
     } else if (rows.length === 0) {
       rt.out(`(no modules match)\n`);
     } else {
       // One module asked for by id gets its migrations listed under the row;
       // the whole table does not, because core alone owns hundreds of them.
-      rt.out(formatTable(rows) + (args.id && rows.length === 1 ? formatMigrations(rows[0]!) : ''));
+      rt.out(
+        formatTable(rows) +
+          (args.id && rows.length === 1 ? formatMigrations(rows[0]!) : '') +
+          (single === undefined ? '' : formatPolicies(single.manifest, rt.entries)),
+      );
     }
     return 0;
   } catch (err) {

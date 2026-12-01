@@ -35,6 +35,7 @@ import { HomePage } from './modules/home/HomePage.js';
 import { ModulesPage as PlatformModulesPage } from './modules/platform/ModulesPage.js';
 import { ApiDescriptionPage } from './modules/platform/ApiDescriptionPage.js';
 import { CommandHooksPage } from './modules/platform/CommandHooksPage.js';
+import { PolicyPointsPage } from './modules/platform/PolicyPointsPage.js';
 import { ProfilePage } from './modules/profile/ProfilePage.js';
 
 function NotFoundPage(): ReactNode {
@@ -387,6 +388,9 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
             that declares or registers one, so no module's presence decides it. */}
         <Route path="/platform/command-hooks" element={<CommandHooksPage tab="plan" />} />
         <Route path="/platform/command-hooks/outbox" element={<CommandHooksPage tab="outbox" />} />
+        {/* `specs/188-policy-points/` FR-015 — the policy-point plan, kernel-served
+            for the same reason: a point spans its owner and every contributor. */}
+        <Route path="/platform/policy-points" element={<PolicyPointsPage />} />
         {/*
           `/settings`, `/settings/groups`, `/settings/cache` and `/settings/pwa`
           are declared by the modules that own them since feature 091's Phase 4

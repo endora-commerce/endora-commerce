@@ -6,7 +6,6 @@ import {
   type OpportunityCommandPort,
   type OpportunityReadPort,
   type OpportunityTransitionGuardRegistryPort,
-  type OpportunityTransitionPort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry, ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
@@ -50,8 +49,7 @@ import { expectPortParity, observeWrite, type ParityObservation } from '../../he
  * malformed `source` and an extension key refused before anything is read —
  * a transition's guards included — an unclaimed key on a hookable Command
  * refused by the bus before anything is written, `expectedVersion` honoured by `update`, a
- * guard's veto answered as an outcome, the deprecated
- * `opportunityTransitionPort` delegating, and the owner switched off.
+ * guard's veto answered as an outcome, and the owner switched off.
  */
 
 const OPPORTUNITIES = `${CRM_API}/opportunities`;
@@ -433,30 +431,6 @@ describe('opportunityCommandPort — the admin routes’ Commands (#1827)', () =
         await refusal(withSystemScope('test: comment with no administrator', () => port.addComment(opportunity.id, { kind: 'note', body: 'x' }))),
       ).toMatchObject({ statusCode: 403, code: ERROR_CODES.FORBIDDEN });
     });
-  });
-
-  it('the deprecated opportunityTransitionPort delegates: the same entry as transition', async () => {
-    const narrow = h.container.resolve<OpportunityTransitionPort>('opportunityTransitionPort');
-    const [a, b] = [await fresh(), await fresh()];
-    const outcomes: unknown[] = [];
-    await expectPortParity({
-      viaRoute: () =>
-        observe(a.id, async () => {
-          // The input actor is no longer read (R-21.2): the entry and the event name the ambient one.
-          outcomes.push(await asAdmin(() => narrow.applyStatus({ opportunityId: a.id, to: 'qualified', actor: { kind: 'system' } })));
-        }),
-      viaPort: () =>
-        observe(b.id, async () => {
-          outcomes.push(await asAdmin(() => port.transition(b.id, { to: 'qualified' })));
-        }),
-    });
-    expect(outcomes).toEqual([
-      { applied: true, from: 'new', to: 'qualified' },
-      { applied: true, from: 'new', to: 'qualified' },
-    ]);
-    const [entryA, entryB] = [(await entries(a.id)).at(-1), (await entries(b.id)).at(-1)];
-    expect(entryA).toMatchObject({ actorAdminUserId: TEST_ADMIN_ID, stateAfter: { status: 'qualified', cause: 'manual' } });
-    expect(entryB).toMatchObject({ actorAdminUserId: TEST_ADMIN_ID, stateAfter: { status: 'qualified', cause: 'manual' } });
   });
 
   it('cannot be resolved while crm is off, so nothing is written — and is back after', async () => {

@@ -237,7 +237,7 @@ export type ProductPagePaths = z.infer<typeof productPagePathsSchema>;
 // --- Connectors and import (§5) ------------------------------------------------
 
 /**
- * Per `urlKey` cell written through `catalogProductScopeWritePort.applyScopes` or a CSV import:
+ * Per `urlKey` cell written through `catalogProductCommandPort.applyScopedValues` or a CSV import:
  * written, or not written with the reason. An integration never takes over a redirect and is
  * never asked to confirm one; the product keeps its previous key at that scope (163 FR-093).
  * `limit_reached` — the run already reserved {@link URL_KEYS_PER_RUN_MAX} new keys (R12).

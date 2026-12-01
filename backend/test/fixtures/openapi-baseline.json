@@ -5840,6 +5840,15 @@
         }
       }
     },
+    "/api/v1/admin/policy-points": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/price-books": {
       "get": {
         "responses": {
@@ -7424,6 +7433,15 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/create-defaults": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/custom-field-filters": {
       "get": {
         "responses": {
@@ -7554,6 +7572,15 @@
       }
     },
     "/api/v1/admin/quote-requests/{id}/prepare-customer-basket": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/share": {
       "post": {
         "responses": {
           "200": {
@@ -10189,6 +10216,22 @@
     },
     "/api/v1/organizations/mine/addresses/{id}": {
       "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/mine/custom-fields": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

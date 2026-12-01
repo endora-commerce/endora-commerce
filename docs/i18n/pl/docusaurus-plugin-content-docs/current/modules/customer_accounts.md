@@ -238,12 +238,11 @@ preferowanego języka przy logowaniu pozostaje w `customerAccountPreferencePort.
 a wybór kupującego na stronie konta — w `customerAccountPreferencePort.setPreferredLanguage`,
 które uruchamia to samo polecenie z kodem `self_service`.
 
-**Przestarzałe od 0.113.0.** `customerAccountLifecycleWritePort` i
-`customerAccountMemberWritePort` uruchamiają te same polecenia i zostaną usunięte w następnym
-wydaniu, z wyjątkiem przeniesień między organizacjami. Zamiast nich wywołuj metodę o tej samej
-nazwie tutaj; `block`, `unblock`, `softDelete`, `restore` i `setCustomerGroup` nie przyjmują już
-`actorAdminUserId`. Lista pracy cyklicznej anonimizacji, `listDueForAnonymization` i
-`hasDueForAnonymization`, przeszła do `customerAccountReadPort`.
+**Usunięte w 0.114.0.** Zapisy, które miały `customerAccountLifecycleWritePort` i
+`customerAccountMemberWritePort`, przestarzałe od 0.113.0, zostały usunięte; wywołuj metodę o tej
+samej nazwie tutaj. Oba porty zachowują tylko przeniesienia między organizacjami. Lista pracy
+cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, należy do
+`customerAccountReadPort`.
 
 ## Preferowany język
 
@@ -306,6 +305,16 @@ z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.
 
 ## Punkty rozszerzenia
 
+- **Reguły na polach profilu** — e-mail, imię i nazwisko konta tworzą zbiór pól
+  `customer_account` (`CUSTOMER_ACCOUNT_FIELD_SET` w `@endora-commerce/contracts`). Poza etykietą,
+  tekstem pomocy, podpowiedzią, pozycją i zachowaniem wdrożenie może zawęzić walidację każdego z
+  tych pól albo wymagać do jego zmiany uprawnienia. Serwer egzekwuje taką regułę przy tworzeniu
+  członka i edycji profilu przez administratora oraz przy rejestracji uruchomionej przez
+  wywołanie systemowe. Nie egzekwuje jej przy własnym zapisie kupującego w sklepie (samodzielnej
+  rejestracji, przyjęciu zaproszenia czy logowaniu przez zewnętrznego dostawcę). Anonimizacja wykonywana przez cykliczne czyszczenie po okresie przechowywania
+  (`customer_account.anonymized`) jest zadeklarowana jako **usunięcie danych osobowych**: żadna
+  taka reguła jej nie odrzuca, a nadal jest zapisem przez Command Bus z wpisem w dzienniku audytu
+  (konstytucja, zasada XV, `specs/193-admin-form-extensions/` D-300.54).
 - **Polityka haseł** — `password-hasher.ts` platformy (`packages/platform/src/kernel/crypto/`)
   opakowuje argon2id; tam dostosowuje się parametry kosztu.
 - **Kody zapasowe i drugie składniki uwierzytelniania** — nie należą do tego modułu. Weryfikację dwuetapową klientów

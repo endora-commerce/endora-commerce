@@ -6,7 +6,7 @@ import {
   adminUpdateRelatedPayerLinkBodySchema,
   isUuidShape,
   type OrganizationDetailsPort,
-  type OrganizationWritePort,
+  type OrganizationCommandPort,
   type RelatedPayerLink as RelatedPayerLinkDto,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -21,7 +21,7 @@ export interface RelatedPayersAdminRouteDeps {
   readonly reads: LinkReadService;
   readonly writes: LinkWriteService;
   readonly organizations: Pick<OrganizationDetailsPort, 'findById'>;
-  readonly organizationWrites: Pick<OrganizationWritePort, 'create'>;
+  readonly organizationWrites: Pick<OrganizationCommandPort, 'create'>;
   readonly resolveAdminUserId: (request: FastifyRequest) => string;
 }
 

@@ -400,6 +400,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'dead: only a failed delivery can be retried. A 409. The raiser is the platform\'s ' +
       '`command_outbox.retry` Command.',
   },
+  POLICY_EVALUATION_FAILED: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 188 WP-A (FR-022) for a policy point whose evaluation the mechanism refused: a ' +
+      'participant failed on a fail-closed point, or the decision failed its schema or the owner\'s ' +
+      'invariants. A 500, nothing applied. The raiser is the platform\'s policy evaluator.',
+  },
   ORDER_STALE: {
     to: '_i18n',
     reason:
@@ -2168,6 +2175,29 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`quote_requests`\' own column, and the one raise site is its admin create. ' +
       '`SALES_CHANNEL_NOT_PERMITTED` is not reused: its sentence speaks to a signed-in buyer.',
   },
+  RFQ_ALREADY_SHARED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/192-quote-request-draft-share/` (FR-024, FR-025) for a share of an operator\'s ' +
+      'quote request that is already visible to its customer — repeated, concurrent, or a quote that was ' +
+      'never unshared. The noun is the quote request\'s sharing state, `quote_requests`\' own column, and ' +
+      'the one raise site is its share Command.',
+  },
+  RFQ_SHARE_CUSTOMER_UNAVAILABLE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/192-quote-request-draft-share/` (FR-027) for a share refused because the quote ' +
+      'request\'s customer account is gone or in another Organization, deleted or anonymised, or blocked — ' +
+      'named by the `details.code` token. The refusal is about sharing `quote_requests`\' own quote, and ' +
+      'the one raise site is its share Command; no `customer_accounts` code speaks to an operator about a quote.',
+  },
+  RFQ_NOT_SHARED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/192-quote-request-draft-share/` (FR-007) for a Send PDF to customer of a quote ' +
+      'request its customer cannot see yet. The noun is the quote request\'s sharing state, ' +
+      '`quote_requests`\' own column, and the one raise site is its send Command.',
+  },
   RFQ_ASSIGNEE_NOT_ELIGIBLE: {
     to: 'quote_requests',
     reason:
@@ -3740,6 +3770,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A retry of a command outbox row that is not dead. The noun is the command outbox, the ' +
       'platform\'s own table of afterCommit deliveries for every module; the hook module a row ' +
       'is for is a column of the row, not the owner of the refusal.',
+  },
+  POLICY_EVALUATION_FAILED: {
+    tier: 'T3',
+    reason:
+      'A policy evaluation the mechanism refused. The noun is a policy point\'s evaluation, which the ' +
+      'platform runs for every owner and every participant at once; the point and the failed ' +
+      'participants are in the details, not owners of the code.',
   },
   ORDER_STALE: {
     tier: 'T3',

@@ -243,13 +243,21 @@ interface LabelDrafts {
  * changes, but not while its input has focus, and not while a save of a
  * different value is still on its way back — so a re-read never overwrites
  * what is being typed.
+ *
+ * Only a stored value the drafts have not started from is adopted. The mount
+ * run adopts nothing — the drafts were just made from `stored` — so a run React
+ * makes late, after an edit landed between the row's commit and its effects,
+ * cannot put the stored text back over the edit.
  */
 function useLabelDrafts(stored: Readonly<Record<string, string>>): LabelDrafts {
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...stored }));
   const refs = useRef<Record<string, HTMLInputElement | null>>({});
   const sent = useRef<Record<string, string | null>>({});
   const storedKey = JSON.stringify(stored);
+  const adoptedKey = useRef(storedKey);
   useEffect(() => {
+    if (storedKey === adoptedKey.current) return;
+    adoptedKey.current = storedKey;
     const adopted: Record<string, string> = {};
     for (const [field, value] of Object.entries(stored)) {
       const input = refs.current[field];
@@ -311,9 +319,14 @@ function OptionRow({
   const focusNext = useRef<'keep' | 'remove' | null>(null);
   const optionId = option.id;
 
+  // The hand-off is spent only once its button exists. A run before then must
+  // leave it pending: React can run the row's mount effects late — after a
+  // click on *Remove* that lands between the row's commit and those effects —
+  // and that run comes before the render that shows *Keep*.
   useEffect(() => {
-    if (focusNext.current === 'keep') keepRef.current?.focus();
-    if (focusNext.current === 'remove') removeRef.current?.focus();
+    const target = focusNext.current === 'keep' ? keepRef.current : focusNext.current === 'remove' ? removeRef.current : null;
+    if (target === null) return;
+    target.focus();
     focusNext.current = null;
   }, [confirming]);
 

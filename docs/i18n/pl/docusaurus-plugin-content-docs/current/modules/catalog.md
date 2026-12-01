@@ -547,11 +547,10 @@ duplikowania produktu, edycji masowej i importu masowego (`catalogBulkImportPort
 jednego zakresu w edytorze zakresów. Kategorie są osobnym agregatem. Modułu `catalog` nie da się
 wyłączyć, więc porty są zawsze dostępne.
 
-**Przestarzałe od 0.113.0**, usuwane w jednym z kolejnych wydań: `catalogProductWritePort` (każdy
-zapis przechodzi do metody tej samej operacji powyżej; `listAttributes` i `listAttributesByFlag`
-do `catalogAttributeReadPort`) oraz `catalogProductScopeWritePort.applyScopes` (do
-`applyScopedValues`, z tymi samymi komórkami i `source`). Do tego czasu oba delegują do nowych
-portów, więc ich wpisy i odmowy się nie zmieniają.
+**Usunięte w 0.114.0**, po wycofaniu w 0.113.0: `catalogProductWritePort` (każdy zapis to metoda
+tej samej operacji powyżej; `listAttributes` i `listAttributesByFlag` należą do
+`catalogAttributeReadPort`) oraz `catalogProductScopeWritePort.applyScopes` (teraz
+`applyScopedValues`, z tymi samymi komórkami i `source`).
 
 ### Akcje dostępne dla hooków
 
@@ -568,7 +567,7 @@ platformy po zatwierdzeniu, co najmniej raz. Sposób działania hooków opisuje 
 | `product.create` | `PRODUCT_HOOKABLE_ACTIONS.create` | `POST /api/v1/admin/catalog/products`, `PUT /api/v1/catalog/products/by-sku/:sku` dla nowego SKU oraz `catalogProductCommandPort.create` |
 | `product.update` | `PRODUCT_HOOKABLE_ACTIONS.update` | `PATCH /api/v1/admin/catalog/products/:id`, `PUT /api/v1/catalog/products/by-sku/:sku` dla istniejącego SKU, `catalogProductCommandPort.update` i `catalogProductCommandPort.setCustomFieldValues` |
 | `product.scoped_values.save` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave` | zapis jednego zakresu w edytorze produktu, `PUT /api/v1/admin/catalog/products/:id/scoped-values` |
-| `product.scoped_values.import` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport` | `catalogProductCommandPort.applyScopedValues`, przestarzałe `catalogProductScopeWritePort.applyScopes` oraz każdy produkt importu produktów |
+| `product.scoped_values.import` | `PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport` | `catalogProductCommandPort.applyScopedValues` oraz każdy produkt importu produktów |
 
 Wszystkie cztery oferują obie fazy. Hook `beforeCommit` dostaje:
 

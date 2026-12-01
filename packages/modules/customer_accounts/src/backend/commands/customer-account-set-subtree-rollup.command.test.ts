@@ -14,7 +14,7 @@ import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { CustomerAccountMemberWriteService } from '../services/customer-account-ports.js';
+import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
 import { makeSetCustomerAccountSubtreeRollupCommand } from './customer-account-set-subtree-rollup.command.js';
 
 const ACTOR = '00000000-0000-4000-8000-000000133803';
@@ -68,12 +68,19 @@ function harness() {
   };
   const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: vi.fn() };
   const commandBus = new CommandBus({ em } as never, audit as never, events as never);
-  const service = new CustomerAccountMemberWriteService(
-    () => em as never,
-    async () => new Set<string>(),
-    audit as never,
-    { commandBus },
-  );
+  const unwired = (what: string) => (): never => {
+    throw new Error(`test: ${what} is not wired`);
+  };
+  const service = new CustomerAccountCommandService({
+    commandBus,
+    emFactory: () => em as never,
+    twoFactorEnrolments: async () => new Set<string>(),
+    roles: { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
+    isPersonal: unwired('the personal-Organization check'),
+    personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
+    sessions: { destroyAllForCustomer: unwired('the session store') },
+    afterCommit: unwired('the after-commit scope'),
+  });
   return { em, entries, handAudits, commandBus, service };
 }
 
@@ -119,11 +126,11 @@ describe('customer_account.set_subtree_rollup (issue #1338)', () => {
     expectNoAuditValues(h.entries, [EMAIL, NAME]);
   });
 
-  it('the write port runs the Command: one entry on the bus, none by hand', async () => {
+  it('the aggregate port runs the Command: one entry on the bus, none by hand', async () => {
     const h = harness();
     const account = seed(h.em, true);
 
-    const record = await acting(() => h.service.setSubtreeRollup(account.id, false));
+    const record = await acting(() => h.service.setSubtreeRollup(account.id, { enabled: false }));
 
     expect(record.subtreeRollupEnabled).toBe(false);
     expect(h.entries.map((entry) => entry.action)).toEqual(['customer_account.set_subtree_rollup']);
@@ -136,7 +143,7 @@ describe('customer_account.set_subtree_rollup (issue #1338)', () => {
     removed.deletedAt = new Date();
 
     for (const id of [removed.id, 'not-a-uuid']) {
-      await expect(acting(() => h.service.setSubtreeRollup(id, true))).rejects.toMatchObject({
+      await expect(acting(() => h.service.setSubtreeRollup(id, { enabled: true }))).rejects.toMatchObject({
         statusCode: 404,
         code: 'NOT_FOUND',
       });
@@ -149,7 +156,7 @@ describe('customer_account.set_subtree_rollup (issue #1338)', () => {
     const account = seed(h.em, false);
     h.em.failFlush = true;
 
-    await expect(acting(() => h.service.setSubtreeRollup(account.id, true))).rejects.toThrow('flush failed');
+    await expect(acting(() => h.service.setSubtreeRollup(account.id, { enabled: true }))).rejects.toThrow('flush failed');
     expect(h.entries).toEqual([]);
   });
 });

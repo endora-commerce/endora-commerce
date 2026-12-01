@@ -12,6 +12,7 @@ import {
   type AdminNotificationRecordPort,
   type CustomerNotificationRecordPort,
   type OrganizationDetailsPort,
+  type OrganizationCommandPort,
   type OrganizationPermissionPort,
   type OrganizationRestrictionPort,
   type CreditAvailabilityReadPort,
@@ -21,7 +22,6 @@ import {
   type TransactionalEmailSender,
   type InvoicePdfPort,
   type PaidOrderReadPort,
-  type OrganizationWritePort,
   type RelatedPayerPolicyPort,
   type RelatedPayerWritePort,
   type SettingWriteValidatorRegistryPort,
@@ -122,7 +122,7 @@ export function registerModule(ctx: ModuleContext): void {
   // Other modules' ports — lazy, resolved per call, never captured.
   const organizations = lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort');
   const addresses = lazyPort<AddressReadPort>(ctx, 'addressReadPort');
-  const organizationWrites = lazyPort<OrganizationWritePort>(ctx, 'organizationWritePort');
+  const organizationWrites = lazyPort<OrganizationCommandPort>(ctx, 'organizationCommandPort');
   const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
   const permissions = lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort');
 

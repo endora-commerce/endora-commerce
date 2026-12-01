@@ -6,7 +6,7 @@ import {
   adminRejectRelatedPayerRequestBodySchema,
   adminRelatedPayerRequestsQuerySchema,
   isUuidShape,
-  type OrganizationWritePort,
+  type OrganizationCommandPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -17,7 +17,7 @@ export interface RelatedPayersRequestAdminRouteDeps {
   readonly requireAdmin: RequireAdminFactory;
   readonly requests: () => RelatedPayerRequestService;
   readonly invitations: () => RelatedPayerInvitationDelivery;
-  readonly organizationWrites: Pick<OrganizationWritePort, 'create'>;
+  readonly organizationWrites: Pick<OrganizationCommandPort, 'create'>;
   readonly resolveAdminUserId: (request: FastifyRequest) => string;
 }
 

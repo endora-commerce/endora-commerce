@@ -28,6 +28,14 @@ import type { DeploymentDivergenceDeclaration } from '@endora-commerce/contracts
  *    (spec 189). Optional, and it lists at least two modules, so it is absent
  *    here: this deployment's one middleware is an `observe`, which is never
  *    ordered.
+ *  - `policyOrder` — the order of two policy participants' modules of one
+ *    origin tier on a `chain` point that no manifest dependency ranks
+ *    (spec 188). Optional; written out, empty, because nothing here
+ *    contributes to a `chain` point.
+ *  - `policyParticipantGrants` — which installed third-party packages may take
+ *    part in which policy point, each with the package name it was installed
+ *    under and a reason in prose (spec 188, D-295 item 5). Optional; written
+ *    out, empty: this deployment installs no package.
  *  - `reasons` — one sentence per divergence the platform derives, keyed by the
  *    derived entry's own key. It answers; it cannot enumerate.
  *
@@ -56,6 +64,12 @@ export const divergence: DeploymentDivergenceDeclaration = {
     'organization.create': ['command_hook_fixture', 'example_erp_keys', 'form_extension_fixture'],
     'organization.admin_patch': ['command_hook_fixture', 'form_extension_fixture'],
   },
+  // `specs/188-policy-points/` FR-006 — the tie-break within one origin tier
+  // for a `chain` point. Nothing here contributes to one.
+  policyOrder: {},
+  // `specs/188-policy-points/` FR-023 — no installed package takes part in any
+  // policy point of this deployment.
+  policyParticipantGrants: {},
   reasons: {
     // `command_hook_fixture` — 176 P2. Two entries, one per hook, because a
     // command hook is keyed by its id: one module may register several on one
@@ -140,13 +154,13 @@ export const divergence: DeploymentDivergenceDeclaration = {
     // `form_extension_fixture` — `specs/193-admin-form-extensions/` WP-G (T075):
     // a slot, four overrides and the replacement pattern on the organization
     // forms. It ships off; each entry says what it changes while switched on.
-    'command-hook:form_extension_fixture:organization.create#organization-profile-create':
+    'command-hook:form_extension_fixture:organization.create#organization-profile-organization-create':
       'Core creates an Organization in one audited Command. When the create hands this fixture a slice ' +
       'of its own — the ERP customer number its slot field adds after the tax ID — it validates the ' +
       'slice, writes it to its own side table inside that transaction and names the field, never the ' +
       'value, in the core entry; a malformed slice is refused with the platform’s slot code and the ' +
       'whole create rolls back. A create without its slice is untouched.',
-    'command-hook:form_extension_fixture:organization.admin_patch#organization-profile-admin-patch':
+    'command-hook:form_extension_fixture:organization.admin_patch#organization-profile-organization-admin-patch':
       'The same slot write on the operator’s edit of an Organization: the customer number and the ' +
       'dispatch policy its fields add to the Organization page are written to its side table inside ' +
       'the edit’s transaction and named in the edit’s one entry. An edit without its slice is untouched.',

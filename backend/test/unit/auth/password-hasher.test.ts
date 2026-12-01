@@ -88,7 +88,7 @@ describe('verifyPasswordOrDummy', () => {
     };
   }
 
-  const OLDER = { type: argon2.argon2id, memoryCost: 1024, timeCost: 2, parallelism: 1 };
+  const OLDER: argon2.HashOptions = { type: argon2.argon2id, memoryCost: 1024, timeCost: 2, parallelism: 1 };
 
   it.each([
     ['nothing stored', null],

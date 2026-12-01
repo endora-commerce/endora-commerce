@@ -604,7 +604,6 @@ or declare a `nonBindingDependencies` entry (`degrades-without` with a
 | --- | --- |
 | `taskReadPort` (`TaskReadPort`) | `findById`, `findByIds`, `search` (number or title), `listInContext`, `listOpenInContext` (open category and not a draft — a completion gate's question), `countInContext`. A `TaskRecord` carries `status` (a code), `statusCategory`, `closed`, `assigneeIds`, `dueAt`, `draft`, `private` and `customFieldValues` (every key the task's values hold). Narrowed by the full visibility rule for an administrator — context, drafts, private tasks — not for the system. |
 | `taskCommandPort` (`TaskCommandPort`) | The Task's write port, in the next section. |
-| `taskWritePort` (`TaskWritePort`) | **Deprecated since 0.113.0**, removed in 0.114.0. `createMany` and `deleteInContext` are now `taskCommandPort.createMany` and `taskCommandPort.deleteInContext`, to which these delegate unchanged. Move a call by resolving `taskCommandPort` instead and renaming the edge in your manifest. |
 
 ### Writing tasks from another module
 

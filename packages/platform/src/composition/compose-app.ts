@@ -133,6 +133,7 @@ import {
 import { createRegistrationOwnership } from '../kernel/module-context.js';
 import { FormRegistry } from '../kernel/forms/registry.js';
 import { formDeclarationsFrom } from '../kernel/forms/inputs.js';
+import { PolicyRegistry, policyContributionsFrom, policyPointsFrom } from '../kernel/policies/registry.js';
 import {
   assertPublicApiBaseUrlConfigured,
   resolvePublicApiBaseUrl,
@@ -390,6 +391,14 @@ export interface ComposeAppOptions {
    * registry against it.
    */
   readonly formOverrideGrants?: DeploymentDivergenceDeclaration['formOverrideGrants'];
+  /**
+   * The tie-break within one origin tier for a `chain` policy point, and the
+   * installed packages admitted to a policy point (`specs/188-policy-points/`
+   * FR-006, FR-023, D-295 item 5), read from the same `divergence.ts` and
+   * forwarded to `composeModules`, which seals the policy registry against them.
+   */
+  readonly policyOrder?: DeploymentDivergenceDeclaration['policyOrder'];
+  readonly policyParticipantGrants?: DeploymentDivergenceDeclaration['policyParticipantGrants'];
   /**
    * The modules this deployment declares it omits (D-101), from the same
    * declaration `decorationOrder` comes from.
@@ -780,6 +789,14 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
         : undefined,
     log: platformLogger(),
   });
+  // `specs/188-policy-points/` WP-A — the policy registry every module's
+  // `ctx.policyPoint` and `ctx.policyParticipants` register into, sealed by
+  // `composeModules` after the form registry; `_lifecycle` serves its plan.
+  // Presence is the live effective state, asked per evaluation.
+  const policyRegistry = new PolicyRegistry({
+    isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+    log: platformLogger(),
+  });
   const commandBus = new CommandBus(orm, auditLogService, eventBus, {
     hooks: commandHookRegistry,
     outboxWake: commandOutboxWake,
@@ -878,6 +895,8 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     commandHookRegistry,
     // 193 WP-B — so `_lifecycle` can serve the effective forms from it.
     formRegistry,
+    // 188 WP-A — so `_lifecycle` can serve the policy-point plan from it.
+    policyRegistry,
     // `specs/192-organization-merge/` — what a merge host's Commands call, and the
     // runtime `_lifecycle` starts the runner from.
     recordMergeService: recordMergeRuntime.service,
@@ -1052,6 +1071,16 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     // set and the deployment's grants.
     formRegistry,
     forms: formDeclarationsFrom(resolvedRegistry.map((entry) => entry.manifest), options.formOverrideGrants),
+    // 188 WP-A — sealed after the form registry, against the same manifest set
+    // and the deployment's tie-break and grants; the composer adds the origins.
+    policyRegistry,
+    policies: {
+      policyPoints: policyPointsFrom(resolvedRegistry.map((entry) => entry.manifest)),
+      policyContributions: policyContributionsFrom(resolvedRegistry.map((entry) => entry.manifest)),
+      moduleDependencies: moduleDependencyClosureFrom(resolvedRegistry.map((entry) => entry.manifest)),
+      policyOrder: options.policyOrder,
+      policyParticipantGrants: options.policyParticipantGrants,
+    },
   });
 
   // The frozen and archived sets, before the first request can ask them, and

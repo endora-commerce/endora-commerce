@@ -8,7 +8,6 @@ import type {
   CustomFieldValuePort,
   CustomerAccountMemberCommandPort,
   CustomerAccountCommandPort,
-  CustomerAccountMemberWritePort,
   CustomerAccountReadPort,
   CustomerAuthPort,
   CustomerPasswordResetPort,
@@ -45,6 +44,7 @@ import { OrganizationContextService } from './services/organization-context-serv
 import { registerMembersRoutes } from './routes.members.js';
 import { registerOrganizationsAdminRoutes } from './routes.admin.js';
 import { registerOrganizationRoleRoutes } from './routes.roles.js';
+import { registerOrganizationCustomFieldRoutes } from './routes.custom-fields.js';
 import { registerOrganizationAdminRoleRoutes } from './routes.admin-roles.js';
 import type { OrganizationRoleService } from './services/organization-role-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
@@ -70,12 +70,11 @@ export interface OrganizationsModuleOptions {
   passwordResetService: CustomerPasswordResetPort;
   customerRoleService: CustomerRolePort;
   /**
-   * `customer_accounts`' published read and member write (feature 075, Phase
-   * C). Registration, invitation accept, the member panel, `GET /me` and the
-   * Org-Admin gate all reached this module's entity directly before the cut.
+   * `customer_accounts`' published read (feature 075, Phase C). Registration,
+   * invitation accept, the member panel, `GET /me` and the Org-Admin gate all
+   * reached this module's entity directly before the cut.
    */
   customerAccountRead: CustomerAccountReadPort;
-  customerAccountWrite: CustomerAccountMemberWritePort;
   /**
    * `customer_accounts`' account creation as a Command factory
    * (`specs/176-command-hooks-outbox/` FR-002): registration's first account
@@ -85,7 +84,9 @@ export interface OrganizationsModuleOptions {
   /**
    * `specs/186-aggregate-ports/` US3 (issue #1822) — the CustomerAccount
    * aggregate port the operator's member panel runs its writes through: create,
-   * role, roll-up, profile, removal and the break-glass recovery.
+   * role, roll-up, profile, removal and the break-glass recovery — and, since
+   * `customerAccountMemberWritePort` lost them in 0.114.0, the invitation
+   * accept's account and the e-mail verification stamp.
    */
   customerAccountCommandPort: CustomerAccountCommandPort;
   /**
@@ -211,7 +212,9 @@ export interface OrganizationsModuleOptions {
   /**
    * Feature 055 — validates + reads organization custom-field values on the
    * admin edit path; feature 175 — and the buyer's values at registration and
-   * the values of the admin Organization and member creates.
+   * the values of the admin Organization and member creates; and the buyer's
+   * read and edit on their account (`organization.account`). Absent, the
+   * `/api/v1/organizations/mine/custom-fields` routes are not mounted.
    */
   customFieldValues?: CustomFieldValuePort;
   /**
@@ -266,7 +269,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     const latestTokenByEmail = new Map<string, string>();
     const accountPorts = {
       read: options.customerAccountRead,
-      write: options.customerAccountWrite,
+      write: options.customerAccountCommandPort,
     };
     // `specs/176-command-hooks-outbox/` — registration is one
     // `organization.register` Command; the first account is its child.
@@ -368,6 +371,18 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       requireCustomer: options.requireCustomer,
       resolveCustomerContext: options.resolveCustomerContext,
     });
+    // The buyer's read and edit of the Organization's custom fields — the
+    // `organization.account` input surface.
+    if (options.customFieldValues) {
+      await registerOrganizationCustomFieldRoutes(app, {
+        customFieldValues: options.customFieldValues,
+        commandBus: options.commandBus,
+        emFactory: options.emFactory,
+        organizationPermissions: options.organizationPermissions,
+        requireCustomer: options.requireCustomer,
+        resolveCustomerContext: options.resolveCustomerContext,
+      });
+    }
     if (options.requireAdmin) {
       if (!options.auditLogService) {
         throw new Error('organizationsModule: auditLogService is required when requireAdmin is set');

@@ -948,6 +948,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             {org.isPersonal ? null : (
               <VatValidationPanel
                 organizationId={org.id}
+                canManage={canManage}
                 summary={{
                   outcome: org.vatValidation?.outcome ?? null,
                   provider: org.vatValidation?.provider ?? null,

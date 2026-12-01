@@ -31,7 +31,6 @@ import type {
   OrderQuoteSourcePort,
   OrderReadPort,
   OrderStatusAnnouncePort,
-  OrderTransitionPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   OrganizationRestrictionPort,
@@ -103,7 +102,6 @@ import type { OrderService } from './services/order-service.js';
 import { orderListScopeFor, type OrderListService } from './services/order-list-service.js';
 import type { OrderTransitionService } from './services/order-transition-service.js';
 import type { OrderStatusGraphService } from './services/order-status-graph-service.js';
-import { OrderTransitionPortService } from './services/order-transition-port.js';
 import { OrderCommandService } from './services/order-command-port.js';
 import type { OrderCommentService } from './services/order-comment-service.js';
 import { releaseOrderAllocations } from './services/order-allocation-release.js';
@@ -308,7 +306,8 @@ export function registerModule(ctx: ModuleContext): void {
    * property, and the modules that read it should not depend on a composition
    * having remembered to wire a sink.
    *
-   * The graph service joined them for `orderTransitionPort` (feature 085): the
+   * The graph service joined them for the order lifecycle write another module
+   * runs (`orderTransitionPort` in feature 085, `orderCommandPort` since): the
    * port has to know whether an edge exists and whether a status is terminal,
    * and the graph is cached in-process and invalidated only by the instance
    * that writes it — so it is this instance or a stale one.
@@ -1034,9 +1033,6 @@ export function registerModule(ctx: ModuleContext): void {
    * Command its admin route runs, with the ambient actor. The services are
    * built in the plugin body, so they are resolved per call, and a call
    * before route registration answers 503.
-   *
-   * `orderTransitionPort` and `orderExternalReferencePort.set` below delegate
-   * to it (deprecated since 0.113.0).
    */
   ctx.di.providePort<OrderCommandPort>(
     'orderCommandPort',
@@ -1051,25 +1047,6 @@ export function registerModule(ctx: ModuleContext): void {
             orders: () => requireExposed(exposed.orderService, 'order payment status'),
             comments: () => requireExposed(exposed.orderCommentService, 'order comments'),
           }),
-      )
-      .singleton(),
-  );
-
-  /**
-   * The lifecycle write (feature 085, Phase B) — **deprecated since 0.113.0**:
-   * `applyStatus` delegates to `orderCommandPort.applyStatus`, `isTerminal` to
-   * `orderReadPort.isTerminal` (`specs/186-aggregate-ports/` US4). Removed in
-   * 0.114.0.
-   */
-  ctx.di.providePort<OrderTransitionPort>(
-    'orderTransitionPort',
-    ctx
-      .asFunction(
-        () =>
-          new OrderTransitionPortService(
-            () => lazyPort<OrderCommandPort>(ctx, 'orderCommandPort'),
-            () => lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
-          ),
       )
       .singleton(),
   );
@@ -1139,23 +1116,18 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   /**
-   * Issue #1030 — what an integration records on an order about the external
-   * system it hands the order to: that system's number, the hand-over's state
-   * and its words on a refusal. Each change is one audited Command; the reads
-   * are this module's own org-scoped entity. Registered with `providePort`, so
-   * a caller resolving it per use is refused while this module is absent.
+   * Issue #1030 — the reads of what an integration records on an order about
+   * the external system it hands the order to: that system's number, the
+   * hand-over's state and its words on a refusal. The write is
+   * `orderCommandPort.setExternalReference`; the reads are this module's own
+   * org-scoped entity. Registered with `providePort`, so a caller resolving it
+   * per use is refused while this module is absent.
    */
   ctx.di.providePort<OrderExternalReferencePort>(
     'orderExternalReferencePort',
     ctx
       .asFunction(
-        ({ emFactory, commandBus }: OrdersCradle) =>
-          new OrderExternalReferenceService({
-            emFactory,
-            commandBus,
-            // Deprecated since 0.113.0: `set` delegates to the aggregate port (186 T060).
-            commands: () => lazyPort<OrderCommandPort>(ctx, 'orderCommandPort'),
-          }),
+        ({ emFactory }: OrdersCradle) => new OrderExternalReferenceService({ emFactory }),
       )
       .singleton(),
   );

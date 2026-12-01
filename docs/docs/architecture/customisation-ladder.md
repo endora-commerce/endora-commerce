@@ -64,7 +64,9 @@ Every "who may" answer on this page is enforced by a guard that exists
 
 **Mechanism.** A Setting the module declares, on `/settings`. Runtime custom
 fields, for "add a field". The order status graph. Operator activation on
-`/platform/modules`.
+`/platform/modules`. The presentation of a declared admin form — labels,
+positions, hidden and read-only fields — on **Form layout**
+(`/custom-fields/forms`).
 
 **Costs.** Nothing. It survives every upgrade, because it is data.
 
@@ -259,15 +261,6 @@ nothing of the owner but `ports.ts`, with `import type`, and naming the owner in
 its manifest `dependencies`. What a deployment cannot do is substitute a port a
 core module or a package owns.
 
-:::note Policy points are not built yet
-A *policy point* — a decision an owner declares, which other modules take part in
-as participants — is specified for a later release and does not exist in this
-one. When it lands, it sits on this rung: a core module and your overlay modules
-may be participants, and an installed package only with a grant your
-`divergence.ts` gives it for that one point. Until then, nothing on this page
-refers to it.
-:::
-
 :::note If you are the module author publishing one
 A published port's shape is a contract type, never your own class; the container
 name in its doc block is contract and a check holds you to it; and an **optional
@@ -281,6 +274,88 @@ A **write** port is the port of its aggregate — extend the aggregate's
 the [contract surface](./contract-surface.md): it is deprecated for a release
 before it is removed or changed.
 :::
+
+### 3b — a declared policy point {#3b--a-declared-policy-point}
+
+**Mechanism.** The owner declares a decision as a *policy point*: it publishes the
+point's ref from `@endora-commerce/contracts` (`definePolicyPoint`), lists it in
+its manifest's `policyPoints`, and binds its default rule with `ctx.policyPoint`.
+You take part with `ctx.policyParticipants([{ id, point, decide }])`, declared in
+your manifest's `policyContributions` with the same point and id, the reason codes
+your verdicts may carry and one sentence on what the participant decides.
+
+```ts
+// manifest.ts
+policyContributions: [{
+  point: 'organizations.moderation', id: 'registry-confirmed',
+  reasonCodes: ['registry_confirmed', 'registry_not_confirmed'],
+  reason: 'Holds a new business whose tax ID the public registry did not confirm, so a person checks it.',
+}],
+
+// backend.ts
+ctx.policyParticipants([{
+  id: 'registry-confirmed',
+  point: ORGANIZATION_POLICY_POINTS.moderation,
+  decide: (input) =>
+    input.registryLookup.outcome === 'validated'
+      ? { verdict: 'approve', reasonCode: 'registry_confirmed' }
+      : { verdict: 'hold', reasonCode: 'registry_not_confirmed' },
+}]);
+```
+
+The owner chose the combiner. A **`commutative`** point evaluates every
+participant independently and combines the verdicts with the owner's published
+rule, so order means nothing. A **`chain`** point runs the owner's default first,
+then each participant with the previous verdict.
+
+**Costs.** Your rule is held to the owner's contract: its input, verdict and
+decision schemas, a time budget per participant (500 ms unless the owner says
+otherwise), and the reason codes you declared. A participant that throws, runs out
+of time, returns an invalid verdict or tries to write counts as failed, and the
+point treats it as its owner declared — a substitute verdict, or a refused
+decision. Ship `expectPolicyParticipantConformance` from
+`@endora-commerce/test-kit/policies` with your bundles, so an upgrade that changes
+the owner's contract turns your tests red instead of your production.
+
+**Loses.** Writing. A participant decides and never writes: `CommandBus.run` and
+`EventBus.emit` refuse inside it, and the owner applies the decision with its own
+Command, audited as always.
+
+**Who.** A core module and your deployment's overlay modules. An installed
+third-party package only for a point your `divergence.ts` grants it, by module id
+**and** installed package name, with a reason:
+
+```ts
+policyParticipantGrants: {
+  'organizations.moderation': [{
+    moduleId: 'acme_credit_check',
+    packageName: '@acme/endora-credit-check',
+    reason:
+      'Holds a new business whose credit score from the bureau this shop contracts is below the ' +
+      'threshold agreed with finance, so a person reviews it before it can order on terms.',
+  }],
+},
+```
+
+Without the grant, composition refuses and names the field. The grant admits the
+package to that one point and changes nothing else: it is still a package, still
+cannot decorate, and is still `observe`-only for command middleware. A grant that
+describes nothing — a point no composed module declares, a module that is not
+installed or is not a third-party package, a different installed package name, or
+a package that no longer takes part in the point — **refuses the boot** until you
+remove it, so a stale grant cannot quietly admit a different package later.
+
+**Order on a `chain` point.** By origin tier first: core participants, then
+granted packages, then your deployment's, which have the last word. Within a
+tier, a module runs after every module it depends on; two modules nothing orders
+refuse composition until your `divergence.ts` ranks them in
+`policyOrder['<point>']`. A switched-off module's participant is skipped at each
+evaluation and takes part again when it is switched on, with no restart.
+
+**Where you read it.** Each participation is a `policy-participant` entry of your
+divergence report and each grant a `policy-participant-grant` entry, both on this
+rung; the platform's *Policy points* screen and `module:status` list every
+participant with its origin. See [the kernel guide](./kernel.md#policy-points).
 
 ---
 
@@ -427,17 +502,49 @@ is obliged, and checked, not to break.
 
 ---
 
-## Reserved, and deliberately unnumbered: contribution overrides
+## Declared form extensions: adjusting a core form {#declared-form-extensions}
 
-*Enabling and reordering a module's contributions* — an admin zone's
-contributors, a navigation entry, a palette action — would be a rung of its own,
-below rung 2, because it changes nothing's behaviour and only what is offered.
-**It does not exist**: a zone contribution carries a weight and no `enabled`
-flag, and a deployment cannot touch any of them. A zone with four contributors is
-ordered entirely by weights their own authors chose.
+**Mechanism.** A core admin form whose owner declares its fields — a field set
+and its forms, in `@endora-commerce/contracts` — can be changed from outside
+in four ways: a **slot field** your module adds at a declared anchor and stores
+itself; a **field override** in your manifest's `formOverrides` that relabels,
+moves, hides or makes read-only a core field, or tightens its validation; an
+**input control** whose output fits the field's value type; and a **behaviour**
+(an input mask, a derived value) in your admin layer. Each field lists in
+`accepts` what it allows. A business operator's presentation changes on the
+**Form layout** screen are the same mechanism at rung 0: data, with no deploy.
+The full guide is [Admin form extensions](./admin-form-extensions.md).
 
-It is reserved and unnumbered here rather than listed, because numbering a rung
-that does not exist is exactly the defect rung 3's correction above is about.
+**Costs.** A coupling to the field set's keys, sections and `accepts`, which
+are contract surface the owner versions, and a dependency edge on the owner.
+Composition refuses an override the field does not accept, a rule that
+loosens core and a field hidden that core requires, before the first module
+registers. A slot field rides on the owner's hookable writes (rung 2b), so it
+costs what a command hook costs.
+
+**Loses.** Nothing structural. A tightened rule is held by the platform on
+every write the Command Bus runs for the record — the form, the API, imports,
+ports and workers alike — and the core type of a field never changes. A
+different type is a new field beside the core one: the replacement pattern on
+the guide's page.
+
+**Who.** Slot fields: everyone, across owners. Overrides of another module's
+field: your deployment's overlay module, within `accepts`; an installed package
+only under a grant in your `divergence.ts`; never a core module. The table is
+on the guide's page, under *Who may do what*.
+
+**When it is the answer.** A form should offer a field your module stores,
+read differently, ask for less or hold a value to a stricter rule — on every
+write path, not only in the form. In your divergence report an override is a
+`form-override` entry at rung 2: the field's `accepts` is the owner's
+invitation, as a hookable action is.
+
+**Still not a rung: enabling and reordering contributions.** Switching off or
+reordering an admin zone's contributors, a navigation entry or a palette
+action does not exist: a zone contribution carries a weight and no `enabled`
+flag, and a deployment cannot touch any of them. It is not numbered, because
+numbering a rung that does not exist is exactly the defect rung 3's correction
+above is about.
 
 ---
 

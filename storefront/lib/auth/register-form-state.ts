@@ -224,8 +224,8 @@ export function customFieldName(group: keyof RegisterCustomFieldGroups, key: str
   return `cf.${group}.${key}`;
 }
 
-/** One field as typed — the value the form is re-seeded with. */
-function typedValue(formData: FormData, name: string, field: InputSurfaceField): RegisterCustomFieldValue {
+/** One field as typed — the value the form is re-seeded with. Shared with the account's custom-field form. */
+export function typedCustomFieldValue(formData: FormData, name: string, field: InputSurfaceField): RegisterCustomFieldValue {
   const all = formData.getAll(name).filter((v): v is string => typeof v === 'string');
   switch (field.valueType) {
     case 'boolean':
@@ -245,7 +245,7 @@ function typedValue(formData: FormData, name: string, field: InputSurfaceField):
  * when it reads as one (a decimal comma accepted); otherwise as typed, for the
  * backend to refuse beside the field.
  */
-function requestValue(value: RegisterCustomFieldValue, field: InputSurfaceField): unknown {
+export function customFieldRequestValue(value: RegisterCustomFieldValue, field: InputSurfaceField): unknown {
   if (typeof value === 'boolean') return value;
   if (Array.isArray(value)) return value.length > 0 ? value : undefined;
   const trimmed = value.trim();
@@ -275,9 +275,9 @@ export function customFieldsFromFormData(
   for (const group of ['organization', 'customer'] as const) {
     const bag: Record<string, unknown> = {};
     for (const field of fields[group]) {
-      const value = typedValue(formData, customFieldName(group, field.key), field);
+      const value = typedCustomFieldValue(formData, customFieldName(group, field.key), field);
       typed[group][field.key] = value;
-      const sent = requestValue(value, field);
+      const sent = customFieldRequestValue(value, field);
       if (sent !== undefined) bag[field.key] = sent;
     }
     if (Object.keys(bag).length > 0) request[group] = bag;
