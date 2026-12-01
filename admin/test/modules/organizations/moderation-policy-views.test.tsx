@@ -121,6 +121,26 @@ describe('OrganizationsList — the moderation queue (188 T051)', () => {
     expect(within(other).getByText(t('moderation.policy.noEvaluation'))).toBeInTheDocument();
   });
 
+  it('names each row\'s disclosure after its Organization, so the buttons are told apart', async () => {
+    getSpy.mockImplementation((path: string) =>
+      path.startsWith(`${LIST_PATH}?`)
+        ? Promise.resolve({
+            data: [pendingRow(ORG_A, 'Firma A', SUMMARY), pendingRow(ORG_B, 'Firma B', SUMMARY)],
+            meta: { page: 1, pageSize: 20, total: 2 },
+            pagination: { cursor: null, hasMore: false, limit: 20 },
+          })
+        : Promise.reject(new Error(`unexpected GET ${path}`)),
+    );
+    await renderList('/organizations?status=pending_verification');
+    const rowA = screen.getByRole('link', { name: 'Firma A' }).closest('tr')!;
+    const rowB = screen.getByRole('link', { name: 'Firma B' }).closest('tr')!;
+    const buttonA = within(rowA).getByRole('button', { expanded: false });
+    const buttonB = within(rowB).getByRole('button', { expanded: false });
+    expect(buttonA).toHaveAccessibleName(expect.stringContaining('Firma A'));
+    expect(buttonB).toHaveAccessibleName(expect.stringContaining('Firma B'));
+    expect(buttonA).not.toHaveAccessibleName(expect.stringContaining('Firma B'));
+  });
+
   it('the moderation queue route opens the list filtered to pending (the palette action\'s target)', async () => {
     renderWithI18n(
       withSession(
@@ -135,6 +155,7 @@ describe('OrganizationsList — the moderation queue (188 T051)', () => {
       { language: 'en' },
     );
     await screen.findByRole('link', { name: 'Firma A' });
+    expect(screen.getByRole('heading', { level: 1, name: t('moderation.queue.title') })).toBeInTheDocument();
     expect(new URLSearchParams((getSpy.mock.calls[0]![0] as string).split('?')[1]).get('filter[status]')).toBe('pending_verification');
     expect(screen.getAllByText(t('moderation.policy.column.waitingBecause')).length).toBeGreaterThan(0);
   });
@@ -196,6 +217,8 @@ describe('ModerationActionsPanel — the automatic evaluation (188 T051)', () =>
   it('says so when the evaluation cannot be loaded, with a way to retry', async () => {
     renderPanel('pending_verification', new Error('offline'));
     expect(await screen.findByText(t('moderation.policy.loadFailed'))).toBeInTheDocument();
+    // Announced: the status region empties on error, so the failure carries its own alert (WCAG 4.1.3).
+    expect(screen.getByRole('alert')).toHaveTextContent(t('moderation.policy.loadFailed'));
     expect(screen.getByRole('button', { name: t('moderation.policy.retry') })).toBeInTheDocument();
   });
 

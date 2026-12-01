@@ -543,6 +543,7 @@
   "actions.openModerationQueue.label": "Moderation queue",
   "actions.openModerationQueue.description": "Organizations waiting for verification, with why",
   "actions.openModerationQueue.keywords": "moderation, pending, verification, approve, queue",
+  "moderation.queue.title": "Moderation queue",
   "moderation.policy.column.waitingBecause": "Waiting because",
   "moderation.policy.moreReasons": "+{count}",
   "moderation.policy.allReasons": "Every reason this organization is waiting",

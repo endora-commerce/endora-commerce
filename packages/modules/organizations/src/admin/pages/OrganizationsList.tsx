@@ -46,7 +46,16 @@ function statusFromQuery(value: string | null): StatusFilter {
  * keyboard and touch too, where a hover tooltip would not). "No automatic
  * evaluation" for an Organization none was recorded for.
  */
-function WaitingBecause({ summary, label }: { summary: OrganizationModerationSummary | null | undefined; label: (key: string, params?: Record<string, string | number>) => string }): ReactNode {
+function WaitingBecause({
+  summary,
+  label,
+  subjectId,
+}: {
+  summary: OrganizationModerationSummary | null | undefined;
+  label: (key: string, params?: Record<string, string | number>) => string;
+  /** The id of the row's Organization name, so each row's disclosure is named after its Organization. */
+  subjectId: string;
+}): ReactNode {
   if (!summary || summary.reasons.length === 0) {
     return <span className="text-sm text-muted-foreground">{label('moderation.policy.noEvaluation')}</span>;
   }
@@ -57,7 +66,7 @@ function WaitingBecause({ summary, label }: { summary: OrganizationModerationSum
       {rest.length > 0 ? (
         <>
           <span className="text-muted-foreground">{label('moderation.policy.moreReasons', { count: rest.length })}</span>
-          <HelpTip>
+          <HelpTip subjectId={subjectId}>
             <span className="sr-only">{label('moderation.policy.allReasons')}</span>
             <ul className="list-disc space-y-1 pl-4">
               {summary.reasons.map((reason) => (
@@ -70,6 +79,9 @@ function WaitingBecause({ summary, label }: { summary: OrganizationModerationSum
     </span>
   );
 }
+
+/** The id of a row's name link; `ResponsiveTable` renders one layout, so it is unique per row. */
+const organizationNameId = (organizationId: string): string => `organization-name-${organizationId}`;
 
 /** `GET /api/v1/admin/organizations` serves at most 200 rows a page. */
 const MAX_PAGE_SIZE = 200;
@@ -132,7 +144,14 @@ export function organizationsListPath(filters: {
  * caller's reach; one it no longer offers is the list's error, with *Remove
  * this filter* as its way out.
  */
-export function OrganizationsList({ initialStatus = '' }: { initialStatus?: StatusFilter } = {}): ReactNode {
+export function OrganizationsList({
+  initialStatus = '',
+  title,
+}: {
+  initialStatus?: StatusFilter;
+  /** The page heading, when a route shows the roster under a name of its own (the moderation queue). */
+  title?: string;
+} = {}): ReactNode {
   const { language } = useTranslationContext();
   const t = useTranslation('core');
   const own = useTranslation('organizations');
@@ -266,7 +285,7 @@ export function OrganizationsList({ initialStatus = '' }: { initialStatus?: Stat
     <>
       {canFilterCustomFields ? <CustomFieldFilterSource onOffered={setOfferedCustomFields} /> : null}
       <ListPage
-        title={t('organizations.page.title')}
+        title={title ?? t('organizations.page.title')}
         actions={
           canCreate || hasMenu ? (
             <>
@@ -361,7 +380,7 @@ export function OrganizationsList({ initialStatus = '' }: { initialStatus?: Stat
               // The name is the way into the record, as on every other list; a
               // separate "Open" button in each row only repeated it.
               render: (o) => (
-                <Link to={`/organizations/${o.id}`} className="font-medium text-primary hover:underline">
+                <Link id={organizationNameId(o.id)} to={`/organizations/${o.id}`} className="font-medium text-primary hover:underline">
                   {o.name}
                 </Link>
               ),
@@ -384,7 +403,7 @@ export function OrganizationsList({ initialStatus = '' }: { initialStatus?: Stat
                   {
                     id: 'waitingBecause',
                     header: own('moderation.policy.column.waitingBecause'),
-                    render: (o: AdminOrganization) => <WaitingBecause summary={o.moderation} label={own} />,
+                    render: (o: AdminOrganization) => <WaitingBecause summary={o.moderation} label={own} subjectId={organizationNameId(o.id)} />,
                   },
                 ]
               : []),

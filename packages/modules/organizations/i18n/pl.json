@@ -543,6 +543,7 @@
   "actions.openModerationQueue.label": "Kolejka moderacji",
   "actions.openModerationQueue.description": "Organizacje czekające na weryfikację, z powodem",
   "actions.openModerationQueue.keywords": "moderacja, oczekujące, weryfikacja, zatwierdź, kolejka",
+  "moderation.queue.title": "Kolejka moderacji",
   "moderation.policy.column.waitingBecause": "Czeka, ponieważ",
   "moderation.policy.moreReasons": "+{count}",
   "moderation.policy.allReasons": "Wszystkie powody, dla których organizacja czeka",

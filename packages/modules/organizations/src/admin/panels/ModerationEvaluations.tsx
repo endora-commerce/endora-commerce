@@ -94,14 +94,15 @@ export function ModerationEvaluations({ organizationId }: { organizationId: stri
       <h3 id={headingId} className="text-sm font-semibold">
         {t('moderation.policy.heading')}
       </h3>
-      {/* Mounted before it has text, so the outcome of the load is announced (WCAG 4.1.3). */}
+      {/* Mounted before it has text, so the loading state is announced (WCAG 4.1.3). */}
       <div role="status" aria-live="polite" className="sr-only">
         {load.kind === 'loading' ? t('moderation.policy.loading') : ''}
       </div>
       {load.kind === 'loading' ? <Skeleton className="h-12 w-full" /> : null}
       {load.kind === 'error' ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <span>{t('moderation.policy.loadFailed')}</span>
+          {/* The failure is announced by its own alert: the status region above empties on error. */}
+          <p role="alert">{t('moderation.policy.loadFailed')}</p>
           <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={retry}>
             {t('moderation.policy.retry')}
           </Button>
