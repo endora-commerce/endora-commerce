@@ -578,9 +578,11 @@ alternatives are in R-30.
   which WP-E4 adds. Registering them is the route when a case asks (R-30.4).
 - **D-300.63** *(architect ruling, raised by the review of WP-E4)*: The opportunity create
   writer's projection returns `changed`: the non-empty `CREATE_WRITES`, minus `valueMode` when it
-  equals its default (`computed`), on D-300.31's pattern. Without it, every create would meet a
-  deployment's `writePermission` on `valueMode` and answer `403`. Writing the default is not a
-  choice that needs the permission. Choosing `manual` is (R-30.5).
+  equals its default (`manual`, `OpportunityService.create`), on D-300.31's pattern. Without it,
+  every create would meet a deployment's `writePermission` on `valueMode` and answer `403`. Writing
+  the default is not a choice that needs the permission. Choosing `computed` is (R-30.5). *(Amended
+  2026-11-30: the ruling first named the default `computed`; the service's default is `manual`,
+  which is what #2048 built against.)*
 
 ### Phase 9 architect rulings *(D-300.64 to D-300.67, 2026-11-29, raised by WP-E2)*
 
