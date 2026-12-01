@@ -564,5 +564,7 @@
   "moderation.policy.failure.threw": "zakończyła się błędem",
   "moderation.policy.failure.timeout": "nie odpowiedziała na czas",
   "moderation.policy.failure.invalid_verdict": "odpowiedziała niezgodnie z kontraktem",
-  "moderation.policy.failure.write_attempt": "próbowała zmienić dane"
+  "moderation.policy.failure.write_attempt": "próbowała zmienić dane",
+  "organizationPermissions.organizations.edit_custom_fields.label": "Edytowanie dodatkowych pól organizacji",
+  "organizationPermissions.organizations.edit_custom_fields.description": "Zmiana wartości dodatkowych pól firmy, które sklep pozwala kupującym edytować na koncie."
 }

@@ -76,8 +76,9 @@ describe('custom-field registry', () => {
     expect(SUPPORTED_ENTITIES.product.managedBy?.moduleId).toBe('catalog');
   });
   // `specs/175-buyer-input-custom-fields/` research R-2, FR-002.
-  it('offers the organization.register input surface on organization and customer only', () => {
-    expect(customerInputSurfacesOf('organization')).toEqual(['organization.register']);
+  // `organization.account` — the buyer's company page edits the Organization's values only.
+  it('offers registration on organization and customer, and the account page on organization only', () => {
+    expect(customerInputSurfacesOf('organization')).toEqual(['organization.register', 'organization.account']);
     expect(customerInputSurfacesOf('customer')).toEqual(['organization.register']);
     for (const type of SUPPORTED_ENTITY_TYPES) {
       if (type === 'organization' || type === 'customer') continue;

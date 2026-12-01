@@ -206,8 +206,17 @@ export type CustomFieldAudience = z.infer<typeof customFieldAudienceSchema>;
  * next surface is a release, not data an operator types. A definition names
  * the surfaces it is open on (`customerInput`); an entity type's registry entry
  * names the surfaces it offers at all.
+ *
+ * A surface names a FORM, not an entity type: one form may carry the values of
+ * several types, each declared by its host.
+ *
+ * - `organization.register` — the storefront registration; values of a record
+ *   being created (`CustomFieldValuePort.validateForCustomerInput`).
+ * - `organization.account` — the buyer's company page; the Organization's
+ *   values edited after registration
+ *   (`CustomFieldValuePort.validateAndMergeForCustomerInput`).
  */
-export const customFieldInputSurfaceSchema = z.enum(['organization.register']);
+export const customFieldInputSurfaceSchema = z.enum(['organization.register', 'organization.account']);
 export type CustomFieldInputSurface = z.infer<typeof customFieldInputSurfaceSchema>;
 
 /**
@@ -609,6 +618,42 @@ export const inputSurfaceFieldsResponseSchema = z.object({
 });
 export type InputSurfaceFieldsResponse = z.infer<typeof inputSurfaceFieldsResponseSchema>;
 
+/**
+ * One custom field of a record as its BUYER reads it on their account — the
+ * shape of an input-surface field plus the stored value (`null` when there is
+ * none) and whether this reader may edit it. Only `customer`-audience fields,
+ * never a `page_builder` one. Entity-agnostic: each host answers it for its
+ * own record (the Organization's on `organization.account`).
+ *
+ * `editable` is the field being open on the host's account surface AND the
+ * reader holding the host's edit permission.
+ */
+export const customerCustomFieldSchema = inputSurfaceFieldSchema.extend({
+  /** The stored value as its definition types it; `null` when the record holds none. */
+  value: z.unknown(),
+  editable: z.boolean(),
+});
+export type CustomerCustomField = z.infer<typeof customerCustomFieldSchema>;
+
+/** A buyer's read of one record's custom fields, in display order. */
+export const customerCustomFieldsResponseSchema = z.object({
+  data: z.array(customerCustomFieldSchema),
+});
+export type CustomerCustomFieldsResponse = z.infer<typeof customerCustomFieldsResponseSchema>;
+
+/**
+ * A buyer's edit of one record's custom fields on an account surface. `values`
+ * is a patch: a key it names is set (an empty value clears an optional field),
+ * every other stored key is kept. A key not open on the surface is refused
+ * `not_open_for_input`, never dropped.
+ */
+export const customerCustomFieldValuesRequestSchema = z
+  .object({
+    values: customFieldValuesSchema,
+  })
+  .strict();
+export type CustomerCustomFieldValuesRequest = z.infer<typeof customerCustomFieldValuesRequestSchema>;
+
 export const customFieldListFilterFieldsResponseSchema = z.object({
   data: z.array(customFieldListFilterFieldSchema),
 });
@@ -922,7 +967,61 @@ export interface CustomFieldValuePort {
     surface: CustomFieldInputSurface,
     language?: SupportedLanguage,
   ): Promise<Record<string, unknown>>;
+  /**
+   * A BUYER's edit of an EXISTING record's values on an account surface
+   * (`organization.account`): `patch` merged into `currentBag`, answered as
+   * the bag to store. The buyer counterpart of {@link validateAndMerge}, with
+   * the buyer rules of {@link validateForCustomerInput}:
+   *
+   * - more than 50 patch keys is `too_many_keys`, before any definition is read;
+   * - a patch key that is not a live definition open on `surface` (`customer`
+   *   audience, not `page_builder`, `customerInput` naming it) is refused
+   *   `not_open_for_input` — never dropped;
+   * - `required` is judged ONLY for the keys the patch names: an empty value
+   *   (`null`, `''`, whitespace-only text, `[]`) clears an optional field and
+   *   is `missing_required` for a required one. An open field the patch does
+   *   not name, and every field that is not open — internal ones included —
+   *   is never judged, so it cannot block the buyer's save;
+   * - text ≤ 1 000 chars after trimming; everything else is coerced exactly as
+   *   the administrator's values are;
+   * - every stored key the patch does not name is kept as it is, internal and
+   *   dormant keys included. `currentBag` is not mutated.
+   *
+   * Throws the CustomFieldValidationError family, every refusal collected,
+   * each `message` a buyer-readable sentence worded in `language` when given.
+   */
+  validateAndMergeForCustomerInput(
+    entityType: SupportedEntityType,
+    currentBag: Record<string, unknown>,
+    patch: Record<string, unknown> | undefined,
+    surface: CustomFieldInputSurface,
+    language?: SupportedLanguage,
+  ): Promise<Record<string, unknown>>;
+  /**
+   * A record's custom fields as its BUYER reads them: every live
+   * `customer`-audience definition of `entityType` except `page_builder`, in
+   * display order, with labels and options in `language` (`labelDefault` the
+   * fallback), the value `bag` holds (`null` when none) and `open` — whether
+   * the definition is open on `surface`. An internal field and its value are
+   * never answered. The host turns `open` into the reader's `editable` with
+   * its own permission.
+   */
+  describeForCustomer(
+    entityType: SupportedEntityType,
+    bag: Record<string, unknown>,
+    surface: CustomFieldInputSurface,
+    language: string,
+  ): Promise<CustomFieldCustomerDescription[]>;
 }
+
+/**
+ * One field as {@link CustomFieldValuePort.describeForCustomer} answers it:
+ * the host's {@link CustomerCustomField} before the permission is applied.
+ */
+export type CustomFieldCustomerDescription = Omit<CustomerCustomField, 'editable' | 'value'> & {
+  readonly value: unknown;
+  readonly open: boolean;
+};
 
 /**
  * Feature 175 (research R-11) — one admin write path of a custom-field host,
@@ -938,7 +1037,9 @@ export interface CustomFieldValuePort {
  *   with the non-empty reason why.
  * - `buyer-input` — a route on which a buyer supplies values for an input
  *   `surface`; `at` is the dotted path of the bag inside `body`, and `test`
- *   the file proving its refusals.
+ *   the file proving its refusals. `POST` creates the record
+ *   (`organization.register`), `PATCH` edits an existing one
+ *   (`organization.account`).
  */
 export type CustomFieldWriteDeclaration =
   | {
@@ -957,7 +1058,8 @@ export type CustomFieldWriteDeclaration =
       readonly entityType: SupportedEntityType;
       readonly kind: 'buyer-input';
       readonly surface: CustomFieldInputSurface;
-      readonly method: 'POST';
+      /** `POST` for a surface that creates the record, `PATCH` for one that edits it. */
+      readonly method: 'POST' | 'PATCH';
       readonly path: string;
       readonly body: string;
       readonly at: string;

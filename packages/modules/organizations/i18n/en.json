@@ -564,5 +564,7 @@
   "moderation.policy.failure.threw": "failed with an error",
   "moderation.policy.failure.timeout": "did not answer in time",
   "moderation.policy.failure.invalid_verdict": "answered outside its contract",
-  "moderation.policy.failure.write_attempt": "tried to change data"
+  "moderation.policy.failure.write_attempt": "tried to change data",
+  "organizationPermissions.organizations.edit_custom_fields.label": "Edit the organization's additional fields",
+  "organizationPermissions.organizations.edit_custom_fields.description": "Change the values of the additional company fields the store lets buyers edit on their account."
 }
