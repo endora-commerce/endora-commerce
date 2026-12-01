@@ -45,6 +45,7 @@ import { OrganizationContextService } from './services/organization-context-serv
 import { registerMembersRoutes } from './routes.members.js';
 import { registerOrganizationsAdminRoutes } from './routes.admin.js';
 import { registerOrganizationRoleRoutes } from './routes.roles.js';
+import { registerOrganizationCustomFieldRoutes } from './routes.custom-fields.js';
 import { registerOrganizationAdminRoleRoutes } from './routes.admin-roles.js';
 import type { OrganizationRoleService } from './services/organization-role-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
@@ -211,7 +212,9 @@ export interface OrganizationsModuleOptions {
   /**
    * Feature 055 — validates + reads organization custom-field values on the
    * admin edit path; feature 175 — and the buyer's values at registration and
-   * the values of the admin Organization and member creates.
+   * the values of the admin Organization and member creates; and the buyer's
+   * read and edit on their account (`organization.account`). Absent, the
+   * `/api/v1/organizations/mine/custom-fields` routes are not mounted.
    */
   customFieldValues?: CustomFieldValuePort;
   /**
@@ -368,6 +371,18 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       requireCustomer: options.requireCustomer,
       resolveCustomerContext: options.resolveCustomerContext,
     });
+    // The buyer's read and edit of the Organization's custom fields — the
+    // `organization.account` input surface.
+    if (options.customFieldValues) {
+      await registerOrganizationCustomFieldRoutes(app, {
+        customFieldValues: options.customFieldValues,
+        commandBus: options.commandBus,
+        emFactory: options.emFactory,
+        organizationPermissions: options.organizationPermissions,
+        requireCustomer: options.requireCustomer,
+        resolveCustomerContext: options.resolveCustomerContext,
+      });
+    }
     if (options.requireAdmin) {
       if (!options.auditLogService) {
         throw new Error('organizationsModule: auditLogService is required when requireAdmin is set');

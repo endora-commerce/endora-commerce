@@ -35,8 +35,8 @@ function definition(overrides: Record<string, unknown> = {}): Record<string, unk
 }
 
 describe('customFieldInputSurfaceSchema', () => {
-  it('names organization.register and nothing else', () => {
-    expect(cf.customFieldInputSurfaceSchema.options).toEqual(['organization.register']);
+  it('names organization.register and organization.account, and nothing else', () => {
+    expect(cf.customFieldInputSurfaceSchema.options).toEqual(['organization.register', 'organization.account']);
     expect(cf.customFieldInputSurfaceSchema.safeParse('organization.checkout').success).toBe(false);
   });
 });
@@ -182,5 +182,43 @@ describe('inputSurfaceFieldsResponseSchema', () => {
       },
     };
     expect(cf.inputSurfaceFieldsResponseSchema.safeParse(withPageBuilder).success).toBe(false);
+  });
+});
+
+describe('customerCustomFieldsResponseSchema — the buyer\'s read of a record\'s fields', () => {
+  const field = {
+    key: 'ksef_type',
+    valueType: 'select',
+    required: false,
+    label: 'KSeF invoice type',
+    options: [{ value: 'b2b', label: 'B2B' }],
+    sortOrder: 0,
+    value: 'b2b',
+    editable: true,
+  };
+
+  it('parses a field with its value and whether the reader may edit it', () => {
+    expect(cf.customerCustomFieldsResponseSchema.safeParse({ data: [field] }).success).toBe(true);
+  });
+
+  it('parses a field with no stored value as null', () => {
+    expect(cf.customerCustomFieldsResponseSchema.safeParse({ data: [{ ...field, value: null }] }).success).toBe(true);
+  });
+
+  it('refuses a page_builder field', () => {
+    expect(
+      cf.customerCustomFieldsResponseSchema.safeParse({ data: [{ ...field, valueType: 'page_builder' }] }).success,
+    ).toBe(false);
+  });
+});
+
+describe('customerCustomFieldValuesRequestSchema — the buyer\'s edit', () => {
+  it('carries the patch under values', () => {
+    expect(cf.customerCustomFieldValuesRequestSchema.safeParse({ values: { ksef_type: 'b2b' } }).success).toBe(true);
+  });
+
+  it('refuses a body without values, and unknown members', () => {
+    expect(cf.customerCustomFieldValuesRequestSchema.safeParse({}).success).toBe(false);
+    expect(cf.customerCustomFieldValuesRequestSchema.safeParse({ values: {}, organizationId: 'x' }).success).toBe(false);
   });
 });

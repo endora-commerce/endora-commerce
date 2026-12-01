@@ -98,7 +98,9 @@ export const SUPPORTED_ENTITIES: Record<SupportedEntityType, SupportedEntityMeta
     labelKey: 'customFields.entity.organization',
     orgOwned: false,
     listFilter: true,
-    customerInputSurfaces: ['organization.register'],
+    // `organization.account` — the buyer's company page, where the
+    // Organization's administrators edit its open values after registration.
+    customerInputSurfaces: ['organization.register', 'organization.account'],
   },
   customer: {
     labelKey: 'customFields.entity.customer',

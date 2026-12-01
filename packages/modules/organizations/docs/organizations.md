@@ -39,6 +39,8 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/organizations/mine/addresses` | customer (`addresses.manage`) | Create address |
 | `PATCH /api/v1/organizations/mine/addresses/:id` | customer (`addresses.manage`) | Update |
 | `DELETE /api/v1/organizations/mine/addresses/:id` | customer (`addresses.manage`) | Remove |
+| `GET /api/v1/organizations/mine/custom-fields` | customer | The Organization's custom fields visible to customers, with their values, each marked `editable` or not (see *Custom fields on the buyer's account* below) |
+| `PATCH /api/v1/organizations/mine/custom-fields` | customer (`organizations.edit_custom_fields`) | Edit the fields open on the buyer's account (`{ values }`) |
 | `GET /api/v1/admin/organizations` | admin | List with `filter[status]` / `filter[vatStatus]` / `q` (name or tax ID, see *Tax IDs* below). Personal Organizations are left out unless `includePersonal=true`; with it, `filter[isPersonal]=true\|false` keeps one kind. `customFieldFilters` — the Organization custom fields marked as list filters, as JSON, the shape the Orders and Projects lists take; a field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it. A sales representative sees only the Organizations they reach (see below the table), with or without a filter |
 | `GET /api/v1/admin/organizations/custom-field-filters` | admin (`customers:read` or `customers:manage`) | `{ data: CustomFieldListFilterField[] }` — the Organization custom fields marked as list filters |
 | `POST /api/v1/admin/organizations` | admin (`customers:manage`) | Create an Organization with its sales channels (see *Sales channels* below) and its custom-field values (`customFieldValues`). An optional `parentId` creates it as a branch (platform administrators only, see *Tax IDs* below) |
@@ -853,6 +855,83 @@ The server action then reads every `cf.organization.<key>` form value into
 `firstUser.customFieldValues`), converting a number field with `Number(...)`.
 The example leaves out the boolean and multiple-choice controls and the error
 placement of step 3.
+
+### Custom fields on the buyer's account
+
+The values of an Organization's custom fields can also be shown to the buyer on
+their company page, and some of them edited there, after registration. Each
+field is set on **Custom Fields** to one of three states:
+
+| The field is… | Set on the field |
+| --- | --- |
+| internal | *Who can see the value*: *Internal* |
+| shown to the buyer | *Who can see the value*: *Customer* |
+| shown, and editable by the organization's administrators | *Customer*, and **Buyer can edit on their account** ticked |
+
+The setting can be changed at any time, without a deploy, and the definitions
+table marks the fields that can be edited on the account with a *Buyer account*
+badge. **Buyer can edit on their account** is offered for Organization fields
+only, with the rules of registration: a field must be visible to customers, and
+a Page Builder field cannot be opened. A field can be open at registration, on
+the account, or on both.
+
+- **Every member reads** the fields visible to customers, with their values,
+  labels in the shop's language. An internal field and its value are never
+  answered.
+- **Editing needs the organization permission
+  `organizations.edit_custom_fields`** (*Edit the organization's additional
+  fields*). It is not a member default: the organization's administrators hold
+  it, and an administrator may grant it to a custom role. A member without it
+  is refused `403 ORGANIZATION_PERMISSION_REQUIRED`, naming the permission.
+- **Only the fields open on the account are accepted.** A value for any other
+  field — an internal one, one open only at registration, one that does not
+  exist — is refused, never ignored, and nothing is written.
+- **Only the fields sent are checked.** An empty value clears an optional field
+  and is refused for a required one. A required field the buyer did not send,
+  even an empty one, and every internal field never block the save; every value
+  the buyer did not send is kept as it is.
+- The write is the `organization.set_custom_field_values` Command, the one an
+  integration uses: one audit entry against the Organization, naming the
+  customer who made it, with the names of the changed fields, never their
+  values. Command hooks on that action see the buyer's write too.
+
+**The read.** `GET /api/v1/organizations/mine/custom-fields` answers the fields
+in display order. `value` is `null` when the Organization holds none;
+`editable` is `true` for a field open on the account when the reader holds the
+permission:
+
+```json
+{ "data": [
+  { "key": "ksef_invoice_type", "valueType": "select", "required": false, "label": "KSeF invoice type",
+    "options": [{ "value": "b2b", "label": "Business" }, { "value": "b2c", "label": "Consumer" }],
+    "sortOrder": 1, "value": "b2b", "editable": true },
+  { "key": "industry", "valueType": "text", "required": false, "label": "Industry",
+    "options": [], "sortOrder": 2, "value": "Wholesale", "editable": false }
+] }
+```
+
+**The edit.** `PATCH /api/v1/organizations/mine/custom-fields` takes the fields
+to change, keyed as at registration, and answers the read after the write:
+
+```json
+{ "values": { "ksef_invoice_type": "b2c" } }
+```
+
+A refusal is `422 CUSTOM_FIELD_VALUE_INVALID` with one `details` entry per
+field, shaped as at registration except that `field` is the key alone:
+`{ "field": "industry", "code": "not_open_for_input", "message": "This field cannot be filled in here.", "path": "industry", "issue": "…" }`.
+A body without `values`, or with any other member, is `400`.
+
+**On the storefront.** The reference storefront's company page (`/organization`)
+shows the fields under *Additional information*: each value as the buyer reads
+it — an option's label, *Yes* or *No*, *Not provided* for none — and, for a
+member who may edit, a form with the editable fields, built from the same
+controls as the registration form. Saving sends only the fields whose value
+changed, an emptied one as `null`, and never one that was empty and still is —
+so a required field the Organization never filled does not block saving
+another, and an unset yes/no does not become *No*. A refusal is said beside its
+field and keeps everything as typed. A storefront scaffolded before this release shows nothing until it
+reads `GET /api/v1/organizations/mine/custom-fields` the same way.
 
 ### Setting custom-field values from server-side code
 

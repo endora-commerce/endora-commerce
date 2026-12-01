@@ -535,5 +535,7 @@
   "merge.warning.INVOICE_LEDGER_CLIENT_MAP_KEPT": "Zostaje mapowanie kontrahenta w rejestrze faktur organizacji, która zostaje; mapowanie duplikatu jest wykazane, a nie przenoszone.",
   "merge.conflict.CREDIT_LIMIT_MERGE_SURVIVOR_KEPT": "Obie organizacje mają limit kredytowy. Zostaje limit organizacji, która zostaje.",
   "merge.warning.CREDIT_LIMIT_MERGE_OVER_LIMIT": "Po scaleniu łączne zadłużenie przekroczy limit kredytowy organizacji, która zostaje.",
-  "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "Organizacje różnie wyświetlają ceny. Zostaje ustawienie organizacji, która zostaje."
+  "merge.warning.PRICE_DISPLAY_MODE_MERGE_SURVIVOR_KEPT": "Organizacje różnie wyświetlają ceny. Zostaje ustawienie organizacji, która zostaje.",
+  "organizationPermissions.organizations.edit_custom_fields.label": "Edytowanie dodatkowych pól organizacji",
+  "organizationPermissions.organizations.edit_custom_fields.description": "Zmiana wartości dodatkowych pól firmy, które sklep pozwala kupującym edytować na koncie."
 }
