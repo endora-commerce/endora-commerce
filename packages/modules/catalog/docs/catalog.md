@@ -636,24 +636,28 @@ The product editor's fields are the field set `product` and the form
 the form shows a field, and can tighten the rules a field is held to, without
 changing `catalog`.
 
-The editor adopts the form one section at a time. Today three sections of the
+The editor adopts the form one section at a time. Today four sections of the
 **Details** tab render through it: **Identity** — **Type** and **Attribute
-Set** — **Content** — **Name**, **URL key** and **Description** — and
-**Availability** — **Status**, **Visibility** and **Publication window**. An
-override of one of those fields applies at Global, at a channel and at a channel
-and language alike: a new label, a help text, a new position, a hidden field
-(**Name** and **Type** cannot be hidden: a product needs them), a read-only
-field, and another module's field placed next to them. **Type** is always
-read-only, so it takes a label, a help text and a position only. **SKU** is not
-a field of the form: it stays first in **Identity**, as before, and accepts no
-override. **Type** and **Attribute Set** are set at **Global** only, so at a
-channel, or a channel and language, they show the product's value read-only, as
-before, with the new label and without a help text. When every field of
-**Availability** is hidden, the section is not shown. The other sections show
-their fields as before and accept no override yet. The
+Set** — **Content** — **Name**, **URL key** and **Description** —
+**Availability** — **Status**, **Visibility** and **Publication window** — and
+**Categories** — **Categories**. An override of one of those fields applies at
+Global, at a channel and at a channel and language alike: a new label, a help
+text, a new position, a hidden field (**Name** and **Type** cannot be hidden: a
+product needs them), a read-only field, and another module's field placed next
+to them. **Type** is always read-only, so it takes a label, a help text and a
+position only. **SKU** is not a field of the form: it stays first in
+**Identity**, as before, and accepts no override. **Type**, **Attribute Set**
+and **Categories** are set at **Global** only, so at a channel, or a channel and
+language, they show the product's value read-only, as before, with the new label
+and without a help text. A read-only **Categories** shows the product's
+categories by name, without the category tree. When every field of
+**Availability** or **Categories** is hidden, the section is not shown. The
+other sections show their fields as before and accept no override yet. The
 `product.editor.field.after` zone still renders after **Name**,
 **Description** and **Categories**, with the same props; **Identity** and
-**Availability** have no zone, as before.
+**Availability** have no zone, as before. A hidden field takes its zone with
+it: hiding **Categories** or **Description** hides what other modules show
+after it.
 
 **Name**, **URL key** and **Description** also accept a tightened rule — a
 shorter maximum length, a pattern, a format — and a permission an operator
@@ -676,7 +680,7 @@ rule is refused with `422 FIELD_RULE_VIOLATION` and nothing of it is saved; a
 write without the permission is refused with `403 FIELD_WRITE_FORBIDDEN`. A
 status that was set before the rule stays until someone changes it.
 **Visibility** and **Publication window** take presentation overrides only, and
-so do **Type** and **Attribute Set**.
+so do **Type**, **Attribute Set** and **Categories**.
 
 Another module's field placed in the form is saved by the editor's one
 **Save**, with the product's other changes. Its value belongs to the product,

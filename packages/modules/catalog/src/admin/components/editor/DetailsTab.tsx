@@ -34,9 +34,10 @@ import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
  * (status, audience, publication window) and Categories (global only). Every field is a
  * `ScopedField`; nothing here saves on its own.
  *
- * `specs/193-admin-form-extensions/` WP-P2 to WP-P4 — Identity ({@link IdentitySection}), Content
- * ({@link ContentSection}) and Availability ({@link AvailabilitySection}) are laid out by the
- * declared form `product.edit`; the other sections adopt it one merge request at a time.
+ * `specs/193-admin-form-extensions/` WP-P2 to WP-P5 — Identity ({@link IdentitySection}), Content
+ * ({@link ContentSection}), Availability ({@link AvailabilitySection}) and Categories
+ * ({@link CategoriesSection}) are laid out by the declared form `product.edit`; the other sections
+ * adopt it one merge request at a time.
  *
  * The URL key renders here, outside the `product.editor.seo` zone, so it stays when `seo` is
  * off (§11).
@@ -54,18 +55,6 @@ export interface DetailsTabProps {
 type Audience = { visibility: 'public' | 'logged_in_only' | 'organization_restricted'; allowedOrganizationIds: string[] };
 const VISIBILITIES = ['public', 'logged_in_only', 'organization_restricted'] as const;
 
-/**
- * One group of the tab. Issue #1488 (UX audit CAT-06): the kit's `EditorSection`, the heading every
- * tab of the editor uses — one style at one level (`h2`), a rule between sibling sections.
- */
-function Section({ title, children }: { title: string; children: ReactNode }): ReactNode {
-  return (
-    <EditorSection title={title}>
-      <ScopedFieldGrid>{children}</ScopedFieldGrid>
-    </EditorSection>
-  );
-}
-
 export function DetailsTab({
   attributeSets,
   categories,
@@ -74,21 +63,8 @@ export function DetailsTab({
   onRetryReference,
 }: DetailsTabProps): ReactNode {
   const t = useTranslation('catalog');
-  const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
   const ctx = useProductEditor();
-  const data = ctx.state.data;
-  if (!data) return null;
-  const product = data.product;
-  const scope = ctx.state.scope;
-  // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
-  const zoneProps = (fieldPath: string) => ({ productId: ctx.productId, fieldPath, scope, languageCodes: null, saveSession: ctx.saveSession });
-  const categoryName = (id: string): string => {
-    const category = categories.find((c) => c.id === id);
-    if (!category) return id.slice(0, 8);
-    // The admin's language first ("pl" reads "pl-PL"), then any name, then the slug.
-    const own = Object.entries(category.name).find(([code]) => code === adminLanguage || code.split('-')[0] === adminLanguage);
-    return own?.[1] ?? Object.values(category.name)[0] ?? category.slug;
-  };
+  if (!ctx.state.data) return null;
 
   return (
     <div className="space-y-(--section-gap)">
@@ -115,37 +91,7 @@ export function DetailsTab({
 
       <AvailabilitySection />
 
-      <Section title={t('productEditor.section.categories')}>
-        <EditorField<string[]>
-          fieldPath="product:categoryIds"
-          label={t('productEditor.section.categories')}
-          view={globalOnlyView(product.categoryIds)}
-          globalOnly
-          wide
-          note={<AdminZone name="product.editor.field.after" props={zoneProps('categories')} />}
-          render={(p): ReactNode =>
-            p.readOnly ? (
-              <Input {...p.inputProps} readOnly value={(p.value ?? []).map(categoryName).join('; ')} />
-            ) : (
-              <div
-                id={p.inputProps.id}
-                role="group"
-                aria-labelledby={`${p.inputProps.id}-label`}
-                tabIndex={-1}
-                aria-describedby={p.inputProps['aria-describedby']}
-              >
-                <CategoryTreePicker
-                  categories={[...categories]}
-                  selectedIds={p.value ?? []}
-                  onChange={(ids: string[]): void => p.onChange(ids)}
-                  loading={categoriesLoading}
-                  error={referenceError ? t('productEditor.reference.categoriesUnavailable') : null}
-                />
-              </div>
-            )
-          }
-        />
-      </Section>
+      <CategoriesSection categories={categories} categoriesLoading={categoriesLoading} referenceError={referenceError} />
     </div>
   );
 }
@@ -255,6 +201,99 @@ function AttributeSetField({ declared }: { declared: DeclaredFieldInputProps }):
           ]}
         />
       )}
+    />
+  );
+}
+
+/** What the Categories section's renderer reads of the tab: the category tree, whether it is loading, and whether it failed. */
+interface CategoriesReference {
+  readonly categories: DetailsTabProps['categories'];
+  readonly categoriesLoading: boolean;
+  readonly referenceError: boolean;
+}
+
+const CategoriesReferenceContext = createContext<CategoriesReference>({ categories: [], categoriesLoading: false, referenceError: false });
+
+/**
+ * `specs/193-admin-form-extensions/` WP-P5, T063 (FR-121, FR-122; `product-editor-adoption.md`
+ * §3) — the *Categories* section is the section `categories` of the declared form `product.edit`
+ * (`categories`), laid out as {@link AvailabilitySection} is: its renderer is the field's existing
+ * global-only `EditorField` — the category tree picker at Global, the Global categories named
+ * read-only below it — with its view and its `product.editor.field.after` note exactly as before,
+ * handed the effective label, help and read-only state, and a module's slot field sits at its
+ * anchor. The tree reaches the renderer through a module-local context, as the attribute sets
+ * reach Identity's. A section left with no visible field and no slot is not shown, its heading
+ * included. With no override and no slot it is unchanged (P-1).
+ */
+function CategoriesSection(reference: CategoriesReference): ReactNode {
+  const t = useTranslation('catalog');
+  const { declared } = useProductContentForm();
+
+  return (
+    <CategoriesReferenceContext.Provider value={reference}>
+      <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+        <DeclaredFormSection
+          section="categories"
+          className={IN_FIELD_GRID}
+          frame={(content): ReactNode => (
+            <EditorSection title={t('productEditor.section.categories')}>
+              <SectionSlotStatus section="categories" />
+              <ScopedFieldGrid>{content}</ScopedFieldGrid>
+            </EditorSection>
+          )}
+        />
+      </DeclaredFormProvider>
+    </CategoriesReferenceContext.Provider>
+  );
+}
+
+/** `categories` — the tree picker, global only; each category named in the admin's language when read-only. */
+function CategoriesField({ declared }: { declared: DeclaredFieldInputProps }): ReactNode {
+  const t = useTranslation('catalog');
+  const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
+  const { categories, categoriesLoading, referenceError } = useContext(CategoriesReferenceContext);
+  const ctx = useProductEditor();
+  const product = ctx.state.data?.product;
+  if (!product) return null;
+  // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
+  const zoneProps = { productId: ctx.productId, fieldPath: 'categories', scope: ctx.state.scope, languageCodes: null, saveSession: ctx.saveSession };
+  const categoryName = (id: string): string => {
+    const category = categories.find((c) => c.id === id);
+    if (!category) return id.slice(0, 8);
+    // The admin's language first ("pl" reads "pl-PL"), then any name, then the slug.
+    const own = Object.entries(category.name).find(([code]) => code === adminLanguage || code.split('-')[0] === adminLanguage);
+    return own?.[1] ?? Object.values(category.name)[0] ?? category.slug;
+  };
+  return (
+    <EditorField<string[]>
+      fieldPath="product:categoryIds"
+      label={t('productEditor.section.categories')}
+      {...presentation(declared)}
+      view={globalOnlyView(product.categoryIds)}
+      globalOnly
+      wide
+      note={<AdminZone name="product.editor.field.after" props={zoneProps} />}
+      render={(p): ReactNode =>
+        p.readOnly ? (
+          <Input {...p.inputProps} readOnly value={(p.value ?? []).map(categoryName).join('; ')} />
+        ) : (
+          <div
+            id={p.inputProps.id}
+            role="group"
+            aria-labelledby={`${p.inputProps.id}-label`}
+            tabIndex={-1}
+            aria-describedby={p.inputProps['aria-describedby']}
+          >
+            <CategoryTreePicker
+              categories={[...categories]}
+              selectedIds={p.value ?? []}
+              onChange={(ids: string[]): void => p.onChange(ids)}
+              loading={categoriesLoading}
+              error={referenceError ? t('productEditor.reference.categoriesUnavailable') : null}
+            />
+          </div>
+        )
+      }
     />
   );
 }
@@ -428,7 +467,7 @@ const NO_VALUES: Readonly<Record<string, unknown>> = {};
 const IGNORE_CHANGE = (): void => undefined;
 
 /**
- * A key of `product.edit` whose section has not adopted the declared form yet (WP-P5 – WP-P7): its
+ * A key of `product.edit` whose section has not adopted the declared form yet (WP-P6, WP-P7): its
  * own section renders it outside the form, so the form renders nothing for it
  * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
  */
@@ -523,7 +562,8 @@ export function useProductContentFormController(options: ProductContentFormOptio
       // WP-P4 (T063): the Identity section.
       type: { field: (p): ReactNode => <TypeField declared={p} /> },
       attributeSetId: { field: (p): ReactNode => <AttributeSetField declared={p} /> },
-      categories: NOT_ADOPTED,
+      // WP-P5 (T063): the Categories section.
+      categories: { field: (p): ReactNode => <CategoriesField declared={p} /> },
       gallery: NOT_ADOPTED,
       attachments: NOT_ADOPTED,
       'attributeValues.*': NOT_ADOPTED,

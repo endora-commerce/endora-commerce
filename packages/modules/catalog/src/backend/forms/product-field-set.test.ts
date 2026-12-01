@@ -559,3 +559,13 @@ describe('the Identity section WP-P4 adopts widens nothing (T063, D-300.35, R-27
     expect(writersOfSet.length).toBeGreaterThan(0);
   });
 });
+
+describe('the Categories section WP-P5 adopts widens nothing (T063, D-300.35, R-27.1)', () => {
+  const accepts = (key: string): readonly string[] => PRODUCT_FIELD_SET.fields.find((field) => field.key === key)!.accepts;
+
+  it('keeps categories presentation only, though every writer of it is registered: no case asks for a rule on it', () => {
+    expect([...accepts('categories')].sort()).toEqual(['help', 'hidden', 'label', 'position', 'readOnly']);
+    const writersOfCategories = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes('categories')).map((writer) => writer.on.action);
+    expect(writersOfCategories.length).toBeGreaterThan(0);
+  });
+});
