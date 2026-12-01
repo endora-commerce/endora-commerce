@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { organizationRoleRefSchema } from './organization-roles.js';
 import { organizationStatusSchema, taxIdScopeSchema } from './organizations.js';
+import { definePolicyPoint } from './policy-points.js';
 
 // --- codes ---------------------------------------------------------------------
 
@@ -236,6 +237,25 @@ export type RegistrationConflictInput = z.infer<typeof RegistrationConflictInput
 
 export const RegistrationConflictVerdictSchema = z.object({ decision: z.enum(['refuse', 'join_request']) }).strict();
 export type RegistrationConflictVerdict = z.infer<typeof RegistrationConflictVerdictSchema>;
+
+/**
+ * `organizations.registrationConflict` (`specs/188-policy-points/`, research
+ * R-9): what a registration on a tax ID that already exists does — `refuse`
+ * (today's `409 ORGANIZATION_TAX_ID_EXISTS`) or `join_request`. A `chain`
+ * point: the setting `organizations.registration.conflict_policy` is the
+ * owner's default, and a contributed participant refines it with
+ * `(input, previous)`. No substitute is declared, so a participant that
+ * throws, overruns its budget or answers outside the schema fails the whole
+ * evaluation, which the owner reads as `refuse` (fail-closed). The verdict
+ * carries no reason code.
+ */
+export const REGISTRATION_CONFLICT_POLICY_POINT = definePolicyPoint({
+  id: 'organizations.registrationConflict',
+  combiner: 'chain',
+  input: RegistrationConflictInputSchema,
+  verdict: RegistrationConflictVerdictSchema,
+  defaultReasonCodes: [],
+});
 
 // --- events (`organization` family, research R-25) --------------------------------
 

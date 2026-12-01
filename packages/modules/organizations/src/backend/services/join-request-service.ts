@@ -20,6 +20,7 @@ import {
   makeEraseJoinRequestTextsCommand,
   makeExpireJoinRequestCommand,
   makeRejectJoinRequestCommand,
+  makeSubmitJoinRequestCommand,
   makeWithdrawJoinRequestCommand,
 } from '../commands/join-request-transitions.command.js';
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
@@ -84,6 +85,27 @@ export class JoinRequestService implements OrganizationJoinRequestPort {
 
   async withdraw(input: { requestId: string; expectedVersion?: number }): Promise<OrganizationJoinRequestView> {
     return this.#run(makeWithdrawJoinRequestCommand(input));
+  }
+
+  /**
+   * Research R-11 — the registrant confirmed their address: their request
+   * awaiting confirmation, if any, is submitted and routed. A request decided
+   * meanwhile (withdrawn, expired) is a lost race and is skipped. Runs under a
+   * system scope narrowed to that one account's row: the verification is
+   * anonymous, and the request is the target's record (R-13).
+   */
+  async submitOpenFor(customerAccountId: string): Promise<void> {
+    if (!isUuidShape(customerAccountId)) return;
+    await withSystemScope(JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON, async () => {
+      const row = await this.deps.emFactory().findOne(OrganizationJoinRequest, { customerAccountId, state: 'awaiting_email_confirmation' }, { fields: ['id'] });
+      if (!row) return;
+      try {
+        await this.deps.commandBus().run(makeSubmitJoinRequestCommand(this.deps, { requestId: row.id }));
+      } catch (error) {
+        rethrowIfModuleDisabled(error);
+        if ((error as { code?: unknown }).code !== ERROR_CODES.ORGANIZATION_JOIN_REQUEST_DECIDED) throw error;
+      }
+    });
   }
 
   async findOpenForAccount(customerAccountId: string): Promise<OrganizationJoinRequestView | null> {

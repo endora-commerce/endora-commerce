@@ -33,12 +33,23 @@ export interface EmailVerificationAccountPorts {
   write: CustomerAccountMemberWritePort;
 }
 
+/**
+ * `specs/191-membership-join-requests/` research R-11 — a registrant on the
+ * join path confirms their address, and their request is put before the
+ * deciders: `organization.join_request.submit` for the account's request
+ * awaiting confirmation, if it has one.
+ */
+export interface EmailVerificationJoinRequests {
+  submitOpenFor(customerAccountId: string): Promise<void>;
+}
+
 export class EmailVerificationService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly events: OrganizationEventBus,
     private readonly accounts: EmailVerificationAccountPorts,
     private readonly auditLog?: AuditPort,
+    private readonly joinRequests?: EmailVerificationJoinRequests,
   ) {}
 
   async verify(rawToken: string): Promise<{
@@ -110,7 +121,10 @@ export class EmailVerificationService {
     // The Organization status is left alone (issue #1893). `auto` moderation
     // approves on `organization.registered.v1`; `manual` waits for an operator,
     // and a verified address is not that operator's decision — nor does it undo
-    // a rejection or a block.
+    // a rejection or a block. A personal Organization is no exception: the
+    // join path's one awaits verification on a channel closed to private
+    // registration, and an approval, not the address, moves its person out
+    // (`specs/191-membership-join-requests/` R-11, R-26).
     await this.accounts.write.markEmailVerified(customer.id, now);
     token.consumedAt = now;
     if (this.auditLog) {
@@ -122,6 +136,11 @@ export class EmailVerificationService {
       });
     }
     await em.flush();
+
+    // R-11 — after the address is stamped and the token consumed. A request
+    // withdrawn or expired in between is not submitted (`submitOpenFor` skips
+    // the lost race); any other failure is raised.
+    await this.joinRequests?.submitOpenFor(customer.id);
 
     this.events.emit('organization.verified.v1', {
       eventId: randomUUID(),

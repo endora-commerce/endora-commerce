@@ -2,9 +2,11 @@ import {
   ORGANIZATION_FIELD_SET,
   ORGANIZATION_FORMS,
   ORGANIZATION_HOOKABLE_ACTIONS,
+  REGISTRATION_CONFLICT_POLICY_POINT,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
+  toPolicyPointDeclaration,
   type CustomFieldWriteDeclaration,
   type ModuleDemoManifest,
 } from '@endora-commerce/contracts';
@@ -51,7 +53,9 @@ export const ORGANIZATIONS_SETTING_CODES = {
   GUS_CREDENTIALS: 'organizations.registration.gus_credentials',
   REGISTRY_LOOKUP_PL_SOURCES: 'organizations.registration.registry_lookup_pl_sources',
   // `specs/191-membership-join-requests/` data-model §2 — the join requests'
-  // platform-wide settings (the conflict policy is WP-3's).
+  // platform-wide settings. The conflict policy is the default participant of
+  // the policy point `organizations.registrationConflict` (research R-9).
+  REGISTRATION_CONFLICT_POLICY: 'organizations.registration.conflict_policy',
   JOIN_REQUESTS_DECIDED_BY: 'organizations.join_requests.decided_by',
   JOIN_REQUESTS_EXPIRY_DAYS: 'organizations.join_requests.expiry_days',
   JOIN_REQUESTS_DAILY_LIMIT: 'organizations.join_requests.daily_limit_per_organization',
@@ -127,6 +131,19 @@ const settings = defineModuleSettingsManifest({
       valueType: 'string',
       enumOptions: ['gus_mf', 'gus', 'mf'],
       defaultValue: 'gus_mf',
+    },
+    // `specs/191-membership-join-requests/` research R-9 — the default of the
+    // policy point `organizations.registrationConflict`; contributed
+    // participants refine it. `refuse` keeps today's registration (SC-001).
+    {
+      code: ORGANIZATIONS_SETTING_CODES.REGISTRATION_CONFLICT_POLICY,
+      name: 'Registration — a tax ID that already exists',
+      description:
+        'What a storefront registration with a tax ID a company already holds does. One of: refuse (the registration is refused, as before) | join_request (the person\'s account is created and the company is asked to accept them). A deployment may refine it per channel through the policy point organizations.registrationConflict.',
+      groupCode: 'organizations',
+      valueType: 'string',
+      enumOptions: ['refuse', 'join_request'],
+      defaultValue: 'refuse',
     },
     // `specs/191-membership-join-requests/` data-model §2 (OQ-4 confirmed:
     // company administrators decide, 14 days, 20 per target per day). A value
@@ -826,6 +843,19 @@ export const manifest = defineModuleManifest({
         { key: 'reason', label: 'Rejection reason', sampleValue: 'Tax ID could not be verified.' },
       ],
     },
+    // `specs/191-membership-join-requests/` `contracts/join-requests.md` §4 — the
+    // registrant on the join path confirms their address; the route sends it
+    // after the registration commits, because it carries the raw token.
+    {
+      code: 'organization_join_request_email_confirmation',
+      name: 'Join request — confirm your email (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'taxId', label: 'Tax ID', sampleValue: 'PL5260001246' },
+        { key: 'confirmUrl', label: 'Confirmation link', sampleValue: 'https://shop.example/verify?token=…' },
+      ],
+    },
   ],
   /**
    * What a member's organization role may do with the Organization itself.
@@ -962,6 +992,8 @@ export const manifest = defineModuleManifest({
       code: 'ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE',
       tokens: ['target_not_active', 'placement_not_active', 'account_unavailable', 'account_moved'],
     },
+    // Research R-10 — the company changed between the registration's pre-check and its write.
+    { code: 'REGISTRATION_CONFLICT_CHANGED' },
     // `specs/177-tax-id-scope/` FR-015 — `{sharedTaxIdCount}` is always filled.
     { code: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES', tokens: ['shared_tax_ids'] },
     // `specs/177-tax-id-scope/` FR-033 — every raise carries one of the three tokens.
@@ -1040,7 +1072,19 @@ export const manifest = defineModuleManifest({
    * account it creates (D-300.3). The bus refuses the flag on an action no
    * manifest lists here.
    */
-  buyerSelfServiceActions: ['organization.register'],
+  // `specs/191-membership-join-requests/` research R-10 — the join path of the
+  // same storefront registration: `organization.join_request.create` from the
+  // registration origin creates the account and its personal Organization as
+  // children, and sets the flag only there.
+  buyerSelfServiceActions: ['organization.register', 'organization.join_request.create'],
+  /**
+   * `specs/191-membership-join-requests/` research R-9
+   * (`contracts/registration-conflict-policy.md`) — what a registration on a tax
+   * ID that already exists does, `chain`: the setting
+   * `organizations.registration.conflict_policy` is the default, a deployment
+   * refines it. Bound in `backend/index.ts` with `ctx.policyPoint`.
+   */
+  policyPoints: [toPolicyPointDeclaration(REGISTRATION_CONFLICT_POLICY_POINT)],
   /**
    * `specs/193-admin-form-extensions/` WP-E1 (FR-001, FR-080) — the first
    * adopter. The organization field set, whose writers the backend registers

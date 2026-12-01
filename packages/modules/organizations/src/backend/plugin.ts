@@ -27,9 +27,10 @@ import type { OrganizationTaxIdValidationService } from './services/organization
 import {
   RegistrationService,
   type OrganizationEventBus,
+  type RegistrationJoinRequests,
   type RegistrationRegistryLookup,
 } from './services/registration-service.js';
-import { EmailVerificationService } from './services/email-verification-service.js';
+import { EmailVerificationService, type EmailVerificationJoinRequests } from './services/email-verification-service.js';
 import { InvitationService } from './services/invitation-service.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './services/org-template-email.js';
 import type {
@@ -255,6 +256,15 @@ export interface OrganizationsModuleOptions {
    * lookup reference persists the registry snapshot (research R-13).
    */
   registryLookup?: RegistrationRegistryLookup;
+  /**
+   * `specs/191-membership-join-requests/` WP-3 — the registration-conflict
+   * policy and the join path, and the submit on confirmation. Absent, an
+   * existing tax ID is refused as before and confirming submits nothing.
+   */
+  joinRequests?: {
+    readonly registration: RegistrationJoinRequests;
+    readonly verification: EmailVerificationJoinRequests;
+  };
 }
 
 export function organizationsModule(options: OrganizationsModuleOptions) {
@@ -283,12 +293,14 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       ...(options.registryLookup ? { registryLookup: options.registryLookup } : {}),
       // Feature 175 — the buyer's custom-field values (research R-5).
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
+      ...(options.joinRequests ? { joinRequests: options.joinRequests.registration } : {}),
     });
     const verificationService = new EmailVerificationService(
       options.emFactory,
       options.eventBus as OrganizationEventBus,
       accountPorts,
       options.auditLogService,
+      options.joinRequests?.verification,
     );
     const customerAuthService = options.customerAuthService;
     const invitationService = new InvitationService({

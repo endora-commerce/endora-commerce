@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ORGANIZATION_JOIN_REQUEST_OPEN_STATES,
   ORGANIZATION_JOIN_REQUEST_STATES,
+  REGISTRATION_CONFLICT_POLICY_POINT,
   RegistrationConflictInputSchema,
   RegistrationConflictVerdictSchema,
   adminJoinRequestViewSchema,
@@ -14,6 +15,7 @@ import {
   rejectJoinRequestBodySchema,
   withdrawJoinRequestBodySchema,
 } from './organization-join-requests.js';
+import { toPolicyPointDeclaration } from './policy-points.js';
 
 /**
  * `specs/191-membership-join-requests/` T004 — the join-request shapes of
@@ -198,5 +200,19 @@ describe('the registration-conflict policy schemas', () => {
     expect(RegistrationConflictVerdictSchema.parse({ decision: 'join_request' })).toEqual({ decision: 'join_request' });
     expect(RegistrationConflictVerdictSchema.safeParse({ decision: 'merge' }).success).toBe(false);
     expect(RegistrationConflictVerdictSchema.safeParse({ decision: 'refuse', extra: 1 }).success).toBe(false);
+  });
+
+  it('the point is a fail-closed chain owned by organizations, with no reason codes', () => {
+    expect(REGISTRATION_CONFLICT_POLICY_POINT.id).toBe('organizations.registrationConflict');
+    expect(REGISTRATION_CONFLICT_POLICY_POINT.combiner).toBe('chain');
+    expect(REGISTRATION_CONFLICT_POLICY_POINT.verdict).toBe(RegistrationConflictVerdictSchema);
+    expect(REGISTRATION_CONFLICT_POLICY_POINT.input).toBe(RegistrationConflictInputSchema);
+    expect(toPolicyPointDeclaration(REGISTRATION_CONFLICT_POLICY_POINT)).toEqual({
+      id: 'organizations.registrationConflict',
+      combiner: 'chain',
+      budgetMs: 500,
+      onFailure: 'refuse',
+      defaultReasonCodes: [],
+    });
   });
 });

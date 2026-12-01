@@ -298,7 +298,7 @@ until midnight, and nothing passes the limit. Counting only requests created aga
 would need a column or a marker for moved requests, which this edge does not justify (Principle
 IV). A merge also bumps a moved request's `version`, so a decision taken on a pre-merge read is
 refused with `409 ORGANIZATION_JOIN_REQUEST_DECIDED` ("already been decided or has changed. Reload
-it and try again"): the target, routing and placement tree changed under it (R-14).
+it and try again"): the target, routing and placement tree changed under it (R-14). Confirmed by the owner on 2026-12-01.
 
 **Rejected.** *Silently drop the request at the limit and still answer "sent"* — a lie to the
 registrant and an account created for nothing.

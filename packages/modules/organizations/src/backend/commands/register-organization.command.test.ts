@@ -188,6 +188,7 @@ describe('organization.register — one Command, one transaction (176 T004)', ()
 
     const result = await asSystem(() => h.service.registerOrganization(request()));
 
+    if (result.outcome !== 'organization_registered') throw new Error(`expected a company, got ${result.outcome}`);
     const organizationId = result.organization.id;
     expect(h.dispatched).toEqual([
       { name: 'customer_account.created.v1', payload: expect.objectContaining({ customerAccountId: ACCOUNT_ID, organizationId }) },

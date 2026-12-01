@@ -161,6 +161,10 @@ import {
   PASSWORD_RESET_DEFAULT,
 } from './email-templates/transactional-defaults.js';
 import { PASSWORD_RESET_EMAIL_CODE } from './services/password-reset-email.js';
+import {
+  JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
+  JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT,
+} from './email-templates/join-request-defaults.js';
 import { registerOrganizationCountryReferences } from './services/organization-country-reference.js';
 import { EmailVerificationToken } from './entities/email-verification-token.entity.js';
 import { OrganizationDeliveryMethodLink } from './entities/organization-delivery-method-link.entity.js';
@@ -169,7 +173,7 @@ import { OrganizationPaymentMethodLink } from './entities/organization-payment-m
 import { OrganizationSalesRepAssignment } from './entities/organization-sales-rep-assignment.entity.js';
 import { OrganizationTaxIdValidation } from './entities/organization-tax-id-validation.entity.js';
 import { OrganizationJoinRequest } from './entities/organization-join-request.entity.js';
-import { joinRequestRoutingReads, registerJoinRequests } from './join-requests.js';
+import { joinRequestRoutingReads, registerJoinRequests, type JoinRequestsComposition } from './join-requests.js';
 import { OrganizationTaxIdPolicy } from './entities/organization-tax-id-policy.entity.js';
 import { OrganizationWarehouseLink } from './entities/organization-warehouse-link.entity.js';
 
@@ -421,6 +425,13 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   const cradle = (): OrganizationsCradle => ctx.cradle<OrganizationsCradle>();
+  // Assigned at the end of this function (`registerJoinRequests`); read only by
+  // factories and route bodies, which run after it.
+  let joinRequests: JoinRequestsComposition | undefined;
+  const composedJoinRequests = (): JoinRequestsComposition => {
+    if (!joinRequests) throw new Error('[organizations] the join requests were read before registerModule composed them.');
+    return joinRequests;
+  };
   // This module's bundle, for the prose its backend composes in a language it
   // can resolve (issues #94, #95). Resolved per call, so the gate stays live.
   const organizationsTranslate: OrganizationsTranslate = (key, language, params) =>
@@ -904,6 +915,12 @@ export function registerModule(ctx: ModuleContext): void {
             readChannelStorefrontUrl: (salesChannelId) =>
               cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
             exposeTestProbe: cradle().organizationsExposeTestProbe,
+            // `specs/191-membership-join-requests/` WP-3 — the conflict policy,
+            // the join path and the submit on confirmation.
+            joinRequests: {
+              registration: composedJoinRequests().registration,
+              verification: composedJoinRequests().verification,
+            },
             // Feature 173 — read per registration; the store is this module's own.
             registryLookup: {
               isEnabled: readRegistryLookupEnabled,
@@ -1444,6 +1461,7 @@ export function registerModule(ctx: ModuleContext): void {
     await registerRegistryLookupRoutes(app, {
       isEnabled: readRegistryLookupEnabled,
       lookupService: () => cradle().organizationsRegistryLookupService,
+      joinRequestsOffered: () => composedJoinRequests().offered(),
     });
   });
 
@@ -1531,6 +1549,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('organization_approved', ORGANIZATION_APPROVED_DEFAULT, 'organizations');
     defaults.register('organization_rejected', ORGANIZATION_REJECTED_DEFAULT, 'organizations');
     defaults.register(PASSWORD_RESET_EMAIL_CODE, PASSWORD_RESET_DEFAULT, 'organizations');
+    // `specs/191-membership-join-requests/` `contracts/join-requests.md` §4.
+    defaults.register(JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT, 'organizations');
   });
 
 
@@ -1576,8 +1596,10 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   // `specs/191-membership-join-requests/` WP-2 — the join requests' port,
-  // subscribers and expiry sweep.
-  registerJoinRequests(ctx);
+  // subscribers and expiry sweep; WP-3 — the registration-conflict policy point
+  // and what registration and verification take from it. Read by the factories
+  // above, which the container resolves after this function returns.
+  joinRequests = registerJoinRequests(ctx);
 }
 
 /**

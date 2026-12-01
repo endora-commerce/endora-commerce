@@ -2204,6 +2204,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'unavailable or no longer in its own personal Organization — named by the `details[0].issue` token. ' +
       'The raise sites are `organizations`\' approve and create Commands.',
   },
+  REGISTRATION_CONFLICT_CHANGED: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (research R-10) for a storefront registration on the ' +
+      'join path whose tax ID no longer names the company the pre-check found when the write runs — deleted, ' +
+      're-parented or merged in between. Neither `ORGANIZATION_TAX_ID_EXISTS` nor a join-request code is true ' +
+      'then; the one raise site is `organizations`\' registration-origin create Command.',
+  },
   RFQ_ALREADY_SHARED: {
     to: 'quote_requests',
     reason:

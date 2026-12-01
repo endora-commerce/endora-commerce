@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
+  REGISTRATION_CONFLICT_POLICY_POINT,
   type CustomerAccountReadPort,
   type CustomerRolePort,
   type MembershipPort,
@@ -11,9 +12,26 @@ import {
   type SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { effectiveState, lazyPort, type ModuleContext, type SettingsReadPort } from '@endora-commerce/platform/kernel';
+import {
+  effectiveState,
+  lazyPort,
+  type ModuleContext,
+  type SalesChannelMembershipPort,
+  type SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
 import { ORGANIZATIONS_SETTING_CODES } from '../manifest.js';
+import type { JoinRequestSettings } from './commands/join-request-create.command.js';
+import { makeProvisionPersonalOrganizationCommand } from './commands/provision-personal-organization.command.js';
 import type { SubmitJoinRequestDeps } from './commands/join-request-transitions.command.js';
+import type { EmailVerificationJoinRequests } from './services/email-verification-service.js';
+import { PersonalOrganizationService } from './services/personal-organization-service.js';
+import {
+  decideRegistrationConflict,
+  registrationConflictDefault,
+  validateRegistrationConflict,
+} from './services/registration-conflict-policy.js';
+import type { RegistrationJoinRequests } from './services/registration-service.js';
+import { TaxIdScopeService } from './services/tax-id-scope-service.js';
 import { JoinRequestPlacementService } from './services/join-request-placement.js';
 import { JoinRequestService } from './services/join-request-service.js';
 import { createJoinRequestTimeZoneValidator, joinRequestTimeZoneOf } from './services/join-request-time-zone.js';
@@ -74,11 +92,49 @@ export function joinRequestRoutingReads(ctx: ModuleContext): SubmitJoinRequestDe
   };
 }
 
-export function registerJoinRequests(ctx: ModuleContext): void {
+/** What the registration and the verification take from the join requests (WP-3). */
+export interface JoinRequestsComposition {
+  readonly registration: RegistrationJoinRequests;
+  readonly verification: EmailVerificationJoinRequests;
+  /** FR-091 — the setting is `join_request`: the storefront offers the note field. */
+  readonly offered: () => Promise<boolean>;
+}
+
+/** Research R-26 — the gate `customers` owns, read by code; anything but `true` is closed. */
+const PRIVATE_REGISTRATION_SETTING = 'customers.allow_registration_without_organization';
+
+export function registerJoinRequests(ctx: ModuleContext): JoinRequestsComposition {
   const cradle = () => ctx.cradle<JoinRequestsCradle>();
   const read = settingReader(ctx);
   const routing = joinRequestRoutingReads(ctx);
   const timeZone = joinRequestTimeZoneOf((code) => cradle().settingsReadPort.get(code, null, z.unknown()));
+  const settings = async (): Promise<JoinRequestSettings> => ({
+    expiryDays: await read(
+      ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_EXPIRY_DAYS,
+      z.number().int().min(1).max(90),
+      JOIN_REQUEST_SETTING_DEFAULTS.expiryDays,
+    ),
+    dailyLimit: await read(
+      ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DAILY_LIMIT,
+      z.number().int().min(1).max(1000),
+      JOIN_REQUEST_SETTING_DEFAULTS.dailyLimit,
+    ),
+    // FR-081, R-15 — "today" starts at midnight in the store's time zone.
+    timeZone: await timeZone(),
+  });
+  const conflictPolicySetting = () =>
+    cradle().settingsReadPort.get(ORGANIZATIONS_SETTING_CODES.REGISTRATION_CONFLICT_POLICY, null, z.unknown());
+
+  /**
+   * Research R-9 (`contracts/registration-conflict-policy.md`) — the point this
+   * module owns. The setting is its default, read per evaluation; the owner's
+   * validation refuses a join request without exactly one target. Deployments
+   * contribute participants with `ctx.policyParticipants`.
+   */
+  const registrationConflict = ctx.policyPoint(REGISTRATION_CONFLICT_POLICY_POINT, {
+    default: registrationConflictDefault(conflictPolicySetting),
+    validate: validateRegistrationConflict,
+  });
 
   const placements = new JoinRequestPlacementService({
     canSeeOrganization: (adminUserId, organizationId) =>
@@ -93,20 +149,7 @@ export function registerJoinRequests(ctx: ModuleContext): void {
     membership: () => lazyPort<MembershipPort>(ctx, 'membershipPort'),
     placements,
     ...routing,
-    settings: async () => ({
-      expiryDays: await read(
-        ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_EXPIRY_DAYS,
-        z.number().int().min(1).max(90),
-        JOIN_REQUEST_SETTING_DEFAULTS.expiryDays,
-      ),
-      dailyLimit: await read(
-        ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DAILY_LIMIT,
-        z.number().int().min(1).max(1000),
-        JOIN_REQUEST_SETTING_DEFAULTS.dailyLimit,
-      ),
-      // FR-081, R-15 — "today" starts at midnight in the store's time zone.
-      timeZone: await timeZone(),
-    }),
+    settings,
   });
 
   // R-15 — `organizations.join_requests.time_zone` must be a zone the runtime
@@ -147,4 +190,30 @@ export function registerJoinRequests(ctx: ModuleContext): void {
       },
     });
   });
+
+  return {
+    registration: {
+      decide: (input) => decideRegistrationConflict(registrationConflict, input, ctx.log),
+      taxIdScope: () => new TaxIdScopeService(() => cradle().emFactory()).scope(),
+      settings,
+      allowsPrivateRegistration: async (salesChannelId) => {
+        try {
+          return (await cradle().settingsReadPort.get(PRIVATE_REGISTRATION_SETTING, salesChannelId, z.unknown())) === true;
+        } catch {
+          return false;
+        }
+      },
+      provisionCommand: (input) =>
+        makeProvisionPersonalOrganizationCommand(
+          {
+            name: PersonalOrganizationService.personalName,
+            channelMembership: lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+          },
+          input,
+          { child: true },
+        ),
+    },
+    verification: { submitOpenFor: (customerAccountId) => service.submitOpenFor(customerAccountId) },
+    offered: async () => (await conflictPolicySetting().catch(() => null)) === 'join_request',
+  };
 }

@@ -20,15 +20,20 @@ const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const ACCOUNT_ID = '22222222-2222-2222-2222-222222222222';
 const RAW_TOKEN = 'raw-token';
 
-function harness(status: OrganizationStatus): {
+function harness(
+  status: OrganizationStatus,
+  options: { isPersonal?: boolean; submit?: (customerAccountId: string) => Promise<void> } = {},
+): {
   service: EmailVerificationService;
   organization: Organization;
   token: EmailVerificationToken;
   stamped: string[];
   emitted: string[];
   audited: unknown[];
+  submitted: string[];
 } {
-  const organization = { id: ORG_ID, status, version: 1 } as unknown as Organization;
+  const organization = { id: ORG_ID, status, version: 1, isPersonal: options.isPersonal ?? false } as unknown as Organization;
+  const submitted: string[] = [];
   const token = {
     tokenHash: createHash('sha256').update(RAW_TOKEN, 'utf8').digest('hex'),
     customerAccountId: ACCOUNT_ID,
@@ -66,8 +71,14 @@ function harness(status: OrganizationStatus): {
         audited.push(entry);
       },
     } as unknown as AuditPort,
+    {
+      submitOpenFor: async (customerAccountId: string) => {
+        submitted.push(customerAccountId);
+        await options.submit?.(customerAccountId);
+      },
+    },
   );
-  return { service, organization, token, stamped, emitted, audited };
+  return { service, organization, token, stamped, emitted, audited, submitted };
 }
 
 describe('EmailVerificationService.verify — the Organization status (issue #1893)', () => {
@@ -97,5 +108,43 @@ describe('EmailVerificationService.verify — the Organization status (issue #18
     await h.service.verify(RAW_TOKEN);
 
     expect(h.organization.status).toBe(status);
+  });
+});
+
+describe('EmailVerificationService.verify — the registrant\'s join request (191 T040, R-11)', () => {
+  it.each(['active', 'pending_verification'] as const)(
+    'leaves a %s personal Organization as it is, and submits the account\'s open request',
+    async (status) => {
+      const h = harness(status, { isPersonal: true });
+
+      await h.service.verify(RAW_TOKEN);
+
+      expect(h.organization.status).toBe(status);
+      expect(h.stamped).toEqual([ACCOUNT_ID]);
+      expect(h.submitted).toEqual([ACCOUNT_ID]);
+    },
+  );
+
+  it('still leaves a company in pending_verification to moderation, and asks for a submit too', async () => {
+    const h = harness('pending_verification');
+
+    await h.service.verify(RAW_TOKEN);
+
+    expect(h.organization.status).toBe('pending_verification');
+    expect(h.submitted).toEqual([ACCOUNT_ID]);
+  });
+
+  it('submits only after the token is consumed and the address stamped', async () => {
+    const order: string[] = [];
+    const h = harness('active', {
+      isPersonal: true,
+      submit: async () => {
+        order.push(`submit:${h.token.consumedAt ? 'consumed' : 'open'}:${h.stamped.length}`);
+      },
+    });
+
+    await h.service.verify(RAW_TOKEN);
+
+    expect(order).toEqual(['submit:consumed:1']);
   });
 });
