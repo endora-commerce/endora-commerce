@@ -228,7 +228,7 @@ export function fieldSlotHook<S extends z.ZodType, F extends FieldSetDeclaration
   `extensions`. Product slot fields are written on `product.create` / `product.update`, global scope
   only (FR-127).
 
-### §4.1 Projection onto a core field (FR-017; D-300.71 to D-300.78, issue #2080)
+### §4.1 Projection onto a core field (FR-017; D-300.71 to D-300.80, issue #2080)
 
 The replacement pattern (`field-replacement-pattern.md`) hides a core field and puts a slot in its
 place. The slot's value **projects** onto the hidden field, and core features read that field. The
@@ -245,6 +245,11 @@ export interface FieldSlotProjections<Slice, F extends FieldSetDeclaration> {
   /** A code this module declares in its manifest `errorCodes` and translates (D-300.74). */
   readonly mismatchCode: string;
   readonly entries: readonly FieldSlotProjection<Slice, F>[];      // at least one
+  /**
+   * Every other writer of a projected key, outside `on`, hookable or rule-check-only, with a
+   * non-empty reason (D-300.80). The projection does not hold these writers.
+   */
+  readonly unprojected?: readonly { readonly action: string; readonly reason: string }[];
 }
 export interface FieldSlotProjection<Slice, F extends FieldSetDeclaration, K extends FieldKeyOf<F> = FieldKeyOf<F>> {
   /** The core key replaced: a live key of `fieldSet`, never an alias or a family member. */
@@ -338,9 +343,18 @@ whatever the modules' presence. One field cannot be the projection of two values
 **Which writers (D-300.75).** The projection runs on the actions in the hook's `on`, and only
 there: a `ruleCheckOnly` writer carries no `extensions`, so no slot value reaches it. On an action
 of `on` whose writer writes `key` the value is derived; on one whose writer does not, a defined
-projection is refused (step 3). Writers of `key` outside `on` are not touched by this mechanism.
-`[NEEDS CLARIFICATION: OQ-2080-1]` whether the platform must also hold them is an owner question
-(spec.md *Open questions*).
+projection is refused (step 3).
+
+**Writers outside `on` (D-300.80, owner ruling).** Writers of `key` outside `on` are not held at
+run time: they write the core field as in bare core, and after one runs the core field may disagree
+with the slot value until the next write of either. They are declared instead. Every registered
+writer of a projected key outside `on`, hookable or rule-check-only, is listed in `unprojected` with
+a non-empty reason. The seal refuses a projection that leaves one out (`projection-unlisted-writer`)
+and an entry that is no writer of a projected key, is in `on`, or is listed twice
+(`projection-unprojected-unknown`); `fieldSlotHook` refuses an empty reason when the module
+registers. The divergence report carries the list, sorted by action, on the hook's `command-hook`
+entries (`DivergenceDetail` gains an optional `unprojected`), and its rendering shows each writer
+with its reason.
 
 **Off (D-300.78, XVII).** Presence is asked per Command, as for the hooks. A slot module that is off
 derives nothing and checks nothing: its extension key is refused as unclaimed, as today, and a

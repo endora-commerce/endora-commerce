@@ -2806,7 +2806,7 @@ included, as the field's error. It keeps the draft and does not reload.
 - *Render the detail slots with the kit's one-Save mode in the meantime.* That is the batch Save
   that D-300.59 withdrew, and it would be built only to be removed.
 
-## R-33: The slot projection (D-300.71 to D-300.79, issue #2080, 2026-12-01)
+## R-33: The slot projection (D-300.71 to D-300.80, issue #2080, 2026-12-01)
 
 Issue #2080 was found while writing the WP-G fixture (#2079, T074). `contracts/field-replacement-pattern.md`
 §2 told a deployment to hide an optional core field and have the form send its projection, and
@@ -2941,8 +2941,8 @@ input itself is contradictory), then the field-rule check (`403` before `422`, a
 value. On an action whose writer does not write the core key, a slot value with a defined
 projection is refused at the slot's path. Otherwise the side row would hold a policy whose
 projection was never written, which is the staleness D-300.71 forbids. `ruleCheckOnly` writers
-carry no `extensions`. What happens on writers of the core key outside `on` goes beyond the ruling,
-so it is the owner's question OQ-2080-1, with a recommendation.
+carry no `extensions`. What happens on writers of the core key outside `on` went beyond the ruling,
+so it was the owner's question OQ-2080-1, answered as D-300.80 (R-33.9).
 
 **Rejected.**
 - *Let the projection declare its own `on`, a subset of the hook's.* On the rest, the slot value
@@ -3002,3 +3002,26 @@ data with the registered writer.
   would pay for a check that one writer needs.
 - *(b) Add a separate asynchronous helper.* It would have one caller (Principle IV), and it needs an
   `em` fixture that the kit does not own.
+
+### R-33.9: The writers of a projected key outside `on` (D-300.80, owner ruling)
+
+**Decision.** The owner chose option (b) of OQ-2080-1. The projection declares
+`unprojected: [{ action, reason }]`, and the form registry seal refuses a projection while any
+registered writer of a projected key outside the hook's `on`, hookable or rule-check-only, is
+missing from it (`projection-unlisted-writer`). It also refuses an `unprojected` entry that is no
+writer of a projected key, is in `on`, or is listed twice (`projection-unprojected-unknown`).
+`fieldSlotHook` refuses an empty `reason` when the module registers, as it refuses a schema that
+refuses `{}`, because the seal's two codes are about which writers are listed, not about the text.
+Nothing is refused at run time. The divergence walk reads `unprojected` from the `fieldSlotHook`
+call as literals and carries it, sorted by action, on the hook's `command-hook` entries, and the
+report shows each writer with its reason. In the example overlay, `organization.merge.start` and
+`organization.merge.finalize` are listed.
+
+**Rejected.**
+- *(a) Leave the writers outside `on` alone, and let the guide name them.* A merge would make the
+  core field disagree with the slot value while the module is on, and nothing in the composition
+  or the divergence report would say so. D-300.71's "never stale" would hold only on the writers a
+  deployment happened to hook.
+- *(c) Run the agreement check on every writer of the core key, the rule-check-only ones
+  included.* It needs `current` on any Command, and it refuses writes core needs: a merge that
+  gives the survivor the loser's value against the survivor's slot value would fail.

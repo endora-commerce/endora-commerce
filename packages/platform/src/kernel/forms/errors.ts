@@ -57,7 +57,7 @@ export const FORM_COMPOSITION_CODES = [
   // Formats.
   'foreign-field-format',
   'duplicate-field-format',
-  // Slot projections (issue #2080, D-300.72 to D-300.76).
+  // Slot projections (issue #2080, D-300.72 to D-300.76, D-300.80).
   /** A projection's key is not a live key of its field set, or the field set is not composed. */
   'projection-unknown-field',
   /** A projection's `from` is not a key of the slot schema's shape. */
@@ -74,6 +74,10 @@ export const FORM_COMPOSITION_CODES = [
   'derived-input-rule-check-only',
   /** A projection's `mismatchCode` is not in its module's manifest `errorCodes`. */
   'projection-code-undeclared',
+  /** A writer of a projected key is neither in the hook's `on` nor in `unprojected` (D-300.80). */
+  'projection-unlisted-writer',
+  /** An `unprojected` action is no writer of a projected key, is in `on`, or is listed twice (D-300.80). */
+  'projection-unprojected-unknown',
 ] as const;
 export type FormCompositionCode = (typeof FORM_COMPOSITION_CODES)[number];
 

@@ -283,11 +283,11 @@ T141 and T142 go into WP-E2. T143 is a WP-E2 follow-up that waits for #2048 (WP-
 - [x] T145 [T] (WP-E1 follow-up, T043's third bullet) A contract test: `GET /api/v1/admin/organizations/:id?extensions=<fixture>` serves a B2 `adminReads` loader's value under `extensions.<fixture>`, `null` for a record with no value, and the key absent for a module not requested. Done in #2073 (through a probe reader, as the projects and crm tests do; `compose-app.ts` handing the real loader registry over is not exercised, see #2073).
 - [x] T146 [T] (WP-E1 follow-up, T043's fourth bullet) A contract test: with a deployment override hiding a field of `organization.edit` (I-9), `PATCH /api/v1/admin/organizations/:id` naming that field still writes it, and the effective form still serves it hidden. Done in #2073.
 
-## Issue #2080: the slot projection (D-300.71 to D-300.78, R-33)
+## Issue #2080: the slot projection (D-300.71 to D-300.80, R-33)
 
 Three merge requests, in order: **SP1** (contracts, platform, test-kit), **SP2** (`organizations`),
 **SP3** (the example overlay and the docs). SP3 also needs WP-G's fixture (#2079), which is on
-`master`. T160 waits for the owner's answer to OQ-2080-1. Run `pnpm run build:packages` before
+`master`. T160 implements the owner's answer to OQ-2080-1 (D-300.80). Run `pnpm run build:packages` before
 every test run, and rebuild the edited package before the next MR's tests.
 
 ### WP-SP1 contracts, platform and test-kit (FR-017; `contracts/field-slots.md` §4.1, `field-rules.md` §2 and §5, `field-overrides.md` §3)
@@ -345,7 +345,7 @@ every test run, and rebuild the edited package before the next MR's tests.
   - **The divergence.** In `backend/src/apps/example/divergence.ts`, remove the `#dispatch-projection` reason and extend the `organization-profile-organization-admin-patch` reason with the projection. Regenerate `divergence.generated.ts` and `.md`, and run `check:divergence`.
   - **The pattern contract and the docs.** Amend `contracts/field-replacement-pattern.md` if the implementation moved anything. In `docs/docs/architecture/admin-form-extensions.md`, rewrite *The replacement pattern* steps 3 and 4: the `verbatim-from` block becomes the `projects` excerpt of `backend.ts`. Replace *What holds today, for an optional core field* with what the platform does (derive, rules at the slot's path, the mismatch refusal, audit, the writers of `on` only, the `create` refusal, off) and the permission advice of D-300.78. In *What the server holds*, add a short *A replaced core field* subsection. In *What is on the contract surface*, add `projects`, `fieldInput` and `derivedInput`. Edit the Polish twin under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/` in the same MR, then run `docs:translations:pin` and `check:docs-translations` (`docs/docs/contributing/documentation-i18n.md`).
   - **The conventions.** Add the contract-surface rows for the three new published names in `specs/conventions/contract-surface.md`.
-- [ ] T160 *(waits for OQ-2080-1; only if the owner rules (b))* [T] `seal.test.ts`: a projection whose core key has a writer neither in `on` nor named in `unprojected` is refused (`projection-writer-unacknowledged`); a named one seals; `unprojected` naming an action that does not write the key is refused. The divergence derivation lists each named writer under the hook's `command-hook` entry. Then implement it, name `organization.merge.start` and `organization.merge.finalize` in the fixture with their reasons, and amend `field-slots.md` §4.1 and the docs. If the owner rules (a), close T160 with a docs-only note. If the owner rules (c), it is re-planned.
+- [x] T160 [T] *(D-300.80, owner ruling on OQ-2080-1, option (b))* `packages/platform/src/kernel/forms/seal.test.ts`: a projection whose core key has a writer, hookable or rule-check-only, neither in `on` nor in `unprojected` is refused (`projection-unlisted-writer`); a listed one seals; an `unprojected` action that is no writer of a projected key, is in `on`, or is listed twice is refused (`projection-unprojected-unknown`); presence-blind. `field-slot-hook.test.ts`: `unprojected` is stamped on the declaration, and an empty `reason` is refused at registration. `packages/cli/test/divergence-field-slot-hook.test.ts`: the walk carries `unprojected`, sorted by action, on the hook's `command-hook` entries, the report shows each writer with its reason, and an unreadable list is a `computed-subject`. Then implement it (`FieldSlotProjections.unprojected`, `SlotProjectionDeclaration.unprojected`, the two `FormCompositionCode`s, the `command-hook` detail's `unprojected` in `@endora-commerce/contracts`), list `organization.merge.start` and `organization.merge.finalize` in the fixture with their reasons, regenerate the divergence report, and amend `field-slots.md` §4.1, `field-overrides.md` §3, `field-replacement-pattern.md` §2 and §3, and the docs (en + pl).
 
 ## Dependencies (summary)
 
@@ -359,5 +359,5 @@ H3 ─┤  A ─┬─ B ─────┤      ├─ E3 (H1)
     └──────────────────────  L1 (B) ─ L2 (C) ;  F (B) ;  DOC last
 
 T143 (E2's detail swap) after E4 (#2048), and before T080.
-#2080: SP1 (B) ─ SP2 (E1) ─ SP3 (G); T160 after the owner answers OQ-2080-1.
+#2080: SP1 (B) ─ SP2 (E1) ─ SP3 (G) ─ T160 (D-300.80).
 ```

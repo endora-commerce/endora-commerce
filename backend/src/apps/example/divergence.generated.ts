@@ -234,7 +234,17 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "detail": {
         "kind": "command-hook",
         "phase": "beforeCommit",
-        "id": "organization-profile-organization-admin-patch"
+        "id": "organization-profile-organization-admin-patch",
+        "unprojected": [
+          {
+            "action": "organization.merge.finalize",
+            "reason": "The merge’s finalisation writes the strategy fixed at its start, in the runner’s system scope, with no slice: the same gap as the merge start, held by the next edit of either."
+          },
+          {
+            "action": "organization.merge.start",
+            "reason": "A merge fixes the survivor’s fulfilment strategy from the operator’s field choices, while this fixture’s merge participant keeps the survivor’s profile, or takes the loser’s when the survivor has none, so after a merge the two may disagree until the next edit of either."
+          }
+        ]
       },
       "reason": "The same slot write on the operator’s edit of an Organization: the customer number and the dispatch policy its fields add to the Organization page are written to its side table inside the edit’s transaction and named in the edit’s one entry. The dispatch policy replaces core’s fulfilment strategy on that page and projects onto it: an edit setting a policy also sets the strategy to its projection, in the same Command and entry, and an edit whose strategy disagrees with the policy sent, or else the stored one, is refused with the fixture’s own translated code. An edit without its slice that leaves the strategy alone is untouched."
     },
@@ -248,7 +258,17 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "detail": {
         "kind": "command-hook",
         "phase": "beforeCommit",
-        "id": "organization-profile-organization-create"
+        "id": "organization-profile-organization-create",
+        "unprojected": [
+          {
+            "action": "organization.merge.finalize",
+            "reason": "The merge’s finalisation writes the strategy fixed at its start, in the runner’s system scope, with no slice: the same gap as the merge start, held by the next edit of either."
+          },
+          {
+            "action": "organization.merge.start",
+            "reason": "A merge fixes the survivor’s fulfilment strategy from the operator’s field choices, while this fixture’s merge participant keeps the survivor’s profile, or takes the loser’s when the survivor has none, so after a merge the two may disagree until the next edit of either."
+          }
+        ]
       },
       "reason": "Core creates an Organization in one audited Command. When the create hands this fixture a slice of its own — the ERP customer number its slot field adds after the tax ID — it validates the slice, writes it to its own side table inside that transaction and names the field, never the value, in the core entry; a malformed slice is refused with the platform’s slot code and the whole create rolls back, and so is a dispatch policy, because the create does not write the fulfilment strategy the policy projects onto. A create without its slice is untouched."
     },

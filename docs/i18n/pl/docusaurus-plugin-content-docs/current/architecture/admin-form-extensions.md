@@ -546,6 +546,24 @@ a jego hook deklaruje rzut polityki na ukryte pole rdzenia:
             current: storedDispatchPolicy,
           },
         ],
+        // The writers of `fulfilmentStrategy` outside `on` (owner ruling
+        // D-300.80): the projection does not hold them, and the seal refuses it
+        // unless each is listed with its reason. The divergence report shows them.
+        unprojected: [
+          {
+            action: 'organization.merge.start',
+            reason:
+              'A merge fixes the survivor’s fulfilment strategy from the operator’s field choices, while this ' +
+              'fixture’s merge participant keeps the survivor’s profile, or takes the loser’s when the survivor ' +
+              'has none, so after a merge the two may disagree until the next edit of either.',
+          },
+          {
+            action: 'organization.merge.finalize',
+            reason:
+              'The merge’s finalisation writes the strategy fixed at its start, in the runner’s system scope, ' +
+              'with no slice: the same gap as the merge start, held by the next edit of either.',
+          },
+        ],
       },
 ```
 
@@ -584,6 +602,16 @@ per zakres, z niezadeklarowanym `mismatchCode`, a także dwa rzuty na jeden kluc
 niezależnie od tego, które moduły są włączone. Ręcznie pisana kontrola rzutowania w `beforeCommit`
 nie jest już potrzebna.
 
+**Zapisujący spoza twojego `on`.** Każdy inny zapisujący klucz rdzenia, z hookami albo tylko do
+kontroli reguł, musi być wymieniony w `unprojected`, z powodem, który mówi, dlaczego może rozminąć
+pole rdzenia z twoją wartością slotu. Kompozycja odrzuca rzut, który któregoś pomija
+(`projection-unlisted-writer`), oraz wpis, który nie jest takim zapisującym, jest w twoim `on` albo
+występuje dwa razy (`projection-unprojected-unknown`). Powód nie może być pusty. W czasie działania
+nic nie jest odrzucane: ci zapisujący zapisują pole rdzenia jak w samym rdzeniu. Raport rozbieżności
+pokazuje każdego z nich z powodem przy wpisach twojego hooka, więc luka jest zadeklarowana, a nie
+przemilczana. W przykładzie obie połowy scalania organizacji zapisują `fulfilmentStrategy` i są
+wymienione.
+
 **Uprawnienia.** Zapis slotu, którego rzut zmienia wartość rdzenia, wymaga kodu twojego klucza slotu
 z `writePermissions` **oraz** efektywnego `writePermission` pola rdzenia. Chroń slot kodem pola
 rdzenia albo kodem, który mają te same role, żeby stan tylko do odczytu slotu i serwer się zgadzały.
@@ -591,8 +619,10 @@ rdzenia albo kodem, który mają te same role, żeby stan tylko do odczytu slotu
 **Z czego rezygnujesz.** Funkcje rdzenia widzą tylko rzut. Import albo integracja, która zapisuje
 pole rdzenia przez zapisującego z twojego `on`, podlega twojej zapisanej wartości, a taka, która
 wysyła twoją wartość slotu, dostaje wyprowadzone pole rdzenia. Zapisujący pole rdzenia **spoza**
-twojego `on`, na przykład scalanie organizacji, nie podlega rzutowaniu. Migracje, eksport i
-wyszukiwanie nowego pola są twoje.
+twojego `on`, na przykład scalanie organizacji, nie podlega rzutowaniu: wymieniasz go w
+`unprojected` ze swoim powodem, a po jego zapisie pole rdzenia może nie zgadzać się z twoją
+wartością slotu aż do następnego zapisu jednego z nich. Migracje, eksport i wyszukiwanie nowego pola
+są twoje.
 
 **Po wyłączeniu** pole rdzenia wraca, slotu i rzutowania nie ma, a zapisane wartości zostają. **Gdy szerszego typu potrzebuje więcej niż jedno wdrożenie** albo rzut gubi informacje
 potrzebne rdzeniowi, odpowiedzią jest zmiana rdzenia według zasad powierzchni kontraktu, a nie ten
@@ -720,7 +750,8 @@ platformy: układ formularza jest taki sam dla każdej organizacji. Trasy:
 Każde nadpisanie zadeklarowane przez twoje wdrożenie to wpis `form-override` w raporcie rozbieżności,
 na stopniu 2 [drabiny dostosowań](./customisation-ladder.md#declared-form-extensions), a każda zgoda —
 wpis `form-override-grant`; oba potrzebują swojego zdania w `divergence.ts`. Pola slotów to własna
-powierzchnia twojego modułu i nie są rejestrowane; hooki za nimi to wpisy `command-hook`.
+powierzchnia twojego modułu i nie są rejestrowane; hooki za nimi to wpisy `command-hook`,
+a zapisujący z `unprojected` rzutu są przy nich pokazani, każdy ze swoim powodem.
 `check:admin-forms` (w tym repozytorium) i `pnpm run generate` (w instancji) sprawdzają część panelu:
 punkt zaczepienia na kluczu albo sekcji, których nie ma, slot w formularzu, którego jego zestaw pól nie
 ma, moduł niezależny od właściciela zestawu pól, kontrolkę bez komponentu oraz formularz, który

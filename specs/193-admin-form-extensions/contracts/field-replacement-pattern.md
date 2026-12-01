@@ -43,7 +43,8 @@ deployment's beside it.
    (`hookable-writers.md` §4 item 6). On a writer of `on` that does not write the core key, a slot
    value with a projection is refused, so it is never stored without its projection. A hand-written
    `beforeCommit` projection check is no longer needed, and two projections onto one core key are
-   refused at boot.
+   refused at boot. List every other writer of the core key, outside your `on`, in `unprojected`
+   with a reason (§3, D-300.80).
    - *Required core field*: keep the `readOnly` override and the `derive` behaviour of step 3. The
      server derives the same value, so the client's derived value is accepted when it matches and
      refused with your code when your `derive` and your `project` disagree.
@@ -56,7 +57,10 @@ deployment's beside it.
 - An import or integration writing the core field directly, through a writer in your hook's `on`,
   is held to the stored new value by the agreement check (step 4); one sending the new value gets
   the core field derived. A writer of the core field **outside** your `on` (a merge, a
-  rule-check-only Command) is not held by the projection: `[NEEDS CLARIFICATION: OQ-2080-1]`.
+  rule-check-only Command) is not held by the projection: you list it in `projects.unprojected`
+  with your reason, composition refuses the projection until every such writer is listed, and the
+  divergence report shows each one (D-300.80). After it runs, the core field may disagree with the
+  new value until the next write of either.
 - The new field is yours to migrate, export and search.
 
 ## §4 Off-state

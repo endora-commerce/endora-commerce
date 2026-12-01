@@ -83,6 +83,24 @@ export function registerModule(ctx: ModuleContext): void {
             current: storedDispatchPolicy,
           },
         ],
+        // The writers of `fulfilmentStrategy` outside `on` (owner ruling
+        // D-300.80): the projection does not hold them, and the seal refuses it
+        // unless each is listed with its reason. The divergence report shows them.
+        unprojected: [
+          {
+            action: 'organization.merge.start',
+            reason:
+              'A merge fixes the survivor’s fulfilment strategy from the operator’s field choices, while this ' +
+              'fixture’s merge participant keeps the survivor’s profile, or takes the loser’s when the survivor ' +
+              'has none, so after a merge the two may disagree until the next edit of either.',
+          },
+          {
+            action: 'organization.merge.finalize',
+            reason:
+              'The merge’s finalisation writes the strategy fixed at its start, in the runner’s system scope, ' +
+              'with no slice: the same gap as the merge start, held by the next edit of either.',
+          },
+        ],
       },
     }),
   );

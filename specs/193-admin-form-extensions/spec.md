@@ -6,8 +6,8 @@
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-31); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29) are architect rulings too, recorded below. The owner's ruling on issue #2080
-(D-300.71, 2026-11-30) and its architect rulings D-300.72 to D-300.79 (2026-12-01) are recorded
-below; one question it raised, OQ-2080-1, is open for the owner. The
+(D-300.71, 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's
+answer to the question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
 merged in #2007, and XV 4.7.0 (the erasure and reversal sentences, R-29.2) on 2026-11-29, recorded
 on #2039, which takes effect in the release after 0.113.0 (Governance step 4).
@@ -622,11 +622,11 @@ alternatives are in R-31.
   with `?extensions=` and keeps the draft. FR-080 requires `project.edit` in the same release, so
   T143 blocks the release, not WP-E2's merge (R-31.4).
 
-### Issue #2080 rulings: the slot projection *(D-300.71 to D-300.79, 2026-12-01)*
+### Issue #2080 rulings: the slot projection *(D-300.71 to D-300.80, 2026-12-01)*
 
-D-300.71 is the owner's. D-300.72 to D-300.79 are architect rulings that give it its shape, as the
+D-300.71 and D-300.80 are the owner's. D-300.72 to D-300.79 are architect rulings that give it its shape, as the
 issue listed it, and change no owner answer. The reasoning and the rejected alternatives are in
-R-33. One question goes beyond the ruling and is open for the owner (OQ-2080-1, *Open questions*).
+R-33. The one question that went beyond the ruling, OQ-2080-1, the owner answered as D-300.80.
 
 - **D-300.71** *(owner ruling, 2026-11-30, issue #2080, option A)*: In the replacement pattern the
   platform sets the hidden core field from the slot's projection on write, so a replaced core field
@@ -668,7 +668,7 @@ R-33. One question goes beyond the ruling and is open for the owner (OQ-2080-1, 
   slot's path, so a slot value is never stored without its projection. In the example overlay this
   refuses a dispatch policy on `organization.create`, which does not write `fulfilmentStrategy`.
   A `ruleCheckOnly` writer carries no `extensions`, and the seal refuses `derivedInput` on one.
-  Writers of the core key outside `on` are OQ-2080-1 (R-33.4).
+  Writers of the core key outside `on` are D-300.80's (R-33.4, R-33.9).
 - **D-300.76** *(architect ruling)*: Two projections onto one `<fieldSet>.<key>` are refused at
   composition (`projection-conflict`), whether they come from one module or two, whatever their
   `on` and their modules' presence (R-33.5).
@@ -689,6 +689,16 @@ R-33. One question goes beyond the ruling and is open for the owner (OQ-2080-1, 
   `derive` reaches the projection's `after` and `changed` is proven by the owner's Command test,
   which runs the Command (T156). Making the helper asynchronous and adding an asynchronous sibling
   are rejected (R-33.8).
+- **D-300.80** *(owner ruling, 2026-12-01, answering OQ-2080-1, option (b))*: At boot, the form
+  registry seal refuses a slot projection unless every other writer of its core key is listed. A
+  writer of the key outside the slot hook's `on`, any registered field-set writer whether hookable
+  or rule-check-only, must appear in a new `unprojected: [{ action, reason }]` on the projection
+  declaration (`projects`), and `reason` is a required, non-empty string. Two new seal refusals:
+  `projection-unlisted-writer` (a writer of the core key is neither in `on` nor in `unprojected`)
+  and `projection-unprojected-unknown` (an `unprojected` action is not a writer of that key, or is
+  already in `on`). The divergence report lists each `unprojected` entry with its reason, so the gap
+  is declared and visible. Nothing is refused at run time: those writers, such as
+  `organization.merge.start` and `organization.merge.finalize`, behave as before (R-33.9).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -1105,7 +1115,7 @@ they are, with the same props. The four PIM modules render their protection togg
   inline-edits like a fact. Its own *Save*
   sends the host's update with `extensions` carrying that one key alone, under the host's
   concurrency token (D-300.59).
-- **FR-017** *(issue #2080, D-300.71 to D-300.78)*: A slot module MAY declare, on its
+- **FR-017** *(issue #2080, D-300.71 to D-300.80)*: A slot module MAY declare, on its
   `fieldSlotHook`, a projection of one of its keys onto a core key of the field set
   (`contracts/field-slots.md` §4.1). The platform MUST then, in the host's own Command and before
   `capture` and `run`, set the core field to the projection of a slot value the write carries, so
@@ -1115,8 +1125,9 @@ they are, with the same props. The four PIM modules render their protection togg
   the projection of the slot value sent, or, when none is sent, with the stored one, and MUST
   accept a matching value. It MUST refuse a slot value with a defined projection on an action
   whose writer does not write the core key. Composition MUST refuse two projections onto one core
-  key, and a projection onto a writer that has not opted in with `derivedInput`. A slot module that
-  is off MUST derive and check nothing (XVII).
+  key, a projection onto a writer that has not opted in with `derivedInput`, and a projection that
+  leaves a writer of its core key outside `on` unlisted in `unprojected` (D-300.80). A slot module
+  that is off MUST derive and check nothing (XVII).
 
 ### Deployment field overrides
 
@@ -1397,27 +1408,11 @@ they are, with the same props. The four PIM modules render their protection togg
 ## Open questions
 
 OQ-193-1 to OQ-193-6 were answered by the owner on 2026-11-27 and are recorded above as D-300.
-`research.md` R-21 to R-23 rule on everything the answers left to the architect. One question is
-open:
+`research.md` R-21 to R-23 rule on everything the answers left to the architect. No question is
+open. The one issue #2080 raised was answered:
 
-- **OQ-2080-1** *(raised by issue #2080's design, 2026-12-01; goes beyond D-300.71)*: Must the
-  platform also hold writers of a projected core key that are **not** in the slot hook's `on`? In
-  `organizations`, `fulfilmentStrategy` is written by `organization.admin_patch` (in the example
-  overlay's `on`), and also by `organization.merge.start` (hookable) and
-  `organization.merge.finalize` (rule-check-only), which a merge uses to give the survivor the
-  loser's value. Through them the core field can drift from the slot value while the module is on.
-  - **(a)** Leave them alone. The projection holds the writers of `on`, and the guide lists the
-    rest as what the deployment gives up. No new mechanism.
-  - **(b)** The seal refuses a projection unless every writer of the core key is in `on` or is
-    named in the projection's `unprojected: [{ action, reason }]`, and the divergence report lists
-    each named writer. Nothing is refused at run time. Each gap is written down and visible.
-  - **(c)** The platform runs the agreement check on every writer of the core key, the
-    rule-check-only ones included. This needs `current` on any Command, and a merge that gives the
-    survivor the loser's value against the survivor's slot value is refused.
-
-  **Recommendation: (b).** It keeps D-300.71's "never stale" honest without refusing writes that
-  core needs, such as merges, and it costs one seal rule. Until it is answered, the design
-  implements (a)'s behaviour, and T160 waits.
+- **OQ-2080-1** *(raised by issue #2080's design, 2026-12-01)*: answered by the owner on 2026-12-01
+  with option (b), recorded as D-300.80. Options (a) and (c) are rejected in R-33.9.
 
 ## Assumptions
 

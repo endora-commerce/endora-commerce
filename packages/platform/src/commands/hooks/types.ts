@@ -100,6 +100,13 @@ export interface SlotProjectionDeclaration {
   /** The slot module's own declared code for a disagreeing core value (D-300.74). */
   readonly mismatchCode: string;
   readonly entries: readonly SlotProjectionEntry[];
+  /**
+   * The writers of a projected key outside `on`, each with the reason the
+   * deployment gives for leaving it unprojected (owner ruling D-300.80). The
+   * seal refuses a projection while any such writer is missing; nothing is
+   * refused at run time.
+   */
+  readonly unprojected?: readonly { readonly action: string; readonly reason: string }[];
 }
 
 /** A declaration with the module that registered it: what the sealed registry answers. */

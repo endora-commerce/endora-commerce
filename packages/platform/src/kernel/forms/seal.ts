@@ -1083,6 +1083,58 @@ export function sealForms(input: FormSealInput): SealedForms {
   };
 }
 
+/**
+ * Owner ruling D-300.80 (issue #2080): every writer of a projected key outside
+ * the hook's `on` — hookable or rule-check-only — is listed in `unprojected`
+ * with a reason, and `unprojected` lists nothing else. Nothing is refused at
+ * run time; the gap is declared, and the divergence report shows it.
+ */
+function unprojectedProblems(
+  moduleId: string,
+  hook: string,
+  setId: string,
+  projection: SlotProjectionRecord['projection'],
+  writers: readonly FieldSetWriter[],
+): void {
+  const on = new Set(projection.on);
+  const keys = projection.entries.map((entry) => entry.key);
+  const listed = new Map<string, number>();
+  for (const { action } of projection.unprojected ?? []) listed.set(action, (listed.get(action) ?? 0) + 1);
+  for (const key of keys) {
+    for (const writer of writers) {
+      const action = writer.on.action;
+      if (on.has(action) || listed.has(action) || !writer.writes.includes(key)) continue;
+      throw new FormCompositionError(
+        'projection-unlisted-writer',
+        { moduleId, fieldSet: setId, field: key },
+        `${hook} projects onto '${key}', which '${action}' writes outside its on, and unprojected does not list it`,
+        `Add { action: '${action}', reason } to the projection's unprojected, saying why that write may leave '${key}' apart from the slot value, or add the action to on.`,
+      );
+    }
+  }
+  for (const [action, count] of [...listed].sort(([a], [b]) => byCodePoint(a, b))) {
+    const writer = writers.find((candidate) => candidate.on.action === action);
+    const written = writer === undefined ? [] : keys.filter((key) => writer.writes.includes(key));
+    const problem =
+      count > 1
+        ? 'lists it twice'
+        : on.has(action)
+          ? 'names an action of its on, which the projection holds'
+          : writer === undefined
+            ? `names an action that is no writer of '${setId}'`
+            : written.length === 0
+              ? `names a writer that writes none of the projected keys (${keys.join(', ')})`
+              : null;
+    if (problem === null) continue;
+    throw new FormCompositionError(
+      'projection-unprojected-unknown',
+      { moduleId, fieldSet: setId, field: keys[0] ?? '' },
+      `${hook}: its unprojected ${problem}: '${action}'`,
+      'List in unprojected, once each, exactly the writers of a projected key outside on.',
+    );
+  }
+}
+
 /** The keys of a slot schema's shape, when it is an object schema; `undefined` otherwise. */
 function shapeKeys(schema: SlotProjectionSchema): readonly string[] | undefined {
   const shape = (schema as { readonly shape?: unknown }).shape;
@@ -1190,6 +1242,7 @@ function sealProjections(
       }
       claimed.set(target, label);
     }
+    unprojectedProblems(moduleId, hook, setId, projection, registered.get(setId) ?? []);
     for (const action of projection.on) {
       const list = byAction.get(action) ?? [];
       list.push({

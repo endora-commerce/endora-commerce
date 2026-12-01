@@ -535,6 +535,24 @@ and its hook declares the projection of the policy onto the hidden core field:
             current: storedDispatchPolicy,
           },
         ],
+        // The writers of `fulfilmentStrategy` outside `on` (owner ruling
+        // D-300.80): the projection does not hold them, and the seal refuses it
+        // unless each is listed with its reason. The divergence report shows them.
+        unprojected: [
+          {
+            action: 'organization.merge.start',
+            reason:
+              'A merge fixes the survivor’s fulfilment strategy from the operator’s field choices, while this ' +
+              'fixture’s merge participant keeps the survivor’s profile, or takes the loser’s when the survivor ' +
+              'has none, so after a merge the two may disagree until the next edit of either.',
+          },
+          {
+            action: 'organization.merge.finalize',
+            reason:
+              'The merge’s finalisation writes the strategy fixed at its start, in the runner’s system scope, ' +
+              'with no slice: the same gap as the merge start, held by the next edit of either.',
+          },
+        ],
       },
 ```
 
@@ -571,6 +589,15 @@ onto a writer that has not opted in or is scoped, with an undeclared `mismatchCo
 projections onto one core key, whichever modules are switched on. A hand-written `beforeCommit`
 projection check is no longer needed.
 
+**The writers outside your `on`.** Any other writer of the core key, hookable or rule-check-only,
+must be listed in `unprojected`, each with a reason that says why it may leave the core field apart
+from your slot value. Composition refuses a projection that leaves one out
+(`projection-unlisted-writer`), and an entry that is not such a writer, is in your `on`, or is
+listed twice (`projection-unprojected-unknown`). A reason may not be empty. Nothing is refused at
+run time: those writers write the core field as in bare core. The divergence report shows each one
+with its reason under your hook's entries, so the gap is declared rather than silent. In the
+example, both halves of an Organization merge write `fulfilmentStrategy` and are listed.
+
 **Permissions.** A slot write whose projection changes the core value needs your slot key's code
 from `writePermissions` **and** the core field's effective `writePermission`. Guard the slot with the
 core field's code, or with a code held by the same roles, so the slot's read-only state and the
@@ -579,8 +606,9 @@ server agree.
 **What you give up.** Core features see only the projection. An import or integration that writes
 the core field through a writer in your `on` is held to your stored value, and one that sends your
 slot value gets the core field derived. A writer of the core field **outside** your `on`, such as an
-Organization merge, is not held by the projection. The new field is yours to migrate, export and
-search.
+Organization merge, is not held by the projection: you list it in `unprojected` with your reason, and
+after it runs the core field may disagree with your slot value until the next write of either. The
+new field is yours to migrate, export and search.
 
 **Switched off**, the core field is back, the slot and the projection are gone, and your stored
 values stay. **When more than one deployment needs the wider type**, or the projection loses
@@ -704,7 +732,8 @@ form's layout is the same for every organization. The routes:
 Each override your deployment declares is a `form-override` entry of your divergence report, at
 rung 2 of [the customisation ladder](./customisation-ladder.md#declared-form-extensions), and each
 grant a `form-override-grant` entry; both need their sentence in `divergence.ts`. Slot fields are
-your module's own surface and are not recorded; the hooks behind them are `command-hook` entries.
+your module's own surface and are not recorded; the hooks behind them are `command-hook` entries,
+and a projection's `unprojected` writers are shown on them, each with its reason.
 `check:admin-forms` (in this repository) and `pnpm run generate` (in an instance) check the admin
 half: an anchor on a key or section that does not exist, a slot on a form its field set does not
 have, a module that does not depend on the field set's owner, a control without its component, and

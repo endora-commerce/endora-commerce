@@ -234,6 +234,24 @@ describe('fieldSlotHook projects (193 T149, issue #2080, field-slots.md §4.1)',
     expect(first?.entries[0]?.project(null)).toBeUndefined();
   });
 
+  it('stamps unprojected, each writer outside on with its reason (D-300.80)', () => {
+    const unprojected = [{ action: 'organization.merge.start', reason: 'A merge keeps the survivor’s policy.' }];
+    const [entry] = fieldSlotHook({ id: 'erp-policy', on: [UPDATE], schema: PolicySlice, write: async () => [], projects: { ...projects, unprojected } });
+    expect(entry?.phase === 'beforeCommit' ? entry.slotProjection?.unprojected : undefined).toEqual(unprojected);
+  });
+
+  it('refuses at registration an unprojected writer with an empty reason, naming the hook and the action (D-300.80)', () => {
+    expect(() =>
+      fieldSlotHook({
+        id: 'erp-policy',
+        on: [UPDATE],
+        schema: PolicySlice,
+        write: async () => [],
+        projects: { ...projects, unprojected: [{ action: 'organization.merge.start', reason: '  ' }] },
+      }),
+    ).toThrow(/'erp-policy'.*'organization\.merge\.start'.*reason/s);
+  });
+
   it('types the key against the field set, from against the slice, and project against FieldValueOf', () => {
     // Never called: `tsc`'s cases.
     const typeCases = () => {

@@ -68,7 +68,7 @@ written here would be a second declaration of the same fact, and the two would d
 | Platform input control id and output type | `PLATFORM_INPUT_CONTROLS` | stable | identity |
 | Field format id | `FIELD_FORMATS` | additive-only | identity |
 | Field-rule violation codes | `FIELD_RULE_CODES` | additive-only | read |
-| Slot projection declaration | `fieldSlotHook`'s `projects` on `@endora-commerce/platform/kernel` (`FieldSlotProjections`, `FieldSlotProjection`: `fieldSet`, `mismatchCode`, `entries` of `key`, `from`, `project`, `current`) | stable | write |
+| Slot projection declaration | `fieldSlotHook`'s `projects` on `@endora-commerce/platform/kernel` (`FieldSlotProjections`, `FieldSlotProjection`: `fieldSet`, `mismatchCode`, `entries` of `key`, `from`, `project`, `current`, and `unprojected` of `action`, `reason`, D-300.80) | stable | write |
 | Command field input | `Command.fieldInput` on `@endora-commerce/platform/commands` (`CommandFieldInput`: `sent`, `derive`) | stable | call |
 | Writer `derivedInput` | the `derivedInput` flag of a `ctx.fieldSets` writer (`FieldSetWriter`) | stable | write |
 

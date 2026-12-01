@@ -186,6 +186,8 @@ Refusals are thrown before the first boot hook, each naming module, field set, f
 | `projection-conflict` | two projections, of one module or of two, name one `<fieldSet>.<key>`, whatever their `on` and presence (D-300.76) |
 | `derived-input-rule-check-only` | a `ruleCheckOnly` writer registers `derivedInput: true` (field-rules.md §2) |
 | `projection-code-undeclared` | `mismatchCode` is not in the projecting module's manifest `errorCodes` (D-300.74) |
+| `projection-unlisted-writer` | a writer of `fieldSet` outside `on`, hookable or rule-check-only, writes `key` and is not listed in `unprojected` (D-300.80) |
+| `projection-unprojected-unknown` | an `unprojected` action is no writer of `fieldSet` that writes a projected key, is in `on`, or is listed twice (D-300.80) |
 
 ## §4 Grants (`divergence.ts`)
 

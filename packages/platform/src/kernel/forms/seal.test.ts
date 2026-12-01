@@ -763,6 +763,8 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
       fieldSet: WIDGET,
       mismatchCode: 'ACME_KIND_MISMATCH',
       entries: [entry()],
+      // `widget.create` writes `kind` too, outside `on` (D-300.80).
+      unprojected: [{ action: 'widget.create', reason: 'A widget is created before its ERP tier is known.' }],
       ...extra,
     } satisfies SlotProjectionDeclaration,
   });
@@ -860,5 +862,58 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
 
   it('projection-conflict: two entries of one module onto one key', () => {
     named({ projections: [projection('acme', { entries: [entry(), entry({ from: 'note' })] })] }, 'projection-conflict');
+  });
+
+  describe('the writers outside on (D-300.80, issue #2080)', () => {
+    const bulk = writer(WIDGET_BULK, { ruleCheckOnly: true });
+    const withBulk = { writers: [{ moduleId: 'widgets', set: WIDGET, writers: [...derivable, bulk] }] };
+    const listed = (...actions: string[]) => actions.map((action) => ({ action, reason: `'${action}' keeps the kind it is given.` }));
+
+    it('seals when every writer of the key outside on is listed in unprojected, a rule-check-only one included', () => {
+      expect(() => sealForms(input(projected({ ...withBulk, projections: [projection('acme', { unprojected: listed('widget.create', 'widget.bulk_update.item') })] })))).not.toThrow();
+    });
+
+    it('projection-unlisted-writer: a hookable writer of the key is neither in on nor in unprojected', () => {
+      const error = named({ projections: [projection('acme', { unprojected: [] })] }, 'projection-unlisted-writer');
+      expect(error.message).toContain('widget.create');
+      const { unprojected: _listed, ...bare } = projection('acme').projection;
+      named({ projections: [{ moduleId: 'acme', hookId: 'erp-kind', projection: bare }] }, 'projection-unlisted-writer');
+    });
+
+    it('projection-unlisted-writer: a rule-check-only writer of the key is held too', () => {
+      const error = named(withBulk, 'projection-unlisted-writer');
+      expect(error.message).toContain('widget.bulk_update.item');
+    });
+
+    it('projection-unlisted-writer: holds only writers of the projected key', () => {
+      const narrow = writer(WIDGET_BULK, { ruleCheckOnly: true, writes: ['name'] });
+      expect(() => sealForms(input(projected({ writers: [{ moduleId: 'widgets', set: WIDGET, writers: [...derivable, narrow] }] })))).not.toThrow();
+    });
+
+    it('projection-unprojected-unknown: an action that is no writer of the set, or does not write the key', () => {
+      const error = named({ projections: [projection('acme', { unprojected: listed('widget.create', 'widget.archive') })] }, 'projection-unprojected-unknown');
+      expect(error.message).toContain('widget.archive');
+      const narrow = writer(WIDGET_BULK, { ruleCheckOnly: true, writes: ['name'] });
+      named(
+        {
+          writers: [{ moduleId: 'widgets', set: WIDGET, writers: [...derivable, narrow] }],
+          projections: [projection('acme', { unprojected: listed('widget.create', 'widget.bulk_update.item') })],
+        },
+        'projection-unprojected-unknown',
+      );
+    });
+
+    it('projection-unprojected-unknown: an action already in on, or one listed twice', () => {
+      const inOn = named({ projections: [projection('acme', { unprojected: listed('widget.create', 'widget.update') })] }, 'projection-unprojected-unknown');
+      expect(inOn.message).toContain('widget.update');
+      named({ projections: [projection('acme', { unprojected: listed('widget.create', 'widget.create') })] }, 'projection-unprojected-unknown');
+    });
+
+    it('is presence-blind, as the rest of the projection seal', () => {
+      const registry = new FormRegistry({ isPresent: (moduleId) => moduleId !== 'acme' });
+      registry.registerFieldSets('widgets', [{ set: WIDGET, writers: derivable }]);
+      const { writers: _writers, formats: _formats, ...rest } = input(projected({ projections: [projection('acme', { unprojected: [] })] }));
+      expect(() => registry.seal(rest)).toThrow(expect.objectContaining({ code: 'projection-unlisted-writer' }));
+    });
   });
 });

@@ -85,6 +85,16 @@ export interface FieldSlotProjections<Slice, F extends FieldSetDeclaration> {
   readonly mismatchCode: string;
   /** At least one. */
   readonly entries: readonly FieldSlotProjectionEntry<Slice, F>[];
+  /**
+   * Every other writer of a projected key, outside `on`, hookable or
+   * rule-check-only, with a non-empty reason (owner ruling D-300.80). The
+   * projection does not hold these writers: they write the core key as in bare
+   * core, so the slot value and the core field may part there. Listing them
+   * makes the gap a declared one, and the divergence report shows each. The
+   * seal refuses a projection that leaves one out (`projection-unlisted-writer`),
+   * and an entry that is no such writer (`projection-unprojected-unknown`).
+   */
+  readonly unprojected?: readonly { readonly action: string; readonly reason: string }[];
 }
 
 export interface FieldSlotHookSpec<S extends z.ZodType, F extends FieldSetDeclaration = FieldSetDeclaration> {
@@ -163,6 +173,14 @@ export function fieldSlotHook<S extends z.ZodType, F extends FieldSetDeclaration
   spec: FieldSlotHookSpec<S, F>,
 ): CommandHookEntry[] {
   if (!spec.schema.safeParse({}).success) throw new FieldSlotValueRequiredError(spec.id);
+  for (const { action, reason } of spec.projects?.unprojected ?? []) {
+    if (typeof reason !== 'string' || reason.trim().length === 0) {
+      throw new Error(
+        `[forms] fieldSlotHook '${spec.id}': unprojected '${action}' has no reason. ` +
+          'Say why this writer of the projected key is left unprojected: the divergence report shows it (D-300.80).',
+      );
+    }
+  }
   // One declaration, the same object on every entry: the hook registry
   // collects one record per `fieldSlotHook` call (issue #2080).
   const slotProjection: SlotProjectionDeclaration | undefined =
@@ -175,6 +193,9 @@ export function fieldSlotHook<S extends z.ZodType, F extends FieldSetDeclaration
           fieldSet: spec.projects.fieldSet,
           mismatchCode: spec.projects.mismatchCode,
           entries: Object.freeze(spec.projects.entries.map((entry) => Object.freeze({ ...entry }) as unknown as SlotProjectionDeclaration['entries'][number])),
+          ...(spec.projects.unprojected === undefined
+            ? {}
+            : { unprojected: Object.freeze(spec.projects.unprojected.map((writer) => Object.freeze({ action: writer.action, reason: writer.reason }))) }),
         });
   const handler = async (ctx: CommandHookContext<unknown>): Promise<void> => {
     if (ctx.extension === undefined) return;

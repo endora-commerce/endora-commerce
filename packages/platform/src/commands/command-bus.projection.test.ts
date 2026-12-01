@@ -151,6 +151,11 @@ function makeHarness() {
         fieldSet: WIDGET,
         mismatchCode: 'ACME_TWO_MISMATCH',
         entries: [{ key: 'name', from: 'label', project: (value) => (value === null ? undefined : value.toUpperCase()), current: async () => null }],
+        // The writers of `name` outside `on` (D-300.80): the seal refuses the projection without them.
+        unprojected: [
+          { action: 'widget.create', reason: 'A widget is created before its label is set.' },
+          { action: 'widget.rename', reason: 'A rename sets the name the label is derived from elsewhere.' },
+        ],
       },
     }),
   );
