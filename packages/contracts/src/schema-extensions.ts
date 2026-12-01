@@ -73,7 +73,9 @@ export type EntityExtensionsInput = z.infer<typeof EntityExtensionsInputSchema>;
  * (`specs/193-admin-form-extensions/` FR-015, D-300.24) — `null` when the
  * module is served but the record has no value (D-300.25). Present only when
  * the request named the module and the module exposes the host on admin reads
- * (FR-052); an absent key means the module is not served there.
+ * (FR-052); an absent key means the module is not served there — not
+ * requested, not opted in, absent or off, or (issue #2078) guarded by a
+ * `readPermission` the actor lacks.
  */
 export const ExtensionAttributesSchema = z.record(
   extensionModuleIdSchema,

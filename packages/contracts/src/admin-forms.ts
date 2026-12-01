@@ -952,6 +952,14 @@ export const AdminFieldContributionSchema = z.object({
   requiredPermission: PermissionRequirementSchema.optional(),
   /** Enforced by the platform's `fieldSlotHook`. */
   writePermission: permissionCode.optional(),
+  /**
+   * The `readPermission` the module's `adminReads` declaration names on the
+   * host (issue #2078): the platform omits the module's `extensions` key for an
+   * actor who lacks it, so the kit does not render the slot for that operator —
+   * an empty slot a save could overwrite the stored value from. Name the same
+   * code as the backend declaration.
+   */
+  readPermission: permissionCode.optional(),
   /** Shown only when true; same vocabulary as overrides. */
   visibleWhen: FieldConditionSchema.optional(),
 });

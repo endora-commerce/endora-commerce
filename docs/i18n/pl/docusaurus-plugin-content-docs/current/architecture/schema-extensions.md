@@ -208,6 +208,38 @@ sposoby:
 Tak jak przy kolumnach, moduł wyłączony, niezainstalowany albo niewskazany w zapytaniu nie
 występuje w `extensions`, jego loader nie jest wywoływany, a bez parametru odpowiedź się nie zmienia.
 
+### Ochrona odczytów uprawnieniem {#guarding-admin-reads-with-a-permission}
+
+Włączenie `adminReads` udostępnia twoje dane **każdemu administratorowi, który może odczytać
+gospodarza**. Jeśli twój moduł chroni swoje dane własnym uprawnieniem, na przykład klucze ERP
+widoczne tylko dla posiadaczy `acme_erp:read`, wskaż to uprawnienie w tej samej deklaracji przez
+`readPermission`:
+
+```ts
+defineColumnExtension({ host: 'organizations', module: 'acme_erp', adminReads: true, readPermission: 'acme_erp:read', columns: { … } });
+
+ctx.entityExtensionLoaders([
+  { host: 'organizations.Organization', schema, adminReads: true, readPermission: 'acme_erp:read', load },
+]);
+```
+
+- **Administrator bez tego uprawnienia nie dostaje klucza twojego modułu.** Żądanie nie jest
+  odrzucane, a reszta rekordu nadal się odczytuje. Dla takiego żądania twój loader nie jest
+  wywoływany, a twoje kolumny nie są odpytywane. To ten sam brak klucza, który administrator widzi,
+  gdy twój moduł jest wyłączony.
+- **`readPermission` wymaga `adminReads: true`.** Chroni odczyty w panelu administracyjnym i nic
+  więcej, więc deklaracja albo loader, który wskazuje je bez włączenia odczytów, jest odrzucany
+  (`read-permission-without-admin-reads`). Porty odczytu gospodarza się nie zmieniają.
+- **Kod musi należeć do twojego modułu albo do modułu, od którego twój moduł zależy.** Platforma
+  sprawdza to przy składaniu i odrzuca każdy inny kod błędem `undeclared-read-permission`.
+- **Nadaj ten sam kod swoim polom w slotach.** Wkład pola w slocie formularza gospodarza w panelu
+  administracyjnym też przyjmuje `readPermission`. Formularz pomija taki slot u administratora bez
+  tego kodu, tak jak slot chroniony przez `requiredPermission`. Bez tego formularz pokazałby pusty
+  slot, którego zapis mógłby nadpisać zapisaną wartość.
+
+Pomiń `readPermission` tylko wtedy, gdy każdy, kto może odczytać gospodarza, może też widzieć twoje
+wartości.
+
 ## Migracja, aktualizacja i weryfikacja
 
 Platforma zamienia twoje deklaracje w jeden generowany krok migracji,

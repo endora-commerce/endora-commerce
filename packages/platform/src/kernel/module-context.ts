@@ -1501,6 +1501,7 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
           schema: entry.schema,
           load: entry.load,
           ...(entry.adminReads === undefined ? {} : { adminReads: entry.adminReads }),
+          ...(entry.readPermission === undefined ? {} : { readPermission: entry.readPermission }),
         })),
       );
     },

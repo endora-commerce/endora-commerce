@@ -7,7 +7,7 @@ import {
   type OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { AuditLogEntry, SalesChannel, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import { AuditLogEntry, SalesChannel, hashPassword, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 
 import { SET_ERP_KEY_ACTION, setErpKeyCommand } from '../../../src/apps/example/modules/example_erp_keys/hooks/fill-erp-key.js';
@@ -19,6 +19,9 @@ import type { ExampleErpKeysPort } from '../../../src/apps/example/modules/examp
 import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/tenant-context.js';
 import { deploymentDatabase, type DeploymentDatabase } from '../../helpers/deployment-database.js';
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
+import { AdminUser } from '../../helpers/package-entities.js';
+import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
+import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -176,6 +179,88 @@ describe('the extension attribute, read through the organizations read port (T12
     const record = await asImport(() => details.findById(keyed));
     expect(record).not.toBeNull();
     expect(record).not.toHaveProperty('extensions');
+  });
+});
+
+/**
+ * Issue #2078 — the module serves its loader on the Organization admin reads
+ * (`?extensions=example_erp_keys`) under its own `example_erp_keys:read`. No
+ * reads service is swapped in: this is the one the test root composed, so it
+ * fails if a root stops passing its permission checker (every holder would lose
+ * the key) or its permission vocabulary (the seal would refuse the module).
+ */
+describe('the key on the Organization admin reads, under example_erp_keys:read (#2078)', () => {
+  const READER = '00000000-0000-4000-8000-000000207811';
+  const KEY_READER = '00000000-0000-4000-8000-000000207812';
+  const READER_SESSION = { b2b_session: 'stub-2078-erp-org-reader-session' };
+  const KEY_READER_SESSION = { b2b_session: 'stub-2078-erp-key-reader-session' };
+  const detail = (cookies: Record<string, string>, id: string) =>
+    h.app.inject({ method: 'GET', url: `/api/v1/admin/organizations/${id}?extensions=${MODULE_ID}`, cookies });
+  const list = (cookies: Record<string, string>) =>
+    h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/organizations?q=${encodeURIComponent(`ERP `)}&pageSize=100&extensions=${MODULE_ID}`,
+      cookies,
+    });
+
+  beforeAll(async () => {
+    const em = h.em();
+    for (const [code, id, permissions] of [
+      ['erp_org_reader_2078', READER, ['customers:read']],
+      ['erp_key_reader_2078', KEY_READER, ['customers:read', 'example_erp_keys:read']],
+    ] as const) {
+      const role = await h.app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/admin-roles/${code}`,
+        cookies: ADMIN,
+        payload: { code, name: code, permissions: [...permissions] },
+      });
+      expect(role.statusCode, role.body).toBe(200);
+      em.create(AdminUser, {
+        id,
+        email: `${code}-${stamp}@example.test`,
+        passwordHash: await hashPassword(STUB_CUSTOMER_PASSWORD),
+        firstName: 'Erp',
+        lastName: 'Reader',
+        adminRoleId: (role.json() as { data: { id: string } }).data.id,
+        status: 'active',
+      });
+    }
+    await em.flush();
+    ADMIN_COOKIES[READER_SESSION.b2b_session] = { adminUserId: READER };
+    ADMIN_COOKIES[KEY_READER_SESSION.b2b_session] = { adminUserId: KEY_READER };
+  });
+
+  afterAll(() => {
+    delete ADMIN_COOKIES[READER_SESSION.b2b_session];
+    delete ADMIN_COOKIES[KEY_READER_SESSION.b2b_session];
+  });
+
+  it('serves the key, on the detail and the list, to an administrator holding the read code', async () => {
+    const res = await detail(KEY_READER_SESSION, keyed);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data.extensions).toStrictEqual({ [MODULE_ID]: { erpKey: KEY } });
+
+    const listed = await list(KEY_READER_SESSION);
+    expect(listed.statusCode, listed.body).toBe(200);
+    const byId = new Map((listed.json().data as Array<{ id: string; extensions: unknown }>).map((record) => [record.id, record.extensions]));
+    expect(byId.get(keyed)).toEqual({ [MODULE_ID]: { erpKey: KEY } });
+    // A served module with no value for a record answers `null` (D-300.25).
+    expect(byId.get(unkeyed)).toEqual({ [MODULE_ID]: null });
+  });
+
+  it('omits the key, on the detail and the list, for an administrator who may only read organizations', async () => {
+    const res = await detail(READER_SESSION, keyed);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data.extensions).toStrictEqual({});
+    expect(res.body).not.toContain(KEY);
+
+    const listed = await list(READER_SESSION);
+    expect(listed.statusCode, listed.body).toBe(200);
+    const records = listed.json().data as Array<{ id: string; extensions: unknown }>;
+    expect(records.map((record) => record.id)).toEqual(expect.arrayContaining([keyed, unkeyed]));
+    for (const record of records) expect(record.extensions).toStrictEqual({});
+    expect(listed.body).not.toContain(KEY);
   });
 });
 

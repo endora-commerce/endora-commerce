@@ -7,8 +7,11 @@ import { createModuleContext, createModuleRegistrationSink } from '../module-con
 import { EntityExtensionInvalidError, EntityExtensionLoaderOutputError } from '../entity-extensions/errors.js';
 import type { EntityExtensionLoaderEntry } from '../entity-extensions/loaders.js';
 import { EntityExtensionLoaderRegistry } from '../entity-extensions/registry.js';
+import { asFunction, asValue } from 'awilix';
+import { runWithTenantContext, runWithoutTenantContext } from '../../tenancy/tenant-context.js';
+import { containerPermissionChecker } from '../forms/permissions.js';
 import { defineColumnExtension } from './define.js';
-import { createSchemaExtensionReads } from './reads.js';
+import { actorMayReadExtension, createSchemaExtensionReads } from './reads.js';
 import type { ColumnExtension } from './types.js';
 
 /**
@@ -249,6 +252,176 @@ describe('loader-and-columns-on-one-host (FR-015)', () => {
   });
 });
 
+/**
+ * Issue #2078 — a module whose admin reads name a `readPermission` is served
+ * only to an actor who holds it. Otherwise its key is omitted, as for a module
+ * that is off, and the rest of the record still reads.
+ */
+describe('readPermission on admin reads (#2078)', () => {
+  const PERMISSIONS = { permissionsByModule: { acme_links: ['acme_links:read'] }, moduleDependencies: {} };
+
+  function guardedSetup(holds: ReadonlySet<string>) {
+    const calls: Call[] = [];
+    const registry = new EntityExtensionLoaderRegistry({
+      declarations: ['acme_links', 'acme_crm'].map((moduleId) => ({ moduleId, entity: HOST_ENTITY, table: `${moduleId}_refs` })),
+      permissions: PERMISSIONS,
+    });
+    registry.register('acme_links', [{ ...loaderFor('acme_links', calls, { adminReads: true }), readPermission: 'acme_links:read' }]);
+    registry.register('acme_crm', [loaderFor('acme_crm', calls, { adminReads: true })]);
+    registry.seal();
+    const asked: string[] = [];
+    const reads = createSchemaExtensionReads({
+      declarations: () => [],
+      state: { isPresent: () => true },
+      loaders: registry,
+      mayRead: async (permission) => {
+        asked.push(permission);
+        return holds.has(permission);
+      },
+    });
+    return { reads, calls, asked };
+  }
+
+  it('serves a guarded loader to an actor who holds its permission', async () => {
+    const { reads, calls, asked } = guardedSetup(new Set(['acme_links:read']));
+    const out = await reads.attach(em, HOST_TABLE, records, ['acme_links', 'acme_crm']);
+    expect(out.get('a')).toEqual({ acme_links: { ref: 'acme_links:a' }, acme_crm: { ref: 'acme_crm:a' } });
+    expect(asked).toEqual(['acme_links:read']);
+    expect(calls.map((call) => call.moduleId)).toEqual(['acme_links', 'acme_crm']);
+  });
+
+  it('omits the guarded module’s key for an actor who lacks it, never calls its loader, and serves the rest', async () => {
+    const { reads, calls } = guardedSetup(new Set());
+    const out = await reads.attach(em, HOST_TABLE, records, ['acme_links', 'acme_crm']);
+    expect(out.get('a')).toEqual({ acme_crm: { ref: 'acme_crm:a' } });
+    expect(out.get('b')).toEqual({ acme_crm: null });
+    expect(calls.map((call) => call.moduleId)).toEqual(['acme_crm']);
+  });
+
+  it('asks the permission once per response, and not at all for a module that is off', async () => {
+    const { reads, asked } = guardedSetup(new Set(['acme_links:read']));
+    await reads.attach(em, HOST_TABLE, records, ['acme_links', 'acme_links']);
+    expect(asked).toEqual(['acme_links:read']);
+
+    const calls: Call[] = [];
+    const registry = new EntityExtensionLoaderRegistry({
+      declarations: [{ moduleId: 'acme_links', entity: HOST_ENTITY, table: 'acme_links_refs' }],
+      permissions: PERMISSIONS,
+    });
+    registry.register('acme_links', [{ ...loaderFor('acme_links', calls, { adminReads: true }), readPermission: 'acme_links:read' }]);
+    const off: string[] = [];
+    const reads2 = createSchemaExtensionReads({
+      declarations: () => [],
+      state: { isPresent: () => false },
+      loaders: registry,
+      mayRead: async (permission) => {
+        off.push(permission);
+        return true;
+      },
+    });
+    expect((await reads2.attach(em, HOST_TABLE, records, ['acme_links'])).size).toBe(0);
+    expect(off).toEqual([]);
+  });
+
+  it('omits a guarded D2 column declaration for an actor who lacks it, without a query', async () => {
+    const columns = defineColumnExtension({
+      host: 'organizations',
+      module: 'acme_erp',
+      adminReads: true,
+      readPermission: 'acme_erp:read',
+      columns: { erpCode: { type: 'text', nullable: true } },
+    });
+    // The route's em is a marker: any query on it would throw.
+    const reads = createSchemaExtensionReads({
+      declarations: () => [columns],
+      state: { isPresent: () => true },
+      mayRead: async () => false,
+    });
+    expect((await reads.attach(em, HOST_TABLE, records, ['acme_erp'])).size).toBe(0);
+  });
+
+  it('by default asks the ambient actor: closed outside any request, the system actor exempt', async () => {
+    const { reads, calls } = (() => {
+      const calls: Call[] = [];
+      const registry = new EntityExtensionLoaderRegistry({
+        declarations: [{ moduleId: 'acme_links', entity: HOST_ENTITY, table: 'acme_links_refs' }],
+        permissions: PERMISSIONS,
+      });
+      registry.register('acme_links', [{ ...loaderFor('acme_links', calls, { adminReads: true }), readPermission: 'acme_links:read' }]);
+      return { reads: createSchemaExtensionReads({ declarations: () => [], state: { isPresent: () => true }, loaders: registry }), calls };
+    })();
+    // Outside any request: no actor to ask, so closed.
+    expect((await runWithoutTenantContext(() => reads.attach(em, HOST_TABLE, records, ['acme_links']))).size).toBe(0);
+    expect(calls).toEqual([]);
+    // The system actor (this package's default test scope) is exempt, as from a writePermission.
+    expect((await reads.attach(em, HOST_TABLE, records, ['acme_links'])).get('a')).toEqual({ acme_links: { ref: 'acme_links:a' } });
+  });
+});
+
+describe('the composition’s permission checker (#2078)', () => {
+  it('asks the checker the root passes, not the ambient scope', async () => {
+    const asked: string[] = [];
+    const registry = new EntityExtensionLoaderRegistry({
+      declarations: [{ moduleId: 'acme_links', entity: HOST_ENTITY, table: 'acme_links_refs' }],
+      permissions: { permissionsByModule: { acme_links: ['acme_links:read'] }, moduleDependencies: {} },
+    });
+    registry.register('acme_links', [{ ...loaderFor('acme_links', [], { adminReads: true }), readPermission: 'acme_links:read' }]);
+    const reads = createSchemaExtensionReads({
+      declarations: () => [],
+      state: { isPresent: () => true },
+      loaders: registry,
+      permissionChecker: () => ({ hasPermission: async (id: string, permission: string) => (asked.push(`${id}:${permission}`), true) }) as never,
+    });
+    const admin = { mode: 'all', actor: { kind: 'admin', id: 'u1' } } as never;
+    const out = await runWithTenantContext(admin, () => reads.attach(em, HOST_TABLE, records, ['acme_links']));
+    expect(out.get('a')).toEqual({ acme_links: { ref: 'acme_links:a' } });
+    expect(asked).toEqual(['u1:acme_links:read']);
+  });
+
+  it('containerPermissionChecker resolves admin_roles’ checker from the container, and undefined when it cannot', () => {
+    const checker = { hasPermission: async () => true };
+    const container = createRootContainer();
+    expect(containerPermissionChecker(container)()).toBeUndefined();
+    container.register({ permissionService: asValue(checker) } as never);
+    expect(containerPermissionChecker(container)()).toBe(checker);
+    const gated = createRootContainer();
+    gated.register({
+      permissionService: asFunction(() => {
+        throw new Error('admin_roles is off');
+      }),
+    } as never);
+    expect(containerPermissionChecker(gated)()).toBeUndefined();
+  });
+});
+
+describe('actorMayReadExtension (#2078)', () => {
+  const holder = { hasPermission: async (_id: string, permission: string) => permission === 'acme_links:read' } as never;
+  const context = (actor: { kind: 'admin' | 'system' | 'api_key' | 'customer'; id?: string }, impersonation?: object) =>
+    ({ mode: 'all', actor, ...(impersonation === undefined ? {} : { impersonation }) }) as never;
+
+  it('asks an administrator’s permissions through the checker', async () => {
+    const admin = context({ kind: 'admin', id: 'u1' });
+    expect(await actorMayReadExtension('acme_links:read', { context: () => admin, checker: () => holder })).toBe(true);
+    expect(await actorMayReadExtension('acme_other:read', { context: () => admin, checker: () => holder })).toBe(false);
+    // No checker (admin_roles absent or off): closed.
+    expect(await actorMayReadExtension('acme_links:read', { context: () => admin, checker: () => undefined })).toBe(false);
+  });
+
+  it('asks the real administrator of an impersonation', async () => {
+    const asked: string[] = [];
+    const checker = { hasPermission: async (id: string) => (asked.push(id), true) } as never;
+    const impersonating = context({ kind: 'customer', id: 'c1' }, { realAdminUserId: 'u9', impersonatedCustomerAccountId: 'c1' });
+    expect(await actorMayReadExtension('acme_links:read', { context: () => impersonating, checker: () => checker })).toBe(true);
+    expect(asked).toEqual(['u9']);
+  });
+
+  it('exempts the system actor, refuses a bound API key, and refuses with no ambient context', async () => {
+    expect(await actorMayReadExtension('acme_links:read', { context: () => context({ kind: 'system' }), checker: () => undefined })).toBe(true);
+    expect(await actorMayReadExtension('acme_links:read', { context: () => context({ kind: 'api_key', id: 'k1' }), checker: () => holder })).toBe(false);
+    expect(await actorMayReadExtension('acme_links:read', { context: () => undefined, checker: () => holder })).toBe(false);
+  });
+});
+
 describe('ModuleContext.entityExtensionLoaders carries adminReads (FR-015)', () => {
   it('passes the opt-in through to the registry, and absent reads as false', () => {
     const registry = registryWith(['acme_links', 'acme_crm']);
@@ -265,5 +438,18 @@ describe('ModuleContext.entityExtensionLoaders carries adminReads (FR-015)', () 
     contextFor('acme_crm').entityExtensionLoaders([loaderFor('acme_crm', [])]);
     expect(registry.loaderFor('acme_links', HOST_ENTITY)?.adminReads).toBe(true);
     expect(registry.loaderFor('acme_crm', HOST_ENTITY)?.adminReads).toBe(false);
+  });
+
+  it('passes readPermission through to the registry (#2078)', () => {
+    const registry = registryWith(['acme_links']);
+    createModuleContext({
+      module: { id: 'acme_links', version: '1.0.0' },
+      container: createRootContainer(),
+      eventBus: new EventBus(),
+      sink: createModuleRegistrationSink(),
+      log,
+      entityExtensionLoaderRegistry: registry,
+    }).entityExtensionLoaders([{ ...loaderFor('acme_links', [], { adminReads: true }), readPermission: 'acme_links:read' }]);
+    expect(registry.loaderFor('acme_links', HOST_ENTITY)?.readPermission).toBe('acme_links:read');
   });
 });
