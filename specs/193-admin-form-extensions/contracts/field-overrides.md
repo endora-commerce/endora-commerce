@@ -100,9 +100,18 @@ export const EffectiveFormsResponseSchema = z.object({
     id: z.string(), fieldSet: z.string(), fields: z.array(EffectiveFieldSchema),
     /** Absent: no operator row on a slot of this form. */
     slots: z.array(EffectiveSlotOverrideSchema).optional(),
+    /** Issue #2099, D-300.80. Absent: no slot of this form has a write permission. */
+    slotPermissions: z.array(z.object({ key: z.string() /* '<moduleId>.<localKey>' */, writePermission: z.string() })).optional(),
   })),
 });
 ```
+
+- **Slot write permissions (issue #2099, D-300.80).** `slotPermissions` lists, per slot wire key,
+  the code its module's `fieldSlotHook({ writePermissions })` names (`field-slots.md` §4): the one
+  write permission of a slot field, which the server enforces. The admin renders a slot read-only
+  exactly when this list names a code for its key that the session lacks, and never from the slot
+  contribution's deprecated `writePermission`. It is served under the same presence rule as the
+  rest of the form, so a module that is off contributes no entry.
 
 - **Patterns and formats (issue #2030).** `validation.patterns` and `validation.formats` list every
   present module's pattern and format on the field, and the admin tests each on its own, as the

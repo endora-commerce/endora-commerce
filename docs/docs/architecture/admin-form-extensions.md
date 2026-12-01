@@ -142,9 +142,11 @@ order is deterministic: the core fields in their declared order after overrides,
 each anchor by weight, module id and key. Two modules on one anchor, position and weight are
 ordered by that tie-break and reported as the warning `ambiguous-slot-order`. A slot may anchor on
 a core key, a section, or a slot of its own module, never on another module's slot.
-`requiredPermission` hides the slot from an admin who lacks it, and so does `readPermission`, the
-code your module's admin reads are served under; `visibleWhen` shows it only while a condition
-holds.
+`requiredPermission` hides the slot from an admin who lacks it; `visibleWhen` shows it only while a
+condition holds. On an edit form a slot renders only when the host's read served your module's
+`extensions` key, so a module the read does not serve — not opted into admin reads, or guarded by a
+read permission the admin lacks — shows no slot. The contribution carries no permission code of its
+own: [Permissions](#permissions) says where each one goes.
 
 **The server half** is a `beforeCommit` hook on the host's writers, which the platform builds for
 you with `fieldSlotHook` (`@endora-commerce/platform/kernel`):
@@ -595,9 +597,13 @@ from changing a value, use a **write permission**.
   each field a write changes — an unchanged value in the same request is not a refusal — and
   refuses with `403 FIELD_WRITE_FORBIDDEN`, naming the field. The form renders the field read-only
   for an admin who lacks the code.
-- **On a slot field**, the contribution's `writePermission` renders the field read-only for an admin
-  who lacks it, and `fieldSlotHook`'s `writePermissions` map is what the server enforces, on
-  `extensions.<moduleId>.<key>`. Declare the same code in both.
+- **On a slot field**, `fieldSlotHook`'s `writePermissions` map is the one write permission. The
+  server enforces it on `extensions.<moduleId>.<key>`, and serves it to the admin as the effective
+  forms' `slotPermissions`, from which the form renders the field read-only for an admin who lacks
+  the code. Declare it there only. The slot contribution's `writePermission` is deprecated since
+  0.114.0 and ignored: a code that only the form knew would grey out a field every API still
+  accepts. `check:admin-forms` and `endora generate` warn `deprecated-slot-permission` on a
+  contribution that still sets it.
 - **`requiredPermission`** on a slot field decides only whether it is rendered.
 - **API keys and the system.** A bound API key that changes a field with a write permission is
   refused, because its scopes do not reach the Command yet. The system — a worker, an import, an
@@ -607,12 +613,13 @@ from changing a value, use a **write permission**.
   guarded: a module whose `adminReads` loader or columns name a `readPermission` is served under
   `extensions.<moduleId>` only to an admin who holds it, and the key is absent for anyone else
   ([Guarding the reads with a permission](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
-  Give each of the module's slot contributions the same `readPermission`, so the form leaves the
-  slot out for that admin instead of rendering an empty value a save could overwrite.
-- **Pair `readPermission` with a `writePermission`.** `readPermission` gates reading only: an admin
-  who lacks it can still write the slot through the API. When nobody without the read code should
-  change the value, give the slot the same code (or a stronger one) as its `writePermission` and in
-  `fieldSlotHook`'s `writePermissions`.
+  On an edit form the slot renders only when the read served the module's key, so the form leaves
+  it out for that admin instead of rendering an empty value a save could overwrite. Nothing goes on
+  the slot contribution: its `readPermission` is deprecated since 0.114.0 and ignored.
+- **Pair the read permission with a write permission.** `readPermission` gates reading only: an
+  admin who lacks it can still write the slot through the API. When nobody without the read code
+  should change the value, name the same code (or a stronger one) in `fieldSlotHook`'s
+  `writePermissions`.
 
 The permission codes this mechanism uses:
 
@@ -621,7 +628,7 @@ The permission codes this mechanism uses:
 | any signed-in admin, no code | `GET /api/v1/admin/effective-forms` |
 | `custom_fields:read` | reading the **Form layout** screen and its routes |
 | `custom_fields:forms` (*Manage form layout*) | changing, resetting and undoing a form's layout |
-| a field's `writePermission` | changing that field, on every write path |
+| a field's `writePermission`, or a slot's code in `fieldSlotHook`'s `writePermissions` | changing that field, on every write path |
 
 Grant them to a role on **Roles** (`/admin-roles`).
 

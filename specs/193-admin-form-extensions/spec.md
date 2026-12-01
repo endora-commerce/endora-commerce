@@ -628,6 +628,22 @@ alternatives are in R-31.
   `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
   recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
   configured, before it opens, so nothing can be recorded later and "none" is true there.
+- **D-300.80** *(owner ruling, 2026-12-01, issue #2099, option (b))*: A slot field has one write
+  permission and one read permission, and both are the server's. The write permission is the code
+  the slot module's `fieldSlotHook({ writePermissions })` names for the key; the platform serves it
+  to the admin as the effective forms' `forms[].slotPermissions`, and the kit renders the slot
+  read-only exactly when that list names a code the session lacks. The read permission is the
+  backend `adminReads` `readPermission` (D-300.69): in edit mode the kit renders a slot only when
+  the host read served its module's `extensions` key, as an object or `null`; in create mode the
+  write permission alone decides. The slot contribution's `writePermission` and its #2078
+  `readPermission` are deprecated since 0.114.0 and ignored, still parsed until their removal under
+  `specs/conventions/contract-surface.md`, and `check:admin-forms` warns
+  `deprecated-slot-permission` on a contribution that sets either. `duplicate-slot-key` no longer
+  compares `writePermission` (D-300.15). Option (a), a check comparing the contribution's code with
+  the hook's map, was rejected: it would keep two declarations of one fact. Two behaviour changes
+  follow and are in the 0.114.0 upgrade notes: a contribution code the hook does not enforce no
+  longer greys a field out, and in edit mode a slot whose module the host read does not serve is no
+  longer shown. *(D-300.70 to D-300.79 are taken by open branches of this feature.)*
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -1135,7 +1151,8 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-060**: A field set MAY declare `writePermission` on a core field. A deployment override MAY
   add one where the field accepts `writePermission`. Neither MAY remove one.
 - **FR-061**: The form MUST render a field read-only when the operator lacks its `writePermission`,
-  as a mirror of FR-043.
+  as a mirror of FR-043. For a slot field that is the code the server enforces, served as
+  `slotPermissions`, and never one only the contribution names (D-300.80).
 - **FR-062**: `hidden`, `readOnly` and `visibleWhen` MUST be presentation. No API endpoint may read
   them to accept, refuse, filter or answer anything. Per-field read access control is out of scope.
 
