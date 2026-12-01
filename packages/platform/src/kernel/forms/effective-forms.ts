@@ -243,7 +243,16 @@ export function computeEffectiveForms(
     const set = sealed.fieldSets.get(form.fieldSet)!;
     if (!isPresent(set.ownerModuleId) || !isPresent(form.moduleId)) continue;
     const slots = formSlots(set, form, isPresent, operatorRows);
-    forms.push({ id: form.id, fieldSet: form.fieldSet, fields: formFields(set, form, isPresent, rows), ...(slots.length === 0 ? {} : { slots }) });
+    // R-13 / R-14 (#2098): who the admin kit may apply a behaviour of, besides
+    // the owner and a module's own slots — present modules only.
+    const behaviourModules = set.behaviourModules.filter(isPresent);
+    forms.push({
+      id: form.id,
+      fieldSet: form.fieldSet,
+      fields: formFields(set, form, isPresent, rows),
+      ...(slots.length === 0 ? {} : { slots }),
+      ...(behaviourModules.length === 0 ? {} : { behaviourModules }),
+    });
   }
   return { forms };
 }

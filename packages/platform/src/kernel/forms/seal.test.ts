@@ -537,8 +537,32 @@ describe('sealForms — grants (193 T019, field-overrides.md §4, 189 module-ori
     );
   });
 
-  it('unused: a grant no override of that package uses', () => {
-    expect(grantRefusal({ ...granted({ moduleId: 'vendor_pim', packageName: '@vendor/pim' }) }).issue).toBe('unused');
+  it('admits a grant no override of that package uses (owner ruling 2026-12-01: `check:admin-forms` refuses it, #2098)', () => {
+    // The grant may be used by a `fieldBehaviours` entry, which only the admin
+    // half reads; the boot cannot tell a stale grant from a behaviour's.
+    const sealed = sealForms(input(granted({ moduleId: 'vendor_pim', packageName: '@vendor/pim' })));
+    expect(sealed.fieldSets.get('widget')?.behaviourModules).toEqual(['acme', 'acme_two', 'nodeps', 'vendor_pim']);
+  });
+});
+
+describe('sealForms — behaviour modules (R-13, field-rules.md §4, #2098)', () => {
+  it('admits every deployment module and no core module or ungranted package, the owner excluded', () => {
+    expect(sealForms(input()).fieldSets.get('widget')?.behaviourModules).toEqual(['acme', 'acme_two', 'nodeps']);
+  });
+
+  it('admits a package granted the field set, and only on that set', () => {
+    const sealed = sealForms(
+      input({
+        formOverrides: [override('vendor_pim', { target: 'widget.kind', labelKey: 'a.b' })],
+        formOverrideGrants: { widget: [{ moduleId: 'vendor_pim', packageName: '@vendor/pim', reason: 'PIM owns kinds.' }] },
+      }),
+    );
+    expect(sealed.fieldSets.get('widget')?.behaviourModules).toEqual(['acme', 'acme_two', 'nodeps', 'vendor_pim']);
+  });
+
+  it('never lists the owner, whatever its origin', () => {
+    const sealed = sealForms(input({ origins: { ...ORIGINS, widgets: 'deployment' } }));
+    expect(sealed.fieldSets.get('widget')?.behaviourModules).not.toContain('widgets');
   });
 });
 
