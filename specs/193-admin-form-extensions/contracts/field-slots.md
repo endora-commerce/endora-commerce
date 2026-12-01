@@ -260,6 +260,25 @@ export function fieldSlotHook<S extends z.ZodType>(spec: {
   **`writePermissions` is the slot's one write permission (D-300.80).** The platform serves it to
   the admin as the effective forms' `slotPermissions` (`field-overrides.md` §2), which is what the
   kit renders read-only from; the contribution's `writePermission` is deprecated and ignored (§1).
+  - **How it reaches the form registry.** Each entry `fieldSlotHook` returns carries its
+    `writePermissions` under a symbol private to the platform; no published type changes.
+    `ctx.commandHooks` rebuilds every entry it registers, so it forwards that map, with the entry's
+    action, to `FormRegistry.registerSlotWritePermissions(moduleId, actions, map)`. A hook entry
+    built by hand carries none.
+  - **At the seal.** Each hooked action is mapped through the field set writers registered with
+    `ctx.fieldSets` (`writersByAction`) to the field sets it writes, giving one entry per field set,
+    module and key. A hook on an action that writes no field set guards no form field and is not
+    served. Two refusals, each naming the module, the field set and the wire key:
+    - `slot-write-permission-conflict`: two `fieldSlotHook`s of one module give one key of one field
+      set different codes. A key has one write permission.
+    - `undeclared-slot-write-permission`: the code is declared in `permissions` neither by the module
+      nor by a module in its dependency closure, as `undeclared-read-permission` judges an
+      `adminReads` `readPermission` (§4 *Reading*). A root that hands the seal no per-module
+      permissions (`permissionsByModule`, which `formDeclarationsFrom` derives) refuses every code.
+  - **Served.** Every form of the field set carries the entries as
+    `slotPermissions: [{ key: '<moduleId>.<localKey>', writePermission }]`, in wire-key order. An
+    entry of a module that is not effectively present is left out, and the property is omitted when
+    no entry is left.
 - A slot cannot attach to a `ruleCheckOnly` writer (field-rules §2): such a Command carries no
   `extensions`. Product slot fields are written on `product.create` / `product.update`, global scope
   only (FR-127).

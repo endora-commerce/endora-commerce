@@ -153,7 +153,8 @@ export const EffectiveFormsResponseSchema = z.object({
 ## §3 Composition — `FormRegistry.seal` (platform `forms/`, called from `composeModules`)
 
 Input: `fieldSets`, `adminForms`, `formOverrides`, `inputControls` from every composed manifest;
-`ctx.fieldSets` writer registrations and `ctx.fieldFormats` validators from backends; the origin map
+`ctx.fieldSets` writer registrations, `ctx.fieldFormats` validators and the `fieldSlotHook`
+`writePermissions` `ctx.commandHooks` forwards from backends; each module's own permission codes; the origin map
 (189 §2); `formOverrideGrants` from the deployment's `divergence.ts`; the dependency closure; the
 permission vocabulary. Refusals are thrown before the first boot hook, each naming module, field set,
 field and remedy:
@@ -172,6 +173,7 @@ field and remedy:
 | `control-type-mismatch`, `unknown-control`, `format-without-validator` | input-controls.md §2 |
 | `condition-foreign-field` | condition names a field outside field-rules.md §3's scope |
 | `unknown-permission` | `writePermission` outside the vocabulary |
+| `slot-write-permission-conflict`, `undeclared-slot-write-permission` | a `fieldSlotHook`'s `writePermissions`, forwarded by `ctx.commandHooks`: one key given two codes, or a code neither the module nor its dependency closure declares (field-slots.md §4, issue #2099, D-300.80) |
 | `foreign-override` | origin `core` overriding another module's field set |
 | `override-owner-not-a-dependency` | declaring module does not depend on the field set's owner |
 | `PackageFormOverrideNotGrantedError` | origin `package`, no grant for that field set (D-300.2) |
