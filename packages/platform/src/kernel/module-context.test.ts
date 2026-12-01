@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GUARD_SEAM_REGISTRATIONS, guardSeamReplacementFor } from '@endora-commerce/contracts';
+import {
+  GUARD_SEAM_REGISTRATIONS,
+  definePolicyPoint,
+  guardSeamReplacementFor,
+  toPolicyPointDeclaration,
+} from '@endora-commerce/contracts';
+import { z } from 'zod';
 import Fastify from 'fastify';
 import type { Worker } from 'bullmq';
+import { CommandMiddlewareOriginError } from '../commands/middleware/errors.js';
 import { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
+import { composeModules } from './compose.js';
+import { PolicyRegistry } from './policies/registry.js';
 import { registerErrorEnvelope } from '../http/error-envelope.js';
 import { EventBus } from '../events/index.js';
 import { registryCache } from './lifecycle/registry-cache.js';
@@ -793,5 +802,125 @@ describe('ModuleContext — guard-seam decoration is deprecated (189 T070)', () 
 
     expect(() => client.di.decorate('greeter', (inner) => inner)).toThrow(/crm/);
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `specs/188-policy-points/` T068 (FR-025, 189 `contracts/module-origin.md`
+ * §5): a policy grant is a permission for one point and nothing else. A
+ * package granted for a point still cannot decorate, still cannot contribute
+ * an `admit` middleware, and its `observe` middleware still runs with origin
+ * `package`, which is what the bus redacts on.
+ */
+describe('a policy grant raises nothing else (188 T068, FR-025)', () => {
+  const POINT = definePolicyPoint({
+    id: 'widgets.vote',
+    combiner: 'commutative',
+    input: z.object({}),
+    verdict: z.object({ ok: z.boolean() }),
+    decision: z.boolean(),
+    combine: (outcomes) => outcomes.every((o) => o.verdict.ok),
+    defaultReasonCodes: [],
+  });
+  const REASON = 'Lets the vendor package take part in the widget vote for this test.';
+  const silent = { info: () => undefined, warn: () => undefined, error: () => undefined };
+
+  function composeWithGrant(packageBody: (ctx: ModuleContext) => void, middleware?: CommandMiddlewareRegistry) {
+    return composeModules(
+      [
+        {
+          id: 'widgets',
+          version: '1.0.0',
+          registerModule: (ctx) => {
+            ctx.di.register({ greeter: ctx.asValue('core') });
+            ctx.policyPoint(POINT, { default: () => ({ ok: true }) });
+          },
+        },
+        {
+          id: 'vendor_pkg',
+          version: '1.0.0',
+          installedPackage: true,
+          origin: 'package',
+          installedPackageName: '@vendor/pkg',
+          registerModule: (ctx) => {
+            ctx.policyParticipants([{ id: 'vote', point: POINT, decide: () => ({ ok: true }) }]);
+            packageBody(ctx);
+          },
+        },
+      ],
+      {
+        container: createRootContainer(),
+        eventBus: new EventBus(),
+        log: silent,
+        policyRegistry: new PolicyRegistry(),
+        policies: {
+          policyPoints: [{ moduleId: 'widgets', ...toPolicyPointDeclaration(POINT) }],
+          policyContributions: [{ moduleId: 'vendor_pkg', point: POINT.id, id: 'vote', reasonCodes: [], reason: REASON }],
+          moduleDependencies: { vendor_pkg: ['widgets'] },
+          policyParticipantGrants: { [POINT.id]: [{ moduleId: 'vendor_pkg', packageName: '@vendor/pkg', reason: REASON }] },
+        },
+        ...(middleware === undefined
+          ? {}
+          : {
+              commandMiddlewareRegistry: middleware,
+              commandMiddleware: {
+                declarations: [
+                  { moduleId: 'vendor_pkg', id: 'gate', phase: 'admit' as const, actions: '*' as const },
+                ],
+                moduleDependencies: {},
+              },
+            }),
+      },
+    );
+  }
+
+  it('composes a granted package, which still cannot decorate a core registration', () => {
+    expect(() => composeWithGrant((ctx) => ctx.di.decorate('greeter', (inner) => inner))).toThrow(ForeignDecorationError);
+    expect(() => composeWithGrant(() => undefined)).not.toThrow();
+  });
+
+  it('still refuses a granted package an admit middleware, and keeps its middleware origin package', () => {
+    expect(() =>
+      composeWithGrant(
+        (ctx) => ctx.commandMiddleware([{ id: 'gate', phase: 'admit', admit: () => undefined }]),
+        new CommandMiddlewareRegistry(),
+      ),
+    ).toThrow(CommandMiddlewareOriginError);
+
+    const observe = new CommandMiddlewareRegistry();
+    composeModules(
+      [
+        { id: 'widgets', version: '1.0.0', registerModule: (ctx) => ctx.policyPoint(POINT, { default: () => ({ ok: true }) }) },
+        {
+          id: 'vendor_pkg',
+          version: '1.0.0',
+          installedPackage: true,
+          origin: 'package',
+          installedPackageName: '@vendor/pkg',
+          registerModule: (ctx) => {
+            ctx.policyParticipants([{ id: 'vote', point: POINT, decide: () => ({ ok: true }) }]);
+            ctx.commandMiddleware([{ id: 'watch', phase: 'observe', observe: () => undefined }]);
+          },
+        },
+      ],
+      {
+        container: createRootContainer(),
+        eventBus: new EventBus(),
+        log: silent,
+        policyRegistry: new PolicyRegistry(),
+        policies: {
+          policyPoints: [{ moduleId: 'widgets', ...toPolicyPointDeclaration(POINT) }],
+          policyContributions: [{ moduleId: 'vendor_pkg', point: POINT.id, id: 'vote', reasonCodes: [], reason: REASON }],
+          moduleDependencies: {},
+          policyParticipantGrants: { [POINT.id]: [{ moduleId: 'vendor_pkg', packageName: '@vendor/pkg', reason: REASON }] },
+        },
+        commandMiddlewareRegistry: observe,
+        commandMiddleware: {
+          declarations: [{ moduleId: 'vendor_pkg', id: 'watch', phase: 'observe', actions: '*' }],
+          moduleDependencies: {},
+        },
+      },
+    );
+    expect(observe.plan().map((entry) => [entry.moduleId, entry.origin])).toEqual([['vendor_pkg', 'package']]);
   });
 });

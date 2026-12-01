@@ -25,6 +25,13 @@ export interface VatValidationPanelProps {
     provider: Provider | null;
     validatedAt: string | null;
   };
+  /**
+   * Whether the actor holds `customers:manage`, which both the history read and
+   * the trigger require (issue #2100). Without it the panel shows only the
+   * summary the Organization detail already carries: no history fetch, no
+   * buttons, never a 403.
+   */
+  canManage: boolean;
   /** Called after a successful trigger so the parent can re-fetch the Organization. */
   onChanged: () => void | Promise<void>;
   /** Feature 173 — the heading's id, so the moderation notice can link here. */
@@ -72,7 +79,9 @@ export function VatValidationPanel(props: VatValidationPanelProps): ReactNode {
   // buttons, in a region mounted before it has text, not as a success banner.
   const { props: statusProps, show: showStatus, clear: clearStatus } = useInlineStatus();
 
+  const { canManage } = props;
   const refresh = useCallback(async (): Promise<void> => {
+    if (!canManage) return;
     setError(null);
     try {
       const res = await apiClient.get<{ items: ValidationRecord[] }>(
@@ -87,7 +96,7 @@ export function VatValidationPanel(props: VatValidationPanelProps): ReactNode {
           : t('organizations.vatValidation.error.load'),
       );
     }
-  }, [props.organizationId, t]);
+  }, [canManage, props.organizationId, t]);
 
   useEffect((): void => {
     void refresh();
@@ -160,6 +169,7 @@ export function VatValidationPanel(props: VatValidationPanelProps): ReactNode {
           ) : null}
         </div>
 
+        {canManage ? (
         <div className="flex flex-wrap items-center gap-2">
           {/* Outline: the page Save is the screen's one primary (Von Restorff). */}
           <Button variant="outline" onClick={(): void => void trigger(false)} disabled={busy}>
@@ -179,6 +189,7 @@ export function VatValidationPanel(props: VatValidationPanelProps): ReactNode {
           </Button>
           <InlineStatus {...statusProps} />
         </div>
+        ) : null}
 
         {registration ? <RegistrySnapshotCard row={registration} /> : null}
 

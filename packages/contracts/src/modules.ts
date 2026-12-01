@@ -28,6 +28,12 @@ import { EnvironmentInputSchema } from './environment-inputs.js';
 import { HookableActionDeclarationSchema, hookableActionRe } from './command-hooks.js';
 import { moduleMergeDeclarationSchema } from './record-merge.js';
 import {
+  POLICY_POINT_ID_RE,
+  PolicyContributionDeclarationSchema,
+  PolicyPointDeclarationSchema,
+  type PolicyCombiner,
+} from './policy-points.js';
+import {
   CommandMiddlewareDeclarationSchema,
   assertCommandMiddlewareRules,
   type CommandMiddlewarePhase,
@@ -523,6 +529,29 @@ export const OmittedModuleSchema = z.object({
 export type OmittedModule = z.infer<typeof OmittedModuleSchema>;
 
 /**
+ * One installed third-party package admitted to one policy point
+ * (`specs/188-policy-points/` FR-023, ruling D-295 item 5, research R-12).
+ *
+ * Named by its module id **and** its installed package name, and both must
+ * match the composed entry (`specs/189-command-middleware/contracts/module-origin.md`
+ * §5.3), so an npm alias cannot borrow another package's grant. One entry
+ * covers every participant that module declares for the point, and nothing
+ * else. The reason is inline, as an omission's is, because the report cannot
+ * derive a package's participation: the grant is the only record of it.
+ */
+export const PolicyParticipantGrantSchema = z
+  .object({
+    /** The granted package's module id (its `endora.id`). */
+    moduleId: z.string().regex(moduleIdRe),
+    /** Its installed `package.json` `name`, scoped or not. */
+    packageName: z.string().min(1),
+    /** Why this deployment lets it take part — the review sentence. */
+    reason: z.string().min(20).max(800),
+  })
+  .strict();
+export type PolicyParticipantGrant = z.infer<typeof PolicyParticipantGrantSchema>;
+
+/**
  * Everything a deployment declares about how it means to differ from core.
  *
  * `backend/src/apps/<deployment>/divergence.ts`, exporting `divergence`. The
@@ -657,8 +686,63 @@ export const DeploymentDivergenceDeclarationSchema = z.object({
         .min(1),
     )
     .optional(),
+  // `specs/188-policy-points/` — kept last, in its own block.
+  /**
+   * Execution order, per `chain` policy point, for contributing modules of one
+   * origin tier that no manifest dependency orders (`specs/188-policy-points/`
+   * FR-006, research R-4): module ids, first runs first.
+   *
+   * Contributors run in origin tiers — `core`, then `package`, then
+   * `deployment` — and this only breaks ties **within** a tier. Composition
+   * refuses an entry for a `commutative` point (`PolicyOrderOnCommutativePointError`),
+   * one naming modules of two tiers, and one that contradicts a dependency
+   * path (`PolicyOrderContradictionError`).
+   *
+   * Optional rather than defaulted, for the reason `commandHookOrder` gives.
+   * Absent means `{}`.
+   */
+  policyOrder: z
+    .record(z.string().regex(POLICY_POINT_ID_RE), z.array(z.string().regex(moduleIdRe)).min(2))
+    .optional(),
+  /**
+   * Which installed third-party packages (origin `package`) may take part in
+   * which policy point (`specs/188-policy-points/` FR-013, FR-023, ruling
+   * D-295 item 5): point id → grants. See {@link PolicyParticipantGrantSchema}.
+   *
+   * A permission, not an origin: the package stays `package`, it still cannot
+   * decorate, and nothing carries over to another point (FR-025). Composition
+   * refuses a package participant with no grant for its point
+   * (`PackagePolicyParticipantNotGrantedError`), and a grant naming an unknown
+   * point or module, a module that is not a package, a mismatched package
+   * name, or a package declaring no participation for the point
+   * (`InvalidPolicyParticipantGrantError`).
+   *
+   * Optional rather than defaulted, for the reason `commandHookOrder` gives.
+   * Absent means "no package takes part anywhere".
+   */
+  policyParticipantGrants: z
+    .record(z.string().regex(POLICY_POINT_ID_RE), z.array(PolicyParticipantGrantSchema).min(1))
+    .superRefine((value, ctx) => {
+      for (const [pointId, grants] of Object.entries(value)) {
+        const seen = new Set<string>();
+        grants.forEach((grant, index) => {
+          if (seen.has(grant.moduleId)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [pointId, index, 'moduleId'],
+              message: `module "${grant.moduleId}" is granted twice for "${pointId}"; one entry covers every participant it declares for the point`,
+            });
+          }
+          seen.add(grant.moduleId);
+        });
+      }
+    })
+    .optional(),
 })
-  // These fields are the whole vocabulary, so another is a typo — and a
+  // These eight fields — `omittedModules`, `decorationOrder`, `reasons`,
+  // `commandHookOrder`, `commandMiddlewareOrder`, `formOverrideGrants`,
+  // `policyOrder` and `policyParticipantGrants` — are the whole vocabulary, so
+  // a ninth is a typo — and a
   // mistyped field name under a lenient object is silently stripped, which
   // reads as "this deployment declares nothing" for a file whose author wrote
   // a declaration. Refusing it names the key. A deployment that writes a field
@@ -673,7 +757,7 @@ export type DeploymentDivergenceDeclaration = z.infer<
  * One kind of divergence a deployment's tree can hold
  * (`specs/107-override-report-and-ladder/data-model.md` §2.3).
  *
- * Fourteen. Eleven are one seam of `ModuleContext` each — nine read off the
+ * Sixteen. Eleven are one seam of `ModuleContext` each — nine read off the
  * members themselves (`command-middleware`, `ctx.commandMiddleware`, is the
  * ninth: `specs/189-command-middleware/` FR-034), plus `port-consumed` (which is
  * `lazyPort` over the cradle rather than a member) and `omission` (which comes
@@ -686,7 +770,11 @@ export type DeploymentDivergenceDeclaration = z.infer<
  * a manifest `formOverrides` entry on another module's field set, and
  * `form-override-grant`, a deployment's `formOverrideGrants` entry letting an
  * installed package override one (D-300.2). A module's slot fields are its own
- * surface and are not one.
+ * surface and are not one. `specs/188-policy-points/` FR-016 adds two more at
+ * rung 3: `policy-participant`, an overlay module's `policyContributions` entry
+ * on another module's policy point, and `policy-participant-grant`, a
+ * deployment's `policyParticipantGrants` entry admitting an installed package
+ * to one (D-295 item 5). A module declaring its own point is not one.
  * `routes`, `ungatedRoutes`, `onBoot` and the manifest
  * declarations are deliberately absent for one uniform reason: each is a module
  * acting on its **own** surface, which is not a divergence from core. They are
@@ -707,7 +795,9 @@ export type DivergenceKind =
   | 'command-middleware'
   | 'column-extension'
   | 'form-override'
-  | 'form-override-grant';
+  | 'form-override-grant'
+  | 'policy-participant'
+  | 'policy-participant-grant';
 
 /**
  * `<kind>:<module>:<subject>` — the three facts that identify a divergence
@@ -798,6 +888,29 @@ export type DivergenceDetail =
   | {
       readonly kind: 'form-override-grant';
       /** The installed package name the grant matches, beside the module id (D-300.2). */
+      readonly packageName: string;
+    }
+  | {
+      readonly kind: 'policy-participant';
+      /** The policy point id (`specs/188-policy-points/` FR-016). */
+      readonly point: string;
+      readonly combiner: PolicyCombiner;
+      readonly participantId: string;
+      /**
+       * The chain position — `null` in the committed artefact, for the reason
+       * a decoration's `depth` is: it depends on core contributors and on the
+       * origin tiers, which the overlay walk does not see. The runtime plan
+       * fills it in (research R-13).
+       */
+      readonly position: number | null;
+      /** `declared` when the manifest says the participant replaces rather than refines `previous`. */
+      readonly override: 'declared' | null;
+    }
+  | {
+      readonly kind: 'policy-participant-grant';
+      /** The policy point the deployment admits the package to (D-295 item 5). */
+      readonly point: string;
+      /** The installed package name the grant matches, beside the module id. */
       readonly packageName: string;
     }
   | { readonly kind: 'omission' };
@@ -1407,8 +1520,70 @@ export const ModuleManifestSchema = z.object({
    * §1, FR-031), each `<moduleId>.<name>`; the components are its admin `controls`.
    */
   inputControls: z.array(InputControlDeclarationSchema).readonly().optional(),
+  // `specs/188-policy-points/` — kept last, in its own block.
+  /**
+   * The policy points this module owns (`specs/188-policy-points/` FR-001,
+   * FR-002): decisions other modules may take part in. Each entry is derived
+   * from the ref the module publishes (`toPolicyPointDeclaration(ref)`), and
+   * the code binds its default with `ctx.policyPoint(ref, …)`.
+   *
+   * {@link defineModuleManifest} refuses an id not prefixed by this manifest's
+   * id and one id listed twice; two modules declaring one id is the
+   * composer's refusal. Absent means "this module owns no policy point".
+   */
+  policyPoints: z.array(PolicyPointDeclarationSchema).optional(),
+  /**
+   * The participants this module contributes to other modules' policy points
+   * (FR-003, research R-2): the code registers each with
+   * `ctx.policyParticipants` under the same id, and composition refuses either
+   * without the other. A non-binding edge: it orders nothing, binds no
+   * operator, and is dropped when the point's owner is not composed (FR-004).
+   * It coexists with `dependencies` on the owner and is not a
+   * `nonBindingDependencies` entry.
+   *
+   * {@link defineModuleManifest} refuses a duplicate `(point, id)` and a
+   * contribution to this module's own point. Absent means none.
+   */
+  policyContributions: z.array(PolicyContributionDeclarationSchema).optional(),
 });
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
+
+/**
+ * `specs/188-policy-points/` FR-002, FR-003 — what one manifest can decide
+ * about its policy declarations on its own. A point id is owned by the module
+ * that prefixes it; a module's own participant is its default, declared in
+ * `policyPoints`, never contributed.
+ */
+function assertPolicyPointRules(m: ModuleManifest): void {
+  const points = new Set<string>();
+  for (const point of m.policyPoints ?? []) {
+    const owner = point.id.slice(0, point.id.indexOf('.'));
+    if (owner !== m.id) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" declares policy point "${point.id}", whose owner prefix is ` +
+          `"${owner}". A module declares only its own points, as \`${m.id}.<camelName>\`.`,
+      );
+    }
+    if (points.has(point.id)) {
+      throw new Error(`[contracts/modules] manifest "${m.id}" declares policy point "${point.id}" twice.`);
+    }
+    points.add(point.id);
+  }
+  const participations = new Set<string>();
+  for (const contribution of m.policyContributions ?? []) {
+    const key = `${contribution.point}#${contribution.id}`;
+    if (contribution.point.slice(0, contribution.point.indexOf('.')) === m.id) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" contributes "${key}" to its own point. An owner's ` +
+          'participant is its default, bound with `ctx.policyPoint`; drop the contribution.',
+      );
+    }
+    if (participations.has(key)) {
+      throw new Error(`[contracts/modules] manifest "${m.id}" contributes "${key}" twice.`);
+    }
+    participations.add(key);
+  }
+}
 
 /**
  * The three cross-field activation rules (feature 073,
@@ -1992,6 +2167,7 @@ export function defineModuleManifest(m: ModuleManifest): ModuleManifest {
   assertEntityExtensionRules(m);
   assertCommandMiddlewareRules(m);
   assertAdminFormManifestRules(m);
+  assertPolicyPointRules(m);
   return ModuleManifestSchema.parse(m);
 }
 

@@ -209,6 +209,12 @@ export { createEntityExtensionReads } from '../kernel/entity-extensions/reads.js
 // the consumer outside this package.
 export { FormRegistry } from '../kernel/forms/registry.js';
 export { formDeclarationsFrom } from '../kernel/forms/inputs.js';
+// `specs/188-policy-points/` WP-A — the policy registry a root builds once and
+// hands `composeModules` (which seals it with the origin map it resolves), and
+// the two declarations it is sealed against, derived from the manifests beside
+// `hookableActionsFrom`. The test kit's `composeTestServer` and its `policies`
+// helpers are the consumers outside this package.
+export { PolicyRegistry, policyContributionsFrom, policyPointsFrom } from '../kernel/policies/registry.js';
 // `specs/176-command-hooks-outbox/` P3 — the outbox's host half. The wake-up
 // is what both roots hand their `CommandBus`; the entity class is here for
 // `ModuleRegistration`'s reason (the generated entity registry names it, and no

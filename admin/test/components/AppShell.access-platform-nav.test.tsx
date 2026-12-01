@@ -62,6 +62,8 @@ const PLATFORM = [
   '/global-search/configuration',
   '/settings/pwa',
   '/platform/command-hooks',
+  // `specs/188-policy-points/` FR-015 — beside the command hooks, weight 905.
+  '/platform/policy-points',
   // `specs/193-admin-form-extensions/` FR-072 — the form-extensions report, after Command hooks.
   '/platform/form-extensions',
   '/api-description',

@@ -148,6 +148,11 @@ never add a "module options" object for something the module can read itself.
    carries the reasoning and the bound.
 5. **Routes, workers, subscribers** — `ctx.routes` / `ctx.worker` / `ctx.subscribe`. These
    already apply the gating wrappers; do not call `defineModuleRoutes` and friends by hand.
+   **A decision other modules take part in** is a policy point, not a port: the owner binds it
+   with `ctx.policyPoint`, a contributor registers with `ctx.policyParticipants` and declares the
+   same entry in its manifest's `policyContributions`. A participant decides and never writes.
+   The rules — combiners, budgets, failure treatment, origin tiers and the package grant — are
+   `docs/docs/architecture/kernel.md` § *Policy points* (`specs/188-policy-points/`).
 6. **Settings your module owns** — read them through `settingsReadPort` inside the module.
    A knob a root resolves on the module's behalf is a knob that drifts between the two roots,
    and repeatedly did.

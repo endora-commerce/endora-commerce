@@ -28,6 +28,14 @@ import type { DeploymentDivergenceDeclaration } from '@endora-commerce/contracts
  *    (spec 189). Optional, and it lists at least two modules, so it is absent
  *    here: this deployment's one middleware is an `observe`, which is never
  *    ordered.
+ *  - `policyOrder` — the order of two policy participants' modules of one
+ *    origin tier on a `chain` point that no manifest dependency ranks
+ *    (spec 188). Optional; written out, empty, because nothing here
+ *    contributes to a `chain` point.
+ *  - `policyParticipantGrants` — which installed third-party packages may take
+ *    part in which policy point, each with the package name it was installed
+ *    under and a reason in prose (spec 188, D-295 item 5). Optional; written
+ *    out, empty: this deployment installs no package.
  *  - `reasons` — one sentence per divergence the platform derives, keyed by the
  *    derived entry's own key. It answers; it cannot enumerate.
  *
@@ -56,6 +64,12 @@ export const divergence: DeploymentDivergenceDeclaration = {
     'organization.create': ['command_hook_fixture', 'example_erp_keys', 'form_extension_fixture'],
     'organization.admin_patch': ['command_hook_fixture', 'form_extension_fixture'],
   },
+  // `specs/188-policy-points/` FR-006 — the tie-break within one origin tier
+  // for a `chain` point. Nothing here contributes to one.
+  policyOrder: {},
+  // `specs/188-policy-points/` FR-023 — no installed package takes part in any
+  // policy point of this deployment.
+  policyParticipantGrants: {},
   reasons: {
     // `command_hook_fixture` — 176 P2. Two entries, one per hook, because a
     // command hook is keyed by its id: one module may register several on one

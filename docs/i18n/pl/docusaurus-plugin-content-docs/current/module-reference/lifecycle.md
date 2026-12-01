@@ -52,6 +52,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `open-command-hooks` | `/platform/command-hooks` | `platform.modules.read` |
 | `open-command-outbox` | `/platform/command-hooks/outbox` | `platform.command_outbox.read` |
 | `open-platform-modules` | `/platform/modules` | `platform.modules.read` |
+| `open-policy-points` | `/platform/policy-points` | `platform.modules.read` |
 
 ## Ustawienia
 

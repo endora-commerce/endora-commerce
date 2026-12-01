@@ -8,6 +8,7 @@ import type { CommandMiddlewareCompositionInput, CommandMiddlewareRegistry } fro
 import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry.js';
 import type { FormRegistry } from './forms/registry.js';
 import type { FormDeclarationsInput } from './forms/seal.js';
+import type { PolicyCompositionInput, PolicyRegistry } from './policies/registry.js';
 import { moduleOriginOf } from '../lifecycle/services/module-origin.js';
 import { registerValues, type KernelContainer } from './container.js';
 import { effectiveState } from './lifecycle/effective-state.js';
@@ -280,6 +281,23 @@ export interface ComposeModulesOptions {
    */
   readonly forms?: FormDeclarationsInput | undefined;
   /**
+   * The policy registry (`specs/188-policy-points/` WP-A). Every module's
+   * `ctx.policyPoint` and `ctx.policyParticipants` register into it, and this
+   * call seals it after the command-middleware registry and before the boot
+   * phase — with the origin map and the installed package names, which only
+   * the composer derives. Absent in a root that composes no policy point; both
+   * seams then refuse.
+   */
+  readonly policyRegistry?: PolicyRegistry | undefined;
+  /**
+   * What the policy registry is sealed against, as data the root derives:
+   * `policyPointsFrom(manifests)`, `policyContributionsFrom(manifests)`,
+   * `moduleDependencyClosureFrom(manifests)`, and the deployment's
+   * `policyOrder` and `policyParticipantGrants`. Omitted with a registry
+   * present, nothing is declared, so any binding refuses.
+   */
+  readonly policies?: PolicyCompositionInput | undefined;
+  /**
    * Share one ledger across several `composeModules` calls — which is what a
    * root does while modules are converted one batch at a time, so a converted
    * module still collides with a converted module composed in another call.
@@ -503,6 +521,7 @@ export function composeModules(
           ? { entityExtensionLoaderRegistry: options.entityExtensionLoaderRegistry }
           : {}),
         ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
+        ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),
       });
 
       try {
@@ -632,11 +651,11 @@ export function composeModules(
   // middleware registry reads, and the installed package names a grant is
   // matched against (`contracts/module-origin.md` §5). Then the bus finds each
   // writer's field-rule check through the hook registry it already has.
+  const installedPackageNames: Record<string, string> = {};
+  for (const entry of entries) {
+    if (entry.installedPackageName !== undefined) installedPackageNames[entry.id] = entry.installedPackageName;
+  }
   if (options.formRegistry) {
-    const installedPackageNames: Record<string, string> = {};
-    for (const entry of entries) {
-      if (entry.installedPackageName !== undefined) installedPackageNames[entry.id] = entry.installedPackageName;
-    }
     const warnings = options.formRegistry.seal({
       ...(options.forms ?? EMPTY_FORM_DECLARATIONS),
       origins,
@@ -649,6 +668,38 @@ export function composeModules(
       );
     }
     options.commandHookRegistry?.useFieldRuleCheck(options.formRegistry);
+  }
+
+  // ---- Sealing the policy registry (`specs/188-policy-points/` WP-A) ------
+  //
+  // After the hook and middleware seals, before the boot phase, for their
+  // reasons: every module has registered, and nothing has resolved yet. The
+  // same origin map, and the installed package names a grant is matched
+  // against (`contracts/module-origin.md` §5); the registry reads them to
+  // place `chain` tiers and to apply grants, and nothing more.
+  if (options.policyRegistry) {
+    options.policyRegistry.seal(
+      options.policies ?? { policyPoints: [], policyContributions: [], moduleDependencies: {} },
+      { origins, installedPackageNames },
+    );
+    // FR-026 — once at boot, beside `kernel.decorations`: which modules decide
+    // what, with their origin and whether a grant admitted them.
+    const plan = options.policyRegistry.plan();
+    if (plan.items.length > 0) {
+      options.log.info(
+        {
+          participants: plan.items.map((item) => ({
+            point: item.point,
+            module: item.module,
+            participantId: item.participantId,
+            position: item.position,
+            origin: item.origin,
+            granted: item.granted,
+          })),
+        },
+        'kernel.policies',
+      );
+    }
   }
 
   // The report is emitted, not merely available: a deployment running a client
@@ -724,6 +775,7 @@ export function composeModules(
           ? { entityExtensionLoaderRegistry: options.entityExtensionLoaderRegistry }
           : {}),
         ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
+        ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),
       });
     },
     contribute(values: Readonly<Record<string, unknown>>): void {
