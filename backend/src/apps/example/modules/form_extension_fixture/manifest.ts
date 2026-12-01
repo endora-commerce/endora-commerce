@@ -24,7 +24,8 @@ import {
  *  - **the replacement pattern** (US5, `contracts/field-replacement-pattern.md`)
  *    — the core `fulfilmentStrategy` hidden on the Organization page and
  *    replaced by the deployment's own *dispatch policy*, whose projection onto
- *    the core field a `beforeCommit` hook holds.
+ *    the core field its `fieldSlotHook` declares and the platform writes in
+ *    the Organization's own Command (issue #2080).
  *
  * Its tests are `test/integration/overlay/form-extension-fixture-*.test.ts`:
  * the 4-path parity of every rule (T072), the off-state (T073), the replacement
@@ -65,7 +66,8 @@ export type DispatchPolicy = (typeof DISPATCH_POLICIES)[number];
 
 /**
  * The projection of a dispatch policy onto core's `fulfilmentStrategy`, the
- * value core's allocation, search and exports keep reading (pattern §2 step 4).
+ * value core's allocation, search and exports keep reading (pattern §2 step 4,
+ * declared as the slot hook's `projects` in `backend.ts`).
  * Core's `defined_order` has no policy: it needs a warehouse list this
  * deployment does not keep.
  */
@@ -80,7 +82,10 @@ export const DISPATCH_POLICY_PROJECTION: Readonly<Record<DispatchPolicy, Fulfilm
 const formExtensionFixtureErrorCodes = defineModuleErrorCodes(['FORM_EXTENSION_FIXTURE_PROJECTION_MISMATCH']);
 
 export const FORM_EXTENSION_FIXTURE_ERROR_CODES = {
-  /** 422 — the core fulfilment strategy written disagrees with the dispatch policy in force. */
+  /**
+   * 422 — the core fulfilment strategy written disagrees with the dispatch policy in force.
+   * The platform raises it from the slot hook's projection, at the core key's path (issue #2080).
+   */
   PROJECTION_MISMATCH: formExtensionFixtureErrorCodes.FORM_EXTENSION_FIXTURE_PROJECTION_MISMATCH,
 } as const;
 

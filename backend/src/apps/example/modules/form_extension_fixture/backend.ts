@@ -1,12 +1,17 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ORGANIZATION_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
+import { ORGANIZATION_FIELD_SET, ORGANIZATION_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { fieldSlotHook, type ModuleContext, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 
 import { FormExtensionFixtureProfile } from './entities/form-extension-fixture-profile.entity.js';
-import { ProfileSliceSchema, checkDispatchProjection, writeProfile } from './hooks/profile.js';
-import { FORM_EXTENSION_FIXTURE_HOST, FORM_EXTENSION_FIXTURE_PROFILES_ROUTE } from './manifest.js';
+import { ProfileSliceSchema, storedDispatchPolicy, writeProfile } from './hooks/profile.js';
+import {
+  DISPATCH_POLICY_PROJECTION,
+  FORM_EXTENSION_FIXTURE_ERROR_CODES,
+  FORM_EXTENSION_FIXTURE_HOST,
+  FORM_EXTENSION_FIXTURE_PROFILES_ROUTE,
+} from './manifest.js';
 import { FORM_EXTENSION_FIXTURE_MERGE_KEY, formExtensionFixtureMergeParticipant } from './merge.js';
 
 /**
@@ -32,12 +37,13 @@ interface FormExtensionFixtureCradle {
  * Its manifest carries the overrides; this carries the server half of its
  * slot fields and of the replacement pattern:
  *
- *  1. `ctx.commandHooks` — the projection check on `organization.admin_patch`
- *     (`hooks/profile.ts`), registered first so a refusal costs nothing; then
- *     the slot fields' `fieldSlotHook` handler on `organization.create` and
- *     `organization.admin_patch`, the two writers of the organization forms the
- *     slots sit on. All against the refs `organizations` publishes, so nothing
- *     of `organizations` is imported;
+ *  1. `ctx.commandHooks` — the slot fields' `fieldSlotHook` handler on
+ *     `organization.create` and `organization.admin_patch`, the two writers of
+ *     the organization forms the slots sit on, against the refs `organizations`
+ *     publishes, so nothing of `organizations` is imported. It declares the
+ *     replacement pattern's projection of the dispatch policy onto core's
+ *     `fulfilmentStrategy` (`projects`, issue #2080), which the platform applies
+ *     in the Organization's own Command;
  *  2. `ctx.entityExtensionLoaders` — the read behind the admin form's
  *     `?extensions=form_extension_fixture`, opted into admin reads (D-300.1);
  *  3. `ctx.merge.participate` — what an Organization merge does with the
@@ -50,23 +56,36 @@ export function registerModule(ctx: ModuleContext): void {
 
   // `fieldSlotHook` builds the slot's handler — the `{}` check at registration,
   // the slice's validation, the write, the `writePermission` question and the
-  // audit note — one entry per writer, ids `organization-profile-<action>`. It is
-  // spread after the projection check, which runs first so a refusal costs
-  // nothing; the divergence walk reads the helper call itself (#2081).
-  ctx.commandHooks([
-    {
-      id: 'dispatch-projection',
-      on: ORGANIZATION_HOOKABLE_ACTIONS.adminPatch,
-      phase: 'beforeCommit',
-      handler: checkDispatchProjection,
-    },
-    ...fieldSlotHook({
+  // audit note — one entry per writer, ids `organization-profile-<action>`. The
+  // divergence walk reads the helper call itself (#2081).
+  //
+  // `projects` is the replacement pattern's step 4 (`contracts/field-slots.md`
+  // §4.1): the platform sets `fulfilmentStrategy` to the projection of the
+  // dispatch policy a write carries, before the Organization's `run`, and
+  // refuses with this module's code a core value that disagrees with it, or
+  // with the stored policy when the write carries none. A cleared policy
+  // projects to nothing and constrains nothing. `organization.create` does not
+  // write the core field, so a policy sent there is refused at the slot.
+  ctx.commandHooks(
+    fieldSlotHook({
       id: 'organization-profile',
       on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
       schema: ProfileSliceSchema,
       write: writeProfile,
+      projects: {
+        fieldSet: ORGANIZATION_FIELD_SET,
+        mismatchCode: FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH,
+        entries: [
+          {
+            key: 'fulfilmentStrategy',
+            from: 'dispatchPolicy',
+            project: (policy) => (policy === null ? undefined : DISPATCH_POLICY_PROJECTION[policy]),
+            current: storedDispatchPolicy,
+          },
+        ],
+      },
     }),
-  ]);
+  );
 
   ctx.entityExtensionLoaders([
     {
