@@ -5,7 +5,6 @@ import {
   type CustomFieldValuePort,
   type OrderCommandPort,
   type OrderExternalReferencePort,
-  type OrderTransitionPort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
@@ -33,10 +32,9 @@ import { OrderTransitionVetoError } from '../../../../packages/modules/orders/di
  * status the order reached and the announcement heard, the customer notice
  * sent for a comment.
  *
- * `setExternalReference` has no admin route: it is measured against the
- * deprecated `orderExternalReferencePort.set`, which ran it until now
- * (research R-17.7's precedent). The deprecated `orderTransitionPort` is held
- * to delegation the same way.
+ * `setExternalReference` has no admin route: it is held to its own entry and
+ * to what `orderExternalReferencePort` reads back (the port's own `set`, which
+ * it was measured against in 0.113.0, was removed in 0.114.0).
  *
  * Then the port's own additions: `source` recorded beside the actor, a
  * malformed `source` and an unclaimed extension refused with nothing written,
@@ -197,11 +195,6 @@ describe('orderCommandPort — the admin routes’ Commands (#1823)', () => {
             reason: 'unknown_status',
             from: 'new',
           });
-          expect(
-            await h
-              .container.resolve<OrderTransitionPort>('orderTransitionPort')
-              .applyStatus({ orderId: order.id, to: 'On-Hold', actor: { kind: 'system', source: 'payment' } }),
-          ).toMatchObject({ applied: false, reason: 'unknown_status', from: 'new' });
           expect(await port.applyStatus(order.id, { to: 'completed' })).toMatchObject({
             applied: false,
             reason: 'not_permitted',
@@ -240,21 +233,6 @@ describe('orderCommandPort — the admin routes’ Commands (#1823)', () => {
 
       expect((await reread(order.id)).status).toBe('new');
       expect(await entries(order.id)).toHaveLength(0);
-    });
-
-    it('the deprecated orderTransitionPort delegates: the same entry, its actor’s source as the code', async () => {
-      const [a, b] = [await seedOrder(), await seedOrder()];
-      const deprecated = h.container.resolve<OrderTransitionPort>('orderTransitionPort');
-
-      const { port: viaDeprecated } = await expectPortParity({
-        viaRoute: () => observe(a.id, () => asWorker(() => port.applyStatus(a.id, { to: 'paid' }, { source: 'shipment' }))),
-        viaPort: () =>
-          observe(b.id, () =>
-            asWorker(() => deprecated.applyStatus({ orderId: b.id, to: 'paid', actor: { kind: 'system', source: 'shipment' } })),
-          ),
-      });
-      expect(viaDeprecated.audit[0]?.stateAfter).toEqual({ status: 'paid', source: 'shipment' });
-      expect(await deprecated.isTerminal(b.id)).toBe(false);
     });
   });
 
@@ -392,16 +370,22 @@ describe('orderCommandPort — the admin routes’ Commands (#1823)', () => {
   });
 
   describe('setExternalReference — order.external_reference.set', () => {
-    it('runs the Command the deprecated orderExternalReferencePort.set runs, and that port delegates', async () => {
-      const [a, b] = [await seedOrder(), await seedOrder()];
-      const deprecated = h.container.resolve<OrderExternalReferencePort>(ORDER_EXTERNAL_REFERENCE_PORT);
+    it('runs order.external_reference.set, and the reference port reads what it wrote', async () => {
+      const b = await seedOrder();
+      const references = h.container.resolve<OrderExternalReferencePort>(ORDER_EXTERNAL_REFERENCE_PORT);
       const value = { reference: 'ERP-1823', state: 'synced' as const };
 
-      const { port: viaPort } = await expectPortParity({
-        viaRoute: () => observe(a.id, () => asWorker(() => deprecated.set(a.id, 'acme_erp', value))),
-        viaPort: () => observe(b.id, () => asWorker(() => port.setExternalReference(b.id, 'acme_erp', value, { source: 'acme_erp' }))),
-      });
+      const viaPort = await observe(b.id, () =>
+        asWorker(() => port.setExternalReference(b.id, 'acme_erp', value, { source: 'acme_erp' })),
+      );
+      expect(viaPort.audit.map((e) => e.action)).toEqual(['order.external_reference.set']);
       expect(viaPort.audit[0]?.stateAfter).toMatchObject({ state: 'synced', source: 'acme_erp' });
+      expect(await asWorker(() => references.get(b.id, 'acme_erp'))).toMatchObject({
+        orderId: b.id,
+        system: 'acme_erp',
+        reference: 'ERP-1823',
+        state: 'synced',
+      });
 
       // A resend changes nothing and records nothing.
       const resend = await observe(b.id, () => asWorker(() => port.setExternalReference(b.id, 'acme_erp', value)));

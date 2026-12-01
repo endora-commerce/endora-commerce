@@ -259,21 +259,14 @@ zapisem organizacji.
 
 Modułu `organizations` nie można wyłączyć, więc port jest zawsze dostępny.
 
-### Wycofywane: `organizationWritePort` i `organizationCustomFieldWritePort`
+### Tworzenie i aktualizacja z konektora
 
-Oba wąskie porty są wycofywane od wersji 0.113.0 i zostaną usunięte w jednym z kolejnych wydań. Do
-tego czasu każda metoda przekazuje wywołanie swojemu następcy, więc zapisuje te same wpisy i
-zwraca te same odmowy co dotąd:
-
-| Wycofywane wywołanie | Użyj zamiast niego |
-| --- | --- |
-| `organizationWritePort.findByTaxId(taxId)` | `organizationDetailsPort.findByTaxId(taxId)` |
-| `organizationWritePort.create(input)` | `organizationCommandPort.create(input)` |
-| `organizationWritePort.update(id, patch, { expectedVersion })` | `organizationCommandPort.update(id, patch, { expectedVersion })` |
-| `organizationCustomFieldWritePort.setCustomFieldValues(id, merge, { extensions })` | `organizationCommandPort.setCustomFieldValues(id, merge, { extensions })` |
-
-`create` i `update` przyjmują te same typy danych co dotąd (`OrganizationWriteCreateInput`,
-`OrganizationWriteUpdatePatch`):
+Konektor synchronizujący zewnętrzną kartotekę klientów wyszukuje organizację przez
+`organizationDetailsPort.findByTaxId`, zakłada ją przez `organizationCommandPort.create`, a
+późniejsze zmiany zapisuje przez `organizationCommandPort.update`. Wąskie porty
+`organizationWritePort` i `organizationCustomFieldWritePort`, które robiły to wcześniej, usunięto
+w 0.114.0. `create` i `update` przyjmują `OrganizationWriteCreateInput` i
+`OrganizationWriteUpdatePatch`:
 
 - **`create`** uruchamia polecenie `organization.create`, to samo co *Nowa organizacja* w panelu
   administracyjnym, z tymi samymi kontrolami: nazwa, NIP i adres rejestrowy w granicach formularza,
@@ -836,8 +829,7 @@ który zna wartość, nie ma żądania administratora, z którym mógłby ją wy
 Taki kod zapisuje przez `organizationCommandPort.setCustomFieldValues` (zob. *Zapisy po stronie
 serwera* wyżej), pobierany przez
 `lazyPort<OrganizationCommandPort>(ctx, 'organizationCommandPort')`, z `organizations` w
-`dependencies` manifestu modułu wywołującego. Wycofywane
-`organizationCustomFieldWritePort.setCustomFieldValues` robi to samo, dopóki nie zostanie usunięte.
+`dependencies` manifestu modułu wywołującego.
 
 ```ts
 setCustomFieldValues(

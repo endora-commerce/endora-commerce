@@ -246,13 +246,11 @@ stays `customerAccountPreferencePort.captureIfUnset`, and the buyer's own choice
 on the account page stays `customerAccountPreferencePort.setPreferredLanguage`,
 which runs the same Command with the code `self_service`.
 
-**Deprecated since 0.113.0.** `customerAccountLifecycleWritePort` and
-`customerAccountMemberWritePort` run these same Commands and will be removed in
-the next release, except for their Organization moves. Call the method of the
-same name here instead; `block`, `unblock`, `softDelete`, `restore` and
-`setCustomerGroup` no longer take an `actorAdminUserId`. The sweep's work list,
-`listDueForAnonymization` and `hasDueForAnonymization`, moved to
-`customerAccountReadPort`.
+**Removed in 0.114.0.** The writes `customerAccountLifecycleWritePort` and
+`customerAccountMemberWritePort` carried, deprecated in 0.113.0, are gone; call
+the method of the same name here. Those two ports keep only their Organization
+moves. The sweep's work list, `listDueForAnonymization` and
+`hasDueForAnonymization`, is `customerAccountReadPort`'s.
 
 ## Preferred language
 

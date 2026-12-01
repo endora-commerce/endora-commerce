@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
-  type CustomerAccountLifecycleWritePort,
+  type CustomerAccountCommandPort,
 } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
@@ -30,7 +30,7 @@ import {
  */
 describe('customer_accounts — anonymize under concurrency (#857)', () => {
   let h: BackendServerHandle;
-  let writes: CustomerAccountLifecycleWritePort;
+  let writes: CustomerAccountCommandPort;
 
   async function sql<T>(statement: string, params: unknown[] = []): Promise<T[]> {
     return (await h.em().getConnection().execute(statement, params)) as T[];
@@ -69,7 +69,7 @@ describe('customer_accounts — anonymize under concurrency (#857)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    writes = h.container.resolve<CustomerAccountLifecycleWritePort>('customerAccountLifecycleWritePort');
+    writes = h.container.resolve<CustomerAccountCommandPort>('customerAccountCommandPort');
   });
 
   afterAll(async () => {

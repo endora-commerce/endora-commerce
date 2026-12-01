@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
-  CustomerAccountMemberWritePort,
+  CustomerAccountCommandPort,
   CustomerPasswordResetPort,
   CustomerPasswordStatePort,
 } from '@endora-commerce/contracts';
@@ -36,12 +36,12 @@ describe('customer_accounts — passwordSetAt (issue #222)', () => {
     (h.container.cradle as unknown as { customerPasswordStatePort: CustomerPasswordStatePort })
       .customerPasswordStatePort;
 
-  const memberWrite = (): CustomerAccountMemberWritePort =>
+  const memberWrite = (): CustomerAccountCommandPort =>
     (
       h.container.cradle as unknown as {
-        customerAccountMemberWritePort: CustomerAccountMemberWritePort;
+        customerAccountCommandPort: CustomerAccountCommandPort;
       }
-    ).customerAccountMemberWritePort;
+    ).customerAccountCommandPort;
 
   const passwordReset = (): CustomerPasswordResetPort =>
     (h.container.cradle as unknown as { passwordResetService: CustomerPasswordResetPort })
