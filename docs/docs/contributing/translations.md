@@ -212,7 +212,7 @@ for a button that does not exist.
 | input control               | kontrolka wejściowa                 | platform control → kontrolka platformy                                |
 | field rule; tighten         | reguła pola; zaostrzyć              | field-rule check → kontrola reguł pól; tightened rule → reguła zaostrzona |
 | writer (of a field set)     | zapisujący                          | rule-check-only writer → zapisujący objęty tylko kontrolą reguł       |
-| operator layer              | warstwa operatora                   | the run-time form layout; **Form layout** stays as the screen's name  |
+| operator layer              | warstwa operatora                   | the run-time form layout; the screen **Form layout** is **Układ formularzy** |
 | payload; request body       | treść; treść żądania                |                                                                       |
 | specification; spec         | specyfikacja                        |                                                                       |
 | pull request; merge         | pull request; scalenie              |                                                                       |

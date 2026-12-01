@@ -6,7 +6,7 @@ sidebar_label: Rozszerzenia formularzy panelu
 
 # Rozszerzenia formularzy panelu
 
-Formularz panelu administracyjnego z rdzenia — *New organization*, strona organizacji, strona szansy
+Formularz panelu administracyjnego z rdzenia — *Nowa organizacja*, strona organizacji, strona szansy
 sprzedaży — był dotąd pisany ręcznie: nic spoza modułu, do którego należał, nie mogło dodać pola
 między jego polami, wziąć udziału w jego walidacji ani zmienić żadnego z jego pól. **Zadeklarowany
 formularz** to zmienia. Moduł, do którego formularz należy, raz wymienia jego pola, jako dane, razem
@@ -42,10 +42,10 @@ polach z ostatniej kolumny; każde inne pole dopuszcza wyłącznie rodzaje preze
 
 | Zestaw pól (właściciel) | Formularze | Pola dopuszczające rodzaj egzekwowany przez serwer |
 | --- | --- | --- |
-| `organization` (`organizations`) | `organization.create` (*New organization*), `organization.edit` (strona organizacji) | `name` (walidacja); `vatStatus`, `fulfilmentStrategy` (walidacja, uprawnienie zapisu); `orderConfirmationEmails` (walidacja, warunkowa wymagalność, uprawnienie zapisu) |
-| `project` (`projects`) | `project.create` (*New project*), `project.edit` (*Overview* na stronie projektu) | brak — tylko prezentacja |
-| `customer_account` (`customer_accounts`) | `customer_account.edit` (strona klienta, deklarowany przez `customers`) | na razie brak; jego jedyna sekcja, *details*, istnieje dla pól slotów |
-| `opportunity` (`crm`) | `opportunity.create` (*New opportunity*), `opportunity.edit` (strona szansy) | `title`, `valueMode` (walidacja, uprawnienie zapisu); `customerAccountId`, `salesChannelId`, `manualValue`, `expectedCloseDate`, `description` (uprawnienie zapisu) |
+| `organization` (`organizations`) | `organization.create` (*Nowa organizacja*), `organization.edit` (strona organizacji) | `name` (walidacja); `vatStatus`, `fulfilmentStrategy` (walidacja, uprawnienie zapisu); `orderConfirmationEmails` (walidacja, warunkowa wymagalność, uprawnienie zapisu) |
+| `project` (`projects`) | `project.create` (*Nowy projekt*), `project.edit` (*Przegląd* na stronie projektu) | brak — tylko prezentacja |
+| `customer_account` (`customer_accounts`) | `customer_account.edit` (strona klienta, deklarowany przez `customers`) | na razie brak; jego jedyna sekcja, `details`, istnieje dla pól slotów |
+| `opportunity` (`crm`) | `opportunity.create` (*Nowa szansa*), `opportunity.edit` (strona szansy) | `title`, `valueMode` (walidacja, uprawnienie zapisu); `customerAccountId`, `salesChannelId`, `manualValue`, `expectedCloseDate`, `description` (uprawnienie zapisu) |
 | `product` (`catalog`) | `product.edit` (edytor produktu) | `name`, `urlKey`, `description` (walidacja, uprawnienie zapisu) |
 
 Deklaracje są w `packages/contracts/src/`, po jednym pliku na gospodarza: `organization-form.ts`,
@@ -55,8 +55,8 @@ tego, co przyjmuje każde pole, podaje tam `accepts`.
 Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
 
 - **Edytor produktu przechodzi na mechanizm sekcja po sekcji.** Dziś przez zadeklarowany formularz
-  renderuje się tylko sekcja *Content* (nazwa, klucz URL, opis). *Availability*, *Identity*,
-  *Categories*, *Media* i *Attributes* przejdą każda w osobnej zmianie; dopóki sekcja nie przejdzie,
+  renderuje się tylko sekcja *Treść* (nazwa, klucz URL, opis). *Dostępność*, *Tożsamość*,
+  *Kategorie*, *Multimedia i pliki* oraz *Atrybuty* przejdą każde w osobnej zmianie; dopóki sekcja nie przejdzie,
   nadpisanie jednego z jej pól nie ma w edytorze widocznego skutku.
 - **Kilka formatów i wzorców na jednym polu.** Gdy dwa moduły zaostrzają jedno pole, serwer egzekwuje
   każdy wzorzec i każdy format, ale wstępna kontrola formularza panelu czyta jeden połączony wzorzec
@@ -67,7 +67,7 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
   [Zapisy, których kontrola nie obejmuje](#writes-not-held).
 - **Rzutowanie we wzorcu zastąpienia wykonywane przez platformę** jest rozstrzygnięte, ale
   niezbudowane (#2080); zob. [Wzorzec zastąpienia](#replacement-pattern).
-- **Ekran tylko do odczytu *Form extensions*** w sekcji *Platforma*, wymieniający każdy zadeklarowany
+- **Ekran tylko do odczytu** w sekcji *Platforma*, wymieniający każdy zadeklarowany
   formularz z jego nadpisaniami i slotami, jest wyspecyfikowany i niezbudowany.
 
 ## Jak części do siebie pasują {#how-it-fits-together}
@@ -215,14 +215,19 @@ Obsługiwany moduł bez wartości dla rekordu zwraca pod swoim kluczem `null`; b
 moduł nie jest tam obsługiwany. Moduł nie może obsługiwać jednego gospodarza jednocześnie przez loader
 i przez zadeklarowane kolumny, które włączają odczyty panelu (`loader-and-columns-on-one-host`).
 
-**Jedno żądanie, jeden Save.** Pole slotu nie jest uczestnikiem sesji zapisu: jego wartość jedzie
+**Jedno żądanie, jeden zapis.** Pole slotu nie jest uczestnikiem sesji zapisu: jego wartość jedzie
 we własnym żądaniu gospodarza, `extensions: { "<moduleId>": { "<key>": value } }`, a polecenie
 gospodarza zapisuje rekord i wartość slotu w jednej transakcji albo wcale. Klucz, którego nie
 zgłasza żaden włączony moduł, jest odrzucany kodem `422 COMMAND_EXTENSION_UNCLAIMED`. Na stronie,
-której fakty zapisują się każdy osobno — na stronie szansy i w *Overview* strony projektu — każde
-pole slotu edytuje się w miejscu, z własnym *Save*, które wysyła ten jeden klucz pod tokenem
+której fakty zapisują się każdy osobno — na stronie szansy i w *Przeglądzie* strony projektu — każde
+pole slotu edytuje się w miejscu, z własnym przyciskiem *Zapisz*, który wysyła ten jeden klucz pod tokenem
 współbieżności gospodarza (`If-Match` dla szansy, `version` w treści dla projektu), więc równoczesny
-zapis innego klucza dostaje `409`.
+zapis innego klucza dostaje `409`. W edytorze produktu wartość slotu należy do produktu i jest
+zapisywana tylko w zakresie globalnym, przez `product.update`, jednym zapisem edytora; w zakresie
+kanału albo kanału i języka pole slotu pokazuje wartość produktu tylko do odczytu. Na stronie
+klienta pola slotów są tylko do odczytu, z komunikatem wyjaśniającym powód, dopóki zapisane pole
+niestandardowe klienta ma klucz `extensions`, bo trasa odrzuca wtedy każdą wartość slotu kodem
+`422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`.
 
 **Po wyłączeniu** pól slotów twojego modułu nie ma w formularzu, żadne żądanie nie niesie jego
 klucza, a odpowiedzi i wiersze audytu gospodarza są takie, jakie byłyby bez niego. Zapisane wartości
@@ -397,7 +402,7 @@ organizacji:
   odbiorców albo niech scalanie rozpocznie administrator mający to uprawnienie;
 - `organization.merge.finalize` jest zapisującym objętym tylko kontrolą reguł, związanym walidacją,
   jako ostatnie zabezpieczenie. Reguła, która zaczęła obowiązywać między startem a finalizacją,
-  zostawia scalanie w stanie *needs attention*, a *resume* kończy je, gdy reguła dopuści wartość albo
+  zostawia scalanie w stanie *Wymaga uwagi*, a *Wznów* kończy je, gdy reguła dopuści wartość albo
   jej moduł zostanie wyłączony;
 - `organizationCommandPort.startMerge` działa z aktorem wywołującego: administrator podlega temu
   samemu co na ekranie, wywołanie systemowe — tylko walidacji.
@@ -416,8 +421,8 @@ nazwisko, a bez nich — część adresu e-mail przed `@`.
 **Wdrożenie, które zaostrza `name`, musi dopuszczać tak wyprowadzone nazwy.** Rejestracja w
 storefroncie i logowanie federacyjne to działania kupującego we własnym imieniu i pomijają kontrolę.
 Wywołanie systemowe `customerAccountCommandPort.createStandalone` bez `buyerSelfService: true`,
-opublikowany port naprawczy `ensureForCustomerAccount` oraz wykonane przez operatora *odłączenie do
-organizacji osobistej* podlegają regułom: wyprowadzona nazwa łamiąca regułę odrzuca je kodem
+opublikowany port naprawczy `ensureForCustomerAccount` oraz wykonane przez operatora odłączenie do
+organizacji osobistej podlegają regułom: wyprowadzona nazwa łamiąca regułę odrzuca je kodem
 `422 FIELD_RULE_VIOLATION` dla `name`. Stałe wartości zapisywane przy tworzeniu nigdy nie są
 sprawdzane względem uprawnienia zapisu — za wybór aktora uchodzi tylko wyprowadzona nazwa — więc
 odłączenie nigdy nie jest odrzucane dlatego, że operator nie może ustawić `vatStatus`.
@@ -617,7 +622,7 @@ Kody uprawnień, których używa ten mechanizm:
 | --- | --- |
 | każdy zalogowany administrator, bez kodu | `GET /api/v1/admin/effective-forms` |
 | `custom_fields:read` | odczyt ekranu **Układ formularzy** i jego tras |
-| `custom_fields:forms` (*Manage form layout*) | zmienianie, resetowanie i cofanie układu formularza |
+| `custom_fields:forms` (*Zarządzanie układem formularzy*) | zmienianie, resetowanie i cofanie układu formularza |
 | `writePermission` pola | zmienianie tego pola, każdą ścieżką zapisu |
 
 Przypisz je roli na ekranie **Role** (`/admin-roles`).
@@ -630,7 +635,7 @@ dostosować zadeklarowany formularz w czasie działania, bez wdrożenia: zmieni�
 pomoc albo placeholder, przenieść je, ukryć albo ustawić tylko do odczytu. Obejmuje wyłącznie rodzaje
 prezentacyjne, w granicach `accepts` każdego pola; wszystko, co zmienia to, co przyjmuje API, pozostaje
 kodem wdrożenia. Jak operator korzysta z ekranu, opisuje strona
-[Pola niestandardowe](../modules/custom_fields.md).
+[Pola niestandardowe](../modules/custom_fields.md#form-layout).
 
 - **Tekst jest podawany dla każdego języka.** Etykieta, pomoc albo placeholder niesie tekst w każdym
   języku panelu (`en` i `pl`), każdy najwyżej 200 znaków (pomoc: 280). Brak jednego języka odrzuca
@@ -639,14 +644,15 @@ kodem wdrożenia. Jak operator korzysta z ekranu, opisuje strona
 - **Warstwy, dla każdego pola i rodzaju:** rdzeń, potem kod wdrożenia (i pakiety ze zgodą), potem
   operator. Etykieta, pomoc, placeholder i pozycja operatora wygrywają; `hidden` i `readOnly` tylko
   dodają — operator nie może odkryć ani udostępnić do zapisu tego, co kod ukrył albo ustawił tylko do
-  odczytu. *Reset* usuwa tylko warstwę operatora.
+  odczytu. Przywrócenie (*Przywróć wartość wdrożenia* albo *Przywróć wartość rdzenia*) usuwa tylko
+  warstwę operatora.
 - **Blokady.** Brak przełącznika ukrycia dla pola wymaganego przez rdzeń; ani ukrycia, ani trybu
   tylko do odczytu dla pola, które trzeba wypełnić w formularzu tworzenia. Wiersz, który później
   staje się niemożliwy do wypełnienia — włączono moduł, który czyni pole wymaganym — nie jest
-  stosowany i figuruje jako *No longer accepted*.
+  stosowany i figuruje jako *Już nieakceptowane*.
 - **Pola slotów** przyjmują od operatora etykietę, pomoc, pozycję i ukrycie, stosowane tylko w
   języku czytelnika.
-- **Każdy Save, reset i cofnięcie to jedno audytowane polecenie** — `custom_fields.form_layout.set`,
+- **Każdy zapis, przywrócenie i cofnięcie to jedno audytowane polecenie** — `custom_fields.form_layout.set`,
   `.reset` i `.undo` — rejestrujące wartości każdego zmienionego wiersza przed zmianą i po niej. `set`
   i `reset` zapisują swój stan do cofnięcia w wierszu operacji należącym do `custom_fields`,
   `custom_field_form_layout_operations`, tak jak masowa edycja produktów trzyma swój w
@@ -657,8 +663,8 @@ kodem wdrożenia. Jak operator korzysta z ekranu, opisuje strona
   każdy proces porzuca zapamiętane efektywne formularze; jeśli proces przegapi komunikat, 60-sekundowa
   pamięć podręczna warstwy operatora ogranicza, jak bardzo może być nieaktualny.
 - **Wiersze, które już nie obowiązują**, są zachowywane i wymieniane z powodem: właściciel zestawu
-  pól formularza jest wyłączony (zachowane do jego powrotu), pole zostało usunięte (*Orphaned*) albo
-  pole nie dopuszcza już danego rodzaju (*No longer accepted*). Klucz, który właściciel przemianował,
+  pól formularza jest wyłączony (zachowane do jego powrotu), pole zostało usunięte (*Osierocone*) albo
+  pole nie dopuszcza już danego rodzaju (*Już nieakceptowane*). Klucz, który właściciel przemianował,
   jest przepisywany na nowy klucz raz, przy starcie, przez systemowe polecenie
   `custom_fields.form_layout.rekey`, w wydaniu, które utrzymuje stary klucz jako alias.
 

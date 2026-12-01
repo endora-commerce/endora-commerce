@@ -55,7 +55,7 @@ Still in progress, and not on this page as working behaviour:
 
 - **The product editor adopts section by section.** Only its *Content* section (name, URL key,
   description) renders through the declared form today. *Availability*, *Identity*,
-  *Categories*, *Media* and *Attributes* follow, each in its own change; until a section adopts,
+  *Categories*, *Media & files* and *Attributes* follow, each in its own change; until a section adopts,
   an override on one of its fields has no visible effect in the editor.
 - **Several formats and patterns on one field.** When two modules tighten one field, the server
   holds every pattern and format, but the admin form's pre-check reads one combined pattern and
@@ -219,7 +219,11 @@ claims is refused with `422 COMMAND_EXTENSION_UNCLAIMED`. On a page whose facts 
 own — the Opportunity page and the Project page's *Overview* — each slot field is edited inline
 with its own *Save*, which sends that one key under the host's concurrency token (`If-Match` on an
 Opportunity, the body's `version` on a Project), so a concurrent save of another key answers
-`409`.
+`409`. On the product editor a slot value belongs to the product and is written at Global only,
+through `product.update` by the editor's one Save; at a Channel or Channel × language scope the
+slot field shows the product's value read-only. On the Customer page, slot fields are read-only,
+with a notice saying why, while a stored *Customer* custom field is keyed `extensions`, because the
+route then refuses every slot value with `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`.
 
 **Switched off**, your module's slot fields are absent from the form, no request carries its key,
 and the host's responses and audit rows are as they would be without it. Its stored values stay,
@@ -407,8 +411,8 @@ without either, the part of the e-mail address before `@`.
 **A deployment that tightens `name` must admit names derived that way.** The storefront registration
 and the federated sign-in are buyer self-service and skip the check. A system caller of
 `customerAccountCommandPort.createStandalone` that does not pass `buyerSelfService: true`, the
-published repair port `ensureForCustomerAccount`, and an operator's *detach to a personal
-organization* are held: a derived name that breaks the rule refuses them with
+published repair port `ensureForCustomerAccount`, and an operator's detach of a member to a
+personal organization are held: a derived name that breaks the rule refuses them with
 `422 FIELD_RULE_VIOLATION` on `name`. The fixed values the provisioning writes are never checked
 against a write permission — only the derived name counts as the actor's choice — so a detach is
 never refused because the operator may not set `vatStatus`.
