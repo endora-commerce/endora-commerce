@@ -80,10 +80,12 @@ import type {
   DivergenceEntry,
   DivergenceKind,
   DivergenceReport,
+  PolicyCombiner,
 } from '@endora-commerce/contracts';
 
 import { formOverrideDeclarationsIn, presentationOnly } from './admin-forms.js';
 import { commandMiddlewareDeclarationsIn, isManifestFile } from './command-middleware-declarations.js';
+import { policyContributionDeclarationsIn } from './policy-declarations.js';
 
 // ---------------------------------------------------------------------------
 // 1. The seam classification — every `ModuleContext` member has exactly one home
@@ -136,6 +138,13 @@ export const SEAM_CLASSIFICATION: Readonly<Record<string, SeamClassification>> =
   // manifest declaration, which carries the filter; the `ctx.commandMiddleware`
   // call that registers the code is not a second site.
   commandMiddleware: { verdict: 'divergence', kind: 'command-middleware', rung: 2 },
+  // `specs/188-policy-points/` FR-016, research R-13 — rung 3: the owner
+  // published a decision as a policy point and the deployment takes part in it,
+  // which is what rung 3's "ask the owner for a port" produces for a strategy.
+  // The entries are derived from the overlay's `policyContributions`; the
+  // `ctx.policyParticipants` call that registers the code is not a second site.
+  policyParticipants: { verdict: 'divergence', kind: 'policy-participant', rung: 3 },
+  policyPoint: { verdict: 'not-a-seam', why: 'a module declaring its own decision point' },
   rootPlugin: { verdict: 'divergence', kind: 'root-plugin', rung: 4 },
   worker: { verdict: 'divergence', kind: 'worker', rung: null },
 
@@ -1142,7 +1151,11 @@ export type DivergenceFindingKind =
   /** A `commandMiddlewareOrder` naming one module of a tie and not the other (189). */
   | 'incomplete-middleware-order'
   /** An overlay's decoration of one of the four guard seams (189 FR-051; D-296). */
-  | 'deprecated-decoration';
+  | 'deprecated-decoration'
+  /** A policy contribution or grant naming a point no manifest in the tree declares (188 FR-004, FR-016). */
+  | 'unowned-policy-point'
+  /** A policy grant naming a module the tree composes as core or as an overlay module (188 FR-024). */
+  | 'policy-grant-not-a-package';
 
 export interface DivergenceFinding {
   readonly kind: DivergenceFindingKind;
@@ -1238,6 +1251,17 @@ export const DIVERGENCE_REMEDIES: Readonly<Record<DivergenceFindingKind, string>
     'Replace it with the declared seam the finding names (command middleware, a command hook,\n' +
     '`ctx.subscribe`); see `docs/docs/architecture/customisation-ladder.md`. Decorating any other\n' +
     'root-supplied name, or a module’s registration, is unchanged.',
+  'unowned-policy-point':
+    'A policy contribution of an overlay module, or a `policyParticipantGrants` entry, names a\n' +
+    'policy point no manifest in the tree declares in `policyPoints`. At run time a contribution\n' +
+    'to an absent point is dropped without a word and a grant for one refuses the boot\n' +
+    '(`InvalidPolicyParticipantGrantError`, unknown-point). Correct the point id against the\n' +
+    'owner’s manifest, or drop the entry.',
+  'policy-grant-not-a-package':
+    'A `policyParticipantGrants` entry names a module this tree composes as a core module or as one\n' +
+    'of this deployment’s overlay modules. Neither needs a grant — only an installed third-party\n' +
+    'package does (D-295 item 5) — and the boot refuses the entry (`InvalidPolicyParticipantGrantError`,\n' +
+    'not-a-package). Remove it.',
 };
 
 /**
@@ -1279,7 +1303,10 @@ export function divergenceBoundary(
   // `form-override` and `form-override-grant` are the fourth and fifth
   // (`specs/193-admin-form-extensions/` FR-070): a manifest declaration and a
   // `divergence.ts` grant respectively, neither a seam call.
-  for (const kind of ['port-consumed', 'omission', 'column-extension', 'form-override', 'form-override-grant'] as const) {
+  //
+  // `policy-participant-grant` is the sixth (`specs/188-policy-points/` FR-016):
+  // a `divergence.ts` grant, not a seam call.
+  for (const kind of ['port-consumed', 'omission', 'column-extension', 'form-override', 'form-override-grant', 'policy-participant-grant'] as const) {
     if (!recorded.includes(kind)) recorded.push(kind);
   }
   recorded.sort();
@@ -1337,6 +1364,14 @@ export function divergenceBoundary(
         why: 'presence is the conjunction of two orthogonal axes (Principle XVII), and activation is a Setting in the store. Whether a divergence recorded here is live is the running instance’s answer, and a build-time artefact gating on it would be the shape D-67/D-68 refuse',
       },
       {
+        fact: "a granted package's policy participants",
+        why: 'a package is discovered at run time, so which participants it contributes to a point it is granted is a fact about a process; the grant is recorded here, and the boot refuses a grant that describes nothing (`InvalidPolicyParticipantGrantError`)',
+      },
+      {
+        fact: 'chain position and observed overrides',
+        why: 'a chain participant’s position depends on core contributors and on the origin tiers, and whether it reads the previous verdict is observed per evaluation; `detail.position` is `null` here, and the platform screen and `kernel.policies` carry both',
+      },
+      {
         fact: 'whether each decoration applied, and at what depth',
         why: 'depth is a fact about a composition rather than about a tree: which wrap went innermost is what `decorationOrder` and the composer’s emission order decide together. `detail.depth` is `null` here rather than guessed',
       },
@@ -1382,6 +1417,14 @@ export interface DivergenceInput {
    * present and missing the id is `unowned-subject`, as an unknown host table is.
    */
   readonly fieldSetOwners?: ReadonlyMap<string, string>;
+  /**
+   * Policy point id → its owner and combiner, from every manifest in the tree
+   * (`specs/188-policy-points/` FR-016). Absent means none is declared, so every
+   * overlay contribution and every grant is `unowned-policy-point`.
+   */
+  readonly policyPoints?: ReadonlyMap<string, { readonly owner: string; readonly combiner: PolicyCombiner }>;
+  /** The core module ids of the tree, so a grant naming one is `policy-grant-not-a-package`. */
+  readonly coreModules?: ReadonlySet<string>;
   /** The deployment's declaration. */
   readonly declaration: {
     readonly omittedModules: ReadonlyArray<{ readonly moduleId: string; readonly reason: string }>;
@@ -1391,6 +1434,12 @@ export interface DivergenceInput {
     readonly commandMiddlewareOrder?: readonly string[] | undefined;
     /** `specs/193-admin-form-extensions/` FR-051 — field-set id → grants; absent means none. */
     readonly formOverrideGrants?:
+      | Readonly<
+          Record<string, ReadonlyArray<{ readonly moduleId: string; readonly packageName: string; readonly reason: string }>>
+        >
+      | undefined;
+    /** `specs/188-policy-points/` FR-023 — point id → package grants; absent means none. */
+    readonly policyParticipantGrants?:
       | Readonly<
           Record<string, ReadonlyArray<{ readonly moduleId: string; readonly packageName: string; readonly reason: string }>>
         >
@@ -1756,6 +1805,89 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
     }
   }
 
+  // `policy-participant` (188, FR-016): what an overlay module's manifest
+  // contributes to another module's policy point — one entry per participant.
+  // Rung 3. `position` is null here: it depends on core contributors and the
+  // origin tiers, which this walk does not see (research R-13).
+  const policyPoints = input.policyPoints ?? new Map<string, { owner: string; combiner: PolicyCombiner }>();
+  for (const source of input.sources) {
+    if (!isManifestFile(source.file)) continue;
+    const reading = policyContributionDeclarationsIn(source.text, source.file);
+    for (const site of reading.unresolved) {
+      note(
+        'computed-subject',
+        `${source.file}:${site.line}`,
+        `\`policyContributions\` declares a participation the analysis cannot read as literals: ${site.text}`,
+      );
+    }
+    for (const declaration of reading.declarations) {
+      const point = policyPoints.get(declaration.point);
+      if (point === undefined) {
+        note(
+          'unowned-policy-point',
+          `${source.file}:${declaration.line}`,
+          `'${source.moduleId}' contributes '${declaration.id}' to policy point '${declaration.point}', which no manifest in the tree declares`,
+        );
+        continue;
+      }
+      const detail: DivergenceDetail = {
+        kind: 'policy-participant',
+        point: declaration.point,
+        combiner: point.combiner,
+        participantId: declaration.id,
+        position: null,
+        override: declaration.overrides ? 'declared' : null,
+      };
+      const subject = `${declaration.point}#${declaration.id}`;
+      const key = divergenceKeyOf({ kind: 'policy-participant', module: source.moduleId, subject, detail });
+      entries.push({
+        key,
+        kind: 'policy-participant',
+        module: source.moduleId,
+        subject,
+        owner: point.owner,
+        rung: 3,
+        detail,
+        reason: input.declaration.reasons[key] ?? '',
+      });
+    }
+  }
+
+  // `policy-participant-grant` (188, FR-016, D-295 item 5): the deployment lets
+  // an installed package take part in one point. From the declaration, like an
+  // omission, with the grant's own inline reason — never `reasons`.
+  const policyGrants = input.declaration.policyParticipantGrants ?? {};
+  const grantWhere = input.declarationPath ?? `backend/src/apps/${input.deployment}/divergence.ts`;
+  for (const pointId of Object.keys(policyGrants).sort()) {
+    for (const grant of policyGrants[pointId] ?? []) {
+      const point = policyPoints.get(pointId);
+      if (point === undefined) {
+        note('unowned-policy-point', grantWhere, `the grant to '${grant.moduleId}' names policy point '${pointId}', which no manifest in the tree declares`);
+        continue;
+      }
+      const tree = input.overlayModules.includes(grant.moduleId)
+        ? 'an overlay module of this deployment'
+        : (input.coreModules?.has(grant.moduleId) ?? false)
+          ? 'a core module'
+          : null;
+      if (tree !== null) {
+        note('policy-grant-not-a-package', grantWhere, `the grant for '${pointId}' names '${grant.moduleId}', which is ${tree}, not an installed package`);
+        continue;
+      }
+      const detail: DivergenceDetail = { kind: 'policy-participant-grant', point: pointId, packageName: grant.packageName };
+      entries.push({
+        key: divergenceKeyOf({ kind: 'policy-participant-grant', module: grant.moduleId, subject: pointId, detail }),
+        kind: 'policy-participant-grant',
+        module: grant.moduleId,
+        subject: pointId,
+        owner: point.owner,
+        rung: 3,
+        detail,
+        reason: grant.reason,
+      });
+    }
+  }
+
   // The omissions, from the declaration and from no seam at all. They are the
   // one kind the declaration supplies the population for, and it is D-101's
   // ruling that it does: the boot refuses an omission that is not declared, so
@@ -1801,9 +1933,11 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
   // FR-004, both directions. An omission and a form-override grant carry their
   // reason inline, so neither is `undeclared-divergence`; every other kind reads
   // the `reasons` map.
-  const derivedKeys = new Set(entries.map((entry) => entry.key));
+  // A policy grant's reason is inline too, and its key is **not** one `reasons`
+  // may answer (188 FR-016): a sentence keyed to it is the stale-reason finding.
+  const derivedKeys = new Set(entries.filter((entry) => entry.kind !== 'policy-participant-grant').map((entry) => entry.key));
   for (const entry of entries) {
-    if (entry.kind === 'omission' || entry.kind === 'form-override-grant') continue;
+    if (entry.kind === 'omission' || entry.kind === 'form-override-grant' || entry.kind === 'policy-participant-grant') continue;
     if (entry.reason.length === 0) {
       note(
         'undeclared-divergence',
@@ -1966,8 +2100,10 @@ function detailFor(
       throw new Error(`a seam site was classified as 'command-middleware': ${site.text}`);
     case 'form-override':
     case 'form-override-grant':
-      // No `ModuleContext` member is classified to either: they are built from
-      // the manifest's `formOverrides` and the declaration's grants.
+    case 'policy-participant':
+    case 'policy-participant-grant':
+      // No seam site reaches these: they are built from the manifest's
+      // `formOverrides` and `policyContributions`, and from the declaration's grants.
       throw new Error(`a seam site was classified as '${kind}': ${site.text}`);
   }
 }
@@ -2004,6 +2140,10 @@ export function describeEntry(entry: DivergenceEntry): string {
       return `'${entry.module}' overrides ${entry.detail.kind === 'form-override' ? entry.detail.kinds.join(', ') : ''} of '${entry.subject}', whose field set ${owner} owns`;
     case 'form-override-grant':
       return `this deployment lets the package '${entry.module}'${entry.detail.kind === 'form-override-grant' ? ` (${entry.detail.packageName})` : ''} override fields of '${entry.subject}', which ${owner} owns`;
+    case 'policy-participant':
+      return `'${entry.module}' takes part in the ${entry.detail.kind === 'policy-participant' ? `${entry.detail.combiner} ` : ''}policy point '${entry.detail.kind === 'policy-participant' ? entry.detail.point : entry.subject}', which ${owner} owns`;
+    case 'policy-participant-grant':
+      return `this deployment lets the package '${entry.module}'${entry.detail.kind === 'policy-participant-grant' ? ` (${entry.detail.packageName})` : ''} take part in the policy point '${entry.subject}', which ${owner} owns`;
   }
 }
 

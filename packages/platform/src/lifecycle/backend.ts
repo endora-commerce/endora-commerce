@@ -11,6 +11,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { CommandHookRegistry } from '../commands/hooks/registry.js';
 import type { FormRegistry } from '../kernel/forms/registry.js';
+import type { PolicyRegistry } from '../kernel/policies/registry.js';
 import type { CommandBus } from '../commands/command-bus.js';
 import { startCommandOutboxDrain } from '../commands/outbox/drain-worker.js';
 import { PostgresOutboxStore } from '../commands/outbox/store.js';
@@ -21,6 +22,7 @@ import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
 import {
   registerApiInterceptorAdminRoutes,
   registerCommandHookAdminRoutes,
+  registerPolicyPointAdminRoutes,
   registerCommandOutboxAdminRoutes,
   registerEffectiveFormsRoutes,
   registerLifecycleAdminRoutes,
@@ -76,6 +78,11 @@ export interface LifecycleCradle {
    * registered by both roots. Read only when the root registered it.
    */
   readonly formRegistry?: FormRegistry;
+  /**
+   * The composition's policy registry (`specs/188-policy-points/` WP-A),
+   * registered by both roots. Read only when the root registered it.
+   */
+  readonly policyRegistry?: PolicyRegistry;
   /** The subscriber-mode connection every root registers; read only when it is there. */
   readonly redisSubscriber?: Redis;
   /** The Command Bus every root registers; the outbox retry runs through it. */
@@ -190,6 +197,14 @@ export function registerModule(ctx: ModuleContext): void {
           registry: cradle.commandHookRegistry as CommandHookRegistry,
           requireAdmin: cradle.requireAdmin,
         });
+        // `specs/188-policy-points/` FR-015 — the policy-point plan, beside the
+        // hook plan, when the root registered the registry.
+        if ('policyRegistry' in cradle) {
+          registerPolicyPointAdminRoutes(app, {
+            registry: cradle.policyRegistry as PolicyRegistry,
+            requireAdmin: cradle.requireAdmin,
+          });
+        }
         // The outbox is the registry's afterCommit half: a composition that
         // wires no hooks writes no rows, so it serves no operator list either.
         registerCommandOutboxAdminRoutes(app, {

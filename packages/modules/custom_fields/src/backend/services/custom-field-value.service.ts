@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  CustomFieldCustomerDescription,
   CustomFieldInputSurface,
   CustomFieldValidationError as CustomFieldValidationErrorDto,
   SupportedEntityType,
@@ -155,44 +156,93 @@ export class CustomFieldValueService {
       );
     }
 
-    const defs = await this.definitions.listForEntity(entityType);
-    const open = defs.filter(
-      ({ definition }) =>
-        definition.audience === 'customer' &&
-        definition.valueType !== 'page_builder' &&
-        (definition.customerInput ?? []).includes(surface),
-    );
-    const openKeys = new Set(open.map(({ definition }) => definition.key));
-    const errors: CustomFieldValidationErrorDto[] = [];
-    for (const key of keys) {
-      if (!openKeys.has(key)) {
-        errors.push({ field: key, code: 'not_open_for_input', message: BUYER_MESSAGES.not_open_for_input });
-      }
-    }
+    const open = openOn(await this.definitions.listForEntity(entityType), surface);
+    const errors = notOpenRefusals(keys, open);
 
     const bag: Record<string, unknown> = {};
     for (const { definition, options } of open) {
       const key = definition.key;
       const given = Object.prototype.hasOwnProperty.call(supplied, key) ? supplied[key] : undefined;
-      const raw = typeof given === 'string' ? given.trim() : given;
-      if (isEmpty(raw)) {
-        if (definition.required) {
-          errors.push({ field: key, code: 'missing_required', message: BUYER_MESSAGES.missing_required });
-        }
-        continue;
-      }
-      if (definition.valueType === 'text' && typeof raw === 'string' && raw.length > CUSTOMER_INPUT_TEXT_MAX) {
-        errors.push({ field: key, code: 'out_of_range', message: BUYER_MESSAGES.out_of_range });
-        continue;
-      }
-      const result = coerce(definition.valueType, raw, options);
-      // `coerce`'s own sentence echoes the value; the buyer reads the code's.
-      if ('code' in result) errors.push({ field: key, code: result.code, message: BUYER_MESSAGES[result.code] });
-      else bag[key] = result.value;
+      const judged = judgeBuyerValue(definition, options, given);
+      if ('code' in judged) errors.push({ field: key, code: judged.code, message: BUYER_MESSAGES[judged.code] });
+      else if (!judged.empty) bag[key] = judged.value;
     }
 
     if (errors.length > 0) throw new CustomFieldValidationError(await this.worded(errors, language));
     return bag;
+  }
+
+  /**
+   * A BUYER's edit of an existing record's values on an account surface
+   * (`organization.account`). The rules of {@link validateForCustomerInput},
+   * applied to a patch merged into the stored bag: only the keys the patch
+   * names are judged — `required` included, so an open field the buyer left
+   * alone and every closed or internal field never block the save — and every
+   * other stored key is kept as it is. `currentBag` is copied, not mutated.
+   */
+  async validateAndMergeForCustomerInput(
+    entityType: SupportedEntityType,
+    currentBag: Record<string, unknown>,
+    patch: Record<string, unknown> | undefined,
+    surface: CustomFieldInputSurface,
+    language?: SupportedLanguage,
+  ): Promise<Record<string, unknown>> {
+    const supplied = patch ?? {};
+    const keys = Object.keys(supplied);
+    if (keys.length > CUSTOMER_INPUT_MAX_KEYS) {
+      throw new CustomFieldValidationError(
+        await this.worded([{ field: entityType, code: 'too_many_keys', message: BUYER_MESSAGES.too_many_keys }], language),
+      );
+    }
+    const merged: Record<string, unknown> = { ...currentBag };
+    if (keys.length === 0) return merged;
+
+    const open = openOn(await this.definitions.listForEntity(entityType), surface);
+    const errors = notOpenRefusals(keys, open);
+    for (const { definition, options } of open) {
+      const key = definition.key;
+      if (!Object.prototype.hasOwnProperty.call(supplied, key)) continue;
+      const judged = judgeBuyerValue(definition, options, supplied[key]);
+      if ('code' in judged) errors.push({ field: key, code: judged.code, message: BUYER_MESSAGES[judged.code] });
+      else if (judged.empty) delete merged[key];
+      else merged[key] = judged.value;
+    }
+
+    if (errors.length > 0) throw new CustomFieldValidationError(await this.worded(errors, language));
+    return merged;
+  }
+
+  /**
+   * A record's custom fields as its buyer reads them: the live
+   * `customer`-audience definitions except `page_builder`, in display order,
+   * labels and options in `language` with `labelDefault` as the fallback, the
+   * value `bag` holds (`null` when none) and whether the field is open on
+   * `surface`. An internal field — and so its value — is never answered.
+   */
+  async describeForCustomer(
+    entityType: SupportedEntityType,
+    bag: Record<string, unknown>,
+    surface: CustomFieldInputSurface,
+    language: string,
+  ): Promise<CustomFieldCustomerDescription[]> {
+    const fields: CustomFieldCustomerDescription[] = [];
+    for (const { definition, options } of await this.definitions.listForEntity(entityType)) {
+      if (definition.audience !== 'customer' || definition.valueType === 'page_builder') continue;
+      const stored = Object.prototype.hasOwnProperty.call(bag, definition.key) ? bag[definition.key] : undefined;
+      fields.push({
+        key: definition.key,
+        valueType: definition.valueType as CustomFieldCustomerDescription['valueType'],
+        required: definition.required,
+        label: definition.label?.[language] || definition.labelDefault,
+        options: [...options]
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map((option) => ({ value: option.value, label: option.label?.[language] || option.labelDefault })),
+        sortOrder: definition.sortOrder,
+        value: stored ?? null,
+        open: (definition.customerInput ?? []).includes(surface),
+      });
+    }
+    return fields.sort((a, b) => a.sortOrder - b.sortOrder);
   }
 
   /**
@@ -310,6 +360,49 @@ export function isEmpty(v: unknown): boolean {
 
 type CoerceOk = { value: unknown };
 type CoerceErr = { code: CustomFieldValidationErrorDto['code']; message: string };
+
+/**
+ * The definitions a BUYER may write on `surface`: live, `customer` audience,
+ * not `page_builder`, and `customerInput` naming the surface. The one openness
+ * rule of the registration and the account edit alike.
+ */
+function openOn(defs: CachedDefinition[], surface: CustomFieldInputSurface): CachedDefinition[] {
+  return defs.filter(
+    ({ definition }) =>
+      definition.audience === 'customer' &&
+      definition.valueType !== 'page_builder' &&
+      (definition.customerInput ?? []).includes(surface),
+  );
+}
+
+/** `not_open_for_input` for every supplied key that is not open — refused, never dropped. */
+function notOpenRefusals(keys: readonly string[], open: CachedDefinition[]): CustomFieldValidationErrorDto[] {
+  const openKeys = new Set(open.map(({ definition }) => definition.key));
+  return keys
+    .filter((key) => !openKeys.has(key))
+    .map((key) => ({ field: key, code: 'not_open_for_input' as const, message: BUYER_MESSAGES.not_open_for_input }));
+}
+
+/**
+ * One value a BUYER supplied for an open definition: a string is trimmed and a
+ * whitespace-only one is empty; an empty value is `missing_required` for a
+ * required field and `{ empty: true }` otherwise; text over 1 000 characters is
+ * `out_of_range`; anything else goes through {@link coerce}. The refusal carries
+ * only the code — the caller words it, since `coerce`'s sentence echoes the value.
+ */
+function judgeBuyerValue(
+  definition: CachedDefinition['definition'],
+  options: CachedDefinition['options'],
+  given: unknown,
+): { empty: true } | { empty: false; value: unknown } | { code: CustomFieldValidationErrorDto['code'] } {
+  const raw = typeof given === 'string' ? given.trim() : given;
+  if (isEmpty(raw)) return definition.required ? { code: 'missing_required' } : { empty: true };
+  if (definition.valueType === 'text' && typeof raw === 'string' && raw.length > CUSTOMER_INPUT_TEXT_MAX) {
+    return { code: 'out_of_range' };
+  }
+  const result = coerce(definition.valueType, raw, options);
+  return 'code' in result ? { code: result.code } : { empty: false, value: result.value };
+}
 
 /**
  * Validate + coerce one value by its declared type. Returns the stored value or a typed error.

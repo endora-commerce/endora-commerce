@@ -25,11 +25,15 @@ describe('CUSTOMER_ACCOUNT_FIELD_SET', () => {
     expect(CUSTOMER_ACCOUNT_FIELD_SET.fields.map((field) => field.key)).toEqual(['email', 'firstName', 'lastName']);
   });
 
-  it('invites no server-enforced kind: the erasure writes every field of the set (I-5, D-300.32)', () => {
-    // `customer_account.anonymized` writes the e-mail and both names, and an
-    // erasure must stay unrefusable (#2039), so no field may invite a rule.
-    const enforced = CUSTOMER_ACCOUNT_FIELD_SET.fields.filter((field) => field.accepts.some((kind) => SERVER_KINDS.has(kind)));
-    expect(enforced.map((field) => field.key)).toEqual([]);
+  it('invites validation and writePermission on every profile field, and no requiredWhen (T128, D-300.54)', () => {
+    // `customer_account.anonymized`, which writes the e-mail and both names,
+    // is declared an erasure by `customer_accounts` (constitution 4.7.0 XV),
+    // so no narrowed rule refuses it. Every other writer of these fields
+    // projects them, so they invite a rule. `requiredWhen` is not invited:
+    // core already requires all three.
+    for (const field of CUSTOMER_ACCOUNT_FIELD_SET.fields) {
+      expect(field.accepts.filter((kind) => SERVER_KINDS.has(kind)), field.key).toEqual(['validation', 'writePermission']);
+    }
   });
 
   it('never invites hidden on a field required on create', () => {

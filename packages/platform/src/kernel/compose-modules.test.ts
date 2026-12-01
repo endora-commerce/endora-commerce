@@ -1,4 +1,7 @@
+import { definePolicyPoint, toPolicyPointDeclaration } from '@endora-commerce/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { PolicyRegistry } from './policies/registry.js';
 import { CommandHookRegistry } from '../commands/hooks/registry.js';
 import { CommandMiddlewareOriginError } from '../commands/middleware/errors.js';
 import { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
@@ -575,5 +578,90 @@ describe('composeModules — command middleware (189 T015, FR-002, FR-034)', () 
         },
       ),
     ).toThrow(CommandMiddlewareOriginError);
+  });
+});
+
+/**
+ * `specs/188-policy-points/` T018 (FR-026, `contracts/admin-and-introspection.md`
+ * §3): the composer seals the policy registry before the boot phase, with the
+ * origin map it resolved, and logs `kernel.policies` once — every participant
+ * with its position, origin and whether a grant admitted it.
+ */
+describe('composeModules — policy points (188 T018)', () => {
+  const POINT = definePolicyPoint({
+    id: 'widgets.screening',
+    combiner: 'chain',
+    input: z.object({}),
+    verdict: z.object({ ok: z.boolean() }),
+    defaultReasonCodes: [],
+  });
+  const REASON = 'Refines the widget screening for this composition test.';
+
+  it('seals the registry with the resolved origins and logs kernel.policies once', () => {
+    const lines: { obj: unknown; msg: string }[] = [];
+    const log = { info: (obj: object, msg: string) => void lines.push({ obj, msg }), warn: () => undefined, error: () => undefined };
+    const registry = new PolicyRegistry();
+    composeModules(
+      [
+        { id: 'widgets', version: '1.0.0', registerModule: (ctx) => void ctx.policyPoint(POINT, { default: () => ({ ok: true }) }) },
+        {
+          id: 'vendor_rules',
+          version: '1.0.0',
+          installedPackage: true,
+          installedPackageName: '@vendor/rules',
+          registerModule: (ctx) => ctx.policyParticipants([{ id: 'refine', point: POINT, decide: (_i, p) => p }]),
+        },
+        {
+          id: 'acme_rules',
+          version: '1.0.0',
+          overlay: true,
+          registerModule: (ctx) => ctx.policyParticipants([{ id: 'refine', point: POINT, decide: (_i, p) => p }]),
+        },
+      ],
+      {
+        container: createRootContainer(),
+        eventBus: new EventBus(),
+        log,
+        policyRegistry: registry,
+        policies: {
+          policyPoints: [{ moduleId: 'widgets', ...toPolicyPointDeclaration(POINT) }],
+          policyContributions: ['vendor_rules', 'acme_rules'].map((moduleId) => ({
+            moduleId,
+            point: POINT.id,
+            id: 'refine',
+            reasonCodes: [],
+            reason: REASON,
+          })),
+          moduleDependencies: {},
+          policyParticipantGrants: { [POINT.id]: [{ moduleId: 'vendor_rules', packageName: '@vendor/rules', reason: REASON }] },
+        },
+      },
+    );
+    expect(registry.isSealed).toBe(true);
+    const boot = lines.filter((line) => line.msg === 'kernel.policies');
+    expect(boot).toEqual([
+      {
+        msg: 'kernel.policies',
+        obj: {
+          participants: [
+            { point: 'widgets.screening', module: 'widgets', participantId: 'default', position: 1, origin: 'core', granted: false },
+            { point: 'widgets.screening', module: 'vendor_rules', participantId: 'refine', position: 2, origin: 'package', granted: true },
+            { point: 'widgets.screening', module: 'acme_rules', participantId: 'refine', position: 3, origin: 'deployment', granted: false },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it('logs nothing when no module declares a point', () => {
+    const lines: string[] = [];
+    const log = { info: (_obj: object, msg: string) => void lines.push(msg), warn: () => undefined, error: () => undefined };
+    composeModules([{ id: 'widgets', version: '1.0.0', registerModule: () => undefined }], {
+      container: createRootContainer(),
+      eventBus: new EventBus(),
+      log,
+      policyRegistry: new PolicyRegistry(),
+    });
+    expect(lines).not.toContain('kernel.policies');
   });
 });

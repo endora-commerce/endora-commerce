@@ -206,6 +206,23 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openCommandOutbox.keywords',
       weight: 330,
     },
+    /**
+     * The policy-point screen (`specs/188-policy-points/` FR-015, XVI): every
+     * declared decision point and the modules taking part in it. Kernel-served,
+     * because a point spans its owner and every contributor. Gated on the code
+     * its plan route enforces.
+     */
+    {
+      id: 'open-policy-points',
+      labelKey: 'actions.openPolicyPoints.label',
+      descriptionKey: 'actions.openPolicyPoints.description',
+      icon: 'Scale',
+      targetRoute: '/platform/policy-points',
+      requiredPermission: 'platform.modules.read',
+      keywords: ['policy', 'rules', 'decision', 'moderation'],
+      keywordsKey: 'actions.openPolicyPoints.keywords',
+      weight: 340,
+    },
   ],
   permissions: [
     {

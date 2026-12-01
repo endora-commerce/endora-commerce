@@ -26,6 +26,9 @@ import type { CommandHookRegistry } from '../commands/hooks/registry.js';
 import type { CommandHookEntry } from '../commands/hooks/types.js';
 import type { RecordMergeRegistry } from './merge/registry.js';
 import type { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
+import type { AnyPolicyPointRef, PolicyPointRef } from '@endora-commerce/contracts';
+import type { PolicyRegistry } from './policies/registry.js';
+import type { PolicyEvaluator, PolicyParticipantEntry, PolicyPointOptions } from './policies/types.js';
 import type { CommandMiddlewareEntry } from '../commands/middleware/types.js';
 import type { EntityExtensionLoaderEntry } from './entity-extensions/loaders.js';
 import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry.js';
@@ -849,6 +852,11 @@ export interface ModuleContext {
    * set, and a field that accepts a server-enforced kind no writer writes
    * (`accepts-unenforceable`). Calling this after composition throws.
    *
+   * `erasures` names the owner's Commands that erase personal data for a
+   * legal or retention obligation (D-300.54, constitution 4.7.0 XV). They are
+   * never writers, so no narrowed rule refuses them; one also registered as a
+   * writer is refused (`erasure-is-writer`).
+   *
    * ```ts
    * ctx.fieldSets([
    *   { set: ORGANIZATION_FIELD_SET, writers: [
@@ -873,6 +881,48 @@ export interface ModuleContext {
    * ```
    */
   fieldFormats(entries: readonly FieldFormatRegistration[]): void;
+
+  /**
+   * Bind a policy point this module owns (`specs/188-policy-points/` FR-001,
+   * `contracts/policy-points-api.md` §2): the ref it publishes in
+   * `@endora-commerce/contracts`, listed in its manifest's `policyPoints`, with
+   * its default participant and, optionally, its invariants over the decision.
+   *
+   * Returns the evaluator the module calls — from a route, a subscriber, a
+   * worker or a boot hook, under a tenant context. Registration resolves
+   * nothing, and an evaluation before the composition sealed refuses.
+   * Composition refuses a point missing from the manifest, a point bound twice
+   * or declared by two modules, and a declared point never bound.
+   *
+   * ```ts
+   * const moderation = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
+   *   default: async (input) => ({ verdict: 'hold', reasonCode: 'mode_manual' }),
+   * });
+   * ```
+   */
+  policyPoint<I, V, D>(ref: PolicyPointRef<I, V, D>, options: PolicyPointOptions<I, V, D>): PolicyEvaluator<I, D>;
+
+  /**
+   * Participants this module contributes to other modules' policy points
+   * (FR-003): each decides from the input and this module's own data, and
+   * never writes — `CommandBus.run` and `EventBus.emit` refuse inside it.
+   *
+   * The module id is stamped here. Each entry needs a `policyContributions`
+   * declaration in the manifest with the same point and id; composition
+   * refuses either without the other. An installed third-party package takes
+   * part only in a point the deployment grants it in `divergence.ts`
+   * (`policyParticipantGrants`). Calling this after composition throws.
+   *
+   * ```ts
+   * ctx.policyParticipants([
+   *   { id: 'registry-confirmed', point: ORGANIZATION_POLICY_POINTS.moderation,
+   *     decide: (input) => ({ verdict: 'hold', reasonCode: 'registry_not_confirmed' }) },
+   * ]);
+   * ```
+   */
+  policyParticipants<const T extends readonly AnyPolicyPointRef[]>(
+    entries: { readonly [K in keyof T]: PolicyParticipantEntry<T[K]> },
+  ): void;
 
   /**
    * The explicit boot phase (FR-021). Runs once every module has registered,
@@ -971,6 +1021,12 @@ export interface ModuleContextOptions {
    * `fieldFormats` then refuse.
    */
   readonly formRegistry?: FormRegistry;
+  /**
+   * The composition's policy registry (`specs/188-policy-points/`). Absent in a
+   * root that composes no policy points; `policyPoint` and
+   * `policyParticipants` then refuse.
+   */
+  readonly policyRegistry?: PolicyRegistry;
   /**
    * Shared across every module of one composition, so a name registered twice
    * is caught naming both modules (T042). Absent for a hand-built context — a
@@ -1445,11 +1501,15 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
           `[kernel] module '${module.id}' registered a field set, but this composition root mounts no form registry.`,
         );
       }
-      // Rebuilt rather than spread, so nothing an entry carries besides its two
-      // fields reaches the registry.
+      // Rebuilt rather than spread, so nothing an entry carries besides its
+      // declared fields reaches the registry.
       formRegistry.registerFieldSets(
         module.id,
-        entries.map((entry) => ({ set: entry.set, writers: entry.writers })),
+        entries.map((entry) => ({
+          set: entry.set,
+          writers: entry.writers,
+          ...(entry.erasures === undefined ? {} : { erasures: entry.erasures }),
+        })),
       );
     },
 
@@ -1462,6 +1522,41 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
       formRegistry.registerFormats(
         module.id,
         entries.map((entry) => ({ id: entry.id, validate: entry.validate })),
+      );
+    },
+
+    policyPoint(ref, pointOptions) {
+      if (!options.policyRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' bound policy point '${ref.id}', but this composition root mounts no policy registry.`,
+        );
+      }
+      // Rebuilt rather than spread, so nothing but the two declared members reaches the registry.
+      return options.policyRegistry.definePoint(
+        module.id,
+        ref,
+        {
+          default: pointOptions.default,
+          ...(pointOptions.validate === undefined ? {} : { validate: pointOptions.validate }),
+        },
+        moduleLogger(module.id, log),
+      );
+    },
+
+    policyParticipants(entries) {
+      if (!options.policyRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' registered a policy participant, but this composition root mounts no policy registry.`,
+        );
+      }
+      // Rebuilt rather than spread, so nothing an entry carries besides its
+      // three fields — a `moduleId` in particular — reaches the registry.
+      options.policyRegistry.registerParticipants(
+        module.id,
+        (entries as readonly PolicyParticipantEntry[]).map(
+          (entry) => ({ id: entry.id, point: entry.point, decide: entry.decide }) as PolicyParticipantEntry,
+        ),
+        moduleLogger(module.id, log),
       );
     },
 

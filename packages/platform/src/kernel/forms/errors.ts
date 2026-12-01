@@ -18,6 +18,8 @@ export const FORM_COMPOSITION_CODES = [
   'writer-not-hookable',
   'rule-check-only-writer-hookable',
   'accepts-unenforceable',
+  /** An action the owner declares an erasure is also a writer of the set (field-rules.md §2, D-300.54). */
+  'erasure-is-writer',
   // Both sides.
   'unknown-field',
   'unknown-permission',

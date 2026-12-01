@@ -48,6 +48,11 @@ fieldSets(entries: readonly {
     /** Keys this writer can change; a field missing from every writer's list is not writable here. */
     readonly writes: readonly string[];
   }[];
+  /**
+   * D-300.54 (constitution 4.7.0 XV): the owner's erasures of the entity, never writers.
+   * Refused when also a writer of the set (`erasure-is-writer`).
+   */
+  readonly erasures?: readonly { readonly action: string; readonly objectType: string }[];
 }[]): void;
 ```
 
@@ -58,13 +63,14 @@ fieldSets(entries: readonly {
   `changedFields`), the projection derives `before` only for what it needs: the platform needs
   `changed` (for `writePermission`, D-300.4) — so `project` may instead return
   `{ after, changed: readonly string[] }`. One of `before` or `changed` is required on update.
-- **Every bus write of a field that accepts a server-enforced kind is a writer of it**
-  (constitution 4.6.0 XV, D-300.3). That is what XV needs. Two instruments hold it.
+- **Every bus write of a field that accepts a server-enforced kind is a writer of it, or a
+  declared erasure** (constitution 4.7.0 XV, D-300.3, D-300.54). That is what XV needs. Two
+  instruments hold it.
   `accepts-unenforceable` (`seal.ts`) refuses a server-enforced kind only when **no** registered
   writer lists the key, so it cannot see an unregistered Command. The owner's derived writer test
   (D-300.49) holds completeness: every action its sources hand the bus, and every published port
-  write on a caller's `EntityManager`, is a registered writer, ledgered, or listed as no write of
-  the set. A Command that
+  write on a caller's `EntityManager`, is a registered writer, ledgered, listed as no write of
+  the set, or a declared erasure. A Command that
   writes such a field and is not a declared hookable action is registered as a rule-check-only
   writer (D-300.27). In `organizations` this covers `organization.update`,
   `organization.merge.finalize` and `organization.personal.provision`. Bus writes of fields that
@@ -76,10 +82,23 @@ fieldSets(entries: readonly {
   says. It may return `{ after, changed }` to name what the actor chose, and only those keys meet
   `writePermission`. A writer whose other values are fixed by the system names only the derived
   ones (`organization.personal.provision` returns `changed: ['name']`, D-300.31).
-- **The only writes held to nothing are outside the bus**, and they write only fixed values. An
-  erasure (the personal organisation's anonymisation) is one, and it must stay unrefusable. It is
-  outside the bus only through a standing XIII deviation (#2039). Moving it onto the bus needs a
-  decision first, carried on #2039 (D-300.32).
+- **A bus write held to nothing is a declared erasure** (constitution 4.7.0 XV, D-300.54). An
+  erasure is a Command that the module owning the entity declares as removing or overwriting
+  personal data to meet a legal or retention obligation. Narrowed validation, `requiredWhen` and
+  `writePermission` never refuse it, and it stays a Command Bus write, audited under XIII. The
+  owner declares it in its own registration, `erasures: [ref]`, so only the owner can exempt a
+  write of its record (`foreign-field-set-registration`). An erasure is never a writer: the seal
+  refuses an action listed in both (`erasure-is-writer`), because the rule would then refuse it.
+  It is admitted beside a server-enforced kind, and it does not count as a writer for
+  `accepts-unenforceable`. The owner's derived writer test (D-300.49) lists it in a fourth class,
+  "erasure", with the keys it writes and why it is one.
+  `customer_accounts` declares `customer_account.anonymized`, the retention sweep's scrub, an
+  erasure (T128). Its profile fields therefore invite `validation` and `writePermission`.
+- **The only other writes held to nothing are outside the bus**, and they write only fixed
+  values. The personal organisation's anonymisation is one, and it must stay unrefusable. It is
+  outside the bus only through a standing XIII deviation (#2039). When it moves onto the bus, it
+  becomes an `organizations` erasure declared as above, and D-300.32's "outside the bus" reading
+  is retired (T134).
 - **System values.** A field declaration MAY list `systemValues`, the fixed values its owner's
   system paths write (`vatStatus: ['vat_exempt']` on the organization set). `FormRegistry.seal`
   checks each against the merged tightenings, with the same `violationsOf` as §5. A tightening that
