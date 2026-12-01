@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
@@ -23,6 +24,8 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
  * - exactly one `customer_account.organization_changed.v1`, carrying the source;
  * - the person's session survives and their next authenticated request
  *   resolves the branch;
+ * - the old Organization's basket stays as it was: the move writes the
+ *   account row alone, and the basket is the Organization's;
  * - the company's last administrator is refused and nothing is written.
  */
 describe('membershipPort from a worker (191 T021)', () => {
@@ -73,6 +76,19 @@ describe('membershipPort from a worker (191 T021)', () => {
     await account(company.id, 'administrator');
     const mover = await account(company.id, 'member');
     const session = await sessions.createSession({ kind: 'customer', customerAccountId: mover.id });
+    const basket = randomUUID();
+    const sql = <T extends object[]>(query: string, params: unknown[]) => h.em().fork().getConnection().execute(query, params) as Promise<T>;
+    await sql(
+      `insert into "carts" ("id","organization_id","status","approval_status","last_activity_at","version","created_at","updated_at")
+       values (?, ?, 'active', 'not_required', now(), 1, now(), now())`,
+      [basket, company.id],
+    );
+    const basketRow = () =>
+      sql<Array<{ organization_id: string; status: string; version: number; updated_at: Date }>>(
+        `select "organization_id", "status", "version", "updated_at" from "carts" where "id" = ?`,
+        [basket],
+      );
+    const basketBefore = await basketRow();
     const announced: CustomerAccountOrganizationChangedEvent[] = [];
     const off = h.eventBus.on(CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT, (payload) => {
       if ((payload as CustomerAccountOrganizationChangedEvent).customerAccountId === mover.id) {
@@ -101,6 +117,9 @@ describe('membershipPort from a worker (191 T021)', () => {
 
       expect(announced).toHaveLength(1);
       expect(announced[0]).toMatchObject({ source: 'integration', fromOrganizationId: company.id, toOrganizationId: branch.id });
+      // FR-009 — the old Organization's basket stays, untouched.
+      expect(await basketRow()).toEqual(basketBefore);
+      expect(basketBefore[0]).toMatchObject({ organization_id: company.id, status: 'active', version: 1 });
     } finally {
       off();
     }

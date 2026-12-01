@@ -1,18 +1,30 @@
+import { asValue, type AwilixContainer } from 'awilix';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
   ERROR_CODES,
+  ORGANIZATION_HOOKABLE_ACTIONS,
+  defineModuleErrorCodes,
   ORGANIZATION_JOIN_REQUEST_DECIDED_EVENT,
   type CustomerAccountCommandPort,
   type MembershipPort,
   type OrganizationJoinRequestDecidedEvent,
   type OrganizationJoinRequestPort,
 } from '@endora-commerce/contracts';
-import { AuditLogEntry, enterSystemScope, hashPassword } from '@endora-commerce/platform/kernel';
+import { CommandBus, CommandHookRefusal } from '@endora-commerce/platform/commands';
+import { AuditLogEntry, enterSystemScope, hashPassword, type AuditPort } from '@endora-commerce/platform/kernel';
+import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import { manifest as customerAccountsManifest } from '../../../../packages/modules/customer_accounts/src/manifest.js';
+import { manifest as organizationsManifest } from '../../../../packages/modules/organizations/src/manifest.js';
+
+/** The hook module, as a deployment's overlay would register it. */
+const VETO_MODULE = 'join_request_veto_fixture';
+const VETO = defineModuleErrorCodes(['JOIN_REQUEST_VETO_FIXTURE_REFUSED']);
 
 /**
  * `specs/191-membership-join-requests/` WP-2 over a real database — the storage
@@ -307,6 +319,73 @@ describe('organization join requests (191 WP-2)', () => {
     const written = await entries(request.id);
     expect(written.at(-1)?.stateAfter).toMatchObject({ placement: 'branch' });
     expect(JSON.stringify(written.map((entry) => [entry.stateBefore, entry.stateAfter]))).not.toContain(branch.id);
+  });
+
+  /**
+   * T056b — a `beforeCommit` veto on `organization.join_request.approve`, and
+   * one on its child `customer_account.organization.change`, each roll the
+   * whole approval back: the request `pending` at its version, the account in
+   * its personal Organization, no entry of either action, no outbox row of the
+   * `afterCommit` hook, no decided event. The composition's `commandBus` is a
+   * bus over the same ORM, audit log and event bus whose sealed registry holds
+   * the fixture hook module; the port resolves it per call.
+   */
+  describe.each([
+    ['organization.join_request.approve', ORGANIZATION_HOOKABLE_ACTIONS.joinRequestApprove],
+    ['customer_account.organization.change', CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.changeOrganization],
+  ] as const)('a beforeCommit veto on %s', (_label, vetoed) => {
+    it('leaves nothing written, recorded, queued or announced', async () => {
+      const { company } = await companyWithBranch();
+      const account = await registrant();
+      const request = await asSystem(() => port.requestToJoin({ customerAccountId: account.id, organizationId: company.id }));
+      const [home] = await sql<Array<{ organization_id: string }>>(`select "organization_id" from "customer_accounts" where "id" = ?`, [account.id]);
+      const before = await h.em().fork().count(AuditLogEntry, { objectId: { $in: [request.id, account.id] } });
+
+      const hooks = sealedCommandHookRegistry({
+        hookableActions: [
+          ...(organizationsManifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'organizations', ...declaration })),
+          ...(customerAccountsManifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'customer_accounts', ...declaration })),
+        ],
+        moduleDependencies: { [VETO_MODULE]: ['organizations', 'customer_accounts'] },
+        hooks: [
+          {
+            moduleId: VETO_MODULE,
+            entries: [
+              {
+                id: 'refuse',
+                on: vetoed,
+                phase: 'beforeCommit',
+                handler: async () => {
+                  throw new CommandHookRefusal(409, VETO.JOIN_REQUEST_VETO_FIXTURE_REFUSED, 'Not this one.');
+                },
+              },
+              { id: 'notice', on: ORGANIZATION_HOOKABLE_ACTIONS.joinRequestApprove, phase: 'afterCommit', handler: async () => undefined },
+            ],
+          },
+        ],
+      });
+      const container = h.container as unknown as AwilixContainer<{ commandBus: CommandBus; auditLogService: AuditPort }>;
+      const original = container.registrations['commandBus']!;
+      container.register({ commandBus: asValue(new CommandBus(h.orm, container.cradle.auditLogService, h.eventBus, { hooks })) });
+      const decided: unknown[] = [];
+      const off = h.eventBus.on(ORGANIZATION_JOIN_REQUEST_DECIDED_EVENT as never, (payload: unknown) => {
+        if ((payload as OrganizationJoinRequestDecidedEvent).requestId === request.id) decided.push(payload);
+      });
+      try {
+        await expect(asSystem(() => port.approve({ requestId: request.id, expectedVersion: 1 }))).rejects.toMatchObject({
+          statusCode: 409,
+          code: VETO.JOIN_REQUEST_VETO_FIXTURE_REFUSED,
+        });
+      } finally {
+        container.register({ commandBus: original });
+        off();
+      }
+      expect(await asSystem(() => port.findOpenForAccount(account.id))).toMatchObject({ id: request.id, state: 'pending', version: 1 });
+      expect(await sql(`select "organization_id" from "customer_accounts" where "id" = ?`, [account.id])).toEqual([home]);
+      expect(await h.em().fork().count(AuditLogEntry, { objectId: { $in: [request.id, account.id] } })).toBe(before);
+      expect(await sql(`select 1 from "command_outbox" where "object_id" in (?, ?)`, [request.id, account.id])).toEqual([]);
+      expect(decided).toEqual([]);
+    });
   });
 
   it('refuses a blocked branch with placement_not_active, leaving the request pending at its version; a placement outside the tree is 404', async () => {
