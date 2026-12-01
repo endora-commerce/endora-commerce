@@ -109,6 +109,14 @@ describe('the rich-text editors\' copy is the host\'s (#1680)', () => {
     expect(untranslated(host)).toEqual([]);
   });
 
+  it('the rich-text editor itself is a text box named by the host\'s text', async () => {
+    const host = await mount(<RichContentEditorField value={null} onChange={() => undefined} />);
+    const box = host.querySelector<HTMLElement>('.ProseMirror');
+    expect(box?.getAttribute('role')).toBe('textbox');
+    expect(box?.getAttribute('aria-label')).toBe('«richText.editor»');
+    expect(box?.getAttribute('aria-multiline')).toBe('true');
+  });
+
   it('the rich-text editor shown read-only, with no content', async () => {
     const host = await mount(<RichContentEditorField value={null} onChange={() => undefined} readOnly />);
     expect(host.textContent).toContain('«richText.empty»');

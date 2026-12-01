@@ -11,7 +11,9 @@
  *   override applied — label, help and placeholder (code keys from the
  *   declaring module's bundle, operator text in the reader's language), hidden,
  *   read-only, `visibleWhen`, a replacing control — and the slot fields of
- *   present modules the operator may see, at their anchors;
+ *   present modules the operator may see, at their anchors, with the operator
+ *   layer's slot rows (`forms[].slots`: label, help, hidden, position) applied
+ *   (D-300.17);
  * - **client rules** over the server's held set, before the round trip;
  * - a **submission**: `{ core, extensions }`, which the host merges into the
  *   body it already sends — slots fold into the host's one request and take no
@@ -188,6 +190,14 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   /** The whole form is read-only for this operator. */
   readonly readOnly?: boolean;
   /**
+   * Every slot field is read-only, while the host's own fields follow
+   * `readOnly` — for a host whose slot values are written at one level of its
+   * record alone (the product editor below Global,
+   * `specs/193-admin-form-extensions/` FR-127), or whose read of them has not
+   * answered. A read-only slot is never submitted.
+   */
+  readonly slotsReadOnly?: boolean;
+  /**
    * The host's read of the slot values failed (`extensions` still `null`). In
    * inline mode each slot then says it could not be loaded, offers no Edit,
    * and is not loading — never an empty value an Edit could overwrite a
@@ -237,6 +247,12 @@ export interface DeclaredFormController {
   /** Map a refused save onto the fields. `false` when the error is not one the form can place. */
   applyError(error: unknown): boolean;
   clearErrors(): void;
+  /**
+   * Drops every staged slot value and its error, so the slots show the host
+   * read's values again — the host's Discard, or a context switch whose guard
+   * the operator answered with Discard.
+   */
+  discardSlots(): void;
   /** @internal — read by `DeclaredFormSection`. */
   readonly sections: readonly FormLayoutSection[];
   /** @internal */
@@ -444,7 +460,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     return options.readOnly === true || effectiveOf.get(key)?.readOnly === true || (permission !== undefined && !hasPermission(permission));
   };
   const slotReadOnly = (slot: OwnedFieldContribution): boolean =>
-    options.readOnly === true || (slot.writePermission !== undefined && !hasPermission(slot.writePermission));
+    options.readOnly === true ||
+    options.slotsReadOnly === true ||
+    (slot.writePermission !== undefined && !hasPermission(slot.writePermission));
 
   // --- writes ---------------------------------------------------------------------
   const masked = (key: string, next: unknown): unknown => {
@@ -536,7 +554,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     // Never another language's text (FR-092): without the reader's, the host's own.
     return text.text[language];
   };
-  const slotLabel = (slot: OwnedFieldContribution): string => t(slot.module, slot.labelKey);
+  // D-300.17: an operator row on a slot key replaces its label and help in the
+  // reader's language; without it, the contribution's own from its bundle.
+  const slotOverrideOf = (slot: OwnedFieldContribution) => effective?.slots?.find((row) => row.key === wireOf(slot));
+  const slotLabel = (slot: OwnedFieldContribution): string => textOf(slotOverrideOf(slot)?.label) ?? t(slot.module, slot.labelKey);
+  const slotHelp = (slot: OwnedFieldContribution): string | undefined =>
+    textOf(slotOverrideOf(slot)?.help) ?? (slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey));
 
   // --- the submission, the rules, the errors ------------------------------------
   const submission = (): DeclaredFormSubmission =>
@@ -662,7 +685,7 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           recordId={options.recordId ?? null}
           slot={slot}
           label={slotLabel(slot)}
-          help={slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey)}
+          help={slotHelp(slot)}
           value={own(slotValues, key)}
           readOnly={slotReadOnly(slot)}
           error={errors[key]}
@@ -724,6 +747,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     check,
     applyError,
     clearErrors: () => setErrors({}),
+    discardSlots: () => {
+      setStaged({});
+      const wires = new Set(formSlots.map(wireOf));
+      for (const wire of wires) touched.current.delete(wire);
+      setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !wires.has(key))));
+    },
     sections,
     renderItem,
   };

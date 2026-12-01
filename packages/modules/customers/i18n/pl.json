@@ -36,6 +36,8 @@
   "detail.actionError": "Nie udało się wykonać akcji.",
   "detail.info.title": "Informacje o koncie",
   "detail.details.title": "Dodatkowe informacje",
+  "detail.details.extensionsKeyTaken": "Pole klienta ma klucz „extensions”, więc tych pól nie można tu zapisać.",
+  "detail.details.extensionsKeyTakenLink": "Jak to naprawić",
   "detail.field.email": "E-mail",
   "detail.field.created": "Utworzono",
   "detail.field.group": "Grupa klientów",

@@ -8,10 +8,18 @@ import { gateCommands, readWorkflowJobs, type WorkflowJob } from '../../helpers/
 
 /**
  * `.github/workflows/publish-docs.yml` publishes the documentation site from
- * `master`, after an approval, onto a host where a reader never sees half of a
- * build (129 T046b; the GitLab `publish:docs` job it ports is held by
+ * the release tag, after an approval, onto a host where a reader never sees
+ * half of a build (129 T046b; the GitLab `publish:docs` job it ports is held by
  * `docs-publication.test.ts`, whose contract is
  * `specs/133-docs-site-publication/contracts/publication-pipeline.md`).
+ *
+ * ## Why the tag and not `master`
+ *
+ * The live site is the latest release, so the version the navbar shows and the
+ * pages under it describe the same tree. A push to `master` used to start a run
+ * the owner then left waiting or cancelled for every merge but the release's;
+ * the trigger now says what the approvals already did. The site lags `master`
+ * between releases, deliberately.
  *
  * ## Why it is held as tightly as `demo.yml`
  *
@@ -22,6 +30,8 @@ import { gateCommands, readWorkflowJobs, type WorkflowJob } from '../../helpers/
  *
  *   * a pull-request, pull-request-target or workflow-run trigger runs, or can
  *     be steered by, a fork's code;
+ *   * a job that runs from a branch, or from a tag whose commit `master` does
+ *     not contain, publishes something no release describes;
  *   * a job that reads a secret without naming the `docs` environment escapes
  *     its branch policy and required reviewer;
  *   * an action pinned by tag runs whatever the tag points at on the day;
@@ -40,6 +50,8 @@ const WORKFLOW_PATH = join(REPO_ROOT, '.github/workflows/publish-docs.yml');
 const WORKFLOW = existsSync(WORKFLOW_PATH) ? readFileSync(WORKFLOW_PATH, 'utf8') : '';
 const BUILD_CHECK_PATH = join(REPO_ROOT, '.github/workflows/build-docs.yml');
 const BUILD_CHECK = existsSync(BUILD_CHECK_PATH) ? readFileSync(BUILD_CHECK_PATH, 'utf8') : '';
+const RELEASE_WORKFLOW_PATH = join(REPO_ROOT, '.github/workflows/release.yml');
+const RELEASE_WORKFLOW = existsSync(RELEASE_WORKFLOW_PATH) ? readFileSync(RELEASE_WORKFLOW_PATH, 'utf8') : '';
 const HOST_SCRIPT = readFileSync(join(REPO_ROOT, 'deploy/publish-docs.sh'), 'utf8');
 
 /** The file without its comment lines: the header names what it refuses. */
@@ -64,17 +76,6 @@ function topLevelBlock(source: string, key: string): readonly string[] {
     if (line.trim() !== '') block.push(line);
   }
   return block;
-}
-
-/** A trigger's `paths:` list under `on.<trigger>`, quotes dropped, in order. */
-function triggerPaths(source: string, trigger: string): readonly string[] {
-  const on = topLevelBlock(source, 'on').join('\n');
-  const block = new RegExp(`^ {2}${trigger}:\\s*\\n((?: {4}.*\\n?)*)`, 'm').exec(on)?.[1] ?? '';
-  const paths = /^ {4}paths:\s*\n((?: {6}.*\n?)*)/m.exec(block)?.[1] ?? '';
-  return paths
-    .split('\n')
-    .map((line) => /^ {6}- '?([^']+?)'?\s*$/.exec(line)?.[1])
-    .filter((entry): entry is string => entry !== undefined);
 }
 
 /** A job's steps, each as its own text, comment lines dropped. */
@@ -114,6 +115,7 @@ describe('the publication workflow exists and reads as a build and a deploy', ()
   it('parses two jobs: one builds, the other ships', () => {
     expect(WORKFLOW, '.github/workflows/publish-docs.yml does not exist').not.toBe('');
     expect(BUILD_CHECK, '.github/workflows/build-docs.yml does not exist').not.toBe('');
+    expect(RELEASE_WORKFLOW, '.github/workflows/release.yml does not exist').not.toBe('');
     expect(JOBS.map((job) => job.id)).toHaveLength(2);
     expect(BUILD, 'no job runs the docs build').toBeDefined();
     expect(DEPLOY, 'no job runs deploy/publish-docs.sh on the host').toBeDefined();
@@ -122,43 +124,76 @@ describe('the publication workflow exists and reads as a build and a deploy', ()
 });
 
 describe('when it runs', () => {
-  it('is triggered by a push to master and by a dispatch, and by nothing else', () => {
+  /** `on.push.tags`, quotes dropped, in order. */
+  function pushTags(source: string): readonly string[] {
+    const on = topLevelBlock(source, 'on').join('\n');
+    const push = /^ {2}push:\s*\n((?: {4}.*\n?)*)/m.exec(on)?.[1] ?? '';
+    const tags = /^ {4}tags:\s*\n((?: {6}.*\n?)*)/m.exec(push)?.[1] ?? '';
+    return tags
+      .split('\n')
+      .map((line) => /^ {6}- '?([^']+?)'?\s*$/.exec(line)?.[1])
+      .filter((entry): entry is string => entry !== undefined);
+  }
+
+  it('is triggered by a release-tag push and by a dispatch, and by nothing else', () => {
     const block = topLevelBlock(WORKFLOW, 'on');
     const triggers = block.flatMap((line) => /^ {2}([a-z_]+):/.exec(line)?.[1] ?? []);
     expect(triggers).toEqual(['push', 'workflow_dispatch']);
-    expect(block.join('\n')).toMatch(/^ {2}push:\s*\n {4}branches:\s*\[master\]\s*$/m);
-  });
-
-  it('names no pull-request, pull-request-target or workflow-run trigger anywhere', () => {
-    for (const trigger of ['pull_request', 'pull_request_target', 'workflow_run']) {
-      expect(CONFIGURATION, `\`${trigger}\` runs, or can be steered by, a fork's code`).not.toContain(
-        trigger,
-      );
-    }
-  });
-
-  it('publishes on exactly the inputs the PR-time build check judges', () => {
-    // The build check's own file is the one entry that differs: each workflow
-    // lists itself, as GitLab's `.docs-rules` listed `.gitlab-ci.yml`.
-    const check = triggerPaths(BUILD_CHECK, 'pull_request');
-    expect(check.length, 'build-docs.yml has no pull_request paths to compare').toBeGreaterThan(0);
-    expect(check).toContain('specs/133-docs-site-publication/url-inventory.txt');
-    const expected = check.map((entry) =>
-      entry === '.github/workflows/build-docs.yml' ? '.github/workflows/publish-docs.yml' : entry,
-    );
+    const push = /^ {2}push:\s*\n((?: {4}.*\n?)*)/m.exec(block.join('\n') + '\n')?.[1] ?? '';
+    const filters = push.split('\n').flatMap((line) => /^ {4}([a-z_-]+):/.exec(line)?.[1] ?? []);
     expect(
-      triggerPaths(WORKFLOW, 'push'),
-      'an input the build check judges but whose change does not publish leaves the live site ' +
-        'behind master; one that publishes but is never judged ships unverified.',
-    ).toEqual(expected);
+      filters,
+      'a branch or path filter publishes master between releases; the site is the latest release',
+    ).toEqual(['tags']);
   });
 
-  it('runs every job only on master, whatever ref a dispatch names', () => {
+  it('publishes on exactly the tag that cuts the GitHub release', () => {
+    // The live site equals the latest release: the same tag pattern
+    // `release.yml` keys the release page on, and no other.
+    const release = pushTags(RELEASE_WORKFLOW);
+    expect(release, 'release.yml names no tag pattern to compare').toEqual(['v[0-9]+.[0-9]+.[0-9]+']);
+    expect(pushTags(WORKFLOW)).toEqual(release);
+  });
+
+  it('takes no dispatch input: a manual run publishes the tag it was started from', () => {
+    // A `tag` input would put a second ref in the run — checked out by a step,
+    // validated by a step — beside `github.ref`, which the job guard and the
+    // environment's deployment rule both judge. One ref keeps them judging the
+    // same thing.
+    expect(CONFIGURATION).not.toMatch(/^\s+inputs:/m);
+    expect(CONFIGURATION).toMatch(/^ {2}workflow_dispatch:\s*$/m);
+  });
+
+  it('runs every job only on a release tag, whatever ref a dispatch names', () => {
     for (const job of JOBS) {
-      expect(configurationOf(job), `${job.id} can run from an unmerged branch`).toMatch(
-        /^ {4}if:\s*github\.ref == 'refs\/heads\/master'\s*$/m,
+      expect(configurationOf(job), `${job.id} can run from a branch`).toMatch(
+        /^ {4}if:\s*github\.ref_type == 'tag' && startsWith\(github\.ref, 'refs\/tags\/v'\)\s*$/m,
       );
     }
+  });
+
+  it('refuses, before it builds, a tag that is not vX.Y.Z or whose commit is not on master', () => {
+    const steps = stepsOf(BUILD!);
+    const checkout = steps.findIndex((step) => step.includes('actions/checkout@'));
+    expect(steps[checkout], 'the build job needs master in its clone to judge ancestry').toMatch(
+      /^ {10}fetch-depth:\s*0\s*$/m,
+    );
+    const guard = steps.findIndex(
+      (step) => step.includes('git merge-base --is-ancestor HEAD origin/master') && step.includes('exit 1'),
+    );
+    expect(guard, 'no step refuses a tag on an unmerged commit').toBeGreaterThan(checkout);
+    expect(steps[guard]).toContain('=~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]');
+    expect(steps[guard]).toContain('"$GITHUB_REF_NAME"');
+    const install = steps.findIndex((step) => step.includes('pnpm install'));
+    expect(guard, 'the refusal must come before any dependency runs').toBeLessThan(install);
+  });
+
+  it('says in its header what the owner sets on the `docs` environment', () => {
+    // The guard above is in the file the tag carries, so a tag pushed on an
+    // unmerged branch carries its own copy of it; the deployment rule and the
+    // required reviewer are the part no workflow file can rewrite.
+    expect(WORKFLOW).toMatch(/^# .*deployment tag rule `v\*`/m);
+    expect(WORKFLOW).not.toMatch(/^# .*deployment branch `master`/m);
   });
 
   it('never cancels a publication in flight', () => {

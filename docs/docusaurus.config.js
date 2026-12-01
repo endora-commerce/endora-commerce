@@ -5,7 +5,15 @@
 // to understand how to use a module and the system overall).
 
 const localesConfig = require('./locales.config.json');
+const { latestRelease, releaseUpgradeNotes } = require('./upgrade-notes.js');
 const { themes: prismThemes } = require('prism-react-renderer');
+
+// Read at build time, never written down: the release pages on disk, newest first, and the
+// version `@endora-commerce/platform` carries — on `master` the last release, because the release
+// pull request bumps it. The navbar's latest-release item and the hub page's list render from
+// these (`src/components/`), so no number in the site goes stale.
+const upgradeNotes = releaseUpgradeNotes();
+const latest = latestRelease(upgradeNotes);
 
 // Palenight is the theme Docusaurus already applied by default, in both colour modes; it is
 // kept, with the three token colours that miss WCAG 2.2 AA (4.5:1) on its own `#292d3e`
@@ -42,6 +50,11 @@ const config = {
   // module never 301-redirects to add a slash. Changing this later is a URL move that
   // carries a redirect obligation.
   trailingSlash: true,
+
+  customFields: {
+    latestRelease: latest,
+    releaseUpgradeNotes: upgradeNotes,
+  },
 
   onBrokenLinks: 'throw',
   onBrokenMarkdownLinks: 'warn',
@@ -139,6 +152,10 @@ const config = {
         style: 'dark',
         items: [
           { type: 'docSidebar', sidebarId: 'main', position: 'left', label: 'Docs' },
+          // `v<latest release>`, linking to that release's upgrade notes. A custom item
+          // (`src/theme/NavbarItem/ComponentTypes.tsx`) because a `label` here would be a
+          // translatable message id that changes every release.
+          { type: 'custom-latestRelease', position: 'right' },
           { type: 'localeDropdown', position: 'right' },
         ],
       },

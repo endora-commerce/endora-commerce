@@ -250,45 +250,55 @@ to the port 186 publishes.
 
 ## Phase 8: User Story 5 — off state, uninstall, deletion (P2)
 
-- [ ] T047 [US5] Add to `mod-acme-links` a `beforeCommit` hook on
+- [x] T047 [US5] Add to `mod-acme-links` a `beforeCommit` hook on
   `ORGANIZATION_HOOKABLE_ACTIONS.create` that persists the side row on the hook's `em` and calls
   `noteAuditChanges(['externalRef'])` (spec 176).
-- [ ] T048 [US5] Failing-first integration test
+  *Note:* `mod-acme-links` was superseded here by the reference overlay module `example_erp_keys` (#1856, spec 190 US8): `backend/src/apps/example/modules/example_erp_keys/hooks/fill-erp-key.ts` writes the side row through its own child Command on the create's transaction and calls `noteAuditChanges(['erpKey'])`.
+- [x] T048 [US5] Failing-first integration test
   `backend/test/integration/organizations/entity-extension-hook.test.ts`: create → side row in the same
   transaction, one audit entry with `extensions.acme_links.changedFields`; a throwing hook leaves no
   organization and no audit row; a read inside the same Command transaction sees the row through
   `include`.
-- [ ] T049 [US5] Off-state test `backend/test/integration/organizations/entity-extension-off-state.test.ts`:
+  *Note:* over `example_erp_keys` instead of `mod-acme-links`, in `backend/test/integration/overlay/example-erp-keys.test.ts` rather than a new file: the hook, the `changedFields` entry and the rollbacks were already there; the in-transaction read is the new describe *a read inside the Command transaction that wrote the side row*. It reads through `entityExtensionReads.attach(…, em)` on the transaction's `em`, which sees the row; `organizationDetailsPort` does not, by design — it reads on a manager of its own (`emFactory()`, FR-054 "on the port's entity manager"), outside the Command's transaction, where neither the Organization nor its side row exists yet. The test pins both.
+- [x] T049 [US5] Off-state test `backend/test/integration/organizations/entity-extension-off-state.test.ts`:
   module switched off and platform-unavailable — hook skipped, rows kept, loader not called, key absent,
   `organizations` responses and audit rows byte-identical on / off / absent; switched on again — all
   back (`specs/conventions/module-activation.md` item 6).
-- [ ] T050 [US5] Lifecycle test: hard delete of an organization cascades its side row;
+  *Note:* over `example_erp_keys`, in the existing off-state describe of `backend/test/integration/overlay/example-erp-keys.test.ts`: hook and loader withdrawn and rows kept on both axes; the port's records, the four record reads, the admin `GET /api/v1/admin/organizations/:id` and every audit row of a create without the extension compared as strings on / deactivated / platform-unavailable; switched on again, the loader and the hook answer. Surface absence is `expectModuleAbsent` in the same describe.
+- [x] T050 [US5] Lifecycle test: hard delete of an organization cascades its side row;
   `module:uninstall acme_links --hard` drops only the module's own tables; `module:uninstall
   organizations` refused with `dependents-block` while `acme_links` is installed.
-- [ ] T051 [US5] Extend `backend/test/integration/db/schema-extension-preservation.test.ts` with one
+  *Note:* over `example_erp_keys`, in `backend/test/integration/_lifecycle/example-erp-keys-uninstall.integration.test.ts` (the hard uninstall was already there). `organizations` is `nonDeactivatable`, so its uninstall is refused with `non-deactivatable` (D-69) before the dependents check is reached; the test pins that, and proves the `dependents-block` FR-062 names — listing `example_erp_keys` — on the same registry with that lock removed.
+- [x] T051 [US5] Extend `backend/test/integration/db/schema-extension-preservation.test.ts` with one
   `preservation_<host>_links` side table per host after its creating migration, asserting a cascading
   FK at the end (FR-070, research R-16).
+  *Note:* every host of `ENTITY_EXTENSION_HOSTS` (derived, eleven tables since #2005 added the two note hosts), checked after every step rather than only at the end so a finding names the migration; walk in `backend/test/helpers/schema-extension-preservation.ts`, with a red proof over a host rebuild that drops with `cascade`.
 
 ---
 
 ## Phase 9: User Story 6 — convention, guide, constitution (P3) — Phase C, #1836
 
-- [ ] T052 [US6] `specs/conventions/module-migrations.md` item 4b: the side-table rule, once —
+- [x] T052 [US6] `specs/conventions/module-migrations.md` item 4b: the side-table rule, once —
   declaration, what `migrate` and boot check, tenancy table, writes through own Commands and 176 hooks,
   off and uninstall; cites `contracts/verification-rules.md`.
-- [ ] T053 [US6] **Blocked by #1856**: `docs/docs/architecture/side-table-extensions.md`, written for an
+  *Note:* item 4b written against the platform sources rather than the contracts alone. It also states the P1 exemption for a hard-uninstalled package (#1982, #2056), the 422 `COMMAND_EXTENSION_UNCLAIMED` a host write carrying `extensions.<id>` gets while the module is off, and the `adminReads` opt-in of `specs/193-admin-form-extensions/` FR-015.
+- [x] T053 [US6] **Blocked by #1856**: `docs/docs/architecture/side-table-extensions.md`, written for an
   instance author, every code block `verbatim-from` the reference overlay module's sources
   (`check:doc-snippets`); covers #1836's list including when to choose D1 over D2 and over custom
   fields; links the convention.
-- [ ] T054 [US6] Polish twin under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`
+  *Note:* #1856 closed; the page quotes `backend/src/apps/example/modules/example_erp_keys/` in eleven `verbatim-from` blocks, names the convention by path (the site has no link target outside `docs/`), and keeps CLI and caller calls in inline code so no block is unverified.
+- [x] T054 [US6] Polish twin under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`
   per `docs/docs/contributing/documentation-i18n.md`; `docs/sidebars.js` entry beside
   `architecture/schema-extensions`.
-- [ ] T055 [P] [US6] Edit `customisation-ladder.md` (D1 row: "declared in the manifest, checked at
+  *Note:* pinned with `docs:translations:pin`; the glossary in `docs/docs/contributing/translations.md` gains "side table → tabela poboczna", "host", "loader", and the PL D2 page's two "tabela boczna" are aligned to it.
+- [x] T055 [P] [US6] Edit `customisation-ladder.md` (D1 row: "declared in the manifest, checked at
   migrate and boot, readable through the host's read port"; the "Never a rung" paragraph's overlay
   sentence is spec 190's), `schema-extensions.md` (pointer to D1), `migrations.md` (the verifier step),
   each with its Polish twin.
+  *Note:* D1 row plus a "D1 is declared" paragraph; the "Never a rung" paragraph untouched; `migrations.md` gains *Declaring a side table on a core table*; the D2 page's *Serving the same key from a side table* heading gains an explicit anchor (both locales) so the PL guide's link to it resolves.
 - [ ] T056 [US6] Constitution I and XI sentences (FR-071), MINOR bump from the version found on `master`,
   Sync Impact Report; if spec 190's XV amendment merged first, chain from it (spec 178 R-A3).
+  *Note:* not done with T052 – T055: it chains after the constitution 4.7.0 PR #2055.
 
 ---
 

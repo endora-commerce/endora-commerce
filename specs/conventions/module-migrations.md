@@ -119,6 +119,97 @@ number", never pick a number, never edit an execution list.
    an instance and in this repository's `backend/src/apps/` alike — so R2 reads them, and no R2
    entry excuses one. So a new R2 write in this tree is also a broken `migrate` for every client
    until it is ledgered or repaired.
+4b. **A side table on an extensible host is declared, and the platform verifies it**
+   (`specs/187-side-table-extensions/`, D-294; rung D1 of the data ladder). A *side table* is a
+   table of your module whose primary key is exactly one column, and that column is a foreign key
+   to an extensible host's primary key. The extensible hosts are the custom-field host bindings
+   (`CUSTOM_FIELD_HOST_BINDINGS` in `@endora-commerce/contracts`; read the list there, D-100), each named
+   `<ownerModuleId>.<EntityClassName>` — `organizations.Organization`, `orders.Order`. The rules
+   are the same for a core module, an installed package and an overlay module. The origin appears
+   in messages and list rows only.
+
+   - **Declare it in the manifest**:
+     `extends: [{ entity: '<ownerModuleId>.<EntityClassName>', table: '<own table>' }]`. There are
+     at most 16 entries, and `table` is a lower-case identifier of at most 63 bytes. The host's
+     owner must be in your `dependencies` closure (item 4's edge), which also orders your
+     migration after the one that creates the host. The manifest-registry derivation refuses a
+     bad entry before anything opens (`EntityExtensionInvalidError`): `declaration-shape`,
+     `host-not-extensible` (the message lists the hosts), `host-not-a-dependency`,
+     `self-extension` (the host's own module keeps a 1:1 table as ordinary ownership and declares
+     nothing) and `duplicate-table` (the same table twice in one manifest, or declared by two
+     modules). Every `module:*` command, boot, `migrate` and `audit-packages` go through that
+     derivation.
+   - **Shape the entity as the host requires.** Every ORM initialisation checks it in
+     `discovery.afterDiscovered`, after D2's table-mapping rule. An entity of the declaring module
+     maps the table (`table-not-owned`). It has one primary-key property (`primary-key-not-single`),
+     of the host key's type, `uuid` (`primary-key-type-mismatch`). Its tenancy follows its host
+     (Principle XI), and it never carries a copy of a tenant key that could go stale when the host
+     moves (`tenancy-mismatch`, or `host-scope-not-offered`):
+
+     | Host classification | Hosts | The side entity is |
+     | --- | --- | --- |
+     | global, the tenant root | `organizations` | `@GlobalEntity()`, or `@OrgScoped()` whose tenant key is the primary-key property |
+     | global | `products`, `categories` | `@GlobalEntity()` |
+     | org | `orders`, `customer_accounts`, `quote_requests`, `crm_opportunities` | `@TransitivelyScoped('<HostClass>', '<pkProperty>')` |
+     | rule | `projects`, `tasks`, `project_comments` | `@RuleScoped()` |
+     | transitive | `crm_opportunity_comments` | none: `host-scope-not-offered`, so this host takes no side table |
+
+   - **Create it in your own migration**, with a foreign key from the primary-key column to the
+     host's `id`, `on delete cascade`. The foreign-schema guard reads `references` as no write
+     (R-15), so an installed package's or an overlay's migration passes it. One catalog query
+     then checks every declared table: the table exists (`table-missing`); a foreign key equal to
+     its primary key references the declared host's primary key (`foreign-key-missing`); and that
+     key cascades (`foreign-key-not-cascade`). `migrateUpVerified` runs the check inside the
+     migration transaction after D2's verifier, for `migrate up`, `migrate fresh` and lifecycle
+     `install`, and a finding rolls the whole run back. `composeApp` runs it read-only at boot,
+     after D2's boot check, and a finding stops the start. Every finding of a run is reported at
+     once (`EntityExtensionDriftError`). `table-missing` is waived only for a package whose
+     schema is gone by design: no registration row, and none of its migrations recorded.
+   - **An undeclared side table is reported.** The same query finds tables nobody declared. One
+     that a composed module's entity maps is `undeclared-entity-extension`: a `warn` line while
+     `ENTITY_EXTENSION_UNDECLARED_POLICY` (`packages/platform/src/db/entity-extension-verifier.ts`)
+     is `'warn'`, and a refusal once the constant becomes `'refuse'` in the following release
+     (OR-8). One that no composed module maps is `unowned-entity-extension`, which is always a
+     `warn`, because no author can fix residue by declaring it. A table the host's own module
+     maps is neither. `module:schema-extensions list` prints every side table as an
+     `entity-extension` row (`verified`, `violation:<rule>`, `undeclared` or `unowned`). The rows
+     are derived on each run and never written to the `schema_extensions` ledger, and `drop`
+     does not apply to side tables.
+   - **Writes are your module's own Commands** (Principle XIII). The platform offers no write path
+     into a side table. To create the side row in the same transaction as the host row, register
+     a `beforeCommit` hook (`specs/176-command-hooks-outbox/`) on the host's hookable action,
+     for example `ORGANIZATION_HOOKABLE_ACTIONS.create`. Inside it, run your own Command with
+     `ctx.run(…)`, which runs on the host Command's transaction, and report the field **names**
+     with `ctx.noteAuditChanges([...])`, never their values (`audit-state.md`). A refusal from
+     the hook rolls the host write back.
+   - **Reads go through the host's read port.** A declaring module may register one loader per
+     host with `ctx.entityExtensionLoaders([{ host, schema, load }])`. The registry refuses a loader
+     on an undeclared host (`loader-without-extension`), a second loader for the same host
+     (`duplicate-loader`) and a registration after the composition is sealed
+     (`registration-after-seal`). A consumer passes `include: ['extensions.<moduleId>']` to the
+     host's read port. The loader runs once per read, with the ids of the records the port already
+     authorised, on the port's entity manager, in the caller's tenant context, and it must not
+     widen scope (`withSystemScope`). Every value is parsed with `schema`, and a refused value is
+     `EntityExtensionLoaderOutputError`, a 500. A key that no composed module registered a loader
+     for is `422 ENTITY_EXTENSION_UNCLAIMED`. That depends on the build, never on presence. Serving
+     the key on the host's admin read as well (`adminReads: true`) is
+     `specs/193-admin-form-extensions/` FR-015's opt-in.
+   - **Off keeps the rows and withdraws everything else** (Principle XVII). While the module is
+     off, its loader is not called and the record carries no key for it (absent, not `null`),
+     its hooks do not run, and its routes and ports are gated as for any module. A host write
+     that carries `extensions.<moduleId>` input is refused `422 COMMAND_EXTENSION_UNCLAIMED`,
+     exactly as if the module were not installed. Switching it back on restores all of it. The
+     off-state test of `module-activation.md` item 6 covers the hook and the include.
+   - **Uninstall drops only your table.** `module:uninstall --hard` reverts your own migrations,
+     and your `down()` drops your own table. Nothing on the host changes, and the guard refuses
+     a `down()` that drops a table another module's entity maps. Uninstalling the host while you
+     are installed is refused with `dependents-block`. A hard delete of a host row cascades to its
+     side row, and a soft delete (`deleted_at`) leaves it.
+
+   `contracts/verification-rules.md`, `contracts/entity-extension-declaration.md` and
+   `contracts/extension-attributes-read-ports.md` of that spec are normative. The published guide
+   for instance authors is `docs/docs/architecture/side-table-extensions.md`, and
+   `backend/src/apps/example/modules/example_erp_keys/` is the reference module.
 5. **Renaming an applied migration class costs a database rebuild.** Since feature 072 there
    is no frozen name map and nothing in the repository forbids the rename — but
    `mikro_orm_migrations` stores the **class name**, so every database that already ran the

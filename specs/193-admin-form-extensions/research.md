@@ -2153,8 +2153,16 @@ yet.
 **Sequencing, and the owner's answer.** On #2039 the owner approved the carve-out in principle, to
 be drafted with the change that moves the organization scrub onto the bus. This draft does not
 reverse that answer. It is offered early only because the customer erasure is already on the bus.
-T127 asks the owner one question: take the text now, or with the scrub move as first said. Either
-way nothing merges until the owner signs (Governance step 4).
+T127 asked the owner one question: take the text now, or with the scrub move as first said.
+
+**The owner's approval (2026-11-29, recorded on #2039).** The owner approved the recommendation:
+- the erasure sentence as drafted below;
+- **and** the optional reversal sentence;
+- version 4.6.0 → 4.7.0 (MINOR);
+- timing: the release after 0.113.0.
+
+The amendment is on the branch `docs/constitution-4.7.0`, which merges after the 0.113.0 tag.
+T128 follows that merge.
 
 **Draft: constitution 4.6.0 → 4.7.0 (MINOR), Principle XV, the *Core forms* bullet.** After the
 sentence "A rule that narrows validation MUST be enforced on every write the Command Bus runs for
@@ -2194,8 +2202,14 @@ Templates requiring updates: none.
   `renameValueKey`. The owner approved an erasure carve-out only, so the draft covers erasure only.
   If the owner wants those covered too, the optional second sentence is: "A Command that restores a
   state this rule admitted, or moves stored values to a new key without changing them, is a
-  reversal and not a write of new values." That needs its own sign-off, and it is not proposed by
-  default.
+  reversal and not a write of new values." *The owner approved it on 2026-11-29, with the erasure
+  sentence.*
+  - **Its intended reading.** "A state this rule admitted" means a state the rule admitted when
+    that state was written, not one the rule as it now stands would admit. So an undo restores a
+    pre-state even if a rule tightened since would refuse it, and T128 and every later undo writer
+    apply it that way. D-300.43's re-validation of restored operator-layout content is a separate
+    check: it holds the operator layer's own presentation constraints (`set`'s validation), not a
+    narrowed field rule, and it does not change.
 - **After sign-off (T128).**
   - `customer_accounts` declares `customer_account.anonymized` an erasure, through a field-set
     registration entry `erasures: [ref]` that the seal accepts beside a server-enforced kind.
@@ -2537,16 +2551,22 @@ the three ledgered under that reason. Registering any of them as a rule-check-on
 
 **Measured.** `opportunity-field-set.ts` projects the create with no `changed`. On a create, the
 check then counts every non-empty written key as changed. `valueMode` accepts `writePermission`,
-and every create writes its default `computed`. So under a deployment's `writePermission` on
-`valueMode`, every create, the automatic one included, would answer `403`.
+and every create writes a value mode: its default `manual` (`OpportunityService.create`) when the
+request names none. So under a deployment's `writePermission` on `valueMode`, every operator create
+would answer `403`. (The automatic creation writes `computed`, but runs under the system actor, of
+whom no permission is asked, FR-043.)
 
 **Decision.** Ratified, as the WP-E4 agent was told. The create projection returns `changed` = the
-non-empty `CREATE_WRITES` minus `valueMode` when it equals its default `computed`, on D-300.31's
+non-empty `CREATE_WRITES` minus `valueMode` when it equals its default `manual`, on D-300.31's
 pattern: `changed` names what the actor chose. Writing the default is not a choice the permission
-guards, and choosing `manual` is. The derived title of an automatic create is likewise left out
+guards, and choosing `computed` is. The derived title of an automatic create is likewise left out
 (D-300.60). Validation still holds every written key (`touched = isCreate`). Tests:
 - a create with the default `valueMode` and without the permission code answers `201`;
-- a create setting `valueMode` to `manual` without the code answers `403`.
+- a create setting `valueMode` to `computed` without the code answers `403`.
+
+*Amended 2026-11-30.* This section and D-300.63 first named the default `computed`. The service's
+default is `manual`, which #2048 built against (`opportunity-field-set.ts`, `DEFAULT_VALUE_MODE`), so
+the text now says `manual`, and `computed` is the chosen value the permission guards.
 
 **Rejected.**
 - *A `requestedFields` hook-data member.* It would say exactly what the request named, at the cost

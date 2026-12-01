@@ -223,10 +223,11 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
     // Fastify wraps Zod validation errors from the Zod type provider — detect them via
     // the helper exposed by @fastify/type-provider-zod, then fall back to a plain ZodError.
     if (hasZodFastifySchemaValidationErrors(error)) {
+      const validation = withDecidedUnionEntries(error.validation);
       const envelope: ErrorEnvelope = {
         error: {
-          ...validationCode(error.validation),
-          details: error.validation.map((issue) => ({
+          ...validationCode(validation),
+          details: validation.map((issue) => ({
             path: issue.instancePath.replace(/^\//, '').replace(/\//g, '.'),
             issue: issue.message ?? 'invalid',
           })),
@@ -238,10 +239,11 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
     }
 
     if (error instanceof ZodError) {
+      const issues = withDecidedUnions(error.issues);
       const envelope: ErrorEnvelope = {
         error: {
-          ...validationCode(error.issues),
-          details: error.issues.map((issue: zodCore.$ZodIssue) => ({
+          ...validationCode(issues),
+          details: issues.map((issue: zodCore.$ZodIssue) => ({
             path: issue.path.map(String).join('.'),
             issue: issue.message,
           })),
@@ -581,6 +583,90 @@ async function localizeDetails(
       return { ...entry, message: hasUnfilledPlaceholder(message) ? entry['message'] : message };
     }),
   ) as Promise<ErrorEnvelope['error']['details']>;
+}
+
+/**
+ * Issue codes saying the input is not this shape at all, as opposed to a value
+ * of the right shape that fails a check (`too_big`, `custom`, a format).
+ */
+const SHAPE_MISMATCH_CODES = new Set([
+  'invalid_type',
+  'invalid_value',
+  'unrecognized_keys',
+  'invalid_union',
+  'invalid_key',
+  'invalid_element',
+]);
+
+interface BranchIssue {
+  readonly code: string;
+  readonly path: readonly PropertyKey[];
+  readonly message: string;
+  readonly [key: string]: unknown;
+}
+
+/**
+ * The issues of the one branch of a failed union whose shape the input has, or
+ * `null` when none or several qualify.
+ *
+ * A union reports `invalid_union`, at its own path, when every branch failed
+ * and none can be told apart as the one meant. Zod 4.3 told them apart by
+ * whether a branch's failure was a check (it went on) or a shape mismatch (it
+ * aborted); Zod 4.6 also aborts on an oversized array (it caps the array before
+ * reading its elements), so a request in the right shape with one line too
+ * many came back as `path: ''` instead of `lines`. Asking which branch failed
+ * only on values restores the answer clients read.
+ */
+function decidedUnionBranch(errors: unknown): readonly BranchIssue[] | null {
+  if (!Array.isArray(errors)) return null;
+  const matched = errors.filter(
+    (branch): branch is BranchIssue[] =>
+      Array.isArray(branch) &&
+      branch.length > 0 &&
+      branch.every(
+        (issue: unknown) =>
+          typeof issue === 'object' &&
+          issue !== null &&
+          typeof (issue as { code?: unknown }).code === 'string' &&
+          Array.isArray((issue as { path?: unknown }).path) &&
+          !SHAPE_MISMATCH_CODES.has((issue as { code: string }).code),
+      ),
+  );
+  return matched.length === 1 ? matched[0]! : null;
+}
+
+/** {@link decidedUnionBranch} over a `ZodError`'s issues: a decided union is replaced by its branch's issues. */
+function withDecidedUnions(issues: readonly zodCore.$ZodIssue[]): zodCore.$ZodIssue[] {
+  return issues.flatMap((issue) => {
+    if (issue.code !== 'invalid_union') return [issue];
+    const branch = decidedUnionBranch(issue.errors);
+    if (!branch) return [issue];
+    return withDecidedUnions(
+      branch.map((inner) => ({ ...inner, path: [...issue.path, ...inner.path] }) as unknown as zodCore.$ZodIssue),
+    );
+  });
+}
+
+/**
+ * {@link withDecidedUnions} over the type provider's wrapped issues, whose
+ * `instancePath` is the issue's path and whose `params` carry the rest of it.
+ */
+function withDecidedUnionEntries<T extends { keyword: string; instancePath: string; message?: string; params: object }>(
+  entries: readonly T[],
+): T[] {
+  return entries.flatMap((entry) => {
+    if (entry.keyword !== 'invalid_union') return [entry];
+    const branch = decidedUnionBranch((entry.params as { errors?: unknown }).errors);
+    if (!branch) return [entry];
+    const prefix = entry.instancePath.replace(/\/$/, '');
+    return withDecidedUnionEntries(
+      branch.map((inner) => {
+        const { code, path, message, ...rest } = inner;
+        const instancePath = `${prefix}/${path.map(String).join('/')}`;
+        return { ...entry, keyword: code, instancePath, schemaPath: `#${instancePath}/${code}`, message, params: rest };
+      }),
+    );
+  });
 }
 
 /**

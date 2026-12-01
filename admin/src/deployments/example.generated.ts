@@ -16,9 +16,11 @@
 import type { AdminRegistryEntry } from '../modules.generated.js';
 
 import { contributions as contributions0 } from '../../../backend/src/apps/example/modules/example_erp_keys/admin/index.js';
-import { contributions as contributions1 } from '../../../backend/src/apps/example/modules/overlay_notes_fixture/admin/index.js';
+import { contributions as contributions1 } from '../../../backend/src/apps/example/modules/form_extension_fixture/admin/index.js';
+import { contributions as contributions2 } from '../../../backend/src/apps/example/modules/overlay_notes_fixture/admin/index.js';
 
 export const DEPLOYMENT_ADMIN_CONTRIBUTIONS: readonly AdminRegistryEntry[] = [
   { moduleId: 'example_erp_keys', contributions: contributions0 },
-  { moduleId: 'overlay_notes_fixture', contributions: contributions1 },
+  { moduleId: 'form_extension_fixture', contributions: contributions1 },
+  { moduleId: 'overlay_notes_fixture', contributions: contributions2 },
 ];

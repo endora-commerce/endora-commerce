@@ -80,7 +80,81 @@ interface Bag {
 }
 
 const defOf = (schema: ZodSchemaLike): Def => schema._zod.def as Def;
-const bagOf = (schema: ZodSchemaLike): Bag => (schema._zod.bag ?? {}) as Bag;
+
+/** The part of a Zod 4 check's `_zod.def` the bounds are read from. */
+interface CheckDef {
+  readonly check?: string;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly length?: number;
+  readonly value?: unknown;
+  readonly inclusive?: boolean;
+  readonly format?: string;
+}
+
+/**
+ * The bounds and format a schema's checks declare, folded tighter-wins.
+ *
+ * Zod up to 4.5 wrote them into `_zod.bag` as each check attached; from 4.6 a
+ * first-party check no longer does, and the classic getters (`.minLength`,
+ * `.isInt`, …) fold `_zod.def.checks` instead. The fold here reads the checks
+ * and merges whatever the bag still carries, so the kit answers the same over
+ * either version — and over `zod/mini` schemas, which carry no getters.
+ */
+function bagOf(schema: ZodSchemaLike): Bag {
+  let minimum: number | undefined;
+  let maximum: number | undefined;
+  let format: string | undefined;
+  const atLeast = (value: unknown): void => {
+    if (typeof value === 'number') minimum = minimum === undefined ? value : Math.max(minimum, value);
+  };
+  const atMost = (value: unknown): void => {
+    if (typeof value === 'number') maximum = maximum === undefined ? value : Math.min(maximum, value);
+  };
+  const def = schema._zod.def as { readonly checks?: readonly ZodSchemaLike[] } & CheckDef;
+  // A format schema (`z.int()`, `z.email()`) is its own first check.
+  const checks: readonly CheckDef[] = [
+    ...(typeof def.check === 'string' ? [def] : []),
+    ...(def.checks ?? []).map((check) => check._zod.def as CheckDef),
+  ];
+  for (const check of checks) {
+    switch (check.check) {
+      case 'min_length':
+      case 'min_size':
+        atLeast(check.minimum);
+        break;
+      case 'max_length':
+      case 'max_size':
+        atMost(check.maximum);
+        break;
+      case 'length_equals':
+        atLeast(check.length);
+        atMost(check.length);
+        break;
+      case 'greater_than':
+        if (check.inclusive === true) atLeast(check.value);
+        break;
+      case 'less_than':
+        if (check.inclusive === true) atMost(check.value);
+        break;
+      case 'number_format':
+      case 'string_format':
+        format ??= check.format;
+        break;
+      default:
+        break;
+    }
+  }
+  const legacy = (schema._zod.bag ?? {}) as Bag;
+  atLeast(legacy.minimum);
+  atMost(legacy.maximum);
+  format ??= legacy.format;
+  return {
+    ...(minimum === undefined ? {} : { minimum }),
+    ...(maximum === undefined ? {} : { maximum }),
+    ...(format === undefined ? {} : { format }),
+  };
+}
 
 /** The wrappers that do not change what a value is. */
 const WRAPPERS = new Set(['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'nonoptional']);
@@ -255,7 +329,9 @@ function resolve(key: string, root: ZodSchemaLike): { readonly schema: ZodSchema
     const shape = def.type === 'object' ? def.shape : undefined;
     const child = shape && Object.prototype.hasOwnProperty.call(shape, segment) ? shape[segment] : undefined;
     if (!child) return null;
-    if (child._zod.optin === 'optional' || admitsNoValue(child)) optional = true;
+    // A key with a `.default()` / `.prefault()` may be left out of the input:
+    // Zod up to 4.5 marks it `optional`, from 4.6 `defaulted`.
+    if (child._zod.optin === 'optional' || child._zod.optin === 'defaulted' || admitsNoValue(child)) optional = true;
     current = unwrap(child);
   }
   // A key the schema refuses outright (`z.never()`, as a PATCH refusing a field
@@ -472,11 +548,21 @@ export interface SealedFormRegistryInput {
   readonly isPresent?: (moduleId: string) => boolean;
   readonly presenceVersion?: () => number;
   readonly operatorLayer?: () => FormLayoutOverrideSource | undefined;
+  /** The permission codes the composition declares — those a `writePermission` override may name. */
+  readonly permissionCodes?: readonly string[];
+  /** What a guarded field's write asks; without it a guarded write fails closed, as in a root with none. */
+  readonly permissionChecker?: NonNullable<ConstructorParameters<typeof FormRegistry>[0]>['permissionChecker'];
 }
 
 /** What a sealed registry answers a module's test: the operator layer's questions and the effective forms. */
 export interface SealedFormRegistry extends FormLayoutRegistry {
   effectiveForms(): Promise<{ readonly response: EffectiveFormsResponse; readonly etag: string }>;
+  /**
+   * The field-rule check the bus runs first in a writer's transaction, for a module's test that
+   * holds its writers to a deployment's tightened rules; `undefined` for an action no field set
+   * lists as a writer, or whose field sets carry no rule.
+   */
+  fieldRuleCheck: FormRegistry['fieldRuleCheck'];
 }
 
 /**
@@ -492,6 +578,7 @@ export function sealedFormRegistry(input: SealedFormRegistryInput): SealedFormRe
     ...(input.isPresent === undefined ? {} : { isPresent: input.isPresent }),
     ...(input.presenceVersion === undefined ? {} : { presenceVersion: input.presenceVersion }),
     ...(input.operatorLayer === undefined ? {} : { operatorLayer: input.operatorLayer }),
+    ...(input.permissionChecker === undefined ? {} : { permissionChecker: input.permissionChecker }),
   });
   for (const { moduleId, registration } of input.writers ?? []) registry.registerFieldSets(moduleId, [registration]);
   const moduleDependencies: Record<string, readonly string[]> = {};
@@ -503,7 +590,7 @@ export function sealedFormRegistry(input: SealedFormRegistryInput): SealedFormRe
     inputControls: [],
     hookableActions: input.hookableActions ?? [],
     moduleDependencies,
-    permissionCodes: [],
+    permissionCodes: [...(input.permissionCodes ?? [])],
     origins: input.origins,
     installedPackageNames: {},
   });

@@ -66,6 +66,16 @@ describe('expectFieldSetMatchesSchemas (193 T017, FR-003)', () => {
     ).not.toThrow();
   });
 
+  it('reads a key with a default as not required on create — Zod 4.6 marks it `defaulted`, not `optional`', () => {
+    const withDefault = create.extend({ active: z.boolean().default(true), kind: z.enum(['a', 'b']).prefault('a') });
+    expect(() => expectFieldSetMatchesSchemas(SET, { create: withDefault, update })).not.toThrow();
+  });
+
+  it('reads bounds folded from the checks, whichever order they are chained in', () => {
+    const reordered = create.extend({ name: z.string().max(255).min(1), size: z.int().max(99).min(0).optional() });
+    expect(() => expectFieldSetMatchesSchemas(SET, { create: reordered, update })).not.toThrow();
+  });
+
   it('refuses a call with no schema at all', () => {
     expect(failure(() => expectFieldSetMatchesSchemas(SET, {}))).toMatch(/create.*update/);
   });

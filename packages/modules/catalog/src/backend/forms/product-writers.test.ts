@@ -302,22 +302,12 @@ function walk(files: readonly string[] = [...sourcesUnder(BACKEND), ...sourcesUn
 }
 
 type ProductFieldKey = (typeof PRODUCT_FIELD_SET.fields)[number]['key'];
-const EVERY_KEY = PRODUCT_FIELD_SET.fields.map((field) => field.key);
 
 /**
  * 2. Unregistered writers of the field set, with the keys each writes and the work package that
  * registers it, or `foreign`. While a key is written here, it accepts presentation kinds only (I-5).
  */
 const LEDGERED: Readonly<Record<string, { readonly writes: readonly ProductFieldKey[]; readonly reason: string }>> = {
-  'product.duplicate': {
-    writes: EVERY_KEY,
-    reason: 'WP-P2 — copies every field at Global, each Channel and each Channel × language, and derives the urlKey; a scoped rule-check-only create writer (D-300.35)',
-  },
-  'product.scoped_values.copy_to_channels': {
-    writes: ['name', 'description', 'attributeValues.*', 'gallery', 'attachments'],
-    reason: 'WP-P2 — copies name, description, a text attribute and gallery/attachment texts to other channels; a scoped rule-check-only writer (D-300.35)',
-  },
-  'product.url_keys.update': { writes: ['urlKey'], reason: 'WP-P2 — writes urlKey at every scope; a scoped rule-check-only writer (D-300.35)' },
   'product.scopes.update': {
     writes: ['status', 'audience', 'window'],
     reason: 'WP-P3 — writes the Channel and Channel × language status and the channel audience and window; a scoped rule-check-only writer (D-300.36)',
@@ -342,13 +332,19 @@ const LEDGERED: Readonly<Record<string, { readonly writes: readonly ProductField
 };
 
 /**
- * Registered writers that write a key they cannot project yet: `ProductUpdateHookData.changedFields`
- * names `attributeValues` alone, so neither can say which member changed — until WP-P7 adds
- * `changedAttributeKeys` (D-300.35).
+ * Registered writers that write a key they do not project:
+ *
+ * - `ProductUpdateHookData.changedFields` names `attributeValues` alone, so neither the update nor
+ *   the bulk item can say which member changed — until WP-P7 adds `changedAttributeKeys` (D-300.35);
+ * - the duplicate (WP-P2) copies the gallery and the attachments, and the copy to channels copies a
+ *   gallery alt text or an attachment's texts: composites, which admit no tightening, so no rule
+ *   can bind them and neither projects them (D-300.35, `field-rules.md` §2).
  */
 const UNPROJECTED: Readonly<Record<string, readonly ProductFieldKey[]>> = {
   'product.update': ['attributeValues.*'],
   'product.bulk_update.item': ['attributeValues.*'],
+  'product.duplicate': ['gallery', 'attachments'],
+  'product.scoped_values.copy_to_channels': ['gallery', 'attachments'],
 };
 
 /** 3. Commands that write no field of the product field set, each with why. */

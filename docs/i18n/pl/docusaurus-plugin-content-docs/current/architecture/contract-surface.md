@@ -79,7 +79,7 @@ wywołanie i nowe. Usunięcie przychodzi w późniejszym wydaniu, nigdy w tym sa
 
 Poprawka bezpieczeństwa albo wymuszona zmiana zależności może wyjątkowo złamać element bez wydania
 wycofującego. Dzieje się to tylko na podstawie zapisanej decyzji właściciela i **zawsze z notą
-aktualizacyjną**: [noty aktualizacyjne](../upgrading-an-instance.md) tego wydania mają sekcję, która
+aktualizacyjną**: [noty aktualizacyjne](../upgrading-an-instance.md#release-upgrade-notes) tego wydania mają sekcję, która
 podaje element, decyzję i to, co twoja instancja musi zrobić. Czytaj noty aktualizacyjne przed każdą
 aktualizacją; to w tej sekcji ogłaszana jest taka zmiana.
 

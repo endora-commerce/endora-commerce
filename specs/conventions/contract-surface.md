@@ -105,10 +105,10 @@ The one exception to the deprecation release. A break that cannot wait a release
 a forced dependency change — ships without one when, **in the same merge request**:
 
 1. the owner has ruled it, with a `D-nnn` number;
-2. the upgrade note for the release that carries it (`docs/docs/upgrading-an-instance.md` and its
-   Polish translation) has a section with an explicit `{#anchor}` naming the entry's symbol, the
-   D-number and what an instance must do — the note replaces the warning the skipped release would
-   have given;
+2. the upgrade notes for the release that carries it (that release's page,
+   `docs/docs/upgrading-an-instance/<version>.md`, and its Polish translation) have a section with
+   an explicit `{#anchor}` naming the entry's symbol, the D-number and what an instance must do —
+   the note replaces the warning the skipped release would have given;
 3. the sanctioned-break ledger, `backend/scripts/ledgers/contract-surface-breaks.ts`, has an entry
    keyed by the entry id: the base release it breaks against, the one finding kind it licenses, the
    D-number, the anchor and why it cannot wait.

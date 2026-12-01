@@ -139,7 +139,9 @@ const SUBJECTS: readonly Subject[] = [
     // Issue #1804 — the definition editor's own routes. Creating is a write and
     // nothing else, so `/new` is gated on the code the create call enforces;
     // `/:id` opens for a reader, who sees the field without being offered it.
-    routes: ['/custom-fields', '/custom-fields/new', '/custom-fields/:id'],
+    // `specs/193-admin-form-extensions/` FR-096 adds the operator form layout's
+    // list and editor, both read under the list's code.
+    routes: ['/custom-fields', '/custom-fields/new', '/custom-fields/:id', '/custom-fields/forms', '/custom-fields/forms/:formId'],
     routePermissions: { '/custom-fields/new': 'custom_fields:write' },
     retiredSharedKey: 'appShell.nav.customFields',
   },
@@ -453,7 +455,7 @@ describe('the surfaces neither module contributes, derived from the contribution
     expect(contributions.zones ?? []).toEqual([]);
   });
 
-  it('assets_library advertises one palette action, and custom_fields advertises two', async () => {
+  it('assets_library advertises one palette action, and custom_fields advertises three', async () => {
     // The other half of Ruling 1, read off the **manifests**. It is asserted
     // here as a fact about the declaration and driven for real in
     // `backend/test/integration/_admin_surfaces/batch-nine-palette-off-state.test.ts`,
@@ -472,14 +474,17 @@ describe('the surfaces neither module contributes, derived from the contribution
       readFileSync(resolve(process.cwd(), '../packages/modules/assets_library/i18n/en.json'), 'utf8'),
     ) as Record<string, string>;
     expect(bundle['actions.openLibrary.label']).toBe('Assets library');
-    // Issue #1804 adds *New custom field*, aimed at the create page's static route.
+    // Issue #1804 adds *New custom field*, aimed at the create page's static route;
+    // `specs/193-admin-form-extensions/` FR-096 adds *Form layout*.
     expect((customFields.actions ?? []).map((action) => action.id)).toEqual([
       'open-custom-fields',
       'new-custom-field',
+      'open-form-layout',
     ]);
     expect((customFields.actions ?? []).map((action) => action.targetRoute)).toEqual([
       '/custom-fields',
       '/custom-fields/new',
+      '/custom-fields/forms',
     ]);
   });
 });

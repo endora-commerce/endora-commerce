@@ -163,6 +163,19 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.newCustomField.keywords',
       weight: 241,
     },
+    // `specs/193-admin-form-extensions/` FR-096 — the operator form layout,
+    // under the code its list route enforces (R-21).
+    {
+      id: 'open-form-layout',
+      labelKey: 'actions.openFormLayout.label',
+      descriptionKey: 'actions.openFormLayout.description',
+      icon: 'ClipboardList',
+      targetRoute: '/custom-fields/forms',
+      requiredPermission: 'custom_fields:read',
+      keywords: ['form layout', 'forms', 'labels'],
+      keywordsKey: 'actions.openFormLayout.keywords',
+      weight: 242,
+    },
   ],
   // Feature 074 (Constitution XVII), test C3 — platform primitive. The flag
   // used to rest on `organizations` declaring this module; ruling 2 withdraws
