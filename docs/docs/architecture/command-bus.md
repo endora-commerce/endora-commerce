@@ -194,6 +194,15 @@ hooked Command without it (`500 COMMAND_HOOK_DATA_MISSING`) — and `outboxData`
 from `@endora-commerce/test-kit/command-hooks`. The action string, the phases and the data
 types are a public contract.
 
+**A namespace belongs to one module.** An action's namespace is the segment before its first dot
+(`organization` in `organization.register`). Every hookable action a module declares is in a
+namespace that no other module declares hookable actions in: name an overlay's or a package's
+actions in a namespace of its own, never in a core module's. The platform reads an action's owner
+from its namespace when no manifest names it otherwise, for example for a rule-check-only writer of
+a field set that no manifest lists in `ruleCheckActions`. So at boot it refuses two modules that
+declare hookable actions in one namespace, with `shared-action-namespace`, naming both modules and
+the namespace.
+
 ## After the commit: `afterCommit` handlers and the outbox {#aftercommit-outbox}
 
 Work that must happen **after** an owner's write — telling an ERP that an Organization

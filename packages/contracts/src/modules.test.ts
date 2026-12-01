@@ -294,6 +294,31 @@ describe('defineModuleManifest — buyer self-service actions (193 D-300.10, #20
   });
 });
 
+describe('defineModuleManifest — rule-check actions (193, #2030)', () => {
+  it('accepts a list of actions and keeps it', () => {
+    const m = manifest({ id: 'widgets', ruleCheckActions: ['widget.bulk_update.item'] });
+    expect(m.ruleCheckActions).toEqual(['widget.bulk_update.item']);
+  });
+
+  it('refuses a malformed action through the schema', () => {
+    expect(() => manifest({ id: 'widgets', ruleCheckActions: ['bulk'] })).toThrow();
+  });
+
+  it('refuses one action listed twice, naming the module and the action', () => {
+    expect(() => manifest({ id: 'widgets', ruleCheckActions: ['widget.sync', 'widget.sync'] })).toThrow(/widgets.*widget\.sync/);
+  });
+
+  it('refuses an action the same manifest declares hookable', () => {
+    expect(() =>
+      manifest({
+        id: 'widgets',
+        hookableActions: [{ action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] }],
+        ruleCheckActions: ['widget.update'],
+      }),
+    ).toThrow(/widgets.*widget\.update.*hookable/);
+  });
+});
+
 describe('defineModuleManifest — hookable actions (176 T020, FR-010)', () => {
   const declaration = { action: 'widget.create', objectType: 'widget', phases: ['beforeCommit' as const] };
 

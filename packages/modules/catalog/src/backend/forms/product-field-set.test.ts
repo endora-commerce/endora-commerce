@@ -499,6 +499,20 @@ describe('the writers WP-P2 registers (T110, D-300.35, D-300.50, R-27.1)', () =>
   });
 });
 
+describe('ruleCheckActions (#2030 ruling on #2086, field-rules.md §2)', () => {
+  it('lists exactly the rule-check-only writers this module registers', () => {
+    const ruleCheckOnly = productFieldSetRegistration.writers.filter((writer) => writer.ruleCheckOnly === true).map((writer) => writer.on.action);
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([...ruleCheckOnly].sort());
+    expect([...(manifest.ruleCheckActions ?? [])].sort()).toEqual([
+      'product.bulk_update.item',
+      'product.duplicate',
+      'product.scoped_values.copy_to_channels',
+      'product.scopes.update',
+      'product.url_keys.update',
+    ]);
+  });
+});
+
 describe('the writer WP-P3 registers (T112, D-300.35, D-300.36, R-27.2)', () => {
   const writer = productFieldSetRegistration.writers.find((candidate) => candidate.on.action === 'product.scopes.update')!;
 
@@ -543,5 +557,19 @@ describe('the writer WP-P3 registers (T112, D-300.35, D-300.36, R-27.2)', () => 
       expect(accepts, key).not.toContain('validation');
       expect(accepts, key).not.toContain('writePermission');
     }
+  });
+});
+
+describe('the Identity section WP-P4 adopts widens nothing (T063, D-300.35, R-27.1)', () => {
+  const accepts = (key: string): readonly string[] => PRODUCT_FIELD_SET.fields.find((field) => field.key === key)!.accepts;
+
+  it('keeps type at label, help and position: required on create and fixed after it, so never hidden, locked or tightened', () => {
+    expect([...accepts('type')].sort()).toEqual(['help', 'label', 'position']);
+  });
+
+  it('keeps attributeSetId presentation only, though every writer of it is registered: no case asks for a rule on it', () => {
+    expect([...accepts('attributeSetId')].sort()).toEqual(['help', 'hidden', 'label', 'position', 'readOnly']);
+    const writersOfSet = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes('attributeSetId')).map((writer) => writer.on.action);
+    expect(writersOfSet.length).toBeGreaterThan(0);
   });
 });

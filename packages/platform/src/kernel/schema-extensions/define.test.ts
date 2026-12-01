@@ -140,6 +140,45 @@ describe('columnExtensionSchema / columnExtensionPatchSchema', () => {
   });
 });
 
+/** Issue #2078 — the admin reads of a declaration may be guarded by a permission of the module's own. */
+describe('defineColumnExtension — readPermission', () => {
+  const refusedWith = (input: Record<string, unknown>): SchemaExtensionInvalidError => {
+    try {
+      defineColumnExtension({ host: 'organizations', module: 'acme_erp', columns: { note: { type: 'text', nullable: true } }, ...input } as never);
+    } catch (error) {
+      expect(error).toBeInstanceOf(SchemaExtensionInvalidError);
+      return error as SchemaExtensionInvalidError;
+    }
+    throw new Error('expected a refusal');
+  };
+
+  it('carries the code on the declaration, and leaves it absent when none is named', () => {
+    const guarded = defineColumnExtension({
+      host: 'organizations',
+      module: 'acme_erp',
+      adminReads: true,
+      readPermission: 'acme_erp:read',
+      columns: { note: { type: 'text', nullable: true } },
+    });
+    expect(guarded.readPermission).toBe('acme_erp:read');
+    expect(Object.isFrozen(guarded)).toBe(true);
+    expect(everyType).not.toHaveProperty('readPermission');
+  });
+
+  it('refuses a readPermission without adminReads: it guards nothing else', () => {
+    const error = refusedWith({ readPermission: 'acme_erp:read' });
+    expect(error.rule).toBe('read-permission-without-admin-reads');
+    expect(error.message).toContain('adminReads');
+    expect(refusedWith({ readPermission: 'acme_erp:read', adminReads: false }).rule).toBe('read-permission-without-admin-reads');
+  });
+
+  it('refuses a readPermission that is not a non-empty string', () => {
+    for (const readPermission of ['', 42, ['acme_erp:read']]) {
+      expect(refusedWith({ adminReads: true, readPermission }).rule, JSON.stringify(readPermission)).toBe('type-params');
+    }
+  });
+});
+
 /** Review finding 2 — a key the projection itself maps would overwrite the PK or the tenant key. */
 describe('defineColumnExtension — reserved keys', () => {
   it.each(['id', 'organizationId'])('refuses the key %s', (key) => {

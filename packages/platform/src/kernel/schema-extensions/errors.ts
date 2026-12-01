@@ -26,7 +26,11 @@ export type SchemaExtensionRule =
   | 'workspace-module'
   | 'overlay-module'
   /** Two modules' declarations resolve to one physical column or index name (review finding 4). */
-  | 'physical-name-collision';
+  | 'physical-name-collision'
+  /** Issue #2078 — a `readPermission` on a declaration that does not opt into admin reads. */
+  | 'read-permission-without-admin-reads'
+  /** Issue #2078 — a `readPermission` neither the module nor a module it depends on declares (judged at seal). */
+  | 'undeclared-read-permission';
 
 /** `schema_extension_invalid` — a declaration the platform refuses, naming module, key and rule. */
 export class SchemaExtensionInvalidError extends Error {

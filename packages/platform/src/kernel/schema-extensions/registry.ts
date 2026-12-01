@@ -94,7 +94,8 @@ export function activeSchemaExtensions(): readonly ColumnExtension[] {
  * loader registry: `loader-and-columns-on-one-host` acts on "nothing declared"
  * by admitting the loader, so a composition that registered modules before
  * configuring its ORM would otherwise skip the rule silently. The registry asks
- * it only for an `adminReads` loader.
+ * it only for an `adminReads` loader (L4); `composeApp` also passes it as the
+ * registry's `columnReadPermissions`, read at seal for L6 (D-300.69).
  */
 export function recordedSchemaExtensions(): readonly ColumnExtension[] {
   if (!recorded) {
