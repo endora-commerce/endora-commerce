@@ -56,5 +56,7 @@ and the facts only a running instance can answer.
 | --- | --- |
 | an installed extension package's interceptors and subscriptions | a package is discovered at run time and ships compiled output; what it registers is a fact about a process, not about this tree. An installed package cannot decorate at all (D-156.3), which is what keeps the highest-value seam inside this artefact |
 | the operator's activation choices | presence is the conjunction of two orthogonal axes (Principle XVII), and activation is a Setting in the store. Whether a divergence recorded here is live is the running instance’s answer, and a build-time artefact gating on it would be the shape D-67/D-68 refuse |
+| a granted package's policy participants | a package is discovered at run time, so which participants it contributes to a point it is granted is a fact about a process; the grant is recorded here, and the boot refuses a grant that describes nothing (`InvalidPolicyParticipantGrantError`) |
+| chain position and observed overrides | a chain participant’s position depends on core contributors and on the origin tiers, and whether it reads the previous verdict is observed per evaluation; `detail.position` is `null` here, and the platform screen and `kernel.policies` carry both |
 | whether each decoration applied, and at what depth | depth is a fact about a composition rather than about a tree: which wrap went innermost is what `decorationOrder` and the composer’s emission order decide together. `detail.depth` is `null` here rather than guessed |
 

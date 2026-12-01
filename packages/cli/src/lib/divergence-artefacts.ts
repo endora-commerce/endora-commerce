@@ -125,6 +125,8 @@ const KIND_HEADINGS: Readonly<Record<DivergenceKind, string>> = {
   'column-extension': "Columns this deployment adds to another module's table",
   'form-override': 'Fields this deployment overrides on another module’s forms',
   'form-override-grant': 'Field sets this deployment lets an installed package override',
+  'policy-participant': 'Decisions this deployment takes part in',
+  'policy-participant-grant': 'Decisions this deployment lets an installed package take part in',
 };
 
 /** Stable order for the human rendering — most invasive last is not the point;
@@ -137,6 +139,9 @@ const KIND_ORDER: readonly DivergenceKind[] = [
   'command-middleware',
   'form-override',
   'form-override-grant',
+  // Rung 3 (`specs/188-policy-points/` FR-016), beside the ports the rung also holds.
+  'policy-participant',
+  'policy-participant-grant',
   'port-provided',
   'port-consumed',
   'decoration',

@@ -597,3 +597,47 @@ describe('sealForms — system values (193 D-300.31)', () => {
     expect(() => sealWith(override('acme', { target: 'widget.kind', validation: { options: ['a', 'c'] } }), override('acme', { target: 'widget.code', validation: { maxLength: 8 } }))).not.toThrow();
   });
 });
+
+describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', () => {
+  /** A Command the owner declares as erasing personal data: never a writer, so no rule binds it. */
+  const WIDGET_ERASED = { action: 'widget.anonymized', objectType: 'widget' } as const;
+  const withErasures = (
+    erasures: readonly { readonly action: string; readonly objectType: string }[],
+    moduleId = 'widgets',
+    writes = ALL_KEYS,
+  ): Partial<FormSealInput> => ({
+    writers: [{ moduleId, set: WIDGET, writers: [writer(WIDGET_CREATE, { writes }), writer(WIDGET_UPDATE, { writes })], erasures }],
+  });
+
+  it('admits an erasure beside a server-enforced kind, and never makes it a writer', () => {
+    const sealed = sealForms(
+      input({
+        ...withErasures([WIDGET_ERASED]),
+        formOverrides: [
+          override('acme', { target: 'widget.emails', validation: { maxLength: 3 }, writePermission: 'acme:code' }),
+          override('acme', { target: 'widget.code', requiredWhen: { field: 'kind', op: 'equals', value: 'a' } }),
+        ],
+      }),
+    );
+    expect(sealed.warnings).toEqual([]);
+    expect(sealed.fieldSets.get('widget')?.rules.get('emails')).toBeDefined();
+    expect(sealed.writersByAction.has('widget.anonymized')).toBe(false);
+    expect([...sealed.writersByAction.keys()].sort()).toEqual(['widget.create', 'widget.update']);
+  });
+
+  it('erasure-is-writer: an action declared an erasure and registered as a writer of the same set', () => {
+    expect(refusal(withErasures([WIDGET_ERASED, WIDGET_UPDATE]))).toMatchObject({ code: 'erasure-is-writer', moduleId: 'widgets', fieldSet: 'widget' });
+    expect(refusal(withErasures([WIDGET_UPDATE])).message).toMatch(/widget\.update/u);
+  });
+
+  it('is the owner’s alone: another module’s registration carrying an erasure is refused', () => {
+    expect(refusal(withErasures([WIDGET_ERASED], 'acme')).code).toBe('foreign-field-set-registration');
+  });
+
+  it('does not count as a writer: a field only an erasure writes is still unenforceable', () => {
+    expect(refusal(withErasures([WIDGET_ERASED], 'widgets', ALL_KEYS.filter((key) => key !== 'emails')))).toMatchObject({
+      code: 'accepts-unenforceable',
+      field: 'emails',
+    });
+  });
+});

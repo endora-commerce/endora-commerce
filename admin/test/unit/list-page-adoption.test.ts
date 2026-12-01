@@ -55,6 +55,8 @@ const BACKLOG_CEILING = 0;
 
 /** Screens with a header and a table that are not a list of records. */
 const NOT_A_LIST: Record<string, string> = {
+  'packages/admin-shell/src/modules/platform/PolicyPointsPage.tsx':
+    'a read-only plan: one section per policy point, each with a table of its participants (188 FR-015)',
   'packages/modules/analytics/src/admin/pages/AnalyticsPage.tsx': 'a dashboard of event counts',
   'packages/modules/carts/src/admin/pages/CartDetail.tsx': "one cart's detail; the table is its lines",
   'packages/modules/catalog/src/admin/pages/BulkOperationDetailPage.tsx': "one bulk operation's detail and its per-item results",

@@ -21,6 +21,8 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "form-override-grant",
       "interceptor",
       "omission",
+      "policy-participant",
+      "policy-participant-grant",
       "port-consumed",
       "port-provided",
       "registration",
@@ -86,6 +88,14 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       {
         "fact": "the operator's activation choices",
         "why": "presence is the conjunction of two orthogonal axes (Principle XVII), and activation is a Setting in the store. Whether a divergence recorded here is live is the running instance’s answer, and a build-time artefact gating on it would be the shape D-67/D-68 refuse"
+      },
+      {
+        "fact": "a granted package's policy participants",
+        "why": "a package is discovered at run time, so which participants it contributes to a point it is granted is a fact about a process; the grant is recorded here, and the boot refuses a grant that describes nothing (`InvalidPolicyParticipantGrantError`)"
+      },
+      {
+        "fact": "chain position and observed overrides",
+        "why": "a chain participant’s position depends on core contributors and on the origin tiers, and whether it reads the previous verdict is observed per evaluation; `detail.position` is `null` here, and the platform screen and `kernel.policies` carry both"
       },
       {
         "fact": "whether each decoration applied, and at what depth",

@@ -345,12 +345,16 @@ export function CustomFieldsPage(): ReactNode {
           </Link>
         );
         const access = d.adminAccess ?? 'edit';
-        const collected = (d.customerInput ?? []).length > 0;
-        if (!collected && access === 'edit') return label;
+        // One badge per buyer input surface the field is open on.
+        const surfaces = d.customerInput ?? [];
+        const atRegistration = surfaces.includes('organization.register');
+        const onAccount = surfaces.includes('organization.account');
+        if (!atRegistration && !onAccount && access === 'edit') return label;
         return (
           <span className="flex flex-wrap items-center gap-1">
             {label}
-            {collected ? <Badge variant="secondary">{t('customFields.badge.registration')}</Badge> : null}
+            {atRegistration ? <Badge variant="secondary">{t('customFields.badge.registration')}</Badge> : null}
+            {onAccount ? <Badge variant="secondary">{t('customFields.badge.account')}</Badge> : null}
             {access !== 'edit' ? <Badge variant="outline">{t(`customFields.badge.${access}`)}</Badge> : null}
           </span>
         );

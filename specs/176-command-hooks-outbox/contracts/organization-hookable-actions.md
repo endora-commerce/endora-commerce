@@ -40,8 +40,20 @@ forces the one entry with `stateBefore: null` and `stateAfter: { extensions }` (
 `command-hooks-api.md`). `organizationCommandPort`'s two methods take a third
 `options?: OrganizationCommandPortOptions` (`{ extensions? }`) and forward it.
 
+**Amended (`specs/193-admin-form-extensions/` D-300.26 and D-300.28, 2026-11-28; built in #2037).**
+The *ids, codes and field names only* sentence above no longer holds for the **in-process hook
+data** of two actions. `OrganizationConvertToCompanyHookData` gains `organization:
+OrganizationRecord`, the after-state on the Command's transaction, as `OrganizationUpdateHookData`
+carries it, so the field-rule check can project the conversion's `name` (D-300.26).
+`OrganizationMergeStartHookData` (`specs/192-organization-merge/`) gains `survivor: { after, changed }`,
+the survivor's organization field-set values after the operator's choices and the e-mail union, and
+the keys that change (D-300.28). Hook data is additive-only, so both are additive; 176 FR-031 limits
+the outbox, and **the outbox types are unchanged** — ids, codes and field names, as above. The type
+below shows the new member; `packages/contracts/src/organization-hooks.ts` is the source.
+
 ```ts
 interface OrganizationConvertToCompanyHookData {
+  readonly organization: OrganizationRecord;    // after-state (193 D-300.26)
   readonly organizationId: string;
   readonly status: OrganizationStatus;          // kept by the conversion
   readonly vatStatus: VatStatus;

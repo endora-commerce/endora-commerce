@@ -67,6 +67,9 @@ import {
   entityExtensionPermissionsFrom,
   FormRegistry,
   formDeclarationsFrom,
+  PolicyRegistry,
+  policyContributionsFrom,
+  policyPointsFrom,
   commandMiddlewareFrom,
   createCommandOutboxWake,
   createRecordMergeRuntime,
@@ -303,6 +306,13 @@ export interface ComposeTestServerOptions {
    */
   readonly formOverrideGrants?: DeploymentDivergenceDeclaration['formOverrideGrants'];
   /**
+   * The policy-point tie-break and package grants the deployment declares
+   * (`specs/188-policy-points/` FR-006, FR-023), forwarded to `composeModules`
+   * as `composeApp` forwards them, for `commandHookOrder`'s reason.
+   */
+  readonly policyOrder?: DeploymentDivergenceDeclaration['policyOrder'];
+  readonly policyParticipantGrants?: DeploymentDivergenceDeclaration['policyParticipantGrants'];
+  /**
    * Which module ids presence reports as enabled.
    *
    * Defaults to every module the composition's manifests declare, which is what
@@ -470,6 +480,13 @@ export async function composeTestServer(
           : undefined,
       log: platformLogger(),
     });
+    // `specs/188-policy-points/` WP-A — as `composeApp` builds it: one registry,
+    // shared by every module context and `_lifecycle`'s route, sealed by
+    // `composeModules`, presence asked per evaluation from the effective state.
+    const policyRegistry = new PolicyRegistry({
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+      log: platformLogger(),
+    });
     const commandBus = new CommandBus(orm, auditLogService, eventBus, {
       hooks: commandHookRegistry,
       outboxWake: commandOutboxWake,
@@ -556,6 +573,8 @@ export async function composeTestServer(
       commandHookRegistry,
       // 193 WP-B — as `composeApp` registers it, for the effective-forms route.
       formRegistry,
+      // 188 WP-A — as `composeApp` registers it, for the policy-point plan route.
+      policyRegistry,
       // `specs/192-organization-merge/` — as `composeApp` registers them.
       recordMergeService: recordMergeRuntime.service,
       recordMergeRuntime,
@@ -627,6 +646,15 @@ export async function composeTestServer(
       // 193 WP-B — sealed after the loader registry, against the same manifest set.
       formRegistry,
       forms: formDeclarationsFrom(manifests, options.formOverrideGrants),
+      // 188 WP-A — sealed after the form registry, against the same manifest set.
+      policyRegistry,
+      policies: {
+        policyPoints: policyPointsFrom(manifests),
+        policyContributions: policyContributionsFrom(manifests),
+        moduleDependencies: moduleDependencyClosureFrom(manifests),
+        policyOrder: options.policyOrder,
+        policyParticipantGrants: options.policyParticipantGrants,
+      },
     });
     await recordMergeRuntime.loadFreeze();
 

@@ -1,6 +1,7 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { AuditPort } from '../kernel/ports/audit.js';
 import { currentRequestMeta } from '../kernel/scope.js';
+import { refuseWriteInPolicyParticipant } from '../kernel/policies/frame.js';
 import { forkScopedEm } from '../tenancy/scoped-em.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
@@ -179,6 +180,9 @@ export class CommandBus {
 
   /** Execute a command: one scoped-fork transaction, exactly one audit row, ≤1 buffered event. */
   async run<TResult>(command: Command<TResult>): Promise<TResult> {
+    // `specs/188-policy-points/` FR-005 — a policy participant decides and never
+    // writes. First, so a participant never reaches middleware `admit` either.
+    refuseWriteInPolicyParticipant('CommandBus.run');
     // Fail-closed: no ambient TenantContext ⇒ throws before any write (Principle XI).
     const actor = resolveCommandActor();
     // 189 FR-035 — with no middleware composed this is the whole difference

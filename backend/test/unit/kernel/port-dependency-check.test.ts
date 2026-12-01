@@ -9,6 +9,8 @@ import {
   describe as describeViolation,
   describeNonBindingIssue,
   describeUnassignedEdge,
+  describeUnownedPolicyPoint,
+  findUnownedPolicyPoints,
   findInstanceGaps,
   findNonBindingIssues,
   findViolations,
@@ -2190,5 +2192,41 @@ describe('findInstanceGaps — what a client instance cannot resolve', () => {
       expect(exclusiveCapabilityCount(manifests)).toBeGreaterThan(0);
       expect(defaultActivatedMembers(manifests)).toEqual([]);
     });
+  });
+});
+
+describe('findUnownedPolicyPoints — a participation naming a point nobody declares (188 T020, FR-004)', () => {
+  const REASON = 'Refines the fixture decision so the check has a contributor to read.';
+  const owner = defineModuleManifest({
+    id: 'widgets',
+    name: 'Widgets',
+    version: '1.0.0',
+    dependencies: [],
+    policyPoints: [{ id: 'widgets.screening', combiner: 'chain', budgetMs: 500, onFailure: 'refuse', defaultReasonCodes: [] }],
+  });
+  const contributor = defineModuleManifest({
+    id: 'acme_rules',
+    name: 'Acme rules',
+    version: '1.0.0',
+    dependencies: [],
+    policyContributions: [
+      { point: 'widgets.screening', id: 'refine', reasonCodes: [], reason: REASON },
+      { point: 'gadgets.screening', id: 'refine', reasonCodes: [], reason: REASON },
+    ],
+  });
+
+  it('reports only the contribution whose point no manifest in the tree declares', () => {
+    const findings = findUnownedPolicyPoints([owner, contributor]);
+    expect(findings).toEqual([{ kind: 'unowned-policy-point', moduleId: 'acme_rules', point: 'gadgets.screening', participantId: 'refine' }]);
+    expect(describeUnownedPolicyPoint(findings[0]!)).toMatch(/acme_rules.*gadgets\.screening.*policyPoints/);
+  });
+
+  it('adds no ledger edge: a contribution is non-binding (research R-2)', () => {
+    expect(findUnownedPolicyPoints([owner])).toEqual([]);
+    expect(nonBindingPortEdges([owner, contributor])).toEqual(nonBindingPortEdges([owner]));
+  });
+
+  it('finds nothing in the tree', () => {
+    expect(findUnownedPolicyPoints(DISCOVERED_MANIFESTS.map((entry) => entry.manifest))).toEqual([]);
   });
 });

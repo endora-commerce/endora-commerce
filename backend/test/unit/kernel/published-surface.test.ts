@@ -346,6 +346,36 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * registry class stays the host's.
    */
   'forms/registry.js': ['FormLayoutRegistry', 'FormLayoutRekey'],
+  /**
+   * `specs/188-policy-points/` WP-A (T021) — what an owner hands
+   * `ctx.policyPoint` and gets back, what a contributor hands
+   * `ctx.policyParticipants`, the trace, the participant frame accessor, and
+   * the errors a module meets at composition or evaluation. The registry is
+   * the host's (`./composition`).
+   */
+  'policies/types.js': [
+    'PolicyEvaluation',
+    'PolicyEvaluator',
+    'PolicyParticipantContext',
+    'PolicyParticipantEntry',
+    'PolicyPointOptions',
+    'PolicyTraceEntry',
+  ],
+  'policies/frame.js': ['PolicyParticipantWriteError', 'currentPolicyParticipant'],
+  'policies/errors.js': [
+    'DuplicatePolicyParticipantError',
+    'DuplicatePolicyPointError',
+    'InvalidPolicyParticipantGrantError',
+    'OverrideOnCommutativePointError',
+    'PackagePolicyParticipantNotGrantedError',
+    'PolicyEvaluationError',
+    'PolicyOrderContradictionError',
+    'PolicyOrderOnCommutativePointError',
+    'PolicyPointNotInManifestError',
+    'UndeclaredPolicyParticipantError',
+    'UndeclaredPolicyPointError',
+    'UnorderedPolicyParticipantsError',
+  ],
   'schema-extensions/errors.js': [
     'ExtensionHostRowNotFoundError',
     'ExtensionProjectionWriteError',
@@ -873,6 +903,11 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // `composeTestServer` is the consumer.
   'kernel/forms/registry.ts': ['FormRegistry'],
   'kernel/forms/inputs.ts': ['formDeclarationsFrom'],
+  // `specs/188-policy-points/` WP-A — the policy registry a root builds once and
+  // hands `composeModules`, and the two declarations it is sealed against,
+  // beside the form registry for its reason; the test kit's `composeTestServer`
+  // and its `policies` helpers are the consumers.
+  'kernel/policies/registry.ts': ['PolicyRegistry', 'policyContributionsFrom', 'policyPointsFrom'],
   // `specs/176-command-hooks-outbox/` P3 — the outbox's host half. Both roots
   // build the wake-up they hand their `CommandBus`; the generated entity
   // registry names the entity class (`ModuleRegistration`'s reason, below);

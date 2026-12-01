@@ -60,7 +60,9 @@ Każdą odpowiedź na pytanie „kto może” na tej stronie egzekwuje istnieją
 
 **Mechanizm.** Ustawienie zadeklarowane przez moduł, na ekranie `/settings`. Pola niestandardowe
 definiowane w czasie działania — gdy trzeba „dodać pole”. Graf statusów zamówienia. Aktywacja
-przez operatora na `/platform/modules`.
+przez operatora na `/platform/modules`. Wygląd zadeklarowanego formularza panelu — etykiety,
+położenie, pola ukryte i tylko do odczytu — na ekranie **Układ formularzy**
+(`/custom-fields/forms`).
 
 **Koszt.** Żaden. Przetrwa każdą aktualizację, bo to dane.
 
@@ -244,14 +246,6 @@ nakładkowy może go pobrać przez `lazyPort` — importując od właściciela w
 `import type`, i wymieniając właściciela w `dependencies` swojego manifestu. Wdrożenie nie może
 natomiast podstawić portu, którego właścicielem jest moduł rdzenia albo pakiet.
 
-:::note Punkty decyzyjne (policy points) jeszcze nie istnieją
-*Punkt decyzyjny* — decyzja zadeklarowana przez właściciela, w której inne moduły biorą udział jako
-uczestnicy — jest wyspecyfikowany na jedno z kolejnych wydań i w tym wydaniu nie istnieje. Gdy się
-pojawi, znajdzie się na tym stopniu: uczestnikami mogą być moduł rdzenia i twoje moduły nakładkowe,
-a zainstalowany pakiet tylko wtedy, gdy twój `divergence.ts` przyzna mu to dla tego jednego punktu.
-Do tego czasu nic na tej stronie się do niego nie odwołuje.
-:::
-
 :::note Jeśli jesteś autorem modułu, który publikuje port
 Kształt opublikowanego portu jest typem kontraktu, nigdy twoją własną klasą; nazwa w kontenerze
 podana w jego bloku dokumentacji jest częścią kontraktu i pilnuje jej kontrola; a **opcjonalna
@@ -263,6 +257,84 @@ publikować port skrojony pod jedno żądanie (zobacz [przewodnik po jądrze](./
 metoda opublikowanego portu należy do [powierzchni kontraktu](./contract-surface.md): zanim zostanie
 usunięta albo zmieniona, jest wycofywana na jedno wydanie.
 :::
+
+### 3b — zadeklarowany punkt decyzyjny {#3b--a-declared-policy-point}
+
+**Mechanizm.** Właściciel deklaruje decyzję jako *punkt decyzyjny* (policy point): publikuje
+referencję punktu z `@endora-commerce/contracts` (`definePolicyPoint`), wpisuje ją do `policyPoints`
+w swoim manifeście i wiąże swoją regułę domyślną przez `ctx.policyPoint`. Ty bierzesz udział przez
+`ctx.policyParticipants([{ id, point, decide }])`, zadeklarowane w `policyContributions` twojego
+manifestu z tym samym punktem i identyfikatorem, z kodami powodów, które mogą nieść twoje werdykty,
+i z jednym zdaniem o tym, o czym uczestnik decyduje.
+
+```ts
+// manifest.ts
+policyContributions: [{
+  point: 'organizations.moderation', id: 'registry-confirmed',
+  reasonCodes: ['registry_confirmed', 'registry_not_confirmed'],
+  reason: 'Holds a new business whose tax ID the public registry did not confirm, so a person checks it.',
+}],
+
+// backend.ts
+ctx.policyParticipants([{
+  id: 'registry-confirmed',
+  point: ORGANIZATION_POLICY_POINTS.moderation,
+  decide: (input) =>
+    input.registryLookup.outcome === 'validated'
+      ? { verdict: 'approve', reasonCode: 'registry_confirmed' }
+      : { verdict: 'hold', reasonCode: 'registry_not_confirmed' },
+}]);
+```
+
+Sposób łączenia wybrał właściciel. Punkt **`commutative`** ocenia każdego uczestnika niezależnie i
+łączy werdykty opublikowaną regułą właściciela, więc kolejność nie ma znaczenia. Punkt **`chain`**
+uruchamia najpierw regułę domyślną właściciela, a potem każdego uczestnika z poprzednim werdyktem.
+
+**Koszty.** Twoja reguła podlega kontraktowi właściciela: schematom wejścia, werdyktu i decyzji,
+limitowi czasu na uczestnika (500 ms, o ile właściciel nie ustalił inaczej) i kodom powodów, które
+zadeklarowałeś. Uczestnik, który rzuci wyjątek, przekroczy czas, zwróci nieprawidłowy werdykt albo
+spróbuje coś zapisać, liczy się jako nieudany, a punkt traktuje go tak, jak zadeklarował właściciel —
+werdyktem zastępczym albo odmową decyzji. Dołącz `expectPolicyParticipantConformance` z
+`@endora-commerce/test-kit/policies` razem ze swoimi pakietami tłumaczeń, żeby aktualizacja zmieniająca
+kontrakt właściciela czerwieniła twoje testy, a nie produkcję.
+
+**Tracisz.** Zapis. Uczestnik decyduje i nigdy niczego nie zapisuje: `CommandBus.run` i
+`EventBus.emit` odmawiają w jego trakcie, a decyzję stosuje właściciel własnym poleceniem, audytowanym
+jak zawsze.
+
+**Kto.** Moduł rdzenia i moduły nakładkowe twojego wdrożenia. Zainstalowany pakiet zewnętrzny tylko
+dla punktu, który przyzna mu twój `divergence.ts` — po identyfikatorze modułu **i** nazwie
+zainstalowanego pakietu, z uzasadnieniem:
+
+```ts
+policyParticipantGrants: {
+  'organizations.moderation': [{
+    moduleId: 'acme_credit_check',
+    packageName: '@acme/endora-credit-check',
+    reason:
+      'Holds a new business whose credit score from the bureau this shop contracts is below the ' +
+      'threshold agreed with finance, so a person reviews it before it can order on terms.',
+  }],
+},
+```
+
+Bez tego wpisu kompozycja odmawia i wskazuje pole. Wpis dopuszcza pakiet do tego jednego punktu i
+niczego więcej nie zmienia: pakiet nadal jest pakietem, nadal nie może dekorować i nadal może
+dostarczać tylko middleware `observe`. Wpis, który niczego nie opisuje — punkt, którego nie deklaruje
+żaden skomponowany moduł, moduł niezainstalowany albo niebędący pakietem zewnętrznym, inna nazwa
+zainstalowanego pakietu albo pakiet, który już nie bierze udziału w punkcie — **zatrzymuje start**, dopóki
+go nie usuniesz, żeby nieaktualny wpis nie mógł później po cichu dopuścić innego pakietu.
+
+**Kolejność w punkcie `chain`.** Najpierw według warstwy pochodzenia: uczestnicy rdzenia, potem
+dopuszczone pakiety, potem uczestnicy twojego wdrożenia, którzy mają ostatnie słowo. W obrębie warstwy
+moduł działa po każdym module, od którego zależy; dwa moduły, których nic nie porządkuje, zatrzymują
+kompozycję, dopóki twój `divergence.ts` nie uszereguje ich w `policyOrder['<punkt>']`. Uczestnik
+wyłączonego modułu jest pomijany przy każdej ocenie i bierze udział znowu po włączeniu, bez restartu.
+
+**Gdzie to przeczytasz.** Każdy udział to wpis `policy-participant` w twoim raporcie rozbieżności, a
+każde dopuszczenie — wpis `policy-participant-grant`, oba na tym stopniu; ekran platformy *Punkty
+decyzyjne* i `module:status` wymieniają każdego uczestnika z jego pochodzeniem. Zobacz
+[przewodnik po jądrze](./kernel.md#policy-points).
 
 ---
 
@@ -405,16 +477,45 @@ aktualizacje: D1 i D2 to dwa sposoby dodania schematu, których aktualizacja rdz
 
 ---
 
-## Zarezerwowane i celowo bez numeru: nadpisywanie wkładów modułów
+## Zadeklarowane rozszerzenia formularzy: dostosowanie formularza rdzenia {#declared-form-extensions}
 
-*Włączanie i zmiana kolejności wkładów modułu* — pozycji w strefie panelu administracyjnego, wpisu
-nawigacji, akcji palety poleceń — byłoby osobnym stopniem, poniżej stopnia 2, bo nie zmienia
-niczyjego zachowania, tylko to, co jest oferowane. **Taki stopień nie istnieje**: wkład w strefę ma
-wagę, ale nie ma flagi `enabled`, a wdrożenie nie może zmienić żadnej z tych wartości. Strefa z
-czterema wkładami jest uporządkowana wyłącznie według wag wybranych przez ich autorów.
+**Mechanizm.** Formularz panelu z rdzenia, którego właściciel deklaruje swoje pola — zestaw pól i
+jego formularze, w `@endora-commerce/contracts` — można zmieniać z zewnątrz na cztery sposoby:
+**pole slotu**, które twój moduł dodaje w zadeklarowanym punkcie zaczepienia i sam przechowuje;
+**nadpisanie pola** w `formOverrides` twojego manifestu, które zmienia etykietę, położenie, ukrywa
+albo ustawia tylko do odczytu pole rdzenia lub zaostrza jego walidację; **kontrolka wejściowa**,
+której wynik pasuje do typu wartości pola; oraz **zachowanie** (maska wprowadzania, wartość
+wyprowadzana) w twojej warstwie panelu. Każde pole podaje w `accepts`, na co pozwala. Zmiany wyglądu
+wprowadzane przez operatora biznesowego na ekranie **Układ formularzy** to ten sam mechanizm na
+stopniu 0: dane, bez wdrożenia. Pełny przewodnik to
+[Rozszerzenia formularzy panelu](./admin-form-extensions.md).
 
-Ten stopień jest tu zarezerwowany i nienumerowany, a nie wymieniony na liście, bo numerowanie
-nieistniejącego stopnia to dokładnie ten błąd, którego dotyczy powyższa korekta stopnia 3.
+**Koszt.** Powiązanie z kluczami, sekcjami i `accepts` zestawu pól, które należą do powierzchni
+kontraktu wersjonowanej przez właściciela, oraz krawędź zależności do właściciela. Kompozycja
+odrzuca nadpisanie, na które pole nie pozwala, regułę luzującą rdzeń i ukrycie pola wymaganego przez
+rdzeń, zanim zarejestruje się pierwszy moduł. Pole slotu korzysta z zapisów właściciela z hookami
+(stopień 2b), więc kosztuje tyle, co hook polecenia.
+
+**Traci.** Nic strukturalnego. Zaostrzoną regułę platforma egzekwuje przy każdym zapisie, który
+Command Bus wykonuje dla rekordu — w formularzu, API, imporcie, porcie i workerze — a typ pola w
+rdzeniu nigdy się nie zmienia. Inny typ to nowe pole obok pola rdzenia: wzorzec zastąpienia na stronie
+przewodnika.
+
+**Kto.** Pola slotów: każdy, między właścicielami. Nadpisania pola innego modułu: moduł nakładkowy
+twojego wdrożenia, w granicach `accepts`; zainstalowany pakiet tylko na podstawie zgody w twoim
+`divergence.ts`; nigdy moduł rdzenia. Tabela jest na stronie przewodnika, w części *Kto może co
+zrobić*.
+
+**Kiedy to jest odpowiedź.** Formularz ma oferować pole, które przechowuje twój moduł, wyglądać
+inaczej, wymagać mniej albo trzymać wartość ostrzejszej reguły — przy każdej ścieżce zapisu, nie
+tylko w formularzu. W raporcie rozbieżności nadpisanie to wpis `form-override` na stopniu 2: `accepts`
+pola jest zaproszeniem właściciela, tak jak akcja z hookami.
+
+**Nadal nie jest stopniem: włączanie i zmiana kolejności wkładów.** Wyłączanie albo zmiana
+kolejności wkładów w strefę panelu, wpisu nawigacji albo akcji palety poleceń nie istnieje: wkład w
+strefę ma wagę, ale nie ma flagi `enabled`, a wdrożenie nie może zmienić żadnej z tych wartości. Nie
+ma numeru, bo numerowanie nieistniejącego stopnia to dokładnie ten błąd, którego dotyczy powyższa
+korekta stopnia 3.
 
 ---
 

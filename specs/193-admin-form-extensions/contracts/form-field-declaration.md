@@ -96,7 +96,8 @@ A field-set id or form id declared twice across the composition is refused (`dup
 | `key` unique within the set; aliases unique and not live keys | `duplicate-field-key` |
 | every form key is a field of its set; a key in at most one section per form | `unknown-field`, `duplicate-form-key` |
 | `hidden` in `accepts` on a `required` field | `accepts-hidden-on-required` |
-| `validation` / `requiredWhen` / `writePermission` in `accepts` on a field **no** registered writer lists in `writes` (the seal sees registrations only; that **every** Command of the entity is a writer or ledgered is the owner's derived test, D-300.49) | `accepts-unenforceable` (see `field-rules.md` §2) |
+| `validation` / `requiredWhen` / `writePermission` in `accepts` on a field **no** registered writer lists in `writes` (the seal sees registrations only; that **every** Command of the entity is a writer, an erasure or ledgered is the owner's derived test, D-300.49). A declared erasure (`erasures`, D-300.54) is admitted beside a server-enforced kind and never counts as a writer | `accepts-unenforceable` (see `field-rules.md` §2) |
+| an action listed in the registration's `erasures` and as one of its writers | `erasure-is-writer` (see `field-rules.md` §2) |
 | `options` present iff type is `enum` / `enum[]` | `options-type-mismatch` |
 | `writePermission` names a code outside the platform vocabulary | `unknown-permission` |
 | `composite` field accepts `control` | `accepts-control-on-composite` |
