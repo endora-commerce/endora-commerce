@@ -2803,3 +2803,109 @@ included, as the field's error. It keeps the draft and does not reload.
   the kit's inline mode, and holding them only stacks more on #2048.
 - *Render the detail slots with the kit's one-Save mode in the meantime.* That is the batch Save
   that D-300.59 withdrew, and it would be built only to be removed.
+
+## R-32: Phase 10 ruling (D-300.68, architect ruling, 2026-12-01)
+
+WP-F (T070, T071) found that no existing read serves the `/platform/form-extensions` screen of
+FR-072 and US7. The code cited is on `master` at `f7dbc6769`.
+
+### R-32.1: The screen's read (D-300.68)
+
+**Measured.**
+- `GET /api/v1/admin/effective-forms` drops everything a switched-off module declares.
+  `computeEffectiveForms` (`packages/platform/src/kernel/forms/effective-forms.ts`) skips a form
+  whose owner or declaring module is absent. `formFields` keeps only present modules' overrides,
+  and `formSlots` keeps only present modules' slot rows. US7 scenario 2 needs exactly what is
+  dropped. The route is gated by `requireAdmin()` with no code, on `/module-presence`'s terms.
+- `GET /api/v1/admin/custom-fields/forms[/:formId]` (`FormRegistry.layoutForms` and `.layoutForm`)
+  also lists only present modules' code layers (`codeLayers` in `operator-layout.ts`). It is gated
+  by `custom_fields:read`, not `platform.modules.read`, and it is `custom_fields`' route.
+  `custom_fields` is non-deactivatable (`operator-form-layout.md` §6), so the screen would not
+  vanish with it. The objection is ownership and gate, not presence.
+- `GET /api/v1/admin/modules` lists switched-off modules but none of their declarations. FR-023
+  forbids the admin a bundled copy of the overrides.
+- Slot fields are admin contributions. `AdminContributionsProvider`
+  (`packages/admin-kit/src/zones/AdminContributionsProvider.tsx`) holds every bundled layer's,
+  unfiltered, and the server has no record of them (`effective-forms.ts` header).
+- The sealed model holds everything the screen needs, presence-free. It has every form
+  (`SealedForms.forms`), each field set's owner and declarations, and every override with its
+  module, origin, resolved key, forms and kinds (`SealedOverride`). The seal refuses an ungranted
+  `package` override (`PackageFormOverrideNotGrantedError`), so every `package` row is granted.
+- 188's `PolicyPointsPage.tsx`, which FR-072 names as the model, is not on `master`.
+  `CommandHooksPage.tsx` is, and 188 specifies its screen as that page's sibling.
+
+**Decision.** The orchestrator's proposal is confirmed, with five amendments. The contract is
+`contracts/form-extensions-screen.md`.
+- **The read.** `GET /api/v1/admin/form-extensions`, registered by `_lifecycle` beside
+  `/command-hooks`, behind `requireAdmin('platform.modules.read')`. It is computed by a pure
+  `computeFormExtensions(sealed, isPresent)` beside `computeEffectiveForms`, over the sealed model
+  with no presence filter. It is read-only, with no memo and no `ETag`.
+- **The response.** Per form: `id`, `fieldSet`, `mode`, `owner` and `declaredBy`, each `{ module,
+  moduleEnabled }`. Per field: `key`, declared `section`, `type`, `required` and `accepts`. Per
+  field, one override entry per module: `{ module, origin, kinds, moduleEnabled }`. The schemas are
+  in `packages/contracts/src/admin-forms.ts`, an additive change.
+- **Forms whose owner or declaring module is off are listed**, marked by their modules'
+  `moduleEnabled`. Each override keeps its own module's state (§3).
+- **Slot fields stay client-side**, from `useAdminFormContributions()`, with their module's state
+  from `useModulePresence()`.
+- **The operator layer is not on this screen.** A sentence points to *Custom fields → Form layout*.
+
+The five amendments to the proposal:
+1. **`mode` and the declared `section` are added**, and with them the core declaration's `type`,
+   `required` and `accepts`. "Its fields" (US7) is not useful as bare keys. Core fields carry no
+   label key (`FieldDeclaration` has none, since the host renders its own label), so the
+   declaration is what identifies a field to a reader. `accepts` shows what the owner invites
+   beside what was taken. Each comes from the sealed model at no cost.
+2. **Overrides are placed per form, by the rule `overriddenBy` uses.** Server-enforced kinds are
+   listed on every form that shows the field, and presentation kinds only on the forms in the
+   override's `forms`. They are grouped per module, as `overriddenBy` groups them. A flat
+   per-field-set list would show a `hidden` on a form it does not touch.
+3. **No `granted` flag**, unlike 188's plan. The seal admits no ungranted `package` override, so
+   the flag would always equal `origin === 'package'`.
+4. **FR-023 is scoped.** "The admin MUST take every override from it" was written for rendering.
+   A second read that lists overrides would otherwise contradict it. FR-023 now says that no form
+   renders from any other source, and that this read is a report.
+5. **The test plan names a deactivatable owner.** `organizations` is non-deactivatable, so the
+   off-owner case runs on `crm`'s opportunity forms. The off-override case runs on
+   `form_extension_fixture`, which is on `master` with four `organization` overrides.
+
+**Rationale.**
+- *API-first (II).* The shape is a Zod schema in `packages/contracts` before the route, as every
+  introspection read has (`CommandHookPlanResponseSchema`, 188's `PolicyPointPlanResponseSchema`).
+- *XVII.* An off module "behaves as if never installed" toward business logic, the API that serves
+  forms, and the rendered forms. The effective forms keep that. A platform introspection screen
+  reporting the module as switched off is the sanctioned exception, the one `/platform/modules`,
+  `/api-interceptors` and `/command-hooks` already make, under the restricted code
+  `platform.modules.read`.
+- *Ownership (I).* The read serves `_lifecycle`'s screen from the platform's own registry. It
+  depends on no module and reads no table.
+- *XVI.* The palette action `open-form-extensions` is declared by `_lifecycle`, as R-19 already
+  planned.
+- *IV.* There is no new dependency, no cache and no invalidation channel. The sealed model is
+  frozen and presence is read live.
+- *XI, XIII.* The read is deployment-wide with no tenant data (R-19). It is read-only, so no
+  Command is involved.
+
+**Rejected.**
+- *A query parameter on the effective forms (`?includeAbsent=1`).* That route answers every admin
+  with no code, so it would publish switched-off modules' declarations to all of them. It would
+  also put a second response shape behind one memo and one `ETag`, and make the render source
+  carry report fields.
+- *Reuse `custom_fields`' form-layout reads, unfiltered.* They answer a different question (what
+  the operator may set, and why the rest is locked), under a different code. They would make a
+  `_lifecycle` platform screen depend on a domain module's route.
+- *Add the declarations to `GET /api/v1/admin/modules`.* That would couple the module list to the
+  forms model, and make its consumers parse the declarations of every form.
+- *Serve slot fields from the server.* The server has no record of them: they are admin
+  contributions (`effective-forms.ts`). Recording them would need a manifest copy of every slot and
+  a reconciliation, which R-25 rejected for the same reason.
+- *Show the operator layer here.* The operator layer has its own screen, its own code
+  (`custom_fields:read`) and its own detail of locks and statuses (`operator-form-layout.md` §6).
+  Showing it here would make this read call `formLayoutOverrideSource`, so its answer would depend
+  on a table and on a domain module's port.
+- *Show effective-form facts here*: a `control` that falls back because its module is off, a
+  tightening dropped with its format's module, the effective position. That would make the screen a
+  second renderer of the effective form. The Form layout screen shows the layered detail.
+- *List overrides on fields that no form shows.* A server-enforced override on such a key is on no
+  form, and a "fields on no form" section would serve that case alone. The divergence report
+  (`form-override`, FR-070) is the complete inventory, and the screen says so.
