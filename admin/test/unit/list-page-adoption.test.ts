@@ -55,6 +55,8 @@ const BACKLOG_CEILING = 0;
 
 /** Screens with a header and a table that are not a list of records. */
 const NOT_A_LIST: Record<string, string> = {
+  'packages/admin-shell/src/modules/platform/FormExtensionsPage.tsx':
+    "a declaration report (193 FR-072): one section per declared form, its tables are that form's fields and slot fields",
   'packages/modules/analytics/src/admin/pages/AnalyticsPage.tsx': 'a dashboard of event counts',
   'packages/modules/carts/src/admin/pages/CartDetail.tsx': "one cart's detail; the table is its lines",
   'packages/modules/catalog/src/admin/pages/BulkOperationDetailPage.tsx': "one bulk operation's detail and its per-item results",

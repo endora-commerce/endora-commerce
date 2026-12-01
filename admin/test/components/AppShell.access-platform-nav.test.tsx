@@ -62,6 +62,8 @@ const PLATFORM = [
   '/global-search/configuration',
   '/settings/pwa',
   '/platform/command-hooks',
+  // `specs/193-admin-form-extensions/` FR-072 — the form-extensions report, after Command hooks.
+  '/platform/form-extensions',
   '/api-description',
 ];
 
@@ -95,7 +97,7 @@ describe('AppShell — Access and Platform replace System (issue #1519)', () => 
     expect(groupHrefs('appShell.section.access')).toEqual(ACCESS);
   });
 
-  it('renders a Platform section of eleven rows, host rows placed by weight', () => {
+  it('renders a Platform section of twelve rows, host rows placed by weight', () => {
     renderShell();
     expect(groupHrefs('appShell.section.platform')).toEqual(PLATFORM);
   });
