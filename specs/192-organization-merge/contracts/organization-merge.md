@@ -46,13 +46,32 @@ interface. The Commands and routes below do not wait for it.
 
 | Action | Hookable | What it does |
 | --- | --- | --- |
-| `organization.merge.start` | **yes** (`beforeCommit` veto, `afterCommit` outbox; hook data `{ survivorId, loserId, mergeId, source }`) | re-runs the preview, refuses on any refusal, and calls `recordMergeService.begin` (locks, freeze, steps, enqueue). Audit: field-choice codes, counts per participant |
+| `organization.merge.start` | **yes** (`beforeCommit` veto, `afterCommit` outbox; hook data `{ survivorId, loserId, mergeId, source, survivor }` — `survivor` added by 193, see below) | re-runs the preview, refuses on any refusal, and calls `recordMergeService.begin` (locks, freeze, steps, enqueue). Audit: field-choice codes, counts per participant |
 | `organization.merge.cancel` | no | allowed while every participant step is pending (`RECORD_MERGE_NOT_CANCELLABLE`) |
 | `organization.merge.resume` | no | `needs_attention` → `running` |
 | `organization.merge.structure` | no | the host's structure batches: role map → `host_context` (custom roles the survivor lacks copied first), invitations, sales-rep union, sales-channel union, children. Children move by the tree service's own rules (cycle, depth, subtree tax-ID locks, 177's one-tree rule) **inside this Command**, not as a child `organization.move`, so the move is recorded in an entry that carries the merge id (FR-060) |
-| `organization.merge.finalize` | no | the chosen values, the e-mail union and the custom-field values (validated through `customFieldValueService.validateAndMerge`, as `organization.set_custom_field_values` validates) written **inside this Command**, so one entry with the merge id names every changed field; tax-ID take-over (R-14a); loser `deleted_at` + pointer; `organization.merged.v1`. Idempotent: a loser already merged into this survivor writes, audits and emits nothing. Admin search is a live query that already excludes soft-deleted rows, so there is no index to remove from |
+| `organization.merge.finalize` | no (a rule-check-only writer since 193, see below) | the chosen values, the e-mail union and the custom-field values (validated through `customFieldValueService.validateAndMerge`, as `organization.set_custom_field_values` validates) written **inside this Command**, so one entry with the merge id names every changed field; tax-ID take-over (R-14a); loser `deleted_at` + pointer; `organization.merged.v1`. Idempotent: a loser already merged into this survivor writes, audits and emits nothing. Admin search is a live query that already excludes soft-deleted rows, so there is no index to remove from |
 
 All are `reversible: false` and audit with `mergeId` (R-12).
+
+**Amended (`specs/193-admin-form-extensions/` D-300.28, 2026-11-28; built in #2037, lifecycle
+tests in #2079).** A merge is held to the survivor's organization field-set rules:
+
+- `organization.merge.start`'s hook data gains `survivor: { after, changed }` — the survivor's
+  values after the operator's choices and the union of both order-confirmation e-mail lists, computed
+  by the function the finalize uses, and the keys that change. The start is registered as an
+  `update` writer over it, so it gains two refusals, both with nothing recorded, locked, frozen or
+  enqueued: `422 FIELD_RULE_VIOLATION` for a chosen value (or the union) that breaks a deployment's
+  tightened rule, and `403 FIELD_WRITE_FORBIDDEN` for a changed field whose write permission the
+  admin lacks. `startMerge` on the port runs with the ambient actor: an admin is held as on the
+  screen, a system actor to validation only. The merge screen maps `details[].path` onto the field's
+  choice and offers *Keep the survivor's value*.
+- `organization.merge.finalize` stays **not hookable**, and is registered as a **rule-check-only**
+  writer of the organization field set, held to validation (it runs in the merge runner's system
+  scope). A rule refusal there is a new cause of *needs attention*; *resume* completes once the rule
+  admits the value.
+- The outbox type of the start is unchanged. Locking up front a choice the admin may not make is a
+  later improvement, not the control.
 
 ## 3. Refusals in the preview (host part)
 

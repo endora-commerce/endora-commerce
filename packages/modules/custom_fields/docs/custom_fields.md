@@ -377,7 +377,7 @@ holds only the field's name and the reason, never a value; custom-field values t
 visible only with `custom_fields:read`, as before. An entry recorded before field names were kept
 with it names the field by its key — the field's current definition is not looked up.
 
-## Form layout
+## Form layout {#form-layout}
 
 **Form layout** (`/custom-fields/forms`, under *Platform* beside *Custom fields*, or *Form layout*
 in the command palette) changes how the admin's own forms read — the organization, opportunity,
