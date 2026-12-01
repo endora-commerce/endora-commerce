@@ -204,6 +204,15 @@ odrzuca polecenie z hookami bez niego (`500 COMMAND_HOOK_DATA_MISSING`) — oraz
 `expectHookableCommand` z `@endora-commerce/test-kit/command-hooks`. Nazwa akcji, fazy i typy danych
 są publicznym kontraktem.
 
+**Przestrzeń nazw należy do jednego modułu.** Przestrzeń nazw akcji to jej część przed pierwszą
+kropką (`organization` w `organization.register`). Każda akcja z hookami, którą moduł deklaruje,
+leży w przestrzeni nazw, w której żaden inny moduł nie deklaruje akcji z hookami: akcje modułu
+nakładki lub pakietu nazywaj we własnej przestrzeni nazw, nigdy w przestrzeni modułu rdzenia.
+Platforma odczytuje właściciela akcji z jej przestrzeni nazw, gdy żaden manifest nie wskazuje go
+inaczej, na przykład dla zapisu objętego tylko kontrolą reguł pól, którego żaden manifest nie
+wymienia w `ruleCheckActions`. Dlatego przy starcie odrzuca dwa moduły deklarujące akcje z hookami
+w jednej przestrzeni nazw kodem `shared-action-namespace`, wskazując oba moduły i przestrzeń nazw.
+
 ## Po zatwierdzeniu: odbiorcy `afterCommit` i kolejka dostarczeń {#aftercommit-outbox}
 
 Praca, która musi się wykonać **po** zapisie właściciela — na przykład powiadomienie systemu ERP o
