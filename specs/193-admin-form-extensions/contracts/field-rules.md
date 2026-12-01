@@ -136,7 +136,10 @@ export interface AdminFieldBehaviour {
 }
 ```
 
-Requires `behaviour` in the target's `accepts` (own slot fields always accept it). `derive` writes
+Requires `behaviour` in the target's `accepts` (own slot fields always accept it), and a
+contributor the R-13 trust table admits. `check:admin-forms` and `endora generate` refuse any other
+behaviour (`behaviour-not-accepted`, `foreign-behaviour`, `behaviour-not-granted`), and the admin
+kit ignores it without loading its chunk (issue #2098). `derive` writes
 the target only while the operator has not edited it in this form session; the server never runs it.
 On an edit form it writes the target only while at least one of its `from` fields differs from its
 loaded value. When none does, and the operator has not edited the target, the target returns to its
@@ -145,8 +148,8 @@ field leaves the target as stored (D-300.20).
 A `derive` that targets a field is what clears `check:admin-forms`' `required-not-fillable` for a
 read-only field (D-300.12). The check cannot tell a `derive` from a `mask`, because both are behind
 the lazy factory, so it accepts any `fieldBehaviours` entry of the module that sets `readOnly`,
-targeting the field on that form. A mask on a read-only field does nothing, so in practice the entry
-is a derivation. A derived read-only field is submitted (field-slots.md §3).
+targeting the field on that form. Only an entry that passes both rules above counts. A mask on a
+read-only field does nothing, so in practice the entry is a derivation. A derived read-only field is submitted (field-slots.md §3).
 
 ## §5 The field-rule check (platform, per writer)
 

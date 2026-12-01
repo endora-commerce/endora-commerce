@@ -332,7 +332,15 @@ this feature.
 
 Grants follow 189 §5 exactly. They name the package by module id **and** installed package name,
 they grant one field set, they never change origin, and they are refused when misdirected (core or
-deployment) or stale.
+deployment) or stale. A grant that no override and no behaviour of its package uses is refused by
+`check:admin-forms` and `endora generate` (`unused-grant`), not at boot: the owner ruled so on
+2026-12-01, because the boot never sees behaviours (issue #2098, `contracts/field-overrides.md` §4).
+
+The behaviour row is enforced by those two checks (`foreign-behaviour`, `behaviour-not-granted`,
+`behaviour-not-accepted`) and at run time by the admin kit, which applies a behaviour only from the
+owner, on the module's own slot field, or from a module in the effective form's `behaviourModules`
+(the deployment's modules and the granted packages, while present), and only on a target that
+accepts `behaviour` (issue #2098).
 
 **Rationale.** This is the ladder's "uninvited" row. The field set's `accepts` list is the owner's
 invitation, and the deployment owns its instance. A core module that changes another core module's
