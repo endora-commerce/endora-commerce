@@ -15,12 +15,32 @@ before the implementation tasks they cover.
 - **[USn]** the user story of `spec.md`; Setup, Foundational and Polish carry none
 - Paths are repository-relative
 
+## Audit against `master` (2026-12-01, `origin/master` `f7dbc6769`)
+
+Every task was checked against the code on `master`. A ticked task names the PR and the proving
+test; a *partly done* task stays unticked and says what is missing; a task with no note is not
+done. Result: **done 1** (T008), **partly done 7** (T006, T007, T018, T020, T023, T024, T025),
+**not done 86**; T001 and T002 are this branch's setup and are ticked for it.
+
+What `master` holds came from two PRs that were not this feature's:
+
+- **PR #2029** (`specs/192-organization-merge/`, issue #1907) published the part of WP-0 / WP-1 the
+  merge needed: the membership types, `membershipPort` with `changeOrganization` / `changeCommand`,
+  and the Command `customer_account.organization.change` in the modes `move` and `merge`
+  (contracts/membership-port.md §8).
+- **PR #2022** (`specs/193-admin-form-extensions/`) created `customer-account-hooks.ts`, into which
+  PR #2029 put the membership ref.
+
+Issue #1831 is closed (2026-11-24, before PR #2029 merged) but its WP-1 scope is **not** on
+`master`: `detachToPersonal`, the deprecations, the lifecycle delegation, `customers`' adoption and
+the repair arm remain. Nothing of #1832 (WP-2 onwards) is on `master`.
+
 ---
 
 ## Phase 1 — Setup
 
-- [ ] T001 Create the implementation branch `feat/191-membership-join-requests` from `origin/master` in its own worktree (`scripts/setup-worktree.sh`), run `pnpm run build:packages`, confirm #1866 and 186 are merged (`git log origin/master`)
-- [ ] T002 [P] Read the routed conventions listed in plan.md § Handoff item 3 and the precedents in item 4; note in the MR description which 188 surface exists (point declaration field, participant seam, conformance helper)
+- [x] T001 Create the implementation branch `feat/191-membership-join-requests` from `origin/master` in its own worktree (`scripts/setup-worktree.sh`), run `pnpm run build:packages`, confirm #1866 and 186 are merged (`git log origin/master`) — **done (this branch)**: worktree `wt-191` on `feat/191-join-requests` (adaptation: the branch name the orchestrator chose); #1866 is on `master` (PR #1910, `26a40f13a`), 186's aggregate ports are (`customerAccountCommandPort`, `aggregateCommandSourceSchema`)
+- [x] T002 [P] Read the routed conventions listed in plan.md § Handoff item 3 and the precedents in item 4; note in the MR description which 188 surface exists (point declaration field, participant seam, conformance helper) — **done (this branch)**: conventions read; **188 is not on `master`** (no policy-point surface in `packages/platform` or `packages/contracts`; PR #2097 pending), so WP-3 waits — T032a's interim is **not** taken (orchestrator instruction)
 
 ## Phase 2 — Foundational (blocks every story)
 
@@ -29,12 +49,12 @@ before the implementation tasks they cover.
 - [ ] T003 [P] Failing schema tests for the membership types and `membershipChangeSourceSchema` in `packages/contracts/src/customer-accounts.membership.test.ts`
 - [ ] T004 [P] Failing schema tests for `organizationJoinRequestViewSchema` (with `placementOrganizationId`), `RegistrantJoinRequestView`, `CompanyJoinRequestView` (with `placement`), `AdminJoinRequestView`, `joinRequestPlacementListSchema`, the request bodies (approve with optional `placementOrganizationId`) and `RegistrationConflictInputSchema` / `VerdictSchema` in `packages/contracts/src/organization-join-requests.test.ts`
 - [ ] T005 [P] Failing test that `registerOrganizationResponseSchema` parses today's 201 body plus `outcome` and the 202 body, and that the 202 shape has no `organization` key, in `packages/contracts/src/organizations.register-response.test.ts`
-- [ ] T006 [P] Failing test for the new hookable refs (`CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.changeOrganization`, six `ORGANIZATION_HOOKABLE_ACTIONS.joinRequest*`, the approve hook data and outbox carrying `placementOrganizationId`) in `packages/contracts/src/command-hooks.test.ts`
+- [ ] T006 [P] Failing test for the new hookable refs (`CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.changeOrganization`, six `ORGANIZATION_HOOKABLE_ACTIONS.joinRequest*`, the approve hook data and outbox carrying `placementOrganizationId`) in `packages/contracts/src/command-hooks.test.ts` — **partly done**: `CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.changeOrganization` is held by `packages/contracts/src/customer-account-hooks.test.ts` (PR #2029, `39f859aaf`); missing: the six `joinRequest*` refs and the approve hook data / outbox with `placementOrganizationId`
 
 ### Contracts — implementation
 
-- [ ] T007 Add `MembershipChangeInput`, `MembershipDetachInput`, `MembershipChangeResult`, `MembershipChangeCommand`, `MembershipPort` (with the `Container name:` marker), `MEMBERSHIP_CHANGE_SOURCES`, `membershipChangeSourceSchema` (186's source regex; an alias of 186's schema if it has landed), and `PreparedCustomerAccountCreate.customerAccountId`; mark `setOrganization`, `detachToPersonalOrganization`, `attachToOrganization` and `CustomerAccountOrganizationMoveInput.actorAdminUserId` `@deprecated` — `packages/contracts/src/customer-accounts.ts` (contracts/membership-port.md §1–2, §5)
-- [ ] T008 [P] Create `packages/contracts/src/customer-account-hooks.ts` (hook data, outbox, ref, `CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT`) and export it from the package index
+- [ ] T007 Add `MembershipChangeInput`, `MembershipDetachInput`, `MembershipChangeResult`, `MembershipChangeCommand`, `MembershipPort` (with the `Container name:` marker), `MEMBERSHIP_CHANGE_SOURCES`, `membershipChangeSourceSchema` (186's source regex; an alias of 186's schema if it has landed), and `PreparedCustomerAccountCreate.customerAccountId`; mark `setOrganization`, `detachToPersonalOrganization`, `attachToOrganization` and `CustomerAccountOrganizationMoveInput.actorAdminUserId` `@deprecated` — `packages/contracts/src/customer-accounts.ts` (contracts/membership-port.md §1–2, §5) — **partly done** (PR #2029, `533f9f805`, spec 192 T069): `MembershipChangeInput`, `MembershipChangeResult`, `MembershipChangeCommand`, `MembershipPort` (`changeOrganization`, `changeCommand` only), `MEMBERSHIP_CHANGE_SOURCES`, `membershipChangeSourceSchema` exist — in `packages/contracts/src/customer-accounts.membership.ts`, not `customer-accounts.ts` (adaptation, recorded in contracts/membership-port.md §8); missing: `MembershipDetachInput`, `detachToPersonal`, the `detach_to_personal` input of `changeCommand`, the alias of 186's `aggregateCommandSourceSchema`, `PreparedCustomerAccountCreate.customerAccountId`, the four `@deprecated` marks
+- [x] T008 [P] Create `packages/contracts/src/customer-account-hooks.ts` (hook data, outbox, ref, `CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT`) and export it from the package index — **done, adapted**: the ref `CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.changeOrganization` is in `packages/contracts/src/customer-account-hooks.ts` (file created by spec 193's PR #2022, `5ab72ad4e`; the ref added by PR #2029, `51924feb9`); the hook data, outbox and `CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT` live in `customer-accounts.membership.ts` (PR #2029). Proving test: `packages/contracts/src/customer-account-hooks.test.ts`
 - [ ] T009 [P] Create `packages/contracts/src/organization-join-requests.ts` (states, views, bodies, the placement list, policy schemas, `OrganizationJoinRequestPort` with `approve({ placementOrganizationId? … })` and `listPlacements`) and append the six refs to `packages/contracts/src/organization-hooks.ts`
 - [ ] T010 [P] Change `registerOrganizationRequestSchema` (`joinRequestNote`), `registerOrganizationResponseSchema` (union) and `registrationOptionsResponseSchema` (`joinRequestsOffered`) in `packages/contracts/src/organizations.ts` and `packages/contracts/src/organization-registry-lookup.ts`
 - [ ] T011 [P] Add the five error codes to `packages/contracts/src/errors.ts` (contracts/join-requests.md §3; `NOT_APPROVABLE` with the four tokens including `placement_not_active`)
@@ -58,18 +78,18 @@ before the implementation tasks they cover.
 
 ### Tests first
 
-- [ ] T018 [P] [US1] Failing unit tests for `customer_account.organization.change`: default *Member*, foreign role 404, same-place no-op (no audit, no event), company last-administrator `409 ORG_OWNER_DEPLETION` under the lock, personal source never refused, detach provisions the personal Organization — `packages/modules/customer_accounts/src/backend/commands/customer-account-change-organization.command.test.ts`
+- [ ] T018 [P] [US1] Failing unit tests for `customer_account.organization.change`: default *Member*, foreign role 404, same-place no-op (no audit, no event), company last-administrator `409 ORG_OWNER_DEPLETION` under the lock, personal source never refused, detach provisions the personal Organization — `packages/modules/customer_accounts/src/backend/commands/customer-account-change-organization.command.test.ts` — **partly done**: `customer-account-change-organization.merge.test.ts` (PR #2029) proves the company last-administrator `409 ORG_OWNER_DEPLETION` in the mode `move` and a foreign role `404`; missing: default *Member*, same-place no-op, personal source never refused, detach provisions
 - [ ] T019 [P] [US1] Failing audit sentinel test (`expectNoAuditValues`; a fresh Organization id and name as sentinels; `changedFields`, `mode`, `source` present) — `packages/modules/customer_accounts/src/backend/services/customer-account-audit-sentinels.test.ts` (extend)
-- [ ] T020 [P] [US1] Failing `expectHookableCommand` test and a `beforeCommit` veto test (nothing written, no event, no outbox row) — `packages/modules/customer_accounts/src/backend/commands/customer-account-change-organization.hooks.test.ts`
+- [ ] T020 [P] [US1] Failing `expectHookableCommand` test and a `beforeCommit` veto test (nothing written, no event, no outbox row) — `packages/modules/customer_accounts/src/backend/commands/customer-account-change-organization.hooks.test.ts` — **partly done**: `expectHookableCommand` holds the Command to the ref (`customer-account-change-organization.merge.test.ts`, PR #2029) and a real `beforeCommit` veto rolls back a merge move (`backend/test/integration/customer_accounts/organization-merge-participant.test.ts`, PR #2029, `6f123dae4`); missing: the co-located veto test of a `move` (nothing written, no event, no outbox row)
 - [ ] T021 [P] [US1] Failing integration test: a worker under `enterSystemScope` moves an account to a branch with no administrator; actor kind `system` with `source: 'integration'` in the audit entry and the event (owner answer to 186 Q-1); one `customer_account.organization_changed.v1`; the next authenticated request resolves the branch; the old Organization's basket stays — `backend/test/integration/customer_accounts/membership-worker-move.test.ts`
 - [ ] T022 [P] [US1] Failing tests that the deprecated lifecycle methods delegate (one audit row, new action) and that `customers`' assign / unassign still answer as before — `packages/modules/customer_accounts/src/backend/services/customer-account-lifecycle-ports.test.ts`, `packages/modules/customers/src/backend/services/customer-org-assignment-service.test.ts`
 - [ ] T022a [P] [US1] Failing test that `PersonalOrganizationService.ensureForCustomerAccountId`'s repair arm binds through `membershipPort.detachToPersonal` (one `customer_account.organization.change` entry, `source: 'personal_organization_repair'`) and no longer calls `attachToOrganization` — `packages/modules/organizations/src/backend/services/personal-organization-service.link.test.ts` (extend)
 
 ### Implementation
 
-- [ ] T023 [US1] Implement the Command — `packages/modules/customer_accounts/src/backend/commands/customer-account-change-organization.command.ts` (contracts/membership-port.md §3–4)
-- [ ] T024 [US1] Implement `membershipPort` (`changeOrganization`, `detachToPersonal`, `changeCommand`) — `packages/modules/customer_accounts/src/backend/services/membership-port.ts`; register with `ctx.di.providePort('membershipPort', …)` in `packages/modules/customer_accounts/src/backend/index.ts`
-- [ ] T025 [US1] Declare the hookable action in `packages/modules/customer_accounts/src/manifest.ts`; add `mode`, `source` to `CUSTOMER_ACCOUNT_AUDIT_KEYS` in `customer-account-audit-state.ts`
+- [ ] T023 [US1] Implement the Command — `packages/modules/customer_accounts/src/backend/commands/customer-account-change-organization.command.ts` (contracts/membership-port.md §3–4) — **partly done** (PR #2029, `533f9f805`): the Command runs the modes `move` (steps 1 – 8 of contracts/membership-port.md §3) and `merge`; missing: the mode `detach_to_personal` (provisioning through `personalOrganizationProvisionApi`)
+- [ ] T024 [US1] Implement `membershipPort` (`changeOrganization`, `detachToPersonal`, `changeCommand`) — `packages/modules/customer_accounts/src/backend/services/membership-port.ts`; register with `ctx.di.providePort('membershipPort', …)` in `packages/modules/customer_accounts/src/backend/index.ts` — **partly done** (PR #2029): `createMembershipPort` with `changeOrganization` and `changeCommand`, registered with `providePort('membershipPort')`; missing: `detachToPersonal`
+- [ ] T025 [US1] Declare the hookable action in `packages/modules/customer_accounts/src/manifest.ts`; add `mode`, `source` to `CUSTOMER_ACCOUNT_AUDIT_KEYS` in `customer-account-audit-state.ts` — **partly done** (PR #2029): the hookable action is declared in the manifest (`customer-account-hookable-actions.test.ts`); `source` is in `CUSTOMER_ACCOUNT_AUDIT_KEYS` (issue #652); missing: `mode` (and `mergeId`, which the merge mode already records) in the allowlist
 - [ ] T026 [US1] Delegate `setOrganization` / `detachToPersonalOrganization` to the Command and delete `#writeOrganization` and its hand-written audit — `packages/modules/customer_accounts/src/backend/services/customer-account-lifecycle-ports.ts`
 - [ ] T026a [US1] Mark `attachToOrganization` `@deprecated` in `packages/modules/customer_accounts/src/backend/services/customer-account-ports.ts`; switch `ensureForCustomerAccountId`'s repair arm to `membershipPort.detachToPersonal` — `packages/modules/organizations/src/backend/services/personal-organization-service.ts` (contracts/membership-port.md §5)
 - [ ] T027 [US1] Switch `CustomerOrgAssignmentService` to `lazyPort<MembershipPort>(ctx, 'membershipPort')`, keep `assertAuthorized` and `roleInTarget`, remove the duplicate depletion pre-check — `packages/modules/customers/src/backend/services/customer-org-assignment-service.ts`, `packages/modules/customers/src/backend/plugin.ts`
