@@ -845,6 +845,40 @@ describe('a slot’s write and read permissions are the server’s (#2099)', () 
       expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveValue('K-1');
     });
 
+    it('renders the slot read-only while the read has not answered (extensions null), and never submits it', async () => {
+      // #2125 review: before the first read, or after a failed re-read, an
+      // editable empty slot would let a save overwrite the stored value.
+      mountGuarded({ mode: 'edit', permissions: ['customers:rename', 'erp:write'], forms: SERVED });
+      const code = await screen.findByRole('textbox', { name: 'Locked code' });
+      expect(code).toHaveAttribute('readonly');
+      fireEvent.change(code, { target: { value: 'K-9' } });
+      expect(declaredController().submission().extensions).toBeUndefined();
+      expect(declaredController().extensionModules).toEqual(['acme_erp', 'acme_locked']);
+    });
+
+    it('makes the slot editable once the read arrives with its module’s key', async () => {
+      const view = mountGuarded({ mode: 'edit', permissions: ['customers:rename', 'erp:write'], forms: SERVED });
+      expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveAttribute('readonly');
+      view.rerender(
+        <TranslationProvider language="en" initialBundle={bundleFor('en')} initialFallbackBundle={bundleFor('en')}>
+          <AuthProvider initial={adminSession({ permissions: ['customers:rename', 'erp:write'] })}>
+            <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_locked', 'acme_erp'] })}>
+              <AdminContributionsProvider entries={GUARDED}>
+                <EffectiveFormsProvider initial={SERVED}>
+                  <Host mode="edit" initial={CREATE_VALUES} extensions={{ acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } }} />
+                </EffectiveFormsProvider>
+              </AdminContributionsProvider>
+            </ModulePresenceProvider>
+          </AuthProvider>
+        </TranslationProvider>,
+      );
+      const code = await screen.findByRole('textbox', { name: 'Locked code' });
+      await waitFor(() => expect(code).toHaveValue('K-1'));
+      expect(code).not.toHaveAttribute('readonly');
+      fireEvent.change(code, { target: { value: 'K-9' } });
+      expect(declaredController().submission().extensions).toEqual({ acme_locked: { code: 'K-9' } });
+    });
+
     it('in create mode renders the slot whatever extensions holds: write permission alone decides', async () => {
       mountGuarded({ mode: 'create', permissions: ['customers:rename'], extensions: {} });
       expect(await screen.findByRole('textbox', { name: 'Locked code' })).not.toHaveAttribute('readonly');

@@ -188,7 +188,8 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   /**
    * The host read's `extensions` (`?extensions=`): `{ <moduleId>: { <key>: value } }`.
    * On an edit form a slot renders only when its module's key is here (issue
-   * #2099); `null` is a read that has not answered, and leaves every slot in.
+   * #2099); `null` is a read that has not answered, and leaves every slot in,
+   * on an edit form read-only and unsubmitted until the read answers.
    */
   readonly extensions?: Readonly<Record<string, Readonly<Record<string, unknown>> | null>> | null;
   /** The whole form is read-only for this operator. */
@@ -410,9 +411,11 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // `adminReads` `readPermission` the operator lacks. The slot could then only
   // show an empty value whose save would overwrite the stored one, so it is
   // neither rendered nor submitted. Until the read answers (`extensions` not an
-  // object), the slot renders as before: a host passes `slotsReadOnly`, or the
-  // inline mode shows it loading. The contribution's own `readPermission` is
-  // deprecated and not read.
+  // object: the first read, or a failed re-read), the slot still renders, so the
+  // loading and error layouts do not jump, but read-only and never submitted
+  // (`slotReadOnly`): its value is not known, and a save would overwrite the
+  // stored one. The inline mode shows it loading. The contribution's own
+  // `readPermission` is deprecated and not read.
   const served = (moduleId: string): boolean =>
     mode === 'create' || options.extensions == null || Object.prototype.hasOwnProperty.call(options.extensions, moduleId);
   const slots = requested.filter((slot) => discarded.has(wireOf(slot)) || served(slot.module));
@@ -482,9 +485,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // which nothing enforces: a field greyed out by it would be form-only access
   // control, refused here while the API accepts the write.
   const slotWritePermissionOf = new Map((effective?.slotPermissions ?? []).map((entry) => [entry.key, entry.writePermission]));
+  // An edit form whose read has not answered (`extensions` null) holds its slots
+  // too: their values are not known yet (#2125 review).
+  const slotsUnread = mode === 'edit' && options.extensions == null;
   const slotReadOnly = (slot: OwnedFieldContribution): boolean => {
     const permission = slotWritePermissionOf.get(wireOf(slot));
-    return options.readOnly === true || options.slotsReadOnly === true || (permission !== undefined && !hasPermission(permission));
+    return options.readOnly === true || options.slotsReadOnly === true || slotsUnread || (permission !== undefined && !hasPermission(permission));
   };
 
   // --- writes ---------------------------------------------------------------------
