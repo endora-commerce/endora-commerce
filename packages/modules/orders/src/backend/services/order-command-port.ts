@@ -5,15 +5,20 @@ import {
   adminOrderPaymentStatusTransitionSchema,
   adminOrderStatusTransitionSchema,
   ERROR_CODES,
+  placeOrderRequestSchema,
   type AggregateCommandOptions,
   type CustomFieldMerge,
   type OrderComment,
   type OrderCommandPort,
   type OrderCommentInput,
+  type OrderCustomerContext,
   type OrderExternalReference,
   type OrderExternalReferenceWrite,
   type OrderPaymentStatusTransitionInput,
+  type OrderPlaceOptions,
   type OrderRecord,
+  type PlacedOrderRecord,
+  type PlaceOrderRequest,
   type OrderStatusTransitionInput,
   type OrderTransitionOutcome,
 } from '@endora-commerce/contracts';
@@ -42,7 +47,9 @@ import type { OrderTransitionService } from './order-transition-service.js';
  * external reference's published `400`), and runs the Command the route runs
  * through the route's own runner — `OrderTransitionService.apply`,
  * `OrderService.transitionPaymentStatus`, `OrderCommentService.addByAdmin`,
- * the custom-field factory the route's patch is a merge over. The caller's
+ * the custom-field factory the route's patch is a merge over, and
+ * `OrderService.placeOrder` — the `order.place` Command the buyer checkout
+ * runs (US11). The caller's
  * `source` and `extensions` are added to that Command by `withCallerOptions`,
  * never by a second factory.
  *
@@ -54,7 +61,7 @@ export interface OrderCommandServiceDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly transitions: () => Pick<OrderTransitionService, 'apply'>;
   readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
-  readonly orders: () => Pick<OrderService, 'transitionPaymentStatus'>;
+  readonly orders: () => Pick<OrderService, 'transitionPaymentStatus' | 'placeOrder'>;
   readonly comments: () => Pick<OrderCommentService, 'addByAdmin'>;
 }
 
@@ -138,6 +145,37 @@ export class OrderCommandService implements OrderCommandPort {
   ): Promise<OrderExternalReference> {
     const caller = callerOf(options);
     return setOrderExternalReference(this.deps.commandBus, { orderId: id, system, value }, caller);
+  }
+
+  /**
+   * The buyer checkout's placement (`POST /api/v1/orders`), with the caller's
+   * `source` and `extensions` added to its `order.place` Command — not a
+   * second placement path. The request is parsed with the checkout's schema,
+   * so a payer together with a billing override is refused as there; the
+   * payer itself is vouched for by `related_payers` inside the placement.
+   *
+   * The audit action and the hook data's `origin` follow the context as
+   * `placeOrder` decides them: `order.place_on_behalf` / `on_behalf` when
+   * `ctx.impersonatorAdminUserId` names an administrator, else `order.place` /
+   * `storefront`. `order.place_via_api_key` is the external intake's alone.
+   */
+  async place(
+    ctx: OrderCustomerContext,
+    request: PlaceOrderRequest,
+    options: OrderPlaceOptions = {},
+  ): Promise<PlacedOrderRecord> {
+    const caller = callerOf(options);
+    const req = parseOrRefuse(placeOrderRequestSchema, request);
+    const order = await this.deps.orders().placeOrder(ctx, req, {
+      ...(options.language ? { language: options.language } : {}),
+      ...(options.languageTag ? { languageTag: options.languageTag } : {}),
+      ...(options.workingBasketId ? { workingBasketId: options.workingBasketId } : {}),
+      caller,
+    });
+    // `nextAction` is a virtual column, so `toOrderRecord` — which maps a
+    // stored order — does not carry it; it is the one thing a caller routes
+    // the buyer by after a placement (feature 075).
+    return { ...toOrderRecord(order), nextAction: order.nextAction ?? null };
   }
 }
 
