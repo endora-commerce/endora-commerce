@@ -1,21 +1,18 @@
 import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
 import { QueryOrder, raw } from '@mikro-orm/core';
 import {
-  ERROR_CODES,
+  MEMBERSHIP_CHANGE_SOURCES,
   type CustomerAccountAdminSearchCriteria,
   type CustomerAccountAdminSearchPort,
   type CustomerAccountAdminSearchResult,
   type CustomerAccountLifecycleWritePort,
   type CustomerAccountOrganizationMoveInput,
   type CustomerAccountRecord,
-  isUuidShape,
+  type MembershipPort,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { toCustomerAccountRecords, toOneCustomerAccountRecord } from './customer-account-ports.js';
+import { toCustomerAccountRecords } from './customer-account-ports.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
-import { organizationMoveAuditState } from './customer-account-audit-state.js';
 
 export { ANONYMIZED_CUSTOMER_NAME, ANONYMIZED_PASSWORD_HASH } from '../commands/customer-account-anonymize.command.js';
 
@@ -23,103 +20,57 @@ export { ANONYMIZED_CUSTOMER_NAME, ANONYMIZED_PASSWORD_HASH } from '../commands/
  * `customerAccountLifecycleWritePort` — what is left of the account lifecycle
  * `customers` ran over this module's table (feature 075, Phase C): the two
  * moves between Organizations, the Membership concern
- * `specs/191-membership-join-requests/` owns. They keep their hand-written
- * entry here until that feature replaces them with its Command.
+ * `specs/191-membership-join-requests/` owns.
  *
  * The port's other methods, deprecated in 0.113.0, were removed in 0.114.0
  * (`specs/186-aggregate-ports/` US12): they are `customerAccountCommandPort`'s
  * and `customerAccountReadPort`'s.
+ *
+ * `setOrganization` and `detachToPersonalOrganization` (deprecated since
+ * 0.114.0) delegate to `membershipPort` (`specs/191-membership-join-requests/`
+ * T026, #1831): the membership Command `customer_account.organization.change`
+ * with `source: 'operator'`, which records its own entry under that action —
+ * the hand-written `customer_account.organization_assigned` / `_unassigned`
+ * entries are gone (Principle XIII, no double audit; rows written before keep
+ * their verbs, audit-state O-4).
  */
-export class CustomerAccountLifecycleWriteService implements CustomerAccountLifecycleWritePort {
-  constructor(
-    private readonly emFactory: () => EntityManager,
-    private readonly auditLog: AuditPort,
-    /**
-     * `mfa`'s answer to which of these accounts hold a second factor: the two
-     * Organization moves answer with a record, and the record carries
-     * `twoFactorEnabled`.
-     */
-    private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
-  ) {}
+export interface CustomerAccountLifecycleWriteDeps {
+  /** The membership port the two deprecated moves delegate to (191 T026). */
+  readonly membership: Pick<MembershipPort, 'changeOrganization' | 'detachToPersonal'>;
+}
 
+export class CustomerAccountLifecycleWriteService implements CustomerAccountLifecycleWritePort {
+  constructor(private readonly deps: CustomerAccountLifecycleWriteDeps) {}
+
+  /** `membershipPort.changeOrganization` with the caller's role; `actorAdminUserId` is ignored. */
   async setOrganization(
     customerAccountId: string,
     organizationId: string,
     input: CustomerAccountOrganizationMoveInput,
   ): Promise<CustomerAccountRecord> {
-    return this.#writeOrganization(
-      'customer_account.organization_assigned',
+    const moved = await this.deps.membership.changeOrganization({
       customerAccountId,
       organizationId,
-      input,
-    );
+      organizationRoleId: input.organizationRoleId,
+      source: MEMBERSHIP_CHANGE_SOURCES.operator,
+    });
+    return moved.customerAccount;
   }
 
   /**
-   * D-178 — an operator detaching a member from a company.
-   *
-   * The write is byte-identical to {@link setOrganization}'s; only the audit
-   * verb differs, and it is the verb this operation has always recorded. What
-   * changed is what it writes: `organization_id = NULL` until D-178, which left
-   * an account that could not place an order, submit an RFQ or read an address —
-   * and which the column now refuses outright.
-   *
-   * The destination is the account's own personal organisation, resolved by the
-   * caller through `organizations`. This module does not resolve it, because
-   * that would make the account table's owner responsible for the tenancy
-   * policy of the module it points at.
+   * D-178 — an operator detaching a member from a company, as
+   * `membershipPort.detachToPersonal`. The Command resolves the account's own
+   * personal Organization and its *Administrator* role itself, so the
+   * caller's `personalOrganizationId` and `organizationRoleId` — which by
+   * contract always named exactly those — are not read.
    */
   async detachToPersonalOrganization(
     customerAccountId: string,
-    personalOrganizationId: string,
-    input: CustomerAccountOrganizationMoveInput,
+    _personalOrganizationId: string,
+    _input: CustomerAccountOrganizationMoveInput,
   ): Promise<CustomerAccountRecord> {
-    return this.#writeOrganization(
-      'customer_account.organization_unassigned',
-      customerAccountId,
-      personalOrganizationId,
-      input,
-    );
-  }
-
-  async #writeOrganization(
-    action: string,
-    customerAccountId: string,
-    organizationId: string,
-    input: CustomerAccountOrganizationMoveInput,
-  ): Promise<CustomerAccountRecord> {
-    const em = this.emFactory();
-    if (!isUuidShape(customerAccountId)) {
-      throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
-    }
-    const account = await em.findOne(CustomerAccount, { id: customerAccountId, deletedAt: null });
-    if (!account) {
-      throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
-    }
-    const before = { organizationId: account.organizationId, organizationRoleId: account.organizationRoleId };
-    // The role moves with the Organization, in one statement: the composite
-    // foreign key refuses the previous Organization's role
-    // (`specs/170-organization-roles/` research R-34).
-    account.organizationId = organizationId;
-    account.organizationRoleId = input.organizationRoleId;
-    await em.flush();
-    // A tenant move by name: the Organization ids stay out of the audit log (D-288).
-    const { stateBefore, stateAfter } = organizationMoveAuditState(before, {
-      organizationId,
-      organizationRoleId: input.organizationRoleId,
-    });
-    await this.auditLog.record({
-      actorAdminUserId: input.actorAdminUserId,
-      action,
-      objectType: 'customer_account',
-      objectId: account.id,
-      stateBefore,
-      stateAfter,
-      ipAddress: null,
-      userAgent: null,
-      requestId: null,
-    });
-    return toOneCustomerAccountRecord(this.twoFactorEnrolments, account);
+    const moved = await this.deps.membership.detachToPersonal({ customerAccountId, source: MEMBERSHIP_CHANGE_SOURCES.operator });
+    return moved.customerAccount;
   }
 }
 

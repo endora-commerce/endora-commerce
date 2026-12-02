@@ -335,6 +335,12 @@ export const registerOrganizationRequestSchema = z.object({
    * own store by this id, never from the client (FR-019).
    */
   registryLookupId: registryLookupIdSchema.optional(),
+  /**
+   * `specs/191-membership-join-requests/` — the registrant's note to the
+   * deciders, stored only when the registration becomes a join request on an
+   * existing tax ID; ignored otherwise.
+   */
+  joinRequestNote: z.string().trim().max(500).optional(),
 });
 export type RegisterOrganizationRequest = z.infer<typeof registerOrganizationRequestSchema>;
 
@@ -578,11 +584,29 @@ export const adminPatchMemberProfileRequestSchema = z
 
 // --- Responses (convenience) ------------------------------------------------
 
-export const registerOrganizationResponseSchema = z.object({
+/**
+ * The registration reply, a union on `outcome` (`specs/191-membership-join-requests/`
+ * research R-16): `201 organization_registered` is the company the registrant
+ * created; `202 join_request_sent` — only under the non-default conflict policy
+ * `join_request` — is the registrant's own account, in their personal
+ * Organization, with a join request awaiting their e-mail confirmation. The
+ * `202` names no Organization: neither the target nor anything about it.
+ */
+export const registerOrganizationRegisteredResponseSchema = z.object({
+  outcome: z.literal('organization_registered'),
   organization: organizationSchema,
   customerAccount: customerAccountSchema,
   emailVerificationSent: z.boolean(),
 });
+export const registerOrganizationJoinRequestResponseSchema = z.object({
+  outcome: z.literal('join_request_sent'),
+  customerAccount: customerAccountSchema,
+  emailConfirmationSent: z.boolean(),
+});
+export const registerOrganizationResponseSchema = z.discriminatedUnion('outcome', [
+  registerOrganizationRegisteredResponseSchema,
+  registerOrganizationJoinRequestResponseSchema,
+]);
 export type RegisterOrganizationResponse = z.infer<typeof registerOrganizationResponseSchema>;
 
 /**
@@ -729,7 +753,16 @@ export const organizationMemberSchema = z.object({
 });
 export type OrganizationMember = z.infer<typeof organizationMemberSchema>;
 
-export const organizationMemberListResponseSchema = z.object({ data: z.array(organizationMemberSchema) });
+export const organizationMemberListResponseSchema = z.object({
+  data: z.array(organizationMemberSchema),
+  /**
+   * `specs/191-membership-join-requests/` (`storefront-api.md` §3) — the
+   * caller's company's pending join requests routed to its administrators, so
+   * the members screen can show its *Join requests* tab without a second call.
+   * Absent from a server without join requests.
+   */
+  pendingJoinRequestCount: z.number().int().nonnegative().optional(),
+});
 export type OrganizationMemberListResponse = z.infer<typeof organizationMemberListResponseSchema>;
 
 /** A pending invitation — `GET /api/v1/organizations/mine/invitations`. */

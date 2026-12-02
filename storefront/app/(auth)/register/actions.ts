@@ -45,6 +45,22 @@ import { getServerContext } from '../../../lib/server-context';
  * A refusal returns them as typed, with each refused field named.
  */
 
+/**
+ * `specs/191-membership-join-requests/` (`contracts/storefront-api.md` §1) — the
+ * join path's two refusals, in the storefront's own words: the company's daily
+ * limit, and a company that changed between the check and the write.
+ */
+const JOIN_REQUEST_REFUSAL_KEYS = {
+  ORGANIZATION_JOIN_REQUEST_LIMIT: 'auth.register.error.joinRequestLimit',
+  REGISTRATION_CONFLICT_CHANGED: 'auth.register.error.registrationConflictChanged',
+} as const;
+
+function joinRequestRefusalKey(code: string): (typeof JOIN_REQUEST_REFUSAL_KEYS)[keyof typeof JOIN_REQUEST_REFUSAL_KEYS] | null {
+  return Object.prototype.hasOwnProperty.call(JOIN_REQUEST_REFUSAL_KEYS, code)
+    ? JOIN_REQUEST_REFUSAL_KEYS[code as keyof typeof JOIN_REQUEST_REFUSAL_KEYS]
+    : null;
+}
+
 /** The buyer's address as the request reached the storefront, for the backend's per-client limit. */
 async function forwardedFor(): Promise<string | null> {
   return (await headers()).get('x-forwarded-for');
@@ -78,8 +94,12 @@ export async function registerFormAction(previous: RegisterFormState, formData: 
   }
 
   const registryLookupId = lookupIdFromFormData(formData);
+  // `specs/191-membership-join-requests/` FR-044 — sent only when typed; the
+  // backend ignores it unless the registration becomes a join request.
+  const joinRequestNote = (values.joinRequestNote ?? '').trim();
+  let outcome: Awaited<ReturnType<typeof registerOrganization>>['outcome'] | undefined;
   try {
-    await registerOrganization(
+    const result = await registerOrganization(
       {
         organization: {
           name: values.organizationName,
@@ -101,17 +121,20 @@ export async function registerFormAction(previous: RegisterFormState, formData: 
         },
         acceptedTermsVersion: (formData.get('acceptedTermsVersion') as string | null) ?? '2025-01',
         ...(registryLookupId ? { registryLookupId } : {}),
+        ...(joinRequestNote !== '' ? { joinRequestNote } : {}),
       },
       // Issue #1323 — carries the page language, from which the backend records the account's
       // e-mail language.
       ctx,
     );
+    outcome = result?.outcome;
   } catch (err) {
     if (err instanceof StorefrontApiError) {
+      const own = joinRequestRefusalKey(err.code);
       return refusedRegistration(
         previous,
         formData,
-        { code: err.code, message: err.detail },
+        { code: err.code, message: own ? tForLocale(locale)(own) : err.detail },
         {
           customFields: customFields.typed,
           ...(err.code === 'CUSTOM_FIELD_VALUE_INVALID' ? { fieldErrors: customFieldErrorsOf(err.details) } : {}),
@@ -127,7 +150,8 @@ export async function registerFormAction(previous: RegisterFormState, formData: 
     );
   }
   // Issue #745 — no address in the URL: it is personal data, and the page would print it.
-  return await localeRedirect('/register?status=pending');
+  // `specs/191-membership-join-requests/` — nor the tax ID or the company of a join request.
+  return await localeRedirect(outcome === 'join_request_sent' ? '/register?status=join-requested' : '/register?status=pending');
 }
 
 export async function lookupCompanyAction(input: {

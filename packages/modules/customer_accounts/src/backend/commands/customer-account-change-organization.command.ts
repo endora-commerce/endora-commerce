@@ -11,6 +11,7 @@ import {
   type CustomerAccountRecord,
   type MembershipChangeInput,
   type MembershipChangeMode,
+  type MembershipDetachCommandInput,
   type MembershipChangeResult,
   type OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
@@ -18,6 +19,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
+import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { organizationMoveAuditState } from '../services/customer-account-audit-state.js';
 import {
@@ -28,14 +30,20 @@ import {
 
 /**
  * `customer_account.organization.change` — the membership move of
- * `specs/191-membership-join-requests/contracts/membership-port.md` §3, in the
- * modes this module implements today (`specs/192-organization-merge/` T069):
+ * `specs/191-membership-join-requests/contracts/membership-port.md` §3, in
+ * three modes:
  *
  *  - `move`: an account moves to another Organization with a role of it
  *    (absent: the target's *Member*). The last active administrator of a
  *    **company** may not leave it (`409 ORG_OWNER_DEPLETION`), under the
  *    holder lock of `refuseLosingLastAdministrator`;
- *  - `merge` (`contracts/membership-merge-mode.md` §2): an Organization merge
+ *  - `detach_to_personal` (191 WP-1, #1831): the D-178 detach — to the
+ *    account's **own** personal Organization, provisioned on this Command's
+ *    transaction if it has never existed (`organization.personal.provision`
+ *    as a child, through `personalOrganizationProvisionApi`), as its
+ *    *Administrator* (owner ruling PR-3 of spec 170). The company
+ *    last-administrator refusal holds as for a move;
+ *  - `merge` (`specs/192-organization-merge/contracts/membership-merge-mode.md` §2): an Organization merge
  *    moving the loser's members to the survivor. Accepted only inside that
  *    merge's own system scope while it runs from the account's Organization
  *    into the target (`409 RECORD_MERGE_IN_PROGRESS` otherwise), with the
@@ -55,6 +63,8 @@ export interface ChangeOrganizationCommandDeps {
   readonly roles: OrganizationRoleLookup;
   readonly organizations: () => Pick<OrganizationDetailsPort, 'findById'>;
   readonly recordMerge: () => Pick<RecordMergeService, 'getWithin'>;
+  /** D-178 — the detach's destination, provisioned on this Command's transaction. */
+  readonly personalOrganizations: () => Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
   readonly toRecord: (account: CustomerAccount) => Promise<CustomerAccountRecord>;
 }
 
@@ -77,24 +87,30 @@ function notThisMerge(): HttpError {
   );
 }
 
+function isDetach(input: MembershipChangeInput | MembershipDetachCommandInput): input is MembershipDetachCommandInput {
+  return 'mode' in input && input.mode === 'detach_to_personal';
+}
+
 export function makeChangeOrganizationCommand(
   deps: ChangeOrganizationCommandDeps,
-  input: MembershipChangeInput,
+  request: MembershipChangeInput | MembershipDetachCommandInput,
 ): Command<ChangeOutcome> & { readonly action: 'customer_account.organization.change'; readonly objectType: 'customer_account' } {
-  const mode: MembershipChangeMode = input.merge ? 'merge' : 'move';
+  const detach = isDetach(request);
+  const input: MembershipChangeInput | null = detach ? null : request;
+  const mode: MembershipChangeMode = detach ? 'detach_to_personal' : input?.merge ? 'merge' : 'move';
   return {
     action: 'customer_account.organization.change',
     objectType: 'customer_account',
-    objectId: input.customerAccountId,
-    ...(input.extensions ? { extensions: input.extensions } : {}),
-    run: async ({ em }) => {
+    objectId: request.customerAccountId,
+    ...(request.extensions ? { extensions: request.extensions } : {}),
+    run: async ({ em, run }) => {
       // 1. The account, locked for the rest of the Command.
-      if (!isUuidShape(input.customerAccountId)) {
+      if (!isUuidShape(request.customerAccountId)) {
         throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
       }
       const account = await em.findOne(
         CustomerAccount,
-        { id: input.customerAccountId },
+        { id: request.customerAccountId },
         { lockMode: LockMode.PESSIMISTIC_WRITE },
       );
       if (account === null || (account.deletedAt && mode !== 'merge')) {
@@ -103,7 +119,7 @@ export function makeChangeOrganizationCommand(
       const fromOrganizationId = account.organizationId;
 
       // 2. The merge mode is its merge's alone (membership-merge-mode §2.1).
-      if (input.merge) {
+      if (input?.merge) {
         const { mergeId } = input.merge;
         if (mergeIdOfScopeReason(getTenantContext()?.reason) !== mergeId) throw notThisMerge();
         const merge = await deps.recordMerge().getWithin(em, mergeId);
@@ -124,35 +140,61 @@ export function makeChangeOrganizationCommand(
         }
       }
 
-      // 3. The target and the source, as `organizations` reads them.
-      const [target, source] = await Promise.all([
-        deps.organizations().findById(input.organizationId),
-        fromOrganizationId === input.organizationId ? null : deps.organizations().findById(fromOrganizationId),
-      ]);
-      if (target === null || target.deletedAt || target.mergedIntoOrganizationId) throw notFound('Organization not found.');
+      // 3. The target and its role (191 R-4). A detach's target is the
+      //    account's own personal Organization, provisioned here if absent,
+      //    and its Administrator role. A move's is given, or the target's
+      //    Member; never another Organization's.
+      let toOrganizationId: string;
+      let roleId: string;
+      let toOrganizationIsPersonal: boolean;
+      if (detach) {
+        if (!run) throw new Error('customer_account.organization.change provisions the personal organisation as a child Command; run it on the bus.');
+        const personal = await deps.personalOrganizations().provisionFor(
+          { em, run },
+          {
+            customerAccountId: account.id,
+            email: account.email,
+            firstName: account.firstName,
+            lastName: account.lastName,
+            // Only a never-provisioned Organization takes it: the system default.
+            salesChannelId: null,
+          },
+        );
+        toOrganizationId = personal.id;
+        roleId = personal.administratorRoleId;
+        toOrganizationIsPersonal = true;
+      } else {
+        const move = input!;
+        const target = await deps.organizations().findById(move.organizationId);
+        if (target === null || target.deletedAt || target.mergedIntoOrganizationId) throw notFound('Organization not found.');
+        toOrganizationId = move.organizationId;
+        toOrganizationIsPersonal = target.isPersonal;
+        roleId = move.organizationRoleId ?? (await deps.roles.predefinedRoleId(move.organizationId, 'member'));
+        if ((await deps.roles.findRole(move.organizationId, roleId)) === null) throw notFound('Organization role not found.');
+      }
 
-      // 4. The role (191 R-4): given, or the target's Member; never another Organization's.
-      const roleId = input.organizationRoleId ?? (await deps.roles.predefinedRoleId(input.organizationId, 'member'));
-      if ((await deps.roles.findRole(input.organizationId, roleId)) === null) throw notFound('Organization role not found.');
+      // 4. The source, as `organizations` reads it: absent for the pre-D-178
+      //    account whose Organization row is missing, which the repair re-binds.
+      const source = fromOrganizationId === toOrganizationId ? null : await deps.organizations().findById(fromOrganizationId);
 
       const base = {
         fromOrganizationId,
-        toOrganizationId: input.organizationId,
+        toOrganizationId,
         organizationRoleId: roleId,
         mode,
-        fromOrganizationIsPersonal: (source ?? target).isPersonal,
-        toOrganizationIsPersonal: target.isPersonal,
-        source: input.source,
-        mergeId: input.merge?.mergeId ?? null,
+        fromOrganizationIsPersonal: fromOrganizationId === toOrganizationId ? toOrganizationIsPersonal : source?.isPersonal === true,
+        toOrganizationIsPersonal,
+        source: request.source,
+        mergeId: input?.merge?.mergeId ?? null,
       };
 
       // 5. Already there: nothing written, nothing audited, nothing emitted.
-      if (fromOrganizationId === input.organizationId && account.organizationRoleId === roleId) {
+      if (fromOrganizationId === toOrganizationId && account.organizationRoleId === roleId) {
         return { result: { ...base, customerAccount: await deps.toRecord(account), changed: false }, skipAudit: true };
       }
 
       // 6. The last administrator of a company stays — except in a merge, whose source is archived.
-      if (mode === 'move' && fromOrganizationId !== input.organizationId && source !== null && !source.isPersonal) {
+      if (mode !== 'merge' && fromOrganizationId !== toOrganizationId && source !== null && !source.isPersonal) {
         await refuseLosingLastAdministrator(
           { roles: deps.roles, store: entityManagerAccountRoleStore },
           entityManagerAccountRoleStore(em),
@@ -164,13 +206,13 @@ export function makeChangeOrganizationCommand(
       // 7. Organization and role in one statement: the composite foreign key
       //    refuses the previous Organization's role (170 research R-34).
       const before = { organizationId: account.organizationId, organizationRoleId: account.organizationRoleId };
-      account.organizationId = input.organizationId;
+      account.organizationId = toOrganizationId;
       account.organizationRoleId = roleId;
       await em.flush();
 
       // 8. A tenant move by name: the Organization ids stay out of the audit log (D-288).
       const { stateBefore, stateAfter } = organizationMoveAuditState(before, {
-        organizationId: input.organizationId,
+        organizationId: toOrganizationId,
         organizationRoleId: roleId,
       });
       return {
@@ -179,13 +221,13 @@ export function makeChangeOrganizationCommand(
         after: {
           ...stateAfter,
           mode,
-          source: input.source,
-          ...(input.merge ? { mergeId: input.merge.mergeId } : {}),
+          source: request.source,
+          ...(input?.merge ? { mergeId: input.merge.mergeId } : {}),
         },
       };
     },
     hookData: (result): CustomerAccountOrganizationChangeHookData => ({
-      customerAccountId: input.customerAccountId,
+      customerAccountId: request.customerAccountId,
       fromOrganizationId: result.fromOrganizationId,
       toOrganizationId: result.toOrganizationId,
       fromOrganizationIsPersonal: result.fromOrganizationIsPersonal,
@@ -196,7 +238,7 @@ export function makeChangeOrganizationCommand(
       mergeId: result.mergeId,
     }),
     outboxData: (result): CustomerAccountOrganizationChangeOutbox => ({
-      customerAccountId: input.customerAccountId,
+      customerAccountId: request.customerAccountId,
       fromOrganizationId: result.fromOrganizationId,
       toOrganizationId: result.toOrganizationId,
       organizationRoleId: result.organizationRoleId,
@@ -209,7 +251,7 @@ export function makeChangeOrganizationCommand(
       const payload: CustomerAccountOrganizationChangedEvent = {
         eventId: randomUUID(),
         occurredAt: new Date().toISOString(),
-        customerAccountId: input.customerAccountId,
+        customerAccountId: request.customerAccountId,
         fromOrganizationId: result.fromOrganizationId,
         toOrganizationId: result.toOrganizationId,
         organizationRoleId: result.organizationRoleId,

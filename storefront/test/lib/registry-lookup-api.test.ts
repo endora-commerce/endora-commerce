@@ -56,10 +56,15 @@ const FOUND = {
 describe('getRegistrationOptions', () => {
   it('reads the options cached for 300 s under their tag', async () => {
     stubFetch(200, { data: { registryLookup: { enabled: true, countries: ['PL', 'DE'] } } });
-    expect(await getRegistrationOptions()).toEqual({ enabled: true, countries: ['PL', 'DE'] });
+    expect(await getRegistrationOptions()).toEqual({ enabled: true, countries: ['PL', 'DE'], joinRequestsOffered: false });
     expect(calls[0]!.url).toBe('http://api.test/api/v1/organizations/registration-options');
     expect(calls[0]!.init.next).toEqual({ revalidate: 300, tags: [REGISTRATION_OPTIONS_TAG] });
     expect(REGISTRATION_OPTIONS_TAG).toBe('organizations:registration-options');
+  });
+
+  it('reads joinRequestsOffered whether or not the lookup is on (191 FR-091)', async () => {
+    stubFetch(200, { data: { registryLookup: { enabled: false, countries: [] }, joinRequestsOffered: true } });
+    expect(await getRegistrationOptions()).toEqual({ enabled: false, countries: [], joinRequestsOffered: true });
   });
 
   it.each([
@@ -75,7 +80,7 @@ describe('getRegistrationOptions', () => {
     ],
   ])('fails closed on %s', async (_label, stub) => {
     stub();
-    expect(await getRegistrationOptions()).toEqual({ enabled: false, countries: [] });
+    expect(await getRegistrationOptions()).toEqual({ enabled: false, countries: [], joinRequestsOffered: false });
   });
 });
 
