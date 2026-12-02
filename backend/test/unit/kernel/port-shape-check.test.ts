@@ -953,3 +953,97 @@ describe('check:port-shape — the widened published population (D-171.1)', () =
     expect(result.findings).toHaveLength(1);
   });
 });
+
+describe('check:port-shape — signal 5, every extensible host has its aggregate port (186 FR-014)', () => {
+  const COMMAND_PORT = `
+/**
+ * Container name: \`widgetCommandPort\`. Owner: \`widgets\`.
+ */
+export interface WidgetCommandPort extends WidgetCustomFieldWrites {
+  create(input: WidgetInput): Promise<Widget>;
+}
+
+export interface WidgetCustomFieldWrites {
+  setCustomFieldValues(id: string, merge: (current: Values) => Values): Promise<Widget>;
+}
+`;
+  const OWNER_REGISTRATION = `
+export function registerModule(ctx: ModuleContext): void {
+  ctx.di.providePort<WidgetCommandPort>('widgetCommandPort', ctx.asFunction(() => port).singleton());
+}
+`;
+  const host = { key: 'widget', ownerModuleId: 'widgets', aggregatePort: 'widgetCommandPort' };
+  const signal5 = (over: Partial<PortShapeInput> = {}) =>
+    checkPortShape(
+      input({
+        contracts: new Map([[PORT_FILE, PUBLISHED_PORT], ['contracts/widgets.ts', COMMAND_PORT]]),
+        modules: new Map([
+          [REGISTRATION_FILE, GATED_REGISTRATION],
+          ['modules/widgets/backend.ts', OWNER_REGISTRATION],
+        ]),
+        aggregatePortHosts: [host],
+        ...over,
+      }),
+    );
+
+  it('is silent for a host whose port is published, registered by its owner and writes custom fields (inherited)', () => {
+    const result = signal5();
+    expect(result.aggregatePortFindings).toEqual([]);
+    expect(result.aggregatePortHostCount).toBe(1);
+  });
+
+  it('refuses a host naming a port nothing publishes', () => {
+    const result = signal5({ aggregatePortHosts: [{ ...host, aggregatePort: 'gadgetCommandPort' }] });
+    expect(result.aggregatePortFindings.map((f) => f.kind)).toEqual(['aggregate-port-unpublished']);
+  });
+
+  it('refuses a published port its owner does not register', () => {
+    const result = signal5({
+      modules: new Map([
+        [REGISTRATION_FILE, GATED_REGISTRATION],
+        ['modules/gadgets/backend.ts', OWNER_REGISTRATION],
+      ]),
+    });
+    expect(result.aggregatePortFindings).toEqual([
+      {
+        host: 'widget',
+        aggregatePort: 'widgetCommandPort',
+        ownerModuleId: 'widgets',
+        registeredBy: 'gadgets',
+        kind: 'aggregate-port-not-registered-by-owner',
+      },
+    ]);
+
+    const unregistered = signal5({ modules: new Map([[REGISTRATION_FILE, GATED_REGISTRATION]]) });
+    expect(unregistered.aggregatePortFindings.map((f) => f.kind)).toEqual(['aggregate-port-not-registered-by-owner']);
+  });
+
+  it('refuses a port that declares no `setCustomFieldValues`', () => {
+    const result = signal5({
+      contracts: new Map([
+        [PORT_FILE, PUBLISHED_PORT],
+        ['contracts/widgets.ts', COMMAND_PORT.replace('setCustomFieldValues', 'setValues')],
+      ]),
+    });
+    expect(result.aggregatePortFindings.map((f) => f.kind)).toEqual(['aggregate-port-without-set-custom-field-values']);
+  });
+
+  it('lets a ledgered host through, and refuses a ledger entry that is stale', () => {
+    const ledgered = signal5({
+      aggregatePortHosts: [{ ...host, aggregatePort: 'gadgetCommandPort' }],
+      aggregatePortLedger: { widget: 'US99 delivers gadgetCommandPort' },
+    });
+    expect(ledgered.aggregatePortFindings).toEqual([]);
+    expect(ledgered.staleAggregatePortEntries).toEqual([]);
+
+    const stale = signal5({ aggregatePortLedger: { widget: 'drained', category: 'not a host' } });
+    expect(stale.staleAggregatePortEntries).toEqual(['category', 'widget']);
+  });
+});
+
+describe('the aggregate-port ledger the tree ships', () => {
+  it('is empty: every story of 186 landed its port before the signal did', async () => {
+    const { HOSTS_AWAITING_AN_AGGREGATE_PORT } = await import('../../../scripts/check-port-shape.js');
+    expect(HOSTS_AWAITING_AN_AGGREGATE_PORT).toEqual({});
+  });
+});

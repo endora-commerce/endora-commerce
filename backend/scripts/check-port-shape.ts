@@ -12,10 +12,11 @@
  * is **bare**, never a path into `dist`.
  */
 /* eslint-disable no-console -- CLI check: stdout/stderr is the interface. */
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { CUSTOM_FIELD_HOST_BINDINGS } from '@endora-commerce/contracts';
 import {
   checkPortShape,
   collectPortShapeSources as walk,
@@ -25,66 +26,14 @@ import {
 
 import { HOST_REGISTERED_PORTS, PLATFORM_OWNED_NAMES } from './check-port-dependencies.js';
 import { refuseVacuousModulePopulation } from './lib/module-population.js';
-import { requireModuleLayout, type ModuleTreeLayout } from './lib/module-roots.js';
+import { requireModuleLayout } from './lib/module-roots.js';
+import { modulePortsPopulation } from './lib/port-population.js';
 import { reportReadSize } from './lib/read-size.js';
 
 export * from '@endora-commerce/cli/rules/port-shape.js';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const CONTRACTS_SRC = join(HERE, '..', '..', 'packages', 'contracts', 'src');
-
-/**
- * Every module's own `ports/` directory, and the package manifests that say
- * which of them must exist.
- *
- * **"The module's own directory", never "a path with a `ports` segment in
- * it".** D-171 is explicit that `surfaceOf` answers `'port'` for a relative
- * `services/ports/foo.ts`, which is a private file, and that a path-text
- * heuristic is *"correct for choosing a remedy sentence and wrong as a boundary
- * decision"*. So the directory is reached from the module's own location, which
- * `module-roots.ts` derives, and the two source layouts are **probed**: a module
- * in the application tree keeps its sources at its directory, a module package
- * one level in, under the source root its build compiles from. `existsSync`
- * answers rather than a rule, so a package arranged differently is followed
- * rather than silently missed.
- *
- * `declaredPortsSubpaths` is the independent second author (issue #244): a
- * package's `exports` map declares `./ports` or it does not, and that is
- * written by the manifest generator from the file's presence — a different
- * derivation of the same fact, so a walk that stopped seeing ports directories
- * disagrees with it in the same run.
- */
-function modulePortsPopulation(layout: ModuleTreeLayout): {
-  readonly files: string[];
-  readonly packagesDeclaringPorts: number;
-  readonly packagesWalked: number;
-} {
-  const files: string[] = [];
-  let packagesDeclaringPorts = 0;
-  let packagesWalked = 0;
-
-  for (const root of layout.moduleRoots) {
-    if (root.origin !== 'workspace-package') continue;
-    const manifestPath = join(root.directory, 'package.json');
-    if (!existsSync(manifestPath)) continue;
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
-      exports?: Record<string, unknown>;
-    };
-    if (manifest.exports?.['./ports'] === undefined) continue;
-    packagesDeclaringPorts += 1;
-    // The declaration is the publication; the location is a probe. A package
-    // keeps its sources under the root its build compiles from, which is `src`
-    // for every package the generator renders — so `existsSync` answers, and a
-    // package arranged differently contributes nothing rather than being
-    // guessed at.
-    const portsDir = join(root.directory, 'src', 'ports');
-    const found = existsSync(portsDir) ? walk(portsDir) : [];
-    if (found.length > 0) packagesWalked += 1;
-    files.push(...found);
-  }
-
-  return { files, packagesDeclaringPorts, packagesWalked };
-}
 
 /** Absolute paths → sources, keyed by the layout's own spelling (T040a). */
 function keyed(files: readonly string[], keyOf: (file: string) => string): Map<string, string> {
@@ -187,6 +136,19 @@ export const RESOLUTIONS_OF_UNPUBLISHED_NAMES: Readonly<Record<string, string>> 
     'cross-module-imports shard say.',
 };
 
+/**
+ * Custom-field hosts whose aggregate port has not landed, each with the story of
+ * `specs/186-aggregate-ports/` that drains it (signal 5, FR-014).
+ *
+ * **Two-way, and empty**: the ledger was specified with nine entries, one per
+ * host, each drained by its story's last task (T032, T053, T062, T069, T075,
+ * T081, T086, T091, T096). Every one of those stories merged before the signal
+ * did, so there is nothing to carry and the ledger is born drained. An entry
+ * added here must name the story or issue that delivers the port; an entry whose
+ * host passes, or that names no host, fails the check as stale.
+ */
+export const HOSTS_AWAITING_AN_AGGREGATE_PORT: Readonly<Record<string, string>> = {};
+
 async function main(): Promise<void> {
   const listMode = process.argv.includes('--list');
 
@@ -222,6 +184,12 @@ async function main(): Promise<void> {
     unpublishedResolutionLedger: RESOLUTIONS_OF_UNPUBLISHED_NAMES,
     platformOwnedNames: PLATFORM_OWNED_NAMES,
     hostRegisteredPorts: HOST_REGISTERED_PORTS,
+    aggregatePortHosts: Object.entries(CUSTOM_FIELD_HOST_BINDINGS).map(([key, binding]) => ({
+      key,
+      ownerModuleId: binding.ownerModuleId,
+      aggregatePort: binding.aggregatePort,
+    })),
+    aggregatePortLedger: HOSTS_AWAITING_AN_AGGREGATE_PORT,
   };
   const result = checkPortShape(input);
 
@@ -273,6 +241,14 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  if (result.aggregatePortHostCount === 0) {
+    console.error(
+      '[port-shape] `CUSTOM_FIELD_HOST_BINDINGS` yielded no host — signal 5 has nothing to hold ' +
+        'to its aggregate port, which is "not looking" rather than "clean" (issue #113)',
+    );
+    process.exit(2);
+  }
+
   if (listMode) {
     for (const name of result.portTypes) console.log(`PORT ${name}`);
     console.log('');
@@ -284,7 +260,9 @@ async function main(): Promise<void> {
     result.staleLedgerEntries.length +
     result.unpublishedResolutions.length +
     result.staleUnpublishedResolutions.length +
-    result.declaredElsewhere.length;
+    result.declaredElsewhere.length +
+    result.aggregatePortFindings.length +
+    result.staleAggregatePortEntries.length;
   // What was read, in the shared grammar (issue #244). `files` is both walks —
   // the contracts package and the module tree — and `sites` is the union of the
   // two unit kinds this check judges: the published ports (signals 1 and 2) and
@@ -318,6 +296,8 @@ async function main(): Promise<void> {
       `ledgered-unregistered=${Object.keys(PORTS_WITHOUT_A_REGISTRATION).length} ` +
       `ledgered-unpublished-resolutions=` +
       `${Object.keys(RESOLUTIONS_OF_UNPUBLISHED_NAMES).length} ` +
+      `aggregate-hosts=${result.aggregatePortHostCount} ` +
+      `ledgered-aggregate-hosts=${Object.keys(HOSTS_AWAITING_AN_AGGREGATE_PORT).length} ` +
       `violations=${violations}`,
   );
 
@@ -422,6 +402,30 @@ async function main(): Promise<void> {
           `\`${finding.providingModule}\`, which implements it nowhere [${finding.kind}]`,
       );
     }
+  }
+
+  if (result.aggregatePortFindings.length > 0) {
+    console.error(
+      '\nA custom-field host names an aggregate port that is not what the name promises\n' +
+        '(`specs/186-aggregate-ports/` FR-014). Its `CUSTOM_FIELD_HOST_BINDINGS` row gives the\n' +
+        'container name of the one write port a server-side caller uses for that host, so the\n' +
+        'name must be published, registered by the row\'s owner module, and the port must\n' +
+        'declare `setCustomFieldValues` (`specs/conventions/module-composition.md` item 2a).\n',
+    );
+    for (const finding of result.aggregatePortFindings) {
+      const by = finding.registeredBy === null ? '' : ` (registered by \`${finding.registeredBy}\`)`;
+      console.error(
+        `  - ${finding.host}: \`${finding.aggregatePort}\`, owner \`${finding.ownerModuleId}\`${by} [${finding.kind}]`,
+      );
+    }
+  }
+
+  if (result.staleAggregatePortEntries.length > 0) {
+    console.error(
+      '\nA `HOSTS_AWAITING_AN_AGGREGATE_PORT` entry no longer describes the tree: the host has\n' +
+        'its port now, or it is no longer a host. Delete the entry.\n',
+    );
+    for (const key of result.staleAggregatePortEntries) console.error(`  - ${key}`);
   }
 
   process.exit(violations > 0 ? 1 : 0);
