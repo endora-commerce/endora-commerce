@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CUSTOMER_ACCOUNT_FIELD_SET,
+  CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   PRESENTATION_OVERRIDES,
   defineAdminForm,
   defineFieldSet,
   hookableAction,
+  toHookableActionDeclaration,
   type FieldOverride,
   type ModuleOrigin,
 } from '@endora-commerce/contracts';
@@ -743,5 +746,110 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
       code: 'accepts-unenforceable',
       field: 'emails',
     });
+  });
+
+  // Issue #2105 item 1 — the declaration is held to the owner and to the record its writers write.
+  describe('erasure-owner-mismatch: the erasure is an action of the field set’s owner', () => {
+    it('refuses an action in a namespace no module owns (a typo of the namespace)', () => {
+      const error = refusal(withErasures([{ action: 'widgt.anonymized', objectType: 'widget' }]));
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'widgets', fieldSet: 'widget' });
+      expect(error.message).toMatch(/widgt\.anonymized/u);
+    });
+
+    it('refuses a hookable action another module declares, naming that module', () => {
+      const error = refusal({
+        ...withErasures([{ action: 'gadget.update', objectType: 'widget' }]),
+        hookableActions: [
+          ...input().hookableActions,
+          { moduleId: 'other_core', action: 'gadget.update', objectType: 'widget', phases: ['beforeCommit'] },
+        ],
+      });
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'widgets', fieldSet: 'widget' });
+      expect(error.message).toMatch(/'other_core'/u);
+    });
+
+    it('refuses an action another module lists in ruleCheckActions, even in the owner’s namespace', () => {
+      const error = refusal({
+        ...withErasures([{ action: 'widget.purge', objectType: 'widget' }]),
+        ruleCheckActions: [{ moduleId: 'other_core', action: 'widget.purge' }],
+      });
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'widgets' });
+      expect(error.message).toMatch(/'other_core'/u);
+    });
+  });
+
+  describe('erasure-object-type-mismatch: the erasure writes the record the set’s writers write', () => {
+    it('refuses an objectType other than the writers’', () => {
+      const error = refusal(withErasures([{ action: 'widget.anonymized', objectType: 'widgets' }]));
+      expect(error).toMatchObject({ code: 'erasure-object-type-mismatch', moduleId: 'widgets', fieldSet: 'widget' });
+      expect(error.message).toMatch(/'widgets'/u);
+      expect(error.message).toMatch(/'widget'/u);
+    });
+
+    it('is strict when the writers disagree: no objectType is every writer’s', () => {
+      const IMPORT = hookableAction<unknown>('widget.import', 'widget_row', ['beforeCommit']);
+      expect(
+        refusal({
+          writers: [
+            {
+              moduleId: 'widgets',
+              set: WIDGET,
+              writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE), writer(IMPORT, { ruleCheckOnly: true, mode: 'update' })],
+              erasures: [WIDGET_ERASED],
+            },
+          ],
+        }).code,
+      ).toBe('erasure-object-type-mismatch');
+    });
+
+    it('is strict when the set has no writer: there is no record to match', () => {
+      expect(refusal({ writers: [{ moduleId: 'widgets', set: WIDGET, writers: [], erasures: [WIDGET_ERASED] }] }).code).toBe(
+        'erasure-object-type-mismatch',
+      );
+    });
+  });
+
+  it('admits the shape customer_accounts declares: an unlisted, non-hookable action in the owner’s namespace', () => {
+    const owner = 'customer_accounts';
+    const profile = ['email', 'firstName', 'lastName'];
+    const ruleCheckOnly = (action: string): FieldSetWriter => ({
+      on: hookableAction<unknown>(action, 'customer_account', ['beforeCommit']),
+      ruleCheckOnly: true,
+      mode: 'create',
+      project: () => ({ after: {}, changed: [] }),
+      writes: profile,
+    });
+    const hookable = (ref: (typeof CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS)[keyof typeof CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS], mode: 'create' | 'update'): FieldSetWriter => ({
+      on: ref,
+      mode,
+      project: () => ({ after: {}, changed: [] }),
+      writes: profile,
+    });
+    const sealed = sealForms(
+      input({
+        fieldSets: [{ moduleId: owner, set: CUSTOMER_ACCOUNT_FIELD_SET }],
+        adminForms: [],
+        hookableActions: Object.values(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS).map((ref) => ({ moduleId: owner, ...toHookableActionDeclaration(ref) })),
+        ruleCheckActions: [
+          { moduleId: owner, action: 'customer_account.register_standalone' },
+          { moduleId: owner, action: 'customer_account.register_social' },
+        ],
+        moduleDependencies: { [owner]: [] },
+        writers: [
+          {
+            moduleId: owner,
+            set: CUSTOMER_ACCOUNT_FIELD_SET,
+            writers: [
+              hookable(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.create, 'create'),
+              hookable(CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS.updateProfile, 'update'),
+              ruleCheckOnly('customer_account.register_standalone'),
+              ruleCheckOnly('customer_account.register_social'),
+            ],
+            erasures: [{ action: 'customer_account.anonymized', objectType: 'customer_account' }],
+          },
+        ],
+      }),
+    );
+    expect(sealed.writersByAction.has('customer_account.anonymized')).toBe(false);
   });
 });
