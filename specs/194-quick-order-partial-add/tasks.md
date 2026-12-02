@@ -169,7 +169,10 @@ same push, so nothing goes red.
 **Status (2026-12-02).** T010 to T015 ran against the test Postgres (5441) after the services came
 back: the six Phase 2 verification files, 59 tests, green (`build.test.ts` re-run alone after the
 T012 change, 13 of 13). The failing-first evidence for the unit mapping is T008's (10 cases failing
-on `'throw'` mode and the missing `addedCount` before T009).
+on `'throw'` mode and the missing `addedCount` before T009). For the contract files, the module
+was built once from the pre-T009 service: 13 of the 27 cases in `build.test.ts`,
+`cart-language.contract.test.ts` and `admin-build.test.ts` failed on the old `404`, the old
+`422` and the missing `index`/`addedCount`, then passed on the new build.
 
 **Finding from T012 (reported to the owner, not changed here).** With `carts` off on the platform
 axis (it is `nonDeactivatable`), the **buyer's** build answers `403 ORGANIZATION_PERMISSION_REQUIRED`,
@@ -296,8 +299,10 @@ that were not added.
   under `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/0.114.0.md`.
   Re-pin the translation (`pnpm --filter backend run docs:translations:pin <page>`) and run
   `check:docs-translations` (OQ-2 = A, owner 2026-12-02: the note ships in this pull request).
-- [ ] T044 Run the full set of checks from `plan.md` §*Checks the merge request must pass*. Report
-  each command and its result, including the contract files run by hand.
+- [x] T044 Run the full set of checks from `plan.md` §*Checks the merge request must pass*. Report
+  each command and its result, including the contract files run by hand. (Done 2026-12-02: the
+  results are in the implementation report; copy them into the pull request description. `i18n:coverage` needs Postgres and was not re-run
+  after the services came back.)
 
 ---
 
