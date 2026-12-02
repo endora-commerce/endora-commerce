@@ -291,6 +291,15 @@ of `related_payers`' `dailyWindowStart` (a cross-module import is forbidden; pro
 platform for two callers is a separate decision). Defaults: 20 per day (1–1000), expiry 14 days
 (1–90).
 
+*Amended 2026-12-01 (architect, on WP-2):* an organization merge moves open requests to the
+survivor (`re_point`), so they count toward the survivor's limit on the store day they were
+created. This lasts only for the merge's store day and fails closed: a registrant may be refused
+until midnight, and nothing passes the limit. Counting only requests created against the target
+would need a column or a marker for moved requests, which this edge does not justify (Principle
+IV). A merge also bumps a moved request's `version`, so a decision taken on a pre-merge read is
+refused with `409 ORGANIZATION_JOIN_REQUEST_DECIDED` ("already been decided or has changed. Reload
+it and try again"): the target, routing and placement tree changed under it (R-14). Confirmed by the owner on 2026-12-01.
+
 **Rejected.** *Silently drop the request at the limit and still answer "sent"* — a lie to the
 registrant and an account created for nothing.
 

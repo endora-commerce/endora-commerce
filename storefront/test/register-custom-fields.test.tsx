@@ -105,6 +105,7 @@ const VALUES = {
   firstName: 'Anna',
   lastName: 'Nowak',
   email: 'anna@example.test',
+  joinRequestNote: '',
 };
 
 const PASSWORD = 'a-very-secret-password-175';

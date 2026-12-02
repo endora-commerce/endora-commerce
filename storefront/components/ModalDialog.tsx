@@ -69,6 +69,12 @@ export function ModalDialog(props: {
   dismissible?: boolean;
   /** The action row under the body, typically `ModalDialogClose` buttons. */
   footer?: ReactNode;
+  /**
+   * Called each time the dialog opens — for a dialog whose content is read
+   * when it is shown rather than with the page (`specs/191-membership-join-requests/`,
+   * the approve dialog's placements).
+   */
+  onOpen?: () => void;
   children: ReactNode;
 }): ReactNode {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -86,6 +92,7 @@ export function ModalDialog(props: {
     if (!dialog || dialog.open) return;
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    props.onOpen?.();
   };
 
   return (

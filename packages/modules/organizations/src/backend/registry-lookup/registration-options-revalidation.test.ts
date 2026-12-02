@@ -19,6 +19,8 @@ describe('registrationOptionsRevalidation', () => {
   it.each([
     'organizations.registration.registry_lookup_enabled',
     'organizations.registration.gus_credentials',
+    // `specs/191-membership-join-requests/` T033 — the answer's `joinRequestsOffered`.
+    'organizations.registration.conflict_policy',
   ])('%s ⇒ one revalidation of the options tag', async (settingCode) => {
     const { calls, revalidator } = recorder();
     await registrationOptionsRevalidation(revalidator)({ settingCode });

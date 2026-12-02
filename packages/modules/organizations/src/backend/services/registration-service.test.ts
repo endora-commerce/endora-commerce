@@ -57,7 +57,7 @@ function harness(options: { runFails?: Error; emailTaken?: boolean } = {}) {
   const commands: CustomerAccountMemberCommandPort = {
     prepareCreate: async () => {
       steps.push('hash');
-      return { command: () => ({}) as Command<CustomerAccountRecord> };
+      return { customerAccountId: '00000000-0000-4000-8000-000000000191', command: () => ({}) as Command<CustomerAccountRecord> };
     },
   };
   const service = new RegistrationService({

@@ -203,7 +203,8 @@ function compose(entries: readonly ModuleEntry[]): { cradle: Record<string, unkn
   const hooks = generatedListCommandHooks();
   // `specs/193-admin-form-extensions/` WP-E1 — a module of the list registers its field set's writers.
   const forms = generatedListForms(entries.map((entry) => entry.id));
-  // `specs/188-policy-points/` WP-B — `organizations` binds `organizations.moderation`.
+  // `specs/188-policy-points/` — `organizations` binds its two policy points: `organizations.moderation` (WP-B) and
+  // `organizations.registrationConflict` (`specs/191-membership-join-requests/`).
   const policies = generatedListPolicies(entries.map((entry) => entry.id));
   composeModules(entries, {
     container,

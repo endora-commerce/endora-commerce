@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CustomerAccountMemberWritePort,
+  MembershipPort,
   CustomerAccountReadPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
@@ -39,6 +40,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 interface Cradle {
   customerAccountReadPort: CustomerAccountReadPort;
   customerAccountMemberWritePort: CustomerAccountMemberWritePort;
+  membershipPort: MembershipPort;
   organizationPermissionPort: OrganizationPermissionPort;
   organizationRoleReadPort: OrganizationRoleReadPort;
   personalOrganizationProvisionApi: PersonalOrganizationProvisionApi;
@@ -182,6 +184,8 @@ describe('a personal Organization is administered by its member', () => {
       {
         read: { ...cradle.customerAccountReadPort, findById: async () => ({ ...real!, organizationId: randomUUID() }) },
         write: cradle.customerAccountMemberWritePort,
+        // `specs/191-membership-join-requests/` T026a — the repair binds through the membership Command.
+        membership: cradle.membershipPort,
       },
       undefined,
       undefined,
