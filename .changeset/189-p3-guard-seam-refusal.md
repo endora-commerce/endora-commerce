@@ -15,5 +15,5 @@
 
 Decorating another overlay module's registration, a workspace module's in this repository, or any other root-supplied registration (`redis`, `orm`, …) is unchanged. The 0.113.0 divergence report lists every affected decoration as a `deprecated-decoration` warning.
 
-- `@endora-commerce/platform`: the `kernel.decoration.deprecated` warning is gone with the path it described. `DecorationRecord.deprecated` stays in the type and is never set, so a reader of it keeps compiling and reads `undefined`; the `kernel.decorations` line no longer carries `deprecated: true`.
+- `@endora-commerce/platform`: the `kernel.decoration.deprecated` warning is gone with the path it described. `DecorationRecord.deprecated` and the `flags` parameter of the decoration `record()` are removed, so code that reads the field no longer compiles (TS2339): drop the read, since only the refused path ever set it. The `kernel.decorations` line no longer carries `deprecated: true`.
 - `@endora-commerce/cli`: the `deprecated-decoration` finding of `endora generate` (and of `check:divergence`) has severity `error`, so `endora generate` now exits non-zero over a guard-seam decoration instead of printing it under `warnings:`.
