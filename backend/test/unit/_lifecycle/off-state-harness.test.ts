@@ -282,6 +282,20 @@ describe('withModuleOff', () => {
     });
   });
 
+  it("keeps every other module's operator axis on both axes, and restores it (#2118)", async () => {
+    // A third module an operator switched off must stay off while another is
+    // driven off, or a response that depends on presence measures the flip's
+    // side effect (the seam resets activation for whatever it is not told).
+    for (const axis of ['platform-unavailable', 'deactivated'] as const) {
+      registryCache.__setEnabledForTesting([GATED, UNGATED], { deactivated: [UNGATED] });
+      await withModuleOff(GATED, axis, () => {
+        expect(effectiveState.isPresent(UNGATED), `${axis}: the other module came back on`).toBe(false);
+      });
+      expect(effectiveState.isPresent(UNGATED), `${axis}: the restore switched it back on`).toBe(false);
+      expect(effectiveState.isPresent(GATED)).toBe(true);
+    }
+  });
+
   it('restores the baseline even when the body throws', async () => {
     registryCache.__setEnabledForTesting([GATED, UNGATED]);
     await expect(

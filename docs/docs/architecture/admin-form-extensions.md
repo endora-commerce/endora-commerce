@@ -381,9 +381,11 @@ the operator has not edited the target. On an edit form it writes only while one
 fields differs from its loaded value, so opening a record never rewrites a stored value. A
 read-only field that a behaviour of the same module derives is submitted with its derived value.
 
-The trust row for behaviours ([Who may do what](#trust)) is not yet checked by an instrument: the
-admin kit applies a switched-on module's behaviour to any field of the set, whatever its `accepts`
-and the module's origin. Keep to the table by review.
+A behaviour must also keep to the trust row ([Who may do what](#trust)), and its target must accept
+`behaviour`. A module's own slot field always accepts one. `check:admin-forms` and `endora generate`
+refuse a behaviour that breaks either rule: `foreign-behaviour`, `behaviour-not-granted` or
+`behaviour-not-accepted`. The admin kit ignores such a behaviour at run time and never loads it.
+In development it also logs a warning.
 
 ## What the server holds {#server-enforcement}
 
@@ -686,9 +688,11 @@ formOverrideGrants: {
 ```
 
 A grant is a permission at that field set only, matched on the module id **and** the installed
-package name. It never changes the package's origin, and it is refused when it names a field set
-or module that is not there, a module that is not a package, a different package name, or a
-grant nothing uses (`InvalidFormOverrideGrantError`).
+package name. The same grant admits the package's behaviours on that field set. It never changes
+the package's origin. The boot refuses a grant that names a field set or module that is not there,
+a module that is not a package, or a different package name (`InvalidFormOverrideGrantError`).
+`check:admin-forms` and `endora generate` refuse a grant that no override and no behaviour of the
+package uses (`unused-grant`). The boot cannot see behaviours, so it no longer refuses an unused grant.
 
 ## Permissions {#permissions}
 

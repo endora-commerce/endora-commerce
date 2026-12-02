@@ -81,7 +81,7 @@ function LocaleLinks({ label, search }: { label: string; search: string }): Reac
 
   return (
     <nav aria-label={label} className="industria-topbar__switcher">
-      <ul className="flex gap-2">
+      <ul>
         {state.languages.map((language) => {
           const code = language.languageCode;
           const href = alternates[code.toLowerCase()] ?? localizePath(`${logicalPath}${search}`, state, code);

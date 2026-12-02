@@ -47,6 +47,13 @@ export interface ProvisionPersonalOrganizationInput {
   readonly lastName?: string | null;
   /** The store the account registers on; `null` or absent binds the system default. */
   readonly salesChannelId?: string | null;
+  /**
+   * `specs/191-membership-join-requests/` research R-26 (owner answer OR-8 = B):
+   * the join path's registrant on a channel closed to private registration gets
+   * a personal Organization awaiting verification. Absent, `active`, as every
+   * other caller has always had it.
+   */
+  readonly status?: 'active' | 'pending_verification';
 }
 
 /** What the write needs besides the input. */
@@ -101,7 +108,7 @@ export function makeProvisionPersonalOrganizationCommand(
         name: deps.name({ firstName: input.firstName ?? '', lastName: input.lastName ?? '', email: input.email }),
         taxId: null,
         personalAccountId: input.customerAccountId,
-        status: 'active',
+        status: input.status ?? 'active',
         vatStatus: 'vat_exempt',
         isPersonal: true,
         registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },

@@ -3116,3 +3116,46 @@ describe('option parity — feature 169 accordion filled items and download tile
     for (const key of ['iconButtonSize', 'iconButtonStyle']) expect(defaults, key).not.toHaveProperty(key);
   });
 });
+
+// ── The carousel's transition duration and easing ──
+
+/**
+ * Every block drawn by `CarouselShell` offers a transition duration
+ * (`transitionMs`, 200–2000 ms) and an easing (`ease`, today's, first;
+ * `ease-in-out`; `linear`). Unset is today's behaviour, so neither is in
+ * `defaultProps`; the earlier carousel fields stay (the R11 case above).
+ */
+const TRANSITION_CAROUSELS = {
+  'cms.ContentSlider': async () => (await import('./ContentSlider.js')).ContentSlider,
+  'catalog.ProductSlider': async () => ProductSlider,
+  'blog.LatestPosts': async () => (await import('./LatestPosts.js')).LatestPosts,
+} as const;
+
+describe('option parity — the carousel\'s transition duration and easing', () => {
+  it.each(Object.keys(TRANSITION_CAROUSELS) as Array<keyof typeof TRANSITION_CAROUSELS>)(
+    '%s offers transitionMs (200–2000) and easing (ease first), neither in defaultProps',
+    async (name) => {
+      const block = (await TRANSITION_CAROUSELS[name]()) as unknown as ComponentConfig;
+      for (const position of ['top', 'nested'] as const) {
+        const fields = await fieldsAt(block, position, { layout: 'carousel', autoplay: true });
+        expectCounterpart(fields, 'transitionMs', `${name} transitionMs (${position})`);
+        expectCounterpart(fields, 'easing', `${name} easing (${position})`);
+        const duration = fields['transitionMs'] as { type: string; min: number; max: number };
+        expect(duration.type, name).toBe('number');
+        expect([duration.min, duration.max], name).toEqual([200, 2000]);
+        expect(optionValues(fields['easing']), name).toEqual(['ease', 'ease-in-out', 'linear']);
+        for (const key of ['effect', 'loop', 'autoplay', 'intervalMs']) expectCounterpart(fields, key, `${name} ${key} (${position})`);
+      }
+      const defaults = (block.defaultProps ?? {}) as Record<string, unknown>;
+      expect(defaults, name).not.toHaveProperty('transitionMs');
+      expect(defaults, name).not.toHaveProperty('easing');
+    },
+  );
+
+  it.each(['cms.ContentSlider', 'blog.LatestPosts'] as const)('%s hides both in the grid layout, like the other carousel-only options', async (name) => {
+    const block = (await TRANSITION_CAROUSELS[name]()) as unknown as ComponentConfig;
+    const grid = await fieldsAt(block, 'top', { layout: 'grid' });
+    expect(Object.keys(grid)).not.toContain('transitionMs');
+    expect(Object.keys(grid)).not.toContain('easing');
+  });
+});

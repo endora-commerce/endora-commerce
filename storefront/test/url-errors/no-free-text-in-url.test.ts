@@ -47,6 +47,10 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   reason: { kind: 'code', why: 'a contact/newsletter outcome code' },
   problem: { kind: 'code', why: 'a quick-order vocabulary code' },
   couponError: { kind: 'code', why: 'a coupon refusal code' },
+  joinRequestError: {
+    kind: 'code',
+    why: 'a join-request withdrawal refusal code, worded by `JOIN_REQUEST_NOTICE_ERRORS` (`specs/191-membership-join-requests/`)',
+  },
   formsReason: { kind: 'code', why: 'a form-submission outcome code' },
   newsletter: { kind: 'code', why: 'a newsletter sign-up outcome code' },
   status: { kind: 'code', why: 'an outcome code (`pending` / `active` / `error`, `created` / `removed` / `default`)' },

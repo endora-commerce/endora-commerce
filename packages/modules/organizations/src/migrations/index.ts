@@ -44,6 +44,8 @@ import { Migration20261110T183238OrganizationsTaxIdNormalise } from './20261110T
 import { Migration20261117T033143OrganizationsCustomerGroupColumn } from './20261117T033143_organizations_customer_group_column.js';
 import { Migration20261125T082019OrganizationsMergePointer } from './20261125T082019_organizations_merge_pointer.js';
 import { Migration20261130T221738OrganizationsModerationEvaluations } from './20261130T221738_organizations_moderation_evaluations.js';
+import { Migration20261201T090839OrganizationsJoinRequests } from './20261201T090839_organizations_join_requests.js';
+import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from './20261201T154728_organizations_join_request_decider_kind_length.js';
 
 export const migrations = [
   Migration20260424T205317OrganizationsInit,
@@ -68,6 +70,8 @@ export const migrations = [
   Migration20261117T033143OrganizationsCustomerGroupColumn,
   Migration20261125T082019OrganizationsMergePointer,
   Migration20261130T221738OrganizationsModerationEvaluations,
+  Migration20261201T090839OrganizationsJoinRequests,
+  Migration20261201T154728OrganizationsJoinRequestDeciderKindLength,
 ];
 
 export {
@@ -93,4 +97,6 @@ export {
   Migration20261117T033143OrganizationsCustomerGroupColumn,
   Migration20261125T082019OrganizationsMergePointer,
   Migration20261130T221738OrganizationsModerationEvaluations,
+  Migration20261201T090839OrganizationsJoinRequests,
+  Migration20261201T154728OrganizationsJoinRequestDeciderKindLength,
 };

@@ -23,6 +23,7 @@ export class InvoiceLedgerWebhookReceipt {
   @Property({ type: 'varchar', length: 128, fieldName: 'event_id' })
   eventId!: string;
 
+  // merge-participation: no-host-reference — `eventId` identifies the provider's webhook event, not a record
   @Property({ type: 'varchar', length: 64, fieldName: 'event_type' })
   eventType!: string;
 

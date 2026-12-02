@@ -25,9 +25,11 @@ import {
   resolveFormRenders,
   type AdminFormsFinding,
   type AdminFormsFindingKind,
+  type FormsGrant,
   type FormsLayer,
   type FormsModule,
 } from './admin-forms.js';
+import type { ModuleOrigin } from '@endora-commerce/contracts';
 
 // ---------------------------------------------------------------------------
 // Fixture: an owner with a field set and two forms, as manifests and sources
@@ -38,7 +40,7 @@ const ORGANIZATION_SET = {
   ownerModuleId: 'organizations',
   fields: [
     { key: 'name', type: 'string', required: true, accepts: ['label'] },
-    { key: 'taxId', type: 'string', required: true, accepts: ['label'], deprecatedAliases: [{ key: 'nip', since: '0.113.0' }] },
+    { key: 'taxId', type: 'string', required: true, accepts: ['label', 'behaviour'], deprecatedAliases: [{ key: 'nip', since: '0.113.0' }] },
     { key: 'parentId', type: 'reference', required: false, accepts: ['label', 'hidden'] },
     { key: 'registeredAddress', type: 'composite', required: true, accepts: ['label'] },
   ],
@@ -118,6 +120,9 @@ interface Fixture {
   readonly manifests?: Readonly<Record<string, Record<string, unknown>>>;
   readonly layers?: Readonly<Record<string, string>>;
   readonly hosts?: Readonly<Record<string, string>>;
+  /** Each module's trust tier; absent: `core`, the tier of a module this repository ships. */
+  readonly origins?: Readonly<Record<string, ModuleOrigin>>;
+  readonly grants?: Readonly<Record<string, readonly FormsGrant[]>>;
 }
 
 const ERP_MANIFEST = { id: 'acme_erp', dependencies: ['organizations'] };
@@ -127,7 +132,7 @@ async function analyse(fixture: Fixture): Promise<{ findings: AdminFormsFinding[
   const unreadable: string[] = [];
   const modules: FormsModule[] = [];
   for (const [id, manifest] of Object.entries(manifests)) {
-    const read = formsModuleFromManifest(manifest, `${id}/manifest.ts`);
+    const read = formsModuleFromManifest(manifest, `${id}/manifest.ts`, fixture.origins?.[id] ?? 'core');
     unreadable.push(...read.unreadable);
     if (read.module !== null) modules.push(read.module);
   }
@@ -146,7 +151,10 @@ async function analyse(fixture: Fixture): Promise<{ findings: AdminFormsFinding[
   );
   const resolved = await resolveFormRenders(references, importer);
   unreadable.push(...resolved.unreadable);
-  return { findings: adminFormsFindings({ modules, layers, renders: resolved.renders }), unreadable };
+  return {
+    findings: adminFormsFindings({ modules, layers, renders: resolved.renders, ...(fixture.grants === undefined ? {} : { formOverrideGrants: fixture.grants }) }),
+    unreadable,
+  };
 }
 
 function kinds(findings: readonly AdminFormsFinding[], kind: AdminFormsFindingKind): AdminFormsFinding[] {
@@ -169,10 +177,13 @@ describe('the admin-forms analysis over a compliant tree', () => {
     expect(Object.keys(ADMIN_FORMS_REMEDIES).sort()).toEqual(
       [
         'ambiguous-slot-order',
+        'behaviour-not-accepted',
+        'behaviour-not-granted',
         'control-without-declaration',
         'declaration-without-control',
         'deprecated-anchor',
         'duplicate-slot-key',
+        'foreign-behaviour',
         'foreign-slot-anchor',
         'position-anchor-mismatch',
         'required-not-fillable',
@@ -182,6 +193,7 @@ describe('the admin-forms analysis over a compliant tree', () => {
         'unknown-field-set',
         'unknown-form',
         'unrendered-form',
+        'unused-grant',
       ].sort(),
     );
   });
@@ -400,10 +412,13 @@ describe('§6 refusals', () => {
       ...ERP_MANIFEST,
       formOverrides: overrides,
     });
+    // A foreign override is a deployment's or a granted package's (D-300.2), and so is a foreign behaviour (R-13).
+    const origins = { acme_erp: 'deployment', acme_tax: 'deployment' } as const;
     const run = (overrides: unknown[], behaviours = '', extraManifests: Record<string, Record<string, unknown>> = {}) =>
       analyse({
         manifests: { organizations: ORGANIZATIONS_MANIFEST, acme_erp: overriding(overrides as never), ...extraManifests },
         layers: { acme_erp: layerSource(ERP_SLOT, '', behaviours) },
+        origins,
       });
     const readOnlyTaxId = { target: 'organization.taxId', readOnly: true, reason: 'The ERP owns the tax id.' };
 
@@ -441,6 +456,7 @@ describe('§6 refusals', () => {
           acme_erp: layerSource(ERP_SLOT),
           acme_tax: layerSource('', '', "{ target: 'organization.taxId', behaviour: () => import('./D.js') }"),
         },
+        origins,
       });
       expect(kinds(findings, 'required-not-fillable')).toHaveLength(1);
     });
@@ -490,6 +506,192 @@ describe('§6 refusals', () => {
       layers: { acme_erp: layerSource(ERP_SLOT, "{ id: 'acme_erp.code', component: () => import('./Code.js') }") },
     });
     expect(paired.findings).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Behaviours: who may contribute one, and to which field (#2098)
+// ---------------------------------------------------------------------------
+
+describe('fieldBehaviours — trust (R-13) and the invitation (field-rules.md §4, #2098)', () => {
+  const VENDOR_MANIFEST = { id: 'vendor_pim', dependencies: ['organizations'] };
+  const behaviour = (target: string, forms?: string) =>
+    `{ target: '${target}',${forms === undefined ? '' : ` forms: ${forms},`} behaviour: () => import('./B.js') }`;
+  const grant = (moduleId: string): FormsGrant => ({ moduleId, packageName: `@vendor/${moduleId}`, where: 'apps/acme/divergence.ts' });
+  const behaviourFindings = (findings: readonly AdminFormsFinding[]) =>
+    findings.filter((finding) => ['foreign-behaviour', 'behaviour-not-granted', 'behaviour-not-accepted', 'unused-grant'].includes(finding.kind));
+
+  it("foreign-behaviour — a core module's behaviour on another module's field", async () => {
+    const { findings } = await analyse({ layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.taxId')) } });
+    expect(behaviourFindings(findings)).toEqual([
+      expect.objectContaining({ kind: 'foreign-behaviour', severity: 'refusal', moduleId: 'acme_erp', subject: 'organization.taxId', where: 'acme_erp/admin/index.tsx' }),
+    ]);
+    expect(adminFormsExitCode(findings, [])).toBe(1);
+  });
+
+  it('behaviour-not-granted — a package behaviour on a foreign field set with no grant for it', async () => {
+    const manifests = { organizations: ORGANIZATIONS_MANIFEST, vendor_pim: VENDOR_MANIFEST };
+    const layers = { vendor_pim: layerSource('', '', behaviour('organization.taxId')) };
+    const ungranted = await analyse({ manifests, layers, origins: { vendor_pim: 'package' } });
+    expect(behaviourFindings(ungranted.findings)).toEqual([
+      expect.objectContaining({ kind: 'behaviour-not-granted', severity: 'refusal', moduleId: 'vendor_pim', subject: 'organization.taxId' }),
+    ]);
+    // A grant of another field set does not admit it.
+    const elsewhere = await analyse({ manifests, layers, origins: { vendor_pim: 'package' }, grants: { product: [grant('vendor_pim')] } });
+    expect(kinds(elsewhere.findings, 'behaviour-not-granted')).toHaveLength(1);
+  });
+
+  it("behaviour-not-accepted — a target whose accepts lacks 'behaviour', the owner's own field included", async () => {
+    const deployment = await analyse({
+      layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.name')) },
+      origins: { acme_erp: 'deployment' },
+    });
+    expect(behaviourFindings(deployment.findings)).toEqual([
+      expect.objectContaining({ kind: 'behaviour-not-accepted', severity: 'refusal', moduleId: 'acme_erp', subject: 'organization.name' }),
+    ]);
+    const owner = await analyse({ layers: { organizations: layerSource('', '', behaviour('organization.parentId')) } });
+    expect(behaviourFindings(owner.findings).map((finding) => [finding.kind, finding.moduleId])).toEqual([['behaviour-not-accepted', 'organizations']]);
+  });
+
+  it('trust is judged before the invitation: a refused core behaviour is foreign, not also unaccepted', async () => {
+    const { findings } = await analyse({ layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.name')) } });
+    expect(behaviourFindings(findings).map((finding) => finding.kind)).toEqual(['foreign-behaviour']);
+  });
+
+  describe('passes', () => {
+    it("for the field set's owner, on a field that accepts it", async () => {
+      const { findings } = await analyse({ layers: { organizations: layerSource('', '', behaviour('organization.taxId')) } });
+      expect(findings).toEqual([]);
+    });
+
+    it('for any module on its own slot field, a core one included, whatever the set accepts', async () => {
+      const { findings } = await analyse({ layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.acme_erp.erpCode')) } });
+      expect(findings).toEqual([]);
+    });
+
+    it('for a deployment module on a field that accepts it', async () => {
+      const { findings } = await analyse({
+        layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.taxId')) },
+        origins: { acme_erp: 'deployment' },
+      });
+      expect(findings).toEqual([]);
+    });
+
+    it('for a package the deployment grants the field set', async () => {
+      const { findings } = await analyse({
+        manifests: { organizations: ORGANIZATIONS_MANIFEST, vendor_pim: VENDOR_MANIFEST },
+        layers: { vendor_pim: layerSource('', '', behaviour('organization.taxId')) },
+        origins: { vendor_pim: 'package' },
+        grants: { organization: [grant('vendor_pim')] },
+      });
+      expect(findings).toEqual([]);
+    });
+  });
+
+  describe('unused-grant — a grant no override and no behaviour of its package uses (owner ruling 2026-12-01)', () => {
+    const manifests = (formOverrides: unknown[] = []) => ({ organizations: ORGANIZATIONS_MANIFEST, vendor_pim: { ...VENDOR_MANIFEST, formOverrides } });
+
+    it('refuses it, naming the declaration file', async () => {
+      const { findings } = await analyse({ manifests: manifests(), origins: { vendor_pim: 'package' }, grants: { organization: [grant('vendor_pim')] } });
+      expect(behaviourFindings(findings)).toEqual([
+        expect.objectContaining({ kind: 'unused-grant', severity: 'refusal', moduleId: 'vendor_pim', subject: 'organization', where: 'apps/acme/divergence.ts' }),
+      ]);
+    });
+
+    it('passes a grant an override uses', async () => {
+      const { findings } = await analyse({
+        manifests: manifests([{ target: 'organization.parentId', labelKey: 'a.b', reason: 'PIM wording.' }]),
+        origins: { vendor_pim: 'package' },
+        grants: { organization: [grant('vendor_pim')] },
+      });
+      expect(behaviourFindings(findings)).toEqual([]);
+    });
+
+    it('passes a grant only a behaviour uses', async () => {
+      const { findings } = await analyse({
+        manifests: manifests(),
+        layers: { vendor_pim: layerSource('', '', behaviour('organization.taxId')) },
+        origins: { vendor_pim: 'package' },
+        grants: { organization: [grant('vendor_pim')] },
+      });
+      expect(behaviourFindings(findings)).toEqual([]);
+    });
+  });
+
+  describe('required-not-fillable counts only an admitted behaviour', () => {
+    const readOnly = (target: string) => ({ target, readOnly: true, reason: 'Derived.' });
+
+    it('an unaccepted derivation does not fill a read-only required field', async () => {
+      const { findings } = await analyse({
+        manifests: { organizations: ORGANIZATIONS_MANIFEST, acme_erp: { ...ERP_MANIFEST, formOverrides: [readOnly('organization.name')] } },
+        layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.name')) },
+        origins: { acme_erp: 'deployment' },
+      });
+      expect(findings.map((finding) => [finding.kind, finding.subject])).toEqual([
+        ['behaviour-not-accepted', 'organization.name'],
+        ['required-not-fillable', 'organization.name'],
+      ]);
+    });
+
+    it('an ungranted package derivation does not fill it, and a granted one does', async () => {
+      const fixture = {
+        manifests: { organizations: ORGANIZATIONS_MANIFEST, vendor_pim: { ...VENDOR_MANIFEST, formOverrides: [readOnly('organization.taxId')] } },
+        layers: { vendor_pim: layerSource('', '', behaviour('organization.taxId')) },
+        origins: { vendor_pim: 'package' as const },
+      };
+      const ungranted = await analyse(fixture);
+      expect(ungranted.findings.map((finding) => finding.kind)).toEqual(['behaviour-not-granted', 'required-not-fillable']);
+      const granted = await analyse({ ...fixture, grants: { organization: [grant('vendor_pim')] } });
+      expect(granted.findings).toEqual([]);
+    });
+
+    it('a derivation the kit ignores — a member of a declared family — does not fill it (#2118 review)', async () => {
+      // The kit renders a family as one item and never applies a behaviour to
+      // it (`behaviourTarget`), so trust and `accepts` passing is not enough.
+      const familySet = {
+        ...ORGANIZATION_SET,
+        fields: [...ORGANIZATION_SET.fields, { key: 'contacts.*', type: 'string', required: true, accepts: ['label', 'behaviour'] }],
+      };
+      const createForm = { ...CREATE_FORM, sections: [...CREATE_FORM.sections, { key: 'contacts', keys: ['contacts.*'] }] };
+      const { findings } = await analyse({
+        manifests: {
+          organizations: { ...ORGANIZATIONS_MANIFEST, fieldSets: [familySet], adminForms: [createForm, EDIT_FORM] },
+          acme_erp: { ...ERP_MANIFEST, formOverrides: [readOnly('organization.contacts.*')] },
+        },
+        layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.contacts.*')) },
+        origins: { acme_erp: 'deployment' },
+      });
+      expect(kinds(findings, 'required-not-fillable').map((finding) => finding.subject)).toEqual(['organization.contacts.*']);
+    });
+  });
+
+  it('judges each deployment against its own grants, never the base of deployments once for all', () => {
+    const organizations = formsModuleFromManifest(ORGANIZATIONS_MANIFEST, 'organizations').module!;
+    const vendor = formsModuleFromManifest(VENDOR_MANIFEST, 'vendor_pim', 'package').module!;
+    const layer = readAdminLayerForms('vendor_pim', 'vendor_pim/admin/index.js', layerSource('', '', behaviour('organization.taxId'))).layer;
+    const base = { modules: [organizations, vendor], layers: [layer], renders: [], unreadable: [], files: 2 };
+    const deployment = (formOverrideGrants?: Record<string, FormsGrant[]>) => ({
+      modules: [],
+      layers: [],
+      renders: [],
+      unreadable: [],
+      files: 0,
+      ...(formOverrideGrants === undefined ? {} : { formOverrideGrants }),
+    });
+    const [core, acme, other] = judgeAdminForms(
+      base,
+      [
+        { deployment: 'acme', population: deployment({ organization: [grant('vendor_pim')], product: [grant('vendor_pim')] }) },
+        { deployment: 'other', population: deployment() },
+      ],
+      { baseRendersJudged: false },
+    );
+    expect(core!.findings).toEqual([]);
+    expect(acme!.findings.map((finding) => [finding.kind, finding.subject])).toEqual([['unused-grant', 'product']]);
+    expect(other!.findings.map((finding) => [finding.kind, finding.moduleId])).toEqual([['behaviour-not-granted', 'vendor_pim']]);
+    // A tree with no deployment is bare core, and there a package is granted nothing.
+    const [bare] = judgeAdminForms(base, [], { baseRendersJudged: false });
+    expect(kinds(bare!.findings, 'behaviour-not-granted')).toHaveLength(1);
   });
 });
 

@@ -31,6 +31,7 @@ const TYPED = {
   firstName: 'Anna',
   lastName: 'Nowak',
   email: 'anna@example.test',
+  joinRequestNote: '',
 };
 
 const FOUND: LookupCompanyOutcome = {
@@ -71,6 +72,7 @@ describe('valuesFromFormData', () => {
       firstName: '',
       lastName: '',
       email: '',
+      joinRequestNote: '',
     });
   });
 });

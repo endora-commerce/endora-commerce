@@ -30,12 +30,17 @@ import {
   ENTITY_HINT,
   PREFIX,
   checkMergeParticipation,
+  describeAdvisory,
   describeFinding,
   entityTablesFromSource,
   persistedEntitiesFromSource,
+  polymorphicCandidatesFromSource,
+  polymorphicReferenceAdvisories,
   referenceWriteFindings,
   type EntityTable,
   type MergeParticipationResult,
+  type PolymorphicAdvisory,
+  type PolymorphicCandidate,
   type ReferenceWriteFinding,
 } from '@endora-commerce/cli/rules/merge-participation.js';
 import { walk } from '@endora-commerce/cli/rules/entity-tenant-classification.js';
@@ -64,14 +69,25 @@ export function declarationsFrom(manifests: readonly ModuleManifest[]): MergeDec
   ];
 }
 
-export function report(result: MergeParticipationResult, files: number, writes: readonly ReferenceWriteFinding[] = []): number {
+/**
+ * Prints the verdict and returns the exit code. Advisories (issue #2070) are
+ * printed after the findings and never move the code: what a discriminator's
+ * values mean is the owner's knowledge, which a source walk cannot decide.
+ */
+export function report(
+  result: MergeParticipationResult,
+  files: number,
+  writes: readonly ReferenceWriteFinding[] = [],
+  advisories: readonly PolymorphicAdvisory[] = [],
+): number {
   const findings = result.findings.length + writes.length;
   console.log(
     `${PREFIX} files=${files} entities=${result.entities} references=${result.sites} findings=${findings} ` +
-      `pending=${MERGE_PARTICIPATION_PENDING.length}`,
+      `pending=${MERGE_PARTICIPATION_PENDING.length} advisories=${advisories.length}`,
   );
   for (const finding of result.findings) console.error(`  - ${describeFinding(finding)}`);
   for (const finding of writes) console.error(`  - [${finding.kind}] ${finding.moduleId} ${finding.entity}.${finding.property}: ${finding.message}`);
+  for (const advisory of advisories) console.log(`  - ${describeAdvisory(advisory)}`);
   return findings > 0 ? 1 : 0;
 }
 
@@ -88,6 +104,7 @@ async function main(): Promise<void> {
   const population: MergePopulationEntity[] = [];
   const tables: (EntityTable & { moduleId: string })[] = [];
   const sources: { file: string; moduleId: string; text: string }[] = [];
+  const candidates: (PolymorphicCandidate & { moduleId: string })[] = [];
   for (const file of files) {
     const text = readFileSync(file, 'utf8');
     const moduleId =
@@ -97,6 +114,7 @@ async function main(): Promise<void> {
     if (!ENTITY_HINT.test(text)) continue;
     for (const entity of persistedEntitiesFromSource(text, file)) population.push({ moduleId, ...entity });
     for (const table of entityTablesFromSource(text, file)) tables.push({ moduleId, ...table });
+    for (const candidate of polymorphicCandidatesFromSource(text, file)) candidates.push({ moduleId, ...candidate });
   }
   if (population.length === 0) {
     console.error(`${PREFIX} no persisted entity found in a tree that has hundreds — refusing a vacuous pass`);
@@ -124,8 +142,10 @@ async function main(): Promise<void> {
   const result = checkMergeParticipation({ population, declarations, pending: MERGE_PARTICIPATION_PENDING });
   // FR-047: a reference set outside an ORM flush is guarded where it is set.
   const writes = referenceWriteFindings({ tables, declarations, files: sources });
+  // Issue #2070: a reference behind a discriminator is advised, never refused.
+  const advisories = polymorphicReferenceAdvisories({ candidates, declarations });
   reportReadSize({ prefix: PREFIX, files: files.length, sites: result.sites, coverage: [coverage] });
-  process.exit(report(result, files.length, writes));
+  process.exit(report(result, files.length, writes, advisories));
 }
 
 // CLI only — importing this module (the companion test does) must not scan.

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EMAIL_VERIFICATION_DEFAULT, ORGANIZATION_INVITATION_DEFAULT, PASSWORD_RESET_DEFAULT } from './transactional-defaults.js';
+import { JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT } from './join-request-defaults.js';
 
 /**
  * Issue #1809 — why each of this module's protected e-mails cannot be switched
@@ -17,6 +18,8 @@ const PROTECTED: Record<string, { nonDeactivatable: { reason: string } }> = {
   email_verification: EMAIL_VERIFICATION_DEFAULT,
   organization_invitation: ORGANIZATION_INVITATION_DEFAULT,
   customer_password_reset: PASSWORD_RESET_DEFAULT,
+  // `specs/191-membership-join-requests/` — without it the address is never confirmed.
+  [JOIN_REQUEST_EMAIL_CONFIRMATION_CODE]: JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT,
 };
 
 describe.each(Object.entries(PROTECTED))('%s', (code, defaults) => {

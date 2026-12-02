@@ -1144,7 +1144,8 @@
   max-width: none;
   opacity: 1;
   visibility: visible;
-  transition: opacity 400ms ease, visibility 400ms ease;
+  /* The block's transition duration and easing, when chosen; today's 400 ms ease otherwise. */
+  transition: opacity var(--pb-carousel-transition, 400ms) var(--pb-carousel-easing, ease), visibility var(--pb-carousel-transition, 400ms) var(--pb-carousel-easing, ease);
 }
 .cmsc-pb-carousel--fade .cmsc-pb-carousel__slide[aria-hidden='true'] {
   opacity: 0;
