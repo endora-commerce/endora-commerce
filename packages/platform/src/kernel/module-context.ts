@@ -12,6 +12,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   guardSeamReplacementFor,
   isGuardSeamRegistration,
+  type GuardSeamRegistration,
   type HookableActionRef,
   type MergeHostImplementation,
   type MergeParticipant,
@@ -229,10 +230,13 @@ export interface DecorationRecord {
   /** 1-based position in the wrapping chain for this name; innermost first. */
   readonly depth: number;
   /**
-   * Set, and only ever to `true`, when a deployment's overlay module decorated one of the four
-   * guard seams a composition root supplies (`specs/189-command-middleware/` FR-050; D-296,
-   * narrowing D-156.4). Deprecated in 0.113.0 and refused from 0.114.0. Absent on every other
-   * decoration, a root-supplied name outside the four (`redis`, `orm`, …) included.
+   * Set, and only ever to `true`, on a 0.113.0 record of a deployment's overlay module
+   * decorating one of the four guard seams a composition root supplies
+   * (`specs/189-command-middleware/` FR-050; D-296, narrowing D-156.4). Since 0.114.0 that
+   * decoration is refused with {@link GuardSeamDecorationError} before anything is recorded, so
+   * `decorate` never sets it and every record has it absent. The field stays because this type is
+   * published on `./composition` and the spec retires the behaviour, not the field: a reader of
+   * `entry.deprecated` keeps compiling and reads the one answer that is now true.
    */
   readonly deprecated?: true;
 }
@@ -325,7 +329,10 @@ export class AmbiguousDecorationError extends Error {
  * `auditLogService` to change what the audit records — so the rule as stated
  * and the code as written disagree, and the code is the one that runs.
  *
- * **That is deliberate and it stays, except for the four guard seams.** A deployment owns its instance outright:
+ * **That is deliberate and it stays, except for the four guard seams.** The exemption covers
+ * every owner except two: an installed package ({@link PackageDecorationNotOfferedError}) and the
+ * four guard seams a composition root supplies ({@link GuardSeamDecorationError}, since 0.114.0).
+ * A deployment owns its instance outright:
  * it edits its own `apps/<deployment>/` tree, it builds the image, and it
  * answers to nobody but itself — so refusing it `commandBus` would defend the
  * audit path against the one party entitled to change it, while a deployment
@@ -341,11 +348,11 @@ export class AmbiguousDecorationError extends Error {
  *
  * **D-156.4, narrowed by D-296** (`specs/189-command-middleware/contracts/guard-seam-narrowing.md`).
  * The narrowing covers the four guard seams only — `commandBus`, `auditLogService`, `eventBus`,
- * `emFactory` (`GUARD_SEAM_REGISTRATIONS`) — because command middleware and command hooks now
- * give a deployment a declared way to do what wrapping them did. An overlay's decoration of one
- * is deprecated in 0.113.0 (it composes, is warned as `kernel.decoration.deprecated` and is marked
- * `deprecated` in the ledger) and refused from 0.114.0. Every other root-supplied name (`redis`,
- * `orm`, `requireAdmin`, …) stays decoratable by an overlay exactly as above.
+ * `emFactory` (`GUARD_SEAM_REGISTRATIONS`) — because command middleware and command hooks give a
+ * deployment a declared way to do what wrapping them did. An overlay's decoration of one is
+ * refused with {@link GuardSeamDecorationError}; it was deprecated for one release, 0.113.0, and
+ * is refused since 0.114.0. Every other root-supplied name (`redis`, `orm`, `requireAdmin`, …)
+ * stays decoratable by an overlay exactly as above.
  *
  * **An installed extension package is** (D-156.1–D-156.9). `loadPackageModuleEntries`
  * therefore sets no `overlay` flag, and that is the ruled behaviour rather than
@@ -387,6 +394,41 @@ export class ForeignDecorationError extends Error {
         `docs/docs/architecture/customisation-ladder.md.`,
     );
     this.name = 'ForeignDecorationError';
+  }
+}
+
+/**
+ * A deployment's overlay module decorated one of the four guard seams a
+ * composition root supplies — `commandBus`, `auditLogService`, `eventBus`,
+ * `emFactory` (`GUARD_SEAM_REGISTRATIONS`) — through which Principles XI and
+ * XIII are enforced (`specs/189-command-middleware/` FR-052; D-296, narrowing
+ * D-156.4; `contracts/guard-seam-narrowing.md` §4).
+ *
+ * Raised since 0.114.0, after one release of warning (0.113.0's
+ * `kernel.decoration.deprecated`), and **before anything is recorded**: no
+ * ledger entry, no parked inner resolver, so the container keeps the root's own
+ * registration. It is the overlay half of {@link ForeignDecorationError}'s
+ * exemption taken back for these four names and no others: an overlay may still
+ * wrap another overlay module's registration, a workspace module's, and every
+ * other root-supplied name (`redis`, `orm`, …).
+ *
+ * The message carries the declared replacement from `guardSeamReplacementFor`,
+ * which `@endora-commerce/contracts` holds once for this error and the CLI's
+ * `deprecated-decoration` finding alike.
+ */
+export class GuardSeamDecorationError extends Error {
+  constructor(
+    readonly registrationName: GuardSeamRegistration,
+    readonly moduleId: string,
+  ) {
+    super(
+      `[kernel] overlay module '${moduleId}' cannot decorate '${registrationName}': it is a ` +
+        `guard seam through which Principles XI and XIII are enforced, and since 0.114.0 ` +
+        `(D-296, narrowing D-156.4) no module decorates a guard seam. ` +
+        `${guardSeamReplacementFor(registrationName)}. ` +
+        `See docs/docs/architecture/customisation-ladder.md.`,
+    );
+    this.name = 'GuardSeamDecorationError';
   }
 }
 
@@ -520,7 +562,13 @@ export function createDecorationQueue(): DecorationQueue {
  * live in anything a single module owns.
  */
 export interface DecorationLedger {
-  /** @throws {AmbiguousDecorationError} when two modules decorate `name` unordered. */
+  /**
+   * @throws {AmbiguousDecorationError} when two modules decorate `name` unordered.
+   *
+   * `flags.deprecated` is what 0.113.0's guard-seam deprecation set. `decorate` no longer passes
+   * it — that decoration is refused since 0.114.0 — and it stays only as the writer of
+   * {@link DecorationRecord.deprecated}.
+   */
   record(
     name: string,
     moduleId: string,
@@ -1268,7 +1316,7 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
           // it is why the flag is never the mechanism by which an installed
           // *package* would be granted decoration. The narrowing covers the four
           // guard seams only (`GUARD_SEAM_REGISTRATIONS`): an overlay's wrap of one
-          // is deprecated in 0.113.0 (step 4 below) and refused from 0.114.0. See
+          // is refused with `GuardSeamDecorationError` (step 4 below). See
           // `ForeignDecorationError`'s doc block; it is written out there rather
           // than here because the older prose said otherwise and the next
           // reader's instinct is to "fix" this line.
@@ -1288,31 +1336,15 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
               throw new ForeignDecorationError(name, module.id, owner);
             }
           }
-          // Step 4 of `guard-seam-narrowing.md` §1 (189 FR-050; D-296, narrowing
+          // Step 4 of `guard-seam-narrowing.md` §1 (189 FR-052; D-296, narrowing
           // D-156.4). Reached only by an overlay or by the owner itself, and the
           // owner half is what makes it "a root's guard seam" rather than "a
-          // string". 0.113.0: record, warn once per (module, name), flag the
-          // entry. 0.114.0 throws here, before anything is recorded.
-          const deprecated =
-            isDeploymentOverlay && owner === undefined && isGuardSeamRegistration(name);
-          if (deprecated) {
-            const warnedAlready = decorations.entries.some(
-              (entry) => entry.name === name && entry.moduleId === module.id,
-            );
-            if (!warnedAlready) {
-              log.warn(
-                {
-                  overlay: module.id,
-                  registration: name,
-                  replacement: guardSeamReplacementFor(name),
-                  refusedFrom: '0.114.0',
-                  ruling: 'D-296',
-                },
-                'kernel.decoration.deprecated',
-              );
-            }
+          // string". Thrown before anything is recorded, so a refused wrap
+          // leaves the container and the ledger as they were.
+          if (isDeploymentOverlay && owner === undefined && isGuardSeamRegistration(name)) {
+            throw new GuardSeamDecorationError(name, module.id);
           }
-          decorations.record(name, module.id, owner, { deprecated });
+          decorations.record(name, module.id, owner);
           const inner = container.getRegistration(name) as Resolver<T>;
           // Re-registering the previous resolver under a private name keeps the
           // inner instance resolving through the SAME container or scope, so its
@@ -1336,7 +1368,7 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
             // resolve the name raised `AwilixResolutionError: … has a shorter
             // lifetime than its ancestor` — measured on `commandBus` behind
             // `catalog`, which is a name D-156.4 sanctioned a deployment overlay
-            // wrapping by name (deprecated by D-296 since 0.113.0) (`specs/124-instance-customisation-gap/` FR-003).
+            // wrapping by name (refused since 0.114.0, D-296) (`specs/124-instance-customisation-gap/` FR-003).
             //
             // The pair means "root-resolved constant", which is SINGLETON: two
             // resolutions give the same object, which is the whole contract of

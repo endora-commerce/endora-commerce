@@ -23,6 +23,7 @@ import {
   DuplicateRegistrationError,
   EagerResolutionError,
   ForeignDecorationError,
+  GuardSeamDecorationError,
   PackageDecorationNotOfferedError,
   createDecorationLedger,
   createDecorationQueue,
@@ -41,6 +42,7 @@ import type { PlatformLogger } from './logging.js';
 export {
   AmbiguousDecorationError,
   ForeignDecorationError,
+  GuardSeamDecorationError,
   PackageDecorationNotOfferedError,
   type DecorationLedger,
   type DecorationRecord,
@@ -131,6 +133,7 @@ function alreadyNamesTheModule(error: unknown): boolean {
     error instanceof EagerResolutionError ||
     error instanceof AmbiguousDecorationError ||
     error instanceof ForeignDecorationError ||
+    error instanceof GuardSeamDecorationError ||
     error instanceof PackageDecorationNotOfferedError
   );
 }
@@ -149,13 +152,15 @@ export interface ModuleEntry {
    * Absent for every core module, and the generated composer is what sets it —
    * from the root the module was discovered under, never from anything the
    * module says about itself. It exempts the module from the ownership rule on
-   * `ctx.di.decorate`, which is why it is a location and not a declaration.
+   * `ctx.di.decorate` for every owner except two — an installed package and the
+   * four guard seams a composition root supplies — which is why it is a
+   * location and not a declaration.
    *
    * D-156.4, narrowed by D-296: the narrowing covers the four guard seams only
    * (`GUARD_SEAM_REGISTRATIONS`: `commandBus`, `auditLogService`, `eventBus`,
-   * `emFactory`). An overlay's decoration of one is deprecated in 0.113.0 — it
-   * composes, warns and is flagged `deprecated` on `kernel.decorations` — and is
-   * refused from 0.114.0. Every other name the exemption reaches is unchanged.
+   * `emFactory`). An overlay's decoration of one is refused with
+   * {@link GuardSeamDecorationError} since 0.114.0, after one release of
+   * deprecation in 0.113.0. Every other name the exemption reaches is unchanged.
    */
   readonly overlay?: boolean;
   /**
@@ -713,7 +718,8 @@ export function composeModules(
           decoratedBy: entry.moduleId,
           owner: entry.owner ?? null,
           depth: entry.depth,
-          // 189 FR-050 — a guard-seam wrap by an overlay (D-296), on its way out.
+          // 189 FR-050 — 0.113.0's flag on a guard-seam wrap by an overlay (D-296).
+          // Never set since 0.114.0 refuses that wrap; read while the field exists.
           ...(entry.deprecated === true ? { deprecated: true } : {}),
         })),
       },

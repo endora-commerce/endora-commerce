@@ -18,8 +18,9 @@
  * Usage: `tsx scripts/check-divergence.ts [--list]`
  * Exit 0 = every divergence is derived, owned and explained; exit 1 = at least
  * one is not; exit 2 = the run could not see the population it judges. A finding
- * of severity `warning` (`deprecated-decoration`, 189 FR-051) is printed under
- * `warnings:` and does not fail the run; every other finding is an error.
+ * of severity `warning` (189 FR-051) is printed under `warnings:` and does not
+ * fail the run; every other finding is an error. No kind raises a warning since
+ * 0.114.0, when `deprecated-decoration` became an error (189 FR-052).
  */
 /* eslint-disable no-console -- CLI check: stdout/stderr is the interface. */
 import { existsSync, readdirSync } from 'node:fs';

@@ -1165,8 +1165,9 @@ export interface DivergenceFinding {
   readonly detail: string;
   /**
    * Absent means `'error'`, so every finding written before 189 keeps failing. `'warning'` is
-   * printed and does not fail a run: `deprecated-decoration` in 0.113.0, until 0.114.0 makes it
-   * an error (`specs/189-command-middleware/contracts/guard-seam-narrowing.md` §3).
+   * printed and does not fail a run. `deprecated-decoration` was the one warning, in 0.113.0;
+   * since 0.114.0 it is an `'error'` and no kind raises a warning
+   * (`specs/189-command-middleware/contracts/guard-seam-narrowing.md` §3, §4).
    */
   readonly severity?: 'error' | 'warning';
 }
@@ -1246,8 +1247,9 @@ export const DIVERGENCE_REMEDIES: Readonly<Record<DivergenceFindingKind, string>
   'deprecated-decoration':
     'An overlay module decorates one of the four guard seams a composition root supplies —\n' +
     '`commandBus`, `auditLogService`, `eventBus` or `emFactory` — through which Principles XI and\n' +
-    'XIII are enforced. D-296 narrows D-156.4 for these four names only: the decoration still\n' +
-    'composes in 0.113.0, and from 0.114.0 composition refuses it with `GuardSeamDecorationError`.\n' +
+    'XIII are enforced. D-296 narrows D-156.4 for these four names only: the decoration was\n' +
+    'deprecated in 0.113.0, and since 0.114.0 composition refuses it with\n' +
+    '`GuardSeamDecorationError`.\n' +
     'Replace it with the declared seam the finding names (command middleware, a command hook,\n' +
     '`ctx.subscribe`); see `docs/docs/architecture/customisation-ladder.md`. Decorating any other\n' +
     'root-supplied name, or a module’s registration, is unchanged.',
@@ -1527,7 +1529,7 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
     kind: DivergenceFindingKind,
     where: string,
     detail: string,
-    severity?: 'warning',
+    severity?: 'error' | 'warning',
   ): void => {
     findings.push({ kind, deployment: input.deployment, where, detail, ...(severity === undefined ? {} : { severity }) });
   };
@@ -1591,17 +1593,18 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
         continue;
       }
       owner = registered ?? null;
-      // 189 FR-051 (D-296, narrowing D-156.4): a root's guard seam, decorated by
-      // an overlay. Still an entry — it composes in 0.113.0 — and a warning
-      // beside it; P3 (0.114.0) makes the severity an error. Any other
-      // root-supplied name (`redis`, `orm`, …) raises nothing here.
+      // 189 FR-051, FR-052 (D-296, narrowing D-156.4): a root's guard seam,
+      // decorated by an overlay. Still an entry, so the report says what the
+      // tree holds, and an error beside it: composition refuses the wrap with
+      // `GuardSeamDecorationError` since 0.114.0. Any other root-supplied name
+      // (`redis`, `orm`, …) raises nothing here.
       if (kind === 'decoration' && owner === null && isGuardSeamRegistration(site.subject)) {
         note(
           'deprecated-decoration',
           site.file,
-          `overlay module '${site.moduleId}' decorates the guard seam '${site.subject}', deprecated ` +
-            `by D-296 and refused from 0.114.0. Instead: ${guardSeamReplacementFor(site.subject)}`,
-          'warning',
+          `overlay module '${site.moduleId}' decorates the guard seam '${site.subject}', which ` +
+            `composition refuses since 0.114.0 (D-296). Instead: ${guardSeamReplacementFor(site.subject)}`,
+          'error',
         );
       }
       // `specs/190-overlay-full-modules/contracts/overlay-ports.md` §5 — a port a
