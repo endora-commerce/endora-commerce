@@ -259,6 +259,32 @@ Owner answers, each the recommended option:
 Coverage pass over the spec as amended by round 2: every taxonomy category is Clear or left to
 the plan (performance, observability, concurrency of party changes). No question asked.
 
+### Session 2026-12-02 (spike, basket, P7)
+
+- Spike result (the plan's feasibility spike, research R-05): P2 = A would need changes to order
+  placement that this feature does not plan, because an order is always placed for the caller's
+  Organization. → **Fallback B is built** (FR-009b): a head-office contact may accept or reject a
+  branch quote, but converting it is refused; the branch's member converts it, or the operator
+  after changing the contact to a branch member. The spike also found that a roll-up head-office
+  login cannot open a branch quote's detail today unless it is the quote's contact, so FR-009a's
+  roll-up exception for a previous contact does not hold.
+- Owner, 2026-12-02 ("option 1"): the operator's *Prepare customer basket* when the quote's
+  contact is a head-office account that is not a member of the branch? → Refused with its own
+  operator message (the basket needs a branch user). The action is not widened, and the operator
+  cannot name some other branch member for the basket (FR-009b).
+- Owner, P7 = A, 2026-12-02: on an Approved quote whose current contact is a head-office account
+  that is not a branch member, may the operator change the contact? → Yes, to an eligible member
+  of the branch only. This is the one contact change allowed after the customer's decision, an
+  exception to FR-009a: it is recorded in the history, the new contact alone receives "quote
+  prepared", the quote stays Approved, and payer and branch stay frozen. A change to another
+  head-office account is refused, and on an Approved quote whose contact is already a branch
+  member every contact change is refused (FR-009a).
+- Accepted builder decisions (generic, not owner decisions):
+  - the version precondition on the party change is checked when the operator's request sends
+    it, as on the quote's other admin writes, and is not required;
+  - on a contact change the "quote prepared" notification goes to the new contact only, not to
+    the Organization's other viewers (FR-009a).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 — The operator makes a quote for a branch, paid by its head office, for a named person (Priority: P1) — MVP
@@ -358,10 +384,9 @@ the PDF and the customer's view.
     to a head-office account without roll-up visibility, **Then** the change is refused with a
     message and the contact stays.
 22. **Given** a shared branch quote whose contact is a head-office account with roll-up, **When**
-    the contact accepts it and turns it into a basket, **Then** the basket and the order belong to
-    the branch (P2); if the plan's feasibility spike shows this is not possible, the head-office
-    contact can accept or reject but not turn it into a basket, and the branch's user or the
-    operator does (P2 fallback B) (FR-009b).
+    the contact accepts it, **Then** it is Approved; **When** the contact then tries to turn it
+    into a basket, **Then** the conversion is refused with a message that a member of the branch
+    converts it, and nothing is written (FR-009b, fallback B).
 23. **Given** a customer-submitted request before the first response, **When** the operator sends
     its PDF to the customer, **Then** the PDF carries no payer (hole 2).
 24. **Given** an operator approves a customer request, **When** the operator then tries to change
@@ -389,6 +414,16 @@ the PDF and the customer's view.
 31. **Given** a tree head office → region → branch 1, **When** the operator creates a quote for
     branch 1, **Then** the region is neither a payer candidate nor a source of contacts (FR-001,
     FR-004).
+32. **Given** an Approved branch quote whose contact is a head-office account that is not a member
+    of the branch, **When** the operator uses *Prepare customer basket*, **Then** it is refused
+    with a message that the basket needs a branch user, and no basket is prepared (FR-009b).
+33. **Given** an Approved branch quote whose contact is a head-office account that is not a member
+    of the branch, **When** the operator changes the contact to an eligible member of the branch,
+    **Then** the change is saved and recorded, the new contact alone receives "quote prepared",
+    the quote stays Approved, payer and branch are unchanged, and the new contact can turn it into
+    a basket; **When** the operator instead changes it to another head-office account, or changes
+    the contact of an Approved quote whose contact is already a branch member, **Then** the change
+    is refused with a message (FR-009a, P7).
 
 ---
 
@@ -564,18 +599,29 @@ and the basket and order made from the accepted EUR quote.
   account); otherwise the change MUST be refused with a message. The new contact MUST receive the
   "quote prepared" e-mail with a link to the quote. The previous contact MUST stop seeing the quote
   on their account unless they see it as the Organization's administrator or through roll-up, and
-  MUST NOT be e-mailed. The roll-up exception holds only as far as the plan's feasibility spike
-  shows that a roll-up head-office login can open a branch quote; if it cannot, the plan reports
-  it and only the administrator exception holds. The change MUST be recorded in the quote's
-  history; the customer's history MUST show it as "contact person changed", without names (R3-3,
-  hole 5).
-- **FR-009b**: When a head-office contact accepts a branch quote and turns it into a basket, the
-  basket and the order MUST belong to the quote's branch (P2). This holds only if the plan's
-  feasibility spike shows it is possible; otherwise the head-office contact MAY only accept or
-  reject, and the branch's user or the operator turns the quote into a basket (P2 fallback B): a
-  head-office contact who is not a member of the branch is then refused the conversion with a
-  message saying the branch's user or the operator converts it (the plan's `head_office_contact`
-  refusal). The plan records which one is built.
+  MUST NOT be e-mailed. The feasibility spike found that a roll-up head-office login cannot open
+  a branch quote it is not the contact of, so only the administrator exception holds; whether
+  roll-up logins may open branch quotes in general is not this feature's. The "quote prepared"
+  notification of a contact change goes to the new contact only, not to the Organization's other
+  viewers. The change MUST be recorded in the quote's history; the customer's history MUST show it
+  as "contact person changed", without names (R3-3, hole 5).
+  **Exception (P7 = A)**: on an Approved quote whose current contact is a head-office account
+  that is not a member of the branch, the operator MUST be able to change the contact to an
+  eligible member of the branch; the change is recorded as above, the new contact alone receives
+  "quote prepared", the quote stays Approved, and payer and branch stay unchanged. On an Approved
+  quote, a change to another head-office account, and any contact change when the contact is
+  already a branch member, MUST be refused with a message. No other contact change after the
+  customer's decision is allowed.
+- **FR-009b**: A head-office contact who is not a member of the quote's branch MAY accept or
+  reject a branch quote, but turning it into a basket MUST be refused with a message saying that
+  a member of the branch converts it (the plan's `head_office_contact` refusal). The branch's
+  member converts it, or the operator after changing the contact to a branch member (FR-009a,
+  P7). The operator's *Prepare customer basket* for such a quote MUST be refused with its own
+  operator message saying the basket needs a branch user (the plan's `head_office_contact_basket`
+  refusal), and nothing is prepared; the operator cannot name another branch member for the
+  basket. This is P2 fallback B, built because the feasibility spike showed that P2 = A (basket
+  and order owned by the branch for a head-office contact) needs order-placement changes this
+  feature does not make (*Out of Scope*).
 - **FR-010**: A contact who later becomes inactive, blocked, leaves the branch or is anonymised
   MUST still be shown on the quotes they are on, marked as such.
 - **FR-011**: Quotes that do not come from the admin create screen (customer-submitted requests,
@@ -693,6 +739,10 @@ edited.
   specification (P6). Until it ships, a quote whose channel has no storefront ends at acceptance.
 - **A contact person without a login account**, its statuses and an invitation to the platform
   (FR-004a reserved).
+- **A head-office contact ordering for a branch** (P2 = A: the basket and order made from a
+  branch quote owned by the branch while a head-office account converts it): it needs order
+  placement to accept a basket of an Organization other than the caller's. A possible follow-up
+  specification that extends the orders module (FR-009b).
 - **Links between a quote and CRM opportunities**, including copying payer, branch, contact and
   currency onto an opportunity.
 - **A source file** (for example the customer's original inquiry) attached to the quote (Q6).

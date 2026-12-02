@@ -48,3 +48,8 @@
   four spec holes closed in the spec (listTree named in *Scope*, the `head_office_contact`
   refusal in FR-009b, the branch-search permission in FR-003, the PQ-3 disclosure recorded under
   round 2). No blocker; plan and tasks findings went to the architect.
+- Spike and owner decisions of 2026-12-02 recorded (*Clarifications*, "Session 2026-12-02 (spike,
+  basket, P7)"): fallback B built for FR-009b, the operator's basket refused for a head-office
+  contact, the P7 = A hand-over on an Approved quote (FR-009a), two accepted builder decisions.
+  New scenarios 32 and 33; scenario 22 rewritten; P2 = A moved to *Out of Scope* as a possible
+  follow-up. No marker open.
