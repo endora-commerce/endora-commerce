@@ -203,6 +203,10 @@ const FULL: QuoteRequestHistory = {
     entry('note_added', UNKNOWN, { note: 'Call back on Monday' }),
     // `specs/192-quote-request-draft-share/` — an operator shared the quote.
     entry('shared', REP),
+    // `specs/194-quote-request-parties/` — the parties changed, an empty payer filled (their
+    // detail lines are T036's).
+    entry('parties_changed', REP),
+    entry('parties_filled', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
     entry('pdf_sent', REP, {
       delivery: { recipients: ['buyer@example.com', 'two@example.com'], templateName: 'With discounts', language: 'pl-PL', message: XSS },

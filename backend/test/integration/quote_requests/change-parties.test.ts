@@ -181,9 +181,9 @@ describe('Change parties (194 T029)', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(await preparedByChange(id)).toEqual([ids.a2]);
 
-    expect((await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.a1] })).statusCode).toBe(404);
-    expect((await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.aAdmin] })).statusCode).toBe(200);
-    const mine = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.a2] });
+    expect((await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.a1]! })).statusCode).toBe(404);
+    expect((await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.aAdmin]! })).statusCode).toBe(200);
+    const mine = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.a2]! });
     expect(mine.statusCode, mine.body).toBe(200);
     // Hole 5: "contact person changed", without ids.
     const visible = (mine.json() as { data: { events: Array<{ eventType: string; payload: Record<string, unknown> }> } }).data.events.filter(
@@ -201,7 +201,7 @@ describe('Change parties (194 T029)', () => {
     const created = await h.app.inject({
       method: 'POST',
       url: '/api/v1/quote-requests',
-      cookies: as[ids.a1],
+      cookies: as[ids.a1]!,
       payload: { items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }] },
     });
     expect(created.statusCode, created.body).toBe(201);
@@ -245,7 +245,7 @@ describe('Change parties (194 T029)', () => {
     const again = await change(id, { payerOrganizationId: ids.head });
     expect(errorOf(again)).toMatchObject({ code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED', details: { code: 'payer_fixed' } });
 
-    const mine = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.a1] });
+    const mine = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: as[ids.a1]! });
     expect(
       (mine.json() as { data: { events: Array<{ eventType: string }> } }).data.events.map((e) => e.eventType),
     ).not.toContain('parties-filled');
