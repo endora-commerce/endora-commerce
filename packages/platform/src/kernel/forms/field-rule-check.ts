@@ -84,7 +84,8 @@ function conditionFields(condition: FieldCondition): string[] {
   return [condition.field];
 }
 
-function changedKeys(projection: FieldProjection, mode: 'create' | 'update'): ReadonlySet<string> {
+/** The keys a projection set or cleared: its `changed`, or the JSON difference of `before` and `after`. */
+export function changedKeys(projection: FieldProjection, mode: 'create' | 'update'): ReadonlySet<string> {
   if ('changed' in projection) return new Set(projection.changed);
   const before = projection.before ?? {};
   const keys = new Set([...Object.keys(before), ...Object.keys(projection.after)]);
@@ -105,14 +106,25 @@ function valueOf(values: Readonly<Record<string, unknown>>, key: string): unknow
   return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined;
 }
 
-function ruleDetail(path: string, violation: RuleViolation): FieldRuleViolationDetail {
+/**
+ * Where a refusal on `key` is reported (issue #2080, D-300.74): a key a slot
+ * projection derived is reported at the slot's path, naming the core key; any
+ * other key at its own.
+ */
+function pathOf(key: string, projected: ReadonlyMap<string, string> | undefined): { readonly path: string; readonly projectedOnto?: string } {
+  const slot = projected?.get(key);
+  return slot === undefined ? { path: key } : { path: slot, projectedOnto: key };
+}
+
+function ruleDetail(at: { readonly path: string; readonly projectedOnto?: string }, violation: RuleViolation): FieldRuleViolationDetail {
   const params = violation.params;
   const sentenceParams = params?.limit !== undefined ? { limit: params.limit } : params?.format !== undefined ? { format: params.format } : undefined;
   const entry: FieldRuleViolationDetail = {
-    path,
+    path: at.path,
     code: violation.code,
     ...(params === undefined ? {} : { params: { ...params } }),
     message: interpolate(FIELD_RULE_SENTENCES[violation.code], sentenceParams),
+    ...(at.projectedOnto === undefined ? {} : { projectedOnto: at.projectedOnto }),
   };
   return localizableDetail(entry, {
     moduleId: violation.messageKey !== undefined ? violation.moduleId : FIELD_RULE_MESSAGES_MODULE,
@@ -121,9 +133,9 @@ function ruleDetail(path: string, violation: RuleViolation): FieldRuleViolationD
   });
 }
 
-export function forbiddenDetail(path: string, permission: string, reason: FieldWriteForbiddenReason): FieldWriteForbiddenDetail {
+export function forbiddenDetail(path: string, permission: string, reason: FieldWriteForbiddenReason, projectedOnto?: string): FieldWriteForbiddenDetail {
   return localizableDetail(
-    { path, permission, reason, message: FIELD_WRITE_FORBIDDEN_SENTENCES[reason] },
+    { path, permission, reason, message: FIELD_WRITE_FORBIDDEN_SENTENCES[reason], ...(projectedOnto === undefined ? {} : { projectedOnto }) },
     { moduleId: FIELD_RULE_MESSAGES_MODULE, key: writeForbiddenKey(reason) },
   );
 }
@@ -200,21 +212,22 @@ export function fieldRuleCheckFor(writers: readonly SealedWriter[], deps: FieldR
           if (field === undefined) continue;
           const merged = mergeValidation(rules.validations);
           const value = valueOf(after, key);
+          const at = pathOf(key, ctx.projected);
           // Step 4 — required binds the global value only (FR-124).
           const required = (touched && merged.required !== undefined) || conditions.some((condition) => evaluateFieldCondition(condition, after));
           if (required && projection.scope === null && isEmptyFieldValue(value)) {
-            violations.push(ruleDetail(key, { moduleId: merged.required?.moduleId ?? FIELD_RULE_MESSAGES_MODULE, messageKey: merged.required?.messageKey, code: 'required' }));
+            violations.push(ruleDetail(at, { moduleId: merged.required?.moduleId ?? FIELD_RULE_MESSAGES_MODULE, messageKey: merged.required?.messageKey, code: 'required' }));
           }
           if (!touched) continue;
           for (const violation of violationsOf(field.type, value, merged, deps.validateFormat)) {
-            violations.push(ruleDetail(key, violation));
+            violations.push(ruleDetail(at, violation));
           }
           // Step 5 — changed fields only.
           if (rules.writePermission !== undefined && changed.has(key) && !forbiddenSeen.has(key)) {
             const reason = await forbiddenReason(ctx.actor, rules.writePermission, deps.permissionChecker);
             if (reason !== null) {
               forbiddenSeen.add(key);
-              forbidden.push(forbiddenDetail(key, rules.writePermission, reason));
+              forbidden.push(forbiddenDetail(at.path, rules.writePermission, reason, at.projectedOnto));
             }
           }
         }

@@ -61,6 +61,27 @@ export const FORM_COMPOSITION_CODES = [
   // Formats.
   'foreign-field-format',
   'duplicate-field-format',
+  // Slot projections (issue #2080, D-300.72 to D-300.76, D-300.80).
+  /** A projection's key is not a live key of its field set, or the field set is not composed. */
+  'projection-unknown-field',
+  /** A projection's `from` is not a key of the slot schema's shape. */
+  'projection-unknown-slot-key',
+  /** No action of the hook's `on` is a writer of the field set that writes the key. */
+  'projection-never-written',
+  /** An action of `on` is a scoped writer that writes the key: a projection is global only (FR-127). */
+  'projection-scoped-writer',
+  /** An action of `on` writes the key, and its writer does not register `derivedInput`. */
+  'projection-writer-not-derivable',
+  /** Two projections name one `<fieldSet>.<key>`, whatever their modules, `on` and presence. */
+  'projection-conflict',
+  /** A rule-check-only writer registers `derivedInput`; it carries no `extensions`. */
+  'derived-input-rule-check-only',
+  /** A projection's `mismatchCode` is not in its module's manifest `errorCodes`. */
+  'projection-code-undeclared',
+  /** A writer of a projected key is neither in the hook's `on` nor in `unprojected` (D-300.80). */
+  'projection-unlisted-writer',
+  /** An `unprojected` action is no writer of a projected key, is in `on`, or is listed twice (D-300.80). */
+  'projection-unprojected-unknown',
 ] as const;
 export type FormCompositionCode = (typeof FORM_COMPOSITION_CODES)[number];
 

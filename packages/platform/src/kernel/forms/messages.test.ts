@@ -6,8 +6,10 @@ import {
   FIELD_RULE_ERROR_MESSAGES,
   FIELD_RULE_MESSAGES_MODULE,
   FIELD_RULE_SENTENCES,
+  FIELD_SLOT_SENTENCES,
   FIELD_WRITE_FORBIDDEN_SENTENCES,
   fieldRuleKey,
+  fieldSlotKey,
   interpolate,
   writeForbiddenKey,
 } from './messages.js';
@@ -33,6 +35,8 @@ describe('field-rule sentences (193 T027)', () => {
     const expected: [string, string][] = [
       ...FIELD_RULE_CODES.map((code) => [fieldRuleKey(code), FIELD_RULE_SENTENCES[code]] as [string, string]),
       ...FIELD_WRITE_FORBIDDEN_REASONS.map((reason) => [writeForbiddenKey(reason), FIELD_WRITE_FORBIDDEN_SENTENCES[reason]] as [string, string]),
+      // Issue #2080 (D-300.75) — a slot value whose projection the action does not write.
+      ...(Object.keys(FIELD_SLOT_SENTENCES) as (keyof typeof FIELD_SLOT_SENTENCES)[]).map((name) => [fieldSlotKey(name), FIELD_SLOT_SENTENCES[name]] as [string, string]),
     ];
     for (const [key, sentence] of expected) {
       expect(en[key], key).toBe(sentence);
@@ -48,6 +52,12 @@ describe('field-rule sentences (193 T027)', () => {
       expect(bundle('en')[`errors.${code}`], code).toBe(FIELD_RULE_ERROR_MESSAGES[code as keyof typeof FIELD_RULE_ERROR_MESSAGES]);
       expect(typeof bundle('pl')[`errors.${code}`], code).toBe('string');
     }
+  });
+
+  it('declares and translates FIELD_PROJECTION_INVALID (issue #2080)', () => {
+    expect((manifest.errorCodes ?? []).map((entry) => entry.code)).toContain('FIELD_PROJECTION_INVALID');
+    expect(typeof bundle('en')['errors.FIELD_PROJECTION_INVALID']).toBe('string');
+    expect(typeof bundle('pl')['errors.FIELD_PROJECTION_INVALID']).toBe('string');
   });
 
   it('interpolates {limit} as _i18n does, and leaves an unfilled placeholder', () => {
