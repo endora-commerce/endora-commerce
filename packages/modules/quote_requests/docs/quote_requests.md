@@ -242,8 +242,9 @@ merge. A payer that has stopped being a candidate is refused at that moment
 runs the hookable Command `quote_request.change_parties` and answers the admin detail. The branch
 changes only on an unshared quote and only to a branch assigned to the quote's channel; the payer
 changes only while it is not fixed, or fills an empty one; the contact changes while the quote is
-open, and on an `Approved` quote only from a head-office contact to a member of the branch (so
-the branch can order it). A contact change on a shared quote tells the new contact alone
+open, and on an `Approved` quote only from a contact who is not a member of the branch (a
+head-office account, an account that left the branch, or a deleted one) to an eligible member of
+the branch (so the branch can order it). A contact change on a shared quote tells the new contact alone
 (*quote prepared*); the previous one is told nothing. Each refusal answers
 `409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, `422 RFQ_PAYER_NOT_CANDIDATE` or
 `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE` with a `details.code` token.
@@ -255,19 +256,24 @@ or `none`). A payer whose Organization was deleted stays named, marked `deleted`
 the payer only once it is fixed. The payer's address is its default billing address, or the one
 address a payer link allows. The admin list filters by `payerOrganizationId`, `customerAccountId`
 and `currency`, and each row names the payer and the contact. The admin History names each party
-a change replaced and set; the customer's History shows only "contact person changed", without
-names, and never a payer fill.
+a change replaced and set; a previous branch the operator does not reach is shown without its
+name. The customer's History shows only "contact person changed", without names, and never a
+payer fill.
 
 **Currency.** A quote stores its currency (`currency`) at creation: the default currency of its
 sales channel. It is not derived again, and the PDF prints in it.
 
 **Converting and ordering.** A quote converts on the channel it was raised on: the buyer's basket
 of that channel, in its currency. When the buyer converts from another channel, `checkoutUrl` is
-the absolute checkout of that channel's storefront; with no storefront address the conversion
-answers `409 RFQ_CHANNEL_MISMATCH`. `orders` refuses to place a basket made from a quote with a
+the absolute checkout on that channel's own **Storefront URL** (`sales_channels.storefront_url`,
+never `STOREFRONT_BASE_URL`). The address must be an `https://` origin (`http://` only outside
+production) with no user name, path, query or fragment; a channel with no such address answers
+`409 RFQ_CHANNEL_MISMATCH` and nothing is written. On the request's own channel `checkoutUrl`
+stays relative. `orders` refuses to place a basket made from a quote with a
 delivery method in another currency (`409 ORDER_CURRENCY_MISMATCH`). A head-office contact who is
-not a member of the branch cannot convert, and *Prepare customer basket* is refused for one: the
-branch orders, or the operator first changes the contact to a branch account.
+not a member of the branch cannot convert. *Prepare customer basket* is refused for any contact
+who is not a member of the branch (a head-office account, one that left the branch, or a deleted
+one): the branch orders, or the operator first changes the contact to a branch account.
 
 ### Filling quotes that exist at the upgrade {#parties-fill}
 
@@ -282,7 +288,10 @@ pnpm run cli quote_requests parties-fill --apply    # writes
 The dry run writes nothing. `--apply` gives each quote with an empty payer the branch's preset as
 of today, through the Command `quote_request.fill_parties`: a system actor, one *Payer set*
 History entry per quote and no notification. A branch with several payer links stays empty; the
-operator picks the payer on the quote. A second run changes nothing already filled.
+operator picks the payer on the quote. Each quote left empty is listed with its reason (several
+payer links, the branch no longer exists, a payer was set meanwhile). A quote that fails is listed
+with its error code, the run goes on with the others and exits `1`; run it again to retry. A
+second run changes nothing already filled.
 
 ## Agreed prices
 

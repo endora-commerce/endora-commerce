@@ -150,14 +150,20 @@ the previous contact are not told. A draft's contact change, a branch or payer c
 record nothing.
 
 **Exception P7 = A** (owner decision 2026-12-02, built with T028): on an **`Approved`** quote whose
-current contact is a head-office account that is **not a member of the branch**, the contact may
-change to an **eligible member of the branch** (`recipientEligibility` = `eligible`, account of
+current contact is **not a member of the branch**, the contact may change to an **eligible member
+of the branch** (`recipientEligibility` = `eligible`, account of
 the branch itself). It is how the operator prepares the basket under fallback B (§7a). The
 change writes `parties-changed` (the customer projection shows a contact change without names),
 records `prepared` for the new contact, and leaves the quote `Approved`. Payer and branch still
 cannot change. Any other change after the customer's decision stays refused (`status`): a
 branch-member contact changed on an `Approved` quote, a head-office contact changed to another
 head-office account, and any change on `Canceled`, `Expired` or `Completed`.
+
+**Widened by D2** (checkpoint A, coordinator decision): "not a member of the branch" is any stored
+contact who is not a live account of the branch itself: a head-office account, an account that
+left the tree (moved to another Organization) or a deleted (or anonymised) account
+(`isBranchMember`: relation `branch` and eligibility other than `inactive`). The new contact must
+still be an eligible member of the branch; every other condition above stays.
 
 ## 3a. Cross-module command port: `quoteRequestCommandPort.create` (FR-016, PQ-2 = B)
 
@@ -205,9 +211,16 @@ Saved views store them (`quote-request-list-saved-view`). The summary gains
 
 - **Channel**: the basket is seeded on `rfq.salesChannelId`. A legacy row with
   `sales_channel_id = null` keeps today's behaviour: the request's current channel.
-- **Reply**: `checkoutUrl` is absolute when the quote's channel is not the request channel.
+- **Reply**: `checkoutUrl` is absolute when the quote's channel is not the request channel, built on
+  that channel's own `sales_channels.storefront_url` (D1: no `STOREFRONT_BASE_URL` fallback). Same
+  channel: relative, as before.
+- **Storefront URL validation** (D1): parsed with `new URL()`; `https:` only (`http:` outside
+  production), no userinfo, an origin only (no path, query or fragment beyond a trailing `/`). An
+  invalid value counts as absent.
 - **Refusal**: `409 RFQ_CHANNEL_MISMATCH` (`{ salesChannelId, salesChannelName }`) when that
-  channel has no storefront address.
+  channel has no valid storefront address; nothing is written. A channel with no name answers the
+  token `unnamed` (`{ code: 'unnamed', salesChannelId, salesChannelName: null }`, D3), whose
+  sentence leaves out the name and still says to ask the sales representative.
 - **Basket owner Organization**: P2 = A: `rfq.organizationId`, so the basket and the order
   belong to the quote's branch (FR-009b). **Fallback B**, if spike T003 shows that carts or
   orders cannot serve a roll-up login for a subtree Organization: a head-office contact who is
@@ -219,8 +232,9 @@ Saved views store them (`quote-request-list-saved-view`). The summary gains
 
 ## 7a. Admin basket: `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket`
 
-**Fallback B** (owner decision T031, 2026-12-02): when the quote's contact is a head-office
-account that is not a member of the quote's branch, the route refuses
+**Fallback B** (owner decision T031, 2026-12-02; widened by D2 at checkpoint A): when the quote's
+contact is not a member of the quote's branch (a head-office account, an account that left the
+tree, or a deleted one; §3), the route refuses
 `409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, token `head_office_contact_basket`, and prepares nothing.
 The operator-facing sentence (en, pl) says the basket needs a branch user: change the contact to
 a branch account first (§3, exception P7 = A), or the branch orders itself. The route is not
@@ -230,7 +244,8 @@ widened: there is no option to name another branch member.
 
 In `packages/modules/orders`:
 - `409 ORDER_CURRENCY_MISMATCH` (`{ orderCurrency, lineCurrencies }`) when the basket is
-  quote-sourced (`sourceQuoteRequestId` set) and any line currency differs from the order
+  quote-sourced (`sourceQuoteRequestId` set, or, since checkpoint A, any line carrying a
+  `quoteRequestId`) and any line currency differs from the order
   currency, which is the delivery method's `currency`. Other baskets are unchanged (research
   R-09).
 - The error code is declared in `orders`' manifest, with i18n in `en` and `pl`.
@@ -242,6 +257,10 @@ In `packages/modules/orders`:
 - **`--apply`**: writes through `quote_request.fill_parties` (system actor, `parties-filled`
   event, no notification).
 - **Idempotent**.
+- **Skips and failures** (checkpoint A): each row left empty names its reason
+  (`several_payer_links`, `branch_not_found`, `payer_set`). A quote whose fill throws is caught,
+  counted in `failed=` and listed with its id and error code; the others are still filled, and
+  the command exits `1`.
 
 ## 10. New error codes (`packages/contracts/src/errors.ts`, module-owned)
 

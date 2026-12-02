@@ -726,6 +726,46 @@ author's.
 
 Findings go back to PA. Checkpoint B starts only after A's findings are closed.
 
+**Fix round (checkpoint A findings, built by PA)**:
+- [x] D1 — cross-channel `checkoutUrl` from the channel's own `sales_channels.storefront_url` only,
+  validated as an `https:` origin (`http:` outside production); absent or invalid → `409
+  RFQ_CHANNEL_MISMATCH`, nothing written (`conversion-storefront.ts`, `cross-channel-conversion.test.ts`).
+- [x] D2 — the P7 hand-over and the basket refusal cover any stored contact that is not a branch
+  member (head-office, left the tree, deleted): `isBranchMember` (`party-commands.test.ts`,
+  `change-parties.test.ts`).
+- [x] D3 — `RFQ_CHANNEL_MISMATCH` token `unnamed` for a channel with no name (en, pl).
+- [x] Security warn 1 — the History names a previous branch only to an operator who reaches it;
+  payers and the current branch under the system scope (`partyIdsOf` split,
+  `scoped-rep-head-office.test.ts`).
+- [x] Review warn 1 — the PDF's parties read joins the `Promise.all` (no dangling rejection).
+- [x] Review warn 2 — `parties-fill` catches each quote's failure (`failed=`, id and error code,
+  exit `1`) and names each skip's real reason.
+- [x] Review warn 3, 4 — the 0.114.0 upgrade note (en, pl) and the changesets, written for the
+  consumer; `mod-quote-requests` and `mod-orders` are `minor`.
+- [x] Review warn 5 — `pnpm run cli quote_requests parties-fill`, dry run and `--apply`, run for
+  real against a database cloned from the test template with two seeded legacy quotes; switched
+  off, the module's command exits `1` and writes nothing.
+- [x] Notes — the orphaned docblock in `order-service.ts` moved to `deliveryMethodNotActive`; the
+  currency guard also applies when any line carries a `quoteRequestId` (`isQuoteSourcedBasket`).
+
+**Raw-SQL test state** (declared, checkpoint A note). The tests below set state with SQL where no
+route or fixture writes it; each is the state the test is about, not a shortcut past a rule:
+- tree placement, `organizations.parent_id` / `path` (no fixture nests an Organization):
+  `change-parties`, `admin-prepare-customer-basket`, `first-response-payer`, `share-parties`,
+  `scoped-rep-head-office`, contract `detail-parties`;
+- the pre-upgrade row, `quote_requests.payer_organization_id = null`: `change-parties`,
+  `first-response-payer`, `parties-fill-cli`, contract `party-candidates`;
+- a legacy row with no channel, `quote_requests.sales_channel_id`: `cross-channel-conversion`,
+  `place-order-currency-guard`;
+- an account that left or was deleted or blocked, `customer_accounts.organization_id` /
+  `organization_role_id` / `deleted_at` / `blocked_at`: `change-parties`,
+  `admin-prepare-customer-basket`, `share-parties`, contract `detail-parties`;
+- a terminal status, `quote_requests.status`: `change-parties`;
+- a delivery method in another currency, `delivery_methods.currency`: `place-order-currency-guard`;
+- a default address, `addresses.is_default`: contract `detail-parties`;
+- the rep-assignment cleanup, `organization_sales_rep_assignments`: contract `party-candidates`,
+  `scoped-rep-head-office`.
+
 ---
 
 ## Phase 11 — Admin UI (PB): FR-001 – FR-005, FR-009, FR-009a, FR-021, FR-022

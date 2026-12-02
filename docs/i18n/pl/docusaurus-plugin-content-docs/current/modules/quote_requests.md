@@ -225,8 +225,9 @@ przyjmuje `customerAccountId`, `organizationId` i `payerOrganizationId`, co najm
 Uruchamia polecenie z hookami `quote_request.change_parties` i zwraca szczegóły oferty panelu.
 Oddział zmienia się tylko w nieudostępnionej ofercie i tylko na oddział przypisany do kanału
 oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
-dopóki oferta jest otwarta, a w ofercie `Approved` tylko z osoby z centrali na członka oddziału
-(aby oddział mógł zamówić). Zmiana osoby kontaktowej w udostępnionej ofercie powiadamia tylko nową
+dopóki oferta jest otwarta, a w ofercie `Approved` tylko z osoby, która nie jest członkiem
+oddziału (konto centrali, konto, które opuściło oddział, lub konto usunięte), na uprawnionego
+członka oddziału (aby oddział mógł zamówić). Zmiana osoby kontaktowej w udostępnionej ofercie powiadamia tylko nową
 osobę (*oferta przygotowana*); poprzednia nie dostaje nic. Każda odmowa to
 `409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, `422 RFQ_PAYER_NOT_CANDIDATE` albo
 `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE` z tokenem `details.code`.
@@ -238,19 +239,25 @@ oraz `payerFixedAt`) i walutę oferty `currency`. Odpowiedź panelu dodaje `paye
 `deleted`. Klient widzi płatnika dopiero, gdy jest ustalony. Adres płatnika to jego domyślny adres
 rozliczeniowy albo jedyny adres, na który pozwala powiązanie płatnika. Lista w panelu filtruje po
 `payerOrganizationId`, `customerAccountId` i `currency`, a każdy wiersz podaje płatnika i osobę
-kontaktową. Historia w panelu nazywa każdą stronę, którą zmiana zastąpiła i ustawiła; historia
-klienta pokazuje tylko „zmieniono osobę kontaktową”, bez nazw, i nigdy wypełnienia płatnika.
+kontaktową. Historia w panelu nazywa każdą stronę, którą zmiana zastąpiła i ustawiła; poprzedni
+oddział, do którego operator nie ma dostępu, jest pokazany bez nazwy. Historia klienta pokazuje
+tylko „zmieniono osobę kontaktową”, bez nazw, i nigdy wypełnienia płatnika.
 
 **Waluta.** Oferta zapisuje walutę (`currency`) przy utworzeniu: domyślną walutę swojego kanału
 sprzedaży. Nie jest wyliczana ponownie, a PDF drukuje w niej ceny.
 
 **Konwersja i zamówienie.** Oferta konwertuje się w kanale, w którym ją złożono: do koszyka
 kupującego w tym kanale, w jego walucie. Gdy kupujący konwertuje z innego kanału, `checkoutUrl` to
-bezwzględny adres kasy sklepu tego kanału; bez adresu sklepu konwersja zwraca
-`409 RFQ_CHANNEL_MISMATCH`. `orders` odmawia złożenia zamówienia z koszyka z oferty z metodą
+bezwzględny adres kasy pod własnym **Storefront URL** tego kanału (`sales_channels.storefront_url`,
+nigdy `STOREFRONT_BASE_URL`). Adres musi być originem `https://` (`http://` tylko poza produkcją)
+bez nazwy użytkownika, ścieżki, zapytania i fragmentu; kanał bez takiego adresu zwraca
+`409 RFQ_CHANNEL_MISMATCH` i nic nie jest zapisywane. W kanale samego żądania `checkoutUrl`
+pozostaje względny. `orders` odmawia złożenia zamówienia z koszyka z oferty z metodą
 dostawy w innej walucie (`409 ORDER_CURRENCY_MISMATCH`). Osoba z centrali, która nie jest członkiem
-oddziału, nie może konwertować oferty, a *Przygotuj koszyk klienta* jest dla niej odrzucane:
-zamawia oddział albo operator najpierw zmienia osobę kontaktową na konto oddziału.
+oddziału, nie może konwertować oferty. *Przygotuj koszyk klienta* jest odrzucane dla każdej osoby
+kontaktowej, która nie jest członkiem oddziału (konto centrali, konto, które opuściło oddział, lub
+konto usunięte): zamawia oddział albo operator najpierw zmienia osobę kontaktową na konto
+oddziału.
 
 ### Wypełnienie ofert istniejących w chwili aktualizacji {#parties-fill}
 
@@ -265,8 +272,11 @@ pnpm run cli quote_requests parties-fill --apply    # zapis
 Próba niczego nie zapisuje. `--apply` nadaje każdej ofercie z pustym płatnikiem dzisiejsze
 ustawienie domyślne oddziału przez polecenie `quote_request.fill_parties`: aktorem jest system,
 każda oferta dostaje jeden wpis historii *Ustawiono płatnika*, nikt nie jest powiadamiany. Oddział
-z kilkoma powiązaniami płatników zostaje pusty; operator wybiera płatnika w ofercie. Kolejne
-uruchomienie nie zmienia niczego, co już wypełniono.
+z kilkoma powiązaniami płatników zostaje pusty; operator wybiera płatnika w ofercie. Każda oferta
+pozostawiona bez płatnika jest wypisana z powodem (kilka powiązań płatników, oddział już nie
+istnieje, płatnika ustawiono w międzyczasie). Oferta, której nie udało się wypełnić, jest wypisana
+z kodem błędu, pozostałe są wypełniane, a polecenie kończy się kodem `1`; uruchom je ponownie, aby
+ponowić próbę. Kolejne uruchomienie nie zmienia niczego, co już wypełniono.
 
 ## Uzgodnione ceny
 

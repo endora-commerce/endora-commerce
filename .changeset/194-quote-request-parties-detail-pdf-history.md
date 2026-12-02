@@ -15,4 +15,4 @@
 
 - The admin and customer detail replies carry `currency` and `parties`: branch, contact (role and status; a deleted account stays named, `inactive`), payer (kind and address) and `payerFixedAt`. The admin reply also carries `payerChangeable`. A customer reads the payer only once it is fixed.
 - The quote PDF prints in the quote's stored currency and prints the payer first in the parties block (new `QuoteParties` fields `showPayer` and `payerHeading`), once when it is the branch, and not at all on a shared request whose payer is still open. An operator's draft preview prints it.
-- The admin History names, for each party change, the party it replaced and the one it set.
+- The admin History names, for each party change, the party it replaced and the one it set. A previous branch the operator does not reach is given by id with `name: null`; payers and the quote's current branch are always named.

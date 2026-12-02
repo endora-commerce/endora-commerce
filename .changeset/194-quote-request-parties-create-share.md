@@ -1,6 +1,6 @@
 ---
 '@endora-commerce/contracts': minor
-'@endora-commerce/mod-quote-requests': patch
+'@endora-commerce/mod-quote-requests': minor
 ---
 
 **Quote request parties: stored payer and currency, set at create, checked at the share and the first response** (`specs/194-quote-request-parties/`).
