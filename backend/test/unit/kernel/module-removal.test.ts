@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MODULES } from '../../../src/composition.generated.js';
 import { generatedListCommandHooks } from '../../helpers/generated-list-command-hooks.js';
 import { generatedListForms } from '../../helpers/generated-list-forms.js';
+import { generatedListPolicies } from '../../helpers/generated-list-policies.js';
 import { EventBus } from '@endora-commerce/platform/events';
 import { ApiInterceptorRegistry } from '@endora-commerce/platform/composition';
 import { composeModules } from '@endora-commerce/platform/composition';
@@ -1023,6 +1024,8 @@ describe('T055 — the remaining module set still composes', () => {
     const surviving = MODULES.filter((entry) => entry.id !== removed);
     // `specs/193-admin-form-extensions/` WP-E1 — `organizations` registers its field set's writers.
     const forms = generatedListForms(surviving.map((entry) => entry.id));
+    // `specs/188-policy-points/` WP-B — `organizations` binds `organizations.moderation`.
+    const policies = generatedListPolicies(surviving.map((entry) => entry.id));
     return composeModules(
       surviving,
       {
@@ -1034,6 +1037,8 @@ describe('T055 — the remaining module set still composes', () => {
         commandHooks: hooks.data,
         formRegistry: forms.registry,
         forms: forms.data,
+        policyRegistry: policies.registry,
+        policies: policies.data,
       },
     );
   }
@@ -1051,6 +1056,8 @@ describe('T055 — the remaining module set still composes', () => {
     const hooks = generatedListCommandHooks();
     const surviving = MODULES.filter((entry) => entry.id !== SUBJECT);
     const forms = generatedListForms(surviving.map((entry) => entry.id));
+    // `specs/188-policy-points/` WP-B — `organizations` binds `organizations.moderation`.
+    const policies = generatedListPolicies(surviving.map((entry) => entry.id));
     composeModules(
       surviving,
       {
@@ -1062,6 +1069,8 @@ describe('T055 — the remaining module set still composes', () => {
         commandHooks: hooks.data,
         formRegistry: forms.registry,
         forms: forms.data,
+        policyRegistry: policies.registry,
+        policies: policies.data,
       },
     );
     // Not `undefined` reaching business logic — the property `composition.ts`

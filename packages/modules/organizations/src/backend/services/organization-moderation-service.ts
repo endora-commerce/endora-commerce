@@ -1,12 +1,14 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Organization } from '../entities/organization.entity.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { CustomerAccountReadPort, EmailMailerPort } from '@endora-commerce/contracts';
+import type { CustomerAccountReadPort, EmailMailerPort, OrganizationModerationTrigger } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
 import { predefinedRoleIdOn } from './organization-role-store.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import { makeApproveOrganizationCommand } from '../commands/approve-organization.command.js';
+import type { RecordModerationEvaluationResult } from '../commands/record-moderation-evaluation.command.js';
+import { evaluateOrganizationModeration, type ModerationPolicyCollaborators } from './organization-moderation-policy.js';
 import { makeRejectOrganizationCommand } from '../commands/reject-organization.command.js';
 import { makeBlockOrganizationCommand } from '../commands/block-organization.command.js';
 import { makeUnblockOrganizationCommand } from '../commands/unblock-organization.command.js';
@@ -40,11 +42,12 @@ export {
  * {@link OrganizationModerationService.notifyStatusChanged}, this module's
  * subscriber of the event, after the commit, best effort.
  *
- * The service also exposes `handleNewlyRegistered(orgId)` — invoked by
- * the registration-event subscriber so the moderation-mode setting
- * (`organizations.moderation.mode`) flips the new org straight to
- * `active` when the platform runs in `auto` mode. The subscriber is
- * wired in the composition root.
+ * The service also exposes `evaluateModeration(orgId, trigger)` — invoked by
+ * this module's subscribers after a self-registration and after a deferred
+ * registry lookup resolves — which evaluates the `organizations.moderation`
+ * policy, whose default rule is the moderation-mode setting
+ * (`organizations.moderation.mode`), and records the decision
+ * (`specs/188-policy-points/` WP-B).
  *
  * Customer email notifications (approval, rejection) go through the
  * admin-editable transactional template, which resolves them in the
@@ -101,8 +104,13 @@ export class OrganizationModerationService {
      * asks it: who receives the approval or rejection message.
      */
     private readonly customerAccounts: CustomerAccountReadPort,
-    /** Resolver for the moderation-mode setting. Returns 'auto' or 'manual'. */
-    private readonly resolveModerationMode: () => Promise<'auto' | 'manual'>,
+    /**
+     * The moderation policy (`specs/188-policy-points/` WP-B): the evaluator
+     * of `organizations.moderation`, whose default rule reads the moderation
+     * setting, and the channel reader its input needs. Absent in a composition
+     * that binds no policy, where {@link evaluateModeration} does nothing.
+     */
+    private readonly moderationPolicy: ModerationPolicyCollaborators | undefined,
     /**
      * The transactional-template seam, which is where the language comes from.
      *
@@ -115,30 +123,38 @@ export class OrganizationModerationService {
   ) {}
 
   /**
-   * Invoked by the `organization.registered.v1` subscriber. When the
-   * setting is `auto`, the freshly created org is approved immediately,
-   * through the same `organization.approved` Command an administrator runs,
-   * under the `system` actor (no approving administrator). When `manual`, this
-   * is a no-op — the org stays in `pending_verification` until an admin acts.
+   * Evaluate the moderation policy for a pending Organization
+   * (`specs/188-policy-points/` FR-035, FR-036) — invoked by this module's
+   * subscribers of `organization.registered.v1` (trigger `registered`) and
+   * `organization.tax_id_validation.resolved.v1` (trigger
+   * `registry_lookup_resolved`), each under a named system scope, so the
+   * record and any approval are the `system` actor's.
+   *
+   * The moderation setting is the policy's default rule, so with no
+   * contributed rule `auto` still approves — through the approve Command, now
+   * as a child of `organization.moderation.record_evaluation`, with the source
+   * `organizations.moderation` — and `manual` still holds (FR-045). Either
+   * way the evaluation is recorded. A resolved lookup is acted on only when a
+   * contributed rule took part: the default rule alone is not applied again,
+   * so a lookup resolving never approves where it did not before WP-B.
+   * Returns `null` when nothing was recorded: the Organization is missing or
+   * not pending, the decision was refused, or a resolved lookup met no
+   * contributed rule.
    */
-  async handleNewlyRegistered(organizationId: string): Promise<void> {
-    let mode: 'auto' | 'manual' = 'manual';
-    try {
-      mode = await this.resolveModerationMode();
-    } catch {
-      // Settings not yet seeded or unreachable — degrade safely to manual.
-    }
-    if (mode !== 'auto') return;
-
-    const em = this.emFactory();
-    if (!isUuidShape(organizationId)) return;
-    const org = await em.findOne(Organization, { id: organizationId, deletedAt: null });
-    if (!org) return;
-    if (org.status !== 'pending_verification') return;
-    // The subscriber runs in whatever scope the registration left — a
-    // storefront visitor's, or none — so the approval is the system's, named.
-    await withSystemScope('organizations: auto-approve a newly registered organization (moderation mode auto)', () =>
-      this.approve(organizationId, { expectedVersion: org.version }),
+  async evaluateModeration(
+    organizationId: string,
+    trigger: OrganizationModerationTrigger,
+  ): Promise<RecordModerationEvaluationResult | null> {
+    if (!this.moderationPolicy) return null;
+    return evaluateOrganizationModeration(
+      {
+        ...this.moderationPolicy,
+        emFactory: this.emFactory,
+        commandBus: this.commandBus,
+        customerAccounts: this.customerAccounts,
+      },
+      organizationId,
+      trigger,
     );
   }
 
@@ -306,7 +322,7 @@ export class OrganizationModerationService {
      * as deliberately absent. Nor is the request's language usable — this runs
      * `afterCommit`, and on the two paths that reach it the request either
      * belongs to the moderating **administrator**, whose language is not the
-     * recipient's, or does not exist at all, `handleNewlyRegistered` being
+     * recipient's, or does not exist at all, `evaluateModeration` being
      * driven by an event subscriber.
      *
      * `trySend` answers `false` only for a code with no definition, and then

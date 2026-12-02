@@ -98,6 +98,15 @@ export const contributions: AdminContributions = {
       requiredPermission: 'organizations:change-tax-id',
     },
     {
+      // `specs/188-policy-points/` FR-042 — the moderation queue: the roster
+      // filtered to pending, saying why each one waits. A path of its own
+      // because a palette action's target is a plain path (no query string,
+      // `admin-actions.ts`); static, so ahead of `/:id`, under the roster's code.
+      path: `${ROUTE_PATH}/moderation`,
+      component: () => import('./pages/OrganizationModerationQueuePage.js'),
+      requiredPermission: [...READ_PERMISSION],
+    },
+    {
       // `specs/192-organization-merge/` (`contracts/organization-merge.md` §5) —
       // the ⌘K action's screen: choose the organization to keep, then the
       // merge flow. Static, so ahead of `/:id`; under the code its preview and

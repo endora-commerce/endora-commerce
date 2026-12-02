@@ -2,9 +2,11 @@ import {
   ORGANIZATION_FIELD_SET,
   ORGANIZATION_FORMS,
   ORGANIZATION_HOOKABLE_ACTIONS,
+  ORGANIZATION_POLICY_POINTS,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
+  toPolicyPointDeclaration,
   type CustomFieldWriteDeclaration,
   type ModuleDemoManifest,
 } from '@endora-commerce/contracts';
@@ -58,9 +60,12 @@ const settings = defineModuleSettingsManifest({
   settings: [
     {
       code: ORGANIZATIONS_SETTING_CODES.MODERATION_MODE,
-      name: 'Moderation mode for new Organizations',
+      name: 'Moderation default rule for new Organizations',
+      // `specs/188-policy-points/` FR-043 — the setting is the default rule of
+      // the `organizations.moderation` policy: contributed rules are evaluated
+      // beside it, and any hold wins, so `manual` never approves (D-295 item 6).
       description:
-        'Whether newly registered Organizations enter pending_verification (manual moderation) or active (auto-activation). One of: manual | auto.',
+        'The default rule of the moderation policy: auto approves a newly registered Organization, manual holds it in pending_verification. Rules a deployment contributes are evaluated beside it, and any hold wins. One of: manual | auto.',
       groupCode: 'organizations',
       valueType: 'string',
       defaultValue: 'manual',
@@ -593,6 +598,20 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openOrganizations.keywords',
       weight: 220,
     },
+    // `specs/188-policy-points/` FR-042 (Principle XVI) — the moderation queue:
+    // the list filtered to pending, which says why each Organization waits,
+    // under the code the list enforces.
+    {
+      id: 'open-moderation-queue',
+      labelKey: 'actions.openModerationQueue.label',
+      descriptionKey: 'actions.openModerationQueue.description',
+      icon: 'Building2',
+      targetRoute: '/organizations/moderation',
+      requiredPermission: 'customers:read',
+      keywords: ['moderation', 'pending', 'verification', 'approve', 'queue'],
+      keywordsKey: 'actions.openModerationQueue.keywords',
+      weight: 215,
+    },
     // Feature 154 — the deep link to *New organization*, gated on the code its
     // route and its write enforce.
     {
@@ -969,6 +988,13 @@ export const manifest = defineModuleManifest({
   // Commands that write the organization set and are never hookable (D-300.27).
   ruleCheckActions: ['organization.merge.finalize', 'organization.personal.provision', 'organization.update'],
   /**
+   * `specs/188-policy-points/` WP-B (FR-030) — the organization moderation
+   * policy, `commutative`: the moderation setting is the default rule, a
+   * deployment (or a package it grants) contributes rules beside it, any hold
+   * wins and nothing rejects. Bound in `backend/index.ts` with `ctx.policyPoint`.
+   */
+  policyPoints: [toPolicyPointDeclaration(ORGANIZATION_POLICY_POINTS.moderation)],
+  /**
    * `specs/193-admin-form-extensions/` WP-E1 (FR-001, FR-080) — the first
    * adopter. The organization field set, whose writers the backend registers
    * with `ctx.fieldSets`, and the two forms this module's screens render
@@ -1011,6 +1037,8 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationDeliveryMethodLink', property: 'organizationId', disposition: 'survivor_wins' },
           { entity: 'OrganizationWarehouseLink', property: 'organizationId', disposition: 'survivor_wins' },
           { entity: 'OrganizationTaxIdValidation', property: 'organizationId', disposition: 'kept' },
+          // `specs/188-policy-points/` — why the loser was approved or held stays its own history.
+          { entity: 'OrganizationModerationEvaluation', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
         ],
