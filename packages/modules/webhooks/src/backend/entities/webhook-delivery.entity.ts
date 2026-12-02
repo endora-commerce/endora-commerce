@@ -37,6 +37,7 @@ export class WebhookDelivery {
   @Index()
   eventId!: string;
 
+  // merge-participation: no-host-reference — `eventId` identifies the delivered event, not a record
   @Property({ type: 'string', length: 64 })
   @Index()
   eventType!: string;

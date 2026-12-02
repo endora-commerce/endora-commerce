@@ -120,10 +120,12 @@ function effectiveForms(overrides: Partial<Record<string, Partial<EffectiveField
     ...overrides,
   };
   const fields = effectiveFields(base);
+  // `acme_overlay` is the deployment's: the server admits its behaviours (R-13, #2098).
+  const behaviourModules = ['acme_overlay'];
   return {
     forms: [
-      { id: FORMS.create.id, fieldSet: 'organization', fields },
-      { id: FORMS.edit.id, fieldSet: 'organization', fields },
+      { id: FORMS.create.id, fieldSet: 'organization', fields, behaviourModules },
+      { id: FORMS.edit.id, fieldSet: 'organization', fields, behaviourModules },
     ],
   };
 }
@@ -935,9 +937,10 @@ describe('field-family behaviours', () => {
     render(
       <TranslationProvider language="en" initialBundle={bundleFor('en')}>
         <AuthProvider initial={adminSession({ permissions: [] })}>
-          <ModulePresenceProvider initial={modulePresence({ present: ['probe', 'acme_attr'] })}>
+          <ModulePresenceProvider initial={modulePresence({ present: ['probe'] })}>
             <AdminContributionsProvider
-              entries={[{ moduleId: 'acme_attr', contributions: { fieldBehaviours: [{ target: 'probe.attributeValues.color', behaviour: family }, { target: 'probe.name', behaviour: named }] } }]}
+              // The owner's own behaviours: admitted with no effective form (R-13, #2098).
+              entries={[{ moduleId: 'probe', contributions: { fieldBehaviours: [{ target: 'probe.attributeValues.color', behaviour: family }, { target: 'probe.name', behaviour: named }] } }]}
             >
               <EffectiveFormsProvider initial={{ forms: [] }}>
                 <Probe />

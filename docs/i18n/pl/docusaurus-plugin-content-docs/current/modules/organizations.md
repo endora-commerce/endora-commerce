@@ -1867,6 +1867,36 @@ a razem z NIP-em przechodzi ostatni wynik walidacji VAT duplikatu.
   tam niewidoczny: zadeklaruj uczestnictwo z `freeze: 'guarded'` i przed nim wywołaj
   `assertMergeWritable(host, ids)` z `@endora-commerce/platform/tenancy`.
   `check:merge-participation` znajduje każde takie miejsce.
+- Dla autorów modułów: `check:merge-participation` i sprawdzenie kompletności przy rozpoczęciu
+  scalania rozpoznają odwołanie wyłącznie po nazwie właściwości — `organizationId`,
+  `organizationIds` i `*OrganizationId(s)` (`projectId` i `*ProjectId` dla projektu). Odwołanie
+  do organizacji zapisane w inny sposób **nie jest wykrywane**: moduł jest uznawany za kompletny,
+  a scalanie zostawia jego wiersze wskazujące na zarchiwizowany duplikat. Dotyczy to
+  identyfikatora organizacji przechowywanego jako **tekst** (mapowanie tożsamości z systemu
+  zewnętrznego, kolumna klucza typu `varchar`) oraz kolumny **polimorficznej**, której znaczenie
+  zależy od dyskryminatora (`entityType = 'organization'`, `targetType`, `scope`). Takie
+  odwołanie **trzeba** zadeklarować w `merge.participates` z dyspozycją (`re_point`,
+  `survivor_wins`, `kept`, …), a polimorficzne — z `polymorphic: { discriminator, value }`:
+
+  ```ts
+  references: [
+    // `targetId` holds an Organization id when `targetType` is 'organization'.
+    {
+      entity: 'NoteLink',
+      property: 'targetId',
+      polymorphic: { discriminator: 'targetType', value: 'organization' },
+      disposition: 're_point',
+    },
+    // An external system's key for the Organization, kept as text.
+    { entity: 'ExternalCustomerMapping', property: 'organizationRef', disposition: 'survivor_wins' },
+  ],
+  ```
+
+  Sprawdzenie wypisuje ostrzeżenie doradcze — nigdy błąd — dla kolumny `<p>Type` lub `<p>Kind`
+  obok kolumny `<p>Id`, `<p>Key` lub `<p>Ref`, której manifest nie deklaruje. Gdy dyskryminator
+  nigdy nie wskazuje organizacji ani projektu, zaznacz to komentarzem
+  `// merge-participation: no-host-reference — <reason>` przy jednej z tych właściwości. Odwołanie
+  tekstowe o innej nazwie nie wywołuje ostrzeżenia: jego deklaracja należy do Ciebie.
 - Zdarzenie `organization.merged.v1` jest publikowane jeden raz, z polami `organizationId`
   (organizacja docelowa), `mergedOrganizationId`, `mergeId`, `mergedAt` i `source`. Jest dostępne
   dla webhooków wychodzących. `organization.merge.start` jest akcją dostępną dla hooków, więc
