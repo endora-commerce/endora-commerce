@@ -24,6 +24,7 @@ sentence this deployment wrote when it made the change.
 | `form_extension_fixture` |
 | `ledger_challenger_fixture` |
 | `ledger_vendor_fixture` |
+| `moderation_policy_fixture` |
 | `overlay_notes_fixture` |
 | `payment_gateway_fixture` |
 | `pim_challenger_fixture` |
@@ -85,6 +86,15 @@ rung 2 — run before or after what the owner already serves, or inside a write 
 | `organization.orderConfirmationEmails` (requiredWhen) | `form_extension_fixture` | `organizations` | Core makes the order-confirmation e-mails optional. This deployment sends a VAT-exempt customer’s confirmations to its own accounts office, so every write that leaves a VAT-exempt Organization without an address, or clears its list, is refused. |
 | `organization.taxId` (label, help, behaviour) | `form_extension_fixture` | `organizations` | Core labels the field "Tax ID". This deployment’s operators know it as NIP, so the forms say NIP, explain it, and strip spaces and hyphens as it is typed. Presentation only: the mask binds the form, and the API accepts what core accepts. |
 | `organization.vatStatus` (writePermission) | `form_extension_fixture` | `organizations` | Core lets any administrator who may manage organizations change the VAT status. This deployment treats it as part of the tax identity, so only an administrator who may change the tax ID changes it; anyone else is refused and nothing is written. The ERP customer number its slot adds is guarded by the same permission. |
+
+### Decisions this deployment takes part in
+
+rung 3 — a strategy port the owner published. Costs a dependency edge in your manifest; the owner keeps the seam and keeps fixing it behind you.
+
+| What | Changed by | Owned by | Why |
+| --- | --- | --- | --- |
+| `organizations.moderation#domains` | `moderation_policy_fixture` | `organizations` | Core moderates a new Organization by the moderation setting alone. This rule holds a registration whose first account e-mail domain is on the fixture list, and fails on purpose for two marker domains so the tests show a failing rule holding with participant_failed. It has no objection to every other registration and writes nothing. |
+| `organizations.moderation#registry` | `moderation_policy_fixture` | `organizations` | Core moderates a new Organization by the moderation setting alone. For a registration from this fixture’s marker domain, this rule approves when the company registry confirmed the tax ID and holds when it did not; any hold wins, so under the manual setting it never approves anyone. It has no objection to every other registration, which is the reference contributed rule the moderation-policy tests compose. |
 
 ### Ports this deployment publishes
 

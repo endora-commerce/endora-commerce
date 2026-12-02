@@ -52,6 +52,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { RequireAdminAnyFactory } from '@endora-commerce/platform/kernel';
 import type { DictionaryValidator, SalesRepAssignmentPort } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { ModuleTranslate } from './services/moderation-evaluation-reads.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
 
 /**
@@ -246,6 +247,11 @@ export interface OrganizationsModuleOptions {
    * language (issue #95). Absent, they are answered in English.
    */
   translate?: OrganizationsTranslate;
+  /**
+   * `specs/188-policy-points/` FR-041 — any module's bundle, for the moderation
+   * reasons the admin queue and history label. Absent, they answer the codes.
+   */
+  translateModule?: ModuleTranslate;
   salesChannelMembership?: Pick<
     SalesChannelMembershipPort,
     'bindToDefaultIfEmpty' | 'replaceChannelsForEntity' | 'listChannelsForEntity'
@@ -427,6 +433,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         ...(options.roleCache ? { roleCache: options.roleCache } : {}),
         // Issue #629 (#86) — the status labels of the moderation status refusal.
         ...(options.translate ? { translate: options.translate } : {}),
+        ...(options.translateModule ? { translateModule: options.translateModule } : {}),
       });
       await registerOrganizationAdminRoleRoutes(app, {
         roleService: options.roleService,

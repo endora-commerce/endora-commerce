@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Building2, Plus } from 'lucide-react';
 import type {
   AdminOrganization,
@@ -7,9 +7,10 @@ import type {
   CustomFieldFilter,
   CustomFieldFilters,
   CustomFieldListFilterField,
+  OrganizationModerationSummary,
 } from '@endora-commerce/contracts';
 import { ApiError, apiClient, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
-import { Button, EmptyState, Select } from '@endora-commerce/admin-kit/ui';
+import { Button, EmptyState, HelpTip, Select } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldListFilters,
   ListPage,
@@ -32,6 +33,55 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 
 const STATUSES = ['pending_verification', 'active', 'blocked', 'rejected'] as const;
 type StatusFilter = '' | (typeof STATUSES)[number];
+
+/** `?status=` as the list's first filter (`specs/188-policy-points/` FR-042): the moderation queue deep-links. */
+function statusFromQuery(value: string | null): StatusFilter {
+  return (STATUSES as readonly string[]).includes(value ?? '') ? (value as StatusFilter) : '';
+}
+
+/**
+ * *Waiting because* (`specs/188-policy-points/` FR-040, FR-044) — the first
+ * reason of a pending Organization's latest automatic evaluation and how many
+ * more, every reason behind the kit's disclosure (a button, so it opens by
+ * keyboard and touch too, where a hover tooltip would not). "No automatic
+ * evaluation" for an Organization none was recorded for.
+ */
+function WaitingBecause({
+  summary,
+  label,
+  subjectId,
+}: {
+  summary: OrganizationModerationSummary | null | undefined;
+  label: (key: string, params?: Record<string, string | number>) => string;
+  /** The id of the row's Organization name, so each row's disclosure is named after its Organization. */
+  subjectId: string;
+}): ReactNode {
+  if (!summary || summary.reasons.length === 0) {
+    return <span className="text-sm text-muted-foreground">{label('moderation.policy.noEvaluation')}</span>;
+  }
+  const [first, ...rest] = summary.reasons;
+  return (
+    <span className="inline-flex items-center gap-1 text-sm">
+      <span>{first!.label}</span>
+      {rest.length > 0 ? (
+        <>
+          <span className="text-muted-foreground">{label('moderation.policy.moreReasons', { count: rest.length })}</span>
+          <HelpTip subjectId={subjectId}>
+            <span className="sr-only">{label('moderation.policy.allReasons')}</span>
+            <ul className="list-disc space-y-1 pl-4">
+              {summary.reasons.map((reason) => (
+                <li key={`${reason.moduleId}:${reason.participantId}:${reason.code}`}>{reason.label}</li>
+              ))}
+            </ul>
+          </HelpTip>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+/** The id of a row's name link; `ResponsiveTable` renders one layout, so it is unique per row. */
+const organizationNameId = (organizationId: string): string => `organization-name-${organizationId}`;
 
 /** `GET /api/v1/admin/organizations` serves at most 200 rows a page. */
 const MAX_PAGE_SIZE = 200;
@@ -94,7 +144,14 @@ export function organizationsListPath(filters: {
  * caller's reach; one it no longer offers is the list's error, with *Remove
  * this filter* as its way out.
  */
-export function OrganizationsList(): ReactNode {
+export function OrganizationsList({
+  initialStatus = '',
+  title,
+}: {
+  initialStatus?: StatusFilter;
+  /** The page heading, when a route shows the roster under a name of its own (the moderation queue). */
+  title?: string;
+} = {}): ReactNode {
   const { language } = useTranslationContext();
   const t = useTranslation('core');
   const own = useTranslation('organizations');
@@ -114,7 +171,8 @@ export function OrganizationsList(): ReactNode {
   const [rows, setRows] = useState<AdminOrganization[]>([]);
   const [total, setTotal] = useState(0);
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
-  const [status, setStatus] = useState<StatusFilter>('');
+  const [searchParams] = useSearchParams();
+  const [status, setStatus] = useState<StatusFilter>(() => statusFromQuery(searchParams.get('status')) || initialStatus);
   const [q, setQ] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -227,7 +285,7 @@ export function OrganizationsList(): ReactNode {
     <>
       {canFilterCustomFields ? <CustomFieldFilterSource onOffered={setOfferedCustomFields} /> : null}
       <ListPage
-        title={t('organizations.page.title')}
+        title={title ?? t('organizations.page.title')}
         actions={
           canCreate || hasMenu ? (
             <>
@@ -322,7 +380,7 @@ export function OrganizationsList(): ReactNode {
               // The name is the way into the record, as on every other list; a
               // separate "Open" button in each row only repeated it.
               render: (o) => (
-                <Link to={`/organizations/${o.id}`} className="font-medium text-primary hover:underline">
+                <Link id={organizationNameId(o.id)} to={`/organizations/${o.id}`} className="font-medium text-primary hover:underline">
                   {o.name}
                 </Link>
               ),
@@ -339,6 +397,16 @@ export function OrganizationsList(): ReactNode {
               header: t('organizations.column.status'),
               render: (o) => <OrganizationStatusBadge status={o.status} />,
             },
+            // `specs/188-policy-points/` FR-040 — the moderation queue says why each one waits.
+            ...(status === 'pending_verification'
+              ? [
+                  {
+                    id: 'waitingBecause',
+                    header: own('moderation.policy.column.waitingBecause'),
+                    render: (o: AdminOrganization) => <WaitingBecause summary={o.moderation} label={own} subjectId={organizationNameId(o.id)} />,
+                  },
+                ]
+              : []),
             {
               id: 'vat',
               header: t('organizations.column.vat'),

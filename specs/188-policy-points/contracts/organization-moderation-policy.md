@@ -98,6 +98,17 @@ moderation policy', …)`.
    participant failure here, because the point declares a substitute. It can be raised by
    `decision-refused`. If it is, log `organizations.moderation.evaluation_refused` with the trace's
    codes, write nothing and return. The organization stays pending, which is fail-safe.
+3a. On trigger `registry_lookup_resolved`, return without writing anything unless at least one
+   contributed rule took part: a trace entry other than the owner's `default` whose outcome is not
+   `skipped-absent` (a switched-off module's rule does not count, Principle XVII). FR-045: with no
+   contributed rule nothing changes, and before WP-B a resolved lookup never approved anything; the
+   default rule alone would approve an organization registered under `manual` once the setting
+   became `auto`. Read off the trace, so the platform's evaluator surface is unchanged.
+   *Owner ruling (2026-12-01):* "took part" is not "read the lookup". When a contributed rule takes
+   part, the whole point is evaluated under the **current** setting, so an Organization registered
+   under `manual` and still pending can be approved after the setting became `auto` (for instance
+   when the contributed rule always approves). This is accepted, not a defect: the deployment
+   contributed that rule, and US4 defines re-evaluation as a fresh decision.
 4. Run `organization.moderation.record_evaluation` on the Command Bus (§4). Its actor is `system`,
    the ambient actor of the system scope above.
 
@@ -153,8 +164,12 @@ run(ctx):
   - An organization with no evaluation shows "No automatic evaluation".
   - Every enum value is rendered through `defineEnumLabels` (`specs/conventions/module-i18n.md`).
 - **Palette.** The `organizations` manifest gains the action `open-moderation-queue`:
-  `targetRoute: '/organizations?status=pending_verification'`, `requiredPermission:
-  'customers:read'`, with `labelKey`, `descriptionKey` and `keywordsKey` in both bundles.
+  `targetRoute: '/organizations/moderation'`, `requiredPermission: 'customers:read'`, with
+  `labelKey`, `descriptionKey` and `keywordsKey` in both bundles. *Amended 2026-12-01 (plan risk
+  R-b):* a `targetRoute` takes no query string (`packages/contracts/src/admin-actions.ts`, and
+  `specs/conventions/module-admin-surfaces.md`, "Deep-link actions need an actual route"), so the
+  action opens its own static route, which renders the list with `initialStatus:
+  'pending_verification'`. `/organizations?status=pending_verification` still works as a deep link.
 
 ## 6. Behaviour with no contributed rule (FR-045)
 

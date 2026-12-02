@@ -9,6 +9,7 @@ import { composeModules } from '@endora-commerce/platform/composition';
 import { MODULES } from '../../../src/composition.generated.js';
 import { generatedListCommandHooks } from '../../helpers/generated-list-command-hooks.js';
 import { generatedListForms } from '../../helpers/generated-list-forms.js';
+import { generatedListPolicies } from '../../helpers/generated-list-policies.js';
 import { codeOnly } from '../../../scripts/lib/source-text.js';
 
 /**
@@ -72,6 +73,8 @@ function composeGeneratedList(): { ids: string[]; registrations: string[] } {
   const hooks = generatedListCommandHooks();
   // `specs/193-admin-form-extensions/` WP-E1 — a module of the list registers its field set's writers.
   const forms = generatedListForms(entries.map((entry) => entry.id));
+  // `specs/188-policy-points/` WP-B — `organizations` binds `organizations.moderation`.
+  const policies = generatedListPolicies(entries.map((entry) => entry.id));
   const composed = composeModules(entries, {
     container,
     eventBus,
@@ -81,6 +84,8 @@ function composeGeneratedList(): { ids: string[]; registrations: string[] } {
     commandHooks: hooks.data,
     formRegistry: forms.registry,
     forms: forms.data,
+    policyRegistry: policies.registry,
+    policies: policies.data,
   });
   const registrations = Object.keys(container.registrations)
     .filter((name) => !before.has(name))

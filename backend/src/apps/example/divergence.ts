@@ -364,6 +364,19 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'the run’s names-only summary and the tenant context it was observed in, which the ' +
       'command-middleware tests read. It cannot slow, fail or change the write, and it ignores every ' +
       'request that does not carry its marker.',
+    // `moderation_policy_fixture` — 188 WP-B. Two entries, one per contributed
+    // rule, because a participant is keyed by its point and its id.
+    'policy-participant:moderation_policy_fixture:organizations.moderation#registry':
+      'Core moderates a new Organization by the moderation setting alone. For a registration from ' +
+      'this fixture’s marker domain, this rule approves when the company registry confirmed the tax ID ' +
+      'and holds when it did not; any hold wins, so under the manual setting it never approves anyone. ' +
+      'It has no objection to every other registration, which is the reference contributed rule the ' +
+      'moderation-policy tests compose.',
+    'policy-participant:moderation_policy_fixture:organizations.moderation#domains':
+      'Core moderates a new Organization by the moderation setting alone. This rule holds a registration ' +
+      'whose first account e-mail domain is on the fixture list, and fails on purpose for two marker ' +
+      'domains so the tests show a failing rule holding with participant_failed. It has no objection to ' +
+      'every other registration and writes nothing.',
     'command-middleware:example_overlay:organization-timing':
       'Core runs no middleware on the Command Bus. After any write that touched an Organization ' +
       'has committed or rolled back, this deployment logs how long it took and how it ended — ' +
