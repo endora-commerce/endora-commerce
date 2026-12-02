@@ -34,7 +34,7 @@ pnpm --filter backend exec tsx scripts/check-release-intent.ts --since origin/ma
 pnpm --filter backend exec tsx scripts/check-release-intent.ts --contract-base v0.112.0
 ```
 
-- **Base**: `--contract-base <ref>` if given, else the highest `v*` release tag reachable from `HEAD`
+- **Base**: `--contract-base <ref>` if given, else the nearest `v*` release tag reachable from `HEAD`
   (`git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD`). The base version is the tag without `v`.
   `--contract-base` with no value, or with a value starting with `--`, is exit 2 in the existing
   flags' wording.

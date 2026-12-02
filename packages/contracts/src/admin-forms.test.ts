@@ -3,8 +3,11 @@ import {
   AdminFieldBehaviourSchema,
   AdminFieldContributionSchema,
   AdminFormDeclarationSchema,
+  EffectiveFieldRuleSchema,
   EffectiveFieldSchema,
+  EffectiveFieldSetRulesSchema,
   EffectiveFormsResponseSchema,
+  EffectiveMemberSchema,
   EffectiveTextSchema,
   FIELD_FORMATS,
   FIELD_OVERRIDE_KINDS,
@@ -406,8 +409,9 @@ describe('AdminFieldContributionSchema (193 T013, field-slots.md §1)', () => {
     ).toBe(true);
   });
 
-  it('carries the permission the module’s admin reads are served under (#2078)', () => {
-    const parsed = AdminFieldContributionSchema.parse({ ...slot, readPermission: 'acme_erp:read' });
+  it('still parses the deprecated writePermission and readPermission, which nothing reads (#2078, #2099)', () => {
+    const parsed = AdminFieldContributionSchema.parse({ ...slot, writePermission: 'acme_erp:write', readPermission: 'acme_erp:read' });
+    expect(parsed.writePermission).toBe('acme_erp:write');
     expect(parsed.readPermission).toBe('acme_erp:read');
   });
 
@@ -488,6 +492,16 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveFormsResponseSchema.safeParse({ forms: [{ ...form, behaviourModules: [1] }] }).success).toBe(false);
   });
 
+  it('serves each slot’s write permission from the server’s fieldSlotHook map, and none when absent (#2099)', () => {
+    const form = { id: 'organization.edit', fieldSet: 'organization', fields: [field] };
+    const parsed = EffectiveFormsResponseSchema.parse({
+      forms: [{ ...form, slotPermissions: [{ key: 'acme_erp.code', writePermission: 'acme_erp:write' }] }],
+    });
+    expect(parsed.forms[0]?.slotPermissions).toEqual([{ key: 'acme_erp.code', writePermission: 'acme_erp:write' }]);
+    expect(EffectiveFormsResponseSchema.parse({ forms: [form] }).forms[0]?.slotPermissions).toBeUndefined();
+    expect(EffectiveFormsResponseSchema.safeParse({ forms: [{ ...form, slotPermissions: [{ key: 'acme_erp.code' }] }] }).success).toBe(false);
+  });
+
   it('refuses an unknown origin, a fractional order and an undefined control', () => {
     expect(EffectiveFieldSchema.safeParse({ ...field, overriddenBy: [{ module: 'acme', origin: 'overlay', kinds: [] }] }).success).toBe(false);
     expect(EffectiveFieldSchema.safeParse({ ...field, order: 1.5 }).success).toBe(false);
@@ -534,6 +548,77 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveTextSchema.safeParse({ source: 'operator', text: { en: 'A', pl: 'B' } }).success).toBe(true);
     expect(EffectiveTextSchema.safeParse({ source: 'operator', key: 'a.b' }).success).toBe(false);
     expect(EffectiveTextSchema.safeParse({ source: 'bundle', key: 'a.b' }).success).toBe(false);
+  });
+
+  // T065 (WP-P7a, D-300.83, D-300.85): family members are served apart from `fields`.
+  const member = {
+    key: 'attributeValues.color',
+    family: 'attributeValues.*',
+    label: { source: 'code', module: 'acme', key: 'forms.color.label' },
+    help: { source: 'operator', text: { en: 'The shade', pl: 'Odcień' } },
+    position: { module: 'custom_fields', after: 'attributeValues.size' },
+    overriddenBy: [{ module: 'acme', origin: 'deployment', kinds: ['label'] }],
+    operatorKinds: ['help', 'position'],
+  };
+
+  it('parses a form with no members (unchanged) and one with members (D-300.83)', () => {
+    const form = { id: 'product.edit', fieldSet: 'product', fields: [field] };
+    const bare = EffectiveFormsResponseSchema.parse({ forms: [form] });
+    expect(bare.forms[0]).not.toHaveProperty('members');
+    const parsed = EffectiveFormsResponseSchema.parse({ forms: [{ ...form, members: [member] }] });
+    expect(parsed.forms[0]!.members).toEqual([member]);
+    expect(EffectiveMemberSchema.safeParse({ ...member, label: undefined, help: undefined, position: undefined }).success).toBe(true);
+  });
+
+  it('refuses a member position with both before and after, with neither, or with a section (D-300.85)', () => {
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', before: 'attributeValues.size' } }).success).toBe(true);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', before: 'attributeValues.a', after: 'attributeValues.b' } }).success).toBe(false);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme' } }).success).toBe(false);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', section: 'attributes' } }).success).toBe(false);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', section: 'attributes', after: 'attributeValues.size' } }).success).toBe(false);
+  });
+
+  it('a member carries no section and no order', () => {
+    expect(EffectiveMemberSchema.safeParse({ ...member, family: undefined }).success).toBe(false);
+    expect(Object.keys(EffectiveMemberSchema.shape)).not.toContain('section');
+    expect(Object.keys(EffectiveMemberSchema.shape)).not.toContain('order');
+  });
+});
+
+describe('fieldSets: server-enforced rules per field set (issue #2115, D-300.90, field-overrides.md §2)', () => {
+  const rule = {
+    key: 'email',
+    validation: { maxLength: 120, formats: ['email'] },
+    requiredWhen: { field: 'firstName', op: 'isNotEmpty' },
+    writePermission: 'customers.accounts.contact.write',
+    overriddenBy: [{ module: 'acme', origin: 'deployment', kinds: ['validation', 'requiredWhen', 'writePermission'] }],
+  };
+
+  it('EffectiveFieldRuleSchema carries the server kinds and nothing presentational', () => {
+    expect(Object.keys(EffectiveFieldRuleSchema.shape).sort()).toEqual(['key', 'overriddenBy', 'requiredWhen', 'validation', 'writePermission']);
+    expect(EffectiveFieldRuleSchema.safeParse(rule).success).toBe(true);
+    expect(EffectiveFieldRuleSchema.safeParse({ key: 'email', writePermission: 'x.y', overriddenBy: [] }).success).toBe(true);
+    expect(EffectiveFieldRuleSchema.safeParse({ key: 'email' }).success).toBe(false);
+    expect(EffectiveFieldRuleSchema.safeParse({ ...rule, validation: { patterns: [] } }).success).toBe(false);
+  });
+
+  it('strips presentation kinds an entry might carry', () => {
+    const parsed = EffectiveFieldRuleSchema.parse({ ...rule, readOnly: true, hidden: false, label: { source: 'code', module: 'a', key: 'b' } });
+    expect(parsed).not.toHaveProperty('readOnly');
+    expect(parsed).not.toHaveProperty('hidden');
+    expect(parsed).not.toHaveProperty('label');
+  });
+
+  it('EffectiveFieldSetRulesSchema is an id and its rules', () => {
+    expect(EffectiveFieldSetRulesSchema.safeParse({ id: 'customer_account', fields: [rule] }).success).toBe(true);
+    expect(EffectiveFieldSetRulesSchema.safeParse({ fields: [rule] }).success).toBe(false);
+  });
+
+  it('the response may carry fieldSets, and absent means no field set has a server-enforced rule', () => {
+    expect(EffectiveFormsResponseSchema.safeParse({ forms: [], fieldSets: [{ id: 'customer_account', fields: [rule] }] }).success).toBe(true);
+    const parsed = EffectiveFormsResponseSchema.parse({ forms: [] });
+    expect(parsed.fieldSets).toBeUndefined();
+    expect(EffectiveFormsResponseSchema.safeParse({ forms: [], fieldSets: [{ id: 'customer_account' }] }).success).toBe(false);
   });
 });
 
@@ -583,6 +668,13 @@ describe('FormExtensionsResponseSchema (193 T070, form-extensions-screen.md §2)
     }
     expect(FormExtensionsOverrideSchema.safeParse({ module: 'a', origin: 'core', kinds: [...FIELD_OVERRIDE_KINDS], moduleEnabled: true }).success).toBe(true);
     expect(FormExtensionsModuleSchema.safeParse({ module: 'crm' }).success).toBe(false);
+  });
+
+  it('parses an optional members list on a field (D-300.83)', () => {
+    expect(FormExtensionsFieldSchema.parse(field)).not.toHaveProperty('members');
+    const members = [{ key: 'attributeValues.color', overrides: [{ module: 'acme', origin: 'deployment', kinds: ['label'], moduleEnabled: true }] }];
+    expect(FormExtensionsFieldSchema.parse({ ...field, key: 'attributeValues.*', members }).members).toEqual(members);
+    expect(FormExtensionsFieldSchema.safeParse({ ...field, members: [{ key: 'attributeValues.color', overrides: [] }] }).success).toBe(false);
   });
 });
 

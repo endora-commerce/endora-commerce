@@ -45,7 +45,7 @@ last column; every other field accepts presentation kinds only.
 | `project` (`projects`) | `project.create` (*New project*), `project.edit` (the Project page's *Overview*) | none — presentation only |
 | `customer_account` (`customer_accounts`) | `customer_account.edit` (the Customer page, declared by `customers`) | none yet; its one section, *details*, exists for slot fields |
 | `opportunity` (`crm`) | `opportunity.create` (*New opportunity*), `opportunity.edit` (the Opportunity page) | `title`, `valueMode` (validation, write permission); `customerAccountId`, `salesChannelId`, `manualValue`, `expectedCloseDate`, `description` (write permission) |
-| `product` (`catalog`) | `product.edit` (the product editor) | `name`, `urlKey`, `description` (validation, write permission) |
+| `product` (`catalog`) | `product.edit` (the product editor) | `name`, `urlKey`, `description`, `status` (validation, write permission); each attribute, `attributeValues.<code>` (validation) |
 
 The declarations are in `packages/contracts/src/`, one file per host: `organization-form.ts`,
 `project-form.ts`, `customer-account-form.ts`, `opportunity-form.ts` and `product-form.ts`. Read
@@ -53,10 +53,6 @@ The declarations are in `packages/contracts/src/`, one file per host: `organizat
 
 Still in progress, and not on this page as working behaviour:
 
-- **The product editor adopts section by section.** Only its *Content* section (name, URL key,
-  description) renders through the declared form today. *Availability*, *Identity*,
-  *Categories*, *Media & files* and *Attributes* follow, each in its own change; until a section adopts,
-  an override on one of its fields has no visible effect in the editor.
 - **Several formats and patterns on one field.** When two modules tighten one field, the server
   holds every pattern and format, but the admin form's pre-check reads one combined pattern and
   the first format only. Serving them as lists, and the manifest's `ruleCheckActions`, are in a
@@ -73,8 +69,11 @@ Still in progress, and not on this page as working behaviour:
    override, control and grant against those declarations and refuses the boot on the first
    problem, naming the module, the field and the remedy.
 3. `GET /api/v1/admin/effective-forms` serves the result — every declared form with its
-   overrides, filtered by which modules are switched on, with the operator layer on top. The
-   admin fetches it once, beside module presence, and never bundles a copy.
+   overrides, filtered by which modules are switched on, with the operator layer on top. Beside
+   the forms it serves `fieldSets`: for each field set whose owner is switched on, the
+   validation, `requiredWhen` and `writePermission` in force on each core key, with the values a
+   form carries for that key. The admin fetches it once, beside module presence, and never
+   bundles a copy.
 4. The host screen renders through the admin kit (`useDeclaredForm`, `DeclaredFormProvider`,
    `DeclaredFormSection`), which applies the overrides, places the slot fields, evaluates
    conditions and checks the tightened rules before it submits.
@@ -84,6 +83,18 @@ Still in progress, and not on this page as working behaviour:
    **field-rule check** runs first, over the values the Command writes, then each slot module's
    hook writes its own value. One audit entry records the write, naming the slot fields that
    changed.
+
+A screen can edit some core keys of a field set without being a declared form. The organization
+member dialog is one: it edits `email`, `firstName` and `lastName` of `customer_account`. Such a
+screen reads the set's rules with the admin kit's `useEffectiveFieldRules(fieldSetId)`, which
+returns `{ rules, status }` from the same provider as `useEffectiveForm`. It makes a field
+read-only when the field's `writePermission` is one the signed-in operator lacks, and it runs
+`clientFieldViolations` over the keys it holds before it submits. It evaluates a `requiredWhen`
+only when every field the condition reads is one of those keys; any other condition is left to
+the server. Only the server-enforced kinds reach such a screen. Labels, help, positions, hiding
+and read-only overrides belong to forms. While `rules` is `undefined` (the owner is off, or no
+rule is set), the screen behaves as it did before, and the server still enforces every rule
+(`specs/193-admin-form-extensions/` D-300.90).
 
 ## The worked example {#the-worked-example}
 
@@ -140,9 +151,11 @@ order is deterministic: the core fields in their declared order after overrides,
 each anchor by weight, module id and key. Two modules on one anchor, position and weight are
 ordered by that tie-break and reported as the warning `ambiguous-slot-order`. A slot may anchor on
 a core key, a section, or a slot of its own module, never on another module's slot.
-`requiredPermission` hides the slot from an admin who lacks it, and so does `readPermission`, the
-code your module's admin reads are served under; `visibleWhen` shows it only while a condition
-holds.
+`requiredPermission` hides the slot from an admin who lacks it; `visibleWhen` shows it only while a
+condition holds. On an edit form a slot renders only when the host's read served your module's
+`extensions` key, so a module the read does not serve — not opted into admin reads, or guarded by a
+read permission the admin lacks — shows no slot. The contribution carries no permission code of its
+own: [Permissions](#permissions) says where each one goes.
 
 **The server half** is a `beforeCommit` hook on the host's writers, which the platform builds for
 you with `fieldSlotHook` (`@endora-commerce/platform/kernel`):
@@ -307,6 +320,57 @@ a field the condition reads. A record stored before the rule stays editable in i
 
 **Switched off**, your module's overrides are absent: the form renders the core field and the
 server holds the core rule only.
+
+### Family members {#family-members}
+
+A family is one key that stands for values the owner does not know in advance: the product's
+attributes are `product.attributeValues.*`, and one attribute is a **member**,
+`product.attributeValues.color`. A member is data — an attribute exists because someone defined
+it — so an override of one is judged against its family's `accepts` and never against a list of
+members. Composition does not check that the member exists.
+
+- **Where it applies.** With no `forms`, an override of a member applies to every form that shows
+  its family, as an override of a declared key applies to every form that shows the key.
+- **Label and help** replace the member's own (the attribute's name, on the product editor). The
+  family's own label and help are the heading and the description of the whole group. They are
+  not copied to its members.
+- **Position** moves a member before or after another member of the same family, and nowhere
+  else. Composition refuses a member's position that names a section (`unknown-section`), a
+  declared key, a member of another family or the member itself (`unknown-field`), and it still
+  refuses a declared key placed next to a member.
+- **What the form receives.** `GET /api/v1/admin/effective-forms` serves a member in the form's
+  `members` list, beside `fields`, with the layer in force for its label, help and position. A
+  form with no member override has no `members` list, so its answer and its `ETag` do not change.
+  The admin orders the members it shows with the same layout function as every form
+  (`declaredFamilyMembers` in `@endora-commerce/admin-kit/lib`), and ignores a position whose
+  anchor it does not show.
+- **Validation** binds one member: `product.attributeValues.tagline` with `maxLength` or a
+  `pattern`, or `options`. Composition refuses `validation` on the family's own key,
+  `product.attributeValues.*` (`override-not-accepted`, naming a member as the remedy): an
+  attribute's type is data — text, number, yes/no, a list — so one rule on every attribute could
+  not be held. The member's `validation` is served on its `members` entry. The rule binds every
+  write of the attribute: the create, the update and the bulk edit, the editor's save and the
+  scoped import at Global, Channel and Channel × language, the duplicate and the copy to other
+  channels. An attribute with a value per language is held language by language, and an
+  attribute blank in every language has no value. An update is held only on the attributes it
+  changes (`changedAttributeKeys`, which compares values canonically, so a language map re-sent in
+  another key order is no change), and a changed member is held across all its languages: the
+  member is one key. A length or `pattern` bound binds text values only, so a number, boolean or
+  date member is never held to one; attribute types are data, so composition does not warn of it.
+- **No `required` on a member** (any family). Composition refuses a member override whose
+  `validation` sets `required` (`override-not-accepted`). Whether a member applies to a record is
+  data: a product whose attribute set lacks the attribute has no value for it, and a create holds
+  every rule in force, so a member `required` would refuse every create, API-key upsert and
+  duplicate of such a product. The remedy is the owner's own presence rule — for an attribute, its
+  **Required** setting on the attribute set. `minLength`, `maxLength`, `pattern` and `format` on a
+  member are accepted. The product editor shows a refusal on the
+  attribute's field. A `catalog` connector's re-keying of stored values
+  (`catalogAttributeValueKeyPort.renameValueKey`) runs outside the Command Bus and is not held
+  ([Writes the check does not hold](#writes-not-held)).
+- **A member that no longer exists.** The product editor shows nothing for a member that the
+  product does not carry. When the attribute no longer exists at all, the *Attributes* tab's notice
+  names it, and names a member that stays in its place because the attribute it was placed next to
+  no longer exists.
 
 ## Replacing an input control {#input-controls}
 
@@ -670,9 +734,13 @@ from changing a value, use a **write permission**.
   each field a write changes — an unchanged value in the same request is not a refusal — and
   refuses with `403 FIELD_WRITE_FORBIDDEN`, naming the field. The form renders the field read-only
   for an admin who lacks the code.
-- **On a slot field**, the contribution's `writePermission` renders the field read-only for an admin
-  who lacks it, and `fieldSlotHook`'s `writePermissions` map is what the server enforces, on
-  `extensions.<moduleId>.<key>`. Declare the same code in both.
+- **On a slot field**, `fieldSlotHook`'s `writePermissions` map is the one write permission. The
+  server enforces it on `extensions.<moduleId>.<key>`, and serves it to the admin as the effective
+  forms' `slotPermissions`, from which the form renders the field read-only for an admin who lacks
+  the code. Declare it there only. The slot contribution's `writePermission` is deprecated since
+  0.114.0 and ignored: a code that only the form knew would grey out a field every API still
+  accepts. `check:admin-forms` and `endora generate` warn `deprecated-slot-permission` on a
+  contribution that still sets it.
 - **`requiredPermission`** on a slot field decides only whether it is rendered.
 - **API keys and the system.** A bound API key that changes a field with a write permission is
   refused, because its scopes do not reach the Command yet. The system — a worker, an import, an
@@ -682,12 +750,13 @@ from changing a value, use a **write permission**.
   guarded: a module whose `adminReads` loader or columns name a `readPermission` is served under
   `extensions.<moduleId>` only to an admin who holds it, and the key is absent for anyone else
   ([Guarding the reads with a permission](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
-  Give each of the module's slot contributions the same `readPermission`, so the form leaves the
-  slot out for that admin instead of rendering an empty value a save could overwrite.
-- **Pair `readPermission` with a `writePermission`.** `readPermission` gates reading only: an admin
-  who lacks it can still write the slot through the API. When nobody without the read code should
-  change the value, give the slot the same code (or a stronger one) as its `writePermission` and in
-  `fieldSlotHook`'s `writePermissions`.
+  On an edit form the slot renders only when the read served the module's key, so the form leaves
+  it out for that admin instead of rendering an empty value a save could overwrite. Nothing goes on
+  the slot contribution: its `readPermission` is deprecated since 0.114.0 and ignored.
+- **Pair the read permission with a write permission.** `readPermission` gates reading only: an
+  admin who lacks it can still write the slot through the API. When nobody without the read code
+  should change the value, name the same code (or a stronger one) in `fieldSlotHook`'s
+  `writePermissions`.
 
 The permission codes this mechanism uses:
 
@@ -697,7 +766,7 @@ The permission codes this mechanism uses:
 | `custom_fields:read` | reading the **Form layout** screen and its routes |
 | `custom_fields:forms` (*Manage form layout*) | changing, resetting and undoing a form's layout |
 | `platform.modules.read` | reading the **Form extensions** screen and `GET /api/v1/admin/form-extensions` |
-| a field's `writePermission` | changing that field, on every write path |
+| a field's `writePermission`, or a slot's code in `fieldSlotHook`'s `writePermissions` | changing that field, on every write path |
 
 Grant them to a role on **Roles** (`/admin-roles`).
 
@@ -723,6 +792,11 @@ changes what the API accepts stays deployment code. How an operator uses it is o
   makes the field required is switched on — is not applied, and is listed as *No longer accepted*.
 - **Slot fields** take label, help, position and hidden from the operator, applied in the reader's
   language only.
+- **Family members** (`attributeValues.color`) take what their family accepts, and a position only
+  before or after another member of the same family ([Family members](#family-members)). A slot
+  field may be placed next to a member. When the owner of the field set reads which members exist,
+  the screen lists a row on a member that no longer exists as *Orphaned*, and a row placed next to
+  one with a notice that its position is not applied.
 - **Every Save, reset and undo is one audited Command** — `custom_fields.form_layout.set`, `.reset`
   and `.undo` — recording each changed row's values before and after. `set` and `reset` record
   their revert state in an operation row of `custom_fields`' own,
@@ -754,7 +828,8 @@ form's layout is the same for every organization. The routes:
 **Form extensions** (`/platform/form-extensions`, *Platform → Form extensions* in the sidebar, or
 *Form extensions* in the command palette) is a read-only report for an administrator holding
 `platform.modules.read`. It lists every declared form with its fields, the overrides each module
-and the deployment declare, and the slot fields. Switched-off modules stay listed and are marked as
+and the deployment declare, the overrides of each family member under its family, and the slot
+fields. Switched-off modules stay listed and are marked as
 switched off, so you can see what a module would change before you switch it on. It changes
 nothing: the operator's layout stays on [Form layout](#operator-layer), and an override of a field
 that no form shows is not listed — [your divergence report](#divergence) lists every override the

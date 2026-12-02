@@ -59,7 +59,7 @@ describe('PRODUCT_FIELD_SET (FR-120)', () => {
   it('invites presentation kinds only on a field not widened yet: no server-enforced kind until every writer of the field projects it (I-5)', () => {
     const presentation = new Set<string>(PRESENTATION_OVERRIDES);
     for (const field of PRODUCT_FIELD_SET.fields as readonly FieldDeclaration[]) {
-      if (WIDENED.has(field.key)) continue;
+      if (WIDENED.has(field.key) || field.key === 'attributeValues.*') continue;
       expect(field.accepts.filter((kind) => !presentation.has(kind)), field.key).toEqual([]);
       expect(field.writePermission, field.key).toBeUndefined();
     }
@@ -76,10 +76,11 @@ describe('PRODUCT_FIELD_SET (FR-120)', () => {
   });
 });
 
-describe('the attribute family (D-300.38)', () => {
-  it('accepts label, help and position only: a member may be required by data composition cannot see', () => {
+describe('the attribute family (D-300.38, D-300.88)', () => {
+  it('accepts label, help, position and — from WP-P7b — validation; never hidden, read-only or a writePermission: a member may be required by data composition cannot see', () => {
     const family = PRODUCT_FIELD_SET.fields.find((field) => field.key === 'attributeValues.*')!;
-    expect([...family.accepts]).toEqual(['label', 'help', 'position']);
+    expect([...family.accepts]).toEqual(['label', 'help', 'position', 'validation']);
+    expect((family as FieldDeclaration).writePermission).toBeUndefined();
   });
 });
 

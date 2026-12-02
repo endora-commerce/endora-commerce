@@ -13,6 +13,7 @@ import {
   type ModuleOrigin,
 } from '@endora-commerce/contracts';
 import { computeEffectiveForms } from './effective-forms.js';
+import { honouredPosition } from './layout-rows.js';
 import { operatorLayoutDetail, operatorLayoutForms, operatorLayoutRekeys, validateOperatorLayout } from './operator-layout.js';
 import { FormRegistry } from './registry.js';
 import { sealForms, type FormSealInput } from './seal.js';
@@ -488,5 +489,170 @@ describe('the effective-forms memo follows the operator layer’s own cache (SC-
     expect(second.response.forms.find((f) => f.id === 'widget.edit')!.fields.find((f) => f.key === 'note')!.label).toEqual({ source: 'operator', text: BOTH });
     // The same array again: the memo holds.
     expect(await registry.effectiveForms()).toBe(second);
+  });
+});
+
+describe('family members on the operator layer (T065c, D-300.85, D-300.86)', () => {
+  const ITEM = defineFieldSet({
+    id: 'item',
+    ownerModuleId: 'items',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label', 'position'] },
+      { key: 'attributeValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+      { key: 'optionValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+    ],
+  });
+  const ITEM_EDIT = defineAdminForm({
+    id: 'item.edit',
+    fieldSet: 'item',
+    mode: 'edit',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+      { key: 'options', keys: ['optionValues.*'] },
+    ],
+  });
+  const declarations = (): Omit<FormSealInput, 'writers' | 'formats'> => ({
+    fieldSets: [{ moduleId: 'items', set: ITEM }],
+    adminForms: [{ moduleId: 'items', form: ITEM_EDIT }],
+    formOverrides: [],
+    inputControls: [],
+    hookableActions: [],
+    moduleDependencies: { items: [], acme_erp: ['items'], custom_fields: [] },
+    permissionCodes: [],
+    origins: { items: 'core', acme_erp: 'deployment', custom_fields: 'core' },
+    installedPackageNames: {},
+  });
+  const items = () => sealForms({ ...declarations(), writers: [], formats: [] });
+  const check = (fields: FormLayoutFieldInput[]) => validateOperatorLayout(items(), all, 'item.edit', fields);
+  const at = (position: FormLayoutFieldInput['position'], key = 'attributeValues.color') => check([field({ key, position })]);
+
+  describe('validateOperatorLayout', () => {
+    it('unknown-section: a member position that names a section', () => {
+      expect(at({ section: 'attributes' })).toEqual([{ path: 'fields.0.position', code: 'unknown-section' }]);
+      expect(at({ section: 'attributes', after: 'attributeValues.size' })).toEqual([{ path: 'fields.0.position', code: 'unknown-section' }]);
+    });
+
+    it('unknown-field: a member anchored on a declared key, on itself or on another family’s member', () => {
+      for (const position of [{ after: 'name' }, { before: 'attributeValues.*' }, { after: 'attributeValues.color' }, { before: 'optionValues.red' }]) {
+        expect(at(position), JSON.stringify(position)).toEqual([{ path: 'fields.0.position', code: 'unknown-field' }]);
+      }
+    });
+
+    it('admits a sibling anchor, whether or not the sibling exists (members are data)', () => {
+      expect(at({ after: 'attributeValues.size' })).toEqual([]);
+      expect(at({ before: 'attributeValues.neverDefined' })).toEqual([]);
+    });
+
+    it('a declared key anchored on a member is still unknown-field', () => {
+      expect(at({ after: 'attributeValues.color' }, 'name')).toEqual([{ path: 'fields.0.position', code: 'unknown-field' }]);
+    });
+
+    it('admits a slot row anchored on a member of a family the form shows', () => {
+      expect(at({ after: 'attributeValues.color' }, 'acme_erp.code')).toEqual([]);
+      expect(at({ after: 'colourValues.red' }, 'acme_erp.code')).toEqual([{ path: 'fields.0.position', code: 'unknown-field' }]);
+    });
+  });
+
+  describe('honouredPosition', () => {
+    const set = () => items().fieldSets.get('item')!;
+    const ITEM_FORM = items().forms[0]!;
+    it('honours a member’s sibling anchor, and drops any other member position', () => {
+      expect(honouredPosition(set(), ITEM_FORM, row({ formId: 'item.edit', fieldKey: 'attributeValues.color', after: 'attributeValues.size' }))).toEqual({ after: 'attributeValues.size' });
+      expect(honouredPosition(set(), ITEM_FORM, row({ formId: 'item.edit', fieldKey: 'attributeValues.color', section: 'attributes' }))).toBeNull();
+      expect(honouredPosition(set(), ITEM_FORM, row({ formId: 'item.edit', fieldKey: 'attributeValues.color', after: 'name' }))).toBeNull();
+      expect(honouredPosition(set(), ITEM_FORM, row({ formId: 'item.edit', fieldKey: 'attributeValues.color', after: 'optionValues.red' }))).toBeNull();
+    });
+
+    it('honours a slot’s member anchor, and still refuses a declared key’s', () => {
+      expect(honouredPosition(set(), ITEM_FORM, row({ formId: 'item.edit', fieldKey: 'acme_erp.code', before: 'attributeValues.color' }))).toEqual({ before: 'attributeValues.color' });
+      expect(honouredPosition(set(), ITEM_FORM, row({ formId: 'item.edit', fieldKey: 'name', after: 'attributeValues.color' }))).toBeNull();
+    });
+  });
+
+  describe('layoutForm with the live members', () => {
+    const live = new Map([['attributeValues.*', new Set(['attributeValues.color', 'attributeValues.size'])]]);
+    const detail = (rows: FormLayoutOverrideRow[], members?: ReadonlyMap<string, ReadonlySet<string>>, isPresent: (id: string) => boolean = all) =>
+      operatorLayoutDetail(items(), isPresent, 'item.edit', rows, members)!;
+    const entry = (rows: FormLayoutOverrideRow[], key: string, members?: ReadonlyMap<string, ReadonlySet<string>>, isPresent?: (id: string) => boolean) =>
+      detail(rows, members, isPresent).fields.find((candidate) => candidate.key === key)!;
+
+    it('a member row whose member is not live is orphaned', () => {
+      const rows = [row({ formId: 'item.edit', fieldKey: 'attributeValues.gone', labels: BOTH })];
+      expect(FormLayoutDetailSchema.safeParse(detail(rows, live)).success).toBe(true);
+      expect(entry(rows, 'attributeValues.gone', live).status).toBe('orphaned');
+      expect(entry([row({ formId: 'item.edit', fieldKey: 'attributeValues.color', labels: BOTH })], 'attributeValues.color', live).status).toBe('active');
+    });
+
+    it('a member row whose anchor is not live carries position-fallback', () => {
+      const rows = [row({ formId: 'item.edit', fieldKey: 'attributeValues.color', after: 'attributeValues.gone' })];
+      expect(entry(rows, 'attributeValues.color', live).notices).toEqual(['position-fallback']);
+      expect(entry([row({ formId: 'item.edit', fieldKey: 'attributeValues.color', after: 'attributeValues.size' })], 'attributeValues.color', live).notices).toEqual([]);
+    });
+
+    it('without live members, or for a family no source answers, the detail is as before', () => {
+      const rows = [
+        row({ formId: 'item.edit', fieldKey: 'attributeValues.gone', after: 'attributeValues.alsoGone' }),
+        row({ formId: 'item.edit', fieldKey: 'optionValues.gone', labels: BOTH }),
+      ];
+      expect(entry(rows, 'attributeValues.gone')).toMatchObject({ status: 'active', notices: [] });
+      expect(entry(rows, 'optionValues.gone', live)).toMatchObject({ status: 'active', notices: [] });
+      expect(detail(rows)).toEqual(operatorLayoutDetail(items(), all, 'item.edit', rows));
+    });
+
+    it('with the owner absent, a member row is owner-absent whatever the live members say', () => {
+      const rows = [row({ formId: 'item.edit', fieldKey: 'attributeValues.gone', labels: BOTH })];
+      expect(entry(rows, 'attributeValues.gone', live, (id) => id !== 'items').status).toBe('owner-absent');
+    });
+  });
+
+  describe('FormRegistry.liveFamilyMembers', () => {
+    function registryWith(source: () => Promise<readonly string[]>, isPresent: (id: string) => boolean = all) {
+      const warnings: Record<string, unknown>[] = [];
+      const registry = new FormRegistry({ isPresent, log: { warn: (object) => void warnings.push(object) } });
+      registry.registerFieldSets('items', [{ set: ITEM, writers: [], familyMembers: { 'attributeValues.*': source } }]);
+      registry.seal(declarations());
+      return { registry, warnings };
+    }
+
+    it('asks the source only when the form has a member row, and once per call', async () => {
+      let asked = 0;
+      const { registry } = registryWith(() => {
+        asked += 1;
+        return Promise.resolve(['attributeValues.color', 'attributeValues.size']);
+      });
+      expect(await registry.liveFamilyMembers('item.edit', [row({ formId: 'item.edit', fieldKey: 'name', labels: BOTH })])).toBeUndefined();
+      expect(await registry.liveFamilyMembers('item.edit', [row({ formId: 'item.other', fieldKey: 'attributeValues.color', labels: BOTH })])).toBeUndefined();
+      expect(asked).toBe(0);
+      const rows = [row({ formId: 'item.edit', fieldKey: 'attributeValues.color', labels: BOTH }), row({ formId: 'item.edit', fieldKey: 'attributeValues.size', helps: BOTH })];
+      const members = await registry.liveFamilyMembers('item.edit', rows);
+      expect(asked).toBe(1);
+      expect(members).toEqual(new Map([['attributeValues.*', new Set(['attributeValues.color', 'attributeValues.size'])]]));
+      await registry.liveFamilyMembers('item.edit', rows);
+      expect(asked).toBe(2);
+      expect(registry.layoutForm('item.edit', [row({ formId: 'item.edit', fieldKey: 'attributeValues.gone', labels: BOTH })], members)!.fields.at(-1)!.status).toBe('orphaned');
+    });
+
+    it('answers undefined and logs a warning when the source throws', async () => {
+      const { registry, warnings } = registryWith(() => Promise.reject(new Error('down')));
+      expect(await registry.liveFamilyMembers('item.edit', [row({ formId: 'item.edit', fieldKey: 'attributeValues.color', labels: BOTH })])).toBeUndefined();
+      expect(warnings).toEqual([expect.objectContaining({ formId: 'item.edit', family: 'attributeValues.*' })]);
+    });
+
+    it('does not ask the source of a form whose owner is absent', async () => {
+      let asked = 0;
+      const { registry } = registryWith(() => {
+        asked += 1;
+        return Promise.resolve([]);
+      }, (id) => id !== 'items');
+      expect(await registry.liveFamilyMembers('item.edit', [row({ formId: 'item.edit', fieldKey: 'attributeValues.color', labels: BOTH })])).toBeUndefined();
+      expect(asked).toBe(0);
+    });
+
+    it('answers undefined for an undeclared form, and before the seal', async () => {
+      const { registry } = registryWith(() => Promise.resolve([]));
+      expect(await registry.liveFamilyMembers('item.unknown', [row({ formId: 'item.unknown', fieldKey: 'attributeValues.color', labels: BOTH })])).toBeUndefined();
+      expect(await new FormRegistry().liveFamilyMembers('item.edit', [])).toBeUndefined();
+    });
   });
 });

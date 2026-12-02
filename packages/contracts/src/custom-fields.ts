@@ -217,6 +217,13 @@ export type CustomFieldAudience = z.infer<typeof customFieldAudienceSchema>;
  *   (`CustomFieldValuePort.validateAndMergeForCustomerInput`).
  */
 export const customFieldInputSurfaceSchema = z.enum(['organization.register', 'organization.account']);
+/**
+ * A surface a buyer supplies a value on ({@link customFieldInputSurfaceSchema}). A release may add
+ * a surface: a consumer switching over one keeps a default branch and skips a surface it does not
+ * know.
+ *
+ * @extensible unknown values: not a buyer surface.
+ */
 export type CustomFieldInputSurface = z.infer<typeof customFieldInputSurfaceSchema>;
 
 /**

@@ -665,15 +665,31 @@ the other. The images, the files and their fields are as before, and adding,
 removing and reordering still apply at once. Neither can be made read-only. A
 hidden one is not shown, and neither is the `product.editor.field.after` zone
 that renders before it, with the same props as before. When both are hidden the
-tab is not shown, and a link to it opens **Details**. The **Attributes** tab
-shows its fields as before and accepts no override yet.
+tab is not shown, and a link to it opens **Details**.
+
+The **Attributes** tab renders through the form as well: its attributes are one
+field of the form, `attributeValues.*`, and each attribute is a member of it,
+`attributeValues.<code>`. An override of the whole field adds a heading and a
+line under it above the attributes; with none, the tab is as before. An override
+of one attribute, written for its code, applies at Global, at a channel and at a
+channel and language alike: a new label, a help text, and a position before or
+after another attribute. Without a position the attributes keep the order of the
+attribute set. An attribute cannot be hidden or made read-only by the form: its
+definition decides whether it is required. Each attribute keeps its
+`product.editor.field.after` zone, with the same props. An override of an
+attribute this product's attribute set does not have changes nothing on this
+product. When the attribute no longer exists, the tab's notice names its code;
+when an attribute was placed next to one that no longer exists, it stays in its
+place and the notice says why. The editor asks whether such an attribute exists
+once while it is open, with `GET /api/v1/admin/catalog/attributes/:code`.
 
 A position moves a field within its own tab only. A field placed on another tab
 — **Name** on **Media & files**, or **Gallery** in **Content** — stays in its
-own section, in its own place. Another module's field placed on **Media &
-files** or **Attributes**, or placed next to a field moved there, is shown on
-**Details**, after the last field. Each tab shows one notice that names every
-field it kept and the section the layout put it in.
+own section, in its own place. The attributes as a whole stay on **Attributes**
+wherever a position puts them. Another module's field placed on **Media &
+files** or **Attributes** — next to one attribute included — or placed next to a
+field moved there, is shown on **Details**, after the last field. Each tab shows
+one notice that names every field it kept and the section the layout put it in.
 
 **Name**, **URL key** and **Description** also accept a tightened rule — a
 shorter maximum length, a pattern, a format — and a permission an operator
@@ -698,6 +714,31 @@ status that was set before the rule stays until someone changes it.
 **Visibility** and **Publication window** take presentation overrides only, and
 so do **Type**, **Attribute Set**, **Categories**, **Gallery** and
 **Attachments**.
+
+Each attribute accepts a tightened rule as well, written for its code
+(`product.attributeValues.<code>`) — a shorter maximum length, a pattern or
+fewer allowed values — but not the attributes as a whole: what type an
+attribute holds is its definition's, so one rule cannot fit them all, and the
+form refuses such an override when the modules start. A rule cannot make an
+attribute required either, and is refused when the modules start if it tries:
+whether an attribute applies to a product is its attribute set's, so make it
+required with its **Required** setting (`isRequired`) on the attribute set. The
+rule binds every write of the attribute: creating and editing a product, a bulk
+edit, the editor's save, an import, duplicating a product and copying a value to
+other channels, at Global, at a channel and at a channel and language. An
+attribute with a value per language is held language by language, and an
+attribute empty in every language has no value. A length or a pattern binds text
+values only, so a number, yes/no or date attribute is never held to one. A
+product whose attribute set lacks the attribute has no value for it, so creating,
+upserting or duplicating it is never refused by the rule. An edit is held only on
+the attributes it changes, so a value set before the rule stays until someone
+changes it. A changed attribute is held in all its languages, because the
+attribute is one key: changing its English value holds its Polish one too.
+Re-sending a value with its languages in another order is no change. A write
+that breaks the rule is refused with `422 FIELD_RULE_VIOLATION`, nothing of it
+is saved, and the editor shows the refusal under the attribute; it does the same
+for a refusal of any other field it shows, **Name** included. For a hook on
+`product.update`, `changedAttributeKeys` names the attributes the update changed.
 
 Another module's field placed in the form is saved by the editor's one
 **Save**, with the product's other changes. Its value belongs to the product,

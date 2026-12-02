@@ -615,6 +615,24 @@ describe('sealForms — overrides (193 T019, field-overrides.md §3)', () => {
     expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.attributeValues.color', labelKey: 'a.b' })] }))).not.toThrow();
     expect(refuse(override('acme', { target: 'widget.attributeValues.color', hidden: true })).code).toBe('override-not-accepted');
   });
+
+  it('override-not-accepted: validation on the family’s own key, with the member remedy, though the family accepts validation (193 T113, D-300.89)', () => {
+    const error = refuse(override('acme', { target: 'widget.attributeValues.*', validation: { maxLength: 40 } }));
+    expect(error).toMatchObject({ code: 'override-not-accepted', moduleId: 'acme', fieldSet: 'widget', field: 'attributeValues.*' });
+    expect(error.remedy).toContain('attributeValues.<code>');
+    // The same tightening on a member is accepted, and so is the family's own label.
+    expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.attributeValues.color', validation: { maxLength: 40, pattern: '^[a-z ]+$' } })] }))).not.toThrow();
+    expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.attributeValues.*', labelKey: 'a.b' })] }))).not.toThrow();
+  });
+
+  it('override-not-accepted: required on a family member, with the owner remedy; length and pattern stay accepted (D-300.92)', () => {
+    for (const validation of [{ required: true }, { required: true, maxLength: 13 }] as const) {
+      const error = refuse(override('acme', { target: 'widget.attributeValues.isbn', validation }));
+      expect(error).toMatchObject({ code: 'override-not-accepted', moduleId: 'acme', fieldSet: 'widget', field: 'attributeValues.isbn' });
+      expect(error.remedy).toContain('make the member required where its owner keeps that, for an attribute its Required setting on the attribute set');
+    }
+    expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.attributeValues.isbn', validation: { pattern: '^[0-9]{13}$' } })] }))).not.toThrow();
+  });
 });
 
 describe('sealForms — grants (193 T019, field-overrides.md §4, 189 module-origin.md §5)', () => {
@@ -881,6 +899,118 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
   });
 });
 
+describe('sealForms — slot write permissions (#2099, D-300.91, field-slots.md §4)', () => {
+  const PERMISSIONS = { widgets: ['widgets:secret', 'widgets:code'], acme: ['acme:code'], acme_two: ['acme_two:code'] };
+  const slot = (moduleId: string, actions: readonly string[], writePermissions: Record<string, string>) => ({ moduleId, actions, writePermissions });
+
+  it('maps each hooked writer to its field set: one entry per field set, module and key, sorted', () => {
+    const sealed = sealForms(
+      input({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [
+          slot('acme', ['widget.update'], { erp: 'acme:code', alpha: 'widgets:code' }),
+          slot('acme', ['widget.create'], { erp: 'acme:code', alpha: 'widgets:code' }),
+        ],
+      }),
+    );
+    expect(sealed.slotWritePermissions.get('widget')).toEqual([
+      { moduleId: 'acme', key: 'alpha', writePermission: 'widgets:code' },
+      { moduleId: 'acme', key: 'erp', writePermission: 'acme:code' },
+    ]);
+  });
+
+  it('seals the same model whatever order the hooks registered in', () => {
+    const entries = [slot('acme_two', ['widget.update'], { b: 'acme_two:code' }), slot('acme', ['widget.create'], { a: 'acme:code' })];
+    const forward = sealForms(input({ permissionsByModule: PERMISSIONS, slotWritePermissions: entries })).slotWritePermissions.get('widget');
+    const backward = sealForms(input({ permissionsByModule: PERMISSIONS, slotWritePermissions: [...entries].reverse() })).slotWritePermissions.get('widget');
+    expect(backward).toEqual(forward);
+    expect(forward?.map((entry) => entry.moduleId)).toEqual(['acme', 'acme_two']);
+  });
+
+  it('records nothing for a hook on an action that writes no field set', () => {
+    const sealed = sealForms(input({ permissionsByModule: PERMISSIONS, slotWritePermissions: [slot('acme', ['widget.bulk_update.item'], { erp: 'acme:code' })] }));
+    expect(sealed.slotWritePermissions.size).toBe(0);
+  });
+
+  it('refuses slot-write-permission-conflict when two hooks give one key different codes', () => {
+    expect(
+      refusal({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.create'], { erp: 'acme:code' }), slot('acme', ['widget.update'], { erp: 'widgets:code' })],
+      }),
+    ).toMatchObject({ code: 'slot-write-permission-conflict', moduleId: 'acme', fieldSet: 'widget', field: 'acme.erp' });
+  });
+
+  it('admits the same code twice, from two hooks on one key', () => {
+    const sealed = sealForms(
+      input({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.create'], { erp: 'acme:code' }), slot('acme', ['widget.update'], { erp: 'acme:code' })],
+      }),
+    );
+    expect(sealed.slotWritePermissions.get('widget')).toEqual([{ moduleId: 'acme', key: 'erp', writePermission: 'acme:code' }]);
+  });
+
+  it('refuses partial-slot-write-permission when a key is guarded on some of the set’s hooked actions and not on others', () => {
+    // Issue #2125 review: the form would be served the code and lock the field,
+    // while `widget.update` accepts the write without it.
+    const refused = refusal({
+      permissionsByModule: PERMISSIONS,
+      slotWritePermissions: [slot('acme', ['widget.create'], { erp: 'acme:code' }), slot('acme', ['widget.update'], {})],
+    });
+    expect(refused).toMatchObject({ code: 'partial-slot-write-permission', moduleId: 'acme', fieldSet: 'widget', field: 'acme.erp' });
+    expect(refused.message).toContain('widget.update');
+    // Whatever order the hooks registered in.
+    expect(
+      refusal({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.update'], {}), slot('acme', ['widget.create'], { erp: 'acme:code' })],
+      }).code,
+    ).toBe('partial-slot-write-permission');
+  });
+
+  it('admits a key every hooked action of the set guards with the same code', () => {
+    const sealed = sealForms(
+      input({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.create'], { erp: 'acme:code' }), slot('acme', ['widget.update'], { erp: 'acme:code' }), slot('acme', ['widget.update'], {})],
+      }),
+    );
+    expect(sealed.slotWritePermissions.get('widget')).toEqual([{ moduleId: 'acme', key: 'erp', writePermission: 'acme:code' }]);
+  });
+
+  it('admits a key no hook guards, and serves nothing for it', () => {
+    const sealed = sealForms(
+      input({ permissionsByModule: PERMISSIONS, slotWritePermissions: [slot('acme', ['widget.create'], {}), slot('acme', ['widget.update'], {})] }),
+    );
+    expect(sealed.slotWritePermissions.get('widget') ?? []).toEqual([]);
+  });
+
+  it('judges each module’s hooked actions apart: another module’s unguarded hook does not make a key partial', () => {
+    const sealed = sealForms(
+      input({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.create', 'widget.update'], { erp: 'acme:code' }), slot('acme_two', ['widget.update'], {})],
+      }),
+    );
+    expect(sealed.slotWritePermissions.get('widget')).toEqual([{ moduleId: 'acme', key: 'erp', writePermission: 'acme:code' }]);
+  });
+
+  it('refuses undeclared-slot-write-permission for a code neither the module nor a dependency declares', () => {
+    // `acme_two` declares it, and `acme` does not depend on `acme_two`.
+    expect(
+      refusal({ permissionsByModule: PERMISSIONS, slotWritePermissions: [slot('acme', ['widget.update'], { erp: 'acme_two:code' })] }),
+    ).toMatchObject({ code: 'undeclared-slot-write-permission', moduleId: 'acme', fieldSet: 'widget', field: 'acme.erp' });
+    expect(
+      refusal({ permissionsByModule: PERMISSIONS, slotWritePermissions: [slot('acme', ['widget.update'], { erp: 'nobody:code' })] }).code,
+    ).toBe('undeclared-slot-write-permission');
+  });
+
+  it('refuses every code when the root hands no per-module permissions', () => {
+    expect(refusal({ slotWritePermissions: [slot('acme', ['widget.update'], { erp: 'acme:code' })] }).code).toBe('undeclared-slot-write-permission');
+  });
+});
+
 describe('sealForms — slot projections (193 T150, issue #2080, field-overrides.md §3)', () => {
   const Slice = z.strictObject({ policy: z.enum(['near', 'far']).nullable().optional(), note: z.string().optional() });
   type Entry = SlotProjectionDeclaration['entries'][number];
@@ -924,6 +1054,19 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
     const plans = sealed.projectionsByAction.get('widget.update');
     expect(plans?.map((plan) => [plan.moduleId, plan.hookId, plan.writer?.on.action])).toEqual([['acme', 'erp-kind', 'widget.update']]);
     expect(sealed.projectionsByAction.has('widget.create')).toBe(false);
+  });
+
+  it('seals a projected slot key guarded by a write permission: both the plan and the permission (#2080 with #2099)', () => {
+    const sealed = sealForms(
+      input(
+        projected({
+          permissionsByModule: { acme: ['acme:policy'] },
+          slotWritePermissions: [{ moduleId: 'acme', actions: ['widget.update'], writePermissions: { policy: 'acme:policy' } }],
+        }),
+      ),
+    );
+    expect(sealed.projectionsByAction.get('widget.update')?.map((plan) => plan.hookId)).toEqual(['erp-kind']);
+    expect(sealed.slotWritePermissions.get('widget')).toEqual([{ moduleId: 'acme', key: 'policy', writePermission: 'acme:policy' }]);
   });
 
   it('projection-unknown-field: an unknown key, an alias, a family member, an uncomposed field set', () => {
@@ -1047,5 +1190,115 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
       const { writers: _writers, formats: _formats, ...rest } = input(projected({ projections: [projection('acme', { unprojected: [] })] }));
       expect(() => registry.seal(rest)).toThrow(expect.objectContaining({ code: 'projection-unlisted-writer' }));
     });
+  });
+});
+
+describe('sealForms — family members (193 T065a, D-300.84 to D-300.86; field-overrides.md §1, §3)', () => {
+  const ITEM = defineFieldSet({
+    id: 'item',
+    ownerModuleId: 'items',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+      { key: 'attributeValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+      { key: 'optionValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+    ],
+  });
+  const ITEM_EDIT = defineAdminForm({
+    id: 'item.edit',
+    fieldSet: 'item',
+    mode: 'edit',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+      { key: 'options', keys: ['optionValues.*'] },
+    ],
+  });
+  const ITEM_CREATE = defineAdminForm({
+    id: 'item.create',
+    fieldSet: 'item',
+    mode: 'create',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+    ],
+  });
+  const ITEM_QUICK = defineAdminForm({ id: 'item.quick', fieldSet: 'item', mode: 'create', sections: [{ key: 'main', keys: ['name'] }] });
+
+  const items = (extra: Partial<FormSealInput> = {}): FormSealInput =>
+    input({
+      fieldSets: [{ moduleId: 'items', set: ITEM }],
+      adminForms: [
+        { moduleId: 'items', form: ITEM_EDIT },
+        { moduleId: 'items', form: ITEM_CREATE },
+        { moduleId: 'items', form: ITEM_QUICK },
+      ],
+      hookableActions: [],
+      moduleDependencies: { items: [], acme: ['items'], acme_two: ['items'] },
+      writers: [],
+      ...extra,
+    });
+  const refuse = (extra: Partial<FormSealInput>): FormCompositionError => {
+    try {
+      sealForms(items(extra));
+    } catch (error) {
+      if (error instanceof FormCompositionError) return error;
+      throw error;
+    }
+    throw new Error('sealForms did not refuse');
+  };
+  const moving = (position: NonNullable<FieldOverride['position']>, target = 'item.attributeValues.color') =>
+    refuse({ formOverrides: [override('acme', { target, position })] });
+
+  it('a member override with no forms applies to every form that shows its family, and to no other (D-300.84)', () => {
+    const sealed = sealForms(items({ formOverrides: [override('acme', { target: 'item.attributeValues.color', labelKey: 'a.b' })] }));
+    const [member] = sealed.fieldSets.get('item')!.overrides;
+    expect(member).toMatchObject({ fieldKey: 'attributeValues.color', forms: ['item.create', 'item.edit'] });
+  });
+
+  it('admits a member position before or after a sibling of the same family (D-300.85)', () => {
+    expect(() =>
+      sealForms(
+        items({
+          formOverrides: [
+            override('acme', { target: 'item.attributeValues.color', position: { after: 'attributeValues.size' } }),
+            override('acme', { target: 'item.attributeValues.weight', position: { before: 'attributeValues.color' } }),
+          ],
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it('unknown-section: a member position that names a section, with or without an anchor', () => {
+    expect(moving({ section: 'attributes' })).toMatchObject({ code: 'unknown-section', moduleId: 'acme', field: 'attributeValues.color' });
+    expect(moving({ section: 'attributes', after: 'attributeValues.size' }).code).toBe('unknown-section');
+  });
+
+  it('unknown-field: a member anchored on a declared key, on itself, or on a member of another family', () => {
+    expect(moving({ after: 'name' })).toMatchObject({ code: 'unknown-field', field: 'name' });
+    expect(moving({ before: 'attributeValues.*' }).code).toBe('unknown-field');
+    expect(moving({ after: 'attributeValues.color' }).code).toBe('unknown-field');
+    expect(moving({ after: 'optionValues.red' }).code).toBe('unknown-field');
+  });
+
+  it('unknown-field: a declared key anchored on a member, as before', () => {
+    expect(moving({ after: 'attributeValues.color' }, 'item.name')).toMatchObject({ code: 'unknown-field', field: 'attributeValues.color' });
+  });
+
+  it('override-conflict: two modules set label on one member of one form', () => {
+    expect(
+      refuse({
+        formOverrides: [
+          override('acme', { target: 'item.attributeValues.color', labelKey: 'a.b' }),
+          override('acme_two', { target: 'item.attributeValues.color', forms: ['item.edit'], labelKey: 'c.d' }),
+        ],
+      }),
+    ).toMatchObject({ code: 'override-conflict', field: 'attributeValues.color' });
+  });
+
+  it('unknown-field: a familyMembers source on a key that is not a family of the registered set (D-300.86)', () => {
+    const live = (): Promise<readonly string[]> => Promise.resolve([]);
+    expect(() => sealForms(items({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { 'attributeValues.*': live } }] }))).not.toThrow();
+    expect(refuse({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { name: live } }] })).toMatchObject({ code: 'unknown-field', field: 'name' });
+    expect(refuse({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { 'colour.*': live } }] })).toMatchObject({ code: 'unknown-field', field: 'colour.*' });
   });
 });
