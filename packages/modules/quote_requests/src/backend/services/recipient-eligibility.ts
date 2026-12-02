@@ -41,3 +41,22 @@ export function recipientEligibility(
   if (rootMember && !account.subtreeRollupEnabled) return 'no_rollup';
   return 'eligible';
 }
+
+/** The root of an Organization's tree, read where the caller's scope may not reach it. */
+export type QuoteRootOf = (organizationId: string) => Promise<string>;
+
+/**
+ * {@link recipientEligibility} for a quote's contact when only the quote's Organization is at
+ * hand (T030): the root is read only for an account outside the branch, so the common case —
+ * a branch member — costs no lookup.
+ */
+export async function contactEligibility(
+  account: RecipientAccount | null,
+  quoteOrganizationId: string,
+  rootOf: QuoteRootOf,
+): Promise<RecipientEligibility> {
+  if (account === null || account.organizationId === quoteOrganizationId) {
+    return recipientEligibility(account, quoteOrganizationId, quoteOrganizationId);
+  }
+  return recipientEligibility(account, quoteOrganizationId, await rootOf(quoteOrganizationId));
+}

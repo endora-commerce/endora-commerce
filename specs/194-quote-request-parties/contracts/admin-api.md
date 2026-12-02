@@ -91,7 +91,8 @@ Only reachable Organizations are listed, each with its root's name and tax ID.
 
 ## 3. Change parties: `PATCH /api/v1/admin/quote-requests/:id/parties`
 
-- `If-Match` is required.
+- `If-Match`: compared when sent, as on `PATCH /:id` and the share (as built, T029). The platform
+  has no "precondition required" code, so a request without it is not refused.
 - Command `quote_request.change_parties`.
 - Schema `adminChangeQuoteRequestPartiesSchema`, a strict object with at least one key:
   ```ts
@@ -119,7 +120,16 @@ Only reachable Organizations are listed, each with its root's name and tax ID.
   (data-model §2);
 - on a shared quote with a contact change, including a customer request before its first
   response, a `prepared` notification for the new contact and none for the previous one;
-- an audit entry from the bus.
+- an audit entry from the bus (before and after: the three party ids and `version`);
+- a body that names only what is stored writes nothing: no entry, no version, no record.
+
+**Notification-matrix amendment** (T028, amends 192 `contracts/notification-matrix-amendment.md`):
+`prepared` is announced by the share's `shared` entry to the whole customer side, as before, and
+also by a `parties-changed` entry that changed the contact of a shared quote — then to the **new
+contact alone** (`contactOnly`), on the customer e-mail, in-app and push channels, while the
+customer-side rule (`recipientEligibility`) still names them. The Organization's other viewers and
+the previous contact are not told. A draft's contact change, a branch or payer change and a fill
+record nothing.
 
 **Exception P7 = A** (owner decision 2026-12-02, built with T028): on an **`Approved`** quote whose
 current contact is a head-office account that is **not a member of the branch**, the contact may
@@ -185,6 +195,9 @@ Saved views store them (`quote-request-list-saved-view`). The summary gains
   orders cannot serve a roll-up login for a subtree Organization: a head-office contact who is
   not a member of the branch is refused conversion (`409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, token
   `head_office_contact`). The branch's user or the operator converts instead.
+  **Built (T030): fallback B.** The contact reaches the quote from another Organization of their
+  subtree (detail, accept, reject, convert), and convert then answers the `409` above; editing and
+  resubmitting stay within the caller's Organization (`404`, research R-06 T027 audit).
 
 ## 7a. Admin basket: `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket`
 

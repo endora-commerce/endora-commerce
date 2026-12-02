@@ -43,6 +43,11 @@ describe('quote request sharing columns (migration)', () => {
   }
 
   it('a row written before the migration reads shared, with no share facts', async () => {
+    // `specs/194-quote-request-parties/` — this `down()` restores the event-type check of
+    // before 192, which knows no `parties-*` type. Another file of the run may have written one
+    // (`change-parties.test.ts`); the later migration that allows them is not reverted here, so
+    // its rows go first, inside this rolled-back transaction.
+    await em.execute(`delete from "quote_request_events" where "event_type" in ('parties-changed', 'parties-filled')`);
     await run('down');
     const legacyOperatorQuote = await insertQuote('Created from admin');
     const customerQuote = await insertQuote('Pending');

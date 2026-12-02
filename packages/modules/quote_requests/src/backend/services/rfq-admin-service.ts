@@ -2,6 +2,7 @@ import { raw, type EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   QUOTE_REQUEST_HISTORY_EVENT_WINDOW,
+  type AdminChangeQuoteRequestParties,
   type AdminCreateQuoteRequest,
   type AdminQuoteRequestListSort,
   type AdminQuoteRequestWarning,
@@ -66,6 +67,7 @@ import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
 import { makeShareQuoteRequestCommand } from '../commands/share-command.js';
+import { makeChangeQuoteRequestPartiesCommand } from '../commands/party-commands.js';
 import {
   adminActorDirectory,
   customerActorDirectory,
@@ -868,6 +870,29 @@ export class RfqAdminService {
     );
     const em = this.deps.emFactory();
     return this.deps.rfqService.serializeFull(em, await this.findVisibleForAdmin(em, ctx, rfqId), true);
+  }
+
+  /**
+   * `specs/194-quote-request-parties/` T028, T029 (contracts/admin-api.md §3) — change the
+   * contact, the branch or the payer: `quote_request.change_parties`. A contact change on a
+   * shared quote records `prepared` for the new contact, so the delivery is kicked.
+   */
+  async changeParties(
+    ctx: AdminContext,
+    rfqId: string,
+    expectedVersion: number | null,
+    body: AdminChangeQuoteRequestParties,
+  ): Promise<RfqDto> {
+    const rfq = await this.runWrite(
+      makeChangeQuoteRequestPartiesCommand(this.deps, {
+        quoteRequestId: rfqId,
+        operator: RfqAdminService.operatorOf(ctx),
+        expectedVersion,
+        body,
+      }),
+      { notifies: true },
+    );
+    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
   }
 
   // -------------------------------------------------------------------------

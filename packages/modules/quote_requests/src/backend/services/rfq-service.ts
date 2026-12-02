@@ -59,6 +59,7 @@ import type { NotificationKick } from './notifications/kick.js';
 import { summarize } from './summarize.js';
 import { assertLineCurrencies, channelCurrency } from './line-currency.js';
 import type { PartyCandidatesService } from './party-candidates-service.js';
+import { contactEligibility } from './recipient-eligibility.js';
 import {
   assertValidSuppliedReferences,
   referenceColumns,
@@ -237,7 +238,7 @@ export interface RfqServiceDeps {
    * `specs/194-quote-request-parties/` T022 — the payer a customer's new request takes (the
    * preset of its branch on its channel, or none with several payer links).
    */
-  partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
+  partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf'>;
   /**
    * Feature 155 (threat F6) — where the server-side cause of an `unknown_unit`
    * refusal goes; the buyer's answer never carries it. Absent: not logged.
@@ -548,7 +549,7 @@ export class RfqService {
     // command-coverage-ignore: read-tracking side effect — advances
     // last_customer_seen_revision_number on view, not an audited domain mutation.
     const em = this.deps.emFactory();
-    const rfq = await this.findVisibleForCustomer(em, rfqId, ctx);
+    const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
 
     // Compute the response BEFORE bumping last_customer_seen_revision_number.
     // The comparison block must diff against the revision the customer last
@@ -1065,7 +1066,7 @@ export class RfqService {
     reason?: string,
   ): Promise<RfqDto> {
     const em = this.deps.emFactory();
-    const rfq = await this.findVisibleForCustomer(em, rfqId, ctx);
+    const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
 
     if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
       throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not awaiting your decision.');
@@ -1214,7 +1215,19 @@ export class RfqService {
     salesChannelId: string,
   ): Promise<{ cartId: string; checkoutUrl: string }> {
     const em = this.deps.emFactory();
-    const rfq = await this.findVisibleForCustomer(em, rfqId, ctx);
+    const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
+    // `specs/194-quote-request-parties/` FR-009b, fallback B (research R-05, T003): `orders`
+    // places for the caller's Organization, so a head-office contact's basket could never be
+    // placed at the branch's agreed prices. The branch converts, or the operator after handing
+    // the contact over to a branch account (P7 = A).
+    if (rfq.organizationId !== ctx.organizationId) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.RFQ_PARTY_CHANGE_NOT_ALLOWED,
+        'This quote belongs to a branch, so a user of that branch or the sales representative converts it.',
+        { code: 'head_office_contact' },
+      );
+    }
     const seeded = await this.seedBasketFromApproved(em, rfq, {
       customerAccountId: ctx.customerAccountId,
       organizationId: ctx.organizationId,
@@ -1378,6 +1391,13 @@ export class RfqService {
     em: EntityManager,
     rfqId: string,
     ctx: CustomerContext,
+    /**
+     * `specs/194-quote-request-parties/` T030 (R-05, FR-009a) — whether the quote's contact may
+     * reach it from another Organization of their subtree: a head-office contact holding
+     * roll-up opens, accepts, rejects and (to be refused, fallback B) converts a branch quote.
+     * Editing and resubmitting stay within the caller's Organization (research R-06, T027).
+     */
+    options: { contactAcrossSubtree?: boolean } = {},
   ): Promise<QuoteRequest> {
     // A malformed id names no request; PostgreSQL would answer it with a 500 (issue #753).
     if (!isUuidShape(rfqId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
@@ -1388,6 +1408,19 @@ export class RfqService {
     // read and action that resolves a quote here.
     if (!rfq.sharedWithCustomer) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     if (rfq.organizationId !== ctx.organizationId) {
+      // The tenant filter already bounds the read to the caller's subtree; only the contact
+      // passes, and only while the one rule names them (`recipientEligibility`).
+      if (
+        options.contactAcrossSubtree === true &&
+        rfq.customerAccountId === ctx.customerAccountId &&
+        (await contactEligibility(
+          await this.deps.customerAccounts.findById(ctx.customerAccountId),
+          rfq.organizationId,
+          (id) => this.deps.partyCandidates.rootOf(id),
+        )) === 'eligible'
+      ) {
+        return rfq;
+      }
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     }
     // A colleague's request exists for the caller only if it sees the whole

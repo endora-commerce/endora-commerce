@@ -411,17 +411,25 @@ quote-request-sharing-migration,renumber-resubmitted-placeholders-migration,unsh
 
 Gate: T003 is done.
 
-- [ ] T027 [PA] Audit every reader of `customer_account_id` (research R-06) in `QR/`,
+- [x] T027 [PA] Audit every reader of `customer_account_id` (research R-06) in `QR/`,
   `packages/modules/{carts,customers,crm}`. Write the table into research R-06; each reader that
   needs a change gets a sub-task here.
-- [ ] T028 [PA] `QR/src/backend/commands/party-commands.ts`: `quote_request.change_parties`
+  - Done: research R-06 *T027 audit* (21 rows). Changes needed: rows 2 – 4, 11, 12 (T030),
+    9 (T032 / T034), 15 (T028); row 10 is T031. No change in `carts`, `customers`, `crm`.
+- [x] T028 [PA] `QR/src/backend/commands/party-commands.ts`: `quote_request.change_parties`
   (contract §3), using `party-rules` and `recipientEligibility`.
   - A contact change on a shared quote (customer requests before their first response included)
     records the `prepared` notification for the new contact.
   - It writes `parties-changed`, or `parties-filled` for a pure fill.
   - Add the notification-matrix amendment for `prepared` to
     `specs/194-quote-request-parties/contracts/admin-api.md` §3.
-- [ ] T029 [PA] Route `PATCH /api/v1/admin/quote-requests/:id/parties` (`If-Match`).
+  - Done (block 2, Phase 7). The matrix row `prepared` gains `contactSourceEventTypes:
+    ['parties-changed']`, recorded with `contactOnly` (the new contact alone, not the
+    Organization's other viewers). Review item 6 / QA M1 in the same commit:
+    `parties-filled` is in `ADMIN_ONLY_EVENT_TYPES`; a `parties-changed` without `contact` is
+    hidden from the customer; the payload a customer reads is `{ type }` (allow-list). A no-op
+    body writes nothing. The new branch is checked for the operator's reach (404).
+- [x] T029 [PA] Route `PATCH /api/v1/admin/quote-requests/:id/parties` (`If-Match`).
   - Contract test: `BT/contract/quote_requests/change-parties.test.ts`, including off-state.
   - Integration test: `BT/integration/quote_requests/change-parties.test.ts`, covering US1-10,
     11, 12, 19, 20, 21, 24 and R3-R3. It asserts, on a shared quote and on a customer request
@@ -429,7 +437,9 @@ Gate: T003 is done.
     - the new contact gets exactly one `prepared` record, the previous contact none;
     - a draft contact change records none;
     - a fill records none and writes `parties-filled`.
-- [ ] T030 [PA] Customer visibility and recipients.
+  - Done. Deviation: `If-Match` is compared when sent, not required (no "precondition required"
+    code exists; contract §3 updated). The P7 = A cases are in both test files.
+- [x] T030 [PA] Customer visibility and recipients.
   - `rfq-service.ts` `findVisibleForCustomer`: the requester may read across the Organizations
     of their subtree (R-05).
   - `notifications/recipients.ts` uses `recipientEligibility` for the requester.
@@ -439,6 +449,13 @@ Gate: T003 is done.
       opens, accepts and rejects a branch quote and gets `prepared`. After a contact change the
       previous contact gets 404 and no e-mail, unless they are the Organization administrator.
       The roll-up exception is asserted only as far as T003 found.
+  - Done. `findVisibleForCustomer` takes `contactAcrossSubtree` for detail, accept / reject and
+    convert; convert then refuses `head_office_contact` (fallback B, the customer side of T031);
+    edit and resubmit stay strict (T027 rows 5, 6). The contact passes only while
+    `recipientEligibility` answers `eligible`. The delivery-time check
+    (`channel-adapters.ts` `viewer`) uses the same rule (`contactEligibility`); the root comes
+    from `PartyCandidatesService.rootOf` (system scope). US1-5a's `prepared` assertion is back
+    in `share-parties.test.ts`.
 - [x] T031 [PA] FR-009b conversion owner (US1-22), following T003.
   - **P2 = A**: `convertToOrder` seeds for `rfq.organizationId`, and placement vouches against
     the basket's Organization.
@@ -466,8 +483,12 @@ Gate: T003 is done.
     The customer-side refusal (`convertToOrder`, token `head_office_contact`) becomes reachable
     only once T030 lets the contact read across the subtree, so it lands with T030.
   - Test in `head-office-contact.test.ts`.
-- [ ] T032 [P] [PA] Contact `status` and `deleted` Organizations in the DTOs (FR-010, FR-015;
+- [x] T032 [P] [PA] Contact `status` and `deleted` Organizations in the DTOs (FR-010, FR-015;
   US1-28), with a serialisation test.
+  - Done as the pure projection `QR/src/backend/services/party-projection.ts` (`contactStatus`,
+    `contactParty`, `organizationParty`) with `party-projection.test.ts`, which parses each shape
+    with `quoteRequestPartiesSchema`. The detail DTO has no `parties` yet: T034 assembles it from
+    these.
 
 **Verification**: the files named in T029 – T032 and `recipients.test.ts`.
 

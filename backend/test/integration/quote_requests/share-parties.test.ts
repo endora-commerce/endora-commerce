@@ -15,12 +15,12 @@ const QR = '/api/v1/admin/quote-requests';
  * share checks the payer and the contact against the quote's branch and the root of its tree,
  * and fixes the payer.
  *
- * - US1-5a: the share to a head-office contact holding roll-up goes through. Its `prepared`
- *   record and the quote on their account are T030 (Phase 7).
+ * - US1-5a: the share to a head-office contact holding roll-up goes through, and records their
+ *   `prepared` (T030).
  * - US1-5b: one without roll-up, an inactive or a blocked one is refused with the reason; the
  *   quote stays a draft and nobody is told.
  * - US1-12: a draft whose payer link was revoked is refused `stale` until the payer is picked
- *   again (the pick is a column write here; `change_parties` is Phase 7, T028).
+ *   again (the pick is a column write here; `change_parties` is covered in `change-parties.test.ts`).
  * - US1-27: with `related_payers` off, a formerly linked payer is no candidate: refused `stale`.
  */
 describe('Share with customer — the parties (194)', () => {
@@ -120,8 +120,8 @@ describe('Share with customer — the parties (194)', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(await state(id)).toMatchObject({ shared_with_customer: true, payer_organization_id: ids.head });
     expect((await state(id)).payer_fixed_at).not.toBeNull();
-    // The `prepared` record for the head-office contact is T030 (Phase 7): the notification
-    // recipients still read the branch's members only, so none is recorded for them yet.
+    // T030: the notification recipients judge the contact by `recipientEligibility`.
+    expect((await prepared(id)).map((r) => r.recipient_id)).toEqual([ids.headRollup]);
   });
 
   it('refuses a head-office contact without roll-up, an inactive or a blocked one, and tells nobody (US1-5b)', async () => {

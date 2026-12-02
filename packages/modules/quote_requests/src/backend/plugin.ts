@@ -273,9 +273,23 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
   // One rule, two callers (research R-3): who sees every quote request of an
   // Organization is who is told about each of them.
   const orgWideViewers = (organizationId: string) => orgWideViewerRoleIds(options.organizationRoles(), organizationId);
+  // `specs/194-quote-request-parties/` T020, T022 — the parties a quote may have, read by
+  // every create path, the share, the first response and the party-candidates route,
+  // and (T030) the notification recipients' head-office contact.
+  const partyCandidates = new PartyCandidatesService({
+    organizations: options.organizations,
+    linkedPayers: options.linkedPayers ?? (async () => []),
+    addresses: options.addresses,
+    customerAccounts: options.customerAccounts,
+    systemScope: withSystemScope,
+    now: () => new Date(),
+  });
+
+  const rootOf = (organizationId: string) => partyCandidates.rootOf(organizationId);
   const notificationService = new RfqNotificationService(
     createRecipientResolver({
       orgWideViewerRoleIds: orgWideViewers,
+      rootOf,
       customerAccounts: options.customerAccounts,
       salesRepAssignment: options.salesRepAssignment,
       adminUsers: options.adminUsers,
@@ -304,17 +318,6 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     permissions: options.permissions,
     adminTenantScope: options.adminTenantScope,
     salesRepAssignment,
-  });
-
-  // `specs/194-quote-request-parties/` T020, T022 — the parties a quote may have, read by
-  // every create path, the share, the first response and the party-candidates route.
-  const partyCandidates = new PartyCandidatesService({
-    organizations: options.organizations,
-    linkedPayers: options.linkedPayers ?? (async () => []),
-    addresses: options.addresses,
-    customerAccounts: options.customerAccounts,
-    systemScope: withSystemScope,
-    now: () => new Date(),
   });
 
   const rfqService = new RfqService({
@@ -390,6 +393,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       customerAccounts: options.customerAccounts,
       orgWideViewerRoleIds: orgWideViewers,
       organizations: options.organizations,
+      rootOf,
       bell: options.delivery.bell,
       centre: options.delivery.centre,
       push: options.delivery.push,

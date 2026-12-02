@@ -4,6 +4,7 @@ import {
   adminApproveQuoteRequestSchema,
   adminAssignQuoteRequestSchema,
   adminCancelQuoteRequestSchema,
+  adminChangeQuoteRequestPartiesSchema,
   adminCreateQuoteRequestSchema,
   adminPatchQuoteRequestSchema,
   adminPrepareCustomerBasketResponseSchema,
@@ -216,6 +217,20 @@ export async function registerQuoteRequestsAdminRoutes(
       // reaches the handler as `null`.
       adminShareQuoteRequestSchema.parse(request.body ?? {});
       const rfq = await adminService.share(ctx, request.params.id, parseIfMatch(request));
+      setEtag(reply, rfq.version);
+      return { data: rfq };
+    },
+  );
+
+  // `specs/194-quote-request-parties/` T029 (contracts/admin-api.md §3) — change the contact,
+  // the branch or the payer. `If-Match` as on `PATCH /:id`; creates no revision.
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/admin/quote-requests/:id/parties',
+    { preHandler: guard, schema: { body: adminChangeQuoteRequestPartiesSchema } },
+    async (request, reply) => {
+      const ctx = await resolveAdminContext(request);
+      const body = adminChangeQuoteRequestPartiesSchema.parse(request.body);
+      const rfq = await adminService.changeParties(ctx, request.params.id, parseIfMatch(request), body);
       setEtag(reply, rfq.version);
       return { data: rfq };
     },

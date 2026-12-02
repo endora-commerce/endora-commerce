@@ -266,8 +266,43 @@ Rules, in order:
 - `summary.originalRequester`, which is derived from history and stays the submitter;
 - `customer-projection.ts`.
 
-A basket seeded from the quote cannot exist while a change is allowed, because conversion needs
-`Approved`.
+A basket seeded from the quote cannot exist while a change is allowed. Conversion needs
+`Approved`, and the one change allowed on an `Approved` quote (P7 = A, 2026-12-02) hands a
+head-office contact over to a branch member: that contact's own conversion is refused
+(`head_office_contact`, T030) and the operator's basket for them too
+(`head_office_contact_basket`, T031), so no agreed-price basket exists for the previous contact.
+The re-price copy (`POST /api/v1/cart/from-quote-request/:id`) is not a conversion: it prices at
+the caller's current list and `orders` drops its source for another Organization.
+
+**T027 audit, 2026-12-02.** Every reader of `customer_account_id` on a quote request (QR =
+`packages/modules/quote_requests/src/backend`):
+
+| # | Reader | What it does with the contact | After a contact change / head-office contact | Change |
+|---|---|---|---|---|
+| 1 | QR `services/rfq-service.ts` `#listSummaries` (`listForCustomer`, `listVisibleForCustomer`) | requester filter `customer_account_id = caller` under the tenant filter | lists the quote for the new contact; a roll-up root contact already lists a branch quote (T003) | none |
+| 2 | QR `rfq-service.ts` `findVisibleForCustomer` via `getForCustomer` | 404 unless same Organization, then requester or Organization-wide viewer | a head-office contact gets 404 (T003) | **T030**: the requester may read across the Organizations of the caller's subtree (tenant filter bounds it); a colleague still needs the same Organization |
+| 3 | QR `rfq-service.ts` `respondToRevision` (accept, reject) | same lookup | same 404 | **T030**: same widening (FR-009a: open, accept, reject) |
+| 4 | QR `rfq-service.ts` `convertToOrder` | same lookup; seeds for `ctx.organizationId` | 404 today; after T030 would seed a root basket placement refuses (R-05) | **T030**: widened lookup, then `409 RFQ_PARTY_CHANGE_NOT_ALLOWED` `head_office_contact` when the quote's Organization is not the caller's (fallback B) |
+| 5 | QR `rfq-service.ts` `patchDraft` | same lookup; edits the customer's own `Pending` request | stays 404 for a head-office contact | none: kept strict; editing is beyond FR-009a's open / accept / reject |
+| 6 | QR `rfq-service.ts` `resubmit` | same lookup; raises the new request under `ctx.organizationId` | stays 404 for a head-office contact | none: kept strict, a resubmit would move the request to the root |
+| 7 | QR `rfq-service.ts` negotiation policy (`precheckProposalsAllowed` / `assertProposalsAllowed` on `rfq.customerAccountId`) | the contact's negotiation lock on buyer edits | follows the new contact | none |
+| 8 | QR `rfq-service.ts` reference owner (`resolveReferencePrices`, owner `{ rfq.customerAccountId, rfq.organizationId }`) | buyer-edit reference prices | the new contact in the branch | none |
+| 9 | QR `rfq-service.ts` `serializeFull`, `summarize.ts`, `rfq-admin-service.ts` list and detail (contact name) | the contact's id and name in the DTOs | show the new contact | **T032**: the contact's `status` in the DTOs |
+| 10 | QR `rfq-admin-service.ts` `prepareCustomerBasket` | seeds the contact's basket | a head-office contact's placement is refused | **T031** (done): `409 head_office_contact_basket` |
+| 11 | QR `services/notifications/recipients.ts` `customerSide` | requester only while a member of the branch | drops a head-office contact | **T030**: `recipientEligibility` for the requester |
+| 12 | QR `services/notifications/channel-adapters.ts` `viewer` | delivery-time check, requester only while a member of the branch | would skip a head-office contact at delivery | **T030**: the same `recipientEligibility` |
+| 13 | QR `commands/share-command.ts`, first response | `customerUnavailability` | head-office contact with roll-up accepted | none (Phase 6) |
+| 14 | QR `document/data-builder.ts`, `document/document-service.ts` | the PDF's and send dialog's contact | the new contact | none |
+| 15 | QR `services/customer-projection.ts` | the customer's history | must not show names or ids of a change, nor a fill | **T028** (review item 6) |
+| 16 | QR `services/quote-request-read-port.ts` (`QuoteRequestRecord.customerAccountId`) | the row for other modules | the new contact | none |
+| 17 | QR buyer commands (create, resubmit) | the caller becomes the contact | — | none |
+| 18 | `carts` `cart-conversion-service.ts` `createCartFromQuoteRequest` | 404 unless the caller is the contact; re-prices at the caller's list | the new contact may copy; a head-office contact's basket is the root's and `orders` drops the source (`other-organization`) | none |
+| 19 | `carts` seeded basket (`replaceItemsForCustomer`) | owner given by the caller (rows 4, 10) | — | none |
+| 20 | `customers` `routes.admin.ts` `GET /api/v1/admin/customers/:id/quote-requests`, `routes.self.ts` `GET /api/v1/me/customer/quote-requests` | `rfqService.listForCustomer` (row 1) | the list follows the contact | none |
+| 21 | `crm` (`crm-quote-requests.ts`, `opportunity-auto-create-service.ts`, `document-opportunity-service.ts`) | reads quote requests by id and Organization; no reader of the contact | — | none |
+
+The previous contact after a change: rows 1 – 4 answer 404 or leave the quote out unless they
+are an Organization-wide viewer of the branch; rows 11 – 12 stop telling them.
 
 **Rationale**: `quote_request.modify` and `adminPatchQuoteRequestSchema` create a revision the
 customer must accept, and they are declared in `customFieldWrites`. A party change is not quote

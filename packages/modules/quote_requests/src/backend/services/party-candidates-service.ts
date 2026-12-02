@@ -87,6 +87,18 @@ export class PartyCandidatesService {
     return this.deps.systemScope(SCOPE_REASON, () => this.#resolve(organizationId, salesChannelId));
   }
 
+  /**
+   * The root of an Organization's tree (T030): the contact rule's second Organization, read under
+   * the system scope because the root may lie outside the caller's. An unknown Organization is its
+   * own root, so only its own members can be eligible.
+   */
+  rootOf(organizationId: string): Promise<string> {
+    return this.deps.systemScope(SCOPE_REASON, async () => {
+      const organization = await this.deps.organizations.findById(organizationId);
+      return organization ? rootIdOf(organization as OrganizationRecord) : organizationId;
+    });
+  }
+
   /** The party-candidates route's answer; `null` for an unknown or deleted branch. */
   describe(query: PartyCandidatesQuery): Promise<AdminQuoteRequestPartyCandidatesResponse | null> {
     return this.deps.systemScope(SCOPE_REASON, async () => {

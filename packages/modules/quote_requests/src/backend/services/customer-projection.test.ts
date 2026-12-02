@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { customerEventsOf } from './customer-projection.js';
+import { customerEventPayload, customerEventsOf } from './customer-projection.js';
 
 /** Feature 153 (owner answer Q4) — a quote PDF's delivery is the administrators' record, never the customer's. */
 describe('customerEventsOf', () => {
@@ -57,5 +57,44 @@ describe('customerEventsOf — the history starts at the share', () => {
   it('shows nothing from before a share it cannot find (fails closed)', () => {
     const events = [{ eventType: 'created' }, { eventType: 'modified' }] as const;
     expect(customerEventsOf(events, SHARED_AT)).toEqual([]);
+  });
+});
+
+/**
+ * `specs/194-quote-request-parties/` data-model §2, hole 5 (review item 6, QA M1) — a customer
+ * reads a party change only as "contact person changed": a `parties-changed` entry that changed
+ * the contact, without ids or names. A payer or branch change and a fill are the operators'.
+ */
+describe('customerEventsOf — party changes (194)', () => {
+  const CONTACT = { before: '00000000-0000-4000-8000-0000000000c1', after: '00000000-0000-4000-8000-0000000000c2' };
+  const PAYER = { before: '00000000-0000-4000-8000-0000000000a1', after: '00000000-0000-4000-8000-0000000000a2' };
+
+  it('keeps a contact change, drops a payer-only change and every fill', () => {
+    const events = [
+      { eventType: 'submitted', payload: {} },
+      { eventType: 'parties-changed', payload: { type: 'parties-changed', contact: CONTACT } },
+      { eventType: 'parties-changed', payload: { type: 'parties-changed', payer: PAYER } },
+      { eventType: 'parties-filled', payload: { type: 'parties-filled', payer: { before: null, after: PAYER.after } } },
+      { eventType: 'parties-changed', payload: { type: 'parties-changed', contact: CONTACT, payer: PAYER } },
+    ];
+    expect(customerEventsOf(events).map((e) => [e.eventType, Object.keys(e.payload)])).toEqual([
+      ['submitted', []],
+      ['parties-changed', ['type', 'contact']],
+      ['parties-changed', ['type', 'contact', 'payer']],
+    ]);
+  });
+
+  it('a kept contact change carries no id: the payload a customer reads is its type alone', () => {
+    const payload = { type: 'parties-changed', contact: CONTACT, payer: PAYER, branch: PAYER };
+    expect(customerEventPayload(payload)).toEqual({ type: 'parties-changed' });
+  });
+
+  it('a change made while the quote was unshared stays before the share’s cut', () => {
+    const events = [
+      { eventType: 'created', payload: {} },
+      { eventType: 'parties-changed', payload: { type: 'parties-changed', contact: CONTACT } },
+      { eventType: 'shared', payload: {} },
+    ];
+    expect(customerEventsOf(events, new Date('2026-12-02T00:00:00.000Z')).map((e) => e.eventType)).toEqual(['shared']);
   });
 });

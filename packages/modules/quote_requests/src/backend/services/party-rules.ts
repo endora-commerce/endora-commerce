@@ -24,9 +24,9 @@ export interface PartyRow {
 
 /** A `change_parties` body (`adminChangeQuoteRequestPartiesSchema`). */
 export interface PartyChange {
-  readonly organizationId?: string;
-  readonly payerOrganizationId?: string;
-  readonly customerAccountId?: string;
+  readonly organizationId?: string | undefined;
+  readonly payerOrganizationId?: string | undefined;
+  readonly customerAccountId?: string | undefined;
 }
 
 /** What the Command read for the quote as it would be after the change. */
