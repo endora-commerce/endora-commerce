@@ -235,7 +235,7 @@ that were not added.
 
 ## Phase 4: Admin on-behalf page (US3)
 
-- [ ] T030 [P] [US3] **Test first.** Extend `admin/test/modules/quick_order/import-below-minimum.test.tsx`,
+- [x] T030 [P] [US3] **Test first.** Extend `admin/test/modules/quick_order/import-below-minimum.test.tsx`,
   or add `admin/test/modules/quick_order/build-report.test.tsx`, for `buildRejectionLabel`, which
   must:
   - give `below_minimum` its existing text;
@@ -245,12 +245,15 @@ that were not added.
 
   Also test that the alert renders one list item per entry, keyed by `index`, with two entries for
   the same product.
-- [ ] T031 [US3] Update `packages/modules/quick_order/src/admin/pages/QuickOrderOnBehalfPage.tsx`
+- [x] T031 [US3] Update `packages/modules/quick_order/src/admin/pages/QuickOrderOnBehalfPage.tsx`
   (`buildRejectionLabel`, the list key) and the types in
   `packages/modules/quick_order/src/admin/api/quick-order-client.ts`.
-- [ ] T032 [US3] Add the keys to `packages/modules/quick_order/i18n/en.json` and `pl.json`: always
+- [x] T032 [US3] Add the keys to `packages/modules/quick_order/i18n/en.json` and `pl.json`: always
   `onBehalf.build.refusedGeneric`, plus the per-code keys if T003 found no reachable translation.
-  Then run the admin i18n check that covers module bundles.
+  Then run the admin i18n check that covers module bundles. (T003: the module's translator does
+  not reach `carts`' or `core`'s `errors.<CODE>`, so the four per-code keys are the module's own,
+  plus `onBehalf.build.rejectedLine` naming the line by its SKU. `onBehalf.build.rejectedTitle`
+  drops its "below the minimum" tail, since the alert now lists every reason.)
 
 **Verification**: `pnpm --filter admin exec vitest run test/modules/quick_order`;
 `pnpm --filter @endora-commerce/mod-quick-order run typecheck`; `pnpm --filter admin run typecheck`.

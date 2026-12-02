@@ -28,9 +28,42 @@ export function rejectionReasonLabel(row: RejectedQuickOrderItem, t: Translate):
   return t(`onBehalf.reason.${row.reason}`);
 }
 
-/** Feature 155 (FR-011 (b)) — one line a cart build left out, with product and minimum. */
-export function buildRejectionLabel(line: QuickOrderBuildReportLine, t: Translate): string {
-  if (line.reason !== 'below_minimum') return t('onBehalf.reason.product_not_found');
+/**
+ * Feature 194 — the refusal codes the page has a label of its own for
+ * (`onBehalf.build.refused.<code>`): the basket's write-step refusals. Any other
+ * code reads as `onBehalf.build.refusedGeneric`, never as itself.
+ */
+const LABELLED_REFUSALS: ReadonlySet<string> = new Set([
+  'CART_PRODUCT_QUOTE_ONLY',
+  'CART_PRODUCT_UNPRICED',
+  'CART_LINE_CAP_EXCEEDED',
+  'LINE_QUANTITY_EXCEEDED',
+]);
+
+/**
+ * One line a cart build left out (feature 155, FR-011 (b); feature 194, FR-020).
+ * `below_minimum` names the product and the minimum it missed; the other two
+ * name the line by the SKU the operator imported (`sku`, the preview row the
+ * entry's `index` points at): `product_not_found` with the import's own label
+ * for an unknown SKU, `refused` with the label for its code.
+ */
+export function buildRejectionLabel(line: QuickOrderBuildReportLine, t: Translate, sku: string): string {
+  if (line.reason === 'product_not_found') {
+    return t('onBehalf.build.rejectedLine', {
+      sku,
+      quantity: line.quantity,
+      reason: t('onBehalf.reason.product_not_found'),
+    });
+  }
+  if (line.reason === 'refused') {
+    return t('onBehalf.build.rejectedLine', {
+      sku,
+      quantity: line.quantity,
+      reason: LABELLED_REFUSALS.has(line.code)
+        ? t(`onBehalf.build.refused.${line.code}`)
+        : t('onBehalf.build.refusedGeneric'),
+    });
+  }
   const key =
     line.kind === 'pieces'
       ? 'onBehalf.build.rejectedPieces'
@@ -59,6 +92,8 @@ export function QuickOrderOnBehalfPage(): ReactNode {
   const [csv, setCsv] = useState('');
   const [preview, setPreview] = useState<QuickOrderImportResponse | null>(null);
   const [result, setResult] = useState<QuickOrderBuildResponse | null>(null);
+  // Feature 194 — the SKUs the last build sent, in request order: a report entry's `index` names one.
+  const [builtSkus, setBuiltSkus] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,6 +125,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     }
     setBusy(true);
     setError(null);
+    const sent = preview.recognized;
     try {
       const res = await adminQuickOrderBuild({
         target,
@@ -97,12 +133,13 @@ export function QuickOrderOnBehalfPage(): ReactNode {
           customerAccountId: customerAccountId.trim(),
           organizationId: organizationId.trim(),
         },
-        items: preview.recognized.map((r) => ({
+        items: sent.map((r) => ({
           productId: r.productId,
           variantId: r.variantId,
           quantity: r.quantity,
         })),
       });
+      setBuiltSkus(sent.map((r) => r.sku));
       setResult(res);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('onBehalf.error.build'));
@@ -135,16 +172,17 @@ export function QuickOrderOnBehalfPage(): ReactNode {
         </Alert>
       ) : null}
 
-      {/* Feature 155 (FR-011 (b)) — the cart was built, but without these lines.
+      {/* Feature 155 (FR-011 (b)), feature 194 — the cart was built with every
+          line it could take, and without these, in request order, each with why.
           Amber, not red: the build succeeded, and the remedy is the operator's
-          (raise the quantity, or build a quote request instead). */}
+          (change the quantity or the line, or build a quote request instead). */}
       {result?.rejected && result.rejected.length > 0 ? (
         <Alert variant="warning" live="assertive">
           <AlertTitle>{t('onBehalf.build.rejectedTitle')}</AlertTitle>
           <AlertDescription>
             <ul className="list-disc space-y-0.5 pl-5">
               {result.rejected.map((line) => (
-                <li key={`${line.productId}:${line.variantId ?? ''}`}>{buildRejectionLabel(line, t)}</li>
+                <li key={line.index}>{buildRejectionLabel(line, t, builtSkus[line.index] ?? line.productId)}</li>
               ))}
             </ul>
           </AlertDescription>
