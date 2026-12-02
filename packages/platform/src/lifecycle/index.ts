@@ -214,9 +214,11 @@ export {
 } from './services/manifest-loader.js';
 // `module-origin.ts`'s shim had no importer left once Phase 6 re-pointed the
 // application, which cost it `OriginatedManifestEntry` — a name nothing outside
-// the platform asks for.
+// the platform asks for. `moduleOriginOf` is exported so the host can pin the
+// CLI's copy of the tier rule (`formsModuleOriginOf`, issue #2098) to it.
 export {
   deploymentShippedEntries,
+  moduleOriginOf,
   type ModuleIdClaimOrigin,
 } from './services/module-origin.js';
 export {

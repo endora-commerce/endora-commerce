@@ -5,7 +5,7 @@
  * each deployment's overlay modules over them, writes every artefact first, and
  * then refuses a run with a refusal — exit 1 — while a warning refuses nothing.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -96,5 +96,76 @@ describe('endora generate — admin forms (193 FR-012)', () => {
   it("does not report an installed package's own form as unrendered: its host shipped in its release", async () => {
     const result = await runGenerate({ cwd: withSlot() });
     expect(generateReport(result).join('\n')).not.toContain('unrendered-form');
+  });
+
+  describe('fieldBehaviours of an installed package (R-13, #2098)', () => {
+    /** A third-party package whose admin layer masks `organization.taxId`. */
+    function installVendor(root: string): void {
+      const dir = join(root, 'node_modules', '@vendor', 'pim');
+      write(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: '@vendor/pim',
+          version: '1.0.0',
+          endora: { type: 'module', id: 'vendor_pim' },
+          exports: {
+            '.': './dist/manifest.js',
+            './backend': './dist/backend/index.js',
+            './admin': './dist/admin/index.js',
+            './tailwind.css': './dist/tailwind.css',
+          },
+        }),
+      );
+      write(join(dir, 'dist', 'backend', 'index.js'), 'export function registerModule() {}\n');
+      write(join(dir, 'dist', 'tailwind.css'), '@source "./admin";\n');
+      // Installed means declared: the stylesheet enumeration walks the instance's dependencies.
+      const rootManifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+      rootManifest.dependencies['@vendor/pim'] = '1.0.0';
+      write(join(root, 'package.json'), JSON.stringify(rootManifest));
+      write(join(dir, 'dist', 'manifest.js'), "export const manifest = { id: 'vendor_pim', dependencies: ['organizations'] };\n");
+      write(
+        join(dir, 'dist', 'admin', 'index.js'),
+        "export const contributions = { fieldBehaviours: [{ target: 'organization.taxId', behaviour: () => import('./mask.js') }] };\n",
+      );
+    }
+
+    function withVendor(grants: string): string {
+      const root = withSlot();
+      installVendor(root);
+      write(
+        join(root, 'node_modules', SCOPE, 'mod-organizations', 'dist', 'manifest.js'),
+        `export const manifest = {
+  id: 'organizations',
+  fieldSets: [{ id: 'organization', ownerModuleId: 'organizations', fields: [{ key: 'name', accepts: [] }, { key: 'taxId', accepts: ['behaviour'] }] }],
+  adminForms: [{ id: 'organization.edit', fieldSet: 'organization', sections: [{ key: 'identity', keys: ['name', 'taxId'] }] }],
+};
+`,
+      );
+      write(
+        join(root, 'apps', 'acme', 'divergence.ts'),
+        `export const divergence = { omittedModules: [], decorationOrder: {}, reasons: {}${grants} };\n`,
+      );
+      return root;
+    }
+
+    const grantOf = (setId: string): string => `${setId}: [{ moduleId: 'vendor_pim', packageName: '@vendor/pim', reason: 'PIM masks it.' }]`;
+
+    it("refuses a package's behaviour on a foreign field set the deployment does not grant", async () => {
+      const result = await runGenerate({ cwd: withVendor('') });
+      const report = generateReport(result).join('\n');
+      expect(report).toMatch(/\[behaviour-not-granted\] node_modules\/@vendor\/pim\/dist\/admin\/index\.js: package 'vendor_pim'/);
+      expect(generateFindingsRefusal(result)).toContain('[behaviour-not-granted]');
+    });
+
+    it("passes it under the deployment's grant, read off its divergence.ts", async () => {
+      const result = await runGenerate({ cwd: withVendor(`, formOverrideGrants: { ${grantOf('organization')} }`) });
+      expect(generateFindingsRefusal(result)).toBeNull();
+    });
+
+    it('refuses a grant nothing of its package uses', async () => {
+      const result = await runGenerate({ cwd: withVendor(`, formOverrideGrants: { ${grantOf('organization')}, ${grantOf('product')} }`) });
+      expect(generateReport(result).join('\n')).toContain("[unused-grant] apps/acme/divergence.ts: the grant of field set 'product'");
+      expect(generateFindingsRefusal(result)).toContain('[unused-grant]');
+    });
   });
 });

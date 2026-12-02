@@ -133,8 +133,12 @@ export class PackageFormOverrideNotGrantedError extends FormCompositionError {
   }
 }
 
-/** Why a `formOverrideGrants` entry is refused (`field-overrides.md` §4, 189 `module-origin.md` §5). */
-export type FormOverrideGrantIssue = 'unknown-field-set' | 'unknown-module' | 'not-a-package' | 'package-name-mismatch' | 'unused';
+/**
+ * Why a `formOverrideGrants` entry is refused (`field-overrides.md` §4, 189
+ * `module-origin.md` §5). An unused grant is not one of them since the owner
+ * ruling of 2026-12-01: `check:admin-forms` refuses it (`unused-grant`, #2098).
+ */
+export type FormOverrideGrantIssue = 'unknown-field-set' | 'unknown-module' | 'not-a-package' | 'package-name-mismatch';
 
 const GRANT_REMEDIES: Readonly<Record<FormOverrideGrantIssue, string>> = {
   'unknown-field-set': 'Name a field set some composed module declares, or remove the grant.',
@@ -142,7 +146,6 @@ const GRANT_REMEDIES: Readonly<Record<FormOverrideGrantIssue, string>> = {
   'not-a-package':
     'A grant is for an installed package only: a deployment module may override within accepts without one, and a core module may not override another module’s field set.',
   'package-name-mismatch': 'Write the name in the installed package’s own package.json; a grant matches on the module id and the package name.',
-  unused: 'Remove the grant: no override of that package targets the field set, and a stale grant would admit the next one silently.',
 };
 
 export class InvalidFormOverrideGrantError extends FormCompositionError {

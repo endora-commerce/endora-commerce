@@ -9,9 +9,10 @@
  * instance, where it exits 1 after writing. What composition can decide alone
  * (an unknown field, a refused override, a grant) is the platform's
  * `FormRegistry.seal` and is not asked again here; what is asked here is what
- * needs the **admin half** — the slots and controls an admin layer contributes
- * and the forms a host screen renders — which no process that composes the
- * backend ever sees.
+ * needs the **admin half** — the slots, controls and behaviours an admin layer
+ * contributes and the forms a host screen renders — which no process that
+ * composes the backend ever sees. That is why a grant's *use* is judged here
+ * (`unused-grant`, owner ruling of 2026-12-01): a behaviour may be its only use.
  *
  * ## The population, and who wrote each half
  *
@@ -55,6 +56,7 @@ import {
   PRESENTATION_OVERRIDES,
   type FieldOverrideKind,
   type FormLayoutSlot,
+  type ModuleOrigin,
 } from '@endora-commerce/contracts';
 
 /**
@@ -85,6 +87,8 @@ export interface FormsField {
   /** Required on create by core. */
   readonly required: boolean;
   readonly deprecatedAliases: readonly string[];
+  /** The override kinds the owner invites on it; `behaviour` admits a non-owner's `fieldBehaviours` entry. */
+  readonly accepts: readonly string[];
 }
 
 export interface FormsFieldSet {
@@ -106,6 +110,12 @@ export interface FormsModule {
   readonly moduleId: string;
   /** Where it was read — a message names it. */
   readonly where: string;
+  /**
+   * Its trust tier (189 `module-origin.md` §2), by {@link formsModuleOriginOf}:
+   * an overlay module is `deployment`, a first-party package `core`, any other
+   * installed package `package`. Decides who may contribute a behaviour (R-13).
+   */
+  readonly origin: ModuleOrigin;
   readonly dependencies: readonly string[];
   readonly fieldSets: readonly FormsFieldSet[];
   readonly adminForms: readonly FormsAdminForm[];
@@ -146,7 +156,7 @@ export interface FormsSlot {
   readonly weight: number;
 }
 
-/** One `fieldBehaviours` entry, as far as `required-not-fillable` reads it (D-300.12). */
+/** One `fieldBehaviours` entry, as far as this analysis reads it (D-300.12, R-13, `field-rules.md` §4). */
 export interface FormsBehaviour {
   /** `<fieldSet>.<key>`. */
   readonly target: string;
@@ -163,6 +173,18 @@ export interface FormsLayer {
   readonly controls: readonly string[];
   /** Its `fieldBehaviours`; absent is none. */
   readonly behaviours?: readonly FormsBehaviour[];
+}
+
+/**
+ * One `formOverrideGrants` entry of a deployment's `divergence.ts`
+ * (`field-overrides.md` §4): the package `moduleId` may override, and
+ * contribute behaviours to, the field set it is listed under.
+ */
+export interface FormsGrant {
+  readonly moduleId: string;
+  readonly packageName: string;
+  /** The declaration file — a message names it. */
+  readonly where: string;
 }
 
 /** One form a host screen renders. */
@@ -189,7 +211,11 @@ export type AdminFormsFindingKind =
   | 'declaration-without-control'
   | 'required-not-fillable'
   | 'ambiguous-slot-order'
-  | 'deprecated-anchor';
+  | 'deprecated-anchor'
+  | 'foreign-behaviour'
+  | 'behaviour-not-granted'
+  | 'behaviour-not-accepted'
+  | 'unused-grant';
 
 /** §6's two severities: a refusal fails the run, a warning is printed and fails nothing. */
 export const ADMIN_FORMS_WARNINGS: ReadonlySet<AdminFormsFindingKind> = new Set([
@@ -260,6 +286,23 @@ export const ADMIN_FORMS_REMEDIES: Readonly<Record<AdminFormsFindingKind, string
     'A slot is anchored on a renamed key that is still accepted as a deprecated alias for one ' +
     'release (FR-071). It resolves to the live key now and is refused once the alias is removed; ' +
     'anchor it on the live key.',
+  'foreign-behaviour':
+    "A core module contributes a `fieldBehaviours` entry to another module's field set (R-13). Core " +
+    "is one product: change the owner's form instead, or target a slot field of the module's own. The " +
+    'admin kit ignores the behaviour at run time.',
+  'behaviour-not-granted':
+    "An installed package contributes a `fieldBehaviours` entry to another module's field set, and the " +
+    "deployment's divergence.ts grants it no override on that field set (R-13, D-300.2). Grant it — " +
+    "formOverrideGrants: { '<fieldSet>': [{ moduleId, packageName, reason }] } — or remove the behaviour. " +
+    'The admin kit ignores it at run time.',
+  'behaviour-not-accepted':
+    'A `fieldBehaviours` entry targets a field whose `accepts` does not include `behaviour` ' +
+    "(`field-rules.md` §4). Ask the field set's owner to accept it, target a slot field of the module's " +
+    'own, or remove the behaviour. The admin kit ignores it at run time.',
+  'unused-grant':
+    "A deployment's `formOverrideGrants` entry names a package no `formOverrides` entry and no " +
+    '`fieldBehaviours` entry of which targets the field set (owner ruling of 2026-12-01). A stale grant ' +
+    'would admit the next override silently; remove it.',
 };
 
 /** 1 when any finding is a refusal or anything was unreadable; warnings alone pass. */
@@ -285,6 +328,32 @@ export interface AdminFormsInput {
    * package's host is compiled into its release and was judged there.
    */
   readonly rendersJudgedFor?: ReadonlySet<string>;
+  /**
+   * The deployment's `formOverrideGrants`, field-set id → grants. Absent: none,
+   * as for bare core — so an installed package's behaviour on a foreign field
+   * set is `behaviour-not-granted`, as its override is refused at boot.
+   */
+  readonly formOverrideGrants?: Readonly<Record<string, readonly FormsGrant[]>>;
+  /**
+   * Whether a package is granted a field set is not this run's question: it is
+   * the base of a composition with deployments, and grants are per deployment,
+   * so each deployment run asks it against its own `divergence.ts`. Every
+   * package reads as granted here, and nothing is `unused-grant`.
+   */
+  readonly grantsJudgedPerDeployment?: boolean;
+}
+
+/**
+ * A module's trust tier from the discovery that produced it — 189
+ * `module-origin.md` §2, the platform's `moduleOriginOf`
+ * (`packages/platform/src/lifecycle/services/module-origin.ts`), which this
+ * package cannot import (`./lifecycle` is host-internal). Copied, and pinned to
+ * it by `backend/test/unit/scripts/check-admin-forms.test.ts`.
+ */
+export function formsModuleOriginOf(discovery: 'core' | 'overlay' | 'package', firstPartyPackage: boolean): ModuleOrigin {
+  if (discovery === 'overlay') return 'deployment';
+  if (discovery === 'package') return firstPartyPackage ? 'core' : 'package';
+  return 'core';
 }
 
 /** Codepoint order, never a locale's: the same answer in every process. */
@@ -614,11 +683,58 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
     note('unrendered-form', moduleId, formId, where, `'${moduleId}' lists form '${formId}' and no host renders it`);
   }
 
+  // R-13 and `field-rules.md` §4 (#2098) — who may contribute a behaviour, and
+  // to which field. Trust first: the field set's owner, a module on its own
+  // slot field, a deployment module, and a package the deployment grants the
+  // set pass; a core module on another module's set does not, nor a package
+  // without a grant. Then the invitation: every target but the module's own
+  // slot field needs `behaviour` in its `accepts`, the owner's own included.
+  // Only a behaviour that passes both is one the admin kit applies, so only it
+  // clears `required-not-fillable` below.
+  const grants = input.formOverrideGrants ?? {};
+  const granted = (setId: string, moduleId: string): boolean =>
+    input.grantsJudgedPerDeployment === true || (grants[setId] ?? []).some((grant) => grant.moduleId === moduleId);
+  const originOf = (moduleId: string): ModuleOrigin => moduleById.get(moduleId)?.origin ?? 'core';
+  const admittedBehaviours = new Map<string, FormsBehaviour[]>();
+  for (const layer of [...input.layers].sort((a, b) => compare(a.moduleId, b.moduleId))) {
+    const admitted: FormsBehaviour[] = [];
+    for (const behaviour of [...(layer.behaviours ?? [])].sort((a, b) => compare(a.target, b.target))) {
+      const verdict = behaviourVerdict(behaviour.target, layer.moduleId, originOf(layer.moduleId), sets, granted);
+      if (typeof verdict === 'object') {
+        note(verdict.kind, layer.moduleId, behaviour.target, layer.where, verdict.detail);
+        continue;
+      }
+      // Only a behaviour the kit applies counts; one it ignores (no such
+      // field, another module's slot, a family member) clears nothing.
+      if (verdict === 'applied') admitted.push(behaviour);
+    }
+    admittedBehaviours.set(layer.moduleId, admitted);
+  }
+
+  // A grant nothing of its package uses (owner ruling of 2026-12-01): the boot
+  // cannot tell, because a behaviour is the admin half's, so this check asks.
+  for (const [setId, entries] of Object.entries(grants).sort(([a], [b]) => compare(a, b))) {
+    for (const grant of [...entries].sort((a, b) => compare(a.moduleId, b.moduleId))) {
+      const targets = (target: string): boolean => target.startsWith(`${setId}.`);
+      const overrides = moduleById.get(grant.moduleId)?.formOverrides ?? [];
+      const behaviours = input.layers.filter((layer) => layer.moduleId === grant.moduleId).flatMap((layer) => layer.behaviours ?? []);
+      if (overrides.some((override) => targets(override.target)) || behaviours.some((behaviour) => targets(behaviour.target))) continue;
+      note(
+        'unused-grant',
+        grant.moduleId,
+        setId,
+        grant.where,
+        `the grant of field set '${setId}' to '${grant.moduleId}' (${grant.packageName}) is unused: no formOverrides entry and no fieldBehaviours entry of '${grant.moduleId}' targets it`,
+      );
+    }
+  }
+
   // D-300.12 — `readOnly` on a field effectively required on a create form,
   // with no derivation of the same module targeting it there. Composition
-  // refuses `hidden` there; only this check sees `fieldBehaviours`.
+  // refuses `hidden` there; only this check sees `fieldBehaviours`, and only
+  // an admitted one counts (#2098).
   const tightened = new Set(modules.flatMap((module) => module.formOverrides.filter((o) => o.requiredTightened).map((o) => o.target)));
-  const behavioursOf = new Map(input.layers.map((layer) => [layer.moduleId, layer.behaviours ?? []] as const));
+  const behavioursOf = admittedBehaviours;
   for (const module of modules) {
     const byTarget = new Map<string, string[]>();
     for (const override of module.formOverrides) {
@@ -646,7 +762,7 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
         module.moduleId,
         target,
         module.where,
-        `'${module.moduleId}' makes '${target}' read-only on ${quoted(formIds.sort(compare))}, where it is required on create, and no \`fieldBehaviours\` entry of '${module.moduleId}' derives it there`,
+        `'${module.moduleId}' makes '${target}' read-only on ${quoted(formIds.sort(compare))}, where it is required on create, and no admitted \`fieldBehaviours\` entry of '${module.moduleId}' derives it there`,
       );
     }
   }
@@ -674,6 +790,52 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
     (a, b) =>
       compare(a.kind, b.kind) || compare(a.moduleId, b.moduleId) || compare(a.subject, b.subject) || compare(a.where, b.where) || compare(a.detail, b.detail),
   );
+}
+
+/**
+ * Why a `fieldBehaviours` entry is refused (R-13, `field-rules.md` §4), or
+ * `'applied'` when the admin kit applies it, `'ignored'` when the kit never
+ * applies it whatever trust says: a field set nobody declares, a key the set
+ * does not have, another module's slot, or a member of a family the set
+ * declares (the kit renders a family as one item, `DeclaredForm.tsx`
+ * `behaviourTarget`). An ignored behaviour clears no `required-not-fillable`
+ * (#2118 review), so the check and the kit agree on what fills a field.
+ */
+function behaviourVerdict(
+  target: string,
+  moduleId: string,
+  origin: ModuleOrigin,
+  sets: ReadonlyMap<string, FormsFieldSet>,
+  granted: (setId: string, moduleId: string) => boolean,
+): { readonly kind: AdminFormsFindingKind; readonly detail: string } | 'applied' | 'ignored' {
+  const dot = target.indexOf('.');
+  const set = dot === -1 ? undefined : sets.get(target.slice(0, dot));
+  if (set === undefined) return 'ignored';
+  const key = target.slice(dot + 1);
+  const inner = key.indexOf('.');
+  const head = inner === -1 ? null : key.slice(0, inner);
+  const family = head === null ? undefined : set.fields.find((field) => field.key === `${head}.*`);
+  // `<fieldSet>.<ownModuleId>.<key>`: a slot of its own, which always accepts it.
+  if (head !== null && family === undefined && head === moduleId) return 'applied';
+  if (moduleId !== set.ownerModuleId) {
+    if (origin === 'core') {
+      return { kind: 'foreign-behaviour', detail: `core module '${moduleId}' contributes a behaviour to '${target}', a field of '${set.ownerModuleId}'` };
+    }
+    if (origin === 'package' && !granted(set.id, moduleId)) {
+      return {
+        kind: 'behaviour-not-granted',
+        detail: `package '${moduleId}' contributes a behaviour to '${target}', a field of '${set.ownerModuleId}', and no formOverrideGrants entry grants it field set '${set.id}'`,
+      };
+    }
+  }
+  const field = family ?? set.fields.find((candidate) => candidate.key === key);
+  if (field !== undefined && !field.accepts.includes('behaviour')) {
+    return {
+      kind: 'behaviour-not-accepted',
+      detail: `'${moduleId}' contributes a behaviour to '${target}', whose accepts (${field.accepts.join(', ') || 'none'}) does not include 'behaviour'`,
+    };
+  }
+  return field === undefined || family !== undefined ? 'ignored' : 'applied';
 }
 
 // ---------------------------------------------------------------------------
@@ -920,10 +1082,12 @@ function fieldSetOf(value: unknown): FormsFieldSet | null {
   for (const field of value['fields']) {
     if (!isRecord(field) || !isString(field['key'])) return null;
     const aliases = field['deprecatedAliases'];
+    const accepts = field['accepts'];
     fields.push({
       key: field['key'],
       required: field['required'] === true,
       deprecatedAliases: Array.isArray(aliases) ? aliases.filter(isRecord).map((alias) => alias['key']).filter(isString) : [],
+      accepts: isStrings(accepts) ? accepts : [],
     });
   }
   return { id: value['id'], ownerModuleId: value['ownerModuleId'], fields };
@@ -970,6 +1134,7 @@ function overrideOf(value: unknown): FormsOverride | null {
 export function formsModuleFromManifest(
   manifest: unknown,
   where: string,
+  origin: ModuleOrigin = formsModuleOriginOf('core', false),
 ): { readonly module: FormsModule | null; readonly unreadable: readonly string[] } {
   if (!isRecord(manifest) || !isString(manifest['id'])) {
     return { module: null, unreadable: [`${where}: no manifest with a module id`] };
@@ -996,6 +1161,7 @@ export function formsModuleFromManifest(
     module: {
       moduleId: manifest['id'],
       where,
+      origin,
       dependencies: isStrings(dependencies) ? dependencies : [],
       fieldSets: listOf('fieldSets', fieldSetOf),
       adminForms: listOf('adminForms', adminFormOf),
@@ -1021,7 +1187,16 @@ export function readManifestForms(
   const manifest = exportedLiteral(tree, 'manifest');
   if (typeof manifest === 'string') {
     return {
-      module: { moduleId, where: file, dependencies: [], fieldSets: [], adminForms: [], inputControls: [], formOverrides: [] },
+      module: {
+        moduleId,
+        where: file,
+        origin: formsModuleOriginOf('overlay', false),
+        dependencies: [],
+        fieldSets: [],
+        adminForms: [],
+        inputControls: [],
+        formOverrides: [],
+      },
       unreadable: [`${file}: no \`export const manifest\` object literal`],
     };
   }
@@ -1064,7 +1239,7 @@ export function readManifestForms(
       }));
     }
   }
-  const read = formsModuleFromManifest(value, file);
+  const read = formsModuleFromManifest(value, file, formsModuleOriginOf('overlay', false));
   return { module: read.module!, unreadable: [...unreadable, ...read.unreadable] };
 }
 
@@ -1283,6 +1458,8 @@ export interface AdminFormsPopulation {
   readonly modules: readonly FormsModule[];
   readonly layers: readonly FormsLayer[];
   readonly renders: readonly FormRender[];
+  /** A deployment's `formOverrideGrants`, read off its `divergence.ts`; absent for the base. */
+  readonly formOverrideGrants?: Readonly<Record<string, readonly FormsGrant[]>>;
   readonly unreadable: readonly string[];
   /** Files this read opened. */
   readonly files: number;
@@ -1465,6 +1642,9 @@ export function judgeAdminForms(
     layers: base.layers,
     renders: base.renders,
     ...(options.baseRendersJudged === false ? { rendersJudgedFor: new Set<string>() } : {}),
+    // Grants are per deployment: with deployments to judge, a package's grant
+    // is asked in each of them, never once for all in the base.
+    ...(deployments.length > 0 ? { grantsJudgedPerDeployment: true } : {}),
   });
   const judgements: AdminFormsJudgement[] = [
     { deployment: null, findings: baseFindings, unreadable: base.unreadable, sites: sitesOf(base) },
@@ -1481,6 +1661,7 @@ export function judgeAdminForms(
       layers: [...base.layers, ...population.layers],
       renders: [...base.renders, ...population.renders],
       ...(options.baseRendersJudged === false ? { rendersJudgedFor: overlayIds } : {}),
+      ...(population.formOverrideGrants === undefined ? {} : { formOverrideGrants: population.formOverrideGrants }),
     }).filter((finding) => !seen.has(identity(finding)));
     judgements.push({ deployment, findings, unreadable: population.unreadable, sites: sitesOf(population) });
   }
