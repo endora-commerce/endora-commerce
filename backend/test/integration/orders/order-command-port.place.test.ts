@@ -1,9 +1,30 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { OrderCommandPort, OrderPlacementPort, PlaceOrderRequest } from '@endora-commerce/contracts';
+import {
+  ORDER_HOOKABLE_ACTIONS,
+  toHookableActionDeclaration,
+  type OrderCommandPort,
+  type OrderPlaceHookData,
+  type OrderPlacementPort,
+  type PlaceOrderRequest,
+} from '@endora-commerce/contracts';
+import { CommandBus } from '@endora-commerce/platform/commands';
+import { resolveTenantContext } from '@endora-commerce/platform/composition';
+import { EventBus } from '@endora-commerce/platform/events';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { CreditLimit, PaymentMethod } from '../../helpers/package-entities.js';
+import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import type { PromotionUsageFinalizer } from '@endora-commerce/mod-promotions/ports';
+import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
+import { Cart, CartItem, CreditLimit, PaymentMethod } from '../../helpers/package-entities.js';
+import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
+import { promotionServiceFor } from '../../helpers/promotion-service.js';
+import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
+import { OrderCommandService } from '../../../../packages/modules/orders/dist/backend/services/order-command-port.js';
+import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
+import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
+import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -39,6 +60,13 @@ import { ADMIN, makeAddress, makeOrganization, setSetting } from '../related_pay
  *   entry with the `system` actor and `source`;
  * - the payer refused, `related_payers` off, a malformed `source`, an
  *   unclaimed extension: refused, nothing written;
+ * - a request refused before the placement (`422 VALIDATION_FAILED`: the
+ *   request schema, a malformed `source`) removes the working basket it named,
+ *   as a refused placement does;
+ * - the origin is the acting party's (issue #1887): a port call with no
+ *   administrator — the `system` actor and a `source` — is `integration`, a
+ *   call under the buyer's own customer actor is `storefront`; measured on the
+ *   hook data of a probe `order.place` hook;
  * - the deprecated `orderPlacementPort.placeOrder` runs the same Command;
  * - the owner off answers 503 `MODULE_DISABLED`.
  */
@@ -301,6 +329,128 @@ describe('orderCommandPort.place — the checkout’s order.place Command (186 U
         statusCode: 422,
         code: 'COMMAND_EXTENSION_UNCLAIMED',
       });
+    });
+  });
+
+  describe('a request refused before the placement leaves no working basket behind', () => {
+    /** A working basket of the buyer's with one line, as the admin create and one-click write it. */
+    async function workingBasket(): Promise<string> {
+      const em = h.em().fork();
+      const working = em.create(Cart, {
+        customerAccountId: TEST_CUSTOMER_ID,
+        organizationId: X,
+        salesChannelId: await systemDefaultSalesChannelId(em),
+        status: 'working',
+      });
+      await em.flush();
+      em.create(CartItem, {
+        cartId: working.id,
+        productId: SEED_PRODUCT_101_ID,
+        quantity: 1,
+        unitPrice: '19.9900',
+        currency: 'PLN',
+      });
+      await em.flush();
+      return working.id;
+    }
+    const cartExists = async (id: string) => (await count(`select count(*)::text as n from carts where id = ?`, [id])) === 1;
+
+    it('a request outside the checkout schema: 422 VALIDATION_FAILED, and the working basket is removed', async () => {
+      const workingBasketId = await workingBasket();
+      expect(await cartExists(workingBasketId)).toBe(true);
+      expect(
+        await refusal(asWorker(() => port.place(BUYER, body({ billingCompanyName: 'Somebody else' }), { workingBasketId }))),
+      ).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
+      expect(await cartExists(workingBasketId)).toBe(false);
+    });
+
+    it('a malformed source: 422 VALIDATION_FAILED, and the working basket is removed', async () => {
+      const workingBasketId = await workingBasket();
+      expect(
+        await refusal(asWorker(() => port.place(BUYER, body(), { source: 'Not A Code', workingBasketId }))),
+      ).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
+      expect(await cartExists(workingBasketId)).toBe(false);
+    });
+  });
+
+  describe('the origin is the acting party’s, never the entry point (issue #1887)', () => {
+    let probed: OrderCommandPort;
+    const handed: OrderPlaceHookData[] = [];
+
+    beforeAll(() => {
+      const registry = sealedCommandHookRegistry({
+        hookableActions: [{ moduleId: 'orders', ...toHookableActionDeclaration(ORDER_HOOKABLE_ACTIONS.place) }],
+        moduleDependencies: { orders: [], order_probe: ['orders'] },
+        hooks: [
+          {
+            moduleId: 'order_probe',
+            entries: [
+              {
+                id: 'see-origin',
+                on: ORDER_HOOKABLE_ACTIONS.place,
+                phase: 'beforeCommit',
+                handler: async (ctx) => void handed.push(ctx.data),
+              },
+            ],
+          },
+        ],
+      });
+      const bus = new CommandBus(h.orm, h.auditLogService, h.eventBus, { hooks: registry });
+      const payments = new PaymentAdapterRegistry();
+      for (const adapter of builtInPaymentAdapters()) payments.register(adapter, 'payments');
+      const service = new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+        commandBus: bus,
+        neighbours: orderServiceNeighbours(h.em),
+        resolveTaxRate: async () => 0.23,
+        paymentAdapters: () => payments,
+        orderStatusRegistry: () => new EnumOrderStatusRegistry(),
+        promotion: promotionServiceFor(h),
+        promotionUsageFinalizer: h.container.resolve<PromotionUsageFinalizer>('promotionUsageFinalizer'),
+      });
+      const unused = (): never => {
+        throw new Error('not used by place');
+      };
+      probed = new OrderCommandService({
+        commandBus: bus,
+        transitions: unused,
+        graph: unused,
+        orders: () => service,
+        comments: unused,
+      });
+    });
+
+    const plainBody = () =>
+      body({ payerOrganizationId: undefined, billingAddressId: SEED_ADDRESS_BILLING_ID, paymentMethodId: SEED_PAYMENT_METHOD_ID });
+
+    it('a port call with no administrator — the system actor and a source — is integration, recorded as order.place', async () => {
+      handed.length = 0;
+      await seedCartForStubCustomer(h.em());
+      const record = await asWorker(() => probed.place(BUYER, plainBody(), { source: 'erp' }));
+      expect(handed.map((data) => [data.origin, data.orderId])).toEqual([['integration', record.id]]);
+      expect((await entriesOf(record.id)).map((e) => [e.action, e.actorCustomerAccountId ?? null])).toEqual([
+        ['order.place', null],
+      ]);
+    });
+
+    it('a call under the buyer’s own customer actor is storefront', async () => {
+      handed.length = 0;
+      await seedCartForStubCustomer(h.em());
+      const buyerContext = resolveTenantContext({ kind: 'customer', customerAccountId: TEST_CUSTOMER_ID, organizationId: X });
+      const record = await runWithTenantContext(buyerContext, () => probed.place(BUYER, plainBody()));
+      expect(handed.map((data) => [data.origin, data.orderId])).toEqual([['storefront', record.id]]);
+      expect((await entriesOf(record.id)).map((e) => [e.action, e.actorCustomerAccountId ?? null])).toEqual([
+        ['order.place', TEST_CUSTOMER_ID],
+      ]);
+    });
+
+    it('an administrator named as the impersonator is on_behalf, whatever the actor', async () => {
+      handed.length = 0;
+      await seedCartForStubCustomer(h.em());
+      const record = await asWorker(() =>
+        probed.place({ ...BUYER, impersonatorAdminUserId: TEST_ADMIN_ID }, plainBody(), { source: 'erp' }),
+      );
+      expect(handed.map((data) => data.origin)).toEqual(['on_behalf']);
+      expect((await entriesOf(record.id)).map((e) => e.action)).toEqual(['order.place_on_behalf']);
     });
   });
 
