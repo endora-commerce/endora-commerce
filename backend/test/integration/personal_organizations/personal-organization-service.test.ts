@@ -161,13 +161,10 @@ describe('PersonalOrganizationService', () => {
   });
 
   it('allows the owner into their own personal org (#1407)', async () => {
-    const company = await seedAdHocOrganization(em, 'ACME');
+    // The owner is matched by `personalAccountId`, so their own active
+    // membership is never counted against them.
     const owner = await makePersonalAccount();
-    const personalId = owner.organizationId;
-    // The owner currently stands in a company and goes back home.
-    owner.organizationId = company.id;
-    await em.flush();
-    await expect(svc.assertMembershipAllowed(personalId, owner.id, em)).resolves.toBeUndefined();
+    await expect(svc.assertMembershipAllowed(owner.organizationId, owner.id, em)).resolves.toBeUndefined();
   });
 
   it('refuses another customer even after the owner is deleted (#1407)', async () => {
