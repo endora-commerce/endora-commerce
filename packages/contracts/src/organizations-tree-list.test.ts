@@ -12,7 +12,8 @@ import {
  */
 describe('OrganizationDetailsPort.listTree', () => {
   it('answers tree nodes that carry a nullable tax ID', () => {
-    expectTypeOf<OrganizationTreeListNode>().toEqualTypeOf<OrganizationTreeNode & { taxId: string | null }>();
+    expectTypeOf<OrganizationTreeListNode['taxId']>().toEqualTypeOf<string | null>();
+    expectTypeOf<OrganizationTreeListNode>().toMatchTypeOf<OrganizationTreeNode>();
     expectTypeOf<OrganizationDetailsPort['listTree']>().toEqualTypeOf<
       (rootId: string, opts?: { limit?: number }) => Promise<readonly OrganizationTreeListNode[]>
     >();

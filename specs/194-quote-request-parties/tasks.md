@@ -140,7 +140,10 @@ ends with a **Verification** line naming them.
     `check-error-translations.test.ts` › "raises every declared code that is not ledgered" (P7)
     lists the five codes. First raise: `RFQ_PARTY_CHANGE_NOT_ALLOWED`,
     `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PAYER_REQUIRED` in T015 (Phase 4); `RFQ_CHANNEL_MISMATCH` in
-    T037 and `ORDER_CURRENCY_MISMATCH` in T038 (Phase 9). Nothing goes on `UNRAISED_ERROR_CODES`.
+    T037 and `ORDER_CURRENCY_MISMATCH` in T038 (Phase 9).
+  - Coordinator decision (block 1 review, item 5): the three codes still unraised are ledgered on
+    `UNRAISED_ERROR_CODES` so fork CI can go green before Phase 9. Each entry leaves in the commit
+    that adds its raise site (`RFQ_PAYER_REQUIRED` in Phase 6, the other two in T037/T038).
     192's foundation commit `e788fe3e28` declared `RFQ_NOT_SHARED` ahead of its raise the same way.
 - [x] T008 [PA] Changeset for `@endora-commerce/contracts` (minor, additive). Contracts
   typecheck and tests.
@@ -231,7 +234,8 @@ ends with a **Verification** line naming them.
   - Exports `payerRegime`, `partyChangeRefusal(row, change, facts)` and `partyChangeEvent`. It
     raises `RFQ_PARTY_CHANGE_NOT_ALLOWED` and `RFQ_PAYER_NOT_CANDIDATE`, which clears them from
     the P7 red. `RFQ_PAYER_REQUIRED` (create and share, Phase 6+), `RFQ_CHANNEL_MISMATCH` (T037)
-    and `ORDER_CURRENCY_MISMATCH` (T038) stay red until their raise sites land.
+    and `ORDER_CURRENCY_MISMATCH` (T038) are ledgered on `UNRAISED_ERROR_CODES` until their raise
+    sites land (see T007).
 - [x] T016 [PA] `customerUnavailability` in `QR/src/backend/services/operator-quote-sharing.ts`
   delegates to `recipientEligibility`. The existing tests stay green, and `no_rollup` is added.
 
