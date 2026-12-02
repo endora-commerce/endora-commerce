@@ -1282,13 +1282,20 @@ ctx.commandHooks([
 
 **One hookable action, three audit actions.** The placement records the entry
 of the path it came by, and every path runs as the hookable action
-`order.place`; the hook data's `origin` says which path it was:
+`order.place`; the hook data's `origin` says which path it was. The origin is
+decided by **who is acting**, never by the entry point or a `source` a caller
+names — first the API key the order was placed with, then an impersonating
+administrator, then the actor of the request or job:
 
-| Path | `origin` | Audit action |
+| Who is acting | `origin` | Audit action |
 | --- | --- | --- |
-| The buyer's own order — checkout, one-click, reorder | `storefront` | `order.place` |
-| An administrator's order for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
-| An integration's order — `POST /api/v1/external/orders` with an API key | `api_key` | `order.place_via_api_key` |
+| An integration with an API key — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
+| An administrator for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
+| The buyer, as themself — checkout, one-click, reorder | `storefront` | `order.place` |
+| Anyone else — a `system` actor (a worker, another module's call through `orderCommandPort`), or a job finishing work an administrator queued, with no impersonation | `integration` | `order.place` |
+
+An `integration` entry is told from a buyer's by its actor: the system, or the
+administrator the job runs for, never a customer.
 
 An order placed through `orderCommandPort.place` (see *Server-side writes*)
 comes in as `storefront` / `order.place`, or as `on_behalf` /
@@ -1308,7 +1315,7 @@ refused placement). The data, held in memory and never stored:
 
 | Field | |
 | --- | --- |
-| `origin` | `storefront`, `on_behalf` or `api_key` |
+| `origin` | `storefront`, `on_behalf`, `api_key` or `integration` |
 | `orderId` | The new order's id |
 | `organizationId` | The Organization the order was placed for |
 | `salesChannelId` | The channel the order was placed in |
