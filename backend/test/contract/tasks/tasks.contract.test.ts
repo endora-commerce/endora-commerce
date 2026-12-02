@@ -144,7 +144,7 @@ describe('tasks (contract) — §1 Tasks', () => {
         title: '  Call the supplier  ',
         description: 'About the racking',
         assigneeIds: [TEST_ADMIN_ID],
-        dueOn: '2026-12-01',
+        dueOn: '2099-12-01',
       });
       expect(task.number).toMatch(/^TSK-\d{6,}$/);
       expect(task).toMatchObject({
@@ -152,7 +152,7 @@ describe('tasks (contract) — §1 Tasks', () => {
         description: 'About the racking',
         status: { code: 'todo', name: 'To do', category: 'open' },
         closed: false,
-        dueOn: '2026-12-01',
+        dueOn: '2099-12-01',
         overdue: false,
         assignees: [{ id: TEST_ADMIN_ID, active: true }],
         draft: false,
