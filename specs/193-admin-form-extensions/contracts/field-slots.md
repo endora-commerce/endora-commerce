@@ -106,8 +106,11 @@ const declared = useDeclaredForm({
   `readPermission` the operator lacks. The slot could then only render an empty value, and a save
   would overwrite the stored one, so it is left out and never submitted. It stays in
   `extensionModules`, so the host keeps asking for it with `?extensions=`, and the server's answer
-  decides. Until the read answers (`extensions` is `null`), the slot renders as before: the host
-  passes `slotsReadOnly`, or the inline mode shows it loading (§3.1). On a create form there is no
+  decides. Until the read answers (`extensions` is `null`: the first read, or a failed re-read),
+  the slot still renders, so the loading and error layouts do not jump, but the kit holds it
+  read-only and never submits it, whatever the host passes: its value is not known, and a save
+  would overwrite the stored one (PR #2125 review). The inline mode shows it loading (§3.1). Once
+  the read arrives with the module's key the slot is editable. On a create form there is no
   read, and the write permission alone decides. The kit does not render a withheld slot as
   unavailable instead, because that would need a new state in the one-Save mode. It would also tell
   the operator that a field they may not read exists.
@@ -261,16 +264,22 @@ export function fieldSlotHook<S extends z.ZodType>(spec: {
   the admin as the effective forms' `slotPermissions` (`field-overrides.md` §2), which is what the
   kit renders read-only from; the contribution's `writePermission` is deprecated and ignored (§1).
   - **How it reaches the form registry.** Each entry `fieldSlotHook` returns carries its
-    `writePermissions` under a symbol private to the platform; no published type changes.
-    `ctx.commandHooks` rebuilds every entry it registers, so it forwards that map, with the entry's
-    action, to `FormRegistry.registerSlotWritePermissions(moduleId, actions, map)`. A hook entry
-    built by hand carries none.
+    `writePermissions` under a symbol private to the platform — `{}` when the hook names none; no
+    published type changes. `ctx.commandHooks` rebuilds every entry it registers, so it forwards
+    that map, with the entry's action, to `FormRegistry.registerSlotWritePermissions(moduleId,
+    actions, map)`. A hook entry built by hand carries none.
   - **At the seal.** Each hooked action is mapped through the field set writers registered with
     `ctx.fieldSets` (`writersByAction`) to the field sets it writes, giving one entry per field set,
     module and key. A hook on an action that writes no field set guards no form field and is not
-    served. Two refusals, each naming the module, the field set and the wire key:
+    served. Three refusals, each naming the module, the field set and the wire key:
     - `slot-write-permission-conflict`: two `fieldSlotHook`s of one module give one key of one field
       set different codes. A key has one write permission.
+    - `partial-slot-write-permission`: a key is guarded on some of the set's hooked actions — the
+      actions the module's `fieldSlotHook`s cover for that field set, a hook without
+      `writePermissions` included — and not on others. Every form of the set is served the one
+      code, so the kit would lock the field while the unguarded writer (and every import or port
+      through it) accepts the write: form-only access control. Give every hook of the key the same
+      code, or none. An action is guarded when any of the module's hooks on it names the key.
     - `undeclared-slot-write-permission`: the code is declared in `permissions` neither by the module
       nor by a module in its dependency closure, as `undeclared-read-permission` judges an
       `adminReads` `readPermission` (§4 *Reading*). A root that hands the seal no per-module

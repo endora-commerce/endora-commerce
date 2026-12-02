@@ -635,10 +635,13 @@ alternatives are in R-31.
   to the admin as the effective forms' `forms[].slotPermissions`, and the kit renders the slot
   read-only exactly when that list names a code the session lacks. The read permission is the
   backend `adminReads` `readPermission` (D-300.69): in edit mode the kit renders a slot only when
-  the host read served its module's `extensions` key, as an object or `null`; in create mode the
-  write permission alone decides. The slot contribution's `writePermission` and its #2078
-  `readPermission` are deprecated since 0.114.0 and ignored, still parsed until their removal under
-  `specs/conventions/contract-surface.md`, and `check:admin-forms` warns
+  the host read served its module's `extensions` key, as an object or `null`, and while the read
+  has not answered (`extensions` itself `null`) it renders read-only and unsubmitted; in create
+  mode the write permission alone decides. The seal refuses a key a module's `fieldSlotHook`s guard
+  on some of a field set's hooked actions and not on others (`partial-slot-write-permission`), so
+  the one served code is what every writer of the set enforces. The slot contribution's
+  `writePermission` and its #2078 `readPermission` are deprecated since 0.114.0 and ignored, still
+  parsed until their removal under `specs/conventions/contract-surface.md`, and `check:admin-forms` warns
   `deprecated-slot-permission` on a contribution that sets either. `duplicate-slot-key` no longer
   compares `writePermission` (D-300.15). Option (a), a check comparing the contribution's code with
   the hook's map, was rejected: it would keep two declarations of one fact. Two behaviour changes
