@@ -27,7 +27,18 @@ interface AdminAttachmentType {
   position: number;
 }
 
-export function AttachmentsSection(): ReactNode {
+/**
+ * `specs/193-admin-form-extensions/` WP-P6 (D-300.81) — the section is the renderer of the
+ * declared form's `attachments`: an override's label replaces the heading text and its help is the
+ * section's description line. The files, their scoped fields and the immediate actions are
+ * unchanged.
+ */
+export interface AttachmentsSectionProps {
+  readonly labelOverride?: string | undefined;
+  readonly helpOverride?: string | undefined;
+}
+
+export function AttachmentsSection({ labelOverride, helpOverride }: AttachmentsSectionProps = {}): ReactNode {
   const t = useTranslation('catalog');
   const ctx = useProductEditor();
   const data = ctx.state.data;
@@ -77,7 +88,8 @@ export function AttachmentsSection(): ReactNode {
   return (
     <EditorSection
       id="product-attachments"
-      title={sectionTitle(t('productEditor.attachments.title'), structural, atGlobal ? undefined : t('productEditor.attachments.setGlobalOnly'))}
+      title={sectionTitle(labelOverride ?? t('productEditor.attachments.title'), structural, atGlobal ? undefined : t('productEditor.attachments.setGlobalOnly'))}
+      description={helpOverride}
       contentClassName="space-y-4"
     >
       <p role="status" className="sr-only">

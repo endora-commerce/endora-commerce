@@ -315,6 +315,18 @@ z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.
   (`customer_account.anonymized`) jest zadeklarowana jako **usunięcie danych osobowych**: żadna
   taka reguła jej nie odrzuca, a nadal jest zapisem przez Command Bus z wpisem w dzienniku audytu
   (konstytucja, zasada XV, `specs/193-admin-form-extensions/` D-300.54).
+
+  **Klucz API powiązany z organizacją nie może zmienić pola z uprawnieniem zapisu.** Gdy
+  wdrożenie ustawi `writePermission` na jednym z tych trzech pól, zapis zmieniający to pole kluczem
+  API powiązanym z organizacją jest odrzucany kodem `403 FIELD_WRITE_FORBIDDEN` z
+  `details[].reason` równym `api-key-scopes-unresolved` i nic nie zostaje zapisane. Zakresy klucza
+  nie docierają jeszcze do polecenia, więc platforma nie potrafi ustalić, czy klucz ma to
+  uprawnienie, i zamiast zgadywać, odrzuca zapis. Zbiór pól organizacji działa tak samo. Klucz
+  niepowiązany działa jako system: nie jest sprawdzany pod kątem uprawnienia, a walidacja wdrożenia
+  nadal go obowiązuje. Jeśli integracja używająca klucza powiązanego musi zmieniać to pole, zostaw
+  pole bez uprawnienia zapisu albo wykonuj ten zapis z sesji administratora, który ma to
+  uprawnienie, albo kluczem niepowiązanym. Przewodnik *Rozszerzenia formularzy panelu* podaje, która
+  reguła dotyczy którego wywołującego.
 - **Polityka haseł** — `password-hasher.ts` platformy (`packages/platform/src/kernel/crypto/`)
   opakowuje argon2id; tam dostosowuje się parametry kosztu.
 - **Kody zapasowe i drugie składniki uwierzytelniania** — nie należą do tego modułu. Weryfikację dwuetapową klientów

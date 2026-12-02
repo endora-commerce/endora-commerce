@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { hookableAction } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandActor } from '../../commands/command.js';
+import { runWithFieldPermissionChecker } from '../../commands/hooks/field-permission.js';
 import type { CommandHookContext } from '../../commands/hooks/types.js';
 import { HttpError } from '../../http/error-envelope.js';
 import { createRootContainer } from '../container.js';
@@ -147,6 +148,32 @@ describe('fieldSlotHook (193 T022)', () => {
     const { ctx, noted } = hookCtx({ code: 'A1', tier: 'gold' });
     await asAdmin([], () => Promise.resolve(entry!.handler(ctx as never)));
     expect(noted).toEqual([['code']]);
+  });
+
+  // Issue #2103 — over HTTP the platform scope is the empty process root's child and resolves no
+  // `permissionService`; the bus hands the hook the form registry's composed checker instead.
+  it('asks the checker the Command Bus hands it before the ambient scope', async () => {
+    const [entry] = slotHook();
+    const checker = (granted: readonly string[]) => () => ({ hasPermission: async (_id: string, code: string) => granted.includes(code) }) as never;
+
+    const allowed = hookCtx({ tier: 'gold' });
+    // The ambient scope grants nothing; the handed checker grants the code.
+    await asAdmin([], () => runWithFieldPermissionChecker(checker(['acme_erp:tier']), () => Promise.resolve(entry!.handler(allowed.ctx as never))));
+    expect(allowed.noted).toEqual([['tier']]);
+
+    const refused = hookCtx({ tier: 'gold' });
+    const error = await asAdmin(['acme_erp:tier'], () =>
+      runWithFieldPermissionChecker(checker([]), () => Promise.resolve(entry!.handler(refused.ctx as never))),
+    ).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+
+    // With no platform scope at all, as inside an HTTP request's Command, the handed checker answers.
+    const bare = hookCtx({ tier: 'gold' });
+    await runWithFieldPermissionChecker(checker(['acme_erp:tier']), () => Promise.resolve(entry!.handler(bare.ctx as never)));
+    expect(bare.noted).toEqual([['tier']]);
   });
 });
 

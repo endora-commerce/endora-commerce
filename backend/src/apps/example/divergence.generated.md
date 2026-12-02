@@ -86,6 +86,7 @@ rung 2 — run before or after what the owner already serves, or inside a write 
 | `organization.name` (validation) | `form_extension_fixture` | `organizations` | Core accepts an Organization name of up to 255 characters. The ERP this deployment exports to holds 80, so every write of a name — the forms, the admin API, the integration port, an import and a merge — is refused above 80 rather than cut on export. |
 | `organization.orderConfirmationEmails` (requiredWhen) | `form_extension_fixture` | `organizations` | Core makes the order-confirmation e-mails optional. This deployment sends a VAT-exempt customer’s confirmations to its own accounts office, so every write that leaves a VAT-exempt Organization without an address, or clears its list, is refused. |
 | `organization.taxId` (label, help, behaviour) | `form_extension_fixture` | `organizations` | Core labels the field "Tax ID". This deployment’s operators know it as NIP, so the forms say NIP, explain it, and strip spaces and hyphens as it is typed. Presentation only: the mask binds the form, and the API accepts what core accepts. |
+| `organization.vatStatus` (writePermission) | `form_extension_fixture` | `organizations` | Core lets any administrator who may manage organizations change the VAT status. This deployment treats it as part of the tax identity, so only an administrator who may change the tax ID changes it; anyone else is refused and nothing is written. The ERP customer number its slot adds is guarded by the same permission. |
 
 ### Decisions this deployment takes part in
 

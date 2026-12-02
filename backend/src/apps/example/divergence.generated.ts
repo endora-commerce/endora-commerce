@@ -414,6 +414,22 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core labels the field \"Tax ID\". This deployment’s operators know it as NIP, so the forms say NIP, explain it, and strip spaces and hyphens as it is typed. Presentation only: the mask binds the form, and the API accepts what core accepts."
     },
     {
+      "key": "form-override:form_extension_fixture:organization.vatStatus",
+      "kind": "form-override",
+      "module": "form_extension_fixture",
+      "subject": "organization.vatStatus",
+      "owner": "organizations",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "writePermission"
+        ],
+        "presentationOnly": false
+      },
+      "reason": "Core lets any administrator who may manage organizations change the VAT status. This deployment treats it as part of the tax identity, so only an administrator who may change the tax ID changes it; anyone else is refused and nothing is written. The ERP customer number its slot adds is guarded by the same permission."
+    },
+    {
       "key": "interceptor:example_overlay:GET /api/v1/admin/example-overlay/ping#post",
       "kind": "interceptor",
       "module": "example_overlay",

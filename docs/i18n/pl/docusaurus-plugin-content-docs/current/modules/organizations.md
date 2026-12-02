@@ -63,6 +63,19 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | administrator | Usunięcie miękkie członka (z ochroną ostatniego administratora) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | administrator | Procedura awaryjna — nadanie istniejącemu członkowi roli Administrator |
 
+**Edycja profilu członka: luka w ekranie, nie w egzekwowaniu reguł.** Okna *Dodaj członka*
+(utworzenie konta od razu) i *Edytuj członka* na stronie organizacji edytują `email`, `firstName` i
+`lastName` ze zbioru pól `customer_account`. Te okna nie są formularzem deklarowanym, więc nie
+pokazują efektywnych reguł pól, które ustawia wdrożenie albo warstwa operatora: pole z
+`writePermission`, którego operator nie ma, pozostaje edytowalne, a walidacja zawężona przez
+wdrożenie nie jest sprawdzana przed zapisem. Serwer nadal egzekwuje każdą regułę przy zapisie, a
+okno pokazuje odmowę pod polem, którego dotyczy — `403 FIELD_WRITE_FORBIDDEN`,
+`422 FIELD_RULE_VIOLATION` albo szczegół walidacji żądania — z komunikatem odpowiedzi pod
+formularzem. Nadpisania prezentacji na tych kluczach (etykieta, pomoc, kolejność, tylko do odczytu)
+nie działają w tych oknach, a `hidden` nigdy ich nie dotyczy, bo wszystkie trzy pola są wymagane.
+Pokazanie tam efektywnych reguł to
+[zgłoszenie #2115](https://github.com/endora-commerce/endora-commerce/issues/2115).
+
 **Do których organizacji sięga przedstawiciel handlowy.** Reguła jest jedna i stosuje ją każdy ekran panelu: przedstawiciel handlowy sięga do każdej organizacji, której **nie prowadzi inny przedstawiciel**. O tym, kto prowadzi organizację, decydują jej własne przypisania; z `organizations:rollup` — najbliższa organizacja w łańcuchu „ona sama i jej organizacje nadrzędne”, która ma jakiekolwiek przypisanie. Przedstawiciel sięga więc do organizacji przypisanych do niego (z roll-upem także do poddrzewa poniżej, bez gałęzi przypisanych komuś innemu) i do każdej organizacji, do której nie przypisano żadnego przedstawiciela — rejestracji oczekującej na zatwierdzenie oraz każdej organizacji osobistej (B2C), do której nie można nikogo przypisać.
 
 Ta sama reguła rozstrzyga na każdym ekranie: na każdej trasie `/api/v1/admin/organizations/:id` (odczyty i zapisy, także zagnieżdżone), na liście organizacji i w polach wyboru, w wyszukiwarce panelu oraz przy każdym odczycie i zapisie objętym izolacją tenantów — członkowie, klienci, zamówienia, faktury, koszyki, zwroty, zapytania ofertowe i ustawienia na poziomie klienta. Organizacja spoza zasięgu odpowiada `404 NOT_FOUND`, dokładnie tak jak organizacja, która nie istnieje, i nie pojawia się na żadnej liście; nieznany identyfikator odpowiada tak samo każdemu administratorowi. Każda inna rola administratora sięga do wszystkich organizacji. Przed zgłoszeniem #305 odczyty objęte izolacją uwzględniały tylko przypisania, więc organizacja nieprzypisana otwierała się na swoim ekranie, ale nie pokazywała członków ani zapytań, a lista pokazywała organizacje, których ekran odpowiadał potem `404`.

@@ -64,6 +64,18 @@ writes need `customers:manage`, unless a row names another code.
 | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Soft-remove member (last-administrator guard) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | admin | Break-glass — give an existing member the Administrator role |
 
+**Editing a member's profile: a gap in the screen, not in enforcement.** The Organization page's
+*Add member* (create the account now) and *Edit member* dialogs edit `email`, `firstName` and
+`lastName` of the `customer_account` field set. The dialogs are not a declared form, so they do not
+show the effective field rules that a deployment or the operator layer sets on those fields: a field
+with a `writePermission` the operator lacks stays editable, and validation a deployment narrowed is
+not checked before saving. The server still enforces every rule on save, and the dialog shows a
+refusal under the field it concerns — `403 FIELD_WRITE_FORBIDDEN`, `422 FIELD_RULE_VIOLATION` or a
+request validation detail — with the response's message below the form. Presentation overrides on
+those keys (label, help, order, read-only) have no effect on these dialogs, and `hidden` never
+applies to them, because all three fields are required. Showing the effective rules there is
+[issue #2115](https://github.com/endora-commerce/endora-commerce/issues/2115).
+
 **Which Organizations a sales representative reaches.** There is one rule, and every admin surface applies it: a sales representative reaches every Organization that is **not governed by another representative**. An Organization is governed by its own assignments; with `organizations:rollup`, by the nearest Organization on its ancestor-or-self chain that carries any assignment. So a representative reaches the Organizations assigned to them (with roll-up, the subtree below them, minus any branch assigned to somebody else), and every Organization no representative is assigned to — a registration awaiting approval, and every personal (B2C) Organization, which can never be assigned.
 
 The same rule decides every surface: every `/api/v1/admin/organizations/:id` route (reads and writes, the nested ones included), the Organizations list and pickers, admin search, and every tenant-scoped read and write — members, customers, orders, invoices, carts, returns, quote requests and customer-level settings. An Organization outside the reach answers `404 NOT_FOUND`, exactly as one that does not exist, and is absent from every list; an unknown id answers the same for every admin. Any other admin role reaches every Organization. Until issue #305 the tenant-scoped reads followed only the assignments, so an unassigned Organization opened on its screen and showed no members or requests, while the list showed Organizations whose screen then answered `404`.

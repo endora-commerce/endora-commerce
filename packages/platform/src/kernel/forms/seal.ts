@@ -551,8 +551,51 @@ export function sealForms(input: FormSealInput): SealedForms {
     // reaches it. Registered as a writer too, a deployment's rule would refuse
     // it. It stays out of `registered`, so `accepts-unenforceable` does not
     // count it.
+    //
+    // Issue #2105: the declaration is held to what it claims. The action is the
+    // owner's, decided by the one resolver the writers use (hookable
+    // declaration, then `ruleCheckActions`, then the namespace) — an erasure is
+    // never listed in `ruleCheckActions`, so the namespace normally decides.
+    // The objectType is the record the set's writers write, read strictly: it
+    // must be every writer's, so a set whose writers disagree, or that has
+    // none, admits no erasure. A typo in the verb of an action in the owner's
+    // namespace resolves to the owner and is not caught here; the owner's
+    // derived writer test (D-300.49) holds every erasure to a Command its
+    // sources run.
     const writerActions = new Set(writers.map((writer) => writer.on.action));
+    const writerObjectTypes = [...new Set(writers.map((writer) => writer.on.objectType))].sort(byCodePoint);
     for (const erasure of erasures ?? []) {
+      const owner = actionOwner(erasure.action);
+      if (owner.moduleId !== moduleId) {
+        const whose =
+          owner.moduleId === null
+            ? `its namespace '${namespaceOf(erasure.action)}' is no composed module's`
+            : owner.via === 'hookable'
+              ? `it is a hookable action of '${owner.moduleId}'`
+              : owner.via === 'listed'
+                ? `'${owner.moduleId}' lists it in ruleCheckActions`
+                : `it is in namespace '${namespaceOf(erasure.action)}' of '${owner.moduleId}'`;
+        throw new FormCompositionError(
+          'erasure-owner-mismatch',
+          { moduleId, fieldSet: set.id },
+          `erasure '${erasure.action}' is not an action of '${moduleId}', the field set’s owner: ${whose}`,
+          `Declare as an erasure only a Command '${moduleId}' runs on its own entity, named in its own namespace; check the action for a typo (constitution XV, field-rules.md §2).`,
+        );
+      }
+      if (writerObjectTypes.length !== 1 || writerObjectTypes[0] !== erasure.objectType) {
+        const written =
+          writerObjectTypes.length === 0
+            ? 'the set has no writer, so no record to match'
+            : writerObjectTypes.length === 1
+              ? `its writers write '${writerObjectTypes[0]}'`
+              : `its writers disagree (${writerObjectTypes.map((type) => `'${type}'`).join(', ')})`;
+        throw new FormCompositionError(
+          'erasure-object-type-mismatch',
+          { moduleId, fieldSet: set.id },
+          `erasure '${erasure.action}' of '${moduleId}' declares objectType '${erasure.objectType}', and ${written}`,
+          'Give the erasure the objectType of the record its Command audits, the one every writer of the set writes (field-rules.md §2).',
+        );
+      }
       if (writerActions.has(erasure.action)) {
         throw new FormCompositionError(
           'erasure-is-writer',

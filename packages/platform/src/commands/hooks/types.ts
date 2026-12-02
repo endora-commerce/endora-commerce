@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { HookableActionRef, OutboxData } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '../../kernel/logging.js';
+import type { AdminPermissionChecker } from '../../kernel/ports/require-admin.js';
 import type { Command, CommandActor } from '../command.js';
 
 /**
@@ -63,6 +64,11 @@ export type FieldRuleCheck = (ctx: FieldRuleCheckContext) => Promise<void> | voi
  */
 export interface FieldRuleCheckSource {
   fieldRuleCheck(action: string): FieldRuleCheck | undefined;
+  /**
+   * The checker the check asks a `writePermission` of, which the bus hands
+   * `fieldSlotHook` too (issue #2103): one answer for both halves.
+   */
+  readonly permissionChecker?: () => AdminPermissionChecker | undefined;
 }
 
 /**
