@@ -83,7 +83,10 @@ In scope, all generic, all in the platform:
 4. A stored document currency with its list column, filter and display (FR-020 – FR-023, FR-025).
 5. Conversion on the quote's own channel and the order currency guard (FR-024).
 6. A read of the payer links the candidate rule needs, owned by the related-payers module
-   (FR-001, FR-014).
+   (FR-001, FR-014); and an additive read owned by the organizations module that lists an
+   Organization tree from its root (`OrganizationDetailsPort.listTree`), so the branch search of FR-003 can reach branches a
+   scoped operator sees under a head office they do not (PQ-3). No existing organizations read
+   or route changes.
 7. The one-time fill of quotes that exist at the upgrade (FR-013), with an upgrade note.
 8. The platform storefront's quote pages show parties and currency (FR-007, FR-023).
 
@@ -245,6 +248,11 @@ Owner answers, each the recommended option:
   and a head-office contact (name, tax ID, address) as part of the quote and may pick them, but
   gains no access to those Organizations' own cards. The list and its filters show only quotes the
   representative already sees (FR-005).
+  - Disclosure accepted by the owner with PQ-3 = A (2026-12-02, relayed by the coordinator at
+    analyze): on a quote they handle, a scoped representative sees the payer's and the head
+    office's name, tax ID and address, and the head-office contacts' name and e-mail (the e-mail
+    the PDF prints anyway, R3-R10), also when another representative governs them. Review
+    checkpoint A still reviews how it is bounded.
 
 ### Session 2026-12-02 (round 3)
 
@@ -497,8 +505,9 @@ and the basket and order made from the accepted EUR quote.
   customer view MUST show it once.
 - **FR-003**: The create screen MUST let the operator find the customer by the name or tax ID of
   the head office or of any branch, and pick the head office or any branch of its tree as the
-  branch. A scoped operator finds and picks only branches they may see, also when matched by the
-  head office's name or tax ID (PQ-3).
+  branch. The search is available to every operator holding the quote-handling permission
+  (`rfqs:handle`), the permission that gates creating a quote; it lists only branches the operator
+  may see, also when matched by the name or tax ID of a head office they cannot see (PQ-3).
 - **FR-004**: The contact MUST be an active customer account of the branch or of the root (head
   office) of the branch's tree; accounts of Organizations between them are not contacts (Q3,
   PQ-1). The contact is the quote's
@@ -518,7 +527,8 @@ and the basket and order made from the accepted EUR quote.
   shown as "payer not set" and is not listed by the payer filter (R3-R8). The list and its filters
   show only quotes the operator may see, as today: the branch decides it. A payer candidate or a
   head-office contact governed by another sales representative MUST still be offered, shown (name,
-  tax ID, address) and pickable on a quote the operator handles; this MUST NOT give the operator
+  tax ID and address of the Organization; name and e-mail of the contact) and pickable on a quote
+  the operator handles; this MUST NOT give the operator
   access to that Organization's own card or any other surface (PQ-3).
 - **FR-006**: The PDF MUST print the payer (name, tax ID, address), the branch (name, address) and
   the contact (name, e-mail) (R3-R9, R3-R10). The payer's address MUST be its default billing
@@ -562,8 +572,10 @@ and the basket and order made from the accepted EUR quote.
 - **FR-009b**: When a head-office contact accepts a branch quote and turns it into a basket, the
   basket and the order MUST belong to the quote's branch (P2). This holds only if the plan's
   feasibility spike shows it is possible; otherwise the head-office contact MAY only accept or
-  reject, and the branch's user or the operator turns the quote into a basket (P2 fallback B). The
-  plan records which one is built.
+  reject, and the branch's user or the operator turns the quote into a basket (P2 fallback B): a
+  head-office contact who is not a member of the branch is then refused the conversion with a
+  message saying the branch's user or the operator converts it (the plan's `head_office_contact`
+  refusal). The plan records which one is built.
 - **FR-010**: A contact who later becomes inactive, blocked, leaves the branch or is anonymised
   MUST still be shown on the quotes they are on, marked as such.
 - **FR-011**: Quotes that do not come from the admin create screen (customer-submitted requests,

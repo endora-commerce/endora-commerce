@@ -44,3 +44,7 @@
 - Every owner decision of the originating specification is carried under *Clarifications*.
   Platform clarify round 1 (2026-12-02) raised PQ-1 – PQ-3; the owner answered them in round 2;
   round 3 found no further question. Clarify is exhausted; ready for plan.
+- Analyze (2026-12-02) over spec, plan, research, data-model, contracts and tasks at `d25d124c4f`:
+  four spec holes closed in the spec (listTree named in *Scope*, the `head_office_contact`
+  refusal in FR-009b, the branch-search permission in FR-003, the PQ-3 disclosure recorded under
+  round 2). No blocker; plan and tasks findings went to the architect.
