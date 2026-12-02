@@ -132,7 +132,7 @@ function harness() {
     // What the create and the edit read besides the request itself.
     customerAccounts: { findById: async (id: string) => ({ id, organizationId: ORG }) },
     // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
-    partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
+    partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }), contactFacts: async () => ({ eligibility: 'eligible' as const, relation: 'branch' as const }) },
     channelMembership: { listChannelsForEntity: async () => [{ id: CHANNEL, active: true }] },
     catalogProducts: {
       findByIds: async (ids: string[]) => ids.map((id) => ({ id, name: 'Product', slug: 'product', archivedAt: null })),

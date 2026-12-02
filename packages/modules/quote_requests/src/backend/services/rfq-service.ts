@@ -255,6 +255,17 @@ export interface RfqServiceDeps {
   orgWideViewerRoleIds: OrgWideViewerRoleIds;
 }
 
+/**
+ * A basket is seeded only from an `Approved` quote — the customer's conversion, the operator's
+ * basket and the seeding itself ask here, each before any refusal about who the basket is for
+ * (`specs/194-quote-request-parties/` fix round item 5).
+ */
+export function assertApprovedForBasket(rfq: Pick<QuoteRequest, 'status'>): void {
+  if (rfq.status !== 'Approved') {
+    throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not approved.');
+  }
+}
+
 export class RfqService {
   constructor(private readonly deps: RfqServiceDeps) {}
 
@@ -1216,6 +1227,8 @@ export class RfqService {
   ): Promise<{ cartId: string; checkoutUrl: string }> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
+    // The status first (fix round item 5): a quote that is not approved answers as such.
+    assertApprovedForBasket(rfq);
     // `specs/194-quote-request-parties/` FR-009b, fallback B (research R-05, T003): `orders`
     // places for the caller's Organization, so a head-office contact's basket could never be
     // placed at the branch's agreed prices. The branch converts, or the operator after handing
@@ -1259,9 +1272,7 @@ export class RfqService {
     rfq: QuoteRequest,
     owner: { customerAccountId: string; organizationId: string; salesChannelId: string },
   ): Promise<{ cartId: string; itemCount: number }> {
-    if (rfq.status !== 'Approved') {
-      throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not approved.');
-    }
+    assertApprovedForBasket(rfq);
     // The seller's price commitment is *consumed* here, not at acceptance:
     // this is the call that seeds a cart at `agreedUnitPrice`, which `orders`
     // then copies onto the order line without recomputing. So the deadline

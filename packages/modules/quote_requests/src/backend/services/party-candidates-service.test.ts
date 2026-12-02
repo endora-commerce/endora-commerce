@@ -101,6 +101,7 @@ function harness(options: { linked?: LinkedPayer[]; accounts?: CustomerAccountRe
     },
     customerAccounts: {
       listByOrganization: async (organizationId) => guard(accounts.filter((a) => a.organizationId === organizationId)),
+      findById: async (id) => guard(accounts.find((a) => a.id === id) ?? null),
     },
     systemScope: async (reason, fn) => {
       scopes.push(reason);
@@ -192,14 +193,49 @@ describe('PartyCandidatesService.describe (contracts/admin-api.md §2)', () => {
     expect(answer?.candidates[0]?.address?.recipientName).toBe('Billing default-b1');
   });
 
-  it('lists the members of the branch and the root with their eligibility, never an intermediate', async () => {
+  it('lists every live branch member with its eligibility, and only the eligible root accounts, never an intermediate', async () => {
     const answer = await harness().service.describe({ organizationId: BRANCH });
     expect(answer?.contacts).toEqual([
       { customerAccountId: '00000000-0000-4000-8000-0000000000c1', name: 'Ann c1', email: 'c1@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'eligible' },
       { customerAccountId: '00000000-0000-4000-8000-0000000000c4', name: 'Ann c4', email: 'c4@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'blocked' },
       { customerAccountId: '00000000-0000-4000-8000-0000000000c2', name: 'Ann c2', email: 'c2@example.test', organizationId: ROOT, role: 'head_office', eligibility: 'eligible' },
-      { customerAccountId: '00000000-0000-4000-8000-0000000000c3', name: 'Ann c3', email: 'c3@example.test', organizationId: ROOT, role: 'head_office', eligibility: 'no_rollup' },
     ]);
+    expect(answer).not.toHaveProperty('currentContact');
+  });
+
+  /**
+   * Fix round item 7 (coordinator decision): the root's accounts are listed only when eligible,
+   * yet the quote's current contact is always shown with its status (FR-010) — in the list when it
+   * is still an account of the branch or the root, and as `currentContact` in any case.
+   */
+  it.each([
+    ['a head-office account without roll-up', 'c3', { role: 'head_office', eligibility: 'no_rollup' }, { role: 'head_office', status: 'active' }],
+    ['a deleted branch member', 'c5', { role: 'branch', eligibility: 'inactive' }, { role: 'branch', status: 'inactive' }],
+  ] as const)('the current contact, %s, is listed with its standing', async (_why, n, listed, current) => {
+    const id = `00000000-0000-4000-8000-0000000000${n}`;
+    const answer = await harness().service.describe({ organizationId: BRANCH, currentContactId: id });
+    expect(answer?.contacts.filter((c) => c.customerAccountId === id)).toEqual([expect.objectContaining(listed)]);
+    expect(answer?.currentContact).toMatchObject({ customerAccountId: id, ...current });
+  });
+
+  it('a current contact who left both is not in the list, and is named with status left and no role', async () => {
+    const id = '00000000-0000-4000-8000-0000000000c6';
+    const answer = await harness().service.describe({ organizationId: BRANCH, currentContactId: id });
+    expect(answer?.contacts.some((c) => c.customerAccountId === id)).toBe(false);
+    expect(answer?.currentContact).toEqual({
+      customerAccountId: id,
+      name: 'Ann c6',
+      email: 'c6@example.test',
+      organizationId: REGION,
+      role: null,
+      status: 'left',
+    });
+  });
+
+  it('an eligible current contact is listed once', async () => {
+    const id = '00000000-0000-4000-8000-0000000000c2';
+    const answer = await harness().service.describe({ organizationId: BRANCH, currentContactId: id });
+    expect(answer?.contacts.filter((c) => c.customerAccountId === id)).toHaveLength(1);
   });
 
   it('an anonymised member is listed inactive', async () => {
@@ -231,5 +267,34 @@ describe('PartyCandidatesService.describe (contracts/admin-api.md §2)', () => {
 
   it('an unknown branch answers null', async () => {
     expect(await harness().service.describe({ organizationId: '00000000-0000-4000-8000-0000000000ff' })).toBeNull();
+  });
+});
+
+/**
+ * Fix round, blocker 1 (block 2 security and QA review) — a scoped representative reaches the
+ * branch but not its head office, so a contact lookup under their scope reads a head-office
+ * account as missing. `contactFacts` reads the account and the branch's root under the system
+ * scope and answers the eligibility and the account's relation to the branch only — never the
+ * account's own Organization, so a non-member stays `not_member` / `none` (no oracle).
+ */
+describe('PartyCandidatesService.contactFacts', () => {
+  const C = (n: string) => `00000000-0000-4000-8000-0000000000${n}`;
+
+  it.each([
+    ['a branch member', C('c1'), { eligibility: 'eligible', relation: 'branch' }],
+    ['a head-office account holding roll-up', C('c2'), { eligibility: 'eligible', relation: 'head_office' }],
+    ['a head-office account without roll-up', C('c3'), { eligibility: 'no_rollup', relation: 'head_office' }],
+    ['a blocked branch member', C('c4'), { eligibility: 'blocked', relation: 'branch' }],
+    ['an account of an Organization between them', C('c6'), { eligibility: 'not_member', relation: 'none' }],
+    ['an unknown account', C('ff'), { eligibility: 'not_member', relation: 'none' }],
+  ] as const)('%s', async (_why, id, expected) => {
+    const { service, scopes } = harness();
+    await expect(service.contactFacts(id, BRANCH)).resolves.toEqual(expected);
+    expect(scopes).toHaveLength(1);
+  });
+
+  it('an unknown branch: not_member, relation none', async () => {
+    const { service } = harness();
+    await expect(service.contactFacts(C('c1'), C('99'))).resolves.toEqual({ eligibility: 'not_member', relation: 'none' });
   });
 });

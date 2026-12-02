@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { makeChangeQuoteRequestPartiesCommand } from './party-commands.js';
+import { recipientEligibility } from '../services/recipient-eligibility.js';
 
 /**
  * `specs/194-quote-request-parties/` T028 — `quote_request.change_parties` (contracts/admin-api.md
@@ -38,6 +39,8 @@ function rig(
     channels?: Array<{ id: string; active: boolean }>;
     candidates?: string[];
     expectedVersion?: number | null;
+    /** Whether the quote's assignee reaches an Organization (`assigneeEligibility`). */
+    assigneeReaches?: (organizationId: string) => boolean;
   } = {},
 ) {
   const quote = Object.assign(new QuoteRequest(), {
@@ -62,14 +65,7 @@ function rig(
   const deps = {
     salesRepAssignment: { canSeeOrganization: vi.fn(async (_admin: string, organizationId: string) => options.canSee?.(organizationId) ?? true) },
     isPlatformAdmin: () => false,
-    customerAccounts: {
-      findById: vi.fn(async (id: string) => {
-        const account = ACCOUNTS[id];
-        return account
-          ? { id, deletedAt: null, anonymizedAt: null, blockedAt: null, subtreeRollupEnabled: false, ...account }
-          : null;
-      }),
-    },
+    assigneeEligibility: vi.fn(async (_admin: string, organizationId: string) => options.assigneeReaches?.(organizationId) ?? true),
     channelMembership: {
       listChannelsForEntity: vi.fn(async () => options.channels ?? [{ id: CHANNEL, active: true }]),
     },
@@ -83,6 +79,18 @@ function rig(
         candidates: (options.candidates ?? [ROOT, organizationId, LINKED]).map((id) => ({ organizationId: id, kind: 'linked' as const })),
         preset: null,
       })),
+      // Fix round, blocker 1: read under the system scope, by the one rule, against ROOT.
+      contactFacts: vi.fn(async (id: string, branchId: string) => {
+        const known = ACCOUNTS[id];
+        const account = known
+          ? { id, deletedAt: null, anonymizedAt: null, blockedAt: null, subtreeRollupEnabled: false, ...known }
+          : null;
+        const eligibility = recipientEligibility(account, branchId, ROOT);
+        return {
+          eligibility,
+          relation: eligibility === 'not_member' ? 'none' : account!.organizationId === branchId ? 'branch' : 'head_office',
+        };
+      }),
     },
   };
   const command = makeChangeQuoteRequestPartiesCommand(deps as never, {
@@ -163,6 +171,23 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
     expect(r.deps.channelMembership.listChannelsForEntity).toHaveBeenCalledWith('organization', OTHER_BRANCH);
   });
 
+  it('a branch change whose assignee does not reach the new branch is refused RFQ_ASSIGNEE_NOT_ELIGIBLE (fix round item 8)', async () => {
+    const r = rig({
+      quote: { assignedAdminUserId: ADMIN },
+      body: { organizationId: OTHER_BRANCH, customerAccountId: OTHER_BRANCH_MEMBER },
+      assigneeReaches: (id) => id !== OTHER_BRANCH,
+    });
+    expect(await refusal(r.command.run(r.ctx))).toMatchObject({ statusCode: 422, code: 'RFQ_ASSIGNEE_NOT_ELIGIBLE' });
+    expect(r.deps.assigneeEligibility).toHaveBeenCalledWith(ADMIN, OTHER_BRANCH);
+    expect(r.quote.organizationId).toBe(BRANCH);
+  });
+
+  it('a contact change does not ask about the assignee', async () => {
+    const r = rig({ quote: { assignedAdminUserId: ADMIN }, assigneeReaches: () => false });
+    await r.command.run(r.ctx);
+    expect(r.deps.assigneeEligibility).not.toHaveBeenCalled();
+  });
+
   it('a branch the operator may not reach answers 404 and writes nothing', async () => {
     const r = rig({ body: { organizationId: OTHER_BRANCH }, canSee: (id) => id !== OTHER_BRANCH });
     expect(await refusal(r.command.run(r.ctx))).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
@@ -188,7 +213,10 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
   it('a body that names only what is stored writes nothing: no entry, no version', async () => {
     const r = rig({ body: { customerAccountId: BRANCH_MEMBER, organizationId: BRANCH } });
     const out = await r.command.run(r.ctx);
-    expect(out).toEqual({ result: r.quote });
+    // Fix round item 3: no audit row either, and nothing read past the version check.
+    expect(out).toEqual({ result: r.quote, skipAudit: true });
+    expect(r.deps.partyCandidates.resolve).not.toHaveBeenCalled();
+    expect(r.deps.partyCandidates.contactFacts).not.toHaveBeenCalled();
     expect(r.quote.version).toBe(3);
     expect(r.deps.eventService.append).not.toHaveBeenCalled();
     expect(r.em.execute).not.toHaveBeenCalled();

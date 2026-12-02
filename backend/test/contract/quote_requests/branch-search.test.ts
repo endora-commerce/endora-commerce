@@ -5,6 +5,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { AdminRole, AdminUser, Organization, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIES, TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { ensureAdminWithRole } from '../../helpers/admin-search-fixtures.js';
 import { deepStrict, disagreements } from '../../helpers/strict-schema.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 
@@ -20,15 +21,22 @@ const stamp = Date.now().toString().slice(-7);
  */
 describe('GET /api/v1/admin/quote-requests/branch-search', () => {
   let h: BackendServerHandle;
-  const ids = { head: '', branchA: '', branchB: '' };
+  const ids = { head: '', branchA: '', branchB: '', bigHead: '', big25: '' };
   const HEAD_TAX_ID = `PL194BSH${stamp}`;
   const REP_SESSION = `stub-194-bs-rep-${stamp}`;
+  const BIG_REP_SESSION = `stub-194-bs-big-rep-${stamp}`;
+  const NONE_SESSION = `stub-194-bs-none-${stamp}`;
+  const NONE_ID = randomUUID();
+  const BIG_25 = `194 BS Big Branch 25 ${stamp}`;
+  const bigIds: string[] = [];
 
   const search = (query: string, cookies: Record<string, string> = ADMIN) =>
     h.app.inject({ method: 'GET', url: `${URL}?${query}`, cookies });
 
   beforeAll(async () => {
     h = await setupBackendServer();
+    await ensureAdminWithRole(h, NONE_ID, 'quote_branch_search_none', ['orders:read']);
+    ADMIN_COOKIES[NONE_SESSION] = { adminUserId: NONE_ID };
     await withSystemScope('194 branch search: a tree and a scoped representative', async () => {
       const em = h.orm.em.fork();
       const org = (name: string, taxId: string) =>
@@ -70,19 +78,46 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
         ])
         .flush();
       ADMIN_COOKIES[REP_SESSION] = { adminUserId: rep.id };
+
+      // Fix round item 2: a head office with 25 branches, more than the default limit of 20.
+      const bigHead = org(`194 BS Big Head ${stamp}`, `PL194BSBIG${stamp}`);
+      const big = Array.from({ length: 25 }, (_, i) => org(`194 BS Big Branch ${String(i + 1).padStart(2, '0')} ${stamp}`, `PL194BS${i}X${stamp}`));
+      await em.persist([bigHead, ...big]).flush();
+      for (const branch of big) {
+        branch.parentId = bigHead.id;
+        branch.path = `/${bigHead.id}/${branch.id}/`;
+      }
+      await em.flush();
+      Object.assign(ids, { bigHead: bigHead.id, big25: big[24]!.id });
+      bigIds.push(bigHead.id, ...big.map((b) => b.id));
+      const bigRep = em.create(AdminUser, {
+        email: `194-bs-big-rep-${stamp}@branch-search.local`,
+        passwordHash: 'x'.repeat(60),
+        adminRoleId: role.id,
+        firstName: '194',
+        lastName: 'big rep',
+      });
+      await em.persist(bigRep).flush();
+      await em
+        .persist([
+          em.create(OrganizationSalesRepAssignment, { organizationId: big[24]!.id, adminUserId: bigRep.id }),
+          // The rest of the tree is governed by somebody else (an unassigned Organization is open to every representative).
+          ...[bigHead, ...big.slice(0, 24)].map((o) => em.create(OrganizationSalesRepAssignment, { organizationId: o.id, adminUserId: TEST_ADMIN_ID })),
+        ])
+        .flush();
+      ADMIN_COOKIES[BIG_REP_SESSION] = { adminUserId: bigRep.id };
     });
   }, 120_000);
 
   afterAll(async () => {
     delete ADMIN_COOKIES[REP_SESSION];
+    delete ADMIN_COOKIES[BIG_REP_SESSION];
+    delete ADMIN_COOKIES[NONE_SESSION];
+    const orgIds = [ids.head, ids.branchA, ids.branchB, ...bigIds];
     await h
       .em()
       .getConnection()
-      .execute(`delete from "organization_sales_rep_assignments" where "organization_id" in (?, ?, ?)`, [
-        ids.head,
-        ids.branchA,
-        ids.branchB,
-      ]);
+      .execute(`delete from "organization_sales_rep_assignments" where "organization_id" in (${orgIds.map(() => '?').join(', ')})`, orgIds);
     await teardownBackendServer(h);
   });
 
@@ -127,9 +162,34 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
     expect(items).toHaveLength(1);
   });
 
-  it('400 on a query under two characters; 401 without a session', async () => {
+  it('a name match on the 25th branch of a head office lists that branch, first, with its root (fix round item 2)', async () => {
+    const res = await search(`q=${encodeURIComponent(BIG_25)}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const { items } = adminQuoteRequestBranchSearchResponseSchema.parse((res.json() as { data: unknown }).data);
+    expect(items.map((i) => i.organizationId)).toContain(ids.big25);
+    expect(items[0]).toEqual({
+      organizationId: ids.big25,
+      name: BIG_25,
+      taxId: `PL194BS24X${stamp}`,
+      depth: 1,
+      isRoot: false,
+      root: { organizationId: ids.bigHead, name: `194 BS Big Head ${stamp}`, taxId: `PL194BSBIG${stamp}` },
+    });
+    expect(items).toHaveLength(20);
+    expect(items.every((i) => bigIds.includes(i.organizationId))).toBe(true);
+  });
+
+  it('a representative of that branch alone finds it by its name, and nothing else of the tree', async () => {
+    const res = await search(`q=${encodeURIComponent(BIG_25)}`, { b2b_session: BIG_REP_SESSION });
+    expect(res.statusCode, res.body).toBe(200);
+    const { items } = adminQuoteRequestBranchSearchResponseSchema.parse((res.json() as { data: unknown }).data);
+    expect(items.map((i) => [i.organizationId, i.isRoot, i.root.organizationId])).toEqual([[ids.big25, false, ids.bigHead]]);
+  });
+
+  it('400 on a query under two characters; 401 without a session; 403 without rfqs:handle', async () => {
     expect((await search('q=a')).statusCode).toBe(400);
     expect((await search(`q=${HEAD_TAX_ID}`, {})).statusCode).toBe(401);
+    expect((await search(`q=${HEAD_TAX_ID}`, { b2b_session: NONE_SESSION })).statusCode).toBe(403);
     expect((await search(`q=${randomUUID()}`)).statusCode).toBe(200);
   });
 

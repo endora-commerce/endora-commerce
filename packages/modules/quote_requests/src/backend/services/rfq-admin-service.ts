@@ -68,6 +68,7 @@ import { quoteRequestAmount } from './quote-amount.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
 import { makeShareQuoteRequestCommand } from '../commands/share-command.js';
 import { makeChangeQuoteRequestPartiesCommand } from '../commands/party-commands.js';
+import { assertApprovedForBasket } from './rfq-service.js';
 import {
   adminActorDirectory,
   customerActorDirectory,
@@ -281,9 +282,11 @@ export class RfqAdminService {
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
     let salesChannelId = query.salesChannelId ?? null;
     let storedPayerId: string | null | undefined;
+    let currentContactId: string | undefined;
     if (query.quoteRequestId !== undefined) {
       const rfq = await this.findVisibleForAdmin(this.deps.emFactory(), ctx, query.quoteRequestId);
       storedPayerId = rfq.payerOrganizationId ?? null;
+      currentContactId = rfq.customerAccountId;
       salesChannelId = query.salesChannelId ?? rfq.salesChannelId ?? null;
     }
     if (!(await adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, query.organizationId))) {
@@ -293,6 +296,7 @@ export class RfqAdminService {
       organizationId: query.organizationId,
       salesChannelId,
       ...(storedPayerId !== undefined ? { storedPayerId } : {}),
+      ...(currentContactId !== undefined ? { currentContactId } : {}),
     });
     if (answer === null) throw notFound();
     return answer;
@@ -422,7 +426,7 @@ export class RfqAdminService {
       const org = orgById.get(rfq.organizationId);
       // Exact sums (issue #417), the customer list's helper. The list shows
       // `amount` (issue #456); the two totals stay for API readers.
-      const { amount, agreement } = quoteRequestAmount(rfqItems);
+      const { amount, agreement } = quoteRequestAmount(rfqItems, rfq.currency);
       const totalAtAgreedPrice = rfqItems.every((it) => it.agreedUnitPrice != null)
         ? listTotal(rfqItems.map((it) => ({ price: it.agreedUnitPrice ?? '0', quantity: it.quantity })))
         : null;
@@ -777,12 +781,16 @@ export class RfqAdminService {
   ): Promise<{ cartId: string; customerAccountId: string; itemCount: number }> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
+    // The status first (fix round item 5): a quote that is not approved answers as such, whoever
+    // its contact is.
+    assertApprovedForBasket(rfq);
     // `specs/194-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02) — a
-    // basket belongs to a member of the quote's branch: a head-office contact who is not one is
-    // refused, and the operator changes the contact to a branch account first, or the branch
-    // orders itself. There is no option to name another branch member here.
-    const contact = await this.deps.customerAccounts.findById(rfq.customerAccountId);
-    if (contact !== null && contact.organizationId !== rfq.organizationId) {
+    // basket belongs to a member of the quote's branch. Fail closed (fix round, blocker 1): the
+    // contact is read under the system scope, and anything but an account of the branch itself —
+    // a head-office account, one that left the tree, an unreadable one — is refused. The operator
+    // changes the contact to a branch account first (P7 = A), or the branch orders itself.
+    const { relation } = await this.deps.partyCandidates.contactFacts(rfq.customerAccountId, rfq.organizationId);
+    if (relation !== 'branch') {
       throw new HttpError(
         409,
         ERROR_CODES.RFQ_PARTY_CHANGE_NOT_ALLOWED,
@@ -859,7 +867,6 @@ export class RfqAdminService {
         { quoteRequestId: rfqId, expectedVersion, roleLabel: ctx.roleLabel },
         {
           salesRepScope: this.deps.salesRepAssignment,
-          customerAccounts: this.deps.customerAccounts,
           eventService: this.deps.eventService,
           notificationService: this.deps.notificationService,
           revisionService: this.deps.revisionService,

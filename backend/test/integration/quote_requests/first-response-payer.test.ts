@@ -130,7 +130,9 @@ describe('The first response fixes the payer (194)', () => {
     expect(errorOf(refused)).toMatchObject({ code: 'RFQ_PAYER_NOT_CANDIDATE', details: { code: 'stale' } });
     expect(await state(quoteId)).toEqual(before);
 
-    await sql(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [head, quoteId]);
+    // The operator picks the payer again through `change_parties`: the stored one is no candidate any more.
+    const picked = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/quote-requests/${quoteId}/parties`, cookies: ADMIN, payload: { payerOrganizationId: head } });
+    expect(picked.statusCode, picked.body).toBe(200);
     expect((await respond(quoteId, 'picked again')).statusCode).toBe(200);
     expect((await state(quoteId)).payer_fixed_at).not.toBeNull();
   });
@@ -146,7 +148,9 @@ describe('The first response fixes the payer (194)', () => {
     expect(errorOf(res).code).toBe('RFQ_PAYER_REQUIRED');
     expect((await state(quoteId)).payer_fixed_at).toBeNull();
 
-    await sql(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [payerIds[1], quoteId]);
+    // The operator fills the empty payer through `change_parties`.
+    const picked = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/quote-requests/${quoteId}/parties`, cookies: ADMIN, payload: { payerOrganizationId: payerIds[1] } });
+    expect(picked.statusCode, picked.body).toBe(200);
     expect((await respond(quoteId, 'picked')).statusCode).toBe(200);
     expect(await state(quoteId)).toMatchObject({ payer_organization_id: payerIds[1] });
     expect((await state(quoteId)).payer_fixed_at).not.toBeNull();

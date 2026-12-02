@@ -157,7 +157,9 @@ describe('Share with customer — the parties (194)', () => {
     expect(errorOf(refused)).toMatchObject({ code: 'RFQ_PAYER_NOT_CANDIDATE', details: { code: 'stale' } });
     expect(await state(id)).toMatchObject({ shared_with_customer: false, payer_fixed_at: null });
 
-    await sql(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [ids.head, id]);
+    // The operator picks the payer again through `change_parties`: the stored one is no candidate any more.
+    const picked = await h.app.inject({ method: 'PATCH', url: `${QR}/${id}/parties`, cookies: ADMIN, payload: { payerOrganizationId: ids.head } });
+    expect(picked.statusCode, picked.body).toBe(200);
     expect((await share(id)).statusCode).toBe(200);
   });
 

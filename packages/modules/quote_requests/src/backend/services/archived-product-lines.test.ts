@@ -90,7 +90,7 @@ describe('163 P-3 — a quote request refuses an archived product', () => {
       commandBus: inlineCommandBus({ create, persist: vi.fn(() => ({ flush: async () => undefined })) }),
       customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
       // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
-      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
+      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }), contactFacts: async () => ({ eligibility: 'eligible' as const, relation: 'branch' as const }) },
       catalogProducts: { findByIds },
       rfqService: { generateBusinessId },
     } as never);
@@ -122,7 +122,7 @@ describe('163 P-3 — a quote request refuses an archived product', () => {
       commandBus: inlineCommandBus({}),
       customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
       // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
-      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
+      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }), contactFacts: async () => ({ eligibility: 'eligible' as const, relation: 'branch' as const }) },
       catalogProducts: { findByIds: async () => [] },
       rfqService: { generateBusinessId },
     } as never);
@@ -148,7 +148,7 @@ describe('163 P-3 — a quote request refuses an archived product', () => {
       commandBus: inlineCommandBus({}),
       customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
       // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
-      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
+      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }), contactFacts: async () => ({ eligibility: 'eligible' as const, relation: 'branch' as const }) },
       catalogProducts: { findByIds },
       rfqService: { generateBusinessId },
     } as never);

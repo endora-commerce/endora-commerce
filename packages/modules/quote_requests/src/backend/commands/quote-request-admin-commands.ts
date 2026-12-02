@@ -29,7 +29,6 @@ import { AUTOMATIC_ADMIN_CREATION_NOTE } from '../services/history/constants.js'
 import { assertLineCurrencies, channelCurrency } from '../services/line-currency.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { createPayer, payerFreezeRefusal, payerFreezes } from '../services/party-rules.js';
-import { recipientEligibility } from '../services/recipient-eligibility.js';
 import { pairLines } from '../services/line-carry-over.js';
 import { groupingShape, planLineGrouping, type GroupingShapeEntry, type LineGroupingPlan } from '../services/line-grouping.js';
 import { LINE_STORAGE_ORDER, loadArrangedQuoteLines } from '../services/line-order.js';
@@ -121,7 +120,7 @@ export interface QuoteRequestAdminCommandDeps {
    * `specs/194-quote-request-parties/` (T022 – T025) — the branch's root, payer candidates and
    * preset: the create's membership and payer, and the payer check of the first response.
    */
-  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
+  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
   /** Whether the ambient scope reaches every organization. Injectable for the unit test only. */
   readonly isPlatformAdmin?: () => boolean;
 }
@@ -723,9 +722,13 @@ export function makeCreateOnBehalfCommand(
       // roll-up too, which the share refuses later (FR-004b). Anything else — an account of an
       // Organization between them, of another branch, a deleted or blocked one, an unknown id
       // or an unknown branch — answers one 404, so the reply tells nothing about which.
+      // The account is read under the system scope (`contactFacts`): a representative who reaches
+      // the branch only must still find its head office's accounts (fix round, blocker 1).
       const parties = await deps.partyCandidates.resolve(body.organizationId, onBehalfChannelId(body));
-      const customer = await deps.customerAccounts.findById(body.customerAccountId);
-      const eligibility = parties === null ? 'not_member' : recipientEligibility(customer, body.organizationId, parties.rootId);
+      const eligibility =
+        parties === null
+          ? 'not_member'
+          : (await deps.partyCandidates.contactFacts(body.customerAccountId, body.organizationId)).eligibility;
       if (parties === null || (eligibility !== 'eligible' && eligibility !== 'no_rollup')) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer does not belong to the organization or its head office.');
       }

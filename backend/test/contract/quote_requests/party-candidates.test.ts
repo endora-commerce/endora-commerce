@@ -31,7 +31,7 @@ const stamp = Date.now().toString().slice(-7);
 describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
   let h: BackendServerHandle;
   const ids = { head: '', region: '', branch: '', elsewhere: '' };
-  const accounts = { branch: '', headRollup: '', headPlain: '', region: '' };
+  const accounts = { branch: '', blocked: '', headRollup: '', headPlain: '', region: '' };
   const REP_SESSION = `stub-194-pc-rep-${stamp}`;
   const NONE_SESSION = `stub-194-pc-none-${stamp}`;
   const NONE_ID = randomUUID();
@@ -66,7 +66,7 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
       await bindOrganizationsToFixtureChannelsSql(em, [head.id, region.id, branch.id, elsewhere.id]);
       Object.assign(ids, { head: head.id, region: region.id, branch: branch.id, elsewhere: elsewhere.id });
 
-      const account = (organizationId: string, label: string, subtreeRollupEnabled = false) =>
+      const account = (organizationId: string, label: string, subtreeRollupEnabled = false, extra: Record<string, unknown> = {}) =>
         em.create(CustomerAccount, {
           organizationId,
           email: `194-pc-${label}-${stamp}@party-candidates.example`,
@@ -74,9 +74,11 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
           firstName: '194',
           lastName: label,
           subtreeRollupEnabled,
+          ...extra,
         });
       const created = {
         branch: account(branch.id, 'branch'),
+        blocked: account(branch.id, 'blocked', false, { blockedAt: new Date() }),
         headRollup: account(head.id, 'head-rollup', true),
         headPlain: account(head.id, 'head-plain'),
         region: account(region.id, 'region', true),
@@ -138,15 +140,38 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
     expect(body).not.toHaveProperty('storedPayerIsCandidate');
   });
 
-  it('contacts: the branch and the root, with eligibility; never the region between them (PQ-1)', async () => {
+  it('contacts: every branch account with eligibility, only eligible root accounts; never the region between them (PQ-1)', async () => {
     const body = adminQuoteRequestPartyCandidatesResponseSchema.parse(
       (((await get(`organizationId=${ids.branch}`)).json()) as { data: unknown }).data,
     );
     const byId = new Map(body.contacts.map((c) => [c.customerAccountId, c]));
     expect(byId.get(accounts.branch)).toMatchObject({ role: 'branch', eligibility: 'eligible', organizationId: ids.branch });
+    expect(byId.get(accounts.blocked)).toMatchObject({ role: 'branch', eligibility: 'blocked' });
     expect(byId.get(accounts.headRollup)).toMatchObject({ role: 'head_office', eligibility: 'eligible' });
-    expect(byId.get(accounts.headPlain)).toMatchObject({ role: 'head_office', eligibility: 'no_rollup' });
+    // Fix round item 7: a head-office account without roll-up is not offered…
+    expect(byId.has(accounts.headPlain)).toBe(false);
     expect(byId.has(accounts.region)).toBe(false);
+    expect(body).not.toHaveProperty('currentContact');
+  });
+
+  it('…unless it is the quote’s current contact, which is always named with its status (FR-010)', async () => {
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: ADMIN,
+      payload: { organizationId: ids.branch, customerAccountId: accounts.headPlain, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }] },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const quoteId = (created.json() as { data: { id: string } }).data.id;
+    const res = await get(`organizationId=${ids.branch}&quoteRequestId=${quoteId}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const data = (res.json() as { data: unknown }).data;
+    expect(disagreements(deepStrict(adminQuoteRequestPartyCandidatesResponseSchema), data)).toEqual([]);
+    const body = adminQuoteRequestPartyCandidatesResponseSchema.parse(data);
+    expect(body.contacts.filter((c) => c.customerAccountId === accounts.headPlain)).toEqual([
+      expect.objectContaining({ role: 'head_office', eligibility: 'no_rollup' }),
+    ]);
+    expect(body.currentContact).toMatchObject({ customerAccountId: accounts.headPlain, role: 'head_office', status: 'active' });
   });
 
   it('a representative of the branch sees the out-of-scope root here, and still not its card (US1-30)', async () => {

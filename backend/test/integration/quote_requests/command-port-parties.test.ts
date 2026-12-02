@@ -109,7 +109,9 @@ describe('quoteRequestCommandPort.create — the payer (FR-016)', () => {
     expect(refused.statusCode, refused.body).toBe(422);
     expect((refused.json() as { error: { code: string } }).error.code).toBe('RFQ_PAYER_REQUIRED');
 
-    await sql(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [ids.payers[1], record.id]);
+    // The operator picks the payer through `change_parties` (a fill of the empty payer).
+    const picked = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/quote-requests/${record.id}/parties`, cookies: ADMIN, payload: { payerOrganizationId: ids.payers[1] } });
+    expect(picked.statusCode, picked.body).toBe(200);
     const shared = await h.app.inject({ method: 'POST', url: `/api/v1/admin/quote-requests/${record.id}/share`, cookies: ADMIN });
     expect(shared.statusCode, shared.body).toBe(200);
     const row = (await sql<{ payer_fixed_at: Date | null }>(`select "payer_fixed_at" from "quote_requests" where "id" = ?`, [record.id]))[0]!;

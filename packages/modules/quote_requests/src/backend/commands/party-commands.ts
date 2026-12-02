@@ -4,8 +4,9 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
 import { partyChangeEvent, partyChangeRefusal, type PartyChangeFacts, type PartyRow } from '../services/party-rules.js';
-import { recipientEligibility } from '../services/recipient-eligibility.js';
 import { lockUnchangedRow } from '../services/transition-lock.js';
+import { assertAssigneeEligible } from '../services/assignee-eligibility.js';
+import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './quote-request-admin-commands.js';
 
 /**
@@ -25,7 +26,7 @@ import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './q
  *   included, and the P7 = A hand-over of an `Approved` quote), the `prepared` notification
  *   for the new contact alone (contracts/admin-api.md §3). The previous contact is told nothing.
  *
- * A body that names only what is stored writes nothing: no entry, no version.
+ * A body that names only what is stored writes nothing: no entry, no version, no audit row.
  *
  * Order: the operator's reach on the stored branch (404) → the version → the new branch, which
  * must exist and be reachable (404) → the rules → the row lock.
@@ -39,9 +40,8 @@ export type ChangePartiesDeps = Pick<
   | 'notificationService'
   | 'revisionService'
   | 'channelMembership'
-  | 'customerAccounts'
-  | 'partyCandidates'
->;
+  | 'assigneeEligibility'
+> & { readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'> };
 
 export interface ChangeQuoteRequestPartiesInput extends QuoteRequestWriteOptions {
   readonly quoteRequestId: string;
@@ -98,6 +98,10 @@ export function makeChangeQuoteRequestPartiesCommand(
 
       const row = partyRow(quote);
       const change = input.body;
+      // A body that names only what is stored writes nothing — no entry, no version, no audit
+      // row (fix round item 3) — and reads nothing more.
+      const eventType = partyChangeEvent(row, change);
+      if (eventType === null) return { result: quote, skipAudit: true };
       const branchId = change.organizationId ?? row.organizationId;
       const contactId = change.customerAccountId ?? row.customerAccountId;
       const branchChanges = branchId !== row.organizationId;
@@ -105,9 +109,10 @@ export function makeChangeQuoteRequestPartiesCommand(
 
       const parties = await deps.partyCandidates.resolve(branchId, quote.salesChannelId ?? null);
       if (parties === null && branchChanges) throw branchNotFound();
-      const [contact, storedContact] = await Promise.all([
-        deps.customerAccounts.findById(contactId),
-        contactId === row.customerAccountId ? null : deps.customerAccounts.findById(row.customerAccountId),
+      // Both accounts are read under the system scope (fix round, blocker 1).
+      const [contact, stored] = await Promise.all([
+        deps.partyCandidates.contactFacts(contactId, branchId),
+        deps.partyCandidates.contactFacts(row.customerAccountId, row.organizationId),
       ]);
       const channelId = quote.salesChannelId ?? null;
       const facts: PartyChangeFacts = {
@@ -118,20 +123,18 @@ export function makeChangeQuoteRequestPartiesCommand(
           (await deps.channelMembership.listChannelsForEntity('organization', branchId)).some(
             (channel) => channel.id === channelId && channel.active,
           ),
-        contactEligibility: recipientEligibility(contact, branchId, parties?.rootId ?? branchId),
-        // P7 = A: a stored contact that cannot be read counts as a branch member, so the
-        // hand-over exception never opens on what is not known.
-        storedContactInBranch:
-          contactId === row.customerAccountId
-            ? contact === null || contact.organizationId === row.organizationId
-            : storedContact === null || storedContact.organizationId === row.organizationId,
-        contactInBranch: contact !== null && contact.organizationId === branchId,
+        contactEligibility: contact.eligibility,
+        // P7 = A: only a stored contact known to be a head-office account opens the hand-over.
+        storedContactInBranch: stored.relation !== 'head_office',
+        contactInBranch: contact.relation === 'branch',
       };
       const refusal = partyChangeRefusal(row, change, facts);
       if (refusal) throw refusal;
-
-      const eventType = partyChangeEvent(row, change);
-      if (eventType === null) return { result: quote };
+      // Fix round item 8 (coordinator decision): the assignee must still reach the quote after a
+      // branch change, as `quote_request.assign` asks; else the operator reassigns first.
+      if (branchChanges && quote.assignedAdminUserId) {
+        await assertAssigneeEligible(deps.assigneeEligibility, quote.assignedAdminUserId, branchId);
+      }
 
       await lockUnchangedRow(em, quote);
       const before = auditState(row, quote.version);

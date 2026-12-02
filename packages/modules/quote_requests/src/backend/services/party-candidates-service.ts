@@ -9,8 +9,9 @@ import {
   type OrganizationDetailsPort,
   type OrganizationRecord,
 } from '@endora-commerce/contracts';
+import { contactParty } from './party-projection.js';
 import { payerCandidates, type PayerCandidate } from './payer-candidates.js';
-import { recipientEligibility } from './recipient-eligibility.js';
+import { recipientEligibility, type RecipientEligibility } from './recipient-eligibility.js';
 
 /**
  * The parties a quote may have — `specs/194-quote-request-parties/` T020 (research R-02, R-05,
@@ -35,7 +36,7 @@ export interface PartyCandidatesDeps {
     opts: { salesChannelId: string | null; at: Date },
   ) => Promise<readonly LinkedPayer[]>;
   readonly addresses: Pick<AddressReadPort, 'findByIds' | 'findDefault'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization'>;
+  readonly customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization' | 'findById'>;
   /** `withSystemScope` in the composition. */
   readonly systemScope: <T>(reason: string, fn: () => Promise<T>) => Promise<T>;
   readonly now: () => Date;
@@ -55,11 +56,20 @@ export interface ResolvedParties {
   readonly preset: string | null;
 }
 
+/** {@link PartyCandidatesService.contactFacts}' answer. */
+export interface ContactFacts {
+  readonly eligibility: RecipientEligibility;
+  /** `branch`: an account of the branch; `head_office`: of the root; `none`: neither, or unknown. */
+  readonly relation: 'branch' | 'head_office' | 'none';
+}
+
 export interface PartyCandidatesQuery {
   readonly organizationId: string;
   readonly salesChannelId?: string | null;
   /** The quote's stored payer, when the change dialog asks (`quoteRequestId` given). */
   readonly storedPayerId?: string | null;
+  /** The quote's current contact, when the change dialog asks (`quoteRequestId` given). */
+  readonly currentContactId?: string;
 }
 
 const SCOPE_REASON = 'quote_requests: the parties of a quote request (194 PQ-3)';
@@ -95,7 +105,27 @@ export class PartyCandidatesService {
   rootOf(organizationId: string): Promise<string> {
     return this.deps.systemScope(SCOPE_REASON, async () => {
       const organization = await this.deps.organizations.findById(organizationId);
-      return organization ? rootIdOf(organization as OrganizationRecord) : organizationId;
+      return organization ? rootIdOf(organization) : organizationId;
+    });
+  }
+
+  /**
+   * A contact's standing towards a branch (fix round, blocker 1): its eligibility and whether it
+   * is an account of the branch itself or of the root of its tree. Read under the system scope —
+   * a representative reaching the branch only would read a head-office account as missing — and
+   * answering nothing more: an account outside both is `not_member` / `none`, as an unknown id
+   * is, so the answer discloses no Organization. Every contact check of the create, the share,
+   * `change_parties` and the operator's basket asks here.
+   */
+  contactFacts(customerAccountId: string, branchId: string): Promise<ContactFacts> {
+    return this.deps.systemScope(SCOPE_REASON, async () => {
+      const branch: OrganizationRecord | null = await this.deps.organizations.findById(branchId);
+      if (branch === null || branch.deletedAt !== null) return { eligibility: 'not_member', relation: 'none' };
+      const rootId = rootIdOf(branch);
+      const account = await this.deps.customerAccounts.findById(customerAccountId);
+      const eligibility = recipientEligibility(account, branch.id, rootId);
+      if (eligibility === 'not_member' || account === null) return { eligibility: 'not_member', relation: 'none' };
+      return { eligibility, relation: account.organizationId === branch.id ? 'branch' : 'head_office' };
     });
   }
 
@@ -108,7 +138,7 @@ export class PartyCandidatesService {
       const isRoot = rootId === branch.id;
       const records = new Map(
         (await this.deps.organizations.findByIds([...new Set([rootId, ...candidates.map((c) => c.organizationId)])])).map(
-          (record) => [record.id, record as OrganizationRecord],
+          (record): [string, OrganizationRecord] => [record.id, record],
         ),
       );
       records.set(branch.id, branch);
@@ -124,8 +154,12 @@ export class PartyCandidatesService {
           candidates.map(async (candidate) => ({ ...ref(candidate.organizationId), kind: candidate.kind, address: await this.#address(candidate) })),
         ),
         preset,
-        contacts: await this.#contacts(branch.id, rootId),
+        contacts: await this.#contacts(branch.id, rootId, query.currentContactId),
       };
+      if (query.currentContactId !== undefined) {
+        const current = await this.deps.customerAccounts.findById(query.currentContactId);
+        if (current !== null) answer.currentContact = contactParty(current, branch.id, rootId);
+      }
       if (query.storedPayerId !== undefined) {
         answer.storedPayerIsCandidate =
           query.storedPayerId !== null && candidates.some((c) => c.organizationId === query.storedPayerId);
@@ -135,7 +169,7 @@ export class PartyCandidatesService {
   }
 
   async #resolve(organizationId: string, salesChannelId: string | null): Promise<ResolvedParties | null> {
-    const branch = (await this.deps.organizations.findById(organizationId)) as OrganizationRecord | null;
+    const branch: OrganizationRecord | null = await this.deps.organizations.findById(organizationId);
     if (branch === null || branch.deletedAt !== null) return null;
     const rootId = rootIdOf(branch);
     const linked = await this.deps.linkedPayers(branch.id, { salesChannelId, at: this.deps.now() });
@@ -157,19 +191,29 @@ export class PartyCandidatesService {
   }
 
   /**
-   * The member accounts of the branch, then of the root — deleted ones left out — each with
-   * its eligibility. An intermediate Organization's accounts are never read (PQ-1 = A).
+   * The member accounts of the branch, then of the root, each with its eligibility (fix round
+   * item 7): every live branch account — a blocked or anonymised one listed disabled — and only
+   * the root's `eligible` accounts. The quote's current contact is listed while it is still an
+   * account of either, whatever its standing (FR-010). An intermediate Organization's accounts
+   * are never read (PQ-1 = A).
    */
-  async #contacts(branchId: string, rootId: string): Promise<AdminQuoteRequestPartyCandidatesResponse['contacts']> {
+  async #contacts(
+    branchId: string,
+    rootId: string,
+    currentContactId: string | undefined,
+  ): Promise<AdminQuoteRequestPartyCandidatesResponse['contacts']> {
     const sources: Array<{ organizationId: string; role: 'branch' | 'head_office' }> = [{ organizationId: branchId, role: 'branch' }];
     if (rootId !== branchId) sources.push({ organizationId: rootId, role: 'head_office' });
     const contacts: AdminQuoteRequestPartyCandidatesResponse['contacts'] = [];
     for (const source of sources) {
       for (const account of await this.deps.customerAccounts.listByOrganization(source.organizationId)) {
-        if (account.deletedAt !== null) continue;
         const eligibility = recipientEligibility(account, branchId, rootId);
         // Members only are listed, so `not_member` cannot arise here.
         if (eligibility === 'not_member') continue;
+        if (account.id !== currentContactId) {
+          if (account.deletedAt !== null) continue;
+          if (source.role === 'head_office' && eligibility !== 'eligible') continue;
+        }
         const name = `${account.firstName ?? ''} ${account.lastName ?? ''}`.trim();
         contacts.push({
           customerAccountId: account.id,

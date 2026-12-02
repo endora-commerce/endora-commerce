@@ -44,20 +44,28 @@ candidate.
   preset: uuid | null,
   storedPayerIsCandidate?: boolean,
   contacts: Array<{ customerAccountId, name, email, organizationId, role: 'branch'|'head_office',
-                    eligibility: 'eligible'|'no_rollup'|'inactive'|'blocked' }>
+                    eligibility: 'eligible'|'no_rollup'|'inactive'|'blocked' }>,
+  currentContact?: { customerAccountId, name, email, organizationId, role: 'branch'|'head_office'|null,
+                     status: 'active'|'inactive'|'blocked'|'left' }   // only with quoteRequestId
 }
 ```
 
-`contacts` lists **every customer account that is a member** of the branch or of the root,
-active or not, with its `eligibility`: `eligible`, `no_rollup` (root account without roll-up),
-`inactive` (account deactivated) or `blocked` (account blocked). Deleted accounts and accounts
-that left the Organization are not listed. Only `eligible` and `no_rollup` accounts may be
-chosen on a draft; `inactive` and `blocked` are listed disabled, so the operator sees why a
-known person is not selectable (and the current contact is still shown when it has become
-inactive, FR-010). On a shared quote only `eligible` ones may be chosen (research R-06
-rule 4). A head-office account
-without roll-up is listed, marked `no_rollup`. It may be chosen on a draft, and the share then
-refuses it (FR-004b).
+`contacts` lists (fix round after block 2, item 7):
+
+- **branch accounts**: every account of the branch that is not deleted, with its `eligibility`:
+  `eligible`, `inactive` (account anonymised) or `blocked` (account blocked). `inactive` and
+  `blocked` are listed disabled, so the operator sees why a known person is not selectable;
+- **root (head-office) accounts**: only the `eligible` ones (roll-up on, not blocked, not
+  anonymised, not deleted);
+- **the quote's current contact** (with `quoteRequestId`): always listed while it is still an
+  account of the branch or the root, whatever its standing — a deleted one as `inactive`, a
+  head-office account without roll-up as `no_rollup` — and always named in `currentContact` with
+  its status (FR-010), also when it has left both (`status: 'left'`, `role: null`).
+
+Accounts that left the Organization are not listed. Only `eligible` and `no_rollup` accounts may
+be chosen on a draft; on a shared quote only `eligible` ones may be chosen (research R-06 rule 4).
+A `no_rollup` contact, which can only be the current one here, may be kept on a draft, and the
+share then refuses it (FR-004b).
 
 Contacts come from the branch and the root only. Accounts of intermediate Organizations are
 never listed (PQ-1 = A).
@@ -79,6 +87,15 @@ open those Organizations' cards (FR-005).
 2. For each match, expand its tree from the root: `organizationDetailsPort.listTree(rootId)`
    (§11).
 3. Keep only Organizations for which `adminCanSeeOrganization` answers true.
+4. Order (fix round after block 2, item 2): the matched Organizations first — tax ID matches,
+   then name matches — each with its root; then the rest of their trees, in pre-order. `limit`
+   applies after this ordering, so a match deep in a large tree is not crowded out by its
+   siblings.
+5. The root is taken from the root id (the first segment of the match's path), never from the
+   first node of the listing: a soft-deleted root is left out of `listTree`, is named from its
+   record, and no child is marked `isRoot`.
+6. Bounds: at most 10 trees are expanded and 500 nodes read per search; the reach check is asked
+   per Organization (the sales-rep port has no batch read) and stops once `limit` is filled.
 
 A match on an out-of-scope head office therefore finds the in-scope branches below it.
 
@@ -113,6 +130,7 @@ Only reachable Organizations are listed, each with its root's name and tax ID.
 | | `different_customer` | a branch change where the stored payer is not a candidate of the new branch (FR-009 message) |
 | | `stored_payer_valid` | a draft payer change while the stored payer is still a candidate (FR-009 a) |
 | `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE` | `not_member` / `inactive` / `blocked` / `no_rollup` | the new contact, on a shared quote, or the kept contact after a branch change (R3-R3) |
+| `422 RFQ_ASSIGNEE_NOT_ELIGIBLE` | | a branch change while the quote's assignee does not reach the new branch (coordinator decision, fix round after block 2): the operator reassigns first |
 | `409 VERSION_CONFLICT` | | stale `If-Match` |
 
 **Effects**:

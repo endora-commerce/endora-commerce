@@ -78,8 +78,8 @@ describe('contactParty — serialised as the published contact', () => {
     expect(contactSchema.parse(contact)).toMatchObject({ name: null, status: 'inactive', email: 'ewa@example.test' });
   });
 
-  it('an account that left: status left, role branch (it is no head-office account)', () => {
-    expect(contactParty(account({ organizationId: ELSEWHERE }), BRANCH, ROOT)).toMatchObject({ role: 'branch', status: 'left' });
+  it('an account that left: status left, and no role — it is an account of neither (fix round item 11)', () => {
+    expect(contactParty(account({ organizationId: ELSEWHERE }), BRANCH, ROOT)).toMatchObject({ role: null, status: 'left' });
   });
 });
 

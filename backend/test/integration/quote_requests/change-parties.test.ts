@@ -279,19 +279,46 @@ describe('Change parties (194 T029)', () => {
   });
 
   describe('P7 = A — the Approved hand-over', () => {
+    /**
+     * Through the routes (fix round item 9): branch A's member submits, the operator sets the
+     * contact on the pending request, prices the line and approves. Canceled and Expired are set
+     * by SQL — states no route of this test reaches cheaply.
+     */
     async function approvedFor(contact: string, status = 'Approved'): Promise<string> {
-      const id = await shared(ids.a, contact);
-      await sql(`update "quote_requests" set "status" = ? where "id" = ?`, [status, id]);
+      const submitted = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/quote-requests',
+        cookies: as[ids.a2]!,
+        payload: { items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }] },
+      });
+      expect(submitted.statusCode, submitted.body).toBe(201);
+      const id = (submitted.json() as { data: { id: string } }).data.id;
+      if (contact !== ids.a2) expect((await change(id, { customerAccountId: contact })).statusCode).toBe(200);
+      const priced = await h.app.inject({
+        method: 'PATCH',
+        url: `${QR}/${id}`,
+        cookies: ADMIN,
+        payload: { items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }] },
+      });
+      expect(priced.statusCode, priced.body).toBe(200);
+      const approved = await h.app.inject({ method: 'POST', url: `${QR}/${id}/approve`, cookies: ADMIN, payload: {} });
+      expect(approved.statusCode, approved.body).toBe(200);
+      expect(await row(id)).toMatchObject({ status: 'Approved', customer_account_id: contact });
+      if (status !== 'Approved') await sql(`update "quote_requests" set "status" = ? where "id" = ?`, [status, id]);
       return id;
     }
 
     it('a head-office contact hands over to a branch member: parties-changed, prepared for them, still Approved', async () => {
       const id = await approvedFor(ids.headRollup);
+      const eventsBefore = (await events(id)).length;
+      const toldBefore = await preparedByChange(id);
+      const refused = await h.app.inject({ method: 'POST', url: `${QR}/${id}/prepare-customer-basket`, cookies: ADMIN, payload: {} });
+      expect(errorOf(refused)).toMatchObject({ code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED', details: { code: 'head_office_contact_basket' } });
       const res = await change(id, { customerAccountId: ids.a2 });
       expect(res.statusCode, res.body).toBe(200);
       expect(await row(id)).toMatchObject({ status: 'Approved', customer_account_id: ids.a2, organization_id: ids.a });
-      expect((await events(id)).map((e) => e.event_type)).toEqual(['parties-changed']);
-      expect(await preparedByChange(id)).toEqual([ids.a2]);
+      expect((await events(id)).slice(eventsBefore).map((e) => e.event_type)).toEqual(['parties-changed']);
+      expect((await preparedByChange(id)).filter((r) => !toldBefore.includes(r))).toEqual([ids.a2]);
       // The basket the operator could not prepare for the head office (T031) is now theirs to prepare.
       const basket = await h.app.inject({ method: 'POST', url: `${QR}/${id}/prepare-customer-basket`, cookies: ADMIN, payload: {} });
       expect(basket.statusCode, basket.body).toBe(200);

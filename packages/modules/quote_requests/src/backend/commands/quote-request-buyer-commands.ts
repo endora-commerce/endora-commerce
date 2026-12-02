@@ -245,6 +245,8 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
       // there is none, and an operator picks it before the first response (US1-13, US1-14).
       const parties = await deps.partyCandidates.resolve(customer.organizationId, input.salesChannelId);
       const payer = parties === null ? { payerOrganizationId: null } : createPayer(undefined, parties, { allowEmpty: true });
+      // No payer is named and an empty one is allowed, so this cannot refuse; were it to, it fails loudly.
+      if ('refusal' in payer) throw payer.refusal;
       const businessId = await deps.generateBusinessId(em);
       const rfq = em.create(QuoteRequest, {
         id: quoteRequestId,
@@ -253,7 +255,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         customerAccountId: customer.customerAccountId,
         salesChannelId: input.salesChannelId,
         currency: input.currency,
-        payerOrganizationId: 'payerOrganizationId' in payer ? payer.payerOrganizationId : null,
+        payerOrganizationId: payer.payerOrganizationId,
         status: 'Pending' satisfies QuoteRequestStatus,
         headerNote: input.headerNote,
         submittedAt: new Date(),

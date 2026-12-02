@@ -576,9 +576,10 @@ export const quoteRequestPartiesSchema = z.object({
     customerAccountId: uuidSchema,
     name: z.string().nullable(),
     email: z.string(),
-    /** The Organization the contact is an account of: the branch, or the root. */
+    /** The Organization the contact is an account of: the branch, the root, or — `left` — another. */
     organizationId: uuidSchema,
-    role: quoteRequestContactRoleSchema,
+    /** `null` when the contact left: it is then an account of neither the branch nor the root. */
+    role: quoteRequestContactRoleSchema.nullable(),
     status: quoteRequestContactStatusSchema,
   }),
   /** When the payer was fixed (the share, or the first response); `null` = open. */
@@ -1120,6 +1121,12 @@ export const adminQuoteRequestPartyCandidatesResponseSchema = z.object({
       eligibility: quoteRequestContactEligibilitySchema,
     }),
   ),
+  /**
+   * Only when `quoteRequestId` was given: the quote's current contact with its status (FR-010),
+   * shown whatever became of the account — it is also in `contacts` while it is still an account
+   * of the branch or the root.
+   */
+  currentContact: quoteRequestPartiesSchema.shape.contact.optional(),
 });
 export type AdminQuoteRequestPartyCandidatesResponse = z.infer<typeof adminQuoteRequestPartyCandidatesResponseSchema>;
 

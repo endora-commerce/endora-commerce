@@ -3,6 +3,7 @@ import { QUOTE_REQUEST_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
 import { expectHookableCommand } from '@endora-commerce/test-kit/command-hooks';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { makeShareQuoteRequestCommand } from './share-command.js';
+import { recipientEligibility } from '../services/recipient-eligibility.js';
 
 /**
  * `specs/192-quote-request-draft-share/` T023 — the share Command
@@ -63,13 +64,6 @@ function rig(
   const deps = {
     salesRepScope: { canSeeOrganization: vi.fn(async () => options.canSee ?? true) },
     isPlatformAdmin: () => false,
-    customerAccounts: {
-      findById: vi.fn(async () =>
-        options.account === null
-          ? null
-          : { id: CUSTOMER, organizationId: ORG, deletedAt: null, anonymizedAt: null, blockedAt: null, ...(options.account ?? {}) },
-      ),
-    },
     eventService: { append: vi.fn(async () => sharedEvent) },
     notificationService: { record: vi.fn(async () => 3) },
     revisionService: { byNumber: vi.fn(async () => ({ id: 'rev-1' })) },
@@ -84,6 +78,15 @@ function rig(
         ],
         preset: ROOT,
       })),
+      // Fix round, blocker 1: the contact is read under the system scope, by the one rule.
+      contactFacts: vi.fn(async () => {
+        const account =
+          options.account === null
+            ? null
+            : { id: CUSTOMER, organizationId: ORG, deletedAt: null, anonymizedAt: null, blockedAt: null, subtreeRollupEnabled: false, ...(options.account ?? {}) };
+        const eligibility = recipientEligibility(account as never, ORG, ROOT);
+        return { eligibility, relation: eligibility === 'not_member' ? 'none' : account!.organizationId === ORG ? 'branch' : 'head_office' };
+      }),
     },
     now: () => NOW,
   };

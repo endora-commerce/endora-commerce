@@ -131,6 +131,13 @@ describe('A head-office contact on a branch quote (194 T030)', () => {
     expect(errorOf(convert)).toMatchObject({ code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED', details: { code: 'head_office_contact' } });
   });
 
+  it('converting a quote that is not approved answers its status first (fix round item 5)', async () => {
+    const id = await sharedQuote(ids.headContact);
+    const convert = await inject('POST', `/api/v1/quote-requests/${id}/convert-to-order`, as[ids.headContact]!, {});
+    expect(convert.statusCode, convert.body).toBe(409);
+    expect(errorOf(convert).code).toBe('RFQ_NOT_QUOTED');
+  });
+
   it('rejects the quote', async () => {
     const id = await sharedQuote(ids.headContact);
     const rejected = await inject('POST', `/api/v1/quote-requests/${id}/reject-revision`, as[ids.headContact]!, {

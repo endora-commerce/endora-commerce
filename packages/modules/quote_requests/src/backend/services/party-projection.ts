@@ -48,7 +48,8 @@ export function contactParty(
     name: name === '' ? null : name,
     email: account.email,
     organizationId: account.organizationId,
-    role: account.organizationId !== quoteOrganizationId && account.organizationId === rootId ? 'head_office' : 'branch',
+    role:
+      account.organizationId === quoteOrganizationId ? 'branch' : account.organizationId === rootId ? 'head_office' : null,
     status: contactStatus(account, quoteOrganizationId, rootId),
   };
 }

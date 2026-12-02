@@ -2,7 +2,6 @@ import { LockMode } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
-  type CustomerAccountReadPort,
   type QuoteRequestShareHookData,
   type SalesRepAssignmentPort,
   isUuidShape,
@@ -14,7 +13,6 @@ import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-
 import { loadArrangedQuoteLines } from '../services/line-order.js';
 import {
   applyShare,
-  customerUnavailability,
   customerUnavailableError,
   unpricedLinesRefusal,
   type ApplyShareDeps,
@@ -46,9 +44,8 @@ import { payerFreezeRefusal } from '../services/party-rules.js';
 
 export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   /** `specs/194-quote-request-parties/` — the branch's root and payer candidates now. */
-  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
+  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
   /** Whether the ambient scope reaches every organisation. Injectable for the unit test only. */
   readonly isPlatformAdmin?: () => boolean;
   /** The share's moment. Injectable for the unit test only. */
@@ -106,12 +103,10 @@ export function makeShareQuoteRequestCommand(
         parties?.candidates.map((candidate) => candidate.organizationId) ?? [],
       );
       if (payerRefusal) throw payerRefusal;
-      const unavailable = customerUnavailability(
-        await deps.customerAccounts.findById(quote.customerAccountId),
-        quote.organizationId,
-        parties?.rootId ?? quote.organizationId,
-      );
-      if (unavailable) throw customerUnavailableError(unavailable);
+      // Read under the system scope (fix round, blocker 1): a representative of the branch only
+      // must still find a head-office contact.
+      const { eligibility } = await deps.partyCandidates.contactFacts(quote.customerAccountId, quote.organizationId);
+      if (eligibility !== 'eligible') throw customerUnavailableError(eligibility);
 
       const now = (deps.now ?? (() => new Date()))();
       quote.payerFixedAt = now;

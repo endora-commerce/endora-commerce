@@ -331,6 +331,9 @@ ends with a **Verification** line naming them.
     the Command's input (`makeCreateOnBehalfCommand`), which the admin route never sets. Written
     after the T022 implementation, so not seen red. The payer pick before the share is a column
     write until `change_parties` lands (T028).
+  - Fix round item 10: seen red by reverting `allowEmpty` in `createPayer` —
+    `party-rules.test.ts` 1 failed ("several links, none named…"), and, rebuilt,
+    `command-port-parties.test.ts` 1 failed (US1-29). The pick is now a `change_parties` call.
 - [x] T024 [PA] Share (`QR/src/backend/commands/share-command.ts`):
   - the payer is required and must be a candidate (`RFQ_PAYER_REQUIRED` / `RFQ_PAYER_NOT_CANDIDATE`
     token `stale`);
@@ -348,6 +351,9 @@ ends with a **Verification** line naming them.
   - *Create and share* keeps the draft: the create commits first and the share is its own
     Command, so a refused share leaves the draft (unchanged 192 behaviour; no UI work here).
   - Written after the implementation, so not seen red.
+  - Fix round item 10: seen red by disabling the payer refusal in `share-command.ts` —
+    `share-command.test.ts` 4 failed (empty payer, stale payer, refusal order, token `stale`), and,
+    rebuilt, `share-parties.test.ts` 2 failed (US1-12, US1-27: "expected 200 to be 422").
 - [x] T025 [PA] First response: the first operator `modify` or `approve` on a shared, open row
   runs the payer check and freezes the payer. A later response does not check again (R3-R4).
   Test `BT/integration/quote_requests/first-response-payer.test.ts` (US1-13, 16, 18).
@@ -355,6 +361,9 @@ ends with a **Verification** line naming them.
     status, version and (for `approve`) unpriced-line refusals and the row lock; rules
     `payerFreezes` / `payerFreezeRefusal` in `party-rules.ts`. Unit cases for `approve` in
     `quote-request-admin-commands.test.ts`. Written after the implementation, so not seen red.
+  - Fix round item 10: seen red by disabling the refusal in `freezePayerOnFirstResponse` —
+    `quote-request-admin-commands.test.ts` 1 failed ("refuses an empty payer … and a stale one"),
+    and, rebuilt, `first-response-payer.test.ts` 2 failed (US1-16, US1-18: "expected 200 to be 422").
 - [x] T026 [P] [PA] Line currency guard (data-model I-1) in the line writers, with a unit test
   (US2-2).
   - Done in Phase 6: `assertLineCurrencies` (`line-currency.ts`, a plain `Error`, no code minted)
@@ -492,6 +501,48 @@ Gate: T003 is done.
 
 **Verification**: the files named in T029 – T032 and `recipients.test.ts`.
 
+**Fix round after block 2 (review of Phases 6–7)**:
+- Blocker 1: `PartyCandidatesService.contactFacts(accountId, branchId)` answers the eligibility and
+  the relation (`branch` / `head_office` / `none`) under the system scope; the create, the share,
+  `change_parties` (new and stored contact) and `prepareCustomerBasket` all ask it. A non-member is
+  `not_member` / `none`, as an unknown id. The basket fails closed: any relation but `branch` is
+  refused `head_office_contact_basket`, nothing written. Test
+  `BT/integration/quote_requests/scoped-rep-head-office.test.ts` (rep on the branch only, HQ
+  account with roll-up): create 201, draft contact change 200, share 200, basket 409 with no cart,
+  P7 hand-over 200, then basket 200. **It passed before the change too**: the customer-accounts
+  port does not filter an org-scoped admin's reads, so the out-of-scope read the review described
+  does not happen today. The change is hardening; the test is a regression guard. Unit cases in
+  `party-candidates-service.test.ts` (`contactFacts`) were red first (7 failed).
+- Item 2: `branch-search.ts` reworked (matches first, root from the root id, caps 10 trees / 500
+  nodes, reach asked per node until `limit` — the sales-rep port has no batch read). Co-located
+  `branch-search.test.ts` (red: 5 failed). Contract `branch-search.test.ts`: 25-branch head office,
+  `q` = the 25th branch's name (red: the head office came first), a scoped-rep variant and 403
+  without `rfqs:handle`. Contract §2a.
+- Item 3: a no-op `change_parties` returns `skipAudit: true` right after the version check.
+- Item 4: storefront label `parties-changed` — "Contact person changed" / "Zmieniono osobę
+  kontaktową" (`SF/lib/account/labels.tsx`, `SF/test/account/i18n/labels.test.tsx`), pulled forward
+  from T036 / T049.
+- Item 5: `assertApprovedForBasket` (`rfq-service.ts`) runs before the contact refusals in
+  `convertToOrder` and `prepareCustomerBasket`: a quote that is not approved answers
+  `409 RFQ_NOT_QUOTED` (the platform has no `RFQ_NOT_APPROVED`).
+- Item 6: `head_office_contact_basket` sentence is neutral ("not a member of this branch"), en and pl.
+- Item 7: candidates list every live branch account, only `eligible` root accounts, and the current
+  contact (with `quoteRequestId`) always — in `contacts` while still a member, and in the new
+  `currentContact` with its status (contract §2).
+- Item 8: a branch change re-runs `assertAssigneeEligible` against the new branch
+  (`422 RFQ_ASSIGNEE_NOT_ELIGIBLE`, contract §3), unit-tested.
+- Item 9: payer picks through `change_parties` in `command-port-parties`, `first-response-payer`
+  (both picks), `share-parties`; P7 in `change-parties.test.ts` via submit → contact change →
+  price → `approve` → basket refused → hand-over → basket 200. **Kept SQL**:
+  `parties-create.test.ts` resubmit (the route refuses that change, `stored_payer_valid`), and the
+  Canceled / Expired / Completed states.
+- Item 10: T023 – T025 seen red by reverting each behaviour locally (see their notes).
+- Item 11: `contactParty` answers `role: null` for a contact who left (schema nullable);
+  `quoteRequestAmount` takes the quote's `currency`; the `as OrganizationRecord` casts are gone; the
+  buyer create throws the (impossible) payer refusal instead of storing `null`. Not changed:
+  `related_payers` types its link-read policy as the service class (same instance at runtime; a
+  typed fix needs a module-internal registration).
+
 ---
 
 ## Phase 8 — Reads: lists, detail, PDF, history (PA): FR-002, FR-005 – FR-007, FR-020 – FR-023
@@ -513,6 +564,7 @@ Gate: T003 is done.
   - no address (R3-R7);
   - no payer on a shared, open request, while a draft preview prints it (US1-23, hole 2).
 - [ ] T036 [P] [PA] History.
+  - The storefront label for `parties-changed` landed in the fix round after block 2 (item 4).
   - `history/history-projection.ts` shows all fields to the admin.
   - `customer-projection.ts` shows "contact person changed" without names, and never a fill
     (US1-26).

@@ -204,6 +204,8 @@ describe('Quote request parties at create', () => {
       expect(await stored(first)).toMatchObject({ customer_account_id: accounts.branch, payer_organization_id: ids.head });
 
       // The stored payer of the source does not carry over: the resubmit takes the preset now.
+      // SQL on purpose: `change_parties` refuses this change (`stored_payer_valid`, FR-009 a) while
+      // the preset is still a candidate, so no route can store a different payer on this draft.
       await h.em().getConnection().execute(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [ids.branch, first]);
       const again = await inject('POST', `/api/v1/quote-requests/${first}/resubmit`, as, {});
       expect(again.statusCode, again.body).toBe(201);
