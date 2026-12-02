@@ -35,6 +35,11 @@ export const FieldOverrideSchema = z.object({
 Each present property is one **override kind** (`FIELD_OVERRIDE_KINDS`); `labelKey`→`label`,
 `helpKey`→`help`, `placeholderKey`→`placeholder`, `maskEnforced` is part of `behaviour`.
 
+With `forms` absent, the presentation kinds apply to every form of the set that shows the target,
+and a family member (`attributeValues.color`) counts as shown wherever the form shows its family
+(D-300.84). A member's `position` names a sibling of the same family only: `before` or `after`, no
+`section` (D-300.85).
+
 The schema itself refuses an override that sets no kind, and `FieldConditionSchema` refuses an empty
 `in` list and an empty `all` or `any` (D-300.16). A tightening whose `minLength` exceeds its
 `maxLength`, or whose `min` exceeds its `max`, is **not** refused by the schema: satisfiability is
@@ -95,6 +100,26 @@ export const EffectiveSlotOverrideSchema = z.object({
   hidden: z.boolean(),
   operatorKinds: z.array(z.string()),
 });
+/**
+ * A family member a code override or an operator row in force sets a kind on (D-300.83).
+ * No `section`, no `order`: the member is rendered where its family's item is, and ordered
+ * among its live siblings by the consumer (D-300.85).
+ */
+export const EffectiveMemberSchema = z.object({
+  key: z.string(),                                        // 'attributeValues.color'
+  family: z.string(),                                     // 'attributeValues.*', a key of the form
+  label: EffectiveTextSchema.optional(),
+  help: EffectiveTextSchema.optional(),
+  /** The position in force, among siblings only; `module` is what `applyFieldMoves` sorts by. */
+  position: z.union([
+    z.object({ module: z.string(), before: z.string() }).strict(),
+    z.object({ module: z.string(), after: z.string() }).strict(),
+  ]).optional(),
+  validation: EffectiveValidationSchema.optional(),       // WP-P7b (D-300.88); absent before it
+  overriddenBy: z.array(z.object({ module: z.string(), origin: z.enum(MODULE_ORIGINS), kinds: z.array(z.string()) })),
+  operatorKinds: z.array(z.string()),
+});
+
 /** Issue #2115, D-300.90: the server-enforced kinds on one core key, valued as `forms[].fields` values them. */
 export const EffectiveFieldRuleSchema = EffectiveFieldSchema.pick({
   key: true, validation: true, requiredWhen: true, writePermission: true, overriddenBy: true,
@@ -105,6 +130,8 @@ export const EffectiveFormsResponseSchema = z.object({
     id: z.string(), fieldSet: z.string(), fields: z.array(EffectiveFieldSchema),
     /** Absent: no operator row on a slot of this form. */
     slots: z.array(EffectiveSlotOverrideSchema).optional(),
+    /** Absent: no member of a family this form shows has a kind set (D-300.83). Key order. */
+    members: z.array(EffectiveMemberSchema).optional(),
   })),
   /** Absent: no field set has a server-enforced rule (D-300.90). */
   fieldSets: z.array(EffectiveFieldSetRulesSchema).optional(),
@@ -162,6 +189,29 @@ export const EffectiveFormsResponseSchema = z.object({
   provider (`packages/admin-kit/src/lib/forms/`) does a plain GET beside `getModulePresence()` and
   refreshes with it. It never sets `If-None-Match` or a fetch `cache` mode itself, because a `304`
   reaching `apiClient` is an error there.
+- **Member rows (FR-123, D-300.83 to D-300.86).** `fields` carries declared keys only. A family
+  member (`attributeValues.color`) is served in `members` when the form shows its family and a
+  present code override acting on this form, or an operator row in force (`rowInForce`, against
+  the family's `accepts`), sets a kind on it. Entries are sorted by key, by code point.
+  - `label` and `help`: the operator's when its row sets them, else the code override's.
+  - `position`: the operator's when its row's `before` or `after` names another member of the same
+    family (`module: 'custom_fields'`), else the code override's (`module`: its declaring module),
+    else absent. An operator row whose member position names a `section`, a declared key, a member
+    of another family or itself is `position-fallback`: that position is dropped and the code
+    override's applies.
+  - `overriddenBy` and `operatorKinds` as for a field. Server kinds count on every form.
+  - `validation` (WP-P7b): the merged conjunction of the member's present contributions, as
+    `EffectiveFieldSchema.validation`.
+  - The server does not know which members exist. The consumer orders the live members by calling
+    `applyFieldMoves([{ key: family, keys: liveMembers }], moves)` with one move per served
+    `position` (D-300.14, D-300.85), and ignores an entry for a member it does not render. The kit
+    exports this as `declaredFamilyMembers` (`packages/admin-kit/src/lib/forms/layout.ts`).
+  - The family's own key stays in `fields` as before. Its `label` and `help` are the host's to place
+    (on `product.edit`, the attribute grid's heading and description, D-300.89), and they are not
+    copied to members.
+  - An operator row on a slot may anchor on a member of a family the form shows (D-300.85). The kit
+    turns it into the slot's anchor as for a declared key, and `formLayout` places the slot around
+    the family's item.
 
 ## §3 Composition — `FormRegistry.seal` (platform `forms/`, called from `composeModules`)
 
@@ -173,8 +223,8 @@ field and remedy:
 
 | Code | When |
 | --- | --- |
-| `unknown-field`, `unknown-section`, `unknown-form` | target / position / forms names nothing declared |
-| `override-not-accepted` | kind not in the field's `accepts` |
+| `unknown-field`, `unknown-section`, `unknown-form` | target / position / forms names nothing declared. For a family member target (D-300.85): a `position` with `section` is `unknown-section`; an anchor that is not another member of the same family is `unknown-field`. A declared key's anchor on a member is `unknown-field`. Member existence is never checked (FR-123) |
+| `override-not-accepted` | kind not in the field's `accepts`. From WP-P7b, also `validation` on a family's own key (`attributeValues.*`), remedy "target `attributeValues.<code>`" (D-300.89) |
 | `hidden-required-field` | `hidden` on a core-required field |
 | `default-on-hidden` | `default` with `hidden` |
 | `rule-excludes-system-value` | a tightening rejects a value the field declares in `systemValues` (field-rules.md §2, D-300.31) |

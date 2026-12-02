@@ -672,6 +672,101 @@ are in R-32.
   additive section `group` in `@endora-commerce/contracts` reported as `position-fallback`, which
   is the route when a case asks (R-34.2).
 
+### Phase 12 architect rulings *(D-300.83 to D-300.89, 2026-12-02, raised by WP-P7)*
+
+None of these changes an owner answer, so none needs one. They are how FR-123 is built. The
+reasoning and the rejected alternatives are in R-35. Before them, no member override reached a
+form: the effective forms emitted declared keys only, the seal applied a member override to no form
+unless it named `forms`, and a member anchor was refused at composition and dropped on the operator
+layer.
+
+- **D-300.83** *(architect ruling, raised by WP-P7)*: A family member is served in a new additive
+  list, `forms[].members`, not in `forms[].fields`.
+  - `fields` keeps one entry per declared key, and `section` and `order` stay a total order of the
+    form's declared keys.
+  - A member entry has no `section` and no `order`. It is rendered wherever its family's item is
+    laid out, and its place among its siblings is the consumer's (D-300.85).
+  - An entry carries `key`, `family`, `label`, `help`, `position`, `overriddenBy` and
+    `operatorKinds`, and `validation` from WP-P7b (D-300.88).
+  - A member is listed when a present code override or an operator row in force sets a kind on it
+    for this form, and only when the form shows its family. The list is absent when no member has
+    one, so a response with no member override is byte-identical and keeps its `ETag`.
+  - The `GET /api/v1/admin/form-extensions` report lists member overrides too, as an additive
+    `members` list on the family's field entry (`form-extensions-screen.md` §2).
+  - Both are `minor` contracts changes (R-35.1).
+- **D-300.84** *(architect ruling, raised by WP-P7)*: A member override with no `forms` applies to
+  every form that shows its family, as an override of a declared key applies to every form that
+  shows the key. `seal.ts` compares the form's keys with the declaration's key (`attributeValues.*`),
+  not with the member key. This is how `check:admin-forms` already reads a slot anchored on a member
+  (`field-slots.md` §6) (R-35.2).
+- **D-300.85** *(architect ruling, raised by WP-P7)*: A member's `position` orders it among the
+  members of its own family, and does nothing else.
+  - **What is admitted.** `before` or `after` naming another member of the same family. The seal and
+    the operator `set` refuse a member `position` that names a `section` (`unknown-section`), or
+    that anchors on a declared key, on a member of another family, or on itself (`unknown-field`). A
+    declared key anchored on a member is refused as before (`unknown-field`). Neither checks that
+    the member exists, because members are data (FR-123).
+  - **What is served.** The server chooses the position in force as it does for a declared key: the
+    operator's when its row names a sibling, sorting as module `custom_fields`, and otherwise the
+    code override's, with its module. A stored row whose member position cannot be honoured is
+    dropped from the served position (`position-fallback`).
+  - **Where it is applied.** In the consumer, which alone knows the live members. It calls the
+    contracts' `applyFieldMoves` once, over one section holding the live members in the host's base
+    order, with the served positions as moves. The admin kit's `declaredFamilyMembers` does this, so
+    there is no second copy of §5 step 1 (D-300.14). `applyFieldMoves` ignores a move whose key or
+    anchor is not live, and the consumer reports it (D-300.86).
+  - **Slots.** An operator row on a slot may anchor on a member of a family the form shows, as a
+    code slot may (`field-slots.md` §6). The slot is placed around the family's item. On
+    `product.edit`, D-300.82 then moves it after the last Details field.
+  - **The editor.** The base order is the order of `data.attributes`, which is the attribute set's
+    order. Members never leave the Attributes tab (R-35.3).
+- **D-300.86** *(architect ruling, raised by WP-P7)*: "No longer exists" is judged against every
+  live attribute definition, not against the product's attribute set.
+  - **Dormant, not missing.** A member whose attribute exists but is not in this product's set is
+    dormant on that product. Nothing is rendered for it and no notice is shown. A member override is
+    per attribute, and most products do not carry most attributes.
+  - **The editor.** A member is live on the product when its key is in `data.attributes`. For each
+    member key that a served entry names, as its target or its anchor, and that is not live, the
+    editor asks `GET /api/v1/admin/catalog/attributes/:idOrKey` once per editor session. A `404`
+    means the attribute no longer exists. Any other failure means "unknown", which gives no notice.
+    No request is made when every named member is live.
+  - **The operator screen.** The owner of a field set may register a source of the live members of
+    each family it declares (`FieldSetRegistration.familyMembers`, beside its writers). `catalog`
+    registers one for `attributeValues.*`, which reads the keys of the attribute definitions.
+    `FormLayoutRegistry.liveFamilyMembers(formId)` asks it only when the form has a row on a member,
+    and `layoutForm` takes the answer as an optional third argument.
+    - A member row whose member is not live is `orphaned`.
+    - A member row anchored on a member that is not live carries `position-fallback`.
+    - With no source, or when the source fails (logged, fail-open), member rows are judged as before.
+  - **Not in the effective forms.** They do not judge existence, so their memo key is unchanged
+    (R-35.4).
+- **D-300.87** *(architect ruling, raised by WP-P7)*: The editor reports ignored members in the
+  existing per-tab notice (`product-form-layout-notice`), and the Attributes tab now mounts it.
+  - On the Attributes tab it adds one line per member override whose attribute no longer exists,
+    and one line per member whose anchor no longer exists, under their own lead sentence.
+  - It also lists the family's own item when a `position` moved it to another tab (D-300.82).
+  - Each tab still shows at most one notice (R-35.5).
+- **D-300.88** *(architect ruling, raised by WP-P7)*: WP-P7 is two merge requests, in this order.
+  - **WP-P7a (presentation; T065 to T065e, T066)**: D-300.83 to D-300.87, D-300.89's label and
+    help, and the adoption of `ProductAttributesTab.tsx`.
+  - **WP-P7b (server rules; T113, T113a)**: `changedAttributeKeys`, the language-map projection, the
+    widening of `attributeValues.*` to `validation`, D-300.89's refusal, and `members[].validation`
+    served from the member's present contributions.
+  - Plan row 7's "`product.attribute_values.rename_key` writer" is withdrawn: D-300.50 keeps
+    `renameValueKey` a `foreign` ledger entry (R-35.6).
+- **D-300.89** *(architect ruling, raised by WP-P7)*: The family's own key takes `label`, `help`
+  and `position` as a whole-section composite does under D-300.81.
+  - **Label and help.** On `attributeValues.*` they are the attribute grid's heading and its
+    one-line description. With neither set, nothing is rendered for them, so FR-125's snapshot holds.
+  - **No cascade.** They do not apply to members. Each member's label is its attribute
+    definition's, unless a member override sets one.
+  - **Validation (WP-P7b).** Once the family accepts `validation`, the seal refuses an override
+    whose target is the family's own key and that sets `validation` (`override-not-accepted`, with
+    the remedy "target `attributeValues.<code>`"). Members' types are data, and the field-rule
+    check reads a value only at the key a rule names. No projection has a value at
+    `attributeValues.*`, so a family-wide bound would bind nothing, and a family-wide `required`
+    would refuse every create (R-35.7).
+
 ### Field-set rules architect ruling *(D-300.90, 2026-12-02, raised by issue #2115)*
 
 This does not change an owner answer, so it needs none. The reasoning and the rejected alternatives
@@ -1333,6 +1428,10 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-123**: A family member (`attributeValues.<code>`) MAY be the target of an override or an
   anchor. Composition validates only the family. The operator screen and the editor check the member
   against the live attribute definitions, and ignore a member that no longer exists, with a notice.
+  A member is served in `forms[].members` (D-300.83) and applies to every form that shows its family
+  (D-300.84). Its `position` orders it among its siblings only (D-300.85). Existence is judged
+  against every attribute definition, and a member outside the product's set is dormant
+  (D-300.86).
 - **FR-124**: For scoped writers, bounds, `pattern`, `format` and `options` MUST apply to the value at
   every scope it is saved at. A tightened `required` MUST bind the global value only.
 - **FR-125**: An accessible-structure snapshot of the editor, taken before adoption at global,
