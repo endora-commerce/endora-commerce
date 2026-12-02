@@ -191,7 +191,7 @@ ends with a **Verification** line naming them.
 
 ## Phase 4 — Pure rules (PA)
 
-- [ ] T013 [P] [PA] `QR/src/backend/services/payer-candidates.ts` + `.test.ts`, test first.
+- [x] T013 [P] [PA] `QR/src/backend/services/payer-candidates.ts` + `.test.ts`, test first.
   Cases:
   - no tree, no link → self only (US1-2);
   - branch under a root → preset root, self as the alternative (US1-1);
@@ -201,7 +201,10 @@ ends with a **Verification** line naming them.
   - the root as buyer → self;
   - head office → region → branch: the region is never listed (US1-31, PQ-1);
   - `linked: []`, the related-payers-absent case → root and self (FR-014).
-- [ ] T014 [P] [PA] `QR/src/backend/services/recipient-eligibility.ts` + test. Cases:
+  - A linked candidate also carries the link's `addressScope`, which the FR-006 address rule
+    (contracts/payer-candidates.md §2) needs; the contract's `PayerCandidate` listed only
+    `billingAddressIds`.
+- [x] T014 [P] [PA] `QR/src/backend/services/recipient-eligibility.ts` + test. Cases:
   - a live branch member → eligible;
   - a root member with roll-up → eligible;
   - a root member without roll-up → `no_rollup`;
@@ -210,7 +213,7 @@ ends with a **Verification** line naming them.
   - blocked → `blocked`;
   - another branch → `not_member`;
   - an intermediate Organization's roll-up account → `not_member` (PQ-1).
-- [ ] T015 [P] [PA] `QR/src/backend/services/party-rules.ts` + test (data-model I-1 – I-6;
+- [x] T015 [P] [PA] `QR/src/backend/services/party-rules.ts` + test (data-model I-1 – I-6;
   research R-03, R-06). Cases:
   - an unshared draft's payer may change only when stale;
   - an open shared request: any candidate;
@@ -219,7 +222,11 @@ ends with a **Verification** line naming them.
   - a branch change only while unshared, within the payer and on the channel;
   - a contact change only in `Pending` / `Created from admin` (US1-24: `Approved` is refused);
   - draft contact: any FR-004 account; shared contact: eligible only.
-- [ ] T016 [PA] `customerUnavailability` in `QR/src/backend/services/operator-quote-sharing.ts`
+  - Exports `payerRegime`, `partyChangeRefusal(row, change, facts)` and `partyChangeEvent`. It
+    raises `RFQ_PARTY_CHANGE_NOT_ALLOWED` and `RFQ_PAYER_NOT_CANDIDATE`, which clears them from
+    the P7 red. `RFQ_PAYER_REQUIRED` (create and share, Phase 6+), `RFQ_CHANNEL_MISMATCH` (T037)
+    and `ORDER_CURRENCY_MISMATCH` (T038) stay red until their raise sites land.
+- [x] T016 [PA] `customerUnavailability` in `QR/src/backend/services/operator-quote-sharing.ts`
   delegates to `recipientEligibility`. The existing tests stay green, and `no_rollup` is added.
 
 **Verification**: `pnpm --filter @endora-commerce/mod-quote-requests exec vitest run src/backend/services/payer-candidates.test.ts src/backend/services/recipient-eligibility.test.ts src/backend/services/party-rules.test.ts src/backend/services/operator-quote-sharing.test.ts`.

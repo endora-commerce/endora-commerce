@@ -94,6 +94,21 @@ describe('customerUnavailability (research R-9, FR-027)', () => {
     expect(customerUnavailability(account({ anonymizedAt: new Date() }), ORG)).toBe('inactive');
     expect(customerUnavailability(account({ blockedAt: new Date() }), ORG)).toBe('blocked');
   });
+
+  // `specs/194-quote-request-parties/` T016 (research R-05, FR-004b) — the same rule as
+  // `recipientEligibility`: a head-office account receives a branch quote only with roll-up.
+  const ROOT = '00000000-0000-4000-8000-0000000000a0';
+
+  it('a head-office account with roll-up is available; without it → no_rollup', () => {
+    expect(customerUnavailability(account({ organizationId: ROOT, subtreeRollupEnabled: true }), ORG, ROOT)).toBeNull();
+    expect(customerUnavailability(account({ organizationId: ROOT, subtreeRollupEnabled: false }), ORG, ROOT)).toBe(
+      'no_rollup',
+    );
+  });
+
+  it('with no root named, the quote’s Organization is its own root', () => {
+    expect(customerUnavailability(account({ organizationId: ROOT, subtreeRollupEnabled: true }), ORG)).toBe('not_member');
+  });
 });
 
 describe('applyShare (research R-4, R-5, R-10)', () => {
