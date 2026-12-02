@@ -422,3 +422,6 @@ Range `ba325b30f8..033367d36a` (the originating plan was measured at `ba325b30f8
 ```bash
 git fetch origin && git log 033367d36a..origin/master --oneline -- packages/modules/quote_requests packages/modules/related_payers packages/modules/carts packages/modules/organizations/src packages/modules/orders/src/backend/services/order-service.ts packages/contracts/src/quote-requests.ts packages/contracts/src/related-payers.ts packages/contracts/src/organizations.ts
 ```
+
+**T001 re-run, 2026-12-02**: after `git fetch origin`, `origin/master` is still `033367d36a`.
+The command prints nothing: no drift, no rebase.

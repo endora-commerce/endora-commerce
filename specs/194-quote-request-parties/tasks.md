@@ -57,12 +57,14 @@ ends with a **Verification** line naming them.
 
 ## Phase 1 — Setup and gates (PA)
 
-- [ ] T001 [PA] Worktree. Already done: `~/dev/endora/wt-quote-request-parties`, branch
+- [x] T001 [PA] Worktree. Already done: `~/dev/endora/wt-quote-request-parties`, branch
   `feat/194-quote-request-parties` off `origin/master` `033367d36a`, number 194 checked free,
   `scripts/setup-worktree.sh` run.
   - Left for the builder: run `pnpm run build:packages`.
   - Re-run the drift command of research R-14 and record the result in research R-14. Rebase if
     it prints anything.
+  - Done 2026-12-02: `pnpm run build:packages` exit 0; drift command printed nothing
+    (`origin/master` still `033367d36a`), recorded in research R-14.
 - [x] T002 [P] [PA] Add the dated amendment line under FR-027 in
   `specs/192-quote-request-draft-share/spec.md` (contracts/admin-api.md §12; spec § *Amendment of
   192*). Done in `7d6797b364`.
