@@ -328,7 +328,7 @@ Where and how:
   default mode, `--print-publish-scope` and `--publish-registry` are unchanged; a new
   `--contract-base <ref>` overrides the base, and alone runs only the comparison (local runs, T104,
   T106).
-- **Base**: the highest `v*` tag reachable from HEAD (`git describe --tags --abbrev=0 --match
+- **Base**: the nearest `v*` tag reachable from HEAD (`git describe --tags --abbrev=0 --match
   'v[0-9]*'`); unresolvable, an empty population on either side, or a probe that compiled nothing →
   exit 2, inside the analysis.
 - **Compatibility**: a generated probe imports base and HEAD declarations under two names and asserts
@@ -1737,3 +1737,76 @@ no parity the factories do not already give.
 2. `category.update`'s entry does not name changed custom fields: a values-only write records
    `before` = `after`. File an issue to add `changedCustomFields` (the sorted keys, `audit-state.md`
    list 1, R-8) to its state on both paths. It is additive, so it is not a breaking change.
+
+## R-24 US2 (the contract-surface comparison, #1820): decisions while building it (2026-12-02)
+
+### R-24.1 A container binding several interfaces
+
+**Decision (architect, 2026-12-02).** One registration may implement several published interfaces
+(`pricingService` binds six). `port:<containerName>` stays frozen on the **name**; the interfaces it
+binds are a separate additive-only set, `port:<containerName>#interfaces` (gaining one is compatible,
+losing one is `additive-contract-narrowed`). A method two bound interfaces both declare is one entry,
+and every declaration is compared with its namesake on the other side. `contract-surface.md` gains the
+*Interfaces a container binds* row.
+
+**Rejected.** *The interface set as the frozen value* — it would report an aggregate gaining an
+interface as a frozen change, which the rule never meant. *Comparing through the first declaration
+only* — a different signature in the second would pass unchecked.
+
+### R-24.2 The grammar stays strict
+
+**Decision (architect, 2026-12-02).** The tag is read by a machine; explanation belongs in the doc text
+above it. The two tags on surface entries that did not parse on `master` are rewritten in this change:
+`CustomerAccountMemberWritePort.attachToOrganization` (`…instead, which provisions…`) and
+`InvoicePdfPort.renderMinimal` (the pre-grammar *"since issue #1341"* form), both `since 0.114.0`,
+since no release has shipped a parseable marker on either. `contract-surface.md` no longer says the
+old-form tags are never on a surface entry.
+
+### R-24.3 The #2067 widenings — D-301
+
+**Ruling (owner, 2026-12-02, D-301).** Measured against `v0.113.0`, the comparison found six
+`contract-changed-without-deprecation`: `customFieldInputSurfaceSchema` gained `'organization.account'`
+(#2067), so the `customerInput` of the definitions returned by
+`CustomFieldDefinitionReadPort.listForEntity` / `listForEntityFresh` / `getById` and
+`CustomFieldDefinitionApplyApi.applyCreate` / `applyUpdate` / `applyRenameKey` widened. Under the `read`
+direction that is a break — an exhaustive `switch` stops compiling. They are a sanctioned break
+(D-293.7) rather than a reason to relax the rule. The owner also ruled the follow-up amendment: a value
+added to a closed set in a read position counts as additive only for a type **documented as
+extensible**, with a documented handling of an unknown value; `CustomFieldInputSurface` is marked so in
+that change, whose rule text the owner reviews before merge.
+
+### R-24.4 Placement and US11 (#1887)
+
+**Ruling (owner, 2026-12-02).** The architect's split (R-18.3 stands): #1887 makes placement the
+`order.place` Command and declares it hookable — **one** hookable action `order.place` with an
+`origin` field (`storefront` / `on_behalf` / `api_key`) in its hook data, and the three audit actions of
+today — and lands first. US11 (T097, T098, T100, T101) then adds `place` additively, deprecates
+`OrderPlacementPort.placeOrder` `since 0.114.0` (or the next release, if 0.114.0 is cut first) and
+moves `quick_order`. T099 is #1887's.
+
+### R-24.5 The aggregate-port ledger is born drained
+
+**Decision.** T042's two-way ledger was specified with one entry per host, each drained by its
+story's last task. Every story (US1, US3–US10) merged before the signal, and all eleven
+`CUSTOM_FIELD_HOST_BINDINGS` rows pass it, so `HOSTS_AWAITING_AN_AGGREGATE_PORT` ships empty and the
+drain tasks (T032, T053, T062, T069, T075, T081, T086, T091, T096) are closed by T042 rather than by
+deleting an entry.
+
+### R-24.7 The extensible-set amendment (D-302)
+
+**Ruling (owner, 2026-12-02, D-302; text drafted by the architect).** A decision separate from D-301, which sanctions the six #2067 widenings. `specs/conventions/contract-surface.md`
+§ *Closed sets a consumer reads*: a member added to a closed set in a read position is compatible only
+when the **base** release marked the type `@extensible unknown values: <handling>.`; parameters and
+`write` entries are never relaxed, a removed member is never licensed, the handling is frozen while the
+marker stays (answer (a)), and adding the marker is compatible with a changeset. The gate compiles the
+failing read and return-type assertions a second time against a base whose marked sets carry
+base ∪ HEAD members (`extended` in its line); a type-level `Widen<T>` was rejected because it cannot
+reach a set inside a resolved alias. `CustomFieldInputSurface` is marked (`not a buyer surface`). As
+`v0.113.0` does not carry the marker, the six D-301 entries stay in use until the 0.114.0 release pull
+request deletes them as spent. `MembershipChangeMode` is marked in a follow-up (answer (b)).
+
+The review of #2152 asked for three things, done in the same change: a relative `--root` is resolved;
+a ledger entry licensing a kind (not one change) is said under *Sanctioned breaks*; a new
+`@deprecated` naming a release later than the next patch, minor or major is
+`deprecation-postdated`.
+

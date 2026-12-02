@@ -291,6 +291,10 @@ jobs:
         with:
           # `changeset status` diffs against the merge base, which a shallow
           # clone does not contain. GitLab spelled this `GIT_DEPTH: 0`.
+          # And the contract-surface comparison of `check:release-intent
+          # --since` (specs/186-aggregate-ports/) measures against the highest
+          # `v*` tag reachable from HEAD, which only a full fetch brings: a
+          # shallow clone has no tag, and the check refuses with exit 2.
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:

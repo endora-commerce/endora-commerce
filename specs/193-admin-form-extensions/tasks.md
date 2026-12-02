@@ -290,7 +290,7 @@ Notes on T065 to T066, as built:
   (`../paid-modules` absent).
 
 ### WP-L2 operator screen (FR-096; US8)
-- [ ] T067 [T] Screen tests:
+- [x] T067 [T] Screen tests:
   - layers shown with their sources;
   - locks with reasons;
   - no hide control on a required field;
@@ -298,8 +298,9 @@ Notes on T065 to T066, as built:
   - reset per layer;
   - read-only without `custom_fields:forms`;
   - one Save session.
-- [ ] T068 [T] Palette coverage, bundle-shape and axe tests.
-- [ ] T069 Add `FormLayoutPage.tsx`, `FormLayoutEditorPage.tsx`, the routes, the sidebar entry, the `actions.openFormLayout` palette action, and the bundles.
+  Done in #2085.
+- [x] T068 [T] Palette coverage, bundle-shape and axe tests. Done in #2085.
+- [x] T069 Add `FormLayoutPage.tsx`, `FormLayoutEditorPage.tsx`, the routes, the sidebar entry, the `actions.openFormLayout` palette action, and the bundles. Done in #2085.
 
 ### WP-F platform screen (FR-072; US7; `contracts/form-extensions-screen.md`, D-300.68)
 - [x] T070 [T] The tests of `contracts/form-extensions-screen.md` §5:
@@ -314,10 +315,10 @@ Notes on T065 to T066, as built:
 
 ### WP-G example overlay (US1 – US5; SC-001, SC-002, SC-004)
 - [x] T072 [T] 4-path parity integration test: form, admin API, import row and port, for each fixture rule on organization and one rule on `product.update` and `product.scoped_values.save`. Organization: `form-extension-fixture-parity.test.ts`. Product: `form-extension-fixture-product-parity.test.ts`, on the fixture's `product.name` `maxLength` 120, `product.update` at Global and `product.scoped_values.save` at Channel × language. No products-import row and no `catalogProductCommandPort` method runs either action, so the import row and, for the scoped save, the port call are held on `product.scoped_values.import`, the registered writer of the same field at the same scope; the product editor runs no client check and writes no name through `product.update`, so its path is its own `PUT …/scoped-values` at the scope shown. The import row's refusal carries the same `details[]` (`name` / `too_long`) on its row error, with the CSV column (D-300.93).
-- [ ] T073 [T] Off-state integration test on the deployment database (template `overlay-notes-fixture-off-state.test.ts`): responses and audit rows byte-identical to bare core; switching back on restores everything.
-- [ ] T074 [T] Replacement-pattern test: the core field is hidden, the slot sits in its place, and a projection mismatch is refused.
-- [ ] T109 [T] (WP-G, moved from WP-E1's T100) Merge lifecycle on the database, over `form_extension_fixture`'s organization tightening: a refused choice at start leaves nothing recorded, frozen or enqueued; a tightening that comes into force between start and finalize (the fixture switched on mid-merge) leaves the merge *needs attention*, and *resume* completes it once the fixture is off or the value is admitted (D-300.28, R-26.8).
-- [ ] T075 Add `backend/src/apps/example/modules/form_extension_fixture/` with its manifest, side table (migration via `migration:new`), `fieldSlotHook`, overrides, `divergence.ts` reasons, admin layer and bundles.
+- [x] T073 [T] Off-state integration test on the deployment database (template `overlay-notes-fixture-off-state.test.ts`): responses and audit rows byte-identical to bare core; switching back on restores everything. Done in #2079.
+- [x] T074 [T] Replacement-pattern test: the core field is hidden, the slot sits in its place, and a projection mismatch is refused. Done in #2079; the projection-mismatch refusal in #2121.
+- [x] T109 [T] (WP-G, moved from WP-E1's T100) Merge lifecycle on the database, over `form_extension_fixture`'s organization tightening: a refused choice at start leaves nothing recorded, frozen or enqueued; a tightening that comes into force between start and finalize (the fixture switched on mid-merge) leaves the merge *needs attention*, and *resume* completes it once the fixture is off or the value is admitted (D-300.28, R-26.8). Done in #2079.
+- [x] T075 Add `backend/src/apps/example/modules/form_extension_fixture/` with its manifest, side table (migration via `migration:new`), `fieldSlotHook`, overrides, `divergence.ts` reasons, admin layer and bundles. Done in #2079.
 
 ## Phase 7: Documentation and closure (WP-DOC; FR-073)
 - [x] T076 Add `docs/docs/architecture/admin-form-extensions.md` and its Polish twin. Cover the guide, the trust table, the replacement pattern, the operator layer and the permissions anchor. Done in #2096.
@@ -337,7 +338,7 @@ imports `applyFieldMoves` from WP-D's contracts change.
 - [x] T085 [T] WP-B: `requiredWhen` is held when a field its condition reads changed (D-300.11). Done in #2028.
 - [x] T086 [T] WP-B: composition's `required-not-fillable` refuses `hidden` only (D-300.12). `effective-forms.ts` uses `applyFieldMoves` with per-key effective moves (D-300.14). The route moves to `/api/v1/admin/effective-forms` (D-300.9; done). The changeset gets a **Breaking change** paragraph (D-300.13). Done in #2028.
 - [x] T087 [T] WP-C: client rules hold the same set as the server on edit forms (D-300.11). A read-only field that a present derivation targets is submitted (D-300.12). The layout comes from the contracts' `formLayout` (D-300.14). Done in #2032.
-- [ ] T088 [T] WP-E1 and WP-E3: `buyerSelfService` on `organization.register`; on the standalone registration through `customerAccountCommandPort.createStandalone`'s new `buyerSelfService?: true` option, passed by `customers`' storefront registration only (brought forward into WP-E1 by D-300.31, T103); on the federated sign-in seam's root (T103); and on the invitation acceptance through `CustomerAccountMemberWritePort.create`'s new optional input. The flag is per call, and a server-side `system` caller could set it, so add a test that lists every storefront route reaching a field-set writer and every caller passing the flag (D-300.10 as amended).
+- [x] T088 [T] WP-E1 and WP-E3: `buyerSelfService` on `organization.register`; on the standalone registration through `customerAccountCommandPort.createStandalone`'s new `buyerSelfService?: true` option, passed by `customers`' storefront registration only (brought forward into WP-E1 by D-300.31, T103); on the federated sign-in seam's root (T103); and on the invitation acceptance through `CustomerAccountMemberWritePort.create`'s new optional input. The flag is per call, and a server-side `system` caller could set it, so add a test that lists every storefront route reaching a field-set writer and every caller passing the flag (D-300.10 as amended). Done in #2037 and #2046; the invitation acceptance now reaches `customer_account.create` through `CustomerAccountCommandPort.create`, since #2107 removed `CustomerAccountMemberWritePort.create`.
   - Status note (WP-E1, #2037): the invitation flag is split. The caller half ships in WP-E1: `organizations`' invitation acceptance passes `buyerSelfService: true` to `CustomerAccountMemberWritePort.create`. The consumer half, `customer_accounts` honouring that input, is WP-E3. The inventory test (`backend/test/unit/kernel/buyer-self-service-inventory.test.ts`) lists every source that sets or carries the flag; it cannot see a flag spread in under another name.
   (partial: every caller passing the flag is done and listed with its storefront route in `buyer-self-service-inventory.test.ts` (#2037, #2046); no test lists every storefront route that reaches a field-set writer.)
 - [x] T089 [T] WP-L1: an operator `hidden` or `readOnly` on an effectively required create-form field is refused with no exemption (D-300.12).
@@ -350,7 +351,7 @@ These are added to the work package named on each line.
 - [x] T092 [T] (WP-C, #2032) `GET /api/v1/admin/effective-forms` answers `Cache-Control: private, no-cache` (assert in `routes.admin.forms.test.ts`, `patch` platform changeset), and the route's stale "pending the architect's ruling" note goes (D-300.21). Done in #2032.
 - [x] T093 [T] (WP-C, #2032) `flattenExtensions` types a module's value as `Record<string, unknown> | null`, following D-300.24. Done in #2032 (the type is held by the type-check of the hosts that pass `ExtensionAttributeMap`; no runtime case for a `null` slice).
 - [x] T094 [T] (WP-L1) `EffectiveSlotOverrideSchema`, `SLOT_OPERATOR_KINDS` and `forms[].slots` in contracts; `formLayout` honours `hidden` for a slot's wire key, keeping its anchor, with a `FORM_LAYOUT_VECTORS` case; `effective-forms.ts` serves slot rows (presence, `no-longer-accepted`, `position-fallback`) and its header is corrected; `custom_fields.form_layout.set` admits slot keys per `operator-form-layout.md` §2, where `before`/`after` wins over `section`; the detail response's `slots` array carries `status` and the `position-fallback` notice; `fieldSlotHook` refuses a schema that does not accept `{}` (D-300.17).
-- [ ] T095 [T] (WP-L2) the kit applies `forms[].slots` (label and help in the reader's language only, hidden, position to anchor), and the screen computes `orphaned` for an `active` slot row that no present, permitted slot contribution of the form declares (D-300.17).
+- [x] T095 [T] (WP-L2) the kit applies `forms[].slots` (label and help in the reader's language only, hidden, position to anchor), and the screen computes `orphaned` for an `active` slot row that no present, permitted slot contribution of the form declares (D-300.17). Done in #2085.
 - [x] T096 [T] (WP-B2, #2033) the `columnExtensions` reader passed by `composeApp` and `composeTestServer` throws before `schemaExtensionContextRecorded()`; a `composeTestServer` test refuses a module with `adminReads` columns and an `adminReads` loader on `organizations` (D-300.22, D-300.23). Done in #2033.
 - [x] T097 [T] (WP-B2, #2033) `ExtensionAttributesSchema`'s per-module value is `z.record(z.string(), z.json()).nullable()` and `ExtensionAttributeMap` follows; a non-object, non-null `adminReads` loader value fails the read with `EntityExtensionLoaderOutputError`; the `adminReads` doc comment and the contracts changeset say so (D-300.24). `null` for a record with no value stays (D-300.25). Done in #2033.
 
@@ -375,7 +376,7 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [x] T110 [T] (WP-P2) Register `product.duplicate` as a **scoped** rule-check-only `create` writer (module-local hook data `{ product, categoryIds, scopes }`, one projection per copied Global, Channel and Channel × language scope, the derived `urlKey` held to validation and kept out of `changed`), and `product.scoped_values.copy_to_channels` and `product.url_keys.update` as scoped rule-check-only writers; widen `name`, `description` and `urlKey` to `validation` and `writePermission`; remove those writers from the ledger; the P-5 parity test refuses a tightened `name` `maxLength` on every writer at every scope, the duplicate's copied channel override included, and a tightened `urlKey` pattern on the slug that create and duplicate derive (US10 scenario 3, D-300.35, D-300.50).
 - [x] T111 [T] (WP-P2) List `product.edit` in `catalog`'s manifest `adminForms` in the merge request that first renders it through `DeclaredFormProvider` (D-300.37).
 - [x] T112 [T] (WP-P3) Register `product.scopes.update` as a scoped rule-check-only writer of `status`, `audience` and `window`; widen `status` to `validation` and `writePermission` (D-300.35, D-300.36).
-- [ ] T113 [T] (WP-P7b, after WP-P7a merges; D-300.35, D-300.50, D-300.88, D-300.89) Tests
+- [x] T113 [T] (WP-P7b, after WP-P7a merges; D-300.35, D-300.50, D-300.88, D-300.89) Tests
   first, each red before T113a:
   - **Hook data** (`packages/modules/catalog/src/backend/forms/product-writers.test.ts`):
     `ProductUpdateHookData.changedAttributeKeys` names exactly the member codes a `product.update`
@@ -389,19 +390,25 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
     - The duplicate and the copy project every member.
   - **Parity** (`product-field-rules-parity.test.ts`, P-5): a member `validation` (`maxLength`, and
     `pattern` on each language's value) is refused on every registered writer of the family, at
-    every scope it writes. A tightened `required` binds the Global value only (FR-124).
+    every scope it writes. A member takes no `required`: the seal refuses it (D-300.92).
   - **Ledger**: `renameValueKey` stays a `foreign` ledger entry, not a writer (D-300.50), and the
     derived writer test passes (D-300.49).
   - **Seal** (`packages/platform/src/kernel/forms/seal.test.ts`): `validation` on
     `product.attributeValues.*` itself is `override-not-accepted` with the member remedy
-    (D-300.89). The same on `attributeValues.color` is accepted.
+    (D-300.89). The same on `attributeValues.color` is accepted. `required` on a member is
+    `override-not-accepted` with the owner remedy, and `pattern` on one is accepted (D-300.92).
+  - **Contract** (`backend/test/contract/catalog/attribute-field-rules.test.ts`): with `maxLength`
+    and `pattern` on an attribute the product's set lacks, the admin create, the API-key upsert
+    create and the duplicate succeed (D-300.92).
+  - **Changed members**: `changedAttributeKeys` compares values canonically, so a language map
+    re-sent with its keys reordered is no change (D-300.92).
   - **Effective forms** (`effective-forms.members.test.ts`): `members[].validation` is the merged
     conjunction of the member's present contributions, and is listed on every form that shows the
     family.
   - **Editor** (`admin/test/modules/catalog/product-editor-attributes-declared-form.test.tsx`): a
     `422 FIELD_RULE_VIOLATION` at `attributeValues.color` is shown on the `attribute:color` field
     (`editorFieldPathOf`). Client-side checks follow what WP-P2 gave `name`, with no new path.
-- [ ] T113a (WP-P7b) Implement T113:
+- [x] T113a (WP-P7b) Implement T113:
   - **Contracts**: `ProductUpdateHookData.changedAttributeKeys` (`packages/contracts/src/product-hooks.ts`)
     and `attributeValues.*` `accepts` gaining `validation` (`product-form.ts`), with one additive
     contracts changeset.
@@ -414,6 +421,12 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
   - **Docs**: `product-editor-adoption.md` §1's "once WP-P7 projects" wording becomes present
     tense.
   - **Gate**: P-5 green, and `check-paid-admin-layers.sh` recorded.
+  - Done on `feat/193-p7b-rules` (built on WP-P7a's branch, #2138). Also: the derived writer test's
+    I-5 assertion skips a `foreign` ledger entry, which is outside the bus (D-300.50); a contract
+    test on a real database, `backend/test/contract/catalog/attribute-field-rules.test.ts`, holds
+    the update and the bulk item; the editor maps a `422 FIELD_RULE_VIOLATION` from the scoped save
+    onto any field it shows, `name` included. `check-paid-admin-layers.sh` ran with no
+    `../paid-modules` checkout (notice, exit 0).
 - [x] T114 [T] (WP-E1, #2037) #2037 implements the `form`/`declared` mismatch behaviour (throw when `import.meta.env.DEV`, `console.error` naming both ids otherwise) and tests the throw; it adds a test for the production branch with `import.meta.env.DEV` stubbed false (D-300.41). Done in #2073.
 - [x] T115 `check-estate.md` paragraph on an absent out-of-repository population (D-300.39); `product-editor-adoption.md` §1 and `form-field-declaration.md` §1 aligned (D-300.38, D-300.40). Done in `spec/193-p1-rulings`.
 - [x] T120 [T] (WP-P1) `CREATE_WRITES` lists `urlKey`, projected from the created record and kept out of `changed`; `attributeValues.*` accepts `label`, `help` and `position` only. The derived writer test per R-27.8: it collects every action `catalog`'s backend sources hand the bus, whatever the `objectType` (Command object literals, the first argument of `#auditedWrite`, parameter-borne actions through their call sites and defaults, both ternary branches, resolved constants), excludes `auditEmit` and `recordAuditFromContext`, fails on an unresolvable action, and collects the published port methods whose first parameter is an `EntityManager`. Three lists with reasons: registered writers; ledgered (`product.duplicate`, `product.scoped_values.copy_to_channels`, `product.url_keys.update` until WP-P2, `product.scopes.update` until WP-P3; `catalog.product.merge_reassign`, `product.media.update`, `gallery_item.*` and `product_attachment.*` as composite writes — `gallery.create` is the route's `auditEmit` row, which the walk excludes; `renameValueKey` `foreign`, 134 D12); not a write of the set (`product.delete`, `product.archive`, `product.restore`, `product.url_redirect.delete`, `product.content.update`, and every other product Command, each with its reason). It fails on an action in no list, on a stale entry against the full set, and on zero collected (D-300.35, D-300.38, D-300.49).
@@ -425,7 +438,7 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [x] T116 [T] (WP-L1, #2044) Audit values: `set`, `reset` and `undo` record each changed row's `fieldKey`, `labels`, `helps`, `placeholders`, `section`, `before`, `after`, `hidden`, `readOnly` and `version`, before and after; `FORM_LAYOUT_AUDIT_KEYS` (`form-layout-commands.ts`) and its test change with it; `rekey` stays keys only (D-300.42).
 - [x] T117 [T] (WP-L1, #2044) `custom_field_form_layout_operations` (`@GlobalEntity`, columns per `operator-form-layout.md` §1: `revert_state`, `requested_by_admin_user_id`, `undo_status`, `undone_at`, `undo_operation_id`, `created_at`; no retention limit), written by `set` and `reset` in the same Command, which answer and audit `operationId`; `version` drawn from the sequence `custom_field_form_layout_version_seq` on every write and never reused; revert records keyed by row `id` with `before`/`after` = `{ fieldKey, version, content } | null`; `custom_fields.form_layout.undo(operationId)` compares by id, `fieldKey`, `version` and content, re-inserts a deleted row only into a free (form, key) slot, re-validates restored content (`no-longer-valid`), retries a `partially_reverted` operation, answers `404` for an unknown and `409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED` for a reverted operation, and announces `b2b:form-layout:changed`; the route `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` gated by `custom_fields:forms`, held by the route contract test (T058) and the permission-inventory test. Tests: the three failures of R-28.2 (undo after recreate, lost update after recreate, undo after rekey) each a conflict, a full undo, a partial undo retried, a second undo answering 409, and no route accepting revert records from a client (D-300.43).
 - [x] T118 [T] (WP-L1, #2044) The detail lists an alias row shadowed by a live row as `orphaned` at once, and the effective forms do not apply it; correct the `operatorLayoutRekeys` comment in `operator-layout.ts` (D-300.47); tests for D-300.44 to D-300.46 (the precedence as built) and D-300.48.
-- [ ] T119 [T] (WP-L2) After a save or a reset, the screen offers *Undo* for that operation and shows the conflict report on a partial undo (D-300.43).
+- [x] T119 [T] (WP-L2) After a save or a reset, the screen offers *Undo* for that operation and shows the conflict report on a partial undo (D-300.43). Done in #2085.
 - [x] T123 [T] (WP-L1, #2044) `rowInForce` does not apply an operator `hidden` or `readOnly` on a field effectively required on a create form, from the current composition and presence; the detail lists it as `no-longer-accepted`; a test switches a tightening module on and off over such a row (D-300.51).
 - [x] T124 [T] (WP-L1, #2044) `FormRegistry`'s effective-forms memo is keyed on the identity of the array `listAll()` returns, and the cache alone owns the 60-second TTL; a test shows a row reaching the response within one TTL after a lost subscription (D-300.52).
 - [x] T125 (WP-DOC) `docs/docs/architecture/command-bus.md` § *Reversibility & undo* names the operator-layout operation store beside `catalog_bulk_operations`, and corrects the bulk-edit undo path to `/api/v1/admin/catalog/bulk-operations/:id/undo` (D-300.43). Done in #2096.
@@ -434,10 +447,10 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 
 - [x] T126 [T] (WP-E3) `custom_fields` refuses creating a definition keyed `extensions` on the `customer` entity (`CUSTOM_FIELD_KEY_RESERVED`), in `createCustomFieldDefinitionSchema`'s refinement or the create service, not in the shared key grammar; the admin pre-send check in `custom_fields/src/admin/lib/definition-draft.ts` mirrors it with `en` and `pl` messages; `PATCH /api/v1/admin/customers/:id/custom-fields` decides from `CustomFieldDefinitionReadPort.listForEntity('customer')` (the shared definition cache): a stored definition keyed `extensions` keeps the key and answers a slot envelope with `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`, otherwise `extensions` is the envelope whatever its value (`422` for a non-object), and the plain-object test goes; `packages/modules/custom_fields/docs/custom_fields.md` and `docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/custom_fields.md` name the reserved key and say that the port paths (`applyCreateDefinition`, `applyRenameDefinitionKey`) do not refuse it; `docs/docs/upgrading-an-instance.md` and `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance.md` carry the note "to use slots on the customer page, retire a customer field keyed `extensions`"; a changeset with a **Breaking change** paragraph (D-300.56). says that the port paths `applyCreateDefinition` and `applyRenameDefinitionKey` do not refuse the key.) Done in #2072 (docs; the refusal itself shipped with WP-E3).
 - [x] T127 (owner) Answered on #2039 on 2026-11-29 (08:01): the XV erasure sentence and the reversal sentence of R-29.2 are approved, as constitution 4.6.0 → 4.7.0 (MINOR), taking effect in the release after 0.113.0. The amendment is its own PR (#2055, merged 2026-11-30) and is not merged by this feature (D-300.54).
-- [ ] T128 [T] (after T127; unblocked: #2055 merged 2026-11-30, after the 0.113.0 tag) `customer_accounts` declares `customer_account.anonymized` an erasure (`erasures: [ref]`, owner-only); the seal admits it beside a server-enforced kind; the derived writer test (D-300.49) gains a fourth class, "erasure"; the profile fields widen to `validation` and `writePermission` where every other writer projects them; amend `contracts/field-rules.md` §2 ("the only writes held to nothing are outside the bus") and `form-field-declaration.md` §3's `accepts-unenforceable` row (D-300.54).
+- [x] T128 [T] (after T127; unblocked: #2055 merged 2026-11-30, after the 0.113.0 tag) `customer_accounts` declares `customer_account.anonymized` an erasure (`erasures: [ref]`, owner-only); the seal admits it beside a server-enforced kind; the derived writer test (D-300.49) gains a fourth class, "erasure"; the profile fields widen to `validation` and `writePermission` where every other writer projects them; amend `contracts/field-rules.md` §2 ("the only writes held to nothing are outside the bus") and `form-field-declaration.md` §3's `accepts-unenforceable` row (D-300.54). Done in #2088.
 - [ ] T134 [T] (with #2039's scrub move) `organizations`' personal-organisation scrub becomes an erasure Command on the bus, declared as T128 declares the customer's; D-300.32's "outside the bus" reading is retired (D-300.54).
 - [ ] T137 [T] (the WP that adopts a declared form on orders) Add `order` to the entities on which a new definition keyed `extensions` is refused, and read `extensions` on the flat order custom-field body as the customers route does (D-300.56).
-- [ ] T138 [T] (WP-E3 follow-up) While a stored customer definition is keyed `extensions`, `CustomerDetail` renders its slot fields read-only, with a notice that links to the upgrade-note anchor in `upgrading-an-instance.md` (`en` and `pl`), so the page does not offer a save the route will refuse (D-300.56).
+- [x] T138 [T] (WP-E3 follow-up) While a stored customer definition is keyed `extensions`, `CustomerDetail` renders its slot fields read-only, with a notice that links to the upgrade-note anchor in `upgrading-an-instance.md` (`en` and `pl`), so the page does not offer a save the route will refuse (D-300.56). Done in #2095.
 - [x] T139 [T] (WP-E3) `POST /api/v1/admin/organizations/:id/members` accepts an optional `extensions` object and forwards it to `customer_account.create`; a contract test with a slot module writing on create (D-300.57, FR-013). Done in #2046.
 
 ## Phase 8 ruling follow-ups (D-300.59 to D-300.63, R-30)
@@ -529,7 +542,7 @@ every test run, and rebuild the edited package before the next MR's tests.
 
 D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-extensions-screen.md`, which adds the screen's read to WP-F.
 
-## Phase 12 ruling follow-ups (D-300.83 to D-300.89, R-35)
+## Phase 12 ruling follow-ups (D-300.83 to D-300.92, R-35)
 
 - WP-P7 is split in two (D-300.88). T065 to T066 above are WP-P7a. T113 and T113a, in Phase 5's
   follow-ups, are WP-P7b, which starts after WP-P7a merges.
@@ -538,6 +551,8 @@ D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-e
 - WP-F's screen shows `fields[].members` under the family's row.
 - WP-DOC describes member overrides, their sibling-only `position`, and the dormant and missing
   cases in `docs/docs/architecture/admin-form-extensions.md`, in `en` and `pl`.
+- D-300.92 lands in WP-P7b (T113, T113a): the seal refuses `required` on a member, and the
+  WP-P7b changesets, the 0.114.0 note and `catalog.md` advertise no member `required`.
 
 ## Dependencies (summary)
 

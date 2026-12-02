@@ -6,7 +6,7 @@
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-36); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
-D-300.82, D-300.83 to D-300.89 and D-300.93 (2026-12-02) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
 question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
@@ -771,7 +771,7 @@ R-33. The one question that went beyond the ruling, OQ-2080-1, the owner answere
   is declared and visible. Nothing is refused at run time: those writers, such as
   `organization.merge.start` and `organization.merge.finalize`, behave as before (R-33.9).
 
-### Phase 12 architect rulings *(D-300.83 to D-300.89, 2026-12-02, raised by WP-P7)*
+### Phase 12 architect rulings *(D-300.83 to D-300.92, 2026-12-02, raised by WP-P7)*
 
 None of these changes an owner answer, so none needs one. They are how FR-123 is built. The
 reasoning and the rejected alternatives are in R-35. Before them, no member override reached a
@@ -865,6 +865,24 @@ layer.
     check reads a value only at the key a rule names. No projection has a value at
     `attributeValues.*`, so a family-wide bound would bind nothing, and a family-wide `required`
     would refuse every create (R-35.7).
+- **D-300.92** *(architect ruling, raised by the WP-P7b review, PR #2153)*: A family member's
+  `validation` takes no `required`. The seal refuses an override whose target is a member
+  (`attributeValues.<code>`) and whose `validation` sets `required`, with `override-not-accepted`
+  and the remedy "make the member required where its owner keeps that, for an attribute its
+  Required setting on the attribute set". `minLength`, `maxLength`, `pattern` and `format` are
+  accepted as before.
+  - **Why.** Whether a member applies to a record is data. A product whose attribute set lacks the
+    attribute projects the member as absent, and a create holds every rule in force (D-300.11), so
+    a member `required` would refuse every create, API-key upsert and duplicate of such a product,
+    and the editor cannot add the key (`ATTRIBUTE_VALUE_REJECTED`). The owner already binds
+    set-scoped presence through the attribute's Required flag.
+  - **Rejected.** *A per-member applicability predicate or an out-of-set mark on the projection*:
+    it duplicates the attribute's Required flag, needs the set's codes in the hook data, and adds a
+    platform projection field for one owner.
+  - **Changed members.** `changedAttributeKeys` compares values canonically, so key order is no
+    change. A changed member is held across all its languages: the member is one key (D-300.35).
+  - **Types.** A length or pattern bound binds text values only; a number, boolean or date member
+    is never held to one. This is documented, not warned at the seal: attribute types are data.
 
 ### T072 architect ruling *(D-300.93, 2026-12-02, raised by T072)*
 
