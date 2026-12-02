@@ -25,6 +25,7 @@ import {
   registerPolicyPointAdminRoutes,
   registerCommandOutboxAdminRoutes,
   registerEffectiveFormsRoutes,
+  registerFormExtensionsAdminRoutes,
   registerLifecycleAdminRoutes,
   registerModulePresenceRoutes,
   type LifecycleAdminDeps,
@@ -269,6 +270,19 @@ export function registerModule(ctx: ModuleContext): void {
       registerEffectiveFormsRoutes(app, { registry, requireAdmin: cradle.requireAdmin });
       // FR-024 — every process drops its memo on an operator layout write.
       if ('redisSubscriber' in cradle) await watchFormLayoutChanges(cradle.redisSubscriber as Redis, registry, ctx.log);
+    },
+  );
+
+  ctx.ungatedRoutes(
+    'The form-extensions report (specs/193-admin-form-extensions/ FR-072, D-300.68): what every ' +
+      'composed module declares about each form, with which of those modules are switched off. ' +
+      "It reports on module presence, so gating it on a module's presence is the circle D-36 " +
+      'exists to break; who reads it is decided by platform.modules.read.',
+    (app) => {
+      const cradle = ctx.cradle<LifecycleCradle>();
+      // As the effective forms: a root that composes no form registry serves neither.
+      if (!('formRegistry' in cradle)) return;
+      registerFormExtensionsAdminRoutes(app, { registry: cradle.formRegistry as FormRegistry, requireAdmin: cradle.requireAdmin });
     },
   );
 

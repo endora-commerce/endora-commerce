@@ -322,6 +322,24 @@ function resolveShape(input: unknown, hosts: ReadonlySet<string> | null): Resolv
   if (input['adminReads'] !== undefined && typeof input['adminReads'] !== 'boolean') {
     throw new SchemaExtensionInvalidError('type-params', moduleId, null, '`adminReads` is a boolean');
   }
+  // Issue #2078 — the permission the admin reads of these columns need. It
+  // guards `?extensions=` and nothing else, so it needs the opt-in; whether a
+  // module declares the code is the seal's to judge, against the manifests.
+  const readPermission = input['readPermission'];
+  if (readPermission !== undefined) {
+    if (typeof readPermission !== 'string' || readPermission.length === 0) {
+      throw new SchemaExtensionInvalidError('type-params', moduleId, null, '`readPermission` is a permission code');
+    }
+    if (input['adminReads'] !== true) {
+      throw new SchemaExtensionInvalidError(
+        'read-permission-without-admin-reads',
+        moduleId,
+        null,
+        '`readPermission` guards the columns on the host\'s admin reads, and the declaration does not opt into ' +
+          'them; add `adminReads: true`, or drop `readPermission`',
+      );
+    }
+  }
   const columns = input['columns'];
   if (!isRecord(columns)) {
     throw new SchemaExtensionInvalidError('type', moduleId, null, '`columns` is an object of column specs');
@@ -361,6 +379,7 @@ function resolveShape(input: unknown, hosts: ReadonlySet<string> | null): Resolv
               module: moduleId,
               columns: { ...columns },
               adminReads: input['adminReads'] === true,
+              ...(readPermission === undefined ? {} : { readPermission }),
               id: `${moduleId}:${host}`,
             },
             BRAND,

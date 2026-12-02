@@ -67,8 +67,6 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
   [Zapisy, których kontrola nie obejmuje](#writes-not-held).
 - **Rzutowanie we wzorcu zastąpienia wykonywane przez platformę** jest rozstrzygnięte, ale
   niezbudowane (#2080); zob. [Wzorzec zastąpienia](#replacement-pattern).
-- **Ekran tylko do odczytu** w sekcji *Platforma*, wymieniający każdy zadeklarowany
-  formularz z jego nadpisaniami i slotami, jest wyspecyfikowany i niezbudowany.
 
 ## Jak części do siebie pasują {#how-it-fits-together}
 
@@ -145,8 +143,9 @@ sloty przy każdym punkcie zaczepienia według wagi, identyfikatora modułu i kl
 tym samym punkcie zaczepienia, pozycji i wadze są porządkowane tą regułą rozstrzygania i zgłaszane
 jako ostrzeżenie `ambiguous-slot-order`. Slot może zaczepić się o klucz rdzenia, sekcję albo slot
 własnego modułu, nigdy o slot innego modułu. `requiredPermission` ukrywa slot przed
-administratorem, który tego uprawnienia nie ma; `visibleWhen` pokazuje go tylko, gdy warunek jest
-spełniony.
+administratorem, który tego uprawnienia nie ma, podobnie jak `readPermission`, czyli kod, pod
+którym udostępniane są odczyty panelu twojego modułu; `visibleWhen` pokazuje go tylko, gdy warunek
+jest spełniony.
 
 **Część serwerowa** to hook `beforeCommit` na zapisujących gospodarza, który platforma buduje za
 ciebie funkcją `fieldSlotHook` (`@endora-commerce/platform/kernel`):
@@ -613,8 +612,18 @@ zapisu**.
 - **Klucze API i system.** Powiązany klucz API, który zmienia pole z uprawnieniem zapisu, jest
   odrzucany, bo jego zakresy nie docierają jeszcze do polecenia. System — worker, import, wywołanie
   zwrotne integracji — nie podlega uprawnieniom zapisu; zaostrzona walidacja nadal go wiąże.
-- **Odczyt nie jest ograniczany per pole.** Zestaw pól nie ma uprawnienia odczytu dla pojedynczego
-  pola; to, co administrator może odczytać, rozstrzygają trasy samego gospodarza.
+- **Odczyt wartości modułu slotu.** Pole rdzenia nie ma własnego uprawnienia odczytu; to, co
+  administrator może odczytać z rekordu, rozstrzygają trasy samego gospodarza. Wartości modułu slotu
+  można chronić: moduł, którego loader albo kolumny z `adminReads` wskazują `readPermission`, jest
+  udostępniany pod `extensions.<moduleId>` tylko administratorowi z tym uprawnieniem, a dla
+  pozostałych klucza nie ma
+  ([Ochrona odczytów uprawnieniem](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
+  Nadaj każdemu wkładowi slotu tego modułu ten sam `readPermission`, aby formularz pominął slot u
+  takiego administratora, zamiast pokazać pustą wartość, którą zapis mógłby nadpisać.
+- **Łącz `readPermission` z `writePermission`.** `readPermission` ogranicza tylko odczyt:
+  administrator bez niego nadal może zapisać slot przez API. Jeśli nikt bez kodu odczytu nie powinien
+  zmieniać wartości, nadaj slotowi ten sam kod (albo mocniejszy) jako `writePermission` i w mapie
+  `writePermissions` w `fieldSlotHook`.
 
 Kody uprawnień, których używa ten mechanizm:
 
@@ -623,6 +632,7 @@ Kody uprawnień, których używa ten mechanizm:
 | każdy zalogowany administrator, bez kodu | `GET /api/v1/admin/effective-forms` |
 | `custom_fields:read` | odczyt ekranu **Układ formularzy** i jego tras |
 | `custom_fields:forms` (*Zarządzanie układem formularzy*) | zmienianie, resetowanie i cofanie układu formularza |
+| `platform.modules.read` | odczyt ekranu **Rozszerzenia formularzy** i `GET /api/v1/admin/form-extensions` |
 | `writePermission` pola | zmienianie tego pola, każdą ścieżką zapisu |
 
 Przypisz je roli na ekranie **Role** (`/admin-roles`).
@@ -678,6 +688,23 @@ platformy: układ formularza jest taki sam dla każdej organizacji. Trasy:
 | `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | ustawienie układu wybranych pól (`422 FORM_LAYOUT_OVERRIDE_INVALID`, `409 FORM_LAYOUT_VERSION_CONFLICT`) |
 | `POST /api/v1/admin/custom-fields/forms/:formId/reset` | `custom_fields:forms` | usunięcie układu operatora wybranych pól albo całego formularza |
 | `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` | `custom_fields:forms` | cofnięcie ustawienia albo resetu (`409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`) |
+
+## Co jest zadeklarowane: ekran Rozszerzenia formularzy {#form-extensions-screen}
+
+**Rozszerzenia formularzy** (`/platform/form-extensions`, *Platforma → Rozszerzenia formularzy* w
+pasku bocznym albo *Rozszerzenia formularzy* w palecie poleceń) to raport tylko do odczytu dla
+administratora z uprawnieniem `platform.modules.read`. Wymienia każdy zadeklarowany formularz z jego
+polami, nadpisaniami deklarowanymi przez moduły i wdrożenie oraz polami slotów. Wyłączone moduły
+pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
+Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
+a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —
+[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie.
+
+Ekran czyta `GET /api/v1/admin/form-extensions` (`platform.modules.read`, kształt odpowiedzi
+`FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), rejestrowane przez moduł
+[`_lifecycle`](../module-reference/lifecycle.md). To raport, z którego nie renderuje się żaden
+formularz — jedynym źródłem renderowania pozostają efektywne formularze — i który nigdy nie czyta
+warstwy operatora (`specs/193-admin-form-extensions/` D-300.68).
 
 ## Twój raport rozbieżności {#divergence}
 

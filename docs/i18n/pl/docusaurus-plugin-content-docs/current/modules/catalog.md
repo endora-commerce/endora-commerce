@@ -607,13 +607,23 @@ Pola edytora produktu to zestaw pól `product` i formularz `product.edit` (`PROD
 `PRODUCT_FORMS.edit` w `@endora-commerce/contracts`). Wdrożenie albo inny moduł może zmienić sposób,
 w jaki formularz pokazuje pole, i zaostrzyć reguły, którym pole podlega, bez zmieniania `catalog`.
 
-Edytor przechodzi na formularz sekcja po sekcji. Dziś przez formularz renderowana jest sekcja
-**Treść** zakładki **Szczegóły** — **Nazwa**, **Klucz URL** i **Opis** — więc nadpisanie jednego z
-tych pól działa tak samo na poziomie globalnym, kanału oraz kanału i języka: nowa etykieta, tekst
-pomocy, nowa pozycja, ukryte pole (**Nazwy** nie można ukryć: produkt musi ją mieć), pole tylko do
-odczytu i pole innego modułu umieszczone obok nich. Pozostałe sekcje pokazują pola tak jak dotąd i
-na razie nie przyjmują nadpisań. Strefa `product.editor.field.after` nadal renderuje się po
-**Nazwie** i **Opisie**, z tymi samymi właściwościami.
+Edytor przechodzi na formularz sekcja po sekcji. Dziś przez formularz renderowane są cztery sekcje
+zakładki **Szczegóły**: **Tożsamość** — **Rodzaj** i **Zestaw atrybutów** — **Treść** — **Nazwa**,
+**Klucz URL** i **Opis** — **Dostępność** — **Status**, **Widoczność** i **Okres publikacji** — oraz
+**Kategorie** — **Kategorie**. Nadpisanie jednego z tych pól działa tak samo na poziomie globalnym,
+kanału oraz kanału i języka: nowa etykieta, tekst pomocy, nowa pozycja, ukryte pole (**Nazwy** i
+**Rodzaju** nie można ukryć: produkt musi je mieć), pole tylko do odczytu i pole innego modułu
+umieszczone obok nich. **Rodzaj** jest zawsze tylko do odczytu, więc przyjmuje tylko etykietę, tekst
+pomocy i pozycję. **SKU** nie jest polem formularza: tak jak dotąd jest pierwsze w sekcji
+**Tożsamość** i nie przyjmuje nadpisań. **Rodzaj**, **Zestaw atrybutów** i **Kategorie** ustawia się
+tylko na poziomie **Global**, więc na poziomie kanału albo kanału i języka pokazują wartość produktu
+tylko do odczytu, tak jak dotąd, z nową etykietą i bez tekstu pomocy. **Kategorie** tylko do odczytu
+pokazują nazwy kategorii produktu, bez drzewa kategorii. Gdy wszystkie pola sekcji **Dostępność**
+albo **Kategorie** są ukryte, sekcja nie jest pokazywana. Pozostałe sekcje pokazują pola tak jak
+dotąd i na razie nie przyjmują nadpisań. Strefa `product.editor.field.after` nadal renderuje się po
+**Nazwie**, **Opisie** i **Kategoriach**, z tymi samymi właściwościami; sekcje **Tożsamość** i
+**Dostępność**, tak jak dotąd, nie mają strefy. Ukryte pole ukrywa też swoją strefę: ukrycie
+**Kategorii** albo **Opisu** ukrywa to, co inne moduły pokazują po nim.
 
 **Nazwa**, **Klucz URL** i **Opis** przyjmują też zaostrzoną regułę — krótszą długość maksymalną,
 wzorzec, format — oraz uprawnienie potrzebne operatorowi do ich zmiany. Reguła wiąże każdy zapis
@@ -623,6 +633,16 @@ języka, oraz klucz URL, który dostaje), kopiowanie wartości do innych kanał�
 Zapis, który łamie regułę, jest odrzucany z `422 FIELD_RULE_VIOLATION` i nic nie zostaje zapisane.
 Reguła, która czyni pole wymaganym, wiąże tylko wartość globalną. O uprawnienie pyta się tylko
 osobę, która zmienia pole: zduplikowanie produktu nigdy go nie wymaga.
+
+**Status** również przyjmuje zaostrzoną regułę — mniej dozwolonych wartości, na przykład tylko
+**Nieaktywny** — oraz uprawnienie potrzebne operatorowi do jego zmiany. Reguła wiąże każdy zapis
+statusu: utworzenie i edycję produktu, zapis w edytorze, import, edycję zbiorczą, duplikowanie
+produktu oraz status kanału sprzedaży albo kanału i języka (`PATCH …/products/:id/scopes` oraz
+zbiorczą edycję statusu w kanale, która zapisuje przez niego). Zapis, który łamie regułę, jest
+odrzucany z `422 FIELD_RULE_VIOLATION` i nic z niego nie zostaje zapisane; zapis bez uprawnienia
+jest odrzucany z `403 FIELD_WRITE_FORBIDDEN`. Status ustawiony przed wprowadzeniem reguły pozostaje,
+dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują tylko nadpisania
+prezentacji, podobnie jak **Rodzaj**, **Zestaw atrybutów** i **Kategorie**.
 
 Pole innego modułu umieszczone w formularzu zapisuje jeden przycisk **Zapisz** edytora, razem z
 pozostałymi zmianami produktu. Jego wartość należy do produktu, a nie do kanału czy języka, więc

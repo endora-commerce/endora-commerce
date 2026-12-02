@@ -691,6 +691,19 @@ export function defineAdminForm<const F extends AdminFormDeclaration>(f: F): F {
  * (`override-loosens-rule`, composition); several modules' tightenings on one
  * field merge by conjunction.
  */
+/** ECMAScript source, compiled with the `u` flag on both ends. */
+const patternSource = z
+  .string()
+  .max(256)
+  .refine((source) => {
+    try {
+      new RegExp(source, 'u');
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'The pattern does not compile as an ECMAScript regular expression with the u flag.');
+
 export const FieldValidationTighteningSchema = z.strictObject({
   required: z.literal(true).optional(),
   minLength: z.number().int().nonnegative().optional(),
@@ -698,18 +711,7 @@ export const FieldValidationTighteningSchema = z.strictObject({
   min: z.number().optional(),
   max: z.number().optional(),
   /** ECMAScript source, compiled with the `u` flag on both ends. */
-  pattern: z
-    .string()
-    .max(256)
-    .refine((source) => {
-      try {
-        new RegExp(source, 'u');
-        return true;
-      } catch {
-        return false;
-      }
-    }, 'The pattern does not compile as an ECMAScript regular expression with the u flag.')
-    .optional(),
+  pattern: patternSource.optional(),
   options: z.array(z.string().min(1)).min(1).readonly().optional(),
   /** A {@link FIELD_FORMATS} id or a module format; usually implied by a control. */
   format: z.string().optional(),
@@ -910,6 +912,14 @@ export const AdminFieldContributionSchema = z.object({
   requiredPermission: PermissionRequirementSchema.optional(),
   /** Enforced by the platform's `fieldSlotHook`. */
   writePermission: permissionCode.optional(),
+  /**
+   * The `readPermission` the module's `adminReads` declaration names on the
+   * host (issue #2078): the platform omits the module's `extensions` key for an
+   * actor who lacks it, so the kit does not render the slot for that operator —
+   * an empty slot a save could overwrite the stored value from. Name the same
+   * code as the backend declaration.
+   */
+  readPermission: permissionCode.optional(),
   /** Shown only when true; same vocabulary as overrides. */
   visibleWhen: FieldConditionSchema.optional(),
 });
@@ -998,6 +1008,33 @@ export const EffectiveTextSchema = z.discriminatedUnion('source', [
 ]);
 export type EffectiveText = z.infer<typeof EffectiveTextSchema>;
 
+/**
+ * A field's tightenings merged across the present modules, by conjunction
+ * (`field-rules.md` §1, issue #2030): the bounds and options as one value
+ * each, and every pattern and every format as a list. A value holds only when
+ * it matches **each** pattern, tested on its own and anywhere in the value,
+ * and passes **each** format — as the server's field-rule check tests them.
+ */
+export const EffectiveValidationSchema = FieldValidationTighteningSchema.extend({
+  /** Every present module's pattern, in module order; each held on its own. Absent: none. */
+  patterns: z.array(patternSource).min(1).readonly().optional(),
+  /** Every present module's format, in module order, without repeats; each held. Absent: none. */
+  formats: z.array(z.string()).min(1).readonly().optional(),
+  /**
+   * The one pattern, when exactly one module set one; absent otherwise.
+   *
+   * @deprecated since 0.114.0; use {@link EffectiveValidation.patterns} instead.
+   */
+  pattern: patternSource.optional(),
+  /**
+   * The one format, when exactly one is in force; absent otherwise.
+   *
+   * @deprecated since 0.114.0; use {@link EffectiveValidation.formats} instead.
+   */
+  format: z.string().optional(),
+});
+export type EffectiveValidation = z.infer<typeof EffectiveValidationSchema>;
+
 export const EffectiveFieldSchema = z.object({
   key: z.string(),
   label: EffectiveTextSchema.optional(),
@@ -1013,7 +1050,7 @@ export const EffectiveFieldSchema = z.object({
   control: z.string().nullable(),
   visibleWhen: FieldConditionSchema.optional(),
   /** The merged conjunction. */
-  validation: FieldValidationTighteningSchema.optional(),
+  validation: EffectiveValidationSchema.optional(),
   requiredWhen: FieldConditionSchema.optional(),
   /** Effective: the owner's or the deployment's. */
   writePermission: z.string().optional(),
@@ -1055,6 +1092,64 @@ export const EffectiveFormsResponseSchema = z.object({
   ),
 });
 export type EffectiveFormsResponse = z.infer<typeof EffectiveFormsResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Form extensions (`form-extensions-screen.md` §2) — `GET /api/v1/admin/form-extensions`
+// ---------------------------------------------------------------------------
+//
+// A declaration report for `/platform/form-extensions` (FR-072, D-300.68):
+// every sealed form, whatever its modules' presence, with what each module
+// declares on it. No form renders from it; the effective forms remain the one
+// rendering source (FR-023).
+
+/** A module's id and its live effective presence (`isPresent`), as `/command-hooks` reports it. */
+export const FormExtensionsModuleSchema = z.object({
+  module: z.string(),
+  moduleEnabled: z.boolean(),
+});
+export type FormExtensionsModule = z.infer<typeof FormExtensionsModuleSchema>;
+
+/** One module's code overrides of one field on one form. */
+export const FormExtensionsOverrideSchema = z.object({
+  module: z.string(),
+  /** The same tuple `EffectiveFieldSchema.overriddenBy` uses, held equal to `MODULE_ORIGINS`. */
+  origin: z.enum(EFFECTIVE_ORIGINS),
+  /** Presentation kinds on this form, server-enforced kinds on every form; `FIELD_OVERRIDE_KINDS` order. */
+  kinds: z.array(z.enum(FIELD_OVERRIDE_KINDS)).min(1),
+  moduleEnabled: z.boolean(),
+});
+export type FormExtensionsOverride = z.infer<typeof FormExtensionsOverrideSchema>;
+
+export const FormExtensionsFieldSchema = z.object({
+  /** The live key, as the form declares it. */
+  key: z.string(),
+  /** The section the form declares it in (before any `position` override). */
+  section: z.string(),
+  type: z.enum(FIELD_VALUE_TYPES),
+  /** Required on create by core. */
+  required: z.boolean(),
+  /** The kinds the owner invites (R-8). */
+  accepts: z.array(z.enum(FIELD_OVERRIDE_KINDS)),
+  overrides: z.array(FormExtensionsOverrideSchema),
+});
+export type FormExtensionsField = z.infer<typeof FormExtensionsFieldSchema>;
+
+export const FormExtensionsFormSchema = z.object({
+  id: z.string(),
+  fieldSet: z.string(),
+  mode: z.enum(['create', 'edit']),
+  /** The field set's owner. */
+  owner: FormExtensionsModuleSchema,
+  /** The module whose manifest lists the form in `adminForms`, which renders it. */
+  declaredBy: FormExtensionsModuleSchema,
+  fields: z.array(FormExtensionsFieldSchema),
+});
+export type FormExtensionsForm = z.infer<typeof FormExtensionsFormSchema>;
+
+export const FormExtensionsResponseSchema = z.object({
+  forms: z.array(FormExtensionsFormSchema),
+});
+export type FormExtensionsResponse = z.infer<typeof FormExtensionsResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Operator layer port (`operator-form-layout.md` §1, §4)

@@ -43,6 +43,12 @@ import { PRODUCT_BULK_UPDATE_ITEM_ACTION, type ProductDuplicateHookData, type Pr
  *     duplicate (D-300.50, R-27.9);
  *   - `product.scoped_values.copy_to_channels` — one entry per target scope;
  *   - `product.url_keys.update` — one entry per key it wrote.
+ * - WP-P3 (T112, D-300.36) — `product.scopes.update`, the Availability
+ *   section's per-channel write (`PATCH …/scopes`, and per product the bulk
+ *   scoped-status edit), a scoped **rule-check-only** writer of `status`,
+ *   `audience` and `window`: one entry per scope it changes — the Global
+ *   window, each Channel, each Channel × language status. It is not hookable:
+ *   the bulk edit that runs it is reversible (D-300.8).
  *
  * `writes` lists only what the projection returns (I-5). The attribute-value
  * family is written by the global update and the bulk edit too, but
@@ -178,6 +184,8 @@ const DUPLICATE_WRITES = [...CREATE_WRITES, 'window'] as const satisfies readonl
 /** What the copy to other channels carries: a text field, or a text attribute (R21); gallery and attachment texts are composites. */
 const COPY_WRITES = ['name', 'description', ATTRIBUTE_FAMILY] as const satisfies readonly ProductFieldKey[];
 const URL_KEYS_WRITES = ['urlKey'] as const satisfies readonly ProductFieldKey[];
+/** What the scopes write changes of the set: the Channel and Channel × language status, the channel audience and window, the Global window. */
+const SCOPES_WRITES = ['status', 'audience', 'window'] as const satisfies readonly ProductFieldKey[];
 
 /** The field set's keys an update's `changedFields` names, among what this writer writes. */
 function changedOf(changedFields: readonly string[], writes: readonly string[]): string[] {
@@ -270,6 +278,8 @@ export const PRODUCT_SCOPED_VALUES_COPY_RULE_CHECK = hookableAction<ProductScope
   ['beforeCommit'],
 );
 export const PRODUCT_URL_KEYS_UPDATE_RULE_CHECK = hookableAction<ProductUrlKeysHookData>('product.url_keys.update', 'product', ['beforeCommit']);
+/** WP-P3 (T112, D-300.36): `product.scopes.update`, module-local likewise. */
+export const PRODUCT_SCOPES_UPDATE_RULE_CHECK = hookableAction<ProductScopedValuesHookData>('product.scopes.update', 'product', ['beforeCommit']);
 
 /** What `registerModule` hands `ctx.fieldSets`. */
 export const productFieldSetRegistration: FieldSetRegistration = {
@@ -309,5 +319,14 @@ export const productFieldSetRegistration: FieldSetRegistration = {
       project: scopedProjectionOf(COPY_WRITES),
     },
     { on: PRODUCT_URL_KEYS_UPDATE_RULE_CHECK, ruleCheckOnly: true, scoped: true, mode: 'update', writes: URL_KEYS_WRITES, project: urlKeysProjection },
+    // WP-P3 (T112, D-300.36): the remaining bus writer of status (and of the composites audience and window).
+    {
+      on: PRODUCT_SCOPES_UPDATE_RULE_CHECK,
+      ruleCheckOnly: true,
+      scoped: true,
+      mode: 'update',
+      writes: SCOPES_WRITES,
+      project: scopedProjectionOf(SCOPES_WRITES),
+    },
   ],
 };

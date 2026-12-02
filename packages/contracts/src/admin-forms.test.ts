@@ -12,6 +12,11 @@ import {
   FIELD_VALUE_TYPES,
   FORM_LAYOUT_CHANGED_CHANNEL,
   FieldOverrideSchema,
+  FormExtensionsFieldSchema,
+  FormExtensionsFormSchema,
+  FormExtensionsModuleSchema,
+  FormExtensionsOverrideSchema,
+  FormExtensionsResponseSchema,
   FieldSetDeclarationSchema,
   FieldValidationTighteningSchema,
   InputControlDeclarationSchema,
@@ -32,6 +37,7 @@ import {
   type FormLayoutOverrideSource,
   type SectionKeyOf,
 } from './admin-forms.js';
+import { FIELD_PATTERN_VECTORS } from './admin-forms.vectors.js';
 import type { AdminContributions } from './admin-contributions.js';
 import { MODULE_ORIGINS } from './modules.js';
 
@@ -392,6 +398,11 @@ describe('AdminFieldContributionSchema (193 T013, field-slots.md §1)', () => {
     ).toBe(true);
   });
 
+  it('carries the permission the module’s admin reads are served under (#2078)', () => {
+    const parsed = AdminFieldContributionSchema.parse({ ...slot, readPermission: 'acme_erp:read' });
+    expect(parsed.readPermission).toBe('acme_erp:read');
+  });
+
   it.each([
     ['a field anchor with a section position', { ...slot, anchor: { field: 'taxId', position: 'end' } }],
     ['a section anchor with a field position', { ...slot, anchor: { section: 'identity', position: 'after' } }],
@@ -401,6 +412,8 @@ describe('AdminFieldContributionSchema (193 T013, field-slots.md §1)', () => {
     ['a fractional weight', { ...slot, weight: 1.5 }],
     ['a missing label', { ...slot, labelKey: undefined }],
     ['an empty forms list', { ...slot, forms: [] }],
+    ['an empty readPermission (#2078)', { ...slot, readPermission: '' }],
+    ['a readPermission that is not one code (#2078)', { ...slot, readPermission: ['acme_erp:read'] }],
   ])('refuses %s', (_name, value) => {
     expect(AdminFieldContributionSchema.safeParse(value).success).toBe(false);
   });
@@ -465,6 +478,35 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveFieldSchema.safeParse({ ...field, control: undefined }).success).toBe(false);
   });
 
+  it('serves every format and every pattern as a list, beside the deprecated single keys (#2030)', () => {
+    const validation = {
+      patterns: ['^(\\d)\\1$', '^(?<a>[a-z])'],
+      formats: ['email', 'acme.corp_domain'],
+    };
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation }).success).toBe(true);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: ['^a$'], pattern: '^a$', formats: ['email'], format: 'email' } }).success).toBe(true);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: [] } }).success).toBe(false);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { formats: [] } }).success).toBe(false);
+    expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: ['('] } }).success).toBe(false);
+  });
+
+  it('every pattern vector compiles alone and answers as each pattern tested on its own (#2030)', () => {
+    for (const vector of FIELD_PATTERN_VECTORS) {
+      for (const pattern of vector.patterns) expect(EffectiveFieldSchema.safeParse({ ...field, validation: { patterns: [pattern] } }).success, pattern).toBe(true);
+      expect(vector.patterns.every((pattern) => new RegExp(pattern, 'u').test(vector.value)), vector.name).toBe(vector.expected);
+    }
+  });
+
+  it('a group name two patterns share cannot be one expression, which is why the list is served unjoined', () => {
+    const shared = FIELD_PATTERN_VECTORS.find((vector) => vector.name === 'two patterns may name a group alike')!;
+    expect(() => new RegExp(shared.patterns.map((pattern) => `(?=[\\s\\S]*?(?:${pattern}))`).join(''), 'u')).toThrow(SyntaxError);
+  });
+
+  it('keeps the lists off a declared tightening: one override states one pattern and one format', () => {
+    expect(FieldValidationTighteningSchema.safeParse({ patterns: ['^a$'] }).success).toBe(false);
+    expect(FieldValidationTighteningSchema.safeParse({ formats: ['email'] }).success).toBe(false);
+  });
+
   it('carries exactly the module origins', () => {
     for (const origin of MODULE_ORIGINS) {
       expect(EffectiveFieldSchema.safeParse({ ...field, overriddenBy: [{ module: 'a', origin, kinds: [] }] }).success, origin).toBe(true);
@@ -476,6 +518,55 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveTextSchema.safeParse({ source: 'operator', text: { en: 'A', pl: 'B' } }).success).toBe(true);
     expect(EffectiveTextSchema.safeParse({ source: 'operator', key: 'a.b' }).success).toBe(false);
     expect(EffectiveTextSchema.safeParse({ source: 'bundle', key: 'a.b' }).success).toBe(false);
+  });
+});
+
+describe('FormExtensionsResponseSchema (193 T070, form-extensions-screen.md §2)', () => {
+  const field = {
+    key: 'title',
+    section: 'main',
+    type: 'string',
+    required: true,
+    accepts: ['label', 'validation'],
+    overrides: [
+      { module: 'acme', origin: 'deployment', kinds: ['label', 'validation'], moduleEnabled: false },
+      { module: 'billing_ext', origin: 'package', kinds: ['validation'], moduleEnabled: true },
+    ],
+  };
+  const form = {
+    id: 'opportunity.edit',
+    fieldSet: 'opportunity',
+    mode: 'edit',
+    owner: { module: 'crm', moduleEnabled: false },
+    declaredBy: { module: 'crm', moduleEnabled: false },
+    fields: [field],
+  };
+
+  it('accepts a form whose owner is off, with overrides from an off and an on module', () => {
+    expect(FormExtensionsResponseSchema.safeParse({ forms: [form] }).success).toBe(true);
+    expect(FormExtensionsResponseSchema.safeParse({ forms: [] }).success).toBe(true);
+  });
+
+  it('refuses an override with no kinds, an unknown kind and an unknown origin', () => {
+    const withOverride = (override: Record<string, unknown>) => ({ ...field, overrides: [{ ...field.overrides[0], ...override }] });
+    expect(FormExtensionsFieldSchema.safeParse(withOverride({ kinds: [] })).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse(withOverride({ kinds: ['colour'] })).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse(withOverride({ origin: 'overlay' })).success).toBe(false);
+    expect(FormExtensionsOverrideSchema.safeParse({ module: 'acme', origin: 'core', kinds: ['label'] }).success).toBe(false);
+  });
+
+  it('refuses an unknown mode, type or accepted kind', () => {
+    expect(FormExtensionsFormSchema.safeParse({ ...form, mode: 'view' }).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse({ ...field, type: 'blob' }).success).toBe(false);
+    expect(FormExtensionsFieldSchema.safeParse({ ...field, accepts: ['colour'] }).success).toBe(false);
+  });
+
+  it('carries exactly the module origins and every override kind', () => {
+    for (const origin of MODULE_ORIGINS) {
+      expect(FormExtensionsOverrideSchema.safeParse({ module: 'a', origin, kinds: ['label'], moduleEnabled: true }).success, origin).toBe(true);
+    }
+    expect(FormExtensionsOverrideSchema.safeParse({ module: 'a', origin: 'core', kinds: [...FIELD_OVERRIDE_KINDS], moduleEnabled: true }).success).toBe(true);
+    expect(FormExtensionsModuleSchema.safeParse({ module: 'crm' }).success).toBe(false);
   });
 });
 

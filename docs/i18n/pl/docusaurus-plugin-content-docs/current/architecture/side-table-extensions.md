@@ -292,7 +292,17 @@ port. Twój moduł rejestruje dla gospodarza jeden **loader**, obok hooka:
 <!-- verbatim-from: backend/src/apps/example/modules/example_erp_keys/backend.ts -->
 
 ```ts
-ctx.entityExtensionLoaders([{ host: EXAMPLE_ERP_KEYS_HOST, schema: ExampleErpKeyExtensionSchema, load: loadErpKeys }]);
+ctx.entityExtensionLoaders([
+  {
+    host: EXAMPLE_ERP_KEYS_HOST,
+    schema: ExampleErpKeyExtensionSchema,
+    load: loadErpKeys,
+    // Also on the Organization admin reads (`?extensions=example_erp_keys`),
+    // and only to an admin holding this module's own read code (issue #2078).
+    adminReads: true,
+    readPermission: EXAMPLE_ERP_KEYS_PERMISSION,
+  },
+]);
 ```
 
 <!-- verbatim-from: backend/src/apps/example/modules/example_erp_keys/ports.ts -->
@@ -324,6 +334,13 @@ rekord ma wtedy `extensions: { example_erp_keys: { erpKey: 'SAP-42' } }` albo
 `{ example_erp_keys: null }`, gdy organizacja nie ma klucza. Porty odczytu dziewięciu agregatów
 (wszystkich gospodarzy powyżej poza dwiema tabelami notatek, które nie mają własnego portu odczytu)
 przyjmują `include` w metodach zwracających rekordy.
+
+Ten sam loader udostępnia też klucze w odczytach szczegółów i listy organizacji w panelu
+administracyjnym, pod `?extensions=example_erp_keys`, bo włącza je przez `adminReads: true`. Jego
+`readPermission` zostawia tam klucze tylko administratorom z `example_erp_keys:read`; pozostali nie
+dostają klucza `example_erp_keys`
+([Ochrona odczytów uprawnieniem](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
+Żadna z tych opcji nie zmienia portów odczytu.
 
 - **Jedno wywołanie na odczyt.** Loader jest wywoływany raz, z identyfikatorami wszystkich
   rekordów, które port zaraz zwróci, niezależnie od ich liczby. Bez `include` nie jest wywoływany

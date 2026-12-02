@@ -3756,6 +3756,15 @@
         }
       }
     },
+    "/api/v1/admin/form-extensions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/forms": {
       "get": {
         "responses": {
