@@ -23,6 +23,7 @@ vi.mock(
 
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { generatedListForms } from '../../helpers/generated-list-forms.js';
+import { generatedListPolicies } from '../../helpers/generated-list-policies.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registerModule as registerCatalog } from '../../../../packages/modules/catalog/src/backend/index.js';
 import { registerModule as registerInventory } from '../../../../packages/modules/inventory/src/backend/index.js';
@@ -181,6 +182,8 @@ function compose(
   // `specs/193-admin-form-extensions/` WP-E1, WP-P1 — `organizations` and `catalog` register their field sets' writers,
   // which a root with no form registry refuses; sealed against the composed module's declarations.
   const forms = generatedListForms([moduleId]);
+  // `specs/188-policy-points/` WP-B — `organizations` binds `organizations.moderation`.
+  const policies = generatedListPolicies([moduleId]);
   const composed = composeModules(
     [{ id: moduleId, version: '1.0.0', registerModule: registerModule as never }],
     {
@@ -189,6 +192,8 @@ function compose(
       log: { info: () => {}, warn: () => {}, error: () => {} },
       formRegistry: forms.registry,
       forms: forms.data,
+      policyRegistry: policies.registry,
+      policies: policies.data,
     },
   );
   return { runBootHooks: () => composed.runBootHooks(), contributed: () => contributed };
