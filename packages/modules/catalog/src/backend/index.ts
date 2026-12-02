@@ -154,7 +154,7 @@ import type {
 import { registerCatalogAssetReferences } from './services/asset-references.js';
 import { registerCatalogAuditReferences } from './services/audit-references.js';
 import { presenceAwareBulkRecorder } from './services/bulk-operation.service.js';
-import { productFieldSetRegistration } from './forms/product-field-set.js';
+import { productFieldSetRegistrationWith } from './forms/product-field-set.js';
 import {
   catalogBulkProgressReader,
   catalogPromptMutationTools,
@@ -1545,8 +1545,10 @@ export function registerModule(ctx: ModuleContext): void {
   // writers of the product field set: the four hookable actions (the scoped two
   // per saved scope) and the bulk edit's `product.bulk_update.item`, a
   // rule-check-only writer (D-300.8). Composition seals them against the
-  // manifest's `fieldSets` and `hookableActions`.
-  ctx.fieldSets([productFieldSetRegistration]);
+  // manifest's `fieldSets` and `hookableActions`. WP-P7a (D-300.86): with the
+  // attribute family's live members, read through the attribute read model, for
+  // the operator screen's detail.
+  ctx.fieldSets([productFieldSetRegistrationWith(() => lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort'))]);
 
   // `specs/192-organization-merge/` T064 — this module's part of an
   // Organization merge: the audience allow-lists name the survivor, through

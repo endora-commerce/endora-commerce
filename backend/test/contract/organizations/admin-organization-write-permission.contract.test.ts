@@ -164,6 +164,17 @@ describe('writePermission over HTTP — the composed admin_roles checker (#2103)
       expect(await patchEntries(id)).toBe(0);
     });
 
+    it('serves the guard to the admin as the organization forms’ slotPermissions, and nothing for the unguarded key (#2099)', async () => {
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/effective-forms', cookies: NON_HOLDER_SESSION });
+      expect(res.statusCode, res.body).toBe(200);
+      const forms = (res.json() as { forms: { id: string; slotPermissions?: { key: string; writePermission: string }[] }[] }).forms;
+      for (const id of ['organization.create', 'organization.edit']) {
+        const form = forms.find((candidate) => candidate.id === id);
+        expect(form, id).toBeDefined();
+        expect(form!.slotPermissions, id).toEqual([{ key: `${FIXTURE}.customerNumber`, writePermission: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION }]);
+      }
+    });
+
     it('asks nothing of a slot field without a guard: the dispatch policy is written by either', async () => {
       const id = await createOrganization(`Slot unguarded ${stamp}`);
       const res = await patchAs(NON_HOLDER_SESSION, id, { extensions: { [FIXTURE]: { dispatchPolicy: 'any-warehouse' } } });

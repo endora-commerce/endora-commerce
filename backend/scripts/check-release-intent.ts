@@ -510,7 +510,29 @@
  * scope it prints depends on the target; without it the mode judges the
  * default mode's target, public npmjs ({@link publishScopeTarget}).
  *
- * Usage: `tsx scripts/check-release-intent.ts [--root <dir>] [--since <ref>]`
+ * ## And the contract surface — `--since`, `specs/186-aggregate-ports/` (US2)
+ *
+ * After the D-212 classification, for every shape but `contained`, the mode compares
+ * the **contract surface** at `HEAD` — the types and identifiers a consumer compiles
+ * against, never D-162's *published surface* of files — with the nearest `v*`
+ * release tag reachable from `HEAD` (D-293.3, OD-4): a stable entry is removed or
+ * changed incompatibly only after a release that shipped it `@deprecated`, a frozen
+ * one never changes, an additive-only one only grows, and the one exception is a
+ * ruled break in `ledgers/contract-surface-breaks.ts` announced in both languages'
+ * upgrade notes (D-293.7). The analysis, its kinds and its limits are
+ * `lib/contract-surface.ts`; its ten findings are the `contract-*`, `deprecation-*`,
+ * `*-contract-break` members of {@link ReleaseIntentFindingKind}. `--contract-base
+ * <ref>` overrides the base; alone, it runs the comparison with no branch diff.
+ * Its refusals are exit 2 inside the analysis: no reachable `v*` tag (a shallow
+ * clone) and no override, a base that does not resolve, `--contract-base` with no
+ * value, a failed `git archive`, an empty base or `HEAD` population of any kind
+ * 186 owns, an import of either tree resolving to nothing, a probe that did not
+ * compile as a comparison or compiled no assertion, and a tree with no ledger. It
+ * prints one `contract-base=` line with its zeros and no read-size line: the
+ * record runs the default mode, which never enters it.
+ *
+ * Usage: `tsx scripts/check-release-intent.ts [--root <dir>] [--since <ref>] [--contract-base <ref>]`
+ *        `tsx scripts/check-release-intent.ts --contract-base <ref>`
  *        `tsx scripts/check-release-intent.ts --print-publish-scope [--publish-registry <url>]`
  *        `tsx scripts/check-release-intent.ts --publish-registry <url>`
  * Exit 0 = the flow can still go red; 1 = a finding; 2 = it did not read.
@@ -519,14 +541,25 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   perClassToken,
   scanCommercialVocabulary,
   type VocabularyScan,
 } from './lib/commercial-vocabulary.js';
+import {
+  compareContractSurface,
+  contractSurfaceLine,
+  materialiseContractBase,
+  readContractTree,
+  readUpgradeNotePage,
+  resolveContractBase,
+  versionOfTag,
+  type ContractSurfaceFinding,
+} from './lib/contract-surface.js';
 import { readSizeRefusal, reportReadSize, type ReadCoverage } from './lib/read-size.js';
+import type { SanctionedContractBreak } from './ledgers/contract-surface-breaks.js';
 import {
   classifyWorkspaceMembers,
   nodeWorkspaceFs,
@@ -649,7 +682,21 @@ export type ReleaseIntentFindingKind =
   | 'unattributed-package-change'
   | 'unattributed-published-change'
   | 'commercial-disclosure-in-changeset'
-  | 'stale-disclosure-clearance';
+  | 'stale-disclosure-clearance'
+  // The contract-surface comparison (`specs/186-aggregate-ports/`, D-293.3,
+  // D-293.7) — `lib/contract-surface.ts`, run inside `--since`.
+  | 'contract-removed-without-deprecation'
+  | 'contract-changed-without-deprecation'
+  | 'frozen-contract-changed'
+  | 'additive-contract-narrowed'
+  | 'deprecation-unparseable'
+  | 'deprecation-backdated'
+  | 'contract-break-malformed'
+  | 'contract-break-unannounced'
+  | 'stale-contract-break'
+  | 'spent-contract-break'
+  | 'deprecation-postdated'
+  | 'extensible-marker-unparseable';
 
 export interface ReleaseIntentFinding {
   readonly kind: ReleaseIntentFindingKind;
@@ -3337,8 +3384,110 @@ function reportPublishRegistry(repoRoot: string, registry: string): number {
   return 0;
 }
 
+/**
+ * The contract-surface comparison (`specs/186-aggregate-ports/` US2), printed.
+ * Returns the findings, or `null` when it did not read — the caller exits 2.
+ *
+ * It runs after the D-212 classification because a spent ledger entry fails only
+ * on a `release` branch, and for every shape but `contained`, which adds nothing
+ * to a base that already holds it.
+ */
+function reportContractSurface(
+  repoRoot: string,
+  contractBase: string | undefined,
+  shape: 'release' | 'vacuous' | 'ordinary',
+  ledger: ContractBreakLedger,
+): readonly ContractSurfaceFinding[] | null {
+  if ('reason' in ledger) {
+    console.error(`${PREFIX} ${ledger.reason}; refusing to report a verdict it did not measure.`);
+    return null;
+  }
+  const base = resolveContractBase(repoRoot, contractBase);
+  if ('reason' in base) {
+    console.error(`${PREFIX} ${base.reason}; refusing to report a verdict it did not measure.`);
+    return null;
+  }
+  const materialised = materialiseContractBase(repoRoot, base.ref);
+  if ('reason' in materialised) {
+    console.error(`${PREFIX} ${materialised.reason}; refusing to report a verdict it did not measure.`);
+    return null;
+  }
+  try {
+    const result = compareContractSurface({
+      repoRoot,
+      base: materialised.tree,
+      head: readContractTree(repoRoot),
+      baseTag: base.tag,
+      shape,
+      ledger: ledger.entries,
+      upgradeNote: readUpgradeNotePage(repoRoot, versionOfTag(base.tag) as string),
+    });
+    if ('reason' in result) {
+      console.error(`${PREFIX} ${result.reason}; refusing to report a verdict it did not measure.`);
+      return null;
+    }
+    console.log(contractSurfaceLine(PREFIX, base.tag, result));
+    if (result.ruled.length > 0) console.log(`${PREFIX} ruled: ${result.ruled.join(', ')}`);
+    if (result.spent.length > 0) console.log(`${PREFIX} spent: ${result.spent.join(', ')}`);
+    return result.findings;
+  } finally {
+    materialised.dispose();
+  }
+}
+
+type ContractBreakLedger =
+  | { readonly entries: Readonly<Record<string, SanctionedContractBreak>> }
+  | { readonly reason: string };
+
+/**
+ * The D-293.7 ledger **of the tree being judged** — `--root`'s
+ * `backend/scripts/ledgers/contract-surface-breaks.ts`, which in this checkout is
+ * the file beside this script. It is read from the root rather than imported,
+ * because the ledger is a statement about one repository's surface, and the
+ * release-gate suite judges fixture repositories whose ledgers say other things.
+ * A tree without one is a refusal, never an empty ledger.
+ */
+async function loadContractBreakLedger(repoRoot: string): Promise<ContractBreakLedger> {
+  const path = join(repoRoot, 'backend', 'scripts', 'ledgers', 'contract-surface-breaks.ts');
+  try {
+    const module = (await import(pathToFileURL(path).href)) as {
+      SANCTIONED_CONTRACT_BREAKS?: Readonly<Record<string, SanctionedContractBreak>>;
+    };
+    if (module.SANCTIONED_CONTRACT_BREAKS === undefined) {
+      return { reason: `\`${path}\` exports no \`SANCTIONED_CONTRACT_BREAKS\`` };
+    }
+    return { entries: module.SANCTIONED_CONTRACT_BREAKS };
+  } catch (error) {
+    return { reason: `the sanctioned-break ledger \`${path}\` could not be read: ${(error as Error).message.split('\n')[0] ?? ''}` };
+  }
+}
+
+/** `--contract-base` alone: the comparison, with no branch diff. Never used by CI. */
+function reportContractSurfaceOnly(repoRoot: string, contractBase: string, ledger: ContractBreakLedger): number {
+  const findings = reportContractSurface(repoRoot, contractBase, 'ordinary', ledger);
+  if (findings === null) return 2;
+  printContractFindings(findings);
+  return findings.length === 0 ? 0 : 1;
+}
+
+function printContractFindings(findings: readonly ContractSurfaceFinding[]): void {
+  if (findings.length === 0) return;
+  console.error(
+    '\nThe contract surface changed in a way the deprecation release does not allow ' +
+      '(`specs/conventions/contract-surface.md`):',
+  );
+  for (const finding of findings) {
+    console.error(`  - [${finding.kind}] ${finding.subject} ${finding.message}`);
+  }
+}
+
 /** The `--since` half of the CLI. Returns the process exit code. */
-function reportPublishedSurface(repoRoot: string, since: string): number {
+function reportPublishedSurface(
+  repoRoot: string,
+  since: string,
+  contractBase: string | undefined,
+  ledger: ContractBreakLedger,
+): number {
   const diff = readBranchDiff(repoRoot, since);
   if ('reason' in diff) {
     console.error(`${PREFIX} ${diff.reason}; refusing to report a verdict it did not measure.`);
@@ -3393,14 +3542,20 @@ function reportPublishedSurface(repoRoot: string, since: string): number {
     }
   }
 
-  return result.findings.length === 0 ? 0 : 1;
+  const contract = reportContractSurface(repoRoot, contractBase, result.shape, ledger);
+  if (contract === null) return 2;
+  printContractFindings(contract);
+
+  return result.findings.length === 0 && contract.length === 0 ? 0 : 1;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const rootFlag = process.argv.indexOf('--root');
   const repoRoot =
     rootFlag >= 0 && process.argv[rootFlag + 1] !== undefined
-      ? process.argv[rootFlag + 1]!
+      ? // Resolved: the contract-surface probe imports both trees by absolute path, so
+        // a relative root (`--root ..`) would resolve nothing and refuse.
+        resolve(process.argv[rootFlag + 1]!)
       : fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
 
   const registryFlag = process.argv.indexOf('--publish-registry');
@@ -3431,6 +3586,13 @@ function main(): void {
     process.exit(reportPublishRegistry(repoRoot, registryValue));
   }
 
+  const contractFlag = process.argv.indexOf('--contract-base');
+  const contractBase = contractFlag >= 0 ? process.argv[contractFlag + 1] : undefined;
+  if (contractFlag >= 0 && (contractBase === undefined || contractBase.startsWith('--'))) {
+    console.error(`${PREFIX} \`--contract-base\` needs a ref; refusing to report a verdict it did not measure.`);
+    process.exit(2);
+  }
+
   const sinceFlag = process.argv.indexOf('--since');
   if (sinceFlag >= 0) {
     const since = process.argv[sinceFlag + 1];
@@ -3438,7 +3600,11 @@ function main(): void {
       console.error(`${PREFIX} \`--since\` needs a ref; refusing to report a verdict it did not measure.`);
       process.exit(2);
     }
-    process.exit(reportPublishedSurface(repoRoot, since));
+    process.exit(reportPublishedSurface(repoRoot, since, contractBase, await loadContractBreakLedger(repoRoot)));
+  }
+
+  if (contractBase !== undefined) {
+    process.exit(reportContractSurfaceOnly(repoRoot, contractBase, await loadContractBreakLedger(repoRoot)));
   }
 
   const result = checkReleaseIntent(repoRoot, nodeWorkspaceFs(), listDirectoryFiles);
@@ -3505,5 +3671,5 @@ function main(): void {
 
 // Run as CLI only — importing this module from a test must not scan and exit.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  void main();
 }

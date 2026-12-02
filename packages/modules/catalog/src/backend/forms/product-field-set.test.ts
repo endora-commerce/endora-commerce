@@ -47,6 +47,7 @@ import {
   PRODUCT_SCOPES_UPDATE_RULE_CHECK,
   PRODUCT_URL_KEYS_UPDATE_RULE_CHECK,
   productFieldSetRegistration,
+  productFieldSetRegistrationWith,
 } from './product-field-set.js';
 
 const P1 = '00000000-0000-4000-8000-0000001930a1';
@@ -492,8 +493,9 @@ describe('the writers WP-P2 registers (T110, D-300.35, D-300.50, R-27.1)', () =>
       expect(accepts(key), key).toEqual(expect.arrayContaining(['validation', 'writePermission']));
     }
     expect(accepts('name')).not.toContain('hidden');
-    // The sections not adopted yet stay presentation only (`status` widens with Availability, below).
-    for (const key of ['attributeSetId', 'categories', 'attributeValues.*']) {
+    // The sections not adopted yet stay presentation only (`status` widens with Availability, below;
+    // the attribute family with WP-P7b, at the end).
+    for (const key of ['attributeSetId', 'categories']) {
       expect(accepts(key), key).not.toContain('validation');
     }
   });
@@ -601,5 +603,108 @@ describe('the Media section WP-P6 adopts widens nothing (T063, D-300.35, D-300.8
       const writers = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes(key as never)).map((writer) => writer.on.action);
       expect(writers, key).toEqual([]);
     }
+  });
+});
+
+describe('the attribute family’s live members (T065e, WP-P7a, D-300.86)', () => {
+  it('answers every attribute definition’s key, prefixed, read when asked and never before', async () => {
+    let reads = 0;
+    const registration = productFieldSetRegistrationWith(() => ({
+      listAll: async () => {
+        reads += 1;
+        return [{ key: 'color' }, { key: 'size' }, { key: 'description_blocks' }];
+      },
+    }));
+    expect(registration.set).toBe(productFieldSetRegistration.set);
+    expect(registration.writers).toBe(productFieldSetRegistration.writers);
+    expect(Object.keys(registration.familyMembers ?? {})).toEqual(['attributeValues.*']);
+    expect(reads).toBe(0);
+    expect(await registration.familyMembers!['attributeValues.*']!()).toEqual(['attributeValues.color', 'attributeValues.size', 'attributeValues.description_blocks']);
+    expect(reads).toBe(1);
+  });
+
+});
+
+describe('the attribute family’s server rules (T113, WP-P7b; D-300.35, D-300.88)', () => {
+  const writer = (action: string) => productFieldSetRegistration.writers.find((candidate) => candidate.on.action === action)!;
+  const FAMILY = 'attributeValues.*';
+
+  /** Stored values of every shape: a scalar, a number, a boolean, a language map, a multiselect map, a blank map. */
+  const ATTRIBUTES = {
+    material: 'Steel',
+    weight: 2.5,
+    cordless: true,
+    tagline: { 'en-US': 'Strong', 'pl-PL': 'Mocna', 'de-DE': '' },
+    features: { 'en-US': ['led', 'brake'], 'pl-PL': ['led'], 'de-DE': null },
+    blank: { 'en-US': '', 'pl-PL': null },
+  };
+  const FLAT = {
+    'attributeValues.material': 'Steel',
+    'attributeValues.weight': 2.5,
+    'attributeValues.cordless': true,
+    'attributeValues.tagline': ['Strong', 'Mocna'],
+    'attributeValues.features': ['led', 'brake', 'led'],
+    'attributeValues.blank': [],
+  };
+  const stored = (): Product => Object.assign(product(), { attributeValues: structuredClone(ATTRIBUTES) });
+
+  it('widens attributeValues.* to validation, and to nothing else (D-300.38: never hidden or read-only)', () => {
+    const accepts = PRODUCT_FIELD_SET.fields.find((field) => field.key === FAMILY)!.accepts;
+    expect([...accepts].sort()).toEqual(['help', 'label', 'position', 'validation']);
+  });
+
+  it('every writer that writes a member lists the family: the update and the bulk item too', () => {
+    const writersOfFamily = productFieldSetRegistration.writers.filter((candidate) => candidate.writes.includes(FAMILY)).map((candidate) => candidate.on.action);
+    expect(writersOfFamily.sort()).toEqual(
+      [
+        'product.create',
+        'product.update',
+        'product.scoped_values.save',
+        'product.scoped_values.import',
+        PRODUCT_BULK_UPDATE_ITEM_ACTION,
+        'product.duplicate',
+        'product.scoped_values.copy_to_channels',
+      ].sort(),
+    );
+  });
+
+  it('the create and the duplicate project a language map as one flat array of its non-empty values', () => {
+    const created = writer('product.create').project({ product: stored(), categoryIds: [] }) as { after: Record<string, unknown> };
+    expect(Object.fromEntries(Object.entries(created.after).filter(([key]) => key.startsWith('attributeValues.')))).toEqual(FLAT);
+    const [global] = writer('product.duplicate').project({ product: stored() as never, categoryIds: [], scopes: [] } satisfies ProductDuplicateHookData) as readonly FieldScopedProjection[];
+    expect(Object.fromEntries(Object.entries(global!.after).filter(([key]) => key.startsWith('attributeValues.')))).toEqual(FLAT);
+  });
+
+  for (const action of [PRODUCT.update.action, PRODUCT_BULK_UPDATE_ITEM_ACTION]) {
+    it(`${action} projects every member flat, and names as changed only the members changedAttributeKeys names`, () => {
+      const projected = writer(action).project({
+        product: stored(),
+        changedFields: ['attributeValues', 'status'],
+        changedAttributeKeys: ['features', 'tagline'],
+      }) as { after: Record<string, unknown>; changed: readonly string[] };
+      expect(projected.after).toMatchObject(FLAT);
+      expect([...projected.changed].sort()).toEqual(['attributeValues.features', 'attributeValues.tagline', 'status']);
+    });
+
+    it(`${action} names no member when changedAttributeKeys is empty`, () => {
+      const projected = writer(action).project({ product: stored(), changedFields: ['status'], changedAttributeKeys: [] }) as { changed: readonly string[] };
+      expect(projected.changed).toEqual(['status']);
+    });
+  }
+
+  it('the scoped writers, the duplicate’s copied scopes and the copy flatten a language map cell too, and drop an inherit', () => {
+    const at = { level: 'channel', channelId: CHANNEL } as const;
+    const scope: ProductScopedValuesHookScope = {
+      scope: at,
+      after: { 'attribute:tagline': { 'en-US': 'Strong', 'pl-PL': '' }, 'attribute:material': 'Stal', 'attribute:features': { inherit: true } },
+      changedFields: ['attributeValues'],
+    };
+    for (const action of [PRODUCT.scopedValuesSave.action, PRODUCT.scopedValuesImport.action, 'product.scoped_values.copy_to_channels']) {
+      const [only] = writer(action).project({ productId: P1, scopes: [scope] } satisfies ProductScopedValuesHookData) as readonly FieldScopedProjection[];
+      expect(only!.after, action).toEqual({ 'attributeValues.tagline': ['Strong'], 'attributeValues.material': 'Stal', 'attributeValues.features': undefined });
+    }
+    const scopes = duplicateHookScopes([{ attributeKey: 'tagline', channelId: CHANNEL, languageCode: null, value: { 'en-US': 'Strong', 'pl-PL': null } }], []);
+    const [, channel] = writer('product.duplicate').project({ product: stored() as never, categoryIds: [], scopes } satisfies ProductDuplicateHookData) as readonly FieldScopedProjection[];
+    expect(channel!.after['attributeValues.tagline']).toEqual(['Strong']);
   });
 });

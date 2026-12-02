@@ -33,13 +33,43 @@ the other name: one word with two meanings inside one check is read as the first
 
 | Direction | A consumer… | Compatible when |
 | --- | --- | --- |
-| `read` | reads the value | the new type is assignable to the old one (fields may be added) |
+| `read` | reads the value | the new type is assignable to the old one (fields may be added; a closed set gains a member only when the base release marked it extensible, below) |
 | `write` | supplies the value | the old type is assignable to the new one (accepted values may widen; new fields are optional) |
 | `call` | calls the method | the old parameters are assignable to the new ones, and the new return type to the old one |
 | `identity` | names the literal | the literal is unchanged |
 
 So a port method may gain an **optional** parameter or narrow what it returns, and may not gain a
 required parameter or widen its return.
+
+### Closed sets a consumer reads (owner ruling D-302, 2026-12-02)
+
+A **closed set** is an exported type alias that is a union of string literals, or a `z.infer` of an
+exported `z.enum([...])` in the same file. A consumer reading one may switch over it exhaustively, so
+under `read` a new member is a break: the switch stops compiling.
+
+**A new member is compatible in a read position only when the release measured against carried the
+type marked extensible**, in exactly this form, on the exported alias:
+
+```text
+@extensible unknown values: <what a consumer does with a value it does not know>.
+```
+
+- **Why the base, and not `HEAD`.** The marker is what tells a consumer to keep a default branch, and
+  a consumer had that warning only if a release shipped it. Adding the marker and a member in one
+  release is therefore refused by construction, as a deprecation and a removal in one release are.
+- **Only read positions are relaxed**: a `read` entry, and a method's return type. A parameter or a
+  `write` entry needs no relaxation — a value the consumer *supplies* may already widen — and a
+  removed member is a break there as before. A set a consumer must supply in full (a
+  `Record<Set, …>`, a handler per member) is not extensible at all: do not mark it.
+- **Removing a member is never licensed by the marker**; the direction rules judge it as before.
+- **The marker is a contract change of its own.** Adding it is compatible but consumer-facing: its
+  changeset names the type and the handling (`release-intent.md`). Removing it is compatible — it
+  withdraws a licence and puts nothing on a consumer. Changing the handling while the marker stays is
+  refused (`frozen-contract-changed` on `extensible:<Alias>`): a consumer implemented the old
+  handling, and the type checker cannot see that its meaning changed. It changes only through a
+  deprecation step or a ruled break.
+- **Explanation goes in the doc text above the tag**, as for `@deprecated`. A tag outside the grammar,
+  or on anything other than an exported closed set, is refused (`extensible-marker-unparseable`).
 
 ## Kinds
 
@@ -49,6 +79,7 @@ written here would be a second declaration of the same fact, and the two would d
 | Kind | Entries derived from | Tier | Direction |
 | --- | --- | --- | --- |
 | Port container name | the `Container name:` marker in `packages/contracts/src` and on a module's `./ports` subpath — the population `check:port-shape` derives | frozen | identity |
+| Interfaces a container binds | the interfaces whose marker names that container (one registration may implement several: `pricingService` binds six) | additive-only | write |
 | Port method | each method of an interface carrying that marker | stable | call |
 | Port record and input types | the types a port method's signature reaches | covered by the method's `call` comparison | — |
 | Hookable action id | the `HookableActionRef` constants exported from contracts (`action`, `objectType`; `phases`) | frozen (`action`, `objectType`); additive-only (`phases`) | identity / write |
@@ -109,8 +140,9 @@ A deprecated stable entry carries a `@deprecated` tag in exactly one of two form
 ```
 
 - **The version is the release the marker ships in**, which is the next release — never the one
-  already tagged. A marker naming a release that did not carry it claims a deprecation period that
-  never happened.
+  already tagged (`deprecation-backdated`), and never a later one: it is one of the next patch, minor
+  or major after the base (`deprecation-postdated`). A marker naming a release that did not carry it
+  claims a deprecation period that never happened, or promises one nobody scheduled.
 - **Removal in the same release as the deprecation is refused by construction**: the release the
   change is measured against did not carry the marker yet.
 - **Removing a marker** (un-deprecating) is compatible.
@@ -120,7 +152,9 @@ A deprecated stable entry carries a `@deprecated` tag in exactly one of two form
   every use of a deprecated entry as a warning, which is what makes it visible a release ahead.
 
 Older `@deprecated` tags in `packages/contracts/src` written as *"Since issue #nnn"* predate this
-grammar and are not on a surface entry; leave them until their own removal.
+grammar. One that is **not** on a surface entry may stay until its own removal; one that is — a
+port method, a port, a hookable ref — is refused (`deprecation-unparseable`) and is rewritten in
+the grammar, naming the next release (the first parseable marker is the one that counts).
 
 ## Sanctioned breaks (ruling D-293.7)
 
@@ -141,15 +175,19 @@ fails, an entry matching no break fails, and an entry whose base release has shi
 the **next release pull request** — not by whichever unrelated pull request happens to be first
 after the tag. **There is no other escape** — no flag, no environment variable, no label.
 
-## What enforces it, and what does not yet
+**An entry licenses a finding kind on an id, not one particular change.** Until its base release is
+superseded, a further incompatible change of the same kind to the same entry is licensed by the same
+entry and goes unreported; a reviewer of a pull request touching a ledgered entry checks that its
+upgrade note still describes what the entry now does.
 
-- **Today**: `check:port-shape` holds the `Container name:` marker and refuses optional methods;
-  the rest of this document is held by review.
-- **Specified, not yet built**: the comparison inside `check:release-intent --since` — the surface at
-  `HEAD` against the previous `v*` release tag, run in the `release-changeset` job, with the
-  deprecation-release rule, the grammar and the sanctioned-break ledger above, and an exit 2 when the
-  base cannot be resolved or a population is empty. Its contract is
-  `specs/186-aggregate-ports/contracts/release-intent-contract-surface.md` (tasks T034–T043). When it
-  lands it gets its row in `check-inventory.md`, and this section shrinks to a pointer to that row.
-  Until then, a deprecation written in the grammar above is still the rule — the check will read the
-  markers the release before it shipped.
+## What enforces it
+
+`check:release-intent --since` (its row in `check-inventory.md`): the surface at `HEAD` against
+the nearest `v*` release tag reachable from it (`git describe`) — run in the `release-changeset` job — with the
+deprecation-release rule, the grammar, the extensible-set licence and the sanctioned-break ledger
+above, derived for the rows
+`specs/186-aggregate-ports/` owns (ports, their interfaces and methods, hookable action ids, their
+phases, hook and outbox data, the 186 manifest fields, the extensible host table). A sibling
+feature's rows are the rule and not yet an instrument until it adds their derivation to
+`backend/scripts/lib/contract-surface.ts`. `check:port-shape` holds the `Container name:` marker,
+refuses optional methods, and holds every custom-field host to its aggregate port.

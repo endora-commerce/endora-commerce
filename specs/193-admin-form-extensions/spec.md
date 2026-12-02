@@ -6,7 +6,7 @@
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-35); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
-D-300.82 and D-300.83 to D-300.89 (2026-12-02) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+D-300.82 and D-300.83 to D-300.92 (2026-12-02) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
 question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
@@ -631,6 +631,26 @@ alternatives are in R-31.
   `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
   recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
   configured, before it opens, so nothing can be recorded later and "none" is true there.
+- **D-300.91** *(owner ruling, 2026-12-01, issue #2099, option (b))*: A slot field has one write
+  permission and one read permission, and both are the server's. The write permission is the code
+  the slot module's `fieldSlotHook({ writePermissions })` names for the key; the platform serves it
+  to the admin as the effective forms' `forms[].slotPermissions`, and the kit renders the slot
+  read-only exactly when that list names a code the session lacks. The read permission is the
+  backend `adminReads` `readPermission` (D-300.69): in edit mode the kit renders a slot only when
+  the host read served its module's `extensions` key, as an object or `null`, and while the read
+  has not answered (`extensions` itself `null`) it renders read-only and unsubmitted; in create
+  mode the write permission alone decides. The seal refuses a key a module's `fieldSlotHook`s guard
+  on some of a field set's hooked actions and not on others (`partial-slot-write-permission`), so
+  the one served code is what every writer of the set enforces. The slot contribution's
+  `writePermission` and its #2078 `readPermission` are deprecated since 0.114.0 and ignored, still
+  parsed until their removal under `specs/conventions/contract-surface.md`, and `check:admin-forms` warns
+  `deprecated-slot-permission` on a contribution that sets either. `duplicate-slot-key` no longer
+  compares `writePermission` (D-300.15). Option (a), a check comparing the contribution's code with
+  the hook's map, was rejected: it would keep two declarations of one fact. Two behaviour changes
+  follow and are in the 0.114.0 upgrade notes: a contribution code the hook does not enforce no
+  longer greys a field out, and in edit mode a slot whose module the host read does not serve is no
+  longer shown. *(Numbered D-300.91 because D-300.80 and D-300.90 are taken by other branches of
+  this feature, #2121 and #2115.)*
 - **D-300.70** *(architect ruling, raised by WP-P5)*: A hidden product field renders no
   `product.editor.field.after` mount. The mount is the `note` of the field's `EditorField` (R-23),
   so the field takes it along when hidden, as `description` has done since WP-P2 and `categories`
@@ -751,7 +771,7 @@ R-33. The one question that went beyond the ruling, OQ-2080-1, the owner answere
   is declared and visible. Nothing is refused at run time: those writers, such as
   `organization.merge.start` and `organization.merge.finalize`, behave as before (R-33.9).
 
-### Phase 12 architect rulings *(D-300.83 to D-300.89, 2026-12-02, raised by WP-P7)*
+### Phase 12 architect rulings *(D-300.83 to D-300.92, 2026-12-02, raised by WP-P7)*
 
 None of these changes an owner answer, so none needs one. They are how FR-123 is built. The
 reasoning and the rejected alternatives are in R-35. Before them, no member override reached a
@@ -812,7 +832,7 @@ layer.
   - **The operator screen.** The owner of a field set may register a source of the live members of
     each family it declares (`FieldSetRegistration.familyMembers`, beside its writers). `catalog`
     registers one for `attributeValues.*`, which reads the keys of the attribute definitions.
-    `FormLayoutRegistry.liveFamilyMembers(formId)` asks it only when the form has a row on a member,
+    `FormLayoutRegistry.liveFamilyMembers(formId, rows)` (optional; it reads only `rows` on `formId`) asks it only when the form has a row on a member,
     and `layoutForm` takes the answer as an optional third argument.
     - A member row whose member is not live is `orphaned`.
     - A member row anchored on a member that is not live carries `position-fallback`.
@@ -845,6 +865,24 @@ layer.
     check reads a value only at the key a rule names. No projection has a value at
     `attributeValues.*`, so a family-wide bound would bind nothing, and a family-wide `required`
     would refuse every create (R-35.7).
+- **D-300.92** *(architect ruling, raised by the WP-P7b review, PR #2153)*: A family member's
+  `validation` takes no `required`. The seal refuses an override whose target is a member
+  (`attributeValues.<code>`) and whose `validation` sets `required`, with `override-not-accepted`
+  and the remedy "make the member required where its owner keeps that, for an attribute its
+  Required setting on the attribute set". `minLength`, `maxLength`, `pattern` and `format` are
+  accepted as before.
+  - **Why.** Whether a member applies to a record is data. A product whose attribute set lacks the
+    attribute projects the member as absent, and a create holds every rule in force (D-300.11), so
+    a member `required` would refuse every create, API-key upsert and duplicate of such a product,
+    and the editor cannot add the key (`ATTRIBUTE_VALUE_REJECTED`). The owner already binds
+    set-scoped presence through the attribute's Required flag.
+  - **Rejected.** *A per-member applicability predicate or an out-of-set mark on the projection*:
+    it duplicates the attribute's Required flag, needs the set's codes in the hook data, and adds a
+    platform projection field for one owner.
+  - **Changed members.** `changedAttributeKeys` compares values canonically, so key order is no
+    change. A changed member is held across all its languages: the member is one key (D-300.35).
+  - **Types.** A length or pattern bound binds text values only; a number, boolean or date member
+    is never held to one. This is documented, not warned at the seal: attribute types are data.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -1385,7 +1423,8 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-060**: A field set MAY declare `writePermission` on a core field. A deployment override MAY
   add one where the field accepts `writePermission`. Neither MAY remove one.
 - **FR-061**: The form MUST render a field read-only when the operator lacks its `writePermission`,
-  as a mirror of FR-043.
+  as a mirror of FR-043. For a slot field that is the code the server enforces, served as
+  `slotPermissions`, and never one only the contribution names (D-300.91).
 - **FR-062**: `hidden`, `readOnly` and `visibleWhen` MUST be presentation. No API endpoint may read
   them to accept, refuse, filter or answer anything. Per-field read access control is out of scope.
 

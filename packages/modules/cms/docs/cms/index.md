@@ -629,8 +629,8 @@ the whole phrase: each line continues it rather than starting it again.
 ### Carousels: controls, grid and filter
 
 The options below are on the Carousel; the arrow placement, style,
-alignment and the loop apply to the product slider and the latest posts
-carousel as well.
+alignment, the loop and the transition apply to the product slider and the
+latest posts carousel as well.
 
 | Option | Where | What it does |
 | --- | --- | --- |
@@ -641,6 +641,8 @@ carousel as well.
 | **Controls alignment** | Responsive tab | Where the arrows and dots below the slides sit, per breakpoint: **Center** (default), **At the start**, **At the end**, **Spread out**, or **Arrows at both ends** with the dots centred between them. Only the position changes: the keyboard order stays previous, dots, next. |
 | **Align the controls to** | General tab | **The content edge** (default) or **The first slide**: the arrows and dots below the slides line up with the first slide instead of the content. With **Bleed past the content edge**, the controls then end where the first slide ends rather than at the content's edge. Arrows in the header or over the slides do not move. |
 | **Loop at the ends** | General tab | **Yes** (default, as before): the previous arrow on the first slide goes to the last one, and the next arrow on the last slide back to the first. **No**: the carousel stops at its ends, and the arrow that cannot go further is disabled — a screen reader announces it as unavailable and the Tab key skips it; if it had the keyboard focus, the focus moves to the other arrow. Autoplay then stops on the last slide. |
+| **Transition duration (ms)** | General tab | How long a change of slide takes, 200–2000 ms. Left empty (default), the browser's own smooth scroll is used for the slide effect (about 300 ms) and 400 ms for the fade, as before. With a duration, the slide effect moves at that speed whatever the browser; a click on an arrow or a dot during the movement continues from where the slides are, and a swipe, a wheel or a touch on the slides stops it and leaves the slides to the visitor. With **Loop at the ends**, going from the last slide to the first one (or back) is an instant jump rather than a sweep across every slide. With **Autoplay**, the interval is at least the duration plus one second. For a visitor who prefers reduced motion the slides still change instantly, as before. |
+| **Transition easing** | General tab | The speed curve of the transition: **Ease** (default) starts quickly and settles gently, **Ease in and out** starts and ends gently, **Linear** moves at a constant speed. It applies to the fade, and to the slide effect once a **Transition duration** is set. |
 | **Disabled arrow look (no loop)** | Controls (General tab) | How an arrow disabled at an end looks: **Dimmed** (default), **Light outline (dark backgrounds)** — a transparent arrow with a faint white outline — or **Color**, an outline in the **Disabled arrow color** (a brand colour or a hex value). |
 | **Layout** | General tab | **Carousel** (default) or **Grid**. A grid shows every item in **Columns** per breakpoint (1–6, set on the Responsive tab), with no arrows, dots or autoplay. Every item kind works in both. |
 | **Filter** | General tab | **Show a filter bar**, the **“All” label** (left empty, the page language's word is shown) and the **tags to filter by**, each with the label visitors see. **Bar style**: **Pills** (default) or **Underlined tabs**, a line under the bar with the chosen tag underlined. **Bar alignment**: **Left** (default), **Center** or **Right**. **Buttons that do not fit**: **Wrap onto more lines** (default) or **Scroll in one line**. |

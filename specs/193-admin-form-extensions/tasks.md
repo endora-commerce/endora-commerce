@@ -159,7 +159,7 @@ One merge request, before WP-P7b (D-300.88). Tests first. Each [T] task is red b
 #2121 edits `seal.ts`, `registry.ts`, `types.ts` and `admin-forms.ts` too: rebase on whichever
 merges first.
 
-- [ ] T065 [T] Contracts (`packages/contracts/src/admin-forms.test.ts`,
+- [x] T065 [T] Contracts (`packages/contracts/src/admin-forms.test.ts`,
   `admin-forms.layout.test.ts`, `admin-forms.vectors.ts`):
   - `EffectiveFormsResponseSchema` parses a response with no `members` (unchanged) and one with
     `members`.
@@ -169,7 +169,7 @@ merges first.
   - One new `FORM_LAYOUT_VECTORS` vector: a member chain over one section, two `after` moves on one
     anchor, and one move on an anchor not in the section, which is ignored (`field-slots.md` §5,
     D-300.85).
-- [ ] T065a [T] Seal (`packages/platform/src/kernel/forms/seal.test.ts`):
+- [x] T065a [T] Seal (`packages/platform/src/kernel/forms/seal.test.ts`):
   - A member override with no `forms` applies to every form that shows `attributeValues.*`, and to
     no form that does not show it (D-300.84).
   - A member `position` `after` a sibling is accepted.
@@ -180,7 +180,7 @@ merges first.
   - Two modules setting `label` on one member of one form is `override-conflict`.
   - A `familyMembers` key that is not a family of the registered set is `unknown-field`
     (D-300.86).
-- [ ] T065b [T] Effective forms and the report (new
+- [x] T065b [T] Effective forms and the report (new
   `packages/platform/src/kernel/forms/effective-forms.members.test.ts`, `form-extensions.test.ts`):
   - `members` carries a code `label` and `help` for a member, and the operator's over the code's.
   - The served `position` is the operator's sibling anchor with `module: 'custom_fields'`, else the
@@ -195,7 +195,7 @@ merges first.
   - `fields` never carries a member key.
   - The form-extensions report lists member overrides under the family's field entry, not filtered
     by presence.
-- [ ] T065c [T] Operator layer (`packages/platform/src/kernel/forms/operator-layout.test.ts`,
+- [x] T065c [T] Operator layer (`packages/platform/src/kernel/forms/operator-layout.test.ts`,
   `packages/modules/custom_fields/src/backend/services/form-layout.service.test.ts`):
   - `validateOperatorLayout` gives a member position with `section` `unknown-section`, and a member
     anchored on a declared key, on itself or on another family's member `unknown-field`. It admits a
@@ -211,14 +211,14 @@ merges first.
     - asks it once per call;
     - answers `undefined` and logs a warning when the source throws.
   - The service passes the live members to `layoutForm`.
-- [ ] T065d [T] Admin kit (new `admin/test/kit/kit-declared-family-members.test.ts`):
+- [x] T065d [T] Admin kit (new `admin/test/kit/kit-declared-family-members.test.ts`):
   - `declaredFamilyMembers({ effective, family, live })` returns `live` unchanged with no effective
     form or no `members`.
   - It applies served positions through `applyFieldMoves`, and runs T065's vector.
   - It returns the entry per live member.
   - It lists as `unresolved` every member key that a served entry names, as target or anchor, and
     that is not in `live`.
-- [ ] T065e [T] Catalog (`packages/modules/catalog/src/backend/forms/product-field-set.test.ts`,
+- [x] T065e [T] Catalog (`packages/modules/catalog/src/backend/forms/product-field-set.test.ts`,
   new `packages/modules/catalog/src/admin/lib/product-form-members.test.ts`, new
   `admin/test/modules/catalog/product-editor-attributes-declared-form.test.tsx`,
   `product-form-tabs.test.ts`):
@@ -231,7 +231,7 @@ merges first.
     - the member's label and help are overridden;
     - `size` placed `after` `color` renders after it;
     - the `product.editor.field.after` mount per member keeps its props;
-    - a member outside the product's set but defined makes no request and shows no notice;
+    - a member outside the product's set but defined makes one request for the session, answered `200`, and renders nothing and shows no notice;
     - a member answered `404` makes one request for the session and shows a notice line naming its
       code;
     - an anchor answered `404` leaves the member in its set order, with a notice line;
@@ -240,7 +240,7 @@ merges first.
     - the family moved to `content` stays on Attributes with the kept line;
     - a slot anchored on a member renders after the last Details field with the Details notice
       (D-300.82).
-- [ ] T066 Implement WP-P7a, then run the T064 gate: T052 snapshots (FR-125), the module-owned
+- [x] T066 Implement WP-P7a, then run the T064 gate: T052 snapshots (FR-125), the module-owned
   surface test (P-2), the existing catalog editor tests unedited, and `check-paid-admin-layers.sh`
   recorded.
   - **Contracts** (`packages/contracts/src/admin-forms.ts`): `EffectiveMemberSchema`,
@@ -280,6 +280,14 @@ merges first.
   - **Changesets**: `minor` for contracts, platform and admin-kit; `patch` for catalog and
     custom_fields.
   - Run `pnpm run build:packages` before the admin tests.
+
+Notes on T065 to T066, as built:
+- The member vector is marked `family` in `FORM_LAYOUT_VECTORS`; the platform's effective-forms
+  layout test skips it, because composition would refuse its absent anchor and members are never
+  laid out by the server.
+- T064 gate: the T052 snapshots, `batch-fifteen-surfaces.module-owned-surface.test.tsx` and the
+  existing catalog editor tests pass unedited. `check-paid-admin-layers.sh` exited 0 with its notice
+  (`../paid-modules` absent).
 
 ### WP-L2 operator screen (FR-096; US8)
 - [ ] T067 [T] Screen tests:
@@ -367,7 +375,7 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [x] T110 [T] (WP-P2) Register `product.duplicate` as a **scoped** rule-check-only `create` writer (module-local hook data `{ product, categoryIds, scopes }`, one projection per copied Global, Channel and Channel × language scope, the derived `urlKey` held to validation and kept out of `changed`), and `product.scoped_values.copy_to_channels` and `product.url_keys.update` as scoped rule-check-only writers; widen `name`, `description` and `urlKey` to `validation` and `writePermission`; remove those writers from the ledger; the P-5 parity test refuses a tightened `name` `maxLength` on every writer at every scope, the duplicate's copied channel override included, and a tightened `urlKey` pattern on the slug that create and duplicate derive (US10 scenario 3, D-300.35, D-300.50).
 - [x] T111 [T] (WP-P2) List `product.edit` in `catalog`'s manifest `adminForms` in the merge request that first renders it through `DeclaredFormProvider` (D-300.37).
 - [x] T112 [T] (WP-P3) Register `product.scopes.update` as a scoped rule-check-only writer of `status`, `audience` and `window`; widen `status` to `validation` and `writePermission` (D-300.35, D-300.36).
-- [ ] T113 [T] (WP-P7b, after WP-P7a merges; D-300.35, D-300.50, D-300.88, D-300.89) Tests
+- [x] T113 [T] (WP-P7b, after WP-P7a merges; D-300.35, D-300.50, D-300.88, D-300.89) Tests
   first, each red before T113a:
   - **Hook data** (`packages/modules/catalog/src/backend/forms/product-writers.test.ts`):
     `ProductUpdateHookData.changedAttributeKeys` names exactly the member codes a `product.update`
@@ -381,19 +389,25 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
     - The duplicate and the copy project every member.
   - **Parity** (`product-field-rules-parity.test.ts`, P-5): a member `validation` (`maxLength`, and
     `pattern` on each language's value) is refused on every registered writer of the family, at
-    every scope it writes. A tightened `required` binds the Global value only (FR-124).
+    every scope it writes. A member takes no `required`: the seal refuses it (D-300.92).
   - **Ledger**: `renameValueKey` stays a `foreign` ledger entry, not a writer (D-300.50), and the
     derived writer test passes (D-300.49).
   - **Seal** (`packages/platform/src/kernel/forms/seal.test.ts`): `validation` on
     `product.attributeValues.*` itself is `override-not-accepted` with the member remedy
-    (D-300.89). The same on `attributeValues.color` is accepted.
+    (D-300.89). The same on `attributeValues.color` is accepted. `required` on a member is
+    `override-not-accepted` with the owner remedy, and `pattern` on one is accepted (D-300.92).
+  - **Contract** (`backend/test/contract/catalog/attribute-field-rules.test.ts`): with `maxLength`
+    and `pattern` on an attribute the product's set lacks, the admin create, the API-key upsert
+    create and the duplicate succeed (D-300.92).
+  - **Changed members**: `changedAttributeKeys` compares values canonically, so a language map
+    re-sent with its keys reordered is no change (D-300.92).
   - **Effective forms** (`effective-forms.members.test.ts`): `members[].validation` is the merged
     conjunction of the member's present contributions, and is listed on every form that shows the
     family.
   - **Editor** (`admin/test/modules/catalog/product-editor-attributes-declared-form.test.tsx`): a
     `422 FIELD_RULE_VIOLATION` at `attributeValues.color` is shown on the `attribute:color` field
     (`editorFieldPathOf`). Client-side checks follow what WP-P2 gave `name`, with no new path.
-- [ ] T113a (WP-P7b) Implement T113:
+- [x] T113a (WP-P7b) Implement T113:
   - **Contracts**: `ProductUpdateHookData.changedAttributeKeys` (`packages/contracts/src/product-hooks.ts`)
     and `attributeValues.*` `accepts` gaining `validation` (`product-form.ts`), with one additive
     contracts changeset.
@@ -406,6 +420,12 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
   - **Docs**: `product-editor-adoption.md` §1's "once WP-P7 projects" wording becomes present
     tense.
   - **Gate**: P-5 green, and `check-paid-admin-layers.sh` recorded.
+  - Done on `feat/193-p7b-rules` (built on WP-P7a's branch, #2138). Also: the derived writer test's
+    I-5 assertion skips a `foreign` ledger entry, which is outside the bus (D-300.50); a contract
+    test on a real database, `backend/test/contract/catalog/attribute-field-rules.test.ts`, holds
+    the update and the bulk item; the editor maps a `422 FIELD_RULE_VIOLATION` from the scoped save
+    onto any field it shows, `name` included. `check-paid-admin-layers.sh` ran with no
+    `../paid-modules` checkout (notice, exit 0).
 - [x] T114 [T] (WP-E1, #2037) #2037 implements the `form`/`declared` mismatch behaviour (throw when `import.meta.env.DEV`, `console.error` naming both ids otherwise) and tests the throw; it adds a test for the production branch with `import.meta.env.DEV` stubbed false (D-300.41). Done in #2073.
 - [x] T115 `check-estate.md` paragraph on an absent out-of-repository population (D-300.39); `product-editor-adoption.md` §1 and `form-field-declaration.md` §1 aligned (D-300.38, D-300.40). Done in `spec/193-p1-rulings`.
 - [x] T120 [T] (WP-P1) `CREATE_WRITES` lists `urlKey`, projected from the created record and kept out of `changed`; `attributeValues.*` accepts `label`, `help` and `position` only. The derived writer test per R-27.8: it collects every action `catalog`'s backend sources hand the bus, whatever the `objectType` (Command object literals, the first argument of `#auditedWrite`, parameter-borne actions through their call sites and defaults, both ternary branches, resolved constants), excludes `auditEmit` and `recordAuditFromContext`, fails on an unresolvable action, and collects the published port methods whose first parameter is an `EntityManager`. Three lists with reasons: registered writers; ledgered (`product.duplicate`, `product.scoped_values.copy_to_channels`, `product.url_keys.update` until WP-P2, `product.scopes.update` until WP-P3; `catalog.product.merge_reassign`, `product.media.update`, `gallery_item.*` and `product_attachment.*` as composite writes — `gallery.create` is the route's `auditEmit` row, which the walk excludes; `renameValueKey` `foreign`, 134 D12); not a write of the set (`product.delete`, `product.archive`, `product.restore`, `product.url_redirect.delete`, `product.content.update`, and every other product Command, each with its reason). It fails on an action in no list, on a stale entry against the full set, and on zero collected (D-300.35, D-300.38, D-300.49).
@@ -521,7 +541,7 @@ every test run, and rebuild the edited package before the next MR's tests.
 
 D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-extensions-screen.md`, which adds the screen's read to WP-F.
 
-## Phase 12 ruling follow-ups (D-300.83 to D-300.89, R-35)
+## Phase 12 ruling follow-ups (D-300.83 to D-300.92, R-35)
 
 - WP-P7 is split in two (D-300.88). T065 to T066 above are WP-P7a. T113 and T113a, in Phase 5's
   follow-ups, are WP-P7b, which starts after WP-P7a merges.
@@ -530,6 +550,8 @@ D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-e
 - WP-F's screen shows `fields[].members` under the family's row.
 - WP-DOC describes member overrides, their sibling-only `position`, and the dormant and missing
   cases in `docs/docs/architecture/admin-form-extensions.md`, in `en` and `pl`.
+- D-300.92 lands in WP-P7b (T113, T113a): the seal refuses `required` on a member, and the
+  WP-P7b changesets, the 0.114.0 note and `catalog.md` advertise no member `required`.
 
 ## Dependencies (summary)
 
