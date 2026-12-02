@@ -252,6 +252,12 @@ export interface QuoteRequestsModuleOptions {
     storefrontUrl: (salesChannelId: string) => Promise<string | null>;
     isPresent: (moduleId: string) => boolean;
   };
+  /**
+   * `specs/194-quote-request-parties/` checkpoint A, decision D1 — a channel's own
+   * `sales_channels.storefront_url`, without the `STOREFRONT_BASE_URL` rung (`null` = not set): the
+   * only address a cross-channel conversion may send a buyer to.
+   */
+  channelStorefrontUrl: (salesChannelId: string) => Promise<string | null>;
 }
 
 export interface QuoteRequestsModuleHandle {
@@ -351,8 +357,13 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     commandBus: options.commandBus,
     assigneeEligibility,
     partyCandidates,
-    // `specs/194-quote-request-parties/` T037 — the quote channel's storefront, as the e-mails read it.
-    conversionChannels: { getById: (id) => options.delivery.salesChannels.getById(id), storefrontUrl: options.delivery.storefrontUrl },
+    // `specs/194-quote-request-parties/` T037 — the quote channel's storefront.
+    // D1 — the channel's own address only, and `http:` only outside production.
+    conversionChannels: {
+      getById: (id) => options.delivery.salesChannels.getById(id),
+      storefrontUrl: options.channelStorefrontUrl,
+      allowHttp: process.env['NODE_ENV'] !== 'production',
+    },
   });
 
   const partiesFill = new PartiesFillService({

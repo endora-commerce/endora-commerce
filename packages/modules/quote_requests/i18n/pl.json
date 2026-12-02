@@ -42,6 +42,7 @@
   "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact": "Ta oferta należy do oddziału, więc zamówienie z niej składa użytkownik tego oddziału albo Twój opiekun handlowy.",
   "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact_basket": "Osoba kontaktowa nie należy do tego oddziału, a koszyk klienta wymaga użytkownika oddziału oferty. Najpierw zmień osobę kontaktową na konto oddziału albo pozwól oddziałowi zamówić samodzielnie.",
   "errors.RFQ_CHANNEL_MISMATCH": "Ta oferta została przygotowana dla sklepu {salesChannelName}, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.",
+  "errors.RFQ_CHANNEL_MISMATCH.unnamed": "Ta oferta została przygotowana dla sklepu, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.",
   "nav.quoteRequests.label": "Zapytania ofertowe",
   "negotiation.title": "Negocjacja cen w zapytaniach ofertowych",
   "negotiation.organization.label": "Członkowie mogą proponować ceny",

@@ -55,6 +55,7 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { raisedInScopeLanguage, raisedOnChannelId } from './raised-on-channel.js';
 import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from './agreed-price.js';
 import { underRowLock } from './transition-lock.js';
+import { channelMismatchError, conversionStorefrontOrigin } from './conversion-storefront.js';
 import type { NotificationKick } from './notifications/kick.js';
 import { summarize } from './summarize.js';
 import { assertLineCurrencies, channelCurrency } from './line-currency.js';
@@ -240,14 +241,17 @@ export interface RfqServiceDeps {
    */
   partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf'>;
   /**
-   * `specs/194-quote-request-parties/` T037 (FR-024, research R-09) — a conversion seeds the basket
-   * of the channel the quote was raised on. When that is not the channel the buyer converts on,
-   * the checkout is that channel's storefront: its address (`sales_channels.storefront_url`, else
-   * `STOREFRONT_BASE_URL`; `null` = none), and its name for the refusal when there is none.
+   * `specs/194-quote-request-parties/` T037 (FR-024, research R-09) and checkpoint A, decision D1 —
+   * a conversion seeds the basket of the channel the quote was raised on. When that is not the
+   * channel the buyer converts on, the checkout is that channel's storefront: its own
+   * `sales_channels.storefront_url` only (`null` = none; no `STOREFRONT_BASE_URL` fallback), and
+   * its name for the refusal when there is none. `allowHttp`: whether an `http:` address may be
+   * used (outside production).
    */
   conversionChannels: {
     getById(id: string): Promise<{ code: string; name: Record<string, string>; defaultLanguage: string } | null>;
     storefrontUrl(salesChannelId: string): Promise<string | null>;
+    readonly allowHttp: boolean;
   };
   /**
    * Feature 155 (threat F6) — where the server-side cause of an `unknown_unit`
@@ -1276,21 +1280,19 @@ export class RfqService {
   }
 
   /**
-   * The absolute storefront address, without a trailing slash, a conversion onto another channel
-   * sends the buyer to (T037). None configured: `409 RFQ_CHANNEL_MISMATCH`, naming the channel.
+   * The storefront origin a conversion onto another channel sends the buyer to (T037, D1): the
+   * channel's own address, validated. None, or one that fails the check: `409 RFQ_CHANNEL_MISMATCH`
+   * (D3: named, or the `unnamed` variant).
    */
   async #conversionStorefront(salesChannelId: string): Promise<string> {
-    const address = await this.deps.conversionChannels.storefrontUrl(salesChannelId);
-    if (address !== null) return address.replace(/\/+$/, '');
+    const origin = conversionStorefrontOrigin(await this.deps.conversionChannels.storefrontUrl(salesChannelId), {
+      allowHttp: this.deps.conversionChannels.allowHttp,
+    });
+    if (origin !== null) return origin;
     const channel = await this.deps.conversionChannels.getById(salesChannelId);
-    throw new HttpError(
-      409,
-      ERROR_CODES.RFQ_CHANNEL_MISMATCH,
-      'This quote is ordered in the store it was agreed in, and that store has no address to check out at.',
-      {
-        salesChannelId,
-        salesChannelName: channel ? (channel.name[channel.defaultLanguage] ?? Object.values(channel.name)[0] ?? channel.code) : null,
-      },
+    throw channelMismatchError(
+      salesChannelId,
+      channel ? (channel.name[channel.defaultLanguage] ?? Object.values(channel.name)[0] ?? null) : null,
     );
   }
 

@@ -42,6 +42,7 @@
   "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact": "This quote belongs to a branch, so a user of that branch or your sales representative turns it into an order.",
   "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact_basket": "The contact is not a member of this branch, and the customer's basket needs a user of the quote's branch. Change the contact to a branch account first, or let the branch order itself.",
   "errors.RFQ_CHANNEL_MISMATCH": "This quote was prepared for the store {salesChannelName}, which has no online shop to order it in. Ask your sales representative to place the order.",
+  "errors.RFQ_CHANNEL_MISMATCH.unnamed": "This quote was prepared for a store that has no online shop to order it in. Ask your sales representative to place the order.",
   "nav.quoteRequests.label": "Quote requests",
   "negotiation.title": "Price negotiation on quote requests",
   "negotiation.organization.label": "Members may propose prices",

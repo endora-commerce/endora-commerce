@@ -476,6 +476,14 @@ export function registerModule(ctx: ModuleContext): void {
         };
 
         return quoteRequestsModule({
+          // `specs/194-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
+          // `STOREFRONT_BASE_URL` rung never answers for a channel.
+          channelStorefrontUrl: (salesChannelId) =>
+            resolveCustomerStorefrontUrl(
+              (id) => ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
+              salesChannelId,
+              {},
+            ),
           emFactory,
           eventBus,
           log: ctx.log,

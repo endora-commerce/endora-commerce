@@ -22,7 +22,10 @@ interface Converted {
  *
  * - an approved EUR quote converted from the PLN storefront seeds the buyer's EUR-channel basket
  *   at the agreed EUR prices, and `checkoutUrl` is the EUR storefront's absolute checkout;
- * - with no storefront address for that channel: `409 RFQ_CHANNEL_MISMATCH`, nothing written;
+ * - with no storefront address for that channel: `409 RFQ_CHANNEL_MISMATCH`, nothing written.
+ *   Decision D1 (checkpoint A): the address is the channel's own `sales_channels.storefront_url`
+ *   only — `STOREFRONT_BASE_URL` does not count — and one the backend cannot vouch for (not
+ *   `https:`/`http:`, userinfo, a path) counts as none;
  * - converted on its own channel: the relative checkout, as before;
  * - a legacy quote recorded on no channel keeps today's behaviour: the request's channel.
  *
@@ -67,6 +70,21 @@ describe('quote conversion across sales channels (194 T037)', () => {
   const convert = (id: string, headers: Record<string, string> = {}) =>
     h.app.inject({ method: 'POST', url: `/api/v1/quote-requests/${id}/convert-to-order`, cookies: BUYER, headers, payload: {} });
 
+  /** The probe channel's own `sales_channels.storefront_url` (D1: the only address that counts). */
+  async function probeStorefront(value: string | null): Promise<void> {
+    if (value === null) {
+      await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/settings/sales_channels.storefront_url/values?salesChannelCodes=${probe.code}`, cookies: ADMIN });
+      return;
+    }
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/sales_channels.storefront_url/value',
+      cookies: ADMIN,
+      payload: { scope: 'subset', salesChannelCodes: [probe.code], value },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  }
+
   const probeBaskets = () => h.em().fork().find(Cart, { customerAccountId: TEST_CUSTOMER_ID, salesChannelId: probe.id });
 
   beforeAll(async () => {
@@ -75,8 +93,9 @@ describe('quote conversion across sales channels (194 T037)', () => {
     defaultChannelId = (await h.em().findOneOrFail(SalesChannel, { systemDefault: true })).id;
   }, 60_000);
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllEnvs();
+    await probeStorefront(null);
   });
 
   afterAll(async () => {
@@ -100,9 +119,34 @@ describe('quote conversion across sales channels (194 T037)', () => {
     expect((await probeBaskets()).length).toBe(before);
   });
 
+  it('the platform-wide STOREFRONT_BASE_URL is not the quote channel\'s address: 409 (D1)', async () => {
+    const id = await approvedEurQuote(9);
+    vi.stubEnv('STOREFRONT_BASE_URL', 'https://platform.example.test');
+    const before = (await probeBaskets()).length;
+    const res = await convert(id);
+    expect(res.statusCode, res.body).toBe(409);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('RFQ_CHANNEL_MISMATCH');
+    expect((await probeBaskets()).length).toBe(before);
+  });
+
+  it.each(['javascript:alert(1)', '//evil.example', 'https://u@evil.example', 'https://eur-storefront.example.test/shop'])(
+    'a channel address the backend cannot vouch for (%s) counts as none: 409 (D1)',
+    async (value) => {
+      const id = await approvedEurQuote(9);
+      vi.stubEnv('STOREFRONT_BASE_URL', '');
+      await probeStorefront(value);
+      const before = (await probeBaskets()).length;
+      const res = await convert(id);
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('RFQ_CHANNEL_MISMATCH');
+      expect((await probeBaskets()).length).toBe(before);
+    },
+  );
+
   it('an EUR quote converted from the PLN storefront fills the EUR basket and links its checkout (US2-5)', async () => {
     const id = await approvedEurQuote(9.5);
-    vi.stubEnv('STOREFRONT_BASE_URL', `${EUR_STOREFRONT}/`);
+    vi.stubEnv('STOREFRONT_BASE_URL', '');
+    await probeStorefront(`${EUR_STOREFRONT}/`);
     const res = await convert(id);
     expect(res.statusCode, res.body).toBe(200);
     const data = (res.json() as { data: Converted }).data;

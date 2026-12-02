@@ -581,7 +581,7 @@ export const manifest = defineModuleManifest({
       code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED',
       tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
     },
-    { code: 'RFQ_CHANNEL_MISMATCH' },
+    { code: 'RFQ_CHANNEL_MISMATCH', tokens: ['unnamed'] },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries
