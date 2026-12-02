@@ -59,10 +59,12 @@ export {
   getEffectiveForms,
   isEffectivelyRequired,
   mapDeclaredFormError,
+  useEffectiveFieldRules,
   useEffectiveForm,
   useEffectiveForms,
 } from './forms/index.js';
 export type {
+  ClientFieldRule,
   ClientFieldViolation,
   ClientFieldViolationsInput,
   DeclaredFormErrorMapping,
