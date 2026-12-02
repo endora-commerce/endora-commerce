@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest';
+import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
+import { hookableAction, type OutboxData } from '@endora-commerce/contracts';
+import { CommandBus } from './command-bus.js';
+import type { Command } from './command.js';
+import { CommandHookRegistry, type CommandHookCompositionInput } from './hooks/registry.js';
+import type { AfterCommitContext, CommandHookContext } from './hooks/types.js';
+import { CommandMiddlewareRegistry } from './middleware/registry.js';
+import type { CommandAdmissionMeta, CommandRunOutcome } from './middleware/types.js';
+import { CommandOutboxEntry } from './outbox/command-outbox-entry.entity.js';
+import { drainCommandOutbox } from './outbox/drain.js';
+import type { ClaimedOutboxRow, OutboxStore } from './outbox/store.js';
+import { EventBus, type EventBase } from '../events/bus.js';
+import { HttpError } from '../http/error-envelope.js';
+import type { AuditPort, RecordAuditInput } from '../kernel/ports/audit.js';
+import { runWithTenantContext, type TenantContext } from '../tenancy/tenant-context.js';
+
+/**
+ * Issue #1887 — `Command.hookAction`: a Command's hook key may differ from its
+ * audit action, so several audit actions (`order.place`,
+ * `order.place_on_behalf`, `order.place_via_api_key`) share ONE hookable
+ * action. Hooks, outbox rows, the drain and the hook-cycle bound follow the
+ * hook key; the audit entry, the domain event, middleware admission and
+ * `observe` keep the audit action.
+ *
+ * Fixtures use neutral names (`gadget.*`); no orders code is involved.
+ */
+
+const ORG_ID = '7a4f3e2d-1c0b-4a9e-8d7c-6b5a4f3e2d1c';
+
+interface GadgetOutbox {
+  readonly [key: string]: string | null;
+  readonly organizationId: string;
+  readonly origin: string;
+}
+const GADGET_PLACE = hookableAction<{ id: string; origin: string }, GadgetOutbox>('gadget.place', 'gadget', [
+  'beforeCommit',
+  'afterCommit',
+]);
+
+function composition(): CommandHookCompositionInput {
+  return {
+    hookableActions: [
+      { moduleId: 'gadgets', action: 'gadget.place', objectType: 'gadget', phases: ['beforeCommit', 'afterCommit'] },
+    ],
+    moduleDependencies: { gadgets: [], acme_erp: ['gadgets'] },
+    commandHookOrder: {},
+  };
+}
+
+function makeHarness(options: { middleware?: CommandMiddlewareRegistry } = {}) {
+  const committed: unknown[] = [];
+  const committedAudit: RecordAuditInput[] = [];
+  const emitted: string[] = [];
+  let pending: unknown[] = [];
+  let pendingAudit: RecordAuditInput[] = [];
+  const fakeEm = {
+    persist(row: unknown) {
+      pending.push(row);
+    },
+    async transactional<T>(cb: (em: EntityManager) => Promise<T>): Promise<T> {
+      pending = [];
+      pendingAudit = [];
+      const result = await cb(fakeEm as unknown as EntityManager);
+      committed.push(...pending);
+      committedAudit.push(...pendingAudit);
+      return result;
+    },
+  };
+  const orm = { em: { fork: () => fakeEm } } as unknown as MikroORM;
+  const audit = {
+    recordWithin(_em: EntityManager, entry: RecordAuditInput) {
+      pendingAudit.push(entry);
+      return {} as never;
+    },
+  } as unknown as AuditPort;
+  const registry = new CommandHookRegistry();
+  const events = new EventBus<Record<string, EventBase>>();
+  for (const name of ['gadget.placed', 'gadget.placed_on_behalf']) {
+    events.on(name as never, () => void emitted.push(name));
+  }
+  const bus = new CommandBus(orm, audit, events, {
+    hooks: registry,
+    getRequestMeta: () => ({ requestId: 'req-1' }),
+    ...(options.middleware ? { middleware: options.middleware } : {}),
+  });
+  const outboxRows = (): CommandOutboxEntry[] =>
+    committed.filter((row): row is CommandOutboxEntry => row instanceof CommandOutboxEntry);
+  return { bus, registry, committedAudit, outboxRows, emitted };
+}
+
+const adminCtx: TenantContext = { mode: 'all', actor: { kind: 'admin', id: 'admin-1' } };
+const run = <T>(fn: () => Promise<T>): Promise<T> => runWithTenantContext(adminCtx, fn);
+
+/** A Command whose audit action is `action` and whose hook key is `gadget.place`. */
+function placeGadget(action: string, id = 'g-1', overrides: Partial<Command<{ id: string; origin: string }>> = {}) {
+  const origin = action === 'gadget.place' ? 'self' : 'on_behalf';
+  const command: Command<{ id: string; origin: string }> = {
+    action,
+    hookAction: 'gadget.place',
+    objectType: 'gadget',
+    objectId: id,
+    async run() {
+      return { result: { id, origin }, after: { origin } };
+    },
+    event: () => ({ eventName: action === 'gadget.place' ? 'gadget.placed' : 'gadget.placed_on_behalf', payload: {} as EventBase }),
+    hookData: (result) => result,
+    outboxData: () => ({ organizationId: ORG_ID, origin }),
+    ...overrides,
+  };
+  return command;
+}
+
+/** The smallest store that hands the drain the bus's committed rows. */
+function storeOver(rows: readonly CommandOutboxEntry[]): OutboxStore & { delivered: Set<string>; dead: Set<string> } {
+  const delivered = new Set<string>();
+  const dead = new Set<string>();
+  let claimed = false;
+  return {
+    delivered,
+    dead,
+    hasWork: async () => !claimed,
+    reclaimExpiredLeases: async () => 0,
+    async claim() {
+      if (claimed) return [];
+      claimed = true;
+      return rows.map(
+        (row, i): ClaimedOutboxRow => ({
+          id: row.id,
+          sequence: i + 1,
+          action: row.action,
+          objectType: row.objectType,
+          objectId: row.objectId,
+          organizationId: row.organizationId,
+          hookModule: row.hookModule,
+          hookId: row.hookId,
+          data: row.data,
+          actorKind: row.actorKind,
+          actorAdminUserId: row.actorAdminUserId,
+          impersonatedCustomerAccountId: row.impersonatedCustomerAccountId,
+          actorCustomerAccountId: row.actorCustomerAccountId,
+          requestId: row.requestId,
+          createdAt: row.createdAt,
+          attempts: 1,
+        }),
+      );
+    },
+    markDelivered: async (row) => void delivered.add(row.id),
+    markRetry: async () => undefined,
+    markDead: async (row) => void dead.add(row.id),
+    release: async () => undefined,
+    purge: async () => ({ delivered: 0, dead: 0 }),
+  };
+}
+
+const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
+
+describe('CommandBus — Command.hookAction (issue #1887)', () => {
+  it('audits the audit action, runs the hook-key hooks, writes hook-key outbox rows the drain delivers', async () => {
+    const h = makeHarness();
+    const beforeSeen: Array<Pick<CommandHookContext<unknown>, 'action' | 'data'>> = [];
+    const afterSeen: Array<Pick<AfterCommitContext<OutboxData>, 'action' | 'data'>> = [];
+    h.registry.register('acme_erp', [
+      {
+        id: 'check',
+        on: GADGET_PLACE,
+        phase: 'beforeCommit',
+        handler: (ctx) => void beforeSeen.push({ action: ctx.action, data: ctx.data }),
+      },
+      {
+        id: 'notify',
+        on: GADGET_PLACE,
+        phase: 'afterCommit',
+        handler: async (ctx) => void afterSeen.push({ action: ctx.action, data: ctx.data }),
+      },
+    ]);
+    h.registry.seal(composition());
+
+    await run(() => h.bus.run(placeGadget('gadget.place_on_behalf')));
+
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual(['gadget.place_on_behalf']);
+    expect(h.emitted).toEqual(['gadget.placed_on_behalf']);
+    expect(beforeSeen).toEqual([{ action: 'gadget.place', data: { id: 'g-1', origin: 'on_behalf' } }]);
+    const rows = h.outboxRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ action: 'gadget.place', objectType: 'gadget', hookModule: 'acme_erp', hookId: 'notify' });
+
+    const store = storeOver(rows);
+    const result = await drainCommandOutbox({ store, handlers: h.registry, log: silentLog });
+
+    expect(result).toMatchObject({ delivered: 1, dead: 0 });
+    expect(store.dead.size).toBe(0);
+    expect(afterSeen).toEqual([{ action: 'gadget.place', data: { organizationId: ORG_ID, origin: 'on_behalf' } }]);
+  });
+
+  it('accepts an extension key claimed on the hook key, and names the hook key when hookData is missing', async () => {
+    const h = makeHarness();
+    h.registry.register('acme_erp', [{ id: 'check', on: GADGET_PLACE, phase: 'beforeCommit', handler: () => undefined }]);
+    h.registry.seal(composition());
+
+    await run(() => h.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { extensions: { acme_erp: { code: 'x' } } })));
+    expect(h.committedAudit).toHaveLength(1);
+
+    const { hookData: _omit, ...withoutHookData } = placeGadget('gadget.place_on_behalf');
+    const err = await run(() => h.bus.run(withoutHookData)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).toMatchObject({ code: 'COMMAND_HOOK_DATA_MISSING' });
+    expect((err as Error).message).toContain("'gadget.place'");
+  });
+
+  it('detects a hook cycle across two audit actions that share one hook key', async () => {
+    const h = makeHarness();
+    h.registry.register('acme_erp', [
+      {
+        id: 'resubmit',
+        on: GADGET_PLACE,
+        phase: 'beforeCommit',
+        handler: async (ctx) => {
+          // A sibling Command: another audit action, the same hook key.
+          if (ctx.objectId === 'g-1') await ctx.run(placeGadget('gadget.place_on_behalf', 'g-2'));
+        },
+      },
+    ]);
+    h.registry.seal(composition());
+
+    const err = await run(() => h.bus.run(placeGadget('gadget.place', 'g-1'))).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).toMatchObject({ statusCode: 500, code: 'COMMAND_HOOK_CYCLE' });
+    expect((err as Error).message).toContain("'gadget.place'");
+    expect(h.committedAudit).toEqual([]);
+  });
+
+  it('shows middleware admit and observe the audit action, never the hook key', async () => {
+    const admitted: CommandAdmissionMeta[] = [];
+    const observed: CommandRunOutcome[] = [];
+    const middleware = new CommandMiddlewareRegistry({ log: silentLog });
+    middleware.register('acme_mw', [
+      { id: 'gate', phase: 'admit', admit: (meta) => void admitted.push(meta) },
+      { id: 'timing', phase: 'observe', observe: (outcome) => void observed.push(outcome) },
+    ]);
+    middleware.seal({
+      declarations: [
+        { moduleId: 'acme_mw', id: 'gate', phase: 'admit', actions: ['gadget.place_on_behalf'] },
+        { moduleId: 'acme_mw', id: 'timing', phase: 'observe', actions: ['gadget.place_on_behalf'] },
+      ],
+      moduleDependencies: {},
+      origins: { acme_mw: 'deployment' },
+    });
+    const h = makeHarness({ middleware });
+    h.registry.register('acme_erp', [{ id: 'check', on: GADGET_PLACE, phase: 'beforeCommit', handler: () => undefined }]);
+    h.registry.seal(composition());
+
+    await run(() => h.bus.run(placeGadget('gadget.place_on_behalf')));
+    await middleware.settled();
+
+    expect(admitted.map((meta) => meta.action)).toEqual(['gadget.place_on_behalf']);
+    expect(admitted[0]).not.toHaveProperty('hookAction');
+    expect(observed).toHaveLength(1);
+    expect(observed[0]!.root.action).toBe('gadget.place_on_behalf');
+    expect(observed[0]!.commands.map((entry) => entry.action)).toEqual(['gadget.place_on_behalf']);
+  });
+});
