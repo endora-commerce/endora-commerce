@@ -3290,6 +3290,9 @@ importers:
       '@endora-commerce/admin-kit':
         specifier: workspace:*
         version: link:../../admin-kit
+      '@endora-commerce/cms-components':
+        specifier: workspace:*
+        version: link:../../cms-components
       '@endora-commerce/contracts':
         specifier: workspace:*
         version: link:../../contracts

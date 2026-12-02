@@ -15,6 +15,11 @@
  * through the newsletter's existing public endpoint (`source: 'cms-contact-form'`), so the
  * channel's opt-in mode applies; that step never changes the answer. While `cms` is absent the
  * handler answers `404`, as the block is already gone from every page.
+ *
+ * Feature 194 (`specs/194-newsletter-consents/` OQ-1, owner ruling 2026-12-02): while the newsletter
+ * is on, the block's opt-in is the newsletter's consent definitions, posted as `consents` codes; the
+ * subscription forwards them with the page language under the record source `cms-block`, and the
+ * newsletter decides which are required. A refusal leaves the message sent and is logged.
  */
 
 import {
@@ -26,6 +31,7 @@ import { getModulePresence } from '../../../lib/api/module-presence';
 import { submitContactForm, type ContactFormOutcome } from '../../../lib/api/contact-form';
 import { subscribeNewsletter } from '../../../lib/api/newsletter';
 import { SALES_CHANNEL_REQUEST_HEADER } from '../../../lib/channel/channel-header';
+import { getServerContext } from '../../../lib/server-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +44,11 @@ type OptionalKey = (typeof OPTIONAL_KEYS)[number];
 
 /** A block id as the Page Builder writes it. */
 const FORM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Feature 194: a newsletter consent definition's code; anything else is dropped. */
+const CONSENT_CODE_RE = /^[a-z][a-z0-9_]{0,63}$/;
+/** The most consent codes one submission carries. */
+const MAX_CONSENTS = 32;
 
 /** The query keys this handler owns on the page it returns to. */
 const OUTCOME_KEYS = ['contact', 'reason', 'form'] as const;
@@ -126,7 +137,12 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const choice = field(form, 'choice');
-  const marketingConsent = field(form, 'marketingConsent') === 'on';
+  // Feature 194 (OQ-1): the newsletter's consents ticked in the opt-in, by code.
+  const consents = [
+    ...new Set(form.getAll('consents').filter((value): value is string => typeof value === 'string' && CONSENT_CODE_RE.test(value))),
+  ].slice(0, MAX_CONSENTS);
+  // The block's own opt-in box (the newsletter off), or any of the newsletter's consents ticked.
+  const marketingConsent = field(form, 'marketingConsent') === 'on' || consents.length > 0;
   const parsed = contactFormSubmissionSchema.safeParse({
     email: field(form, 'email'),
     message: field(form, 'message'),
@@ -163,8 +179,15 @@ export async function POST(request: Request): Promise<Response> {
   // FR-021 — the decoupled newsletter opt-in. A filled honeypot was answered `sent` without a
   // message, and is not subscribed either.
   if (marketingConsent && !submission.website && modules.isPresent('newsletter')) {
+    const { locale } = await getServerContext();
     try {
-      await subscribeNewsletter({ email: submission.email, channelCode, source: 'cms-contact-form' });
+      await subscribeNewsletter({
+        email: submission.email,
+        channelCode,
+        source: 'cms-block',
+        ...(consents.length > 0 ? { consents } : {}),
+        language: locale,
+      });
     } catch (err) {
       console.warn('[forms/contact] newsletter subscription failed', err instanceof Error ? err.message : err);
     }

@@ -55,6 +55,7 @@
   },
   "peerDependencies": {
     "@endora-commerce/admin-kit": "workspace:*",
+    "@endora-commerce/cms-components": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/email-components": "workspace:*",
     "@endora-commerce/page-builder-admin": "workspace:*",
@@ -79,6 +80,9 @@
     "@endora-commerce/admin-kit": {
       "optional": true
     },
+    "@endora-commerce/cms-components": {
+      "optional": true
+    },
     "@endora-commerce/page-builder-admin": {
       "optional": true
     },
@@ -100,6 +104,7 @@
   },
   "devDependencies": {
     "@endora-commerce/admin-kit": "workspace:*",
+    "@endora-commerce/cms-components": "workspace:*",
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/email-components": "workspace:*",
     "@endora-commerce/page-builder-admin": "workspace:*",

@@ -19,8 +19,22 @@ vi.mock('../../lib/api/contact-form', () => ({
   submitContactForm: (input: unknown) => submitContactForm(input),
 }));
 
+const { NewsletterConsentRequiredError } = vi.hoisted(() => ({
+  NewsletterConsentRequiredError: class NewsletterConsentRequiredError extends Error {
+    constructor(readonly missingConsentCodes: readonly string[]) {
+      super('NEWSLETTER_CONSENT_REQUIRED');
+    }
+  },
+}));
+
 vi.mock('../../lib/api/newsletter', () => ({
   subscribeNewsletter: (input: unknown) => subscribeNewsletter(input),
+  NewsletterConsentRequiredError,
+}));
+
+const page = { locale: 'en-US' };
+vi.mock('../../lib/server-context', () => ({
+  getServerContext: async () => ({ locale: page.locale, ctx: { locale: page.locale } }),
 }));
 
 vi.mock('../../lib/api/module-presence', () => ({
@@ -57,6 +71,7 @@ const VALID = {
 };
 
 beforeEach(() => {
+  page.locale = 'en-US';
   submitContactForm.mockReset();
   submitContactForm.mockResolvedValue('sent');
   subscribeNewsletter.mockReset();
@@ -183,11 +198,45 @@ describe('POST /forms/contact', () => {
     expect(res.status).toBe(200);
     expect(submitContactForm.mock.calls[0]?.[0]).toMatchObject({ submission: { marketingConsent: true } });
     expect(subscribeNewsletter).toHaveBeenCalledTimes(1);
+    // Feature 194 (OQ-1): the newsletter's record source for the contact form is `cms-block`.
     expect(subscribeNewsletter).toHaveBeenCalledWith({
       email: 'shopper@example.com',
       channelCode: 'b2c',
-      source: 'cms-contact-form',
+      source: 'cms-block',
+      language: 'en-US',
     });
+  });
+
+  // `specs/194-newsletter-consents/` T061, OQ-1 (owner ruling 2026-12-02): while the newsletter is on,
+  // the opt-in is the newsletter's consent definitions, and the route forwards their codes.
+  it('subscribes with the ticked consent codes, the page language and source cms-block', async () => {
+    page.locale = 'pl-PL';
+    const res = await post({ ...VALID, consents: ['newsletter_marketing', 'Bad Code', 'partner_offers'] }, { channel: 'b2c', json: true });
+    expect(res.status).toBe(200);
+    expect(subscribeNewsletter).toHaveBeenCalledWith({
+      email: 'shopper@example.com',
+      channelCode: 'b2c',
+      source: 'cms-block',
+      consents: ['newsletter_marketing', 'partner_offers'],
+      language: 'pl-PL',
+    });
+    // The recipients are told the sender opted in.
+    expect(submitContactForm.mock.calls[0]?.[0]).toMatchObject({ submission: { marketingConsent: true } });
+  });
+
+  it('a consent refusal still answers sent, and is logged', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['privacy_policy']));
+    const res = await post({ ...VALID, consents: ['newsletter_marketing'] }, { json: true });
+    expect(await res.json()).toEqual({ status: 'sent' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('subscribes nobody from consent codes while the newsletter is absent', async () => {
+    present.mockImplementation((id: string) => id !== 'newsletter');
+    await post({ ...VALID, consents: ['newsletter_marketing'] });
+    expect(subscribeNewsletter).not.toHaveBeenCalled();
   });
 
   it('does not subscribe without the marketing consent, with newsletter absent, or when the message was not sent', async () => {

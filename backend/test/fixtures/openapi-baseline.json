@@ -4827,6 +4827,54 @@
         }
       }
     },
+    "/api/v1/admin/newsletter/consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/newsletter/consents/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/newsletter/consents/{id}/move": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/newsletter/custom-fields": {
       "get": {
         "responses": {
@@ -4877,6 +4925,15 @@
     },
     "/api/v1/admin/newsletter/provider/test": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/newsletter/sales-channels": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -10052,6 +10109,15 @@
       }
     },
     "/api/v1/newsletter/confirm": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/newsletter/consents": {
       "get": {
         "responses": {
           "200": {

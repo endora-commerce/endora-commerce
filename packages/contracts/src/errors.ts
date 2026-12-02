@@ -642,6 +642,15 @@ export const ERROR_CODES = {
   NEWSLETTER_TAG_CODE_TAKEN: 'NEWSLETTER_TAG_CODE_TAKEN',
   /** 409 — a campaign or an automation uses the tag, so it cannot be deleted (`details.tagId`, `tagCode`). */
   NEWSLETTER_TAG_IN_USE: 'NEWSLETTER_TAG_IN_USE',
+  // Feature 194 — newsletter consents.
+  /** 422 — a public or self subscribe lacks a required consent (`details.missingConsentCodes`). */
+  NEWSLETTER_CONSENT_REQUIRED: 'NEWSLETTER_CONSENT_REQUIRED',
+  /** 409 — a consent definition with this code already exists (`details.consentCode`). */
+  NEWSLETTER_CONSENT_CODE_TAKEN: 'NEWSLETTER_CONSENT_CODE_TAKEN',
+  /** 409 — a consent that has been granted cannot be deleted; deactivate it (`details.consentCode`). */
+  NEWSLETTER_CONSENT_GRANTED: 'NEWSLETTER_CONSENT_GRANTED',
+  /** 422 — a consent definition has no text in the platform default language (`details.language`). */
+  NEWSLETTER_CONSENT_TEXT_MISSING: 'NEWSLETTER_CONSENT_TEXT_MISSING',
 
   // API keys / webhooks / integrations
   API_KEY_OUT_OF_SCOPE: 'API_KEY_OUT_OF_SCOPE',
