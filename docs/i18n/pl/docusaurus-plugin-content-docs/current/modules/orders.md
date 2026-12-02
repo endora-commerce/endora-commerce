@@ -633,16 +633,16 @@ tamtego modułu). Wypełniane jest tylko puste pole zamówienia i tylko raz.
   tak zostaje złożone lub powiązane.
 
 Przy zamówieniu złożonym w imieniu klienta wpis audytu `order.place_on_behalf` wymienia przeniesione
-klucze jako `carriedCustomFieldKeys`. Zamówienie złożone przez samego klienta, jak dotąd, nie tworzy
-wpisu audytu. Przeniesione wartości są w zamówieniu od początku, więc odczytują je subskrybenci
+klucze jako `carriedCustomFieldKeys`; tak samo wpis `order.place` zamówienia złożonego przez samego
+klienta. Przeniesione wartości są w zamówieniu od początku, więc odczytują je subskrybenci
 `order.created.v1`.
 
 **Co zawiera dziennik audytu.** Dziennik audytu platformy czyta każdy, kto ma `audit_log:read`, bez
 względu na to, które organizacje widzi, dlatego wpisy zamówienia zawierają nazwy i strukturę, nigdy
 jego wartości. Zmiana pól niestandardowych (`order.custom_fields.update`) i przeniesienie z szansy
 sprzedażowej (`order.custom_fields.carry`) wymieniają zmienione klucze jako `changedCustomFields`,
-bez ich wartości. Ani `order.place_on_behalf`, ani `order.place_via_api_key` nie zapisują sumy
-zamówienia, waluty, organizacji ani klienta. Wartości przechowuje samo zamówienie.
+bez ich wartości. Żaden z wpisów `order.place`, `order.place_on_behalf` i `order.place_via_api_key`
+nie zapisuje sumy zamówienia, waluty, organizacji ani klienta. Wartości przechowuje samo zamówienie.
 
 ### Notatka systemowa
 
@@ -1127,12 +1127,13 @@ własną transakcję, a otwarta wewnątrz Twojej zatwierdziłaby się niezależn
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane. `payment` i
   `shipment` nazywają też aktora w zdarzeniach zmiany statusu.
 - `expectedVersion` — ignorowane: zamówienie nie ma wersji.
-- `extensions` — dane dla zaczepów komend. Żadna akcja zamówienia nie jest jeszcze zadeklarowana
-  jako obsługująca zaczepy, więc każdy klucz jest odrzucany z `422 COMMAND_EXTENSION_UNCLAIMED`,
-  zanim cokolwiek zostanie zapisane.
+- `extensions` — dane dla zaczepów komend. Żadna z akcji tego portu nie jest zadeklarowana jako
+  obsługująca zaczepy (obsługuje je tylko składanie zamówienia, zob. *Akcja z zaczepami
+  `order.place`*), więc każdy klucz jest odrzucany z `422 COMMAND_EXTENSION_UNCLAIMED`, zanim
+  cokolwiek zostanie zapisane.
 
-**Celowo niedostępne:** złożenie zamówienia (zostanie dodane, gdy składanie zamówienia będzie
-komendą), ponowne zamówienie (buduje koszyk), skopiowanie do zapytania ofertowego
+**Celowo niedostępne:** złożenie zamówienia (składanie zamówienia działa jako komenda
+`order.place`; kolejne wydanie doda je do tego portu), ponowne zamówienie (buduje koszyk), skopiowanie do zapytania ofertowego
 (`quoteRequestCommandPort`), zbiorcza zmiana statusu (wywołaj `applyStatus` dla każdego
 zamówienia), konfiguracja statusów i przejść oraz własne anulowanie przez kupującego.
 
@@ -1142,6 +1143,70 @@ w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPayme
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
 
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
+
+## Akcja z zaczepami `order.place` {#order-place-hookable-action}
+
+Złożenie zamówienia jest jedną komendą bez względu na to, którędy przychodzi, a inny moduł — moduł
+nakładki, konektor ERP — może wziąć w nim udział przez zaczep komendy zarejestrowany na
+**`ORDER_HOOKABLE_ACTIONS.place`** z `@endora-commerce/contracts`, z `orders` wśród `dependencies`
+modułu zaczepu:
+
+```ts
+import { ORDER_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
+
+ctx.commandHooks([
+  {
+    id: 'credit-check',
+    on: ORDER_HOOKABLE_ACTIONS.place,
+    phase: 'beforeCommit',
+    handler: async (hook) => {
+      // hook.data: { origin, orderId, organizationId, salesChannelId, currency, appliedPromotions }
+    },
+  },
+]);
+```
+
+**Jedna akcja z zaczepami, trzy akcje audytu.** Złożenie zamówienia zapisuje wpis ścieżki, którą
+przyszło, a każda ścieżka działa jako akcja z zaczepami `order.place`; pole `origin` w danych zaczepu
+mówi, która to była ścieżka:
+
+| Ścieżka | `origin` | Akcja audytu |
+| --- | --- | --- |
+| Własne zamówienie kupującego — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
+| Zamówienie administratora dla klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
+| Zamówienie integracji — `POST /api/v1/external/orders` z kluczem API | `api_key` | `order.place_via_api_key` |
+
+Mogą dojść kolejne wartości `origin`. Zaczep nie może zakładać, że ta lista jest pełna: wartość,
+której nie zna, powinien traktować jak najbliższą znaną albo ją przepuścić.
+
+**`beforeCommit` działa w transakcji składania zamówienia, na końcu.** Do tej chwili zapisane są już
+zamówienie i jego pozycje, alokacja stanów, rezerwacja kredytu, wiersze wykorzystania promocji,
+wiersz płatności, faktura proforma i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
+(dowolny `HttpError`), odrzuca złożenie zamówienia: wszystko zostaje wycofane, łącznie z wierszami
+wykorzystania promocji, kupujący dostaje status, kod i szczegóły zaczepu, a koszyk zostaje taki, jaki
+był (koszyk roboczy tworzenia w panelu albo przyjęcia przez API jest usuwany, jak przy każdym
+odrzuconym zamówieniu). Dane, trzymane w pamięci i nigdy nie zapisywane:
+
+| Pole | |
+| --- | --- |
+| `origin` | `storefront`, `on_behalf` albo `api_key` |
+| `orderId` | Identyfikator nowego zamówienia |
+| `organizationId` | Organizacja, dla której złożono zamówienie |
+| `salesChannelId` | Kanał, w którym złożono zamówienie |
+| `currency` | Kod ISO-4217 waluty zamówienia |
+| `appliedPromotions` | `{ promotionId, couponId }[]` w kolejności zastosowania; `couponId` to `null` dla promocji automatycznej |
+
+**`afterCommit` jest dostarczany przez transakcyjną skrzynkę nadawczą (outbox)**, po zatwierdzeniu
+zamówienia, w kontekście przypiętym do organizacji zamówienia. Wiersz zawiera tylko identyfikatory i
+kody — bez kwot i bez niczego o kupującym: `origin`, `orderId`, `organizationId`, `salesChannelId`,
+`promotionIds` i `couponIds`. Obie tablice są wyrównane indeksami: mają równą długość, są w
+kolejności zastosowania, a `couponIds[i]` to kupon, który zastosował `promotionIds[i]` (`null` dla
+promocji automatycznej). Obsługa, która potrzebuje więcej, odczytuje zamówienie przez
+`orderReadPort`.
+
+To, co następuje po zatwierdzeniu, się nie zmienia i działa bez względu na to, czy zarejestrowano
+zaczep: `order.created.v1` i po jednym `promotion.used.v1` na każdą zastosowaną promocję są emitowane
+po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę możliwości).
 
 ## Punkty rozszerzenia
 
