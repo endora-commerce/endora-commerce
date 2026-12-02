@@ -4,6 +4,7 @@ import {
   type FormLayoutMove,
   type EffectiveField,
   type EffectiveFormsResponse,
+  type EffectiveMember,
   type EffectiveSlotOverride,
   type EffectiveText,
   type EffectiveValidation,
@@ -12,7 +13,7 @@ import {
   type FormLayoutOverrideRow,
   type OperatorKind,
 } from '@endora-commerce/contracts';
-import { honouredPosition, operatorKindsOf, requiredOnCreate, rowKeyOn } from './layout-rows.js';
+import { familyOf, honouredPosition, operatorKindsOf, requiredOnCreate, rowKeyOn } from './layout-rows.js';
 import { byCodePoint, mergeValidation } from './rules.js';
 import type { SealedFieldSet, SealedForm, SealedForms, SealedOverride } from './seal.js';
 
@@ -125,7 +126,7 @@ function formFields(set: SealedFieldSet, form: SealedForm, isPresent: (moduleId:
   const moves: FormLayoutMove[] = [];
   for (const key of keys) {
     const fromOperator = operator.get(key);
-    const honoured = fromOperator === undefined ? undefined : honouredPosition(form, fromOperator.row);
+    const honoured = fromOperator === undefined ? undefined : honouredPosition(set, form, fromOperator.row);
     if (honoured !== undefined && honoured !== null) {
       moves.push({ moduleId: OPERATOR_LAYER_MODULE, key, ...honoured });
       continue;
@@ -215,7 +216,7 @@ function formSlots(set: SealedFieldSet, form: SealedForm, isPresent: (moduleId: 
     if (named.kind !== 'slot' || !isPresent(named.moduleId)) continue;
     const kinds = operatorKindsOf(row);
     if (kinds.some((kind) => !(SLOT_OPERATOR_KINDS as readonly OperatorKind[]).includes(kind))) continue;
-    const position = honouredPosition(form, row);
+    const position = honouredPosition(set, form, row);
     slots.push({
       key: row.fieldKey,
       ...(row.labels === null ? {} : { label: { source: 'operator', text: { ...row.labels } } }),
@@ -226,6 +227,79 @@ function formSlots(set: SealedFieldSet, form: SealedForm, isPresent: (moduleId: 
     });
   }
   return slots;
+}
+
+/**
+ * The family members of a served form that something sets a kind on
+ * (D-300.83, `field-overrides.md` §2), in key order: a present code override
+ * acting on this form — a presentation kind with this form among its `forms`,
+ * a server kind everywhere — or an operator row in force (`rowInForce`,
+ * against the family's `accepts`; a row hiding or locking a member is never in
+ * force, since a member is neither hidden nor read-only). Only members of a
+ * family the form shows. The server does not know which members exist, so it
+ * serves no `section` and no `order`: the consumer lays out the live ones with
+ * `applyFieldMoves` (D-300.85). The position in force is the operator's when
+ * its row names a sibling, sorting as `custom_fields`, else the code
+ * override's, with its module.
+ */
+function formMembers(
+  set: SealedFieldSet,
+  form: SealedForm,
+  isPresent: (moduleId: string) => boolean,
+  rows: readonly FormLayoutOverrideRow[],
+): EffectiveMember[] {
+  const present = set.overrides.filter((sealed) => isPresent(sealed.moduleId) && familyOf(set, form, sealed.fieldKey) !== null);
+  const operator = new Map<string, { row: FormLayoutOverrideRow; kinds: OperatorKind[] }>();
+  for (const row of rows) {
+    if (row.formId !== form.id || familyOf(set, form, row.fieldKey) === null || row.hidden || row.readOnly) continue;
+    const inForce = rowInForce(row, set, form, row.fieldKey, isPresent);
+    if (inForce !== null) operator.set(row.fieldKey, inForce);
+  }
+  const keys = new Set<string>(operator.keys());
+  for (const sealed of present) {
+    if (sealed.kinds.some((kind) => SERVER_KINDS.has(kind) || sealed.forms.includes(form.id))) keys.add(sealed.fieldKey);
+  }
+
+  return [...keys].sort(byCodePoint).map((key): EffectiveMember => {
+    const overrides = present.filter((sealed) => sealed.fieldKey === key && sealed.forms.includes(form.id));
+    const pick = (kind: FieldOverrideKind) => overrides.find((sealed) => sealed.kinds.includes(kind));
+    const inForce = operator.get(key);
+    const opText = (kind: OperatorKind, value: Readonly<Record<string, string>> | null | undefined): EffectiveText | undefined =>
+      inForce !== undefined && inForce.kinds.includes(kind) && value ? { source: 'operator', text: { ...value } } : undefined;
+    const label = opText('label', inForce?.row.labels) ?? text(pick('label'), 'labelKey');
+    const help = opText('help', inForce?.row.helps) ?? text(pick('help'), 'helpKey');
+
+    let position: EffectiveMember['position'];
+    const honoured = inForce === undefined ? undefined : honouredPosition(set, form, inForce.row);
+    if (honoured !== undefined && honoured !== null && !('section' in honoured)) {
+      position = { module: OPERATOR_LAYER_MODULE, ...honoured };
+    } else {
+      const code = pick('position')?.override;
+      const anchor = code?.position;
+      if (code !== undefined && anchor?.before !== undefined) position = { module: pick('position')!.moduleId, before: anchor.before };
+      else if (code !== undefined && anchor?.after !== undefined) position = { module: pick('position')!.moduleId, after: anchor.after };
+    }
+
+    const by = new Map<string, { origin: SealedOverride['origin']; kinds: Set<FieldOverrideKind> }>();
+    for (const sealed of present.filter((s) => s.fieldKey === key)) {
+      const kinds = sealed.kinds.filter((kind) => SERVER_KINDS.has(kind) || sealed.forms.includes(form.id));
+      if (kinds.length === 0) continue;
+      const entry = by.get(sealed.moduleId) ?? { origin: sealed.origin, kinds: new Set<FieldOverrideKind>() };
+      for (const kind of kinds) entry.kinds.add(kind);
+      by.set(sealed.moduleId, entry);
+    }
+    return {
+      key,
+      family: familyOf(set, form, key)!,
+      ...(label === undefined ? {} : { label }),
+      ...(help === undefined ? {} : { help }),
+      ...(position === undefined ? {} : { position }),
+      overriddenBy: [...by]
+        .sort(([a], [b]) => byCodePoint(a, b))
+        .map(([module, entry]) => ({ module, origin: entry.origin, kinds: [...entry.kinds].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)) })),
+      operatorKinds: inForce === undefined ? [] : [...inForce.kinds],
+    };
+  });
 }
 
 /**
@@ -244,15 +318,25 @@ export function computeEffectiveForms(
     const set = sealed.fieldSets.get(form.fieldSet)!;
     if (!isPresent(set.ownerModuleId) || !isPresent(form.moduleId)) continue;
     const slots = formSlots(set, form, isPresent, operatorRows);
+    const members = formMembers(set, form, isPresent, operatorRows);
     // R-13 / R-14 (#2098): who the admin kit may apply a behaviour of, besides
     // the owner and a module's own slots — present modules only.
     const behaviourModules = set.behaviourModules.filter(isPresent);
+    // Issue #2099 (D-300.91): the codes the slot modules' `fieldSlotHook`s
+    // enforce, the one source the admin renders a slot read-only from; an off
+    // module's are not served. Sealed in (module id, key) order.
+    const slotPermissions = (sealed.slotWritePermissions.get(set.id) ?? [])
+      .filter((entry) => isPresent(entry.moduleId))
+      .map((entry) => ({ key: `${entry.moduleId}.${entry.key}`, writePermission: entry.writePermission }));
     forms.push({
       id: form.id,
       fieldSet: form.fieldSet,
       fields: formFields(set, form, isPresent, rows),
       ...(slots.length === 0 ? {} : { slots }),
+      // Absent when none, so a response with no member override is byte-identical and keeps its ETag.
+      ...(members.length === 0 ? {} : { members }),
       ...(behaviourModules.length === 0 ? {} : { behaviourModules }),
+      ...(slotPermissions.length === 0 ? {} : { slotPermissions }),
     });
   }
   return { forms };

@@ -69,7 +69,6 @@ import { ProductInventoryTab } from '../components/ProductInventoryTab.js';
 import { ProductVariantsSection } from '../components/ProductVariantsSection.js';
 import { PackagingUnitsEditor } from '../components/PackagingUnitsEditor.js';
 import { ProductOrderRulesCard } from '../components/ProductOrderRulesCard.js';
-import { ProductAttributesTab } from '../components/ProductAttributesTab.js';
 import { ProductScopeOverview } from '../components/ProductScopeOverview.js';
 import { GallerySection } from '../components/ProductGallerySection.js';
 import { AttachmentsSection } from '../components/ProductAttachmentsSection.js';
@@ -295,6 +294,8 @@ function ScopedProductEditor({
    * on `product.update` (`PATCH …/products/:id` with `extensions`). `null` until read.
    */
   const [slotExtensions, setSlotExtensions] = useState<ExtensionAttributes | null>(null);
+  const attributeKeys = state.data?.attributes.map((attribute) => attribute.key).join('\n');
+  const attributeCodes = useMemo(() => (attributeKeys === undefined ? null : attributeKeys === '' ? [] : attributeKeys.split('\n')), [attributeKeys]);
   const [slotReadFailed, setSlotReadFailed] = useState(false);
   const declared = useProductContentFormController({
     productId,
@@ -328,6 +329,8 @@ function ScopedProductEditor({
         ),
       },
     },
+    // WP-P7a (D-300.86): the attribute family's live members, once the product is read.
+    attributeCodes,
   });
   const declaredRef = useRef(declared);
   declaredRef.current = declared;
@@ -1327,7 +1330,18 @@ function ScopedProductEditor({
           />
         );
       case 'attributes':
-        return <ProductAttributesTab />;
+        return (
+          // `specs/193-admin-form-extensions/` WP-P7a (§3.1): the tab is the declared form's section
+          // `attributes`, whose one key, the attribute family, renders the grid
+          // (`ProductAttributesTab`, with its member mounts, P-2). A position moves the family
+          // within this tab only (D-300.82), and the notice says what the editor ignored (D-300.87).
+          <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+            <div className="space-y-(--section-gap)">
+              <FormLayoutTabNotice tab="attributes" />
+              <DeclaredFormSection section="attributes" className="contents" />
+            </div>
+          </DeclaredFormProvider>
+        );
       case 'pricing':
         return (
           // FR-024: the Pricing tab saves with the one Save; a contributor that still applies

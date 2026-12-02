@@ -54,10 +54,11 @@ tego, co przyjmuje każde pole, podaje tam `accepts`.
 
 Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
 
-- **Edytor produktu przechodzi na mechanizm sekcja po sekcji.** Dziś przez zadeklarowany formularz
-  renderuje się tylko sekcja *Treść* (nazwa, klucz URL, opis). *Dostępność*, *Tożsamość*,
-  *Kategorie*, *Multimedia i pliki* oraz *Atrybuty* przejdą każde w osobnej zmianie; dopóki sekcja nie przejdzie,
-  nadpisanie jednego z jej pól nie ma w edytorze widocznego skutku.
+- **Reguły serwera dla atrybutów produktu.** Każda sekcja edytora produktu renderuje się przez
+  zadeklarowany formularz, także *Atrybuty*, więc etykieta, tekst pomocy i pozycja jednego atrybutu
+  działają tam ([Elementy rodziny](#family-members)). Zaostrzonej reguły dla jednego atrybutu jeszcze
+  nie ma: rodzina atrybutów przyjmuje tylko rodzaje prezentacyjne, dopóki nie pojawi się ona w
+  osobnej zmianie.
 - **Kilka formatów i wzorców na jednym polu.** Gdy dwa moduły zaostrzają jedno pole, serwer egzekwuje
   każdy wzorzec i każdy format, ale wstępna kontrola formularza panelu czyta jeden połączony wzorzec
   i tylko pierwszy format. Podawanie ich jako list oraz pole manifestu `ruleCheckActions` są w
@@ -143,9 +144,12 @@ sloty przy każdym punkcie zaczepienia według wagi, identyfikatora modułu i kl
 tym samym punkcie zaczepienia, pozycji i wadze są porządkowane tą regułą rozstrzygania i zgłaszane
 jako ostrzeżenie `ambiguous-slot-order`. Slot może zaczepić się o klucz rdzenia, sekcję albo slot
 własnego modułu, nigdy o slot innego modułu. `requiredPermission` ukrywa slot przed
-administratorem, który tego uprawnienia nie ma, podobnie jak `readPermission`, czyli kod, pod
-którym udostępniane są odczyty panelu twojego modułu; `visibleWhen` pokazuje go tylko, gdy warunek
-jest spełniony.
+administratorem, który tego uprawnienia nie ma; `visibleWhen` pokazuje go tylko, gdy warunek jest
+spełniony. W formularzu edycji slot jest renderowany tylko wtedy, gdy odczyt gospodarza zwrócił
+klucz `extensions` twojego modułu, więc moduł, którego odczyt nie zwraca — bo nie włączył odczytów
+panelu albo chroni je uprawnienie odczytu, którego administrator nie ma — nie pokazuje slotu. Wkład
+nie zawiera własnego kodu uprawnienia: gdzie trafia każdy z nich, mówi sekcja
+[Uprawnienia](#permissions).
 
 **Część serwerowa** to hook `beforeCommit` na zapisujących gospodarza, który platforma buduje za
 ciebie funkcją `fieldSlotHook` (`@endora-commerce/platform/kernel`):
@@ -312,6 +316,34 @@ pozostałych polach.
 
 **Po wyłączeniu** nadpisań twojego modułu nie ma: formularz renderuje pole rdzenia, a serwer
 egzekwuje tylko regułę rdzenia.
+
+### Elementy rodziny {#family-members}
+
+Rodzina to jeden klucz, który oznacza wartości nieznane właścicielowi z góry: atrybuty produktu to
+`product.attributeValues.*`, a jeden atrybut jest **elementem** rodziny,
+`product.attributeValues.color`. Element to dane — atrybut istnieje, bo ktoś go zdefiniował — więc
+nadpisanie elementu ocenia się według `accepts` jego rodziny, nigdy według listy elementów. Kompozycja
+nie sprawdza, czy element istnieje.
+
+- **Gdzie działa.** Bez `forms` nadpisanie elementu działa w każdym formularzu, który pokazuje jego
+  rodzinę, tak jak nadpisanie zadeklarowanego klucza działa w każdym formularzu, który pokazuje ten
+  klucz.
+- **Etykieta i pomoc** zastępują własne teksty elementu (w edytorze produktu: nazwę atrybutu).
+  Etykieta i pomoc samej rodziny to nagłówek i opis całej grupy. Nie są przenoszone na jej elementy.
+- **Pozycja** przenosi element przed inny element tej samej rodziny albo za niego, i nigdzie
+  indziej. Kompozycja odrzuca pozycję elementu, która wskazuje sekcję (`unknown-section`),
+  zadeklarowany klucz, element innej rodziny albo sam element (`unknown-field`), i nadal odrzuca
+  zadeklarowany klucz umieszczony obok elementu.
+- **Co dostaje formularz.** `GET /api/v1/admin/effective-forms` podaje element na liście `members`
+  formularza, obok `fields`, z warstwą obowiązującą dla jego etykiety, pomocy i pozycji. Formularz
+  bez nadpisania elementu nie ma listy `members`, więc jego odpowiedź i jej `ETag` się nie zmieniają.
+  Panel administracyjny ustawia pokazywane elementy tą samą funkcją układu co każdy formularz
+  (`declaredFamilyMembers` w `@endora-commerce/admin-kit/lib`) i pomija pozycję, której kotwicy nie
+  pokazuje.
+- **Element, który już nie istnieje.** Edytor produktu nic nie pokazuje dla elementu, którego produkt
+  nie ma. Gdy atrybut w ogóle już nie istnieje, powiadomienie zakładki *Atrybuty* go wymienia, a
+  także wymienia element, który zostaje na swoim miejscu, bo atrybut, obok którego go umieszczono,
+  już nie istnieje.
 
 ## Podmiana kontrolki wejściowej {#input-controls}
 
@@ -686,9 +718,13 @@ zapisu**.
   dla każdego pola, które zapis zmienia — niezmieniona wartość w tym samym żądaniu nie jest odmową —
   i odrzuca kodem `403 FIELD_WRITE_FORBIDDEN`, podając pole. Formularz renderuje pole tylko do odczytu
   dla administratora, który nie ma tego kodu.
-- **Na polu slotu** `writePermission` we wkładzie renderuje pole tylko do odczytu dla administratora,
-  który go nie ma, a egzekwuje je serwer na podstawie mapy `writePermissions` w `fieldSlotHook`, dla
-  `extensions.<moduleId>.<key>`. Zadeklaruj ten sam kod w obu miejscach.
+- **Na polu slotu** jedynym uprawnieniem zapisu jest mapa `writePermissions` w `fieldSlotHook`.
+  Serwer egzekwuje ją dla `extensions.<moduleId>.<key>` i przekazuje panelowi jako `slotPermissions`
+  w efektywnych formularzach, na tej podstawie formularz renderuje pole tylko do odczytu dla
+  administratora, który nie ma kodu. Deklaruj kod tylko tam. `writePermission` we wkładzie slotu
+  jest przestarzałe od 0.114.0 i ignorowane: kod znany tylko formularzowi wyszarzałby pole, które
+  każde API nadal przyjmuje. `check:admin-forms` i `endora generate` ostrzegają
+  `deprecated-slot-permission` o wkładzie, który nadal je ustawia.
 - **`requiredPermission`** na polu slotu decyduje tylko o tym, czy jest renderowane.
 - **Klucze API i system.** Powiązany klucz API, który zmienia pole z uprawnieniem zapisu, jest
   odrzucany, bo jego zakresy nie docierają jeszcze do polecenia. System — worker, import, wywołanie
@@ -699,12 +735,14 @@ zapisu**.
   udostępniany pod `extensions.<moduleId>` tylko administratorowi z tym uprawnieniem, a dla
   pozostałych klucza nie ma
   ([Ochrona odczytów uprawnieniem](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
-  Nadaj każdemu wkładowi slotu tego modułu ten sam `readPermission`, aby formularz pominął slot u
-  takiego administratora, zamiast pokazać pustą wartość, którą zapis mógłby nadpisać.
-- **Łącz `readPermission` z `writePermission`.** `readPermission` ogranicza tylko odczyt:
+  W formularzu edycji slot jest renderowany tylko wtedy, gdy odczyt zwrócił klucz modułu, więc
+  formularz pomija slot u takiego administratora, zamiast pokazać pustą wartość, którą zapis mógłby
+  nadpisać. Nic nie trafia do wkładu slotu: jego `readPermission` jest przestarzałe od 0.114.0 i
+  ignorowane.
+- **Łącz uprawnienie odczytu z uprawnieniem zapisu.** `readPermission` ogranicza tylko odczyt:
   administrator bez niego nadal może zapisać slot przez API. Jeśli nikt bez kodu odczytu nie powinien
-  zmieniać wartości, nadaj slotowi ten sam kod (albo mocniejszy) jako `writePermission` i w mapie
-  `writePermissions` w `fieldSlotHook`.
+  zmieniać wartości, wskaż ten sam kod (albo mocniejszy) w mapie `writePermissions` w
+  `fieldSlotHook`.
 
 Kody uprawnień, których używa ten mechanizm:
 
@@ -714,7 +752,7 @@ Kody uprawnień, których używa ten mechanizm:
 | `custom_fields:read` | odczyt ekranu **Układ formularzy** i jego tras |
 | `custom_fields:forms` (*Zarządzanie układem formularzy*) | zmienianie, resetowanie i cofanie układu formularza |
 | `platform.modules.read` | odczyt ekranu **Rozszerzenia formularzy** i `GET /api/v1/admin/form-extensions` |
-| `writePermission` pola | zmienianie tego pola, każdą ścieżką zapisu |
+| `writePermission` pola albo kod slotu w mapie `writePermissions` w `fieldSlotHook` | zmienianie tego pola, każdą ścieżką zapisu |
 
 Przypisz je roli na ekranie **Role** (`/admin-roles`).
 
@@ -743,6 +781,11 @@ kodem wdrożenia. Jak operator korzysta z ekranu, opisuje strona
   stosowany i figuruje jako *Już nieakceptowane*.
 - **Pola slotów** przyjmują od operatora etykietę, pomoc, pozycję i ukrycie, stosowane tylko w
   języku czytelnika.
+- **Elementy rodziny** (`attributeValues.color`) przyjmują to, co przyjmuje ich rodzina, a pozycję
+  tylko przed innym elementem tej samej rodziny albo za nim ([Elementy rodziny](#family-members)).
+  Pole slotu można umieścić obok elementu. Gdy właściciel zestawu pól odczytuje, które elementy
+  istnieją, ekran pokazuje wiersz elementu, który już nie istnieje, jako *Osierocone*, a wiersz
+  umieszczony obok takiego elementu z powiadomieniem, że jego pozycja nie jest stosowana.
 - **Każdy zapis, przywrócenie i cofnięcie to jedno audytowane polecenie** — `custom_fields.form_layout.set`,
   `.reset` i `.undo` — rejestrujące wartości każdego zmienionego wiersza przed zmianą i po niej. `set`
   i `reset` zapisują swój stan do cofnięcia w wierszu operacji należącym do `custom_fields`,
@@ -775,7 +818,8 @@ platformy: układ formularza jest taki sam dla każdej organizacji. Trasy:
 **Rozszerzenia formularzy** (`/platform/form-extensions`, *Platforma → Rozszerzenia formularzy* w
 pasku bocznym albo *Rozszerzenia formularzy* w palecie poleceń) to raport tylko do odczytu dla
 administratora z uprawnieniem `platform.modules.read`. Wymienia każdy zadeklarowany formularz z jego
-polami, nadpisaniami deklarowanymi przez moduły i wdrożenie oraz polami slotów. Wyłączone moduły
+polami, nadpisaniami deklarowanymi przez moduły i wdrożenie, nadpisaniami każdego elementu rodziny pod
+jego rodziną oraz polami slotów. Wyłączone moduły
 pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
 Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
 a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —

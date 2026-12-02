@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,6 +108,38 @@ interface FixtureOptions {
   readonly files?: Readonly<Record<string, string>>;
 }
 
+/**
+ * The smallest contract surface `check:release-intent --since` will compare
+ * (`specs/186-aggregate-ports/` US2): one of each kind 186 owns. Every fixture
+ * carries it, beside an empty sanctioned-break ledger and a `zod` the manifest
+ * schema resolves through — since the comparison runs inside `--since`, a fixture
+ * without a surface is refused as "nothing was read", which is the point of the
+ * refusal and not something to fake around.
+ */
+const CONTRACT_SURFACE: Readonly<Record<string, string>> = {
+  'packages/contracts/src/widgets.ts': [
+    '/** Container name: `widgetPort`. Owner: `widgets`. */',
+    'export interface WidgetPort {',
+    '  create(name: string): Promise<{ id: string }>;',
+    '  archive(id: string): Promise<void>;',
+    '}',
+    '',
+  ].join('\n'),
+  'packages/contracts/src/widget-hooks.ts': [
+    'export declare function hookableAction<D, O = unknown>(a: string, o: string, p: readonly string[]):',
+    '  { readonly action: string; readonly objectType: string; readonly phases: readonly string[];',
+    '    readonly __types?: { readonly data: D; readonly outbox: O } };',
+    "export const WIDGET_HOOKABLE_ACTIONS = { create: hookableAction<{ id: string }, { id: string }>('widget.create', 'widget', ['beforeCommit']) };",
+    '',
+  ].join('\n'),
+  'packages/contracts/src/modules.ts':
+    "import { z } from 'zod';\nexport const ModuleManifestSchema = z.object({ hookableActions: z.array(z.string()).optional() });\n",
+  'packages/contracts/src/custom-fields.ts':
+    "export const CUSTOM_FIELD_HOST_BINDINGS = { widget: { table: 'widgets', valueColumn: 'v', ownerModuleId: 'widgets' } } as const;\n",
+  'backend/scripts/ledgers/contract-surface-breaks.ts':
+    'export const SANCTIONED_CONTRACT_BREAKS = {};\n',
+};
+
 /** A checkout of this repository's manifests and changeset config, in a temporary directory. */
 function fixture(options: FixtureOptions = {}): string {
   const dir = mkdtempSync(join(tmpdir(), 'changeset-gate-'));
@@ -149,6 +181,12 @@ function fixture(options: FixtureOptions = {}): string {
   options.mutateConfig?.(config);
   write('.changeset/config.json', JSON.stringify(config, null, 2));
 
+  for (const [relative, content] of Object.entries(CONTRACT_SURFACE)) write(relative, content);
+  mkdirSync(join(dir, 'node_modules'), { recursive: true });
+  symlinkSync(join(REPO_ROOT, 'packages/contracts/node_modules/zod'), join(dir, 'node_modules/zod'));
+  // `node_modules` is not part of the fixture's history.
+  write('.gitignore', 'node_modules\n');
+
   for (const [relative, content] of Object.entries(options.files ?? {})) write(relative, content);
   return dir;
 }
@@ -170,6 +208,8 @@ function initialCommit(dir: string): void {
   git(dir, 'config', 'user.name', 'Release Fixture');
   git(dir, 'add', '.');
   git(dir, 'commit', '-q', '-m', 'base');
+  // The release the contract-surface comparison measures against.
+  git(dir, 'tag', 'v0.1.0');
 }
 
 describe('the tools this file measures are the real ones', () => {
@@ -572,10 +612,14 @@ const hostPackageFiles = (): Readonly<Record<string, string>> => ({
  * ordinary (FR-006, FR-007). The name says the whole gate because that is what
  * the one invocation is.
  */
-function releaseGate(dir: string, since = 'master'): { status: number; output: string } {
+function releaseGate(
+  dir: string,
+  since = 'master',
+  extra: readonly string[] = [],
+): { status: number; output: string } {
   const result = spawnSync(
     join(REPO_ROOT, 'backend/node_modules/.bin/tsx'),
-    [join(REPO_ROOT, 'backend/scripts/check-release-intent.ts'), '--root', dir, '--since', since],
+    [join(REPO_ROOT, 'backend/scripts/check-release-intent.ts'), '--root', dir, '--since', since, ...extra],
     { cwd: dir, encoding: 'utf8' },
   );
   return { status: result.status ?? -1, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
@@ -886,5 +930,81 @@ describe('the baseline, and the two ways a diff comes back empty', () => {
     expect(run.status).toBe(0);
     expect(run.output).toContain('contained=yes');
     expect(run.output).not.toContain('shape=');
+  });
+});
+
+/**
+ * The contract-surface comparison over real branches (`specs/186-aggregate-ports/`
+ * US2, T038): the base is a real tag, materialised by a real `git archive`, and
+ * the D-293.7 ledger is the fixture tree's own.
+ */
+describe('the contract surface — a removal needs a deprecation release, or a ruling', () => {
+  const WIDGETS = 'packages/contracts/src/widgets.ts';
+  const withoutArchive = (text: string): string => text.replace('  archive(id: string): Promise<void>;\n', '');
+
+  function removalBranch(dir: string, extra: Readonly<Record<string, string>> = {}): void {
+    initialCommit(dir);
+    git(dir, 'checkout', '-q', '-b', 'topic');
+    writeFileSync(join(dir, WIDGETS), withoutArchive(readFileSync(join(dir, WIDGETS), 'utf8')));
+    writeFileSync(join(dir, '.changeset/a.md'), changeset('@endora-commerce/contracts', 'minor'));
+    for (const [relative, content] of Object.entries(extra)) {
+      mkdirSync(dirname(join(dir, relative)), { recursive: true });
+      writeFileSync(join(dir, relative), content);
+    }
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'remove archive');
+  }
+
+  it('reds `--since` on a branch removing an undeprecated port method', () => {
+    const dir = fixture();
+    removalBranch(dir);
+    const run = releaseGate(dir);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain('contract-base=v0.1.0');
+    expect(run.output).toContain('[contract-removed-without-deprecation] port:widgetPort#archive');
+  });
+
+  it('passes the same branch with a ledger entry and the upgrade note announcing it', () => {
+    const dir = fixture();
+    const section = '# Upgrading to 0.2.0\n\n## Archive removed {#widget-archive-removed}\n\nD-999 removes `WidgetPort.archive`.\n';
+    removalBranch(dir, {
+      'backend/scripts/ledgers/contract-surface-breaks.ts':
+        "export const SANCTIONED_CONTRACT_BREAKS = { 'port:widgetPort#archive': { base: 'v0.1.0', " +
+        "finding: 'contract-removed-without-deprecation', ruling: 'D-999', upgradeNote: 'widget-archive-removed', " +
+        "why: 'A fixture ruling.' } };\n",
+      'docs/docs/upgrading-an-instance/0.2.0.md': section,
+      'docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/0.2.0.md': section,
+    });
+    const run = releaseGate(dir);
+    expect(run.output).toContain('ruled=1');
+    expect(run.status).toBe(0);
+  });
+
+  it('judges a removal by the release it is measured against (the former US12 T106 case)', () => {
+    const dir = fixture();
+    initialCommit(dir); // v0.1.0: `archive` undeprecated
+    const deprecated = readFileSync(join(dir, WIDGETS), 'utf8').replace(
+      '  archive(id: string)',
+      '  /** @deprecated since 0.2.0; use {@link WidgetPort.create} instead. */\n  archive(id: string)',
+    );
+    writeFileSync(join(dir, WIDGETS), deprecated);
+    writeFileSync(join(dir, '.changeset/b.md'), changeset('@endora-commerce/contracts', 'minor'));
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'deprecate archive');
+    git(dir, 'tag', 'v0.2.0'); // the release that shipped the marker
+    git(dir, 'checkout', '-q', '-b', 'topic');
+    writeFileSync(join(dir, WIDGETS), withoutArchive(deprecated));
+    writeFileSync(join(dir, '.changeset/a.md'), changeset('@endora-commerce/contracts', 'minor'));
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'remove archive');
+
+    const early = releaseGate(dir, 'master', ['--contract-base', 'v0.1.0']);
+    expect(early.status).toBe(1);
+    expect(early.output).toContain('[contract-removed-without-deprecation] port:widgetPort#archive');
+
+    const due = releaseGate(dir, 'master', ['--contract-base', 'v0.2.0']);
+    expect(due.output).toContain('contract-base=v0.2.0');
+    expect(due.output).toContain('removed=1');
+    expect(due.status).toBe(0);
   });
 });

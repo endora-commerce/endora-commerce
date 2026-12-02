@@ -77,6 +77,19 @@
  * all, so its interface lands in {@link PORTS_WITHOUT_A_REGISTRATION}, which is
  * empty and two-way.
  *
+ * ## Signal 5 — every extensible host has its aggregate port (FR-014)
+ *
+ * `CUSTOM_FIELD_HOST_BINDINGS` names, per custom-field host, the container name
+ * of the aggregate's one write port (`specs/186-aggregate-ports/` research R-14,
+ * `specs/conventions/module-composition.md` item 2a). The signal holds the row
+ * to it: the name is **published** (a port's `Container name:` gives it), it is
+ * **registered by the row's `ownerModuleId`**, and the port **declares
+ * `setCustomFieldValues`** — the server-side custom-field write every aggregate
+ * port offers (FR-012). The rows are a value the host supplies, not text parsed
+ * here. Its ledger (`aggregatePortLedger`) is two-way and was meant to drain one
+ * entry per story; every story landed before the signal did, so it ships empty
+ * and a new host names its port in the same row instead.
+ *
  * ## Signal 3 — the resolution side of the same name (issue #196)
  *
  * Signals 2 and 3 are **complements, not overlaps**, and the tree is the proof.
@@ -362,6 +375,36 @@ export interface DeclaredElsewhereFinding {
   readonly kind: DeclaredElsewhereKind;
 }
 
+/**
+ * Signal 5 — every extensible host names its aggregate port, and that port is
+ * what the name promises (`specs/186-aggregate-ports/` FR-014, research R-14).
+ */
+export type AggregatePortFindingKind =
+  /** No published port documents the container name the host's row gives. */
+  | 'aggregate-port-unpublished'
+  /** The name is published, but not registered by the host's owner module. */
+  | 'aggregate-port-not-registered-by-owner'
+  /** The port is published and registered, and declares no `setCustomFieldValues`. */
+  | 'aggregate-port-without-set-custom-field-values';
+
+export interface AggregatePortFinding {
+  /** The `CUSTOM_FIELD_HOST_BINDINGS` key. */
+  readonly host: string;
+  /** The container name the row gives. */
+  readonly aggregatePort: string;
+  readonly ownerModuleId: string;
+  /** The module that registers the name, when one does and it is not the owner. */
+  readonly registeredBy: string | null;
+  readonly kind: AggregatePortFindingKind;
+}
+
+/** One `CUSTOM_FIELD_HOST_BINDINGS` row, as signal 5 reads it. */
+export interface AggregatePortHost {
+  readonly key: string;
+  readonly ownerModuleId: string;
+  readonly aggregatePort: string;
+}
+
 export interface PortShapeInput {
   /** Contract sources, keyed however the caller likes (the key is reported). */
   readonly contracts: ReadonlyMap<string, string>;
@@ -401,6 +444,19 @@ export interface PortShapeInput {
    * signal 3 cannot tell its self-resolutions from cross-module ones.
    */
   readonly hostResidentModules?: HostResidentModules;
+  /**
+   * Signal 5's population: the custom-field host rows. Supplied by the host from
+   * `CUSTOM_FIELD_HOST_BINDINGS` — a value, not a source text this file parses —
+   * so a fixture enters with the same standing. Absent means the signal is off,
+   * which only a fixture for another signal does.
+   */
+  readonly aggregatePortHosts?: readonly AggregatePortHost[];
+  /**
+   * Hosts whose aggregate port has not landed yet, each with the story that
+   * drains it; absent means `{}`. Two-way: an entry whose host now passes, or
+   * that names no host, is stale.
+   */
+  readonly aggregatePortLedger?: Readonly<Record<string, string>>;
 }
 
 export interface PortShapeResult {
@@ -441,6 +497,12 @@ export interface PortShapeResult {
    * report the resolution ledger's retired entries as live findings again.
    */
   readonly modulePortCount: number;
+  /** Signal 5 — a host whose aggregate port is missing, foreign, or lacks the custom-field write. */
+  readonly aggregatePortFindings: readonly AggregatePortFinding[];
+  /** Ledger keys whose host now passes, or that name no host. */
+  readonly staleAggregatePortEntries: readonly string[];
+  /** How many host rows signal 5 judged. */
+  readonly aggregatePortHostCount: number;
 }
 
 function parse(file: string, text: string): ts.SourceFile {
@@ -481,6 +543,47 @@ function portDocOf(node: ts.InterfaceDeclaration, text: string): PortDoc | null 
     .map((match) => match[1])
     .filter((name): name is string => name !== undefined);
   return { containers };
+}
+
+/** One published port, as a single source text declares it. */
+export interface PublishedPortDeclaration {
+  /** The interface's own name. */
+  readonly interfaceName: string;
+  /** Every container name its doc block gives, in the order written. */
+  readonly containers: readonly string[];
+  /** 1-based line of the declaration. */
+  readonly line: number;
+  /** Whether the declaration carries `export` — only an exported one can be named by a consumer. */
+  readonly exported: boolean;
+}
+
+/**
+ * The published ports one source text declares — {@link portDocOf}'s answer,
+ * exported so a second reader asks the same question rather than a copy of it.
+ *
+ * The contract-surface comparison of `check:release-intent --since`
+ * (`specs/186-aggregate-ports/` T040) derives its port entries from this, over
+ * the `HEAD` checkout and over a base release read out of git: one marker
+ * decides what a port is for both signals here and for that comparison, so a
+ * port this check sees and that one does not cannot exist.
+ */
+export function publishedPortDeclarations(
+  file: string,
+  text: string,
+): readonly PublishedPortDeclaration[] {
+  const sf = parse(file, text);
+  const found: PublishedPortDeclaration[] = [];
+  for (const node of interfaces(sf)) {
+    const doc = portDocOf(node, text);
+    if (doc === null) continue;
+    found.push({
+      interfaceName: node.name.text,
+      containers: doc.containers,
+      line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+      exported: (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export) !== 0,
+    });
+  }
+  return found;
 }
 
 function interfaces(sf: ts.SourceFile): ts.InterfaceDeclaration[] {
@@ -887,6 +990,61 @@ export function checkPortShape(input: PortShapeInput): PortShapeResult {
     .filter((key) => !resolutionLedgerHits.has(key))
     .sort();
 
+  // --- signal 5: every extensible host has its aggregate port (FR-014) --------
+  //
+  // Each predicate is one this function already answers: "published" is
+  // `portDocOf`'s container list, "registered by" is the owner map signal 3
+  // built from `registeredNames` + `moduleOf`, and the method is read off the
+  // interface declarations the population sweep parsed — the port's own members
+  // and those of the interfaces it extends, by name, anywhere in that sweep.
+  const interfaceDeclarations = new Map<string, ts.InterfaceDeclaration[]>();
+  for (const sf of [...parsedContracts.values(), ...parsedModulePorts.values()]) {
+    for (const node of interfaces(sf)) {
+      const list = interfaceDeclarations.get(node.name.text) ?? [];
+      list.push(node);
+      interfaceDeclarations.set(node.name.text, list);
+    }
+  }
+  const declaresMember = (interfaceName: string, member: string, seen = new Set<string>()): boolean => {
+    if (seen.has(interfaceName)) return false;
+    seen.add(interfaceName);
+    for (const node of interfaceDeclarations.get(interfaceName) ?? []) {
+      if (node.members.some((candidate) => memberName(candidate) === member)) return true;
+      if (extendedNames(node).some((name) => declaresMember(name, member, seen))) return true;
+    }
+    return false;
+  };
+  const aggregateLedger = input.aggregatePortLedger ?? {};
+  const aggregateHosts = input.aggregatePortHosts ?? [];
+  const aggregatePortFindings: AggregatePortFinding[] = [];
+  const aggregateLedgerHits = new Set<string>();
+  for (const host of aggregateHosts) {
+    const bound = published.filter((port) => port.containers.includes(host.aggregatePort));
+    const registeredBy = ownerOfName.get(host.aggregatePort) ?? null;
+    let kind: AggregatePortFindingKind | null = null;
+    if (bound.length === 0) kind = 'aggregate-port-unpublished';
+    else if (registeredBy !== host.ownerModuleId) kind = 'aggregate-port-not-registered-by-owner';
+    else if (!bound.some((port) => declaresMember(port.portName, 'setCustomFieldValues'))) {
+      kind = 'aggregate-port-without-set-custom-field-values';
+    }
+    if (kind === null) continue;
+    if (aggregateLedger[host.key] !== undefined) {
+      aggregateLedgerHits.add(host.key);
+      continue;
+    }
+    aggregatePortFindings.push({
+      host: host.key,
+      aggregatePort: host.aggregatePort,
+      ownerModuleId: host.ownerModuleId,
+      registeredBy: registeredBy === host.ownerModuleId ? null : registeredBy,
+      kind,
+    });
+  }
+  aggregatePortFindings.sort((a, b) => a.host.localeCompare(b.host));
+  const staleAggregatePortEntries = Object.keys(aggregateLedger)
+    .filter((key) => !aggregateLedgerHits.has(key))
+    .sort();
+
   return {
     portTypes: [...portTypes].sort(),
     findings,
@@ -899,6 +1057,9 @@ export function checkPortShape(input: PortShapeInput): PortShapeResult {
     staleUnpublishedResolutions,
     declaredElsewhere,
     modulePortCount,
+    aggregatePortFindings,
+    staleAggregatePortEntries,
+    aggregatePortHostCount: aggregateHosts.length,
   };
 }
 

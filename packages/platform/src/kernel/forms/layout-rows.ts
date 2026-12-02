@@ -52,20 +52,50 @@ export function rowKeyOn(set: SealedFieldSet, form: SealedForm, key: string): Ro
   return slot === null ? { kind: 'none' } : { kind: 'slot', moduleId: slot[1]! };
 }
 
+/**
+ * The family `key` is a member of on `form` (`attributeValues.color` →
+ * `attributeValues.*`), or `null`: a declared key, a family's own key, a
+ * member of a family the form does not show, or anything else.
+ */
+export function familyOf(set: SealedFieldSet, form: SealedForm, key: string): string | null {
+  const field = set.field(key);
+  if (field === undefined || field.key === key || !field.key.endsWith('.*') || !key.startsWith(field.key.slice(0, -1))) return null;
+  return formKeysOf(form).includes(field.key) ? field.key : null;
+}
+
 /** The part of a position the form can honour: an anchor wins over a section (D-300.17). */
 export type HonouredPosition = { readonly before: string } | { readonly after: string } | { readonly section: string };
 
 /**
  * The position of `row` that `form` can honour, or `null` when it sets one the
- * form cannot (`position-fallback`: an anchor the form does not show, an
- * anchor on the row's own key, or an undeclared section), and `undefined`
- * when it sets none.
+ * form cannot (`position-fallback`), and `undefined` when it sets none.
+ *
+ * - A family member's row (D-300.85) is honoured only `before` or `after`
+ *   another member of the same family; a section, a declared key, another
+ *   family's member or the member itself cannot be. Whether that sibling
+ *   exists is not known here: members are data.
+ * - Any other row is honoured on a key the form shows, other than its own —
+ *   and a slot's row on a member of a family the form shows too (D-300.85) —
+ *   or on a section the form declares. A declared key's anchor on a member is
+ *   not honoured.
  */
-export function honouredPosition(form: SealedForm, row: FormLayoutOverrideRow): HonouredPosition | null | undefined {
-  if (row.before !== null) return formKeysOf(form).includes(row.before) && row.before !== row.fieldKey ? { before: row.before } : null;
-  if (row.after !== null) return formKeysOf(form).includes(row.after) && row.after !== row.fieldKey ? { after: row.after } : null;
-  if (row.section !== null) return form.sections.some((section) => section.key === row.section) ? { section: row.section } : null;
-  return undefined;
+export function honouredPosition(set: SealedFieldSet, form: SealedForm, row: FormLayoutOverrideRow): HonouredPosition | null | undefined {
+  const anchor = row.before ?? row.after;
+  const family = familyOf(set, form, row.fieldKey);
+  if (family !== null) {
+    if (row.section !== null) return null;
+    if (anchor === null) return undefined;
+    if (anchor === row.fieldKey || familyOf(set, form, anchor) !== family) return null;
+  } else if (anchor !== null) {
+    const slot = rowKeyOn(set, form, row.fieldKey).kind === 'slot';
+    const shown = formKeysOf(form).includes(anchor) || (slot && familyOf(set, form, anchor) !== null);
+    if (!shown || anchor === row.fieldKey) return null;
+  } else if (row.section !== null) {
+    return form.sections.some((section) => section.key === row.section) ? { section: row.section } : null;
+  } else {
+    return undefined;
+  }
+  return row.before !== null ? { before: row.before } : { after: row.after! };
 }
 
 /**
