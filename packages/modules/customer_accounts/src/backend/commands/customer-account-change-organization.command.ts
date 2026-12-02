@@ -13,6 +13,7 @@ import {
   type MembershipChangeMode,
   type MembershipChangeResult,
   type OrganizationDetailsPort,
+  type PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -34,7 +35,10 @@ import {
  *  - `move`: an account moves to another Organization with a role of it
  *    (absent: the target's *Member*). The last active administrator of a
  *    **company** may not leave it (`409 ORG_OWNER_DEPLETION`), under the
- *    holder lock of `refuseLosingLastAdministrator`;
+ *    holder lock of `refuseLosingLastAdministrator`; and no account may move
+ *    into a personal Organization that is not its own (issue #1407,
+ *    `422 ORGANIZATION_PERSONAL`, `organizations`' rule asked through
+ *    `PersonalOrganizationPort.assertMembershipAllowed`);
  *  - `merge` (`contracts/membership-merge-mode.md` §2): an Organization merge
  *    moving the loser's members to the survivor. Accepted only inside that
  *    merge's own system scope while it runs from the account's Organization
@@ -54,6 +58,11 @@ import {
 export interface ChangeOrganizationCommandDeps {
   readonly roles: OrganizationRoleLookup;
   readonly organizations: () => Pick<OrganizationDetailsPort, 'findById'>;
+  /**
+   * Issue #1407 — `organizations`' rule on who may join a personal
+   * Organization: only the person it was made for. Asked in the mode `move`.
+   */
+  readonly personalOrganizations: () => Pick<PersonalOrganizationPort, 'assertMembershipAllowed'>;
   readonly recordMerge: () => Pick<RecordMergeService, 'getWithin'>;
   readonly toRecord: (account: CustomerAccount) => Promise<CustomerAccountRecord>;
 }
@@ -151,7 +160,15 @@ export function makeChangeOrganizationCommand(
         return { result: { ...base, customerAccount: await deps.toRecord(account), changed: false }, skipAudit: true };
       }
 
-      // 6. The last administrator of a company stays — except in a merge, whose source is archived.
+      // 6. A personal Organization belongs to the person it was made for
+      //    (issue #1407): `organizations` refuses anyone else, before the
+      //    holder lock and the write. A merge never targets one — the merge's
+      //    own rules refuse a personal Organization first.
+      if (mode === 'move' && fromOrganizationId !== input.organizationId) {
+        await deps.personalOrganizations().assertMembershipAllowed(input.organizationId, account.id);
+      }
+
+      // 7. The last administrator of a company stays — except in a merge, whose source is archived.
       if (mode === 'move' && fromOrganizationId !== input.organizationId && source !== null && !source.isPersonal) {
         await refuseLosingLastAdministrator(
           { roles: deps.roles, store: entityManagerAccountRoleStore },
@@ -161,14 +178,14 @@ export function makeChangeOrganizationCommand(
         );
       }
 
-      // 7. Organization and role in one statement: the composite foreign key
+      // 8. Organization and role in one statement: the composite foreign key
       //    refuses the previous Organization's role (170 research R-34).
       const before = { organizationId: account.organizationId, organizationRoleId: account.organizationRoleId };
       account.organizationId = input.organizationId;
       account.organizationRoleId = roleId;
       await em.flush();
 
-      // 8. A tenant move by name: the Organization ids stay out of the audit log (D-288).
+      // 9. A tenant move by name: the Organization ids stay out of the audit log (D-288).
       const { stateBefore, stateAfter } = organizationMoveAuditState(before, {
         organizationId: input.organizationId,
         organizationRoleId: roleId,

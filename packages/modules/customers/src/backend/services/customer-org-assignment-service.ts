@@ -43,7 +43,10 @@ export class CustomerOrgAssignmentService {
     private readonly accountWrites: Pick<CustomerAccountLifecycleWritePort, 'setOrganization' | 'detachToPersonalOrganization'>,
     private readonly organizations: OrganizationDetailsPort,
     private readonly authority: CustomerAuthorityService,
-    /** D-178 — where a detached member goes. */
+    /**
+     * D-178 — where a detached member goes; issue #1407 — whether an assigned
+     * one may join a personal organization.
+     */
     private readonly personalOrganizations: PersonalOrganizationPort,
     /**
      * `specs/170-organization-roles/` WP-02b — the predefined role an account
@@ -77,6 +80,10 @@ export class CustomerOrgAssignmentService {
     if (!org) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
     }
+    // Issue #1407 — a personal organization belongs to the person it was made
+    // for; `organizations` refuses anyone else (`422 ORGANIZATION_PERSONAL`).
+    // The body takes any id, so the picker hiding personal ones is not a guard.
+    await this.personalOrganizations.assertMembershipAllowed(organizationId, customer.id);
 
     return this.accountWrites.setOrganization(customer.id, organizationId, {
       actorAdminUserId: actor.adminUserId,

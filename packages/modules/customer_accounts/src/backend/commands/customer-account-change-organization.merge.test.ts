@@ -70,6 +70,8 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
         Object.entries(roles[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
     },
     organizations: () => ({ findById: async (id: string) => organization(id) }),
+    // Issue #1407 — company Organizations only here, so the rule never refuses.
+    personalOrganizations: () => ({ assertMembershipAllowed: async () => undefined }),
     recordMerge: () => ({
       getWithin: async () =>
         ({

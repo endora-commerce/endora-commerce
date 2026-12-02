@@ -49,6 +49,12 @@ const SENTENCES = {
     pl: (name: string) =>
       `Organizacja ${name} jest osobista (indywidualna), dlatego nie może mieć dodatkowych członków.`,
   },
+  assignMember: {
+    en: (name: string) =>
+      `The organization ${name} is a personal (individual) one, so another customer cannot be moved into it.`,
+    pl: (name: string) =>
+      `Organizacja ${name} jest osobista (indywidualna), dlatego nie można przenieść do niej innego klienta.`,
+  },
   salesRep: {
     en: (name: string) =>
       `The organization ${name} is a personal (individual) one, so a sales representative cannot be assigned to it.`,
@@ -80,6 +86,8 @@ describe('organizations domain refusals carry their own code and sentence (issue
   let personalId: string;
   let personalName: string;
   let companyId: string;
+  /** Issue #1407 — a customer of the company, whom an operator tries to move into the personal organization. */
+  let strangerId: string;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -114,6 +122,14 @@ describe('organizations domain refusals carry their own code and sentence (issue
     });
     await em.persist(company).flush();
     companyId = company.id;
+
+    strangerId = randomUUID();
+    await h.em().execute(
+      `insert into "customer_accounts"
+         ("id","organization_id","email","password_hash","first_name","last_name","created_at","updated_at")
+       values (?, ?, ?, 'x', 'Str', 'Anger', now(), now())`,
+      [strangerId, companyId, `${strangerId.slice(0, 8)}@issue-1407.example`],
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -167,6 +183,24 @@ describe('organizations domain refusals carry their own code and sentence (issue
       expectSentence(error, language, {
         en: SENTENCES.addMember.en(personalName),
         pl: SENTENCES.addMember.pl(personalName),
+      });
+    });
+
+    // Issue #1407 — the fixture's personal organization predates the account
+    // link (`personal_account_id` is null) and has an active member, so any
+    // other customer is refused.
+    it('ORGANIZATION_PERSONAL (assign_member) when another customer is assigned to a personal organization', async () => {
+      const response = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/customers/${strangerId}/organization`,
+        cookies: ADMIN,
+        payload: { organizationId: personalId },
+      });
+      const error = refusal(response, 422, 'ORGANIZATION_PERSONAL');
+      expect(error.details).toEqual({ code: 'assign_member', organizationId: personalId, organizationName: personalName });
+      expectSentence(error, language, {
+        en: SENTENCES.assignMember.en(personalName),
+        pl: SENTENCES.assignMember.pl(personalName),
       });
     });
 

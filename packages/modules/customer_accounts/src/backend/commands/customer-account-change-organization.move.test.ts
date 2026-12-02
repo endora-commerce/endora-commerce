@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ERROR_CODES,
+  type CustomerAccountRecord,
+  type MembershipChangeInput,
+  type OrganizationRecord,
+} from '@endora-commerce/contracts';
+import type { CommandContext } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import type { CustomerAccount } from '../entities/customer-account.entity.js';
+import { makeChangeOrganizationCommand, type ChangeOrganizationCommandDeps } from './customer-account-change-organization.command.js';
+
+/**
+ * Issue #1407 — `customer_account.organization.change` in the mode `move` asks
+ * `organizations` whether the account may join the target before it writes:
+ * a personal Organization belongs to the person it was made for (owner
+ * decision), and the rule is that module's (`PersonalOrganizationPort
+ * .assertMembershipAllowed`). The refusal comes inside the Command, before the
+ * holder lock and the flush. Over an in-memory account; the rule itself is
+ * `backend/test/integration/personal_organizations/personal-organization-service.test.ts`.
+ */
+
+const FROM = '00000000-0000-4000-8000-000000140701';
+const TARGET = '00000000-0000-4000-8000-000000140702';
+const ACCOUNT = '00000000-0000-4000-8000-000000140703';
+const FROM_MEMBER = '00000000-0000-4000-8000-000000140704';
+const TARGET_MEMBER = '00000000-0000-4000-8000-000000140705';
+
+function organization(id: string, isPersonal: boolean): OrganizationRecord {
+  return { id, name: `Org ${id.slice(-2)}`, isPersonal, deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord;
+}
+
+function world(options: { refuse?: boolean } = {}) {
+  const account = {
+    id: ACCOUNT,
+    organizationId: FROM,
+    organizationRoleId: FROM_MEMBER,
+    deletedAt: null,
+  } as unknown as CustomerAccount;
+  let flushed = 0;
+  let locked = 0;
+  const asked: Array<[string, string]> = [];
+  const em = {
+    findOne: async () => account,
+    flush: async () => {
+      flushed += 1;
+    },
+    execute: async () => {
+      locked += 1;
+      return [];
+    },
+  };
+  const roles: Record<string, Record<string, 'administrator' | 'member'>> = {
+    [FROM]: { [FROM_MEMBER]: 'member' },
+    [TARGET]: { [TARGET_MEMBER]: 'member' },
+  };
+  const deps: ChangeOrganizationCommandDeps = {
+    roles: {
+      findRole: async (organizationId, roleId) => {
+        const kind = roles[organizationId]?.[roleId];
+        return kind ? ({ id: roleId, kind, name: kind } as never) : null;
+      },
+      predefinedRoleId: async (organizationId, kind) =>
+        Object.entries(roles[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
+    },
+    organizations: () => ({ findById: async (id: string) => organization(id, id === TARGET) }),
+    personalOrganizations: () => ({
+      assertMembershipAllowed: async (organizationId: string, customerAccountId: string) => {
+        asked.push([organizationId, customerAccountId]);
+        if (options.refuse) {
+          throw new HttpError(422, ERROR_CODES.ORGANIZATION_PERSONAL, 'refused', {
+            code: 'assign_member',
+            organizationId,
+            organizationName: 'Org 02',
+          });
+        }
+      },
+    }),
+    recordMerge: () => ({ getWithin: async () => null }),
+    toRecord: async (row) => ({ id: row.id, organizationId: row.organizationId }) as unknown as CustomerAccountRecord,
+  };
+  const ctx = { em, actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null } } as unknown as CommandContext;
+  return { account, deps, ctx, flushed: () => flushed, locked: () => locked, asked };
+}
+
+const moveInput = (overrides: Partial<MembershipChangeInput> = {}): MembershipChangeInput => ({
+  customerAccountId: ACCOUNT,
+  organizationId: TARGET,
+  source: 'operator',
+  ...overrides,
+});
+
+const run = <T>(fn: () => Promise<T>) => withSystemScope('test: membership move', fn);
+
+describe('customer_account.organization.change — the mode move into a personal Organization (#1407)', () => {
+  it('refuses the move when organizations refuses the membership, before any lock or write', async () => {
+    const w = world({ refuse: true });
+    await expect(run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx))).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'ORGANIZATION_PERSONAL',
+      details: { code: 'assign_member', organizationId: TARGET },
+    });
+    expect(w.asked).toEqual([[TARGET, ACCOUNT]]);
+    expect(w.flushed()).toBe(0);
+    expect(w.locked()).toBe(0);
+    expect(w.account.organizationId).toBe(FROM);
+  });
+
+  it('moves when organizations allows the membership', async () => {
+    const w = world();
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
+    expect(w.asked).toEqual([[TARGET, ACCOUNT]]);
+    expect(w.flushed()).toBe(1);
+    expect(w.account).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_MEMBER });
+    expect(outcome.result.changed).toBe(true);
+  });
+
+  it('does not ask for a role change inside the Organization the account already belongs to', async () => {
+    const w = world();
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: FROM })).run(w.ctx));
+    expect(w.asked).toEqual([]);
+  });
+});

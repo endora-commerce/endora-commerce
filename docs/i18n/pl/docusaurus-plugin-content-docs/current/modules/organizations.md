@@ -1264,8 +1264,16 @@ Operator dodający członka bezpośrednio do organizacji osobistej
 `422 ORGANIZATION_PERSONAL` (token `add_member`, `details.organizationId`,
 `organizationName`).
 
-Organizacje firmowe (B2B) pozostają bez zmian — reguła jednoosobowości (`assertMembershipAllowed`)
-odrzuca tylko dodanie drugiego członka do organizacji osobistej.
+Organizacja osobista jest na stałe związana z klientem, dla którego ją utworzono. Przeniesienie do
+niej **każdego innego** klienta jest odrzucane `422 ORGANIZATION_PERSONAL` (token `assign_member`,
+`details.organizationId`, `organizationName`) — zarówno z ekranu klienta w panelu administracyjnym
+(`POST /api/v1/admin/customers/:id/organization`), jak i przy przeniesieniu członkostwa — także po
+usunięciu lub zanonimizowaniu właściciela. Właściciela zawsze można przenieść z powrotem do jego
+własnej organizacji. Organizacja osobista utworzona, zanim istniało powiązanie z kontem (bez
+`personalAccountId`), odrzuca klienta, dopóki aktywnym członkiem jest w niej inny klient.
+
+Organizacje firmowe (B2B) pozostają bez zmian — reguła
+(`PersonalOrganizationPort.assertMembershipAllowed`) odrzuca tylko organizację osobistą.
 
 ### Zamiana organizacji osobistej na firmową
 

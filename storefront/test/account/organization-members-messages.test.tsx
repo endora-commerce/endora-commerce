@@ -153,6 +153,13 @@ describe('each known code renders its sentence, in English and Polish', () => {
       'Członkami mogą zarządzać tylko administratorzy organizacji.',
     ],
     ['VALIDATION_FAILED', 'Check the e-mail address and try again.', 'Sprawdź adres e-mail i spróbuj ponownie.'],
+    // Issue #1407 — a personal (individual) account's invitation is refused
+    // `422 ORGANIZATION_PERSONAL`; it read "Could not send the invitation.".
+    [
+      'ORGANIZATION_PERSONAL',
+      'Your account is a personal (individual) one, so it cannot invite members.',
+      'Twoje konto jest osobiste (indywidualne), dlatego nie może zapraszać członków.',
+    ],
     ['INVITE_FAILED', 'Could not send the invitation.', 'Nie udało się wysłać zaproszenia.'],
     ['ROLE_FAILED', 'Could not change the role.', 'Nie udało się zmienić roli.'],
     ['REMOVE_FAILED', 'Could not remove the member.', 'Nie udało się usunąć członka organizacji.'],
@@ -203,6 +210,7 @@ describe('the actions redirect with a code, never a sentence or an address', () 
 
   it.each([
     ['invite', invite, 'EMAIL_ALREADY_IN_ORGANIZATION'],
+    ['invite', invite, 'ORGANIZATION_PERSONAL'],
     ['changeRole', changeRole, 'CANNOT_DEMOTE_LAST_ADMIN'],
     ['remove', remove, 'CANNOT_REMOVE_LAST_ADMIN'],
     ['revoke', revoke, 'CANNOT_REVOKE_LAST_ADMIN_INVITE'],
