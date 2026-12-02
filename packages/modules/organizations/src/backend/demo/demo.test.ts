@@ -112,8 +112,25 @@ describe('organizations demo data', () => {
     expect(deletes).toEqual([
       { OrganizationInvitation: demoOnly },
       { OrganizationSalesRepAssignment: demoOnly },
+      {
+        OrganizationJoinRequest: {
+          $or: [demoOnly, { placementOrganizationId: { $in: [`id-of-${DEMO_ORGANIZATION.taxId}`] } }],
+        },
+      },
       { Organization: { id: `id-of-${DEMO_ORGANIZATION.taxId}` } },
     ]);
+  });
+
+  it('withdraws the join requests that name the demo organisation before it (191)', async () => {
+    // A registrant who asked to join the demo organisation, and a request
+    // approved into it, each hold an `on delete restrict` foreign key to it —
+    // as the target and as the placement — that refuses its deletion.
+    const { em, deletes } = fakeEm([DEMO_ORGANIZATION.taxId]);
+    const result = await resetDemo(contextOver(em));
+    const order = deletes.map((entry) => Object.keys(entry as object)[0]);
+    expect(order.indexOf('OrganizationJoinRequest')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('OrganizationJoinRequest')).toBeLessThan(order.indexOf('Organization'));
+    expect(result.removed).toContainEqual({ entity: 'OrganizationJoinRequest', count: 1 });
   });
 
   it('deletes nothing when there is no demo organisation', async () => {
@@ -124,6 +141,7 @@ describe('organizations demo data', () => {
       { entity: 'Organization', count: 0 },
       { entity: 'OrganizationInvitation', count: 0 },
       { entity: 'OrganizationSalesRepAssignment', count: 0 },
+      { entity: 'OrganizationJoinRequest', count: 0 },
     ]);
   });
 
