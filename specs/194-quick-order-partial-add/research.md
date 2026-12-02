@@ -2,7 +2,8 @@
 
 Every decision below gives the decision, its rationale, and the alternatives rejected. Line numbers
 are measured on `origin/master` `3225518d4`. A decision marked **owner** is one of the questions
-OQ-1 to OQ-4 in `spec.md`. Its recommended answer is the one written here.
+OQ-1 to OQ-4 in `spec.md`. Its recommended answer is the one written here, and the owner chose it
+for all four (2026-12-02).
 
 ## R-1: Switch the caller's mode, do not change the seam
 

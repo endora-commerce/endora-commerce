@@ -1,8 +1,8 @@
 # Tasks: Quick order adds the lines it can and reports the rest
 
 **Input**: `specs/194-quick-order-partial-add/` (spec, plan, research, data-model, contracts).
-**Written to**: the recommended answers of OQ-1 to OQ-4. If an answer differs, apply
-`plan.md` §*If the owner answers differently* before Phase 2.
+**Written to**: the owner's answers to OQ-1 to OQ-4 (2026-12-02), which are the recommended
+answers (A) of each. `plan.md` §*If the owner answers differently* does not apply.
 **Tests**: required (Constitution III). Every implementation task is preceded by a task that writes
 a test that must **fail for the right reason** before the implementation starts. Run the failing
 test and record its failure message in the commit or the pull request description.
@@ -261,13 +261,28 @@ that were not added.
 - [ ] T042 [P] Add the two changesets from `contracts/release-intent.md`:
   `.changeset/194-contracts-quick-order-build-report.md` and
   `.changeset/194-mod-quick-order-partial-add.md`. Run `pnpm changeset:status`.
-- [ ] T043 Put the upgrade-note text from `contracts/release-intent.md` in the pull request
-  description, under *For the release pull request*. The release pull request writes the
-  upgrade-notes page, so do not create it here.
+- [ ] T043 Add the upgrade-note text from `contracts/release-intent.md` as a section of the
+  existing 0.114.0 page, `docs/docs/upgrading-an-instance/0.114.0.md`, with an explicit
+  `{#after-0-114-0-quick-order-partial-add}` anchor, and the same section in its Polish translation
+  under `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/0.114.0.md`.
+  Re-pin the translation (`pnpm --filter backend run docs:translations:pin <page>`) and run
+  `check:docs-translations` (OQ-2 = A, owner 2026-12-02: the note ships in this pull request).
 - [ ] T044 Run the full set of checks from `plan.md` §*Checks the merge request must pass*. Report
   each command and its result, including the contract files run by hand.
 
 ---
+
+## Follow-ups (outside this feature)
+
+- **Backend-translated messages for 200-body line reports** (OQ-4 = A, owner 2026-12-02; the
+  owner files the issue). This feature ships machine tokens only (`reason`, `kind`, `code`), and
+  the storefront and the admin translate them. `specs/conventions/module-i18n.md` (*Where the
+  translation happens*) puts an HTTP response in the case where the backend can resolve the
+  reader's language, so the target state is a backend-resolved `message` beside each token. The
+  follow-up wires a module-message translator for 200 bodies and adds `message` to all four line
+  reports at once: quick-order build `rejected[]` (this feature), shopping list to cart `skipped`,
+  quote request to cart `droppedLines`, and order reorder `unavailableItems`. The addition is
+  additive and does not break this contract (`research.md` R-5).
 
 ## FR → test map
 

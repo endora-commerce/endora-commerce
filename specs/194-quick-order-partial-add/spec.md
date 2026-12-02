@@ -2,8 +2,8 @@
 
 **Feature Branch**: `feat/438-quick-order-partial-add`
 **Created**: 2026-12-02
-**Status**: Draft. Four owner decisions are open (OQ-1 to OQ-4 under *Owner decisions*). Each one
-has a recommended answer, and the rest of this document is written to that answer.
+**Status**: Ready to build. The owner answered OQ-1 to OQ-4 on 2026-12-02, each with the
+recommended answer (A); see *Owner decisions*. The rest of this document is written to those answers.
 **Input**: Issue #438. When a buyer sends several lines to the basket at once, one line that cannot be
 resolved refuses the whole batch. The request answers with that line's not-found error and the
 basket is left as it was. Proposal: add every line that resolves and report the others per line.
@@ -67,8 +67,21 @@ relative to `packages/modules/quick_order/` unless they start with `packages/` o
 
 ## Owner decisions
 
-All four are open. Each one is phrased as a question and lists the recommended answer first. The
-reasoning is in `research.md`, under the R-number given.
+All four are **closed** (owner, 2026-12-02). Each was answered with (A):
+
+- **OQ-1 = A.** A basket build in which no line is added answers `200` with `addedCount: 0` and
+  every line in the report.
+- **OQ-2 = A.** An in-place change of `/api/v1/quick-order/build`, with no compatibility window.
+  The changesets are `minor` and marked **Breaking**. The upgrade note goes on the 0.114.0
+  upgrading page, in English and Polish, in this feature's pull request, with the translation
+  re-pinned.
+- **OQ-3 = A.** One-click buy stays whole-or-nothing. The order-history reorder is unchanged.
+- **OQ-4 = A.** The consumers (storefront and admin) translate the per-line reasons with keys they
+  have. There is no backend message now. Wiring a backend message for all four 200-body line
+  reports is a follow-up issue, filed by the owner (`tasks.md`, *Follow-ups*).
+
+The questions are kept below as they were asked. The reasoning is in `research.md`, under the
+R-number given.
 
 - **OQ-1: When *no* line of a basket build can be added, is that a success or an error?**
   (R-3)
@@ -160,8 +173,7 @@ before the response shape is published.
 
 **Independent Test**: Build `[H × 5, U × 1]`. Expect the answer that OQ-1 chooses.
 
-**Acceptance Scenarios** (written to OQ-1 (A); under (B) scenarios 1 and 2 become a
-`422 QUICK_ORDER_NOTHING_ADDED` with the same entries in `error.details.lines`):
+**Acceptance Scenarios** (OQ-1 = A, owner 2026-12-02):
 
 1. **Given** a build where every line is reported, **When** it runs, **Then** the response is
    `200` with `addedCount: 0`, a `cartId`, and one `rejected` entry per line. The basket holds
@@ -260,8 +272,8 @@ read *Could not be added*.
   `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED`, `LINE_QUANTITY_EXCEEDED`). Any refusal with
   HTTP status 404 MUST be reported as `product_not_found` instead (FR-003).
 - **FR-006**: The response MUST carry `addedCount`, the number of request lines that were added.
-- **FR-007**: A basket build in which no line is added MUST answer
-  `[NEEDS CLARIFICATION: OQ-1. Recommended: 200 with addedCount 0 and the full report]`. It MUST
+- **FR-007**: A basket build in which no line is added MUST answer `200` with `addedCount: 0` and
+  every line in the report (OQ-1 = A). It MUST
   answer the same way whatever the reasons are, including the case where every line is below a
   minimum.
 - **FR-008**: A module that is off or unavailable (`carts`, `catalog`, pricing) MUST still refuse
@@ -277,8 +289,9 @@ read *Could not be added*.
 
 - **FR-011**: The response shape MUST be defined first in `packages/contracts/src/quick-order.ts`
   as a discriminated union on `reason`. Both routes and both frontends MUST use it.
-- **FR-012**: The change MUST ship as
-  `[NEEDS CLARIFICATION: OQ-2. Recommended: an in-place break of /api/v1, 0.x minor changesets marked Breaking, and an upgrade note]`.
+- **FR-012**: The change MUST ship as an in-place break of `/api/v1`, with no compatibility window:
+  0.x `minor` changesets marked **Breaking**, and an upgrade note on the 0.114.0 upgrading page in
+  English and Polish, with the translation re-pinned (OQ-2 = A).
 
 **Storefront** (`storefront/app/(account)/quick-order/`):
 

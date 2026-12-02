@@ -6,8 +6,14 @@ breaking change).
 **Measured against**: `origin/master` `3225518d4` (2026-12-02; `@endora-commerce/contracts`
 `0.113.0`). Before building, check for upstream drift:
 `git log origin/master --oneline -- packages/modules/quick_order packages/contracts/src/quick-order.ts packages/contracts/src/carts.ts 'storefront/app/(account)/quick-order' storefront/lib/batchReport.ts`.
-**Open owner decisions**: OQ-1 to OQ-4 (`spec.md` *Owner decisions*). The plan is written to the
-recommended answer of each. §*If the owner answers differently* lists what moves.
+**Owner decisions**: OQ-1 to OQ-4 are closed (owner, 2026-12-02), each with the recommended
+answer (A); `spec.md` *Owner decisions* records them. The plan was written to those answers, so
+nothing moves. One refinement from OQ-2 = A: the upgrade note is written in **this** pull request,
+on the existing 0.114.0 page (`docs/docs/upgrading-an-instance/0.114.0.md`) and its Polish
+translation, with the translation re-pinned, instead of being handed to the release pull request
+(T043). From OQ-4 = A: a follow-up issue, filed by the owner, wires a backend-translated `message`
+for all four 200-body line reports together (`tasks.md`, *Follow-ups*). §*If the owner answers
+differently* is kept as the record of the alternatives.
 
 ## Summary
 
@@ -57,7 +63,7 @@ i18n bundles (en+pl) per surface, the module documentation page (en+pl), 2 chang
 | Principle | Verdict | Notes |
 | --- | --- | --- |
 | I. Modular architecture (NN) | Pass | Only `quick_order` changes. It uses `CartWritePort`, a published port, in a mode the port already documents (`packages/contracts/src/carts.ts:1150-1152`). No import of `carts` internals. |
-| II. API-first | Pass, with an owner decision | The shape is defined first in `packages/contracts/src/quick-order.ts` (`contracts/quick-order-build-api.md` §3). The breaking response change is versioned as a 0.x `minor` with an upgrade note (`contracts/release-intent.md`), as in OR-4. Whether that is acceptable without a compatibility window is OQ-2. |
+| II. API-first | Pass, owner-ruled | The shape is defined first in `packages/contracts/src/quick-order.ts` (`contracts/quick-order-build-api.md` §3). The breaking response change is versioned as a 0.x `minor` with an upgrade note (`contracts/release-intent.md`), as in OR-4. The owner accepted it without a compatibility window (OQ-2 = A, 2026-12-02). |
 | III. TDD (NN) | Pass | `tasks.md` orders a failing test before each implementation task. Every FR maps to a test (*FR → test map* in `tasks.md`). |
 | IV. YAGNI & minimal dependencies | Pass | No new dependency, setting, port option or table. A request-echoed SKU and a partial/whole switch were rejected (R-4, R-10). |
 | V. TypeScript / VI. Naming (NN) / VIII. English (NN) | Pass | New identifiers follow existing names (`quickOrderBuildReportLineSchema`, `addedCount`). Artefacts are in English. Polish appears only in `pl` bundles and the Polish documentation page. |
@@ -72,8 +78,7 @@ i18n bundles (en+pl) per surface, the module documentation page (en+pl), 2 chang
 | XVI. Command palette | N/A | No new admin surface. The on-behalf page already has its palette action. |
 | XVII. Operator-toggleable modules (NN) | Pass | `quick_order` off: routes absent (existing off-state test re-run). `carts`/`catalog`/pricing off: whole-request `503`, never per line, because `rethrowIfModuleDisabled` runs inside the seam (`cart-service.ts:644`, `:722`). Pinned by T008 (f) and T012. |
 
-**Verdict: pass.** One principle (II) depends on an owner decision about the release shape, not on
-a violation.
+**Verdict: pass.** Principle II's release shape is settled by the owner's OQ-2 = A.
 
 ## Project Structure
 
@@ -126,6 +131,9 @@ admin/test/modules/quick_order/import-below-minimum.test.tsx   # extended (or a 
 
 .changeset/194-contracts-quick-order-build-report.md
 .changeset/194-mod-quick-order-partial-add.md
+
+docs/docs/upgrading-an-instance/0.114.0.md                                          # upgrade note (OQ-2 = A)
+docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/0.114.0.md  # its Polish translation, re-pinned
 ```
 
 **Structure decision.** Extend `quick_order`. There is no new module, and no change to `carts`
@@ -274,5 +282,5 @@ Build from `tasks.md` in phase order. Phases 3 and 4 may run in parallel after c
 - Do not change `carts`. If a test seems to need it, stop and report.
 - Do not regenerate the OpenAPI baseline.
 - Report which contract files you ran by hand. They do not run on the pull request (D-198).
-- If the owner's answers to OQ-1 to OQ-4 arrive and differ from the recommendations, apply
-  §*If the owner answers differently* before Phase 2.
+- The owner's answers to OQ-1 to OQ-4 (2026-12-02) are the recommendations, so
+  §*If the owner answers differently* does not apply.

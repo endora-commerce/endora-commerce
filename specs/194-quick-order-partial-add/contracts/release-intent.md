@@ -48,11 +48,11 @@ error code), and `addedCount`. A build that adds nothing also answers `200`, wit
 `target: 'quote_request'` and one-click buy are unchanged.
 ```
 
-## Upgrade note (for the release pull request's `docs/docs/upgrading-an-instance/<version>.md`)
+## Upgrade note (`docs/docs/upgrading-an-instance/0.114.0.md`)
 
-The release pull request writes the page (release-intent.md, *The release pull request also adds
-the release's upgrade-notes page*). This section is the text it should carry, with a Polish
-translation under `docs/i18n/pl/…`.
+The 0.114.0 page already exists. By the owner's OQ-2 = A (2026-12-02), this feature's pull request
+adds the section below to it and to its Polish translation under `docs/i18n/pl/…`, and re-pins the
+translation. `<v>` is `0-114-0`.
 
 > ### Quick order: a basket build reports unavailable lines instead of refusing {#after-<v>-quick-order-partial-add}
 >
