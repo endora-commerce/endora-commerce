@@ -22,8 +22,8 @@ export const AdminFieldContributionSchema = z.object({
   labelKey: translationKey,                     // contributor's own bundle
   helpKey: translationKey.optional(),
   requiredPermission: PermissionRequirementSchema.optional(),   // render gate
-  writePermission: z.string().optional(),       // enforced by fieldSlotHook (§4)
-  readPermission: z.string().optional(),        // the module's adminReads readPermission (§3, §4; #2078)
+  writePermission: z.string().optional(),       // @deprecated, ignored (#2099, D-300.91): see below
+  readPermission: z.string().optional(),        // @deprecated, ignored (#2099, D-300.91): see below
   /** Shown only when true; same vocabulary as overrides (field-rules.md §3). */
   visibleWhen: FieldConditionSchema.optional(),
 });
@@ -35,6 +35,20 @@ export interface AdminFieldContribution extends z.infer<typeof AdminFieldContrib
 
 `anchor.field` may name a core key of the set (or a live alias, warned) or `<ownModuleId>.<key>`.
 
+**A slot's permissions are the server's, never the contribution's (issue #2099, D-300.91).** The
+contribution's `writePermission` and `readPermission` are deprecated since 0.114.0 and ignored; they
+still parse, and `check:admin-forms` warns `deprecated-slot-permission` (§6). Removal follows
+`specs/conventions/contract-surface.md`.
+
+- **Write.** The one write permission of a slot field is the code its module's
+  `fieldSlotHook({ writePermissions })` names for the key (§4). The effective forms serve it as
+  `forms[].slotPermissions` (`field-overrides.md` §2), and the kit renders the slot read-only exactly
+  when that list names a code for its wire key that the session lacks. A code that only the
+  contribution named would grey out a field the API, imports and ports still accept: form-only access
+  control, which constitution XV forbids.
+- **Read.** The backend `adminReads` `readPermission` (§4) is the one read permission: in edit mode
+  the kit renders a slot only when the host read served its module's key (§3).
+
 ## §2 Component props
 
 ```ts
@@ -44,7 +58,7 @@ export interface FieldSlotProps<T = unknown> {
   readonly recordId: string | null;             // null on create
   readonly value: T | undefined;                // from the host read's extensions.<moduleId>.<key>
   readonly onChange: (next: T | undefined) => void;
-  readonly readOnly: boolean;                   // host read-only, or writePermission missing; the component honours it
+  readonly readOnly: boolean;                   // host read-only, or the served slotPermissions code missing; the component honours it
   readonly error: string | undefined;           // mapped from extensions.<moduleId>.<key> details
   readonly control: FormFieldControlProps;      // id / aria wiring from the kit's FormField
   /** Read-only view of the form's current core values, for the contributor's own logic. */
@@ -83,15 +97,23 @@ const declared = useDeclaredForm({
   `jsx(DeclaredFormProvider, { form })` twin, to know which forms a host renders
   (`unrendered-form`, `undeclared-form`).
 - The provider reads the effective overrides (`field-overrides.md` §2) and the slot contributions,
-  filtered by presence, `requiredPermission` and `readPermission`, and computes the layout (§5).
-- **`readPermission` (issue #2078).** A slot whose contribution names a `readPermission` the
-  operator lacks is left out of the form, as one gated by `requiredPermission` is. The server omits
-  that module's key for such an operator (§4), so the slot could only render an empty value, and a
-  save would overwrite the stored one. Left out, it is not requested in `?extensions=`
-  (`extensionModules`) and never submitted. The kit does not render it as unavailable instead,
-  because that would need a new state in the one-Save mode. It would also tell the operator that a
-  field they may not read exists. A slot module that guards its reads names the same code on every
-  slot contribution of the host as on its backend declaration.
+  filtered by presence and `requiredPermission`, and, in edit mode, by the served `extensions` key
+  (below), and computes the layout (§5).
+- **Rendered in edit mode when the host read serves the module's key (issue #2099, D-300.91;
+  replaces #2078's contribution `readPermission`).** On an edit form a slot renders only when the
+  host read's `extensions` holds its module's key, as an object or `null`. An absent key means the
+  module is not served there (§4): not opted into `adminReads`, off, or guarded by an `adminReads`
+  `readPermission` the operator lacks. The slot could then only render an empty value, and a save
+  would overwrite the stored one, so it is left out and never submitted. It stays in
+  `extensionModules`, so the host keeps asking for it with `?extensions=`, and the server's answer
+  decides. Until the read answers (`extensions` is `null`: the first read, or a failed re-read),
+  the slot still renders, so the loading and error layouts do not jump, but the kit holds it
+  read-only and never submits it, whatever the host passes: its value is not known, and a save
+  would overwrite the stored one (PR #2125 review). The inline mode shows it loading (§3.1). Once
+  the read arrives with the module's key the slot is editable. On a create form there is no
+  read, and the write permission alone decides. The kit does not render a withheld slot as
+  unavailable instead, because that would need a new state in the one-Save mode. It would also tell
+  the operator that a field they may not read exists.
 - `useDeclaredFormSubmission()` returns `{ core, extensions }` for the host's existing request: the
   host merges `extensions` into its body. A field hidden by `hidden` or by `visibleWhen`, and a
   read-only one, is not in `core` (keeps the stored value — the host endpoint merges). The one
@@ -164,7 +186,7 @@ saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
     this field" and closes nothing.
   - A `409` keeps the draft (the host's draft handling) and reloads the value.
 - **Edit permission.** `canEdit` is false when the host is read-only or the operator lacks the
-  slot's `writePermission` (FR-061).
+  code the effective forms serve for the slot in `slotPermissions` (FR-061, D-300.91).
 - **No unsaved guard.** As with every fact in `specs/158-crm-opportunity-inline-editing/`, an open
   draft does not block navigation.
 
@@ -245,6 +267,35 @@ export function fieldSlotHook<S extends z.ZodType, F extends FieldSetDeclaration
   `extensions.<moduleId>.<key>`. A changed key whose `writePermissions` code the actor lacks →
   `403 FIELD_WRITE_FORBIDDEN` (same resolution as `field-rules.md` §5). `write` returns the changed
   field names, which the helper passes to `noteAuditChanges`.
+
+  **`writePermissions` is the slot's one write permission (D-300.91).** The platform serves it to
+  the admin as the effective forms' `slotPermissions` (`field-overrides.md` §2), which is what the
+  kit renders read-only from; the contribution's `writePermission` is deprecated and ignored (§1).
+  - **How it reaches the form registry.** Each entry `fieldSlotHook` returns carries its
+    `writePermissions` under a symbol private to the platform — `{}` when the hook names none; no
+    published type changes. `ctx.commandHooks` rebuilds every entry it registers, so it forwards
+    that map, with the entry's action, to `FormRegistry.registerSlotWritePermissions(moduleId,
+    actions, map)`. A hook entry built by hand carries none.
+  - **At the seal.** Each hooked action is mapped through the field set writers registered with
+    `ctx.fieldSets` (`writersByAction`) to the field sets it writes, giving one entry per field set,
+    module and key. A hook on an action that writes no field set guards no form field and is not
+    served. Three refusals, each naming the module, the field set and the wire key:
+    - `slot-write-permission-conflict`: two `fieldSlotHook`s of one module give one key of one field
+      set different codes. A key has one write permission.
+    - `partial-slot-write-permission`: a key is guarded on some of the set's hooked actions — the
+      actions the module's `fieldSlotHook`s cover for that field set, a hook without
+      `writePermissions` included — and not on others. Every form of the set is served the one
+      code, so the kit would lock the field while the unguarded writer (and every import or port
+      through it) accepts the write: form-only access control. Give every hook of the key the same
+      code, or none. An action is guarded when any of the module's hooks on it names the key.
+    - `undeclared-slot-write-permission`: the code is declared in `permissions` neither by the module
+      nor by a module in its dependency closure, as `undeclared-read-permission` judges an
+      `adminReads` `readPermission` (§4 *Reading*). A root that hands the seal no per-module
+      permissions (`permissionsByModule`, which `formDeclarationsFrom` derives) refuses every code.
+  - **Served.** Every form of the field set carries the entries as
+    `slotPermissions: [{ key: '<moduleId>.<localKey>', writePermission }]`, in wire-key order. An
+    entry of a module that is not effectively present is left out, and the property is omitted when
+    no entry is left.
 - A slot cannot attach to a `ruleCheckOnly` writer (field-rules §2): such a Command carries no
   `extensions`. Product slot fields are written on `product.create` / `product.update`, global scope
   only (FR-127).
@@ -455,7 +506,7 @@ empty or short read. Findings:
 | `unknown-field-set`, `unknown-form`, `unknown-anchor`, `foreign-slot-anchor`, `position-anchor-mismatch`, `duplicate-slot-key`, `slot-owner-not-a-dependency`, `undeclared-form`, `unrendered-form`, `control-without-declaration`, `declaration-without-control` | refusal |
 | `required-not-fillable` (a field effectively required on a create form, made `readOnly` there by an override, with no admitted `fieldBehaviours` entry of the same module targeting it on that form; D-300.12) | refusal |
 | `foreign-behaviour`, `behaviour-not-granted`, `behaviour-not-accepted` (a `fieldBehaviours` entry the R-13 trust table or the target's `accepts` refuses, `field-rules.md` §4), `unused-grant` (a `formOverrideGrants` entry no override and no behaviour of its package uses, `field-overrides.md` §4); each deployment against its own grants (issue #2098) | refusal |
-| `ambiguous-slot-order`, `deprecated-anchor` | warning |
+| `ambiguous-slot-order`, `deprecated-anchor`, `deprecated-slot-permission` (a contribution that still sets `writePermission` or `readPermission`; D-300.91) | warning |
 
 How the codes read (D-300.15):
 
@@ -469,8 +520,14 @@ How the codes read (D-300.15):
   cycle.
 - `duplicate-slot-key` fires when one module contributes one key twice to overlapping forms. On
   disjoint forms two contributions are legitimate, for example a different anchor on a create form
-  and an edit form. They must still agree on `type` and `writePermission`, because they are one wire
-  key and one hook schema, and otherwise the finding fires.
+  and an edit form. They must still agree on `type`, because they are one wire key and one hook
+  schema, and otherwise the finding fires. Their write permission is not compared: it is the hook's
+  one `writePermissions` map, which the contribution no longer states (D-300.91). Until issue #2099
+  the two had to agree on the deprecated contribution `writePermission` too.
+- `deprecated-slot-permission` fires once per slot contribution that sets the deprecated
+  `writePermission` or `readPermission`, whatever its value reads as, and names each property. The
+  remedy moves a write code to the module's `fieldSlotHook({ writePermissions })` and a read code to
+  its backend `adminReads` `readPermission`, and removes the property.
 
 It needs entries in `check-inventory.test.ts`, the `endora check` estate manifest (`package`, phase
 admin), `check-read-sizes.ts`, and a companion test (`specs/conventions/check-estate.md`).

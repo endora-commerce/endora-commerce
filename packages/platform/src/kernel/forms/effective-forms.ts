@@ -322,6 +322,12 @@ export function computeEffectiveForms(
     // R-13 / R-14 (#2098): who the admin kit may apply a behaviour of, besides
     // the owner and a module's own slots — present modules only.
     const behaviourModules = set.behaviourModules.filter(isPresent);
+    // Issue #2099 (D-300.91): the codes the slot modules' `fieldSlotHook`s
+    // enforce, the one source the admin renders a slot read-only from; an off
+    // module's are not served. Sealed in (module id, key) order.
+    const slotPermissions = (sealed.slotWritePermissions.get(set.id) ?? [])
+      .filter((entry) => isPresent(entry.moduleId))
+      .map((entry) => ({ key: `${entry.moduleId}.${entry.key}`, writePermission: entry.writePermission }));
     forms.push({
       id: form.id,
       fieldSet: form.fieldSet,
@@ -330,6 +336,7 @@ export function computeEffectiveForms(
       // Absent when none, so a response with no member override is byte-identical and keeps its ETag.
       ...(members.length === 0 ? {} : { members }),
       ...(behaviourModules.length === 0 ? {} : { behaviourModules }),
+      ...(slotPermissions.length === 0 ? {} : { slotPermissions }),
     });
   }
   return { forms };

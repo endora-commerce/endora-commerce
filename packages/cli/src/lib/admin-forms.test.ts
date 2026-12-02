@@ -182,6 +182,7 @@ describe('the admin-forms analysis over a compliant tree', () => {
         'control-without-declaration',
         'declaration-without-control',
         'deprecated-anchor',
+        'deprecated-slot-permission',
         'duplicate-slot-key',
         'foreign-behaviour',
         'foreign-slot-anchor',
@@ -351,24 +352,59 @@ describe('§6 refusals', () => {
     expect(kinds(disjoint.findings, 'duplicate-slot-key')).toEqual([]);
   });
 
-  it('duplicate-slot-key — one key on disjoint forms whose type or writePermission differ (D-300.15)', async () => {
-    const onCreate = ERP_SLOT.replace("key: 'erpCode',", "key: 'erpCode', forms: ['organization.create'], writePermission: 'erp:write',");
+  it('duplicate-slot-key — one key on disjoint forms whose type differs (D-300.15)', async () => {
+    const onCreate = ERP_SLOT.replace("key: 'erpCode',", "key: 'erpCode', forms: ['organization.create'],");
     const onEdit = (change: string) =>
       ERP_SLOT.replace("key: 'erpCode',", `key: 'erpCode', forms: ['organization.edit'], ${change}`).replace('field: ANCHOR', "field: 'name'");
     const type = await analyse({
-      layers: { acme_erp: layerSource(`${onCreate}, ${onEdit("writePermission: 'erp:write',").replace("type: 'string'", "type: 'integer'")}`) },
+      layers: { acme_erp: layerSource(`${onCreate}, ${onEdit('').replace("type: 'string'", "type: 'integer'")}`) },
     });
     expect(kinds(type.findings, 'duplicate-slot-key')).toHaveLength(1);
     expect(kinds(type.findings, 'duplicate-slot-key')[0]!.detail).toContain('type');
-    const permission = await analyse({
-      layers: { acme_erp: layerSource(`${onCreate}, ${onEdit("writePermission: 'erp:admin',")}`) },
-    });
-    expect(kinds(permission.findings, 'duplicate-slot-key')).toHaveLength(1);
-    expect(kinds(permission.findings, 'duplicate-slot-key')[0]!.detail).toContain('writePermission');
-    const agreeing = await analyse({
-      layers: { acme_erp: layerSource(`${onCreate}, ${onEdit("writePermission: 'erp:write',")}`) },
-    });
+    const agreeing = await analyse({ layers: { acme_erp: layerSource(`${onCreate}, ${onEdit('')}`) } });
     expect(kinds(agreeing.findings, 'duplicate-slot-key')).toEqual([]);
+  });
+
+  it('duplicate-slot-key — no longer compares the deprecated writePermission, which nothing enforces (#2099)', async () => {
+    const onCreate = ERP_SLOT.replace("key: 'erpCode',", "key: 'erpCode', forms: ['organization.create'], writePermission: 'erp:write',");
+    const onEdit = ERP_SLOT.replace("key: 'erpCode',", "key: 'erpCode', forms: ['organization.edit'], writePermission: 'erp:admin',").replace(
+      'field: ANCHOR',
+      "field: 'name'",
+    );
+    const { findings } = await analyse({ layers: { acme_erp: layerSource(`${onCreate}, ${onEdit}`) } });
+    expect(kinds(findings, 'duplicate-slot-key')).toEqual([]);
+  });
+
+  describe('deprecated-slot-permission — a contribution that still sets writePermission or readPermission (#2099)', () => {
+    it('warns once per slot, naming each deprecated property, and fails nothing', async () => {
+      const { findings, unreadable } = await analyse({
+        layers: {
+          acme_erp: layerSource(
+            ERP_SLOT.replace("key: 'erpCode',", "key: 'erpCode', writePermission: 'erp:write', readPermission: 'erp:read',"),
+          ),
+        },
+      });
+      const found = kinds(findings, 'deprecated-slot-permission');
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ severity: 'warning', moduleId: 'acme_erp', subject: 'acme_erp.erpCode' });
+      expect(found[0]!.detail).toContain('writePermission');
+      expect(found[0]!.detail).toContain('readPermission');
+      expect(adminFormsExitCode(findings, unreadable)).toBe(0);
+    });
+
+    it('sees a property whose value is not a literal, and does not call the slot unreadable for it', async () => {
+      const { findings, unreadable } = await analyse({
+        layers: { acme_erp: layerSource(ERP_SLOT.replace("key: 'erpCode',", "key: 'erpCode', readPermission: ERP_READ,")) },
+      });
+      expect(unreadable).toEqual([]);
+      expect(kinds(findings, 'deprecated-slot-permission')).toHaveLength(1);
+      expect(kinds(findings, 'deprecated-slot-permission')[0]!.detail).not.toContain('writePermission');
+    });
+
+    it('says where the code belongs instead', () => {
+      expect(ADMIN_FORMS_REMEDIES['deprecated-slot-permission']).toContain('fieldSlotHook({ writePermissions })');
+      expect(ADMIN_FORMS_REMEDIES['deprecated-slot-permission']).toContain('adminReads');
+    });
   });
 
   it('slot-owner-not-a-dependency — a slot module that does not depend on the owner', async () => {

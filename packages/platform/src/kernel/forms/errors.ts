@@ -61,6 +61,17 @@ export const FORM_COMPOSITION_CODES = [
   // Formats.
   'foreign-field-format',
   'duplicate-field-format',
+  // Slot fields (field-slots.md §4, issue #2099, D-300.91).
+  /** Two `fieldSlotHook`s of one module give one slot key of one field set different `writePermissions` codes. */
+  'slot-write-permission-conflict',
+  /** A `fieldSlotHook` `writePermissions` code that neither the module nor a module it depends on declares. */
+  'undeclared-slot-write-permission',
+  /**
+   * A slot key guarded by `writePermissions` on some of the actions its
+   * module's `fieldSlotHook`s cover for a field set and not on others: the form
+   * would lock the field while an unguarded writer accepts it.
+   */
+  'partial-slot-write-permission',
   // Slot projections (issue #2080, D-300.72 to D-300.76, D-300.80).
   /** A projection's key is not a live key of its field set, or the field set is not composed. */
   'projection-unknown-field',
