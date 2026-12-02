@@ -161,6 +161,9 @@ export const organizationFieldSetRegistration: FieldSetRegistration = {
       on: ORGANIZATION_HOOKABLE_ACTIONS.adminPatch,
       mode: 'update',
       writes: ADMIN_PATCH_WRITES,
+      // Issue #2080 (D-300.73): a slot projection may derive a written key into
+      // the patch before `run`; the Command implements `fieldInput`.
+      derivedInput: true,
       project: (data) => {
         const { organization, changedFields } = data as OrganizationUpdateHookData;
         return { after: pick(recordValues(organization), ADMIN_PATCH_WRITES), changed: changedOf(changedFields, ADMIN_PATCH_WRITES) };

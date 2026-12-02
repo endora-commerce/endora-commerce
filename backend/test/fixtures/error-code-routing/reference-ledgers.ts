@@ -277,6 +277,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'while a hook would run. A 500: the owner broke its own published contract. The raiser is ' +
       'the Command Bus.',
   },
+  COMMAND_FIELD_INPUT_MISSING: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 193 issue #2080 (D-300.73) for a slot projection that reached a Command ' +
+      'implementing no fieldInput. A 500: the owner registered no derivedInput seam for a writer a ' +
+      'projection derives into. The raiser is the Command Bus.',
+  },
   RECORD_MERGE_SAME_RECORD: {
     to: '_i18n',
     reason:
@@ -431,6 +438,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 193 WP-B (FR-043) for a write that changed a field whose writePermission the actor ' +
       'lacks, or that a bound API key changed (research R-12) — refused 403 by the field-rule check or by ' +
       'fieldSlotHook, so nothing is written.',
+  },
+  FIELD_PROJECTION_INVALID: {
+    to: '_lifecycle',
+    reason:
+      'Minted by spec 193 issue #2080 (D-300.73) for a value a slot projection derived and the ' +
+      'owner\'s fieldInput.derive refused — 500 from the platform\'s projection step, a slot module ' +
+      'defect, before anything is written.',
   },
   FIELD_SLOT_INPUT_INVALID: {
     to: '_lifecycle',
@@ -3704,6 +3718,12 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A Command declared hookable that supplied no hook data. The refusal is the Command Bus\'s, ' +
       'raised for whichever owner declared the action, so no one module owns it.',
+  },
+  COMMAND_FIELD_INPUT_MISSING: {
+    tier: 'T3',
+    reason:
+      'A slot projection that reached a Command with no fieldInput. The refusal is the Command Bus\'s, ' +
+      'raised for whichever owner registered the writer, so no one module owns it.',
   },
   RECORD_MERGE_SAME_RECORD: {
     tier: 'T3',

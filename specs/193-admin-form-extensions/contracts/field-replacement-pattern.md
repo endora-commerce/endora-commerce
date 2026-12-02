@@ -1,6 +1,7 @@
 # Contract: the field replacement pattern (FR-073, US5, R-15)
 
-A documented recipe, not a mechanism. It becomes a section of
+A documented recipe over the mechanisms of this feature. Since issue #2080 (owner ruling D-300.71)
+one of them exists for the recipe: the slot projection (`field-slots.md` §4.1). It becomes a section of
 `docs/docs/architecture/admin-form-extensions.md` (and its Polish twin); the example overlay
 (`backend/src/apps/example/modules/form_extension_fixture/`, plan WP-G) is its worked example and its
 test.
@@ -25,29 +26,51 @@ deployment's beside it.
      renders where the core field was (field-slots §5).
    - *Required core field*: `hidden` is refused. Override `readOnly: true` and add a
      `fieldBehaviours` `derive` that fills it from the new field; anchor the slot `before: <coreKey>`.
-4. **Optional projection** (recommended whenever core features read the field — search, exports,
-   documents, other modules' ports):
-   - the form fills the core field with `project(newValue)` (a `derive`), so one request carries both;
-   - the overlay's hook refuses a write where `after[coreKey] !== project(slice.newValue)` with a
-     declared code (`<MODULE>_PROJECTION_MISMATCH`, translated), so an API caller writing only one of
-     the two is told so, atomically;
-   - if the projection cannot be computed client-side, an `afterCommit` handler writes it through the
-     owner's command port instead — eventual, its own audit entry; document which one you chose.
+4. **The projection** (whenever core features read the field: search, exports, documents, other
+   modules' ports). Declare it on the step 2 hook, `fieldSlotHook({ …, projects: { fieldSet,
+   mismatchCode, entries: [{ key: <coreKey>, from: <slotKey>, project, current }] } })`
+   (`field-slots.md` §4.1). The platform then, in the host's own Command:
+   - sets the core field to `project(newValue)` when a write carries the slot value, so a slot-only
+     write (the only one the form can send for a hidden field) leaves the core field current;
+   - holds the derived value to the field's effective rules, against the actor, before anything
+     commits, and reports a violation at the slot's path;
+   - refuses, with your declared code (`<MODULE>_PROJECTION_MISMATCH`, translated), a write that
+     also sets the core field to a different value, and a write of the core field alone that
+     disagrees with the stored slot value (read through `current`); a matching value is accepted;
+   - names the core key in the one audit entry's `changedFields` when its value changed.
+
+   The writer you project onto must register `derivedInput: true`; ask the owner if it does not
+   (`hookable-writers.md` §4 item 6). On a writer of `on` that does not write the core key, a slot
+   value with a projection is refused, so it is never stored without its projection. A hand-written
+   `beforeCommit` projection check is no longer needed, and two projections onto one core key are
+   refused at boot. List every other writer of the core key, outside your `on`, in `unprojected`
+   with a reason (§3, D-300.80).
+   - *Required core field*: keep the `readOnly` override and the `derive` behaviour of step 3. The
+     server derives the same value, so the client's derived value is accepted when it matches and
+     refused with your code when your `derive` and your `project` disagree.
 5. **Reads.** Consumers that need the new value read it through the host's read port with
    `include: ['extensions.<moduleId>']` (187) or the admin `?extensions=` wire (D-300.1).
 
 ## §3 What you give up
 
-- Core features see only the projection (or the stale core value, without one).
-- An import or integration writing the core field directly bypasses the new field unless it sends
-  `extensions` too; the projection check (step 4) is what tells it.
+- Core features see only the projection.
+- An import or integration writing the core field directly, through a writer in your hook's `on`,
+  is held to the stored new value by the agreement check (step 4); one sending the new value gets
+  the core field derived. A writer of the core field **outside** your `on` (a merge, a
+  rule-check-only Command) is not held by the projection: you list it in `projects.unprojected`
+  with your reason, composition refuses the projection until every such writer is listed, and the
+  divergence report shows each one (D-300.80). After it runs, the core field may disagree with the
+  new value until the next write of either.
 - The new field is yours to migrate, export and search.
 
 ## §4 Off-state
 
 Switching the overlay module off restores the core field (override absent), hides the slot, stops the
-hook and the projection check; the side-table rows stay. Switching it back on restores the
-replacement with its data.
+hook, the projection and the agreement check, and the core field is written as in bare core; the
+side-table rows stay. Switching it back on restores the replacement with its data and rewrites
+nothing (D-300.78): a core value written while the module was off may disagree with the stored new
+value until the next write of either, and the agreement check holds the next write of the core
+field alone.
 
 ## §5 When the answer is a core change instead
 

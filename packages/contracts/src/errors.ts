@@ -925,6 +925,12 @@ export const ERROR_CODES = {
   COMMAND_EXTENSION_UNCLAIMED: 'COMMAND_EXTENSION_UNCLAIMED',
   COMMAND_HOOK_CYCLE: 'COMMAND_HOOK_CYCLE',
   COMMAND_HOOK_DATA_MISSING: 'COMMAND_HOOK_DATA_MISSING',
+  /**
+   * 500 — a present slot projection reached a Command that does not implement
+   * `fieldInput` (`specs/193-admin-form-extensions/` issue #2080, D-300.73): an
+   * owner defect, held earlier by the seal and the owner's writer test. Nothing was written.
+   */
+  COMMAND_FIELD_INPUT_MISSING: 'COMMAND_FIELD_INPUT_MISSING',
   /** A retry of a command outbox row that is not dead (176 P4): only a failed delivery can be retried. */
   COMMAND_OUTBOX_NOT_DEAD: 'COMMAND_OUTBOX_NOT_DEAD',
 
@@ -975,6 +981,13 @@ export const ERROR_CODES = {
   FIELD_WRITE_FORBIDDEN: 'FIELD_WRITE_FORBIDDEN',
   /** 422 — a slot field's value under `extensions.<moduleId>` is invalid; `details: FieldSlotInputInvalidDetail[]`. */
   FIELD_SLOT_INPUT_INVALID: 'FIELD_SLOT_INPUT_INVALID',
+  /**
+   * 500 — the owner's `fieldInput.derive` refused a value a slot projection
+   * derived (issue #2080, D-300.73): the slot module's `project` produced a value
+   * outside core's contract. The message names the module, the hook and the core
+   * key, never the value. Nothing was written.
+   */
+  FIELD_PROJECTION_INVALID: 'FIELD_PROJECTION_INVALID',
 
   // Module Lifecycle (feature 073 — operator activation)
   /** No manifest and no registry row answer to this module id. */

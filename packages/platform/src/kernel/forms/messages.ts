@@ -51,3 +51,15 @@ export const FIELD_RULE_ERROR_MESSAGES = {
   FIELD_WRITE_FORBIDDEN: 'You may not change some of these fields. Nothing was saved.',
   FIELD_SLOT_INPUT_INVALID: 'Some values added to this form by an extension are not valid. Nothing was saved.',
 } as const;
+
+/**
+ * The platform's slot sentences (issue #2080, D-300.75), under `fieldSlots.<name>`
+ * in `_lifecycle`'s bundles: a slot value whose projection the action cannot
+ * write is refused at the slot's path.
+ */
+export const FIELD_SLOT_SENTENCES = {
+  notProjectedHere: 'This value cannot be set here: it also sets a field this action does not write.',
+} as const;
+
+/** `fieldSlots.<name>`. */
+export const fieldSlotKey = (name: keyof typeof FIELD_SLOT_SENTENCES): string => `fieldSlots.${name}`;

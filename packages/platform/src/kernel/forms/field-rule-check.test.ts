@@ -416,3 +416,41 @@ describe('fieldRuleCheckFor — scoped and rule-check-only writers (193 T020, FR
     ]);
   });
 });
+
+describe('fieldRuleCheckFor — a derived key’s path (193 T152, issue #2080, D-300.74)', () => {
+  const overrides = [
+    { moduleId: 'acme', override: { target: 'widget.kind', validation: { options: ['a', 'b'] } } },
+    { moduleId: 'acme', override: { target: 'widget.emails', validation: { maxLength: 3 }, writePermission: 'acme:emails' } },
+  ];
+  const projected = new Map([
+    ['kind', 'extensions.acme_erp.tier'],
+    ['emails', 'extensions.acme_erp.contacts'],
+  ]);
+  const withProjected = (data: unknown, actor: CommandActor = admin) => ({ ...ctx('widget.update', data, actor), projected });
+
+  it('reports a 422 on a derived key at the slot’s path, naming the core key', async () => {
+    const check = checkOf(overrides, 'widget.update', { granted: ['acme:emails'] })!;
+    const error = await refusal(check(withProjected({ after: { kind: 'c' }, changed: ['kind'] })));
+    expect(error.code).toBe('FIELD_RULE_VIOLATION');
+    expect(detailsOf(error)).toEqual([expect.objectContaining({ path: 'extensions.acme_erp.tier', code: 'not_an_option', projectedOnto: 'kind' })]);
+  });
+
+  it('reports a 403 on a derived key at the slot’s path, naming the core key', async () => {
+    const check = checkOf(overrides, 'widget.update')!;
+    const error = await refusal(check(withProjected({ after: { emails: ['a@x.pl'] }, changed: ['emails'] })));
+    expect(error.code).toBe('FIELD_WRITE_FORBIDDEN');
+    expect(error.details).toEqual([expect.objectContaining({ path: 'extensions.acme_erp.contacts', permission: 'acme:emails', projectedOnto: 'emails' })]);
+  });
+
+  it('keeps a key the caller sent at its own path', async () => {
+    const check = checkOf(overrides, 'widget.update', { granted: ['acme:emails'] })!;
+    const error = await refusal(check({ ...ctx('widget.update', { after: { kind: 'c' }, changed: ['kind'] }), projected: new Map([['emails', 'extensions.acme_erp.contacts']]) }));
+    expect(detailsOf(error)).toEqual([expect.objectContaining({ path: 'kind', code: 'not_an_option' })]);
+    expect(detailsOf(error)[0]).not.toHaveProperty('projectedOnto');
+  });
+
+  it('leaves the buyer-self-service skip as it was', async () => {
+    const check = checkOf(overrides, 'widget.update')!;
+    await expect(check(withProjected({ after: { kind: 'c' }, changed: ['kind'] }, buyer))).resolves.toBeUndefined();
+  });
+});

@@ -850,6 +850,12 @@ export type DivergenceDetail =
       readonly phase: 'beforeCommit' | 'afterCommit';
       /** The hook's id, unique within its module. */
       readonly id: string;
+      /**
+       * A `fieldSlotHook`'s writers of a projected core key that the projection
+       * does not hold, each with the deployment's reason, sorted by action
+       * (`specs/193-admin-form-extensions/` D-300.80). Absent when there are none.
+       */
+      readonly unprojected?: readonly { readonly action: string; readonly reason: string }[];
     }
   | {
       readonly kind: 'command-middleware';

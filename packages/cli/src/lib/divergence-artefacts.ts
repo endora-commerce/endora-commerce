@@ -211,6 +211,13 @@ function ownerCell(entry: DivergenceEntry): string {
   return entry.owner === null ? 'a composition root (no module owns it)' : `\`${entry.owner}\``;
 }
 
+/** A slot hook's unprojected writers and their reasons (D-300.80), after the entry's own reason. */
+function unprojectedCell(entry: DivergenceEntry): string {
+  if (entry.detail.kind !== 'command-hook' || entry.detail.unprojected === undefined) return '';
+  const writers = entry.detail.unprojected.map(({ action, reason }) => `\`${action}\`: ${reason}`);
+  return ` **Writers its projection does not hold:** ${writers.join(' ')}`;
+}
+
 function subjectCell(entry: DivergenceEntry): string {
   if (entry.kind === 'interceptor' && entry.detail.kind === 'interceptor') {
     return `\`${entry.subject}\` (${entry.detail.phase})`;
@@ -319,7 +326,7 @@ export function renderDivergenceMarkdown(
         const changedBy = entry.kind === 'omission' ? '—' : `\`${entry.module}\``;
         lines.push(
           `| ${escapeCell(subjectCell(entry))} | ${changedBy} | ${escapeCell(ownerCell(entry))} | ` +
-            `${escapeCell(entry.reason.length === 0 ? '**not declared**' : entry.reason)} |`,
+            `${escapeCell(`${entry.reason.length === 0 ? '**not declared**' : entry.reason}${unprojectedCell(entry)}`)} |`,
         );
       }
       lines.push('');

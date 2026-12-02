@@ -225,6 +225,10 @@ export const manifest = defineModuleManifest({
     { code: 'COMMAND_EXTENSION_UNCLAIMED' },
     { code: 'COMMAND_HOOK_CYCLE' },
     { code: 'COMMAND_HOOK_DATA_MISSING' },
+    // T3 by noun (1) — `specs/193-admin-form-extensions/` issue #2080. The same
+    // noun: a slot projection reached a Command that cannot take the derived
+    // value, a 500 the owner of the action caused, raised by the Command Bus.
+    { code: 'COMMAND_FIELD_INPUT_MISSING' },
     // T3 by noun (1) — `specs/176-command-hooks-outbox/` P4. The noun is the
     // command outbox, the platform's own table of afterCommit deliveries for
     // every module: an operator retried a row that is not dead (409).

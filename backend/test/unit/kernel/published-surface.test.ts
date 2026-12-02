@@ -339,7 +339,11 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * forms are the host's (`./composition`).
    */
   'forms/types.js': ['FieldFormatRegistration', 'FieldProjection', 'FieldScopedProjection', 'FieldSetRegistration', 'FieldSetWriter'],
-  'forms/field-slot-hook.js': ['FieldSlotHookSpec', 'fieldSlotHook', 'fieldSlotInputInvalid'],
+  /**
+   * Issue #2080 — `fieldSlotHook`'s `projects`, the replacement pattern's
+   * projection onto core fields, which a slot module writes.
+   */
+  'forms/field-slot-hook.js': ['FieldSlotHookSpec', 'FieldSlotProjection', 'FieldSlotProjections', 'fieldSlotHook', 'fieldSlotInputInvalid'],
   /**
    * WP-L1 — what `custom_fields`, the owner of the operator layout layer, asks
    * of the root's form registry (resolved as `formRegistry`). Types only: the
@@ -490,6 +494,8 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
     'CommandEvent',
     'AuditState',
     'CommandActor',
+    /** `specs/193-admin-form-extensions/` issue #2080 — `Command.fieldInput`'s shape, which an owner implements. */
+    'CommandFieldInput',
   ],
   /** Row 5's "+5" — two of the five. */
   'actor.js': ['resolveCommandActor', 'actorFromContext'],

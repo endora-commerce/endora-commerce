@@ -228,3 +228,57 @@ describe('CommandHookRegistry — what it serves once sealed', () => {
     });
   });
 });
+
+describe('CommandHookRegistry — slot projections (193 T149, issue #2080)', () => {
+  const UPDATE = hookableAction<{ id: string }>('widget.update', 'widget', ['beforeCommit']);
+  const FIELD_SET = { id: 'widget', ownerModuleId: 'widgets', fields: [{ key: 'kind', type: 'string' as const, required: false, accepts: [] }] };
+  const declaration = (hookId: string) => ({
+    hookId,
+    on: ['widget.create', 'widget.update'],
+    schema: { safeParse: () => ({ success: true as const, data: {} }) } as never,
+    fieldSet: FIELD_SET,
+    mismatchCode: 'ACME_MISMATCH',
+    entries: [{ key: 'kind', from: 'tier', project: () => undefined, current: async () => null }],
+  });
+  const withDeclarations = () => {
+    const registry = new CommandHookRegistry();
+    const policy = declaration('erp-policy');
+    const other = declaration('erp-tier');
+    registry.register('acme_a', [
+      { id: 'erp-policy-widget-create', on: CREATE, phase: 'beforeCommit', handler: noop, slotProjection: policy },
+      { id: 'erp-policy-widget-update', on: UPDATE, phase: 'beforeCommit', handler: noop, slotProjection: policy },
+      { id: 'plain', on: CREATE, phase: 'beforeCommit', handler: noop },
+    ]);
+    registry.register('acme_b', [{ id: 'erp-tier', on: UPDATE, phase: 'beforeCommit', handler: noop, slotProjection: other }]);
+    return { registry, policy, other };
+  };
+  const sealInput = () =>
+    input({
+      hookableActions: [
+        { moduleId: 'widgets', action: 'widget.create', objectType: 'widget', phases: ['beforeCommit', 'afterCommit'] },
+        { moduleId: 'widgets', action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] },
+      ],
+      commandHookOrder: { 'widget.update': ['acme_a', 'acme_b'] },
+    });
+
+  it('answers one record per projecting hook, with its module, once sealed', () => {
+    const { registry, policy, other } = withDeclarations();
+    expect(registry.slotProjections()).toEqual([]);
+    registry.seal(sealInput());
+    expect(registry.slotProjections()).toEqual([
+      { moduleId: 'acme_a', hookId: 'erp-policy', projection: policy },
+      { moduleId: 'acme_b', hookId: 'erp-tier', projection: other },
+    ]);
+  });
+
+  it('has no projection source until one is attached, and takes one source per composition', () => {
+    const { registry } = withDeclarations();
+    registry.seal(sealInput());
+    expect(registry.projectionSource('widget.update')).toBeUndefined();
+    const step = { derive: () => undefined };
+    registry.useFieldProjections({ fieldProjection: (action) => (action === 'widget.update' ? step : undefined) });
+    expect(registry.projectionSource('widget.update')).toBe(step);
+    expect(registry.projectionSource('widget.create')).toBeUndefined();
+    expect(() => registry.useFieldProjections({ fieldProjection: () => undefined })).toThrow(/already/);
+  });
+});
