@@ -22,9 +22,17 @@
  * Findings (exit 1): `undeclared-reference`, `declared-missing-property`,
  * `foreign-declaration`, `double-coverage`, `stale-pending`. A walk that read
  * no entity at all is exit 2.
+ *
+ * One advisory, which never moves the exit code (issue #2070):
+ * `undeclared-polymorphic-reference`, a `<p>Type` / `<p>Kind` beside a
+ * string-typed `<p>Id` / `<p>Key` / `<p>Ref` that no participation of the
+ * module names. The population above cannot see a reference held behind a
+ * discriminator or as text, and the runtime twin cannot either; only the
+ * owner knows what the discriminator's values mean.
  */
 import ts from 'typescript';
 import {
+  RECORD_MERGE_HOST_TYPES,
   analyseMergeCoverage,
   type MergeCoverageFinding,
   type MergeDeclarationWithModule,
@@ -279,4 +287,193 @@ export function checkMergeParticipation(input: MergeParticipationInput): MergePa
 /** One finding, as both hosts print it. */
 export function describeFinding(finding: MergeCoverageFinding): string {
   return `[${finding.kind}] ${finding.moduleId} ${finding.entity}.${finding.property}: ${finding.message}`;
+}
+
+// --- issue #2070: a reference behind a discriminator ---------------------------
+//
+// The population above is derived from property *names*, so a mergeable record
+// referred to behind a discriminator (`targetType = 'organization'`,
+// `targetId`) is invisible to it, and so is one held as text in a column of any
+// other name. Neither can be decided from source: what a discriminator's values
+// mean is the owner's knowledge. So this half is an **advisory** — printed, never
+// a finding, never an exit code — over the one shape a source walk can see
+// with little noise: a persisted `<p>Type` / `<p>Kind` beside a string-typed
+// `<p>Id` / `<p>Key` / `<p>Ref` of the same entity.
+
+/** A discriminator-like property: `entityType`, `<p>Type`, `<p>Kind` (bare `type` / `kind` are not). */
+const DISCRIMINATOR = /^([a-z][A-Za-z0-9]*)(Type|Kind)$/;
+/** The suffixes of the column a discriminator qualifies. */
+const PARTNER_SUFFIXES = ['Id', 'Key', 'Ref'] as const;
+/** A decorator `type` / `columnType` that can hold another record's id or key. */
+const STRING_COLUMN = /^(uuid|string|text|varchar|character varying|char|character)\b/i;
+/** The opt-out, with its reason, in a comment on the discriminator or its partner. */
+const NO_HOST_REFERENCE = /merge-participation:\s*no-host-reference\s*[—–-]+\s*\S/;
+
+/** One discriminator / partner pair of an `@Entity()` class. */
+export interface PolymorphicCandidate {
+  readonly entity: string;
+  /** The column holding the referenced record's id or key. */
+  readonly property: string;
+  readonly discriminator: string;
+}
+
+interface MemberFacts {
+  readonly decorator: string;
+  /** `type` or `columnType` from the decorator's options, if a literal. */
+  readonly columnType: string | undefined;
+  readonly annotation: ts.TypeNode | undefined;
+  readonly optedOut: boolean;
+}
+
+/** The string literals a type node is a union of, or `null` when it is anything else. */
+function stringLiteralUnion(node: ts.TypeNode | undefined, aliases: ReadonlyMap<string, ts.TypeNode>, depth = 0): string[] | null {
+  if (node === undefined || depth > 4) return null;
+  if (ts.isParenthesizedTypeNode(node)) return stringLiteralUnion(node.type, aliases, depth + 1);
+  if (ts.isLiteralTypeNode(node)) {
+    if (ts.isStringLiteral(node.literal)) return [node.literal.text];
+    if (node.literal.kind === ts.SyntaxKind.NullKeyword) return [];
+    return null;
+  }
+  if (node.kind === ts.SyntaxKind.UndefinedKeyword) return [];
+  if (ts.isUnionTypeNode(node)) {
+    const out: string[] = [];
+    for (const member of node.types) {
+      const values = stringLiteralUnion(member, aliases, depth + 1);
+      if (values === null) return null;
+      out.push(...values);
+    }
+    return out;
+  }
+  if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) && node.typeArguments === undefined) {
+    return stringLiteralUnion(aliases.get(node.typeName.text), aliases, depth + 1);
+  }
+  return null;
+}
+
+/** Does the type annotation admit a string (or say nothing at all)? */
+function admitsString(node: ts.TypeNode | undefined): boolean {
+  if (node === undefined) return true;
+  if (node.kind === ts.SyntaxKind.StringKeyword) return true;
+  if (ts.isLiteralTypeNode(node)) return ts.isStringLiteral(node.literal);
+  if (ts.isUnionTypeNode(node)) return node.types.some(admitsString);
+  if (ts.isParenthesizedTypeNode(node)) return admitsString(node.type);
+  // A named type with no decorator `type` cannot be told from an entity class.
+  return false;
+}
+
+/**
+ * Every discriminator / partner pair of every `@Entity()` class in one source
+ * file, in source order. A pair is dropped when the partner is a relation, is
+ * not string-typed, when the discriminator's values are written as string
+ * literals (inline or a same-file alias) and none is a mergeable host's type,
+ * or when either property carries a `merge-participation: no-host-reference —
+ * <reason>` comment.
+ */
+export function polymorphicCandidatesFromSource(text: string, file: string): PolymorphicCandidate[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const aliases = new Map<string, ts.TypeNode>();
+  for (const statement of source.statements) {
+    if (ts.isTypeAliasDeclaration(statement) && statement.typeParameters === undefined) {
+      aliases.set(statement.name.text, statement.type);
+    }
+  }
+  const hosts: readonly string[] = RECORD_MERGE_HOST_TYPES;
+  const out: PolymorphicCandidate[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isClassDeclaration(node) && node.name !== undefined) {
+      if ((ts.getDecorators(node) ?? []).some((decorator) => decoratorName(decorator) === 'Entity')) {
+        const members = new Map<string, MemberFacts>();
+        for (const member of node.members) {
+          if (!ts.isPropertyDeclaration(member) || member.name === undefined) continue;
+          if (!ts.isIdentifier(member.name) && !ts.isStringLiteral(member.name)) continue;
+          const decorator = (ts.getDecorators(member) ?? []).find((d) => PERSISTED_DECORATORS.has(decoratorName(d) ?? ''));
+          if (decorator === undefined) continue;
+          const options = ts.isCallExpression(decorator.expression) ? decorator.expression.arguments[0] : undefined;
+          const comments = text.slice(member.getFullStart(), member.getStart(source));
+          members.set(member.name.text, {
+            decorator: decoratorName(decorator) ?? '',
+            columnType: objectLiteralString(options, 'columnType') ?? objectLiteralString(options, 'type'),
+            annotation: member.type,
+            optedOut: NO_HOST_REFERENCE.test(comments),
+          });
+        }
+        for (const [name, facts] of members) {
+          const match = DISCRIMINATOR.exec(name);
+          if (match === null) continue;
+          const values = stringLiteralUnion(facts.annotation, aliases);
+          if (values !== null && !values.some((value) => hosts.includes(value))) continue;
+          for (const suffix of PARTNER_SUFFIXES) {
+            const property = `${match[1]}${suffix}`;
+            const partner = members.get(property);
+            if (partner === undefined || facts.optedOut || partner.optedOut) continue;
+            if (partner.decorator !== 'Property' && partner.decorator !== 'PrimaryKey') continue;
+            if (partner.columnType !== undefined ? !STRING_COLUMN.test(partner.columnType) : !admitsString(partner.annotation)) continue;
+            out.push({ entity: node.name.text, property, discriminator: name });
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
+export interface PolymorphicAdvisory {
+  readonly kind: 'undeclared-polymorphic-reference';
+  readonly moduleId: string;
+  readonly entity: string;
+  readonly property: string;
+  readonly discriminator: string;
+  readonly message: string;
+}
+
+/**
+ * The pairs no participation of their own module names — by the partner
+ * property, under any host and any disposition. Sorted by module, entity and
+ * property, so two runs over one tree print the same lines.
+ */
+export function polymorphicReferenceAdvisories(input: {
+  readonly candidates: readonly (PolymorphicCandidate & { readonly moduleId: string })[];
+  readonly declarations: readonly MergeDeclarationWithModule[];
+}): PolymorphicAdvisory[] {
+  const declared = new Set<string>();
+  for (const declaration of input.declarations) {
+    for (const reference of declaration.references) {
+      declared.add(`${declaration.moduleId}:${reference.entity}.${reference.property}`);
+    }
+  }
+  const seen = new Set<string>();
+  const out: PolymorphicAdvisory[] = [];
+  for (const candidate of input.candidates) {
+    const key = `${candidate.moduleId}:${candidate.entity}.${candidate.property}`;
+    if (declared.has(key) || seen.has(`${key}:${candidate.discriminator}`)) continue;
+    seen.add(`${key}:${candidate.discriminator}`);
+    out.push({
+      kind: 'undeclared-polymorphic-reference',
+      moduleId: candidate.moduleId,
+      entity: candidate.entity,
+      property: candidate.property,
+      discriminator: candidate.discriminator,
+      message:
+        `${candidate.entity}.${candidate.property} sits behind ${candidate.discriminator}, and a reference to a mergeable ` +
+        'record held that way is not detected. If a value of the discriminator names an Organization or a Project, ' +
+        `declare it in \`merge.participates\` with polymorphic: { discriminator: '${candidate.discriminator}', value: '<host>' } ` +
+        "and a disposition (re_point, survivor_wins, kept, …). If none ever does, say so with a " +
+        "'merge-participation: no-host-reference — <reason>' comment on either property. Advisory only.",
+    });
+  }
+  const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  return out.sort(
+    (a, b) =>
+      compare(a.moduleId, b.moduleId) ||
+      compare(a.entity, b.entity) ||
+      compare(a.property, b.property) ||
+      compare(a.discriminator, b.discriminator),
+  );
+}
+
+/** One advisory, as both hosts print it. */
+export function describeAdvisory(advisory: PolymorphicAdvisory): string {
+  return `[advisory] ${advisory.moduleId} ${advisory.entity}.${advisory.property} (discriminator ${advisory.discriminator}): ${advisory.message}`;
 }

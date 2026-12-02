@@ -350,9 +350,12 @@ któreś z pól źródłowych różni się od wczytanej wartości, więc otwarci
 zapisanej wartości. Pole tylko do odczytu, które wyprowadza zachowanie tego samego modułu, jest
 wysyłane z wartością wyprowadzoną.
 
-Wiersz zachowań w tabeli ([Kto może co zrobić](#trust)) nie jest jeszcze sprawdzany żadnym
-narzędziem: admin-kit nakłada zachowanie włączonego modułu na każde pole zestawu, niezależnie od
-`accepts` i pochodzenia modułu. Przestrzegania tabeli pilnuje przegląd kodu.
+Zachowanie musi też trzymać się wiersza zachowań w tabeli ([Kto może co zrobić](#trust)), a jego
+pole docelowe musi akceptować `behaviour`. Własne pole slotu modułu zawsze je akceptuje.
+`check:admin-forms` i `endora generate` odrzucają zachowanie, które łamie którąś z tych reguł:
+`foreign-behaviour`, `behaviour-not-granted` albo `behaviour-not-accepted`. Admin-kit pomija takie
+zachowanie w czasie działania i nigdy go nie wczytuje. W trybie deweloperskim zapisuje też
+ostrzeżenie.
 
 ## Co egzekwuje serwer {#server-enforcement}
 
@@ -662,9 +665,12 @@ formOverrideGrants: {
 ```
 
 Zgoda jest uprawnieniem tylko dla tego zestawu pól, dopasowanym po identyfikatorze modułu **i**
-nazwie zainstalowanego pakietu. Nigdy nie zmienia pochodzenia pakietu i jest odrzucana, gdy wskazuje
-zestaw pól albo moduł, którego nie ma, moduł, który nie jest pakietem, inną nazwę pakietu albo zgodę,
-z której nic nie korzysta (`InvalidFormOverrideGrantError`).
+nazwie zainstalowanego pakietu. Ta sama zgoda dopuszcza zachowania pakietu na tym zestawie pól.
+Nigdy nie zmienia pochodzenia pakietu. Start odrzuca zgodę, która wskazuje zestaw pól albo moduł,
+którego nie ma, moduł, który nie jest pakietem, albo inną nazwę pakietu
+(`InvalidFormOverrideGrantError`). `check:admin-forms` i `endora generate` odrzucają zgodę, z której
+nie korzysta żadne nadpisanie ani żadne zachowanie pakietu (`unused-grant`). Start nie widzi
+zachowań, więc nie odrzuca już nieużywanej zgody.
 
 ## Uprawnienia {#permissions}
 

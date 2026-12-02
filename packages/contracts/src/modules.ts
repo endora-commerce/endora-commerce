@@ -665,8 +665,10 @@ export const DeploymentDivergenceDeclarationSchema = z.object({
    * over to another field set, and a grant matches on the module id **and** the
    * installed package name (`specs/189-command-middleware/contracts/module-origin.md`
    * §5). Composition refuses a grant naming an unknown field set or module, a
-   * module that is not a package, a mismatched package name, or one no override
-   * uses (`InvalidFormOverrideGrantError`).
+   * module that is not a package, or a mismatched package name
+   * (`InvalidFormOverrideGrantError`). A grant nothing of its package uses is
+   * refused by `check:admin-forms` / `endora generate` (`unused-grant`), which
+   * see both overrides and behaviours (owner ruling of 2026-12-01, #2098).
    *
    * Optional rather than defaulted, for the reason `commandHookOrder` gives.
    * Absent means `{}`.

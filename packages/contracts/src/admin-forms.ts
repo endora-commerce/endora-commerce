@@ -1128,6 +1128,12 @@ export const EffectiveFormsResponseSchema = z.object({
       fields: z.array(EffectiveFieldSchema),
       /** Absent: no operator row on a slot of this form. */
       slots: z.array(EffectiveSlotOverrideSchema).optional(),
+      /**
+       * Non-owner modules admitted to contribute behaviours to this form's
+       * field set (R-13); absent means none. The admin kit applies a
+       * `fieldBehaviours` entry of any other module only to its own slots.
+       */
+      behaviourModules: z.array(z.string()).optional(),
     }),
   ),
 });

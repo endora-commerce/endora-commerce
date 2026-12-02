@@ -22,6 +22,7 @@ export class ProjectLink {
   @Property({ type: 'uuid' })
   projectId!: string;
 
+  // merge-participation: no-host-reference — names an order, a quote request or an opportunity (`ProjectRecordKind`); `projectId` is the declared reference
   @Property({ type: 'text' })
   recordKind!: ProjectRecordKind;
 
