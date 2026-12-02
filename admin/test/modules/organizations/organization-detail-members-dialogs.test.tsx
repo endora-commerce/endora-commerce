@@ -434,6 +434,71 @@ describe('OrganizationDetail — one Members section (SALES-14)', () => {
     expect(within(membersSection()).getAllByRole('button', { name: own('members.add') }).length).toBeGreaterThan(0);
   });
 
+  // Issue #2105 item 2 — a refusal that names a profile field is said at that field, not only
+  // as the envelope's sentence (`specs/193-admin-form-extensions/` `contracts/field-rules.md` §6).
+  describe('a refusal naming a field is said at the field (#2105)', () => {
+    function fieldError(status: number, code: string, message: string, details: readonly Record<string, unknown>[]): Error {
+      return new ApiError(status, { error: { code, message, requestId: 'r', details } } as never);
+    }
+
+    it('maps a 403 FIELD_WRITE_FORBIDDEN on the profile edit to the field it names', async () => {
+      patchSpy.mockRejectedValueOnce(
+        fieldError(403, 'FIELD_WRITE_FORBIDDEN', 'You may not change one or more fields.', [
+          { path: 'firstName', permission: 'acme:names', reason: 'missing-permission', message: 'You do not hold the permission this field requires.' },
+        ]),
+      );
+      renderDetail();
+      const dialog = await openEdit('bea@acme.test');
+      fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: 'Beatrix' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+
+      const firstName = field(dialog, 'organizations.detail.firstName');
+      await waitFor(() => expect(firstName).toHaveAttribute('aria-invalid', 'true'));
+      expect(firstName).toHaveAccessibleDescription('You do not hold the permission this field requires.');
+      expect(field(dialog, 'organizations.detail.lastName')).not.toHaveAttribute('aria-invalid');
+      // The dialog stays open with what was typed.
+      expect(firstName).toHaveValue('Beatrix');
+    });
+
+    it('clears a field\'s refusal once the operator changes that field', async () => {
+      patchSpy.mockRejectedValueOnce(
+        fieldError(422, 'FIELD_RULE_VIOLATION', 'One or more fields break a rule.', [
+          { path: 'lastName', code: 'maxLength', message: 'Too long.' },
+        ]),
+      );
+      renderDetail();
+      const dialog = await openEdit('bea@acme.test');
+      fireEvent.change(field(dialog, 'organizations.detail.lastName'), { target: { value: 'Doe-Doe' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+
+      const lastName = field(dialog, 'organizations.detail.lastName');
+      await waitFor(() => expect(lastName).toHaveAccessibleDescription('Too long.'));
+      fireEvent.change(lastName, { target: { value: 'Doe' } });
+      expect(lastName).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('maps a field rule and a request validation failure on the create way to their fields', async () => {
+      postSpy.mockRejectedValueOnce(
+        fieldError(422, 'FIELD_RULE_VIOLATION', 'One or more fields break a rule.', [
+          { path: 'lastName', code: 'pattern', message: 'Letters only.' },
+          { path: 'email', issue: 'Invalid email address' },
+        ]),
+      );
+      renderDetail();
+      const dialog = await openAdd();
+      fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.create') }));
+      fireEvent.change(field(dialog, 'organizations.detail.email'), { target: { value: 'fay@acme.test' } });
+      fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: 'Fay' } });
+      fireEvent.change(field(dialog, 'organizations.detail.lastName'), { target: { value: 'D0e' } });
+      fireEvent.change(field(dialog, 'organizations.detail.tempPassword'), { target: { value: 'a-long-enough-pass' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.createMember') }));
+
+      await waitFor(() => expect(field(dialog, 'organizations.detail.lastName')).toHaveAccessibleDescription('Letters only.'));
+      expect(field(dialog, 'organizations.detail.email')).toHaveAccessibleDescription('Invalid email address');
+      expect(field(dialog, 'organizations.detail.firstName')).not.toHaveAttribute('aria-invalid');
+    });
+  });
+
   it('keeps the add dialog clean under axe on both ways', async () => {
     renderDetail();
     const dialog = await openAdd();

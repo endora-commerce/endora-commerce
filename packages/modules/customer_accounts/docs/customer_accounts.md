@@ -324,6 +324,20 @@ the platform moves off it, and will be removed.
   declared an **erasure**: no such rule refuses it, and it is still a Command
   Bus write with its audit entry (constitution XV,
   `specs/193-admin-form-extensions/` D-300.54).
+
+  **A bound API key cannot change a field that has a write permission.** Once
+  a deployment sets a `writePermission` on one of the three fields, a write
+  that changes that field with an API key bound to an organization is refused
+  with `403 FIELD_WRITE_FORBIDDEN`, `details[].reason`
+  `api-key-scopes-unresolved`, and nothing is written. A key's scopes do not
+  reach the Command yet, so the platform cannot tell whether the key holds the
+  permission, and it refuses rather than guess. The organization field set
+  behaves the same way. An unbound key acts as the system: it is not checked
+  for the permission, and the deployment's validation still applies to it. If
+  an integration that uses a bound key has to change the field, either leave
+  that field without a write permission, or make the write from an
+  administrator session that holds the permission, or with an unbound key. The
+  *Admin form extensions* guide lists which rule applies to which caller.
 - **Password policy** — the platform's `password-hasher.ts`
   (`packages/platform/src/kernel/crypto/`) wraps argon2id; tune cost
   parameters there.

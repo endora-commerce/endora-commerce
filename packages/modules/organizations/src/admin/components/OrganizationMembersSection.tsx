@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import type { AdminOrganizationMember, OrganizationRoleRef } from '@endora-commerce/contracts';
-import { ApiError, apiClient, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, formatDateTime, mapDeclaredFormError } from '@endora-commerce/admin-kit/lib';
 import {
   CustomFieldValuesPanel,
   ImmediateBadge,
@@ -118,6 +118,30 @@ export function memberEditWrites(
 
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.envelope.error.message : fallback;
+}
+
+/** The `customer_account` profile fields the dialogs edit, plus the create way's password. */
+type MemberFieldKey = 'email' | 'firstName' | 'lastName' | 'password';
+
+/** A server refusal's sentence per field, already in words — not a message key. */
+export type MemberServerErrors = Partial<Record<MemberFieldKey, string>>;
+
+/**
+ * Issue #2105 — a refusal that names a field is said at that field
+ * (`specs/193-admin-form-extensions/` `contracts/field-rules.md` §6): `403 FIELD_WRITE_FORBIDDEN`
+ * and `422 FIELD_RULE_VIOLATION` name a profile key, a request validation failure names a body
+ * path. The kit's own mapping decides which detail lands where; a detail naming no field of the
+ * dialog stays with the envelope's sentence, which the dialog keeps showing.
+ */
+export function memberServerErrorsOf(err: unknown, keys: readonly MemberFieldKey[]): MemberServerErrors {
+  return (mapDeclaredFormError(err, keys)?.fields ?? {}) as MemberServerErrors;
+}
+
+/** `errors` without `key`, the same object when it holds none. */
+function withoutError(errors: MemberServerErrors, key: MemberFieldKey): MemberServerErrors {
+  if (errors[key] === undefined) return errors;
+  const { [key]: _dropped, ...rest } = errors;
+  return rest;
 }
 
 export function OrganizationMembersSection(props: OrganizationMembersSectionProps): ReactNode {
@@ -337,6 +361,7 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [valueErrors, setValueErrors] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<AddMemberErrors>({});
+  const [serverErrors, setServerErrors] = useState<MemberServerErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -352,7 +377,15 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
   const dirty = draft.email !== '' || draft.firstName !== '' || draft.lastName !== '' || draft.password !== '';
   useReportDirty(dirty, onDirtyChange);
 
-  const change = (patch: Partial<AddMemberDraft>): void => setDraft((current) => ({ ...current, ...patch }));
+  const change = (patch: Partial<AddMemberDraft>): void => {
+    setDraft((current) => ({ ...current, ...patch }));
+    setServerErrors((current) =>
+      (Object.keys(patch) as (keyof AddMemberDraft)[]).reduce(
+        (next, key) => (key === 'way' ? next : withoutError(next, key)),
+        current,
+      ),
+    );
+  };
   const creating = draft.way === 'create';
 
   const submit = async (event: FormEvent): Promise<void> => {
@@ -363,6 +396,7 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
     if (Object.keys(found).length > 0) return;
     setBusy(true);
     setValueErrors({});
+    setServerErrors({});
     const role = roleValue ? { roleId: roleValue } : {};
     try {
       if (creating) {
@@ -383,6 +417,7 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
     } catch (err) {
       setBusy(false);
       setValueErrors(customFieldErrorsOf(err) ?? {});
+      setServerErrors(memberServerErrorsOf(err, creating ? ['email', 'firstName', 'lastName', 'password'] : ['email']));
       setError(messageOf(err, t(creating ? 'organizations.detail.error.create' : 'organizations.detail.error.invite')));
       return;
     }
@@ -390,7 +425,7 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
     await onAdded(t(creating ? 'organizations.detail.info.memberCreated' : 'organizations.detail.info.invited'));
   };
 
-  const fieldError = (key: keyof AddMemberErrors): string | undefined => (errors[key] ? own(errors[key]) : undefined);
+  const fieldError = (key: keyof AddMemberErrors): string | undefined => (errors[key] ? own(errors[key]) : serverErrors[key]);
 
   return (
     <ModalDialog
@@ -528,6 +563,7 @@ function EditMemberDialog(props: EditMemberDialogProps): ReactNode {
   const formId = useId();
   const errorId = useId();
   const [draft, setDraft] = useState<MemberEditDraft>(() => memberEditDraftOf(member));
+  const [serverErrors, setServerErrors] = useState<MemberServerErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Set by a version conflict: the next read of the member re-seeds the form.
@@ -545,13 +581,22 @@ function EditMemberDialog(props: EditMemberDialogProps): ReactNode {
 
   // The member's own role is always among the options, whatever list the page has.
   const options = roleOptions.some((r) => r.id === member.organizationRole.id) ? roleOptions : [member.organizationRole, ...roleOptions];
-  const change = (patch: Partial<MemberEditDraft>): void => setDraft((current) => ({ ...current, ...patch }));
+  const change = (patch: Partial<MemberEditDraft>): void => {
+    setDraft((current) => ({ ...current, ...patch }));
+    setServerErrors((current) =>
+      (Object.keys(patch) as (keyof MemberEditDraft)[]).reduce(
+        (next, key) => (key === 'roleId' ? next : withoutError(next, key)),
+        current,
+      ),
+    );
+  };
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (!dirty) return;
     setBusy(true);
     setError(null);
+    setServerErrors({});
     let version: string | undefined = member.updatedAt;
     let profileSaved = false;
     try {
@@ -578,7 +623,9 @@ function EditMemberDialog(props: EditMemberDialogProps): ReactNode {
         setReseed(true);
         return;
       }
-      const fallback = writes.profile !== null && !profileSaved ? 'organizations.detail.error.save' : 'organizations.detail.error.roleUpdate';
+      const profileRefused = writes.profile !== null && !profileSaved;
+      const fallback = profileRefused ? 'organizations.detail.error.save' : 'organizations.detail.error.roleUpdate';
+      if (profileRefused) setServerErrors(memberServerErrorsOf(err, ['email', 'firstName', 'lastName']));
       setError(messageOf(err, t(fallback)));
       // A profile that was saved before the role write failed is shown as saved.
       if (profileSaved) await onStale();
@@ -608,7 +655,7 @@ function EditMemberDialog(props: EditMemberDialogProps): ReactNode {
       }
     >
       <form id={formId} noValidate onSubmit={(e): void => void submit(e)} className="space-y-4 text-sm">
-        <FormField label={t('organizations.detail.email')} hint={t('organizations.detail.changeEmailHint')}>
+        <FormField label={t('organizations.detail.email')} hint={t('organizations.detail.changeEmailHint')} error={serverErrors.email}>
           <Input
             type="email"
             value={draft.email}
@@ -618,10 +665,10 @@ function EditMemberDialog(props: EditMemberDialogProps): ReactNode {
           />
         </FormField>
         <div className="grid gap-4 md:grid-cols-2">
-          <FormField label={t('organizations.detail.firstName')}>
+          <FormField label={t('organizations.detail.firstName')} error={serverErrors.firstName}>
             <Input value={draft.firstName} disabled={busy} onChange={(e): void => change({ firstName: e.target.value })} />
           </FormField>
-          <FormField label={t('organizations.detail.lastName')}>
+          <FormField label={t('organizations.detail.lastName')} error={serverErrors.lastName}>
             <Input value={draft.lastName} disabled={busy} onChange={(e): void => change({ lastName: e.target.value })} />
           </FormField>
         </div>

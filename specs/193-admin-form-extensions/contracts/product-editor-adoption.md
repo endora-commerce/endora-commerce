@@ -50,3 +50,31 @@ derive (D-300.35).
 section that is not adopted renders exactly as it does today, and accepts no override. The
 divergence report and the operator screen list it as `not-adopted`, so a release can stop between
 sections.
+
+For `gallery` and `attachments` the renderer returns the existing zone mount and section component,
+with `labelOverride` as the heading and `helpOverride` as its description. Neither key accepts
+`readOnly`. Positions apply within a tab only (D-300.82).
+
+### §3.1 The attribute family (WP-P7a; FR-123, D-300.83 to D-300.89)
+
+- **The tab.** The Attributes tab renders `DeclaredFormProvider` around `FormLayoutTabNotice
+  tab="attributes"`, then `DeclaredFormSection section="attributes"`, as the Media tab does.
+- **The family's renderer.** The renderer of `attributeValues.*` is the grid that
+  `ProductAttributesTab.tsx` renders today, with the Page Builder content cards after the members as
+  now. The family's `labelOverride` and `helpOverride` become a heading and a one-line description
+  above the grid. With neither set, nothing is added (D-300.89).
+- **Members.** Each member is one `EditorField` at `attribute:<code>`, wrapped as before, with
+  `labelOverride` and `helpOverride` from its `forms[].members` entry, resolved in the reader's
+  language by the kit's effective-text resolver. There is no `presentationReadOnly`: a member takes
+  no `readOnly` (D-300.38).
+- **Order.** The order of `data.attributes`, after `declaredFamilyMembers` applies the served
+  positions (D-300.85).
+- **Existence.** A member that is not in `data.attributes` is dormant, or, when
+  `GET /api/v1/admin/catalog/attributes/:idOrKey` answers `404`, listed by the Attributes tab's
+  notice (D-300.86, D-300.87).
+- **Mounts.** Every member keeps its `product.editor.field.after` mount as its `note`, with
+  `fieldPath: attributeValues.<code>` and the same props. The family's renderer stays in
+  `ProductAttributesTab.tsx`, so that the mount stays in that file and P-2's per-file count (one,
+  plus one per attribute row at runtime) holds.
+- **Notice labels.** `KEY_LABELS` names `attributeValues.*` as the Attributes tab, so a `position`
+  that moves the family to another tab is listed as kept.

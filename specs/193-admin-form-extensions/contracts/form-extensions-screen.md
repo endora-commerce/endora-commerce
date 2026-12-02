@@ -75,6 +75,11 @@ export const FormExtensionsFieldSchema = z.object({
   /** The kinds the owner invites (R-8). */
   accepts: z.array(z.enum(FIELD_OVERRIDE_KINDS)),
   overrides: z.array(FormExtensionsOverrideSchema),
+  /**
+   * D-300.83: on a family key only, the members some module overrides on this form, by key in
+   * code-point order. Absent when none (and always on a key that is not a family).
+   */
+  members: z.array(z.object({ key: z.string(), overrides: z.array(FormExtensionsOverrideSchema).min(1) })).optional(),
 });
 
 export const FormExtensionsFormSchema = z.object({
@@ -107,6 +112,7 @@ Field by field:
 | `.fields[].overrides[]` | `SealedFieldSet.overrides` with `fieldKey === key` | **Not** filtered by presence. Grouped per module, kinds unioned, sorted by module id in code-point order (`byCodePoint`). A module's override is listed on this form when it sets a server-enforced kind (`validation`, `requiredWhen`, `writePermission`), or when it sets a presentation kind and this form is in its `forms` (`SealedOverride.forms`). This is the rule `overriddenBy` uses, without the presence filter. A module whose overrides of this field set only presentation kinds for other forms is not listed here |
 | `.overrides[].origin` | `SealedOverride.origin` | The composer's derivation (189 `module-origin.md` §2) |
 | `.overrides[].moduleEnabled` | `isPresent(module)` | Read per request |
+| `.fields[].members[]` | `SealedFieldSet.overrides` whose `fieldKey` is a member of this family key (D-300.83) | The same grouping and placement rule as `.overrides[]`, per member key. A member with no override listed on this form is not an entry. The screen shows them under the family's row. Existence is not judged here: the report is about declarations |
 
 **No `granted` flag.** 188's plan carries `granted`, because a policy participant may be a package
 without a grant. Here the seal refuses a `package` override with no `formOverrideGrants` entry

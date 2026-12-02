@@ -12,6 +12,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash2 } from 'lucide-react';
 import {
   ERROR_CODES,
+  PRODUCT_FORMS,
   type ExtensionAttributes,
   type ScopeMissingValue,
   type ScopeRef,
@@ -53,7 +54,15 @@ import {
   TableRow,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { ModalDialog, ProductPicker, SaveSessionSummary, useUnsavedChangesGuard, type UnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import {
+  DeclaredFormProvider,
+  DeclaredFormSection,
+  ModalDialog,
+  ProductPicker,
+  SaveSessionSummary,
+  useUnsavedChangesGuard,
+  type UnsavedChangesGuard,
+} from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import { ProductInventoryTab } from '../components/ProductInventoryTab.js';
@@ -67,7 +76,7 @@ import { AttachmentsSection } from '../components/ProductAttachmentsSection.js';
 import { ArchivedPill, ProductStatusPill } from '../components/ProductStatusPills.js';
 import { ProductScopeBar } from '../components/ProductScopeBar.js';
 import { ProductEditorSaveAction } from '../components/ProductEditorSaveAction.js';
-import { DetailsTab, useProductContentFormController } from '../components/editor/DetailsTab.js';
+import { DetailsTab, FormLayoutTabNotice, useProductContentFormController } from '../components/editor/DetailsTab.js';
 import { EditorField, ProductEditorContextProvider, fieldDomId, type ProductEditorContextValue } from '../components/editor/editor-context.js';
 import {
   ProductContentFormProvider,
@@ -277,7 +286,7 @@ function ScopedProductEditor({
 
   // --- Slot fields (`specs/193-admin-form-extensions/` WP-P2, FR-127) ----------------------
   /**
-   * The declared form of the adopted sections (*Identity*, *Content*, *Availability*, *Categories*), held here so a staged slot value survives a tab
+   * The declared form of the adopted sections (*Identity*, *Content*, *Availability*, *Categories*, *Media*), held here so a staged slot value survives a tab
    * switch and folds into the one Save. Its slot values are the product's, at Global: read with
    * `?extensions=` for exactly the modules whose slots it renders, and written by the host part
    * on `product.update` (`PATCH …/products/:id` with `extensions`). `null` until read.
@@ -291,6 +300,31 @@ function ScopedProductEditor({
     readOnly,
     extensions: slotExtensions,
     extensionsFailed: slotReadFailed,
+    /**
+     * `specs/193-admin-form-extensions/` WP-P6, T063 (FR-121, FR-122; D-300.81) — the *Media*
+     * section's keys are composites rendered as whole sections, so each renderer is the section's
+     * own component, handed the effective label (its heading) and help (its description line),
+     * after the key's `product.editor.field.after` mount, unchanged. Hidden, a key takes its mount
+     * along (D-300.70); a position orders the two sections.
+     */
+    media: {
+      gallery: {
+        field: (p): ReactNode => (
+          <>
+            <AdminZone name="product.editor.field.after" props={{ productId, fieldPath: 'gallery', scope: state.scope, languageCodes: null, saveSession: session.handle }} />
+            <GallerySection labelOverride={p.labelOverride} helpOverride={p.helpOverride} />
+          </>
+        ),
+      },
+      attachments: {
+        field: (p): ReactNode => (
+          <>
+            <AdminZone name="product.editor.field.after" props={{ productId, fieldPath: 'attachments', scope: state.scope, languageCodes: null, saveSession: session.handle }} />
+            <AttachmentsSection labelOverride={p.labelOverride} helpOverride={p.helpOverride} />
+          </>
+        ),
+      },
+    },
   });
   const declaredRef = useRef(declared);
   declaredRef.current = declared;
@@ -1041,6 +1075,8 @@ function ScopedProductEditor({
     if (id === 'composite') return type === 'grouped' || type === 'bundle';
     if (id === 'channels') return channelContributions.length > 0;
     if (id === 'seo') return seoContributions.length > 0;
+    // D-300.81: with both of its keys hidden the Media section is not laid out, and the tab goes.
+    if (id === 'media') return declared.sections.some((section) => section.key === 'media');
     return true;
   });
   const rawTab = searchParams.get('tab');
@@ -1323,12 +1359,14 @@ function ScopedProductEditor({
           // (the asset set applies at once, the metadata saves with the one Save), so they are
           // one tab with two sections. Each keeps its `product.editor.field.after` mount, and the
           // two sections stay siblings, so the kit draws its one rule between them.
-          <div className="space-y-(--section-gap)">
-            <AdminZone name="product.editor.field.after" props={{ productId, fieldPath: 'gallery', scope: state.scope, languageCodes: null, saveSession: session.handle }} />
-            <GallerySection />
-            <AdminZone name="product.editor.field.after" props={{ productId, fieldPath: 'attachments', scope: state.scope, languageCodes: null, saveSession: session.handle }} />
-            <AttachmentsSection />
-          </div>
+          // `specs/193-admin-form-extensions/` WP-P6: the tab is the declared form's section
+          // `media`, laid out by its renderers above (D-300.81).
+          <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+            <div className="space-y-(--section-gap)">
+              <FormLayoutTabNotice tab="media" />
+              <DeclaredFormSection section="media" className="space-y-(--section-gap)" />
+            </div>
+          </DeclaredFormProvider>
         );
       case 'inventory':
         return (

@@ -182,6 +182,12 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'Core makes the order-confirmation e-mails optional. This deployment sends a VAT-exempt ' +
       'customer’s confirmations to its own accounts office, so every write that leaves a VAT-exempt ' +
       'Organization without an address, or clears its list, is refused.',
+    // Issue #2103 — the `writePermission` its contract test holds to the composed `admin_roles`.
+    'form-override:form_extension_fixture:organization.vatStatus':
+      'Core lets any administrator who may manage organizations change the VAT status. This ' +
+      'deployment treats it as part of the tax identity, so only an administrator who may change the tax ID ' +
+      'changes it; anyone else is refused and nothing is written. The ERP customer number its slot ' +
+      'adds is guarded by the same permission.',
     'form-override:form_extension_fixture:organization.fulfilmentStrategy':
       'Core shows the fulfilment strategy on the Organization page. This deployment hides it there, ' +
       'presentation only, because its dispatch policy takes the field’s place and projects onto it ' +

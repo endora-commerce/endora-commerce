@@ -2911,3 +2911,248 @@ The five amendments to the proposal:
 - *List overrides on fields that no form shows.* A server-enforced override on such a key is on no
   form, and a "fields on no form" section would serve that case alone. The divergence report
   (`form-override`, FR-070) is the complete inventory, and the screen says so.
+
+## R-34: Phase 11 rulings (D-300.81, D-300.82; architect rulings, 2026-12-01)
+
+WP-P6 (the product editor's *Media* section, branch `feat/193-p6-media`) raised two points before
+it changed any code. Neither changes an owner answer. R-33 is taken by the open #2121.
+
+### R-34.1: What a Media renderer wraps (D-300.81)
+
+**Measured.** FR-121 asked each renderer to wrap "the existing `EditorField`". `gallery` and
+`attachments` have none. Each is a whole `h2` section (`GallerySection`, `AttachmentsSection`):
+per-item scoped fields (alt text, visibility, name, description), the gallery's three role fields,
+and add, remove and reorder actions that apply at once at Global. Their
+`product.editor.field.after` mounts are not an `EditorField` `note` either: each is a sibling
+`<AdminZone>` before its section in `ProductEditor.tsx`, and P-2 counts two mounts in that file.
+D-300.38 gives both keys `label`, `help`, `position` and `hidden`, with no `readOnly`.
+
+**Decision.** The renderer wraps the section component, which is the key's existing field
+component. The label override is the heading text, with the "Applies immediately" or "Global only"
+badge kept, and the help override is the section's one-line description. The renderer lives in
+`ProductEditor.tsx` and returns the mount, then the section, so P-2's count holds, the mount keeps
+its place before its section, and a hidden key takes its mount along as D-300.70 has it. With both
+keys hidden the Media tab has nothing to show, so it is not offered and `?tab=media` opens Details.
+
+**Rejected.**
+- *B: apply `label` and `help` to every per-item `EditorField`.* One override cannot name N rows:
+  "Product photos" on each image's alt text would replace "Alt text of Image 1", which names the
+  row, and the gallery's roles would carry it too.
+- *C: narrow `gallery` and `attachments` to `hidden` alone.* It would change D-300.38's ratified
+  declarations and need a contracts changeset, for no case that asks it. A relabelled section is
+  a plain need, and the heading is the one place that names the key.
+
+### R-34.2: Positions across tabs (D-300.82)
+
+**Measured.** Every section adopted before WP-P6 is on the Details tab. `media` is on Media, and
+`attributes` on Attributes. The form model, the operator layer and the kit's layout know nothing of
+tabs. On `master`, the Media tab rendered no `DeclaredFormSection`, so a field moved there
+(`name` with `section: 'media'`, or `after: 'gallery'`) was laid out where nothing rendered it, and
+vanished from the editor. With Media adopted, the same move would put `name` on Media, outside a
+field grid and away from the tab the editor's error navigation (`tabOfField`) sends the operator
+to. A whole `h2` section moved into a Details section would nest inside another section's grid.
+
+**Decision.** The editor's sections belong to tabs, and the map is `catalog`'s
+(`src/admin/lib/product-form-tabs.ts`). An effective `position` is honoured only inside the tab of
+the field's declared section. A field laid out on another tab is put back in its declared section,
+before the first field declared after it there. A slot laid out on Media or Attributes renders after
+the last Details field. Each tab shows one notice, which names every field or slot it kept and the
+section the layout placed it in. The notice is already there when the tab loads, so it is a static
+banner with no live role. The editor applies the map to the declared form's layout before
+rendering it, so the kit and the contracts are unchanged.
+
+A slot anchored on a field that was moved across tabs is laid out next to that field. When that
+puts it on Media or Attributes, D-300.82's slot case applies: it goes after the last Details field,
+with the notice, and does not follow the field back to its declared section. An admin-kit layout
+hook in `useDeclaredForm` that would let a host rewrite the effective form before layout, so that
+such a slot followed its field, is the route only if a second host or a real case asks for it. It is
+not owed work.
+
+**Rejected.**
+- *B: allow moves across tabs.* Media would need a field-grid frame, slot status lines and a
+  heading for fields that are not sections. The editor's tab navigation (`tabOfField`, the save
+  summary's "Show", the scope map's links) would have to follow the effective layout instead of
+  the declaration. A whole section moved into a field grid would also break the heading outline.
+  All of that for a case nobody has asked for.
+- *C: drop `position` from both keys and close `media` to incoming fields.* It would change
+  D-300.38's declarations, and `accepts` constrains only the field being moved, so a Details field
+  could still be moved onto Media. Closing the section would need a new composition rule.
+- *Flag the move on the operator screen.* That needs a section `group` in
+  `@endora-commerce/contracts`, so that the server can report it as `position-fallback`. It is
+  additive, and it is the route when a case asks. Until then the editor's notice is what an
+  operator sees.
+
+## R-35: Phase 12 rulings (D-300.83 to D-300.89; architect rulings, 2026-12-02)
+
+WP-P7 (the product editor's *Attributes* tab, FR-123) stopped before it changed any code, on
+`master` at `ad386f6b8`. None of these rulings changes an owner answer. R-33 is taken by the open
+#2121, and `master` has R-34.
+
+**Measured on `master`.** No member override can reach the editor today:
+
+- `computeEffectiveForms` (`packages/platform/src/kernel/forms/effective-forms.ts`, `formFields`)
+  emits only the keys in `form.sections`. It emits `attributeValues.*` and never
+  `attributeValues.color`, and it looks operator rows up by declared keys only.
+  `contracts/field-overrides.md` §2 has no member entries.
+- The admin kit drops a key the form does not declare
+  (`packages/admin-kit/src/lib/forms/layout.ts`, `declaredFormSections`).
+- The operator detail lists member rows (`operator-layout.ts`, `operatorLayoutDetail`).
+- `seal.ts` builds `showing` from forms whose keys include the **member** key. That never happens,
+  so a member override with no `forms` applies to no form.
+- A code position anchored on a member is refused as `unknown-field`. An operator position anchored
+  on a member is refused by `set`, and a stored one is dropped by `honouredPosition` as
+  `position-fallback`.
+- `applyFieldMoves` is the one layout implementation (D-300.14), and members sit in no section.
+- The field-rule check (`field-rule-check.ts`) reads each rule's value at the key the rule names.
+  The writers project members as `attributeValues.<code>` (`product-field-set.ts`, `recordValues`)
+  and nothing at `attributeValues.*`.
+- Attribute definitions are `@GlobalEntity` rows (`product_attributes` over
+  `custom_field_definitions`). `GET /api/v1/admin/catalog/attributes/:idOrKey` answers `404` for an
+  unknown key (`CatalogAdminService.getAttributeByIdOrKey`).
+- The product read's `data.attributes` lists the attributes of the product's set, in set order. It
+  is what `ProductAttributesTab.tsx` renders.
+
+### R-35.1: Where a member is served (D-300.83)
+
+**Decision.** In a new additive list, `forms[].members`, shaped like `forms[].slots`: what
+survives the checks the server can make, applied by the consumer that knows the data. A member
+entry has no `section` and no `order`.
+
+**Rejected.**
+- *A: member entries in `forms[].fields`.* `section` and `order` would have to be invented for keys
+  that sit in no section: the family's section, plus an order that ties with the family's own entry
+  or breaks the total order the kit sorts by. `readOnly`, `hidden` and `control` are required on
+  `EffectiveField`, so every member entry would carry constants that look like answers. Every
+  reader of `fields` would need to learn to skip members. The kit's `declaredFormSections` already
+  drops undeclared keys, so an old kit would silently ignore them, but the organization, customer
+  and opportunity forms' tests would see new entries for no reason.
+- *C: member entries nested in the family's `fields` entry.* It keeps the members beside their
+  family, but `EffectiveFieldSchema` is the shape of one key, and a nested list on it would be
+  absent on every other field of every form. A form-level list, like `slots`, is the existing
+  precedent.
+
+The `form-extensions` report gets the same treatment, a `members` list on the family's field entry,
+because D-300.68 promises that every module overriding a field is listed. Today, a member override
+is in the divergence report and missing from the screen.
+
+### R-35.2: Which forms a member override applies to (D-300.84)
+
+**Decision.** Every form that shows its family, when `forms` is absent.
+
+**Rejected.**
+- *Require `forms` on a member override.* It would add a rule that a declared key does not have,
+  and a deployment that names a member on one form would have to name every form again when a
+  create form adopts the family.
+- *Leave it as it is.* A member override with no `forms` is accepted by the seal and applied
+  nowhere, and nothing reports it. That is a silent no-op.
+
+### R-35.3: What a member position means (D-300.85)
+
+**Measured.** On `product.edit`, `attributes` is the only section on the Attributes tab and holds
+only the family. Under D-300.82, a member moved to any other section, or next to a declared key, is
+moved to another tab, so the editor would ignore it. The only member move that can do anything on
+the one form that shows a family is a move among siblings. FR-123 names a member as a possible
+"anchor", and D-300.38 gives the family `position`.
+
+**Decision.** A member position is `before` or `after` a sibling. The server picks the layer in
+force, operator over code, as it does for a declared key, and it knows the mover's module, so the
+moves sort as `applyFieldMoves` sorts them. The consumer applies them with `applyFieldMoves` over
+one section of live members. That is the same function, so ties, chains of `after` and ignored
+moves behave exactly as they do for declared keys. The admin kit wraps it as
+`declaredFamilyMembers`, so the next host with a family does not re-derive it.
+
+A served member position has no fallback to the code layer when the operator's anchor is gone.
+The server cannot see that the anchor is gone, and the consumer is given one position per member.
+The member keeps its base place, and the notice says why (D-300.87). That is FR-123's "ignore, with
+a notice".
+
+**Rejected.**
+- *B: `section` only.* On `product.edit`, every section move of a member crosses tabs, so
+  `position` would be accepted and never honoured. Dropping `position` from the family instead
+  would change D-300.38's declaration for no case.
+- *C: let a member anchor on a declared key, or a declared key on a member.* A member would become
+  a layout item outside its family's renderer. That breaks "members sit in no section", and D-300.82
+  would undo every such move on `product.edit` anyway.
+- *D: a new ordering function beside `applyFieldMoves`.* That would be a second implementation of
+  §5 step 1, which D-300.14 rules out.
+- *E: order members on the server.* The server does not know which members exist (FR-123), so it
+  cannot give a total order.
+
+### R-35.4: "No longer exists" against what (D-300.86)
+
+**Decision.** Against every live attribute definition. A member outside the product's set but
+defined elsewhere is dormant on that product, with no notice.
+
+- **The editor** asks `GET …/attributes/:idOrKey` per unresolved key, once per session. That
+  happens only when a served member is not on this product, which is rare. It costs nothing when
+  there is no member override (SC-007 is about the effective forms, which do not change). A failed
+  read gives no notice, because a notice that claims something is gone has to be true.
+- **The operator screen** has no product, so the server judges existence there. The field set's
+  owner registers a source of live members. The platform does not learn what an attribute is, and
+  `custom_fields` does not read `catalog`'s tables, which keeps I (module boundaries). The detail is
+  read per request and is not memoised, so a per-request query on one global table needs no cache
+  and no invalidation. The existing statuses `orphaned` ("names a removed key") and
+  `position-fallback` already mean what is needed, so `FormLayoutDetailSchema` is unchanged.
+
+**Rejected.**
+- *Against the product's set.* Every product outside the set of a labelled attribute would carry a
+  notice that is not true, since the attribute exists.
+- *An `exists` flag in the effective forms.* Their memo is keyed on presence and the operator
+  generation. Attribute definitions change at any time, so the memo would need a third key and a
+  `catalog` pub/sub channel. That is a cache-invalidation path for a presentation notice.
+- *The editor lists all attribute definitions (`GET …/attributes`).* The list carries every option
+  of every attribute, which is heavier than a handful of single reads, and the handful is usually
+  zero.
+- *The operator screen calls `catalog`'s API.* `custom_fields`' screen would need to know a
+  `catalog` route for one field set. The owner-registered source works for any field set with a
+  family.
+
+### R-35.5: The notice (D-300.87)
+
+**Decision.** The existing per-tab notice, with its own lead sentence for member lines. The
+Attributes tab mounts it as the Media tab does.
+
+**Rejected.**
+- *A separate banner.* Two stacked warnings on one tab say the same kind of thing: "the form layout
+  asks for something the editor did not do". One banner, one `data-testid` and one place to look
+  fits Hick's law and the per-tab rule D-300.82 set.
+- *Reuse the `withinTab` lead sentence.* It says moves stay within a tab, which is not why a missing
+  member is ignored.
+
+### R-35.6: One merge request or two (D-300.88)
+
+**Decision.** Two. WP-P7a (presentation) first, then WP-P7b (server rules).
+
+- WP-P7a unblocks T065 and T066 and carries the FR-125 and P-2 gate. It touches contracts, the
+  platform's forms, the admin kit, `custom_fields`' layout service and `catalog`'s admin.
+- WP-P7b touches `catalog`'s backend writers and projections, `ProductUpdateHookData`, the parity
+  test and the seal's family refusal. It must register every writer of the family before widening
+  `accepts` (D-300.35). Its risk is the writer parity: `product.update` and the bulk item start
+  listing the family once `changedAttributeKeys` lets them project a member's change
+  (`product-field-set.ts` says why they do not list it today). That is unrelated to layout.
+- P7a first, because P7b's `members[].validation` is one optional field on the entry P7a
+  introduces. In the reverse order, P7b would have to introduce `members` or ship a member rule the
+  admin cannot see.
+- Both add a `minor` contracts changeset to `admin-forms.ts`, so they are serialised, not
+  parallel. #2121 also edits `seal.ts`, `registry.ts`, `types.ts` and `admin-forms.ts`. Whichever
+  merges second rebases.
+
+**Rejected.** *One merge request.* It would be about twice the size of any WP-P section, mixing a
+UI adoption gated by snapshots with a backend writer widening gated by parity. A failure in either
+would hold the other.
+
+### R-35.7: The family's own key (D-300.89)
+
+**Decision.** `label` and `help` on `attributeValues.*` are the attribute grid's heading and
+description, as D-300.81 gives a whole-section composite. `validation` on the family's own key is
+refused once the family accepts it.
+
+**Rejected.**
+- *Cascade the family's label and help to every member.* Every attribute would be shown with one
+  name.
+- *Apply a family-wide `validation` to every member.* The members' types are data (boolean, number,
+  multiselect, date and text), and the declared `string` type would make a bound or `pattern` on a
+  boolean member meaningless. It would also need the field-rule check to expand a family rule over
+  the projected members, a second code path for one key.
+- *A new composition code.* `override-not-accepted` with a family-specific message and remedy says
+  the same, and adds nothing to `FORM_COMPOSITION_CODES`.
