@@ -182,4 +182,41 @@ describe('ModuleContext.commandHooks — a slot projection (193 issue #2080)', (
       { moduleId: 'acme_erp', hookId: 'erp-kind', projection: entries[0]!.phase === 'beforeCommit' ? entries[0]!.slotProjection : undefined },
     ]);
   });
+
+  it('hands a projected slot hook’s writePermissions to the form registry too (#2080 with #2099)', async () => {
+    const { z } = await import('zod');
+    const { fieldSlotHook } = await import('./forms/field-slot-hook.js');
+    const { FormRegistry } = await import('./forms/registry.js');
+    const registry = new CommandHookRegistry();
+    const formRegistry = new FormRegistry();
+    const forwarded: unknown[] = [];
+    const register = formRegistry.registerSlotWritePermissions.bind(formRegistry);
+    formRegistry.registerSlotWritePermissions = (moduleId, actions, writePermissions) => {
+      forwarded.push({ moduleId, actions, writePermissions });
+      register(moduleId, actions, writePermissions);
+    };
+    const ctx = createModuleContext({
+      module: { id: 'acme_erp', version: '1.0.0' },
+      container: createRootContainer(),
+      eventBus: new EventBus(),
+      sink: createModuleRegistrationSink(),
+      log,
+      commandHookRegistry: registry,
+      formRegistry,
+    });
+    const fieldSet = { id: 'widget', ownerModuleId: 'widgets', fields: [{ key: 'kind', type: 'string' as const, required: false, accepts: [] }] };
+    const entries = fieldSlotHook({
+      id: 'erp-kind',
+      on: [WIDGET_CREATE],
+      schema: z.strictObject({ tier: z.string().optional() }),
+      writePermissions: { tier: 'acme_erp:tier' },
+      write: async () => [],
+      projects: { fieldSet, mismatchCode: 'ACME_MISMATCH', entries: [{ key: 'kind', from: 'tier', project: (value) => value ?? undefined, current: async () => null }] },
+    });
+    ctx.commandHooks(entries);
+    registry.seal(DECLARED);
+    expect(registry.slotProjections()).toHaveLength(1);
+    expect(registry.slotProjections()[0]).toMatchObject({ moduleId: 'acme_erp', hookId: 'erp-kind' });
+    expect(forwarded).toEqual([{ moduleId: 'acme_erp', actions: ['widget.create'], writePermissions: { tier: 'acme_erp:tier' } }]);
+  });
 });

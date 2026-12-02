@@ -9,7 +9,7 @@ import type { CommandHookContext } from '../../commands/hooks/types.js';
 import { HttpError } from '../../http/error-envelope.js';
 import { createRootContainer } from '../container.js';
 import { enterPlatformScope } from '../scope.js';
-import { FieldSlotValueRequiredError, fieldSlotHook } from './field-slot-hook.js';
+import { FieldSlotValueRequiredError, fieldSlotHook, slotWritePermissionsOf } from './field-slot-hook.js';
 
 /**
  * `specs/193-admin-form-extensions/` T022 (FR-014, `contracts/field-slots.md`
@@ -259,6 +259,15 @@ describe('fieldSlotHook projects (193 T149, issue #2080, field-slots.md §4.1)',
     });
     expect(first?.entries[0]?.project('far')).toBe('any');
     expect(first?.entries[0]?.project(null)).toBeUndefined();
+  });
+
+  it('carries both the projection and the writePermissions on every entry (#2080 with #2099)', () => {
+    const writePermissions = { policy: 'acme:policy' };
+    const entries = fieldSlotHook({ id: 'erp-policy', on: [CREATE, UPDATE], schema: PolicySlice, writePermissions, write: async () => [], projects });
+    for (const entry of entries) {
+      expect(entry.phase === 'beforeCommit' ? entry.slotProjection?.hookId : undefined).toBe('erp-policy');
+      expect(slotWritePermissionsOf(entry)).toEqual(writePermissions);
+    }
   });
 
   it('stamps unprojected, each writer outside on with its reason (D-300.80)', () => {
