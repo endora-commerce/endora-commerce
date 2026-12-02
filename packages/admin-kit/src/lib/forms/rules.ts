@@ -22,6 +22,7 @@
 import {
   evaluateFieldCondition,
   isEmptyFieldValue,
+  type EffectiveField,
   type EffectiveFieldRule,
   type FieldCondition,
   type FieldRuleCode,
@@ -44,6 +45,12 @@ export interface ClientFieldViolation {
  * The rules one field is checked against: a declared form's `EffectiveField`,
  * or a served `fieldSets` entry (issue #2115, D-300.90), which has no
  * `control`. A missing control means no integer check.
+ *
+ * The parameters take `EffectiveField | ClientFieldRule` rather than the
+ * second alone, which `EffectiveField` already satisfies: an object literal
+ * is checked for excess properties, and a union admits the properties of
+ * either member, so a caller writing an `EffectiveField` literal compiles as
+ * it did before.
  */
 export type ClientFieldRule = EffectiveFieldRule & { readonly control?: string | null };
 
@@ -51,7 +58,7 @@ export interface ClientFieldViolationsInput {
   readonly mode: 'create' | 'edit';
   readonly fieldSet: Pick<FieldSetDeclaration, 'fields'>;
   /** The form's effective fields, or a field set's served rules. */
-  readonly fields: readonly ClientFieldRule[];
+  readonly fields: readonly (EffectiveField | ClientFieldRule)[];
   /** The keys this submission carries: rendered and writable (or derived). Nothing else can be fixed here. */
   readonly keys: readonly string[];
   readonly values: Readonly<Record<string, unknown>>;
@@ -147,7 +154,7 @@ function violationsOf(type: FieldValueType, field: ClientFieldRule, value: unkno
 }
 
 /** Whether the effective field is required for these values: tightened `required`, or a true `requiredWhen`. */
-export function isEffectivelyRequired(field: ClientFieldRule | undefined, values: Readonly<Record<string, unknown>>): boolean {
+export function isEffectivelyRequired(field: EffectiveField | ClientFieldRule | undefined, values: Readonly<Record<string, unknown>>): boolean {
   if (field === undefined) return false;
   return field.validation?.required === true || (field.requiredWhen !== undefined && evaluateFieldCondition(field.requiredWhen, values));
 }

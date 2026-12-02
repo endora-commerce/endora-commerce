@@ -585,11 +585,10 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
                   onChange={(): void => {
                     change({ way });
                     setErrors({});
-                    // A refusal of the create way's names or password belongs to that way
-                    // (issue #2116 review); the e-mail is asked on both, and keeps its own.
-                    setServerErrors((current) =>
-                      withoutError(withoutError(withoutError(current, 'firstName'), 'lastName'), 'password'),
-                    );
+                    // A field's refusal belongs to the way that drew it (issue #2116 review): the
+                    // names and the password are the create way's, and the rule sentences on the
+                    // e-mail bind the create way alone (#2115). Each way is judged afresh.
+                    setServerErrors({});
                   }}
                   className="mt-0.5 size-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 />

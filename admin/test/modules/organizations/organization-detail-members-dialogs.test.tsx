@@ -613,6 +613,18 @@ describe('OrganizationDetail — one Members section (SALES-14)', () => {
       expect(postSpy).not.toHaveBeenCalled();
     });
 
+    it('drops the create way\'s rule sentence on the e-mail when the way switches to the invitation', async () => {
+      renderDetail(MANAGE, org(), [{ key: 'email', writePermission: 'acme:mail', overriddenBy: [] }]);
+      const dialog = await openAdd();
+      fillCreate(dialog);
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.createMember') }));
+      await waitFor(() => expect(field(dialog, 'organizations.detail.email')).toHaveAccessibleDescription(lifecycle('errors.FIELD_WRITE_FORBIDDEN')));
+
+      fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.invite') }));
+      expect(field(dialog, 'organizations.detail.email')).not.toHaveAttribute('aria-invalid');
+      expect(field(dialog, 'organizations.detail.email')).not.toHaveAttribute('readonly');
+    });
+
     it('leaves the invitation alone: it writes no account, so a guarded e-mail stays editable', async () => {
       renderDetail(MANAGE, org(), [{ key: 'email', writePermission: 'acme:mail', overriddenBy: [] }]);
       const dialog = await openAdd();
