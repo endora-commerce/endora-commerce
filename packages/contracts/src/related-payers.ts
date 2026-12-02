@@ -588,6 +588,20 @@ export interface RelatedPayerPolicyPort {
   hasPayerTermsLinks(buyerOrganizationId: string, salesChannelId: string): Promise<boolean>;
 }
 
+/**
+ * `specs/194-quote-request-parties/` (contracts/payer-candidates.md §1) — a payer
+ * link of a buyer Organization that is usable for an order now: the record
+ * `relatedPayerLinkReadPort.linkedPayers` answers, and the input of
+ * `quote_requests`' payer-candidate rule.
+ */
+export interface LinkedPayer {
+  linkId: string;
+  payerOrganizationId: string;
+  /** The link's allowed ∩ the payer's live billing addresses (one id when the link allows one). */
+  billingAddressIds: readonly string[];
+  addressScope: RelatedPayerAddressScopeKind;
+}
+
 /** `RelatedPayerWritePort.addPayer`'s input, validated by the port (FR-030, FR-031). */
 export const addPayerInputSchema = z
   .object({

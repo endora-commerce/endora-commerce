@@ -105,11 +105,22 @@ ends with a **Verification** line naming them.
   - event and history kinds `parties-changed`, `parties-filled`.
 
   Old replies must still parse.
+  - In the tree (Phase 2 commit): every item above except the `QuoteRequestRecord` fields. Those
+    are required fields with one producer (`quote-request-read-port.ts`), which needs the entity
+    columns, so they land with T010/T012 in Phase 3. History entry kinds follow the snake
+    spelling of the existing kinds: `parties_changed`, `parties_filled`; their two
+    `rfq.detail.history.entry.*` labels (en, pl) landed here too, because
+    `history-bundle-coverage.test.ts` requires one per kind (T036 keeps the rest).
 - [ ] T005 [P] [PA] `CT/related-payers.ts`: `LinkedPayer` and `RelatedPayerLinkReadPort`
   (contracts/payer-candidates.md §1), with a type test.
+  - In the tree (Phase 2): `LinkedPayer` and its type test. The port interface carries the
+    `Container name:` marker, and `check:port-shape` refuses a published port nothing registers
+    (`container-name-unregistered`, measured), so it lands with its registration in T017.
 - [ ] T006 [P] [PA] `CT/organizations.ts`: `OrganizationDetailsPort.listTree` (contract §11),
   with a type test.
-- [ ] T007 [PA] Error codes (contract §10) in `CT/errors.ts`:
+  - Moved to T018's commit: a new required method breaks `organizations`' implementation and
+    four structural stubs (pwa, credit_limits, two backend unit tests) until T018 implements it.
+- [x] T007 [PA] Error codes (contract §10) in `CT/errors.ts`:
   - `RFQ_PAYER_REQUIRED`, `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PARTY_CHANGE_NOT_ALLOWED`,
     `RFQ_CHANNEL_MISMATCH`, `ORDER_CURRENCY_MISMATCH`;
   - `RFQ_SHARE_CUSTOMER_UNAVAILABLE` gains token `no_rollup`;
@@ -119,7 +130,13 @@ ends with a **Verification** line naming them.
   Also: `MINTED_ERROR_CODES` in `BT/fixtures/error-code-routing/reference-ledgers.ts`; the
   `errorCodes` of the `QR/` and `ORD/` manifests; `errors.<CODE>` sentences in `QR/i18n` and
   `ORD/i18n` (en, pl).
-- [ ] T008 [PA] Changeset for `@endora-commerce/contracts` (minor, additive). Contracts
+  - Done in the Phase 2 commit. **Known red until the raise sites land**:
+    `check-error-translations.test.ts` › "raises every declared code that is not ledgered" (P7)
+    lists the five codes. First raise: `RFQ_PARTY_CHANGE_NOT_ALLOWED`,
+    `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PAYER_REQUIRED` in T015 (Phase 4); `RFQ_CHANNEL_MISMATCH` in
+    T037 and `ORDER_CURRENCY_MISMATCH` in T038 (Phase 9). Nothing goes on `UNRAISED_ERROR_CODES`.
+    192's foundation commit `e788fe3e28` declared `RFQ_NOT_SHARED` ahead of its raise the same way.
+- [x] T008 [PA] Changeset for `@endora-commerce/contracts` (minor, additive). Contracts
   typecheck and tests.
 
 **Verification**:

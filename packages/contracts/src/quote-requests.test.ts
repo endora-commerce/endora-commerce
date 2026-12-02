@@ -44,6 +44,12 @@ import {
   adminQuoteRequestCreateDefaultsSchema,
   adminShareQuoteRequestSchema,
   type QuoteRequestRecord,
+  adminChangeQuoteRequestPartiesSchema,
+  adminQuoteRequestPartyCandidatesQuerySchema,
+  adminQuoteRequestPartyCandidatesResponseSchema,
+  adminQuoteRequestBranchSearchQuerySchema,
+  adminQuoteRequestBranchSearchResponseSchema,
+  quoteRequestPartiesSchema,
 } from './quote-requests.js';
 import { ERROR_CODES } from './errors.js';
 
@@ -259,7 +265,8 @@ describe('quote request history — entries and response', () => {
     for (const kind of quoteRequestHistoryEntryKindSchema.options) {
       expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind }).kind).toBe(kind);
     }
-    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(15);
+    // 192 added `shared`; `specs/194-quote-request-parties/` added `parties_changed` and `parties_filled`.
+    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(17);
   });
 
   it('refuses an unknown entry kind', () => {
@@ -1098,6 +1105,226 @@ describe('192 — sharing an operator quote with its customer (contracts/admin-a
 
   it('declares the three minted error codes', () => {
     for (const code of ['RFQ_ALREADY_SHARED', 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', 'RFQ_NOT_SHARED']) {
+      expect((ERROR_CODES as Record<string, string>)[code]).toBe(code);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `specs/194-quote-request-parties/` — payer, branch, contact and the document currency
+// ---------------------------------------------------------------------------
+
+describe('194 — quote request parties (contracts/admin-api.md §1–§6, §10)', () => {
+  const createBase = {
+    organizationId: ID(1),
+    customerAccountId: ID(2),
+    items: [{ productId: ID(3), quantity: 1, agreedUnitPrice: 1 }],
+  };
+  const ADDRESS = { recipientName: 'Head office', street: 'Main 1', city: 'Lodz', postalCode: '90-001', country: 'PL' };
+  const PARTIES = {
+    branch: { organizationId: ID(11), name: 'Branch North', taxId: '1234567890', address: ADDRESS, deleted: false },
+    payer: { organizationId: ID(20), name: 'Head office', taxId: '1234567890', address: ADDRESS, kind: 'root', deleted: false },
+    contact: {
+      customerAccountId: ID(12),
+      name: 'Anna Nowak',
+      email: 'anna@example.com',
+      organizationId: ID(20),
+      role: 'head_office',
+      status: 'active',
+    },
+    payerFixedAt: null,
+    payerChangeable: 'open',
+  };
+
+  it('the admin create takes an optional payer', () => {
+    expect(adminCreateQuoteRequestSchema.parse(createBase)).not.toHaveProperty('payerOrganizationId');
+    expect(adminCreateQuoteRequestSchema.parse({ ...createBase, payerOrganizationId: ID(9) }).payerOrganizationId).toBe(ID(9));
+    expect(adminCreateQuoteRequestSchema.safeParse({ ...createBase, payerOrganizationId: 'acme' }).success).toBe(false);
+    expect(adminCreateQuoteRequestSchema.safeParse({ ...createBase, payerOrganizationId: null }).success).toBe(false);
+  });
+
+  it('change parties is strict and needs at least one key', () => {
+    expect(adminChangeQuoteRequestPartiesSchema.parse({ customerAccountId: ID(1) })).toEqual({ customerAccountId: ID(1) });
+    expect(
+      adminChangeQuoteRequestPartiesSchema.parse({ organizationId: ID(2), payerOrganizationId: ID(3), customerAccountId: ID(4) }),
+    ).toEqual({ organizationId: ID(2), payerOrganizationId: ID(3), customerAccountId: ID(4) });
+    expect(adminChangeQuoteRequestPartiesSchema.safeParse({}).success).toBe(false);
+    expect(adminChangeQuoteRequestPartiesSchema.safeParse({ customerAccountId: ID(1), headerNote: 'x' }).success).toBe(false);
+    expect(adminChangeQuoteRequestPartiesSchema.safeParse({ payerOrganizationId: null }).success).toBe(false);
+    expect(adminChangeQuoteRequestPartiesSchema.safeParse({ organizationId: 'acme' }).success).toBe(false);
+  });
+
+  it('the party-candidates query names the branch, and optionally the channel and the quote', () => {
+    expect(adminQuoteRequestPartyCandidatesQuerySchema.parse({ organizationId: ID(1) })).toEqual({ organizationId: ID(1) });
+    expect(
+      adminQuoteRequestPartyCandidatesQuerySchema.parse({ organizationId: ID(1), salesChannelId: ID(2), quoteRequestId: ID(3) }),
+    ).toEqual({ organizationId: ID(1), salesChannelId: ID(2), quoteRequestId: ID(3) });
+    expect(adminQuoteRequestPartyCandidatesQuerySchema.safeParse({}).success).toBe(false);
+    expect(adminQuoteRequestPartyCandidatesQuerySchema.safeParse({ organizationId: 'x' }).success).toBe(false);
+  });
+
+  it('the party-candidates response: branch, root, candidates, preset and contacts with eligibility', () => {
+    const response = {
+      branch: { organizationId: ID(11), name: 'Branch North', taxId: '1234567890', isRoot: false },
+      root: { organizationId: ID(20), name: 'Head office', taxId: '1234567890' },
+      candidates: [
+        { organizationId: ID(30), name: 'Payer Ltd', taxId: '5555555555', kind: 'linked', address: ADDRESS },
+        { organizationId: ID(20), name: 'Head office', taxId: '1234567890', kind: 'root', address: null },
+        { organizationId: ID(11), name: 'Branch North', taxId: null, kind: 'self', address: null },
+      ],
+      preset: ID(30),
+      storedPayerIsCandidate: true,
+      contacts: [
+        { customerAccountId: ID(12), name: 'Anna Nowak', email: 'a@example.com', organizationId: ID(11), role: 'branch', eligibility: 'eligible' },
+        { customerAccountId: ID(13), name: null, email: 'b@example.com', organizationId: ID(20), role: 'head_office', eligibility: 'no_rollup' },
+        { customerAccountId: ID(14), name: 'C', email: 'c@example.com', organizationId: ID(11), role: 'branch', eligibility: 'inactive' },
+        { customerAccountId: ID(15), name: 'D', email: 'd@example.com', organizationId: ID(11), role: 'branch', eligibility: 'blocked' },
+      ],
+    };
+    const parsed = adminQuoteRequestPartyCandidatesResponseSchema.safeParse(response);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    // A root branch has no root; `storedPayerIsCandidate` is only for the change dialog.
+    const { storedPayerIsCandidate: _omitted, ...withoutStored } = response;
+    expect(adminQuoteRequestPartyCandidatesResponseSchema.safeParse({ ...withoutStored, root: null, preset: null }).success).toBe(true);
+    expect(
+      adminQuoteRequestPartyCandidatesResponseSchema.safeParse({
+        ...response,
+        candidates: [{ ...response.candidates[0], kind: 'region' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      adminQuoteRequestPartyCandidatesResponseSchema.safeParse({
+        ...response,
+        contacts: [{ ...response.contacts[0], eligibility: 'not_member' }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('the branch search reads q (2–200 characters) and a bounded limit, default 20', () => {
+    expect(adminQuoteRequestBranchSearchQuerySchema.parse({ q: ' acme ' })).toEqual({ q: 'acme', limit: 20 });
+    expect(adminQuoteRequestBranchSearchQuerySchema.parse({ q: 'ac', limit: '50' })).toEqual({ q: 'ac', limit: 50 });
+    expect(adminQuoteRequestBranchSearchQuerySchema.safeParse({ q: 'a' }).success).toBe(false);
+    expect(adminQuoteRequestBranchSearchQuerySchema.safeParse({ q: 'a'.repeat(201) }).success).toBe(false);
+    expect(adminQuoteRequestBranchSearchQuerySchema.safeParse({ q: 'acme', limit: '51' }).success).toBe(false);
+    expect(adminQuoteRequestBranchSearchQuerySchema.safeParse({ q: 'acme', limit: '0' }).success).toBe(false);
+    expect(adminQuoteRequestBranchSearchQuerySchema.safeParse({}).success).toBe(false);
+  });
+
+  it('the branch search answers each reachable Organization with its root', () => {
+    const parsed = adminQuoteRequestBranchSearchResponseSchema.safeParse({
+      items: [
+        {
+          organizationId: ID(11),
+          name: 'Branch North',
+          taxId: '1234567890',
+          depth: 1,
+          isRoot: false,
+          root: { organizationId: ID(20), name: 'Head office', taxId: '1234567890' },
+        },
+        {
+          organizationId: ID(20),
+          name: 'Head office',
+          taxId: null,
+          depth: 0,
+          isRoot: true,
+          root: { organizationId: ID(20), name: 'Head office', taxId: null },
+        },
+      ],
+    });
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  });
+
+  it('a reply written before the feature parses without parties and currency', () => {
+    const parsed = quoteRequestSchema.parse(QUOTE);
+    expect(parsed).not.toHaveProperty('parties');
+    expect(parsed).not.toHaveProperty('currency');
+    const summary = quoteRequestSummarySchema.parse({
+      id: ID(10),
+      businessId: 'Q-1',
+      organizationId: ID(11),
+      customerAccountId: ID(12),
+      status: 'Pending',
+      awaitingCustomerRevisionAcceptance: false,
+      lineCount: 0,
+      totalAtCustomerPrice: null,
+      totalAtAgreedPrice: null,
+      currency: 'PLN',
+      submittedAt: null,
+      expiresAt: null,
+      createdAt: AT,
+      updatedAt: AT,
+      version: 1,
+    });
+    for (const key of ['payerOrganizationId', 'payerName', 'contactDisplayName']) {
+      expect(summary).not.toHaveProperty(key);
+    }
+  });
+
+  it('an admin reply carries parties and currency; a deleted Organization stays named', () => {
+    const parsed = quoteRequestSchema.safeParse({ ...QUOTE, currency: 'EUR', parties: PARTIES });
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    expect(parsed.data?.currency).toBe('EUR');
+    expect(
+      quoteRequestSchema.safeParse({
+        ...QUOTE,
+        parties: { ...PARTIES, payer: { ...PARTIES.payer, deleted: true }, payerFixedAt: AT, payerChangeable: 'none' },
+      }).success,
+    ).toBe(true);
+    expect(quoteRequestSchema.safeParse({ ...QUOTE, currency: 'eur' }).success).toBe(false);
+  });
+
+  it('parties: an empty payer, a payer the customer may not see yet, and every contact status', () => {
+    expect(quoteRequestPartiesSchema.parse({ ...PARTIES, payer: null, payerChangeable: 'fill' }).payer).toBeNull();
+    // A customer reply leaves the payer out until it is fixed (I-5), and never carries `payerChangeable`.
+    const { payer: _payer, payerChangeable: _changeable, ...customerParties } = PARTIES;
+    expect(quoteRequestPartiesSchema.safeParse(customerParties).success).toBe(true);
+    for (const status of ['active', 'inactive', 'blocked', 'left']) {
+      expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, contact: { ...PARTIES.contact, status } }).success, status).toBe(true);
+    }
+    expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, contact: { ...PARTIES.contact, status: 'gone' } }).success).toBe(false);
+    expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, contact: { ...PARTIES.contact, role: 'region' } }).success).toBe(false);
+    expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, payerChangeable: 'always' }).success).toBe(false);
+  });
+
+  it('the admin list row names the payer and the contact', () => {
+    const row = quoteRequestSummarySchema.parse({
+      id: ID(10),
+      businessId: 'Q-1',
+      organizationId: ID(11),
+      customerAccountId: ID(12),
+      status: 'Pending',
+      awaitingCustomerRevisionAcceptance: false,
+      lineCount: 0,
+      totalAtCustomerPrice: null,
+      totalAtAgreedPrice: null,
+      currency: 'EUR',
+      submittedAt: null,
+      expiresAt: null,
+      createdAt: AT,
+      updatedAt: AT,
+      version: 1,
+      payerOrganizationId: null,
+      payerName: null,
+      contactDisplayName: 'Anna Nowak',
+    });
+    expect(row).toMatchObject({ payerOrganizationId: null, payerName: null, contactDisplayName: 'Anna Nowak' });
+  });
+
+  it('two events and two history entries: parties changed and parties filled', () => {
+    expect(rfqEventTypeSchema.parse('parties-changed')).toBe('parties-changed');
+    expect(rfqEventTypeSchema.parse('parties-filled')).toBe('parties-filled');
+    expect(quoteRequestHistoryEntryKindSchema.parse('parties_changed')).toBe('parties_changed');
+    expect(quoteRequestHistoryEntryKindSchema.parse('parties_filled')).toBe('parties_filled');
+  });
+
+  it('declares the five minted error codes', () => {
+    for (const code of [
+      'RFQ_PAYER_REQUIRED',
+      'RFQ_PAYER_NOT_CANDIDATE',
+      'RFQ_PARTY_CHANGE_NOT_ALLOWED',
+      'RFQ_CHANNEL_MISMATCH',
+      'ORDER_CURRENCY_MISMATCH',
+    ]) {
       expect((ERROR_CODES as Record<string, string>)[code]).toBe(code);
     }
   });

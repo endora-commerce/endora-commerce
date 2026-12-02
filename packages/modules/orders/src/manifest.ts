@@ -729,6 +729,10 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_BELOW_MINIMUM_VALUE' },
     { code: 'ORDER_COMMENTS_CLOSED' },
     { code: 'ORDER_CLONE_NO_LINES' },
+    // `specs/194-quote-request-parties/` (FR-024) — a basket made from a quote whose
+    // line currency is not the order's. Minted by this feature; owner and reason in
+    // `MINTED_ERROR_CODES`.
+    { code: 'ORDER_CURRENCY_MISMATCH' },
     // Issue #627 (#86) — the order-status configuration and the external API
     // intake. The status code is `details.statusCode`; the tokens pick the
     // sentence for the two raise sites a code has.
