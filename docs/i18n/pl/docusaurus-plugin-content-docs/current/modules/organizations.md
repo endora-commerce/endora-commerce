@@ -153,7 +153,9 @@ dodana reguła).
   organizacji na *Deleted customer*, czyści wiersze adresu rejestrowego i opróżnia listę odbiorców
   potwierdzeń zamówień bez względu na regułę ustawioną na tych polach. Działa na szynie poleceń i
   zapisuje jeden wpis audytu (konstytucja XV, `specs/193-admin-form-extensions/` T134). Zanonimizowana
-  organizacja, której zapisane wartości łamią regułę dodaną później, pozostaje bez zmian.
+  organizacja, której zapisane wartości łamią regułę dodaną później, pozostaje bez zmian. Middleware
+  poleceń obejmujące wszystkie akcje (`actions: '*'`) nadal uruchamia się na anonimizacji, a takie,
+  które ją odrzuca, wstrzymuje zadanie dla tej organizacji (zgłoszenie #2161).
 
 ### Akcje dostępne dla hooków
 

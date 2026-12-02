@@ -162,7 +162,9 @@ moderation policy again on it when at least one contributed rule takes part).
   empties the order-confirmation recipients whatever rule is set on those
   fields. It runs on the Command Bus and writes one audit entry (constitution
   XV, `specs/193-admin-form-extensions/` T134). A scrubbed organization whose
-  stored values break a rule added later stays as it is.
+  stored values break a rule added later stays as it is. A Command middleware
+  that admits every action (`actions: '*'`) still runs on the scrub, and one
+  that refuses it stops the sweep for that organization (issue #2161).
 
 ### Hookable actions
 
