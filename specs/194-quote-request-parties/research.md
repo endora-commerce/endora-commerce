@@ -179,6 +179,56 @@ An enum would duplicate them.
 - *Widening the detail for every roll-up login.* That is not this feature's call. The spike
   reports it, and FR-009a's roll-up exception is held only as far as it reaches.
 
+**Spike T003, 2026-12-02 — answers; FR-009b branch built: fallback B.**
+
+Q2 was run, Q1 was read from the code (the code settles it; a placement run adds nothing). The
+throwaway code was deleted before the commit.
+
+1. **Q2: can a roll-up root login open a branch quote's detail today? No (observed).**
+   - Run: the roll-up case of `BT/integration/quote_requests/unshared-visibility.test.ts`, with
+     one extra `GET /api/v1/quote-requests/:id` for the **shared** branch quote whose
+     `customer_account_id` is the roll-up root login itself.
+   - Result: `404 NOT_FOUND`, while the same login's list contains that quote.
+   - Cause: `findVisibleForCustomer` compares `rfq.organizationId` with `ctx.organizationId`,
+     and a roll-up login keeps `ctx.organizationId` = its root. Roll-up only widens the tenant
+     filter (`customer_accounts/.../customer-rollup-scope.ts`, `resolveSubtreeIds`).
+   - So FR-009a's roll-up exception holds only once T030 lets the requester read across their
+     subtree. T030 asserts it for the requester, not for every roll-up login.
+2. **Q1: can the basket and the order belong to the branch for a root contact? Not without
+   changing `orders` placement.**
+   - **Basket.** `replaceItemsForCustomer` (`carts/.../cart-read-port.ts:115`) calls
+     `getOrCreateForCustomer` (`cart-service.ts:294`). It finds the active basket by
+     `(customerAccountId, salesChannelId)` and writes `organizationId` only when it creates one.
+     With owner `{ root account, branch }`, a basket is created for the branch only if the
+     account has no active basket on that channel. Otherwise the existing basket keeps its
+     Organization (usually the root).
+     - `Cart` is `@CustomerScoped()`. Under `single-org` the filter is
+       `customer_account_id = ctx.customerAccountId` (`platform/src/tenancy/filters.ts:153`), so
+       the basket is the account's whatever its Organization.
+   - **Placement.** `orders` reads `ctx.organizationId` (the root), never the basket's
+     Organization:
+     - the price commitment: `judgeQuoteCommitments` answers `withdrawn` when
+       `quote.organizationId !== organizationId` (`orders/.../domain/quote-commitment.ts:117`).
+       A basket at the agreed prices from a branch quote is refused;
+     - the source vouch: `judgeQuoteRequestSource` answers `other-organization`
+       (`domain/quote-request-source.ts`), and the source is dropped;
+     - the order row: `organizationId: ctx.organizationId` (`order-service.ts:2567`). Even a
+       placement that passed would make a root order;
+     - the method allow-lists, addresses, approval and catalogue availability are also read for
+       `ctx.organizationId`.
+   - **P2 = A needs a platform change to `orders`**: placement keyed on the basket's
+     Organization throughout, plus a rule for which basket a multi-Organization account uses per
+     channel. That is outside this plan.
+3. **Fallback B is built (T031).** Converting is refused for a head-office contact who is not a
+   member of the branch: `409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, token `head_office_contact`. That
+   contact may still open (after T030), accept and reject the quote.
+4. **Open for T031: B's operator path.** The admin's `prepareCustomerBasket`
+   (`rfq-admin-service.ts:720`) seeds the basket for `rfq.customerAccountId`, the contact. With
+   a head-office contact, that account's placement hits the same `withdrawn` refusal, so "the
+   operator converts it" has no owner today. T031 must either refuse `prepareCustomerBasket` for
+   a head-office contact with the same token, or seed for a branch member the operator names.
+   The second option widens the route and needs an owner decision.
+
 ## R-06 Changing parties: a new Command (FR-009, FR-009a, holes 3 and 5)
 
 **Decision**:

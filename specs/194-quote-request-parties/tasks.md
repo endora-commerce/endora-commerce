@@ -68,7 +68,7 @@ ends with a **Verification** line naming them.
 - [x] T002 [P] [PA] Add the dated amendment line under FR-027 in
   `specs/192-quote-request-draft-share/spec.md` (contracts/admin-api.md §12; spec § *Amendment of
   192*). Done in `7d6797b364`.
-- [ ] T003 [PA] **Throwaway spike** for FR-009b (P2 = A, fallback B) and FR-009a's roll-up
+- [x] T003 [PA] **Throwaway spike** for FR-009b (P2 = A, fallback B) and FR-009a's roll-up
   exception. It must not stay in the tree: delete it before the next commit. Answer two
   questions:
   1. With `carts` `replaceItemsForCustomer` owner
@@ -79,6 +79,9 @@ ends with a **Verification** line naming them.
      its Organization check before `#seesOrganization`)?
 
   Record both answers, and which FR-009b branch is built, in research R-05.
+  - Done 2026-12-02 (research R-05 *Spike T003*). Q2: `404` observed. Q1: `orders` placement keys
+    on `ctx.organizationId` (commitment `withdrawn`, order row). **Fallback B is built.** Open for
+    T031: `prepareCustomerBasket` seeds for a head-office contact too.
 
 **Verification**:
 - `pnpm run build:packages` is green;
