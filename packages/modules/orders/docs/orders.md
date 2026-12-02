@@ -1191,11 +1191,19 @@ placed on the system default channel. The record it answers carries
   naming a payer is refused with `503 MODULE_DISABLED`. A payer together with a
   billing company or tax ID override is refused with `422 VALIDATION_FAILED`.
   Nothing is written for any of them.
-- **The audit entry** is `order.place`, with the ambient actor and your
-  `source` beside it; the hook data's `origin` is `storefront`. When the
-  customer context names an administrator in `impersonatorAdminUserId`, the
-  order is stamped with them and the entry is `order.place_on_behalf` (origin
-  `on_behalf`).
+- **The audit entry and the origin** follow who is acting, never this method or
+  your `source`. The entry carries the ambient actor and your `source` beside
+  it. When the customer context names an administrator in
+  `impersonatorAdminUserId`, the order is stamped with them and the entry is
+  `order.place_on_behalf` (origin `on_behalf`). Otherwise the entry is
+  `order.place`: origin `storefront` when you call under the buyer's own
+  `customer` actor, and `integration` under any other — a worker's `system`
+  actor (`withSystemScope`), or an administrator's queued job
+  (`withSystemScopeActingFor`) that names no impersonator.
+- **A refusal leaves no working basket behind.** Whatever refuses the call — a
+  malformed `source` or a request outside the checkout's schema
+  (`422 VALIDATION_FAILED`), or the placement itself — the working basket
+  `options.workingBasketId` named is removed.
 - **No permission is checked**, and the customer context is taken as you state
   it: your code vouches that the customer account belongs to that Organization
   and may order for it.
@@ -1298,8 +1306,10 @@ An `integration` entry is told from a buyer's by its actor: the system, or the
 administrator the job runs for, never a customer.
 
 An order placed through `orderCommandPort.place` (see *Server-side writes*)
-comes in as `storefront` / `order.place`, or as `on_behalf` /
-`order.place_on_behalf` when its customer context names an administrator.
+comes in as `on_behalf` / `order.place_on_behalf` when its customer context
+names an administrator; otherwise as `storefront` / `order.place` under the
+buyer's own actor, and as `integration` / `order.place` from a worker or any
+other caller with no buyer acting.
 
 More origins may be added. A hook must not assume this list is complete: treat
 an origin you do not know as you treat the one closest to it, or let it pass.

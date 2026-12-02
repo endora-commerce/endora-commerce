@@ -1116,10 +1116,16 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   płatnika jest odrzucane z `503 MODULE_DISABLED`. Płatnik razem z nadpisaniem nazwy firmy lub NIP
   do faktury jest odrzucany z `422 VALIDATION_FAILED`. W żadnym z tych przypadków nic nie zostaje
   zapisane.
-- **Wpis audytu** to `order.place`, z aktorem z otoczenia i Twoim `source` obok; `origin` w danych
-  zaczepu to `storefront`. Gdy kontekst klienta wskazuje administratora w
-  `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
-  (`origin` równe `on_behalf`).
+- **Wpis audytu i `origin`** zależą od tego, kto działa, nigdy od tej metody ani Twojego `source`.
+  Wpis zawiera aktora z otoczenia i Twój `source` obok. Gdy kontekst klienta wskazuje administratora
+  w `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
+  (`origin` równe `on_behalf`). W przeciwnym razie wpis to `order.place`: `origin` równe
+  `storefront`, gdy wywołujesz w imieniu własnego aktora `customer` kupującego, i `integration` przy
+  każdym innym — aktorze `system` workera (`withSystemScope`) albo zadaniu zleconym przez
+  administratora (`withSystemScopeActingFor`), które nie wskazuje wcielonego administratora.
+- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — błędny `source` albo
+  żądanie spoza schematu kasy (`422 VALIDATION_FAILED`) albo samo składanie zamówienia — koszyk
+  roboczy wskazany w `options.workingBasketId` zostaje usunięty.
 - **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
   kod ręczy, że konto klienta należy do tej organizacji i może w jej imieniu zamawiać.
 - `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag`
@@ -1212,8 +1218,10 @@ Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system
 którego działa zadanie, nigdy klient.
 
 Zamówienie złożone przez `orderCommandPort.place` (zob. *Zapisy po stronie serwera*) przychodzi
-jako `storefront` / `order.place` albo jako `on_behalf` / `order.place_on_behalf`, gdy jego kontekst
-klienta wskazuje administratora.
+jako `on_behalf` / `order.place_on_behalf`, gdy jego kontekst klienta wskazuje administratora; w
+przeciwnym razie jako `storefront` / `order.place` w imieniu własnego aktora kupującego, a jako
+`integration` / `order.place` z workera albo od każdego innego wywołującego, gdy nie działa żaden
+kupujący.
 
 Mogą dojść kolejne wartości `origin`. Zaczep nie może zakładać, że ta lista jest pełna: wartość,
 której nie zna, powinien traktować jak najbliższą znaną albo ją przepuścić.
