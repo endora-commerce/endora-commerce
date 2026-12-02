@@ -718,9 +718,6 @@ export function composeModules(
           decoratedBy: entry.moduleId,
           owner: entry.owner ?? null,
           depth: entry.depth,
-          // 189 FR-050 — 0.113.0's flag on a guard-seam wrap by an overlay (D-296).
-          // Never set since 0.114.0 refuses that wrap; read while the field exists.
-          ...(entry.deprecated === true ? { deprecated: true } : {}),
         })),
       },
       'kernel.decorations',

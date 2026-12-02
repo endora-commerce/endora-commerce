@@ -229,16 +229,6 @@ export interface DecorationRecord {
   readonly owner: string | undefined;
   /** 1-based position in the wrapping chain for this name; innermost first. */
   readonly depth: number;
-  /**
-   * Set, and only ever to `true`, on a 0.113.0 record of a deployment's overlay module
-   * decorating one of the four guard seams a composition root supplies
-   * (`specs/189-command-middleware/` FR-050; D-296, narrowing D-156.4). Since 0.114.0 that
-   * decoration is refused with {@link GuardSeamDecorationError} before anything is recorded, so
-   * `decorate` never sets it and every record has it absent. The field stays because this type is
-   * published on `./composition` and the spec retires the behaviour, not the field: a reader of
-   * `entry.deprecated` keeps compiling and reads the one answer that is now true.
-   */
-  readonly deprecated?: true;
 }
 
 /**
@@ -562,19 +552,8 @@ export function createDecorationQueue(): DecorationQueue {
  * live in anything a single module owns.
  */
 export interface DecorationLedger {
-  /**
-   * @throws {AmbiguousDecorationError} when two modules decorate `name` unordered.
-   *
-   * `flags.deprecated` is what 0.113.0's guard-seam deprecation set. `decorate` no longer passes
-   * it — that decoration is refused since 0.114.0 — and it stays only as the writer of
-   * {@link DecorationRecord.deprecated}.
-   */
-  record(
-    name: string,
-    moduleId: string,
-    owner: string | undefined,
-    flags?: { readonly deprecated?: boolean },
-  ): DecorationRecord;
+  /** @throws {AmbiguousDecorationError} when two modules decorate `name` unordered. */
+  record(name: string, moduleId: string, owner: string | undefined): DecorationRecord;
   /** A private name for the resolver being wrapped, unique across the container. */
   innerNameFor(name: string): string;
   readonly entries: readonly DecorationRecord[];
@@ -594,7 +573,7 @@ export function createDecorationLedger(
       return `${name}$undecorated$${counter}`;
     },
 
-    record(name, moduleId, owner, flags) {
+    record(name, moduleId, owner) {
       const prior = entries.filter((entry) => entry.name === name);
       const priorModules = [...new Set(prior.map((entry) => entry.moduleId))];
 
@@ -634,7 +613,6 @@ export function createDecorationLedger(
         moduleId,
         owner,
         depth: prior.length + 1,
-        ...(flags?.deprecated === true ? { deprecated: true as const } : {}),
       };
       entries.push(entry);
       return entry;
