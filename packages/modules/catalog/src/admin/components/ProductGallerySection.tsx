@@ -36,7 +36,18 @@ function fileOf(url: string): string {
 
 type FocusTarget = { id: string; dir: 'up' | 'down' } | 'heading';
 
-export function GallerySection(): ReactNode {
+/**
+ * `specs/193-admin-form-extensions/` WP-P6 (D-300.81) — the section is the renderer of the
+ * declared form's `gallery`: an override's label replaces the heading text and its help is the
+ * section's description line. The images, their scoped fields and the immediate actions are
+ * unchanged.
+ */
+export interface GallerySectionProps {
+  readonly labelOverride?: string | undefined;
+  readonly helpOverride?: string | undefined;
+}
+
+export function GallerySection({ labelOverride, helpOverride }: GallerySectionProps = {}): ReactNode {
   const t = useTranslation('catalog');
   const ctx = useProductEditor();
   const data = ctx.state.data;
@@ -115,7 +126,8 @@ export function GallerySection(): ReactNode {
     // `EditorSection` names its heading `${id}-title`: the focus target after a removal.
     <EditorSection
       id="product-gallery"
-      title={sectionTitle(t('productEditor.gallery.title'), structural, atGlobal ? undefined : t('productEditor.gallery.setGlobalOnly'))}
+      title={sectionTitle(labelOverride ?? t('productEditor.gallery.title'), structural, atGlobal ? undefined : t('productEditor.gallery.setGlobalOnly'))}
+      description={helpOverride}
       contentClassName="space-y-4"
     >
       <p role="status" className="sr-only">

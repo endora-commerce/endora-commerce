@@ -3,7 +3,7 @@ import {
   CategoryTreePicker,
   useDeclaredForm,
   type DeclaredFieldInputProps,
-  type DeclaredFormController,
+  type DeclaredFieldRenderer,
   DeclaredFormNotices,
   DeclaredFormProvider,
   DeclaredFormSection,
@@ -13,8 +13,9 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
 import { createContext, useContext } from 'react';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { AdminZone } from '@endora-commerce/admin-kit/zones';
+import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useEffectiveForm } from '@endora-commerce/admin-kit/lib';
+import { AdminZone, useAdminFormContributions } from '@endora-commerce/admin-kit/zones';
 import {
   PRODUCT_FIELD_SET,
   PRODUCT_FORMS,
@@ -23,10 +24,11 @@ import {
   type ExtensionAttributes,
   type ScopeRef,
 } from '@endora-commerce/contracts';
-import { useProductContentForm } from './content-form.js';
+import { useProductContentForm, type ProductDeclaredForm } from './content-form.js';
 import { EditorField, globalOnlyView, useProductEditor } from './editor-context.js';
 import { SelectControl, TextControl, TextareaControl, WindowControl, type WindowValue } from './scoped-controls.js';
 import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
+import { PRODUCT_FORM_SECTION_TABS, keepWithinTabs, type ProductEditorFormTab } from '../../lib/product-form-tabs.js';
 
 /**
  * Feature 174 (T095, T100, T102; `contracts/editor-ui.md` §4, §6, §11) — the Details tab at the
@@ -36,8 +38,9 @@ import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
  *
  * `specs/193-admin-form-extensions/` WP-P2 to WP-P5 — Identity ({@link IdentitySection}), Content
  * ({@link ContentSection}), Availability ({@link AvailabilitySection}) and Categories
- * ({@link CategoriesSection}) are laid out by the declared form `product.edit`; the other sections
- * adopt it one merge request at a time.
+ * ({@link CategoriesSection}) are laid out by the declared form `product.edit`, as the Media tab's
+ * section is from WP-P6 (`ProductEditor.tsx`); a position moves a field within its tab only
+ * (D-300.82, {@link FormLayoutTabNotice}).
  *
  * The URL key renders here, outside the `product.editor.seo` zone, so it stays when `seo` is
  * off (§11).
@@ -84,6 +87,8 @@ export function DetailsTab({
           </AlertDescription>
         </Alert>
       ) : null}
+
+      <FormLayoutTabNotice tab="details" />
 
       <IdentitySection attributeSets={attributeSets} referenceError={referenceError} />
 
@@ -467,8 +472,8 @@ const NO_VALUES: Readonly<Record<string, unknown>> = {};
 const IGNORE_CHANGE = (): void => undefined;
 
 /**
- * A key of `product.edit` whose section has not adopted the declared form yet (WP-P6, WP-P7): its
- * own section renders it outside the form, so the form renders nothing for it
+ * A key of `product.edit` whose section has not adopted the declared form yet (WP-P7): its own
+ * section renders it outside the form, so the form renders nothing for it
  * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
  */
 const NOT_ADOPTED = { field: (): ReactNode => null };
@@ -482,6 +487,12 @@ export interface ProductContentFormOptions {
   /** The slot values the editor read (`?extensions=`), or `null` while none is in. */
   readonly extensions: ExtensionAttributes | null;
   readonly extensionsFailed: boolean;
+  /**
+   * WP-P6 (D-300.81) — the Media section's renderers. Each returns its key's
+   * `product.editor.field.after` mount, then the whole section's component; they are the editor
+   * page's, where those two mounts have always been (P-2).
+   */
+  readonly media: { readonly gallery: DeclaredFieldRenderer; readonly attachments: DeclaredFieldRenderer };
 }
 
 /**
@@ -489,7 +500,7 @@ export interface ProductContentFormOptions {
  * show the product's values read-only; so do they while their read has not answered, never an
  * empty value a Save could overwrite a stored one with.
  */
-export function useProductContentFormController(options: ProductContentFormOptions): DeclaredFormController {
+export function useProductContentFormController(options: ProductContentFormOptions): ProductDeclaredForm {
   const t = useTranslation('catalog');
   const { scope } = options;
   // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
@@ -500,7 +511,7 @@ export function useProductContentFormController(options: ProductContentFormOptio
     languageCodes: null,
     saveSession: options.saveSession,
   });
-  return useDeclaredForm({
+  const laidOut = useDeclaredForm({
     form: PRODUCT_FORMS.edit,
     fieldSet: PRODUCT_FIELD_SET,
     recordId: options.productId,
@@ -564,11 +575,96 @@ export function useProductContentFormController(options: ProductContentFormOptio
       attributeSetId: { field: (p): ReactNode => <AttributeSetField declared={p} /> },
       // WP-P5 (T063): the Categories section.
       categories: { field: (p): ReactNode => <CategoriesField declared={p} /> },
-      gallery: NOT_ADOPTED,
-      attachments: NOT_ADOPTED,
+      // WP-P6 (T063): the Media section.
+      gallery: options.media.gallery,
+      attachments: options.media.attachments,
       'attributeValues.*': NOT_ADOPTED,
     },
   });
+  // D-300.82: a position moves a field within its tab only.
+  const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laidOut.sections);
+  return { ...laidOut, sections, keptOnTab: kept };
+}
+
+/** The editor's own name of each key, for the notice of a move it did not follow. */
+const KEY_LABELS: Readonly<Record<string, string>> = {
+  type: 'productEditor.field.type',
+  attributeSetId: 'productEditor.field.attributeSet',
+  name: 'productEditor.field.name',
+  urlKey: 'productEditor.field.urlKey',
+  description: 'productEditor.field.description',
+  status: 'productEditor.field.status',
+  audience: 'productEditor.field.visibility',
+  window: 'productEditor.field.publishWindow',
+  categories: 'productEditor.section.categories',
+  gallery: 'productEditor.gallery.title',
+  attachments: 'productEditor.attachments.title',
+};
+
+const DECLARED_TAB = new Map<string, ProductEditorFormTab>(
+  PRODUCT_FORMS.edit.sections.flatMap((section) => section.keys.map((key): [string, ProductEditorFormTab] => [key, PRODUCT_FORM_SECTION_TABS[section.key] ?? 'details'])),
+);
+
+/** The name an operator knows each section of `product.edit` by: its heading, or its tab where it has none. */
+const SECTION_LABELS: Readonly<Record<string, string>> = {
+  identity: 'productEditor.section.identity',
+  content: 'productEditor.section.content',
+  availability: 'productEditor.section.availability',
+  categories: 'productEditor.section.categories',
+  media: 'productEditor.tab.media',
+  attributes: 'productEditor.tab.attributes',
+};
+
+/**
+ * A slot field's label as the declared form renders it (D-300.17): the operator row's, in the
+ * reader's language, else the contribution's own from its module's bundle.
+ */
+function useSlotLabel(): (wire: string) => string {
+  const { t, language } = useTranslationContext();
+  const contributions = useAdminFormContributions();
+  const { form } = useEffectiveForm(PRODUCT_FORMS.edit.id);
+  return (wire) => {
+    const row = form?.slots?.find((slot) => slot.key === wire)?.label;
+    if (row !== undefined) {
+      const text = row.source === 'code' ? t(row.module, row.key) : row.text[language];
+      if (text !== undefined) return text;
+    }
+    const slot = contributions.fields.find((field) => `${field.module}.${field.key}` === wire);
+    return slot === undefined ? wire : t(slot.module, slot.labelKey);
+  };
+}
+
+/**
+ * `specs/193-admin-form-extensions/` D-300.82 (FR-128) — the one notice a tab gives of the
+ * form-layout moves the editor did not follow, naming each field or slot it kept and the section
+ * the layout placed it in: a field of this tab placed on another stays in its own section, and,
+ * on Details, a module's field laid out on Media or Attributes is shown after the last Details
+ * field. It is there when the tab loads, so it is a static banner, with no live role. Nothing
+ * when there is no such move.
+ */
+export function FormLayoutTabNotice({ tab }: { tab: ProductEditorFormTab }): ReactNode {
+  const t = useTranslation('catalog');
+  const slotLabel = useSlotLabel();
+  const { keptOnTab } = useProductContentForm().declared;
+  const section = (key: string): string => (SECTION_LABELS[key] === undefined ? key : t(SECTION_LABELS[key]));
+  const fields = keptOnTab.fields.filter((kept) => DECLARED_TAB.get(kept.key) === tab && KEY_LABELS[kept.key] !== undefined);
+  const slots = tab === 'details' ? keptOnTab.slots : [];
+  if (fields.length === 0 && slots.length === 0) return null;
+  return (
+    <Alert variant="warning" live="off" data-testid="product-form-layout-notice">
+      <AlertDescription>
+        <p className="m-0">{t('productEditor.formLayout.withinTab')}</p>
+        <ul className="list-disc pl-5">
+          {fields.map((kept) => (
+            <li key={kept.key}>{t('productEditor.formLayout.keptOnTab', { field: t(KEY_LABELS[kept.key]!), section: section(kept.placedIn) })}</li>
+          ))}
+          {slots.map((kept) => (
+            <li key={kept.key}>{t('productEditor.formLayout.slotOnDetails', { field: slotLabel(kept.key), section: section(kept.placedIn) })}</li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 /** Audience: the visibility select and, for a restricted audience, the organizations. */

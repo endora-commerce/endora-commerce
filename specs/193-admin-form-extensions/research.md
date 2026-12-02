@@ -2911,3 +2911,73 @@ The five amendments to the proposal:
 - *List overrides on fields that no form shows.* A server-enforced override on such a key is on no
   form, and a "fields on no form" section would serve that case alone. The divergence report
   (`form-override`, FR-070) is the complete inventory, and the screen says so.
+
+## R-34: Phase 11 rulings (D-300.81, D-300.82; architect rulings, 2026-12-01)
+
+WP-P6 (the product editor's *Media* section, branch `feat/193-p6-media`) raised two points before
+it changed any code. Neither changes an owner answer. R-33 is taken by the open #2121.
+
+### R-34.1: What a Media renderer wraps (D-300.81)
+
+**Measured.** FR-121 asked each renderer to wrap "the existing `EditorField`". `gallery` and
+`attachments` have none. Each is a whole `h2` section (`GallerySection`, `AttachmentsSection`):
+per-item scoped fields (alt text, visibility, name, description), the gallery's three role fields,
+and add, remove and reorder actions that apply at once at Global. Their
+`product.editor.field.after` mounts are not an `EditorField` `note` either: each is a sibling
+`<AdminZone>` before its section in `ProductEditor.tsx`, and P-2 counts two mounts in that file.
+D-300.38 gives both keys `label`, `help`, `position` and `hidden`, with no `readOnly`.
+
+**Decision.** The renderer wraps the section component, which is the key's existing field
+component. The label override is the heading text, with the "Applies immediately" or "Global only"
+badge kept, and the help override is the section's one-line description. The renderer lives in
+`ProductEditor.tsx` and returns the mount, then the section, so P-2's count holds, the mount keeps
+its place before its section, and a hidden key takes its mount along as D-300.70 has it. With both
+keys hidden the Media tab has nothing to show, so it is not offered and `?tab=media` opens Details.
+
+**Rejected.**
+- *B: apply `label` and `help` to every per-item `EditorField`.* One override cannot name N rows:
+  "Product photos" on each image's alt text would replace "Alt text of Image 1", which names the
+  row, and the gallery's roles would carry it too.
+- *C: narrow `gallery` and `attachments` to `hidden` alone.* It would change D-300.38's ratified
+  declarations and need a contracts changeset, for no case that asks it. A relabelled section is
+  a plain need, and the heading is the one place that names the key.
+
+### R-34.2: Positions across tabs (D-300.82)
+
+**Measured.** Every section adopted before WP-P6 is on the Details tab. `media` is on Media, and
+`attributes` on Attributes. The form model, the operator layer and the kit's layout know nothing of
+tabs. On `master`, the Media tab rendered no `DeclaredFormSection`, so a field moved there
+(`name` with `section: 'media'`, or `after: 'gallery'`) was laid out where nothing rendered it, and
+vanished from the editor. With Media adopted, the same move would put `name` on Media, outside a
+field grid and away from the tab the editor's error navigation (`tabOfField`) sends the operator
+to. A whole `h2` section moved into a Details section would nest inside another section's grid.
+
+**Decision.** The editor's sections belong to tabs, and the map is `catalog`'s
+(`src/admin/lib/product-form-tabs.ts`). An effective `position` is honoured only inside the tab of
+the field's declared section. A field laid out on another tab is put back in its declared section,
+before the first field declared after it there. A slot laid out on Media or Attributes renders after
+the last Details field. Each tab shows one notice, which names every field or slot it kept and the
+section the layout placed it in. The notice is already there when the tab loads, so it is a static
+banner with no live role. The editor applies the map to the declared form's layout before
+rendering it, so the kit and the contracts are unchanged.
+
+A slot anchored on a field that was moved across tabs is laid out next to that field. When that
+puts it on Media or Attributes, D-300.82's slot case applies: it goes after the last Details field,
+with the notice, and does not follow the field back to its declared section. An admin-kit layout
+hook in `useDeclaredForm` that would let a host rewrite the effective form before layout, so that
+such a slot followed its field, is the route only if a second host or a real case asks for it. It is
+not owed work.
+
+**Rejected.**
+- *B: allow moves across tabs.* Media would need a field-grid frame, slot status lines and a
+  heading for fields that are not sections. The editor's tab navigation (`tabOfField`, the save
+  summary's "Show", the scope map's links) would have to follow the effective layout instead of
+  the declaration. A whole section moved into a field grid would also break the heading outline.
+  All of that for a case nobody has asked for.
+- *C: drop `position` from both keys and close `media` to incoming fields.* It would change
+  D-300.38's declarations, and `accepts` constrains only the field being moved, so a Details field
+  could still be moved onto Media. Closing the section would need a new composition rule.
+- *Flag the move on the operator screen.* That needs a section `group` in
+  `@endora-commerce/contracts`, so that the server can report it as `position-fallback`. It is
+  additive, and it is the route when a case asks. Until then the editor's notice is what an
+  operator sees.

@@ -651,6 +651,25 @@ are in R-32.
   projection. The operator layer is not on this screen. FR-023's single source is a rule about
   rendering, and this read is a report that no form renders from
   (`contracts/form-extensions-screen.md`).
+- **D-300.81** *(architect ruling, raised by WP-P6)*: `gallery` and `attachments` are composites
+  rendered as whole sections, so their renderer wraps the existing section component
+  (`GallerySection`, `AttachmentsSection`), which is their "existing field component" under
+  FR-121. `labelOverride` replaces the section's heading text and `helpOverride` is the section's
+  `description` line; the per-item fields and the add, remove and reorder actions are unchanged.
+  Each renderer stays in `ProductEditor.tsx` and returns the key's `product.editor.field.after`
+  mount, unchanged and before its section, then the section, so P-2's counts hold and a hidden key
+  renders no mount (D-300.70). `position` orders the two sections. When both are hidden, the Media
+  tab is not shown and `?tab=media` lands on Details. D-300.38's declarations are unchanged
+  (R-34.1).
+- **D-300.82** *(architect ruling, raised by WP-P6)*: The product editor's sections belong to tabs:
+  Details (`identity`, `content`, `availability`, `categories`), Media (`media`) and Attributes
+  (`attributes`). An effective `position` is honoured only inside the tab of the field's declared
+  section. A field moved to another tab keeps its declared section and order, and the editor
+  shows a notice, as FR-123 does for a missing member. A slot placed on Media or Attributes
+  renders after the last Details field, with the notice. The map is `catalog`'s; the form model
+  and the operator layer are unchanged. Flagging such a move on the operator screen needs an
+  additive section `group` in `@endora-commerce/contracts` reported as `position-fallback`, which
+  is the route when a case asks (R-34.2).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -1279,8 +1298,9 @@ they are, with the same props. The four PIM modules render their protection togg
   `type`, `attributeSetId`, `urlKey`, `status`, `audience` and `window`, and the key family
   `attributeValues.*`.
 - **FR-121**: The editor MUST adopt section by section, each in its own merge request. Each section's
-  `DeclaredFormSection` renderer MUST wrap the existing `EditorField` (scope, inheritance, view and
-  `globalOnly` unchanged) rather than replace it.
+  `DeclaredFormSection` renderer MUST wrap the existing field component: the `EditorField` (scope,
+  inheritance, view and `globalOnly` unchanged), or, for a composite rendered as a whole section,
+  that section's component (D-300.81), rather than replace it.
 - **FR-122**: Every existing `product.editor.field.after` mount MUST stay, at its current place,
   with its current props (`productId`, `fieldPath`, `scope`, `languageCodes`, `saveSession`). The
   per-file mount counts that the module-owned-surface test holds MUST stay unchanged.
@@ -1297,6 +1317,8 @@ they are, with the same props. The four PIM modules render their protection togg
   layers against the built packages (read-only, `../paid-modules`). A failure blocks the merge.
 - **FR-127**: The product slot-field write path MUST be `product.update` and `product.create`. Slot
   fields are global-scope only in this feature.
+- **FR-128**: A product field's effective `position` MUST apply only within the editor tab of its
+  declared section. A move to another tab is ignored, with a notice (D-300.82).
 
 ### Key Entities
 
