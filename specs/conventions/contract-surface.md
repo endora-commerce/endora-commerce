@@ -51,7 +51,7 @@ written here would be a second declaration of the same fact, and the two would d
 | Port container name | the `Container name:` marker in `packages/contracts/src` and on a module's `./ports` subpath — the population `check:port-shape` derives | frozen | identity |
 | Port method | each method of an interface carrying that marker | stable | call |
 | Port record and input types | the types a port method's signature reaches | covered by the method's `call` comparison | — |
-| Hookable action id | the `HookableActionRef` constants exported from contracts (`action`, `objectType`; `phases`) | frozen (`action`, `objectType`); additive-only (`phases`) | identity / write |
+| Hookable action id | the `HookableActionRef` constants exported from contracts (`action`, `objectType`; `phases`) | frozen (`action`, `objectType`); additive-only (`phases`). The frozen identity is the Command's hook key (`action`, `objectType`), where `action` is its `hookAction` when set, else its audit action (issue #1887); the audit actions behind a hook key are not part of the hookable surface | identity / write |
 | Hook data | the first type argument of `HookableActionRef` | additive-only | read |
 | Outbox data | the second type argument of `HookableActionRef` | additive-only | read |
 | Manifest extension fields | `hookableActions`, `schemaExtensions`, and each field a later feature adds to the manifest declaration schema | stable | write |

@@ -93,7 +93,11 @@ export function outboxDataViolations(data: Readonly<Record<string, unknown>>): O
  * time — it exists so a hook registered with this ref is typed by it.
  */
 export interface HookableActionRef<TData = unknown, TOutbox extends OutboxData = OutboxData> {
-  /** The Command's audit action, e.g. `organization.create`. */
+  /**
+   * The Command's hook action: its `hookAction` when set, else its audit
+   * action, e.g. `organization.create` (issue #1887). Several audit actions
+   * may share one hook action.
+   */
   readonly action: string;
   /** The Command's audit object type, e.g. `organization`. */
   readonly objectType: string;
