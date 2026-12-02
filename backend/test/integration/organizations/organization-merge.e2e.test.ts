@@ -451,13 +451,13 @@ describe('Organization merge — end to end (T072)', () => {
         `insert into "quick_order_default_preferences" ("id","scope","scope_id","default_payment_method_id","created_at","updated_at") values (?, 'organization', ?, ?, now(), now())`,
         [id(), loserId, id()],
       ],
-      // quote_requests: both hold a policy (survivor wins); a request and its notification
+      // quote_requests: both hold a policy (survivor wins); a request (the loser is its branch and its payer) and its notification
       [`insert into "quote_request_org_policies" ("organization_id","price_proposals_allowed","created_at","updated_at") values (?, true, now(), now())`, [survivorId]],
       [`insert into "quote_request_org_policies" ("organization_id","price_proposals_allowed","created_at","updated_at") values (?, false, now(), now())`, [loserId]],
       [
-        `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","submitted_at","sales_channel_id","currency","created_at","updated_at")
-         values (?, ?, ?, ?, 'Pending', now(), ?, 'PLN', now(), now())`,
-        [quoteRequestId, `QR-E2E-${quoteRequestId.slice(0, 8)}`, loserId, loserAdmin, channelId],
+        `insert into "quote_requests" ("id","business_id","organization_id","payer_organization_id","customer_account_id","status","submitted_at","sales_channel_id","currency","created_at","updated_at")
+         values (?, ?, ?, ?, ?, 'Pending', now(), ?, 'PLN', now(), now())`,
+        [quoteRequestId, `QR-E2E-${quoteRequestId.slice(0, 8)}`, loserId, loserId, loserAdmin, channelId],
       ],
       [
         `insert into "quote_request_events" ("id","quote_request_id","event_type","payload","created_at") values (?, ?, 'submitted', '{"type":"submitted"}'::jsonb, now())`,
