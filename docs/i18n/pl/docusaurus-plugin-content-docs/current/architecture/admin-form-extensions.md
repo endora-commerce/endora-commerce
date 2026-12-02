@@ -433,6 +433,12 @@ jednym wpisie na pole, w języku żądania. `code` to jedna z wartości `FIELD_R
 `too_short`, `too_long`, `below_min`, `above_max`, `not_an_option`, `pattern` albo `format`.
 Odrzucone polecenie nic nie zapisuje, nie tworzy wpisu audytu i niczego nie kolejkuje.
 
+Wiersz importu produktów jest odrzucany tak samo i również wskazuje pole: `catalogBulkImportPort`
+zgłasza go jako błąd wiersza z `code: 'FIELD_RULE_VIOLATION'` i tymi samymi `details` (`path`,
+`code`, `params`), każdy z kolumną CSV (`column`), gdy ścieżce odpowiada jedna komórka wiersza. Nie
+jest to odrzucona komórka w `fieldErrors`: reguła odrzuca cały wiersz, więc nic z niego nie zostaje
+zapisane.
+
 Dla wartości edytora produktu przypisanych do zakresów reguły obowiązują w każdym zakresie, w którym
 wartość jest zapisywana, a zaostrzone `required` wiąże tylko wartość globalną, bo brak wartości
 kanału albo języka oznacza wartość dziedziczoną.

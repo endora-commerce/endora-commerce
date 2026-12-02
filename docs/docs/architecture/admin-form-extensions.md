@@ -423,6 +423,12 @@ worded in the request's language. `code` is one of `FIELD_RULE_CODES`: `required
 `too_long`, `below_min`, `above_max`, `not_an_option`, `pattern` or `format`. A refused Command
 writes nothing, records no audit entry and enqueues nothing.
 
+A products-import row is refused the same way and names the field too: `catalogBulkImportPort`
+reports it as a row error with `code: 'FIELD_RULE_VIOLATION'` and the same `details` (`path`,
+`code`, `params`), each with the CSV `column` where one cell of the row maps to the path. It is
+not a refused cell under `fieldErrors`: the rule discards the whole row, so nothing of it is
+written.
+
 On the product editor's scoped values the rules hold at every scope a value is saved at, and a
 tightened `required` binds the global value only, because an absent channel or language value means
 the value is inherited.

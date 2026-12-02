@@ -53,8 +53,9 @@ import {
  *  3. **an import row** — `catalogBulkImportPort.importProducts` under the
  *     system actor. **No import runs either action**: each row runs
  *     `product.scoped_values.import`, the registered writer of the same field at
- *     the same scope. The report is row-shaped, so the refusal reaches it as
- *     `<code>: <message>` in the row's `reason`, without the detail's path;
+ *     the same scope. The refusal reaches the report as a row error carrying
+ *     `code` and the rule's `details[]`, each with the CSV `column` its cell
+ *     came from (D-300.93); it is no field error, since nothing of the row applied;
  *  4. **a port call** — `catalogProductCommandPort.update` runs `product.update`.
  *     **No port method runs the scoped save** (the port's own doc: the editor's
  *     save of one scope is not offered); `applyScopedValues` runs
@@ -128,11 +129,20 @@ async function importName(id: string, scope: ScopeRef, name: string): Promise<Bu
   return asImport(async () => imports.importProducts([{ sku: await skuOf(id), cells: [cell] }]));
 }
 
-/** The import report of a row the rule refused: a row error carrying the code, nothing imported. */
+/**
+ * The import report of a row the rule refused: a row error carrying the code and the same
+ * `details[]` as the other three paths, the cell's column beside it (D-300.93); nothing imported,
+ * and no field error, since the rule discarded the whole row.
+ */
 function expectRowRefused(report: BulkImportReport): void {
   expect(report.imported).toBe(0);
   expect(report.errors).toHaveLength(1);
-  expect(report.errors[0]!.reason).toMatch(/^FIELD_RULE_VIOLATION: /u);
+  const [error] = report.errors;
+  expect(error!.reason).toMatch(/^FIELD_RULE_VIOLATION: /u);
+  expect(error!.code).toBe('FIELD_RULE_VIOLATION');
+  expect(codesOf(error!.details)).toEqual(expected);
+  expect(error!.details).toEqual([expect.objectContaining({ column: 'name', params: { limit: CAP } })]);
+  expect(report.fieldErrors).toBeUndefined();
 }
 
 beforeAll(async () => {

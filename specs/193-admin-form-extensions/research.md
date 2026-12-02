@@ -3384,3 +3384,9 @@ refused once the family accepts it.
   the projected members, a second code path for one key.
 - *A new composition code.* `override-not-accepted` with a family-specific message and remedy says
   the same, and adds nothing to `FORM_COMPOSITION_CODES`.
+
+## R-36: A field-rule refusal of an import row (D-300.93; architect ruling, 2026-12-02)
+
+**Rejected.** *Listing it in `fieldErrors`*, which says the row's other cells applied, while a rule
+refusal writes nothing for the row; *a follow-up issue*, which would leave SC-002 and US scenario 4
+unmet on the import path.
