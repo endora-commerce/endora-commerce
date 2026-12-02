@@ -26,6 +26,7 @@ import {
   type QuoteRequestHistoryChange,
   type QuoteRequestHistoryEntry,
   type QuoteRequestHistoryEntryKind,
+  type QuoteRequestHistoryPartyChange,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { QuoteRequestEventType } from '../../entities/quote-request-event.entity.js';
@@ -69,6 +70,11 @@ export interface HistoryDirectory {
   customers: ReadonlyMap<string, CustomerActorName>;
   /** Variant id → label; a variant missing here is labelled `null`. */
   variantLabels: ReadonlyMap<string, string>;
+  /**
+   * `specs/194-quote-request-parties/` T036 — id → name of the Organizations and contacts the
+   * party entries name; one missing here is named `null`.
+   */
+  parties?: ReadonlyMap<string, string>;
 }
 
 // ---------------------------------------------------------------------------
@@ -289,8 +295,55 @@ function toEntry(
     orderId: kind === 'completed' ? firstUuid(group, 'orderId') : null,
     delivery: kind === 'pdf_sent' ? deliveryOf(first) : null,
     customFieldCarry: kind === 'custom_field_carry_skipped' ? customFieldCarryOf(first) : null,
+    ...(kind === 'parties_changed' || kind === 'parties_filled' ? { parties: partyChangesOf(first, ctx.directory) } : {}),
     ...(deliveries.length > 0 ? { deliveries } : {}),
   };
+}
+
+const PARTIES = ['contact', 'branch', 'payer'] as const;
+
+/**
+ * `specs/194-quote-request-parties/` T036 — what a party write changed, from its payload
+ * (`{ contact|branch|payer: { before, after } }`, written by `change_parties`). Read field by
+ * field: a party that is not well formed is left out.
+ */
+function partyChangesOf(event: HistoryEventInput, directory: HistoryDirectory): QuoteRequestHistoryPartyChange[] {
+  const payload = event.payload as Record<string, unknown>;
+  const ref = (value: unknown): { id: string; name: string | null } | null | undefined => {
+    if (value === null) return null;
+    if (typeof value !== 'string' || !isUuidShape(value)) return undefined;
+    return { id: value, name: directory.parties?.get(value) ?? null };
+  };
+  const out: QuoteRequestHistoryPartyChange[] = [];
+  for (const party of PARTIES) {
+    const change = payload[party];
+    if (change === null || typeof change !== 'object') continue;
+    const before = ref((change as Record<string, unknown>)['before']);
+    const after = ref((change as Record<string, unknown>)['after']);
+    if (before === undefined || after === undefined) continue;
+    out.push({ party, before, after });
+  }
+  return out;
+}
+
+/** The ids the party entries of `events` name (T036), for the caller to read names of. */
+export function partyIdsOf(events: readonly HistoryEventInput[]): { organizations: string[]; contacts: string[] } {
+  const organizations = new Set<string>();
+  const contacts = new Set<string>();
+  for (const event of events) {
+    if (event.eventType !== 'parties-changed' && event.eventType !== 'parties-filled') continue;
+    const payload = event.payload as Record<string, unknown>;
+    for (const party of PARTIES) {
+      const change = payload[party];
+      if (change === null || typeof change !== 'object') continue;
+      for (const side of ['before', 'after'] as const) {
+        const id = (change as Record<string, unknown>)[side];
+        if (typeof id !== 'string' || !isUuidShape(id)) continue;
+        (party === 'contact' ? contacts : organizations).add(id);
+      }
+    }
+  }
+  return { organizations: [...organizations], contacts: [...contacts] };
 }
 
 /**

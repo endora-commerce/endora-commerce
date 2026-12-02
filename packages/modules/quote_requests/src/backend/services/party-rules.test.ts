@@ -7,6 +7,7 @@ import {
   partyChangeRefusal,
   payerFreezeRefusal,
   payerFreezes,
+  payerChangeable,
   payerRegime,
   type PartyChangeFacts,
   type PartyRow,
@@ -66,6 +67,19 @@ describe('payerRegime (research R-03)', () => {
     expect(payerRegime(row({ sharedWithCustomer: true, payerFixedAt: FIXED_AT }))).toBe('fixed');
     expect(payerRegime(row({ payerOrganizationId: null }))).toBe('to_be_picked');
     expect(payerRegime(row({ payerOrganizationId: null, payerFixedAt: FIXED_AT }))).toBe('to_be_picked');
+  });
+});
+
+/** T034 (data-model §4) — what the admin detail's `payerChangeable` says, matching the refusals. */
+describe('payerChangeable (T034)', () => {
+  it.each([
+    ['an open draft', row(), 'open'],
+    ['an open customer request', row({ status: 'Pending', sharedWithCustomer: true }), 'open'],
+    ['an empty payer, in any status', row({ status: 'Approved', payerOrganizationId: null }), 'fill'],
+    ['a fixed payer', row({ status: 'Pending', sharedWithCustomer: true, payerFixedAt: FIXED_AT }), 'none'],
+    ['an open payer after the customer’s decision', row({ status: 'Approved' }), 'none'],
+  ] as const)('%s → %s', (_why, input, expected) => {
+    expect(payerChangeable(input)).toBe(expected);
   });
 });
 

@@ -11,6 +11,7 @@ import type {
   LineGroup,
   OrganizationDetailsPort,
   QuoteRequestDocumentData,
+  QuoteRequestParties,
 } from '@endora-commerce/contracts';
 import {
   arrangeLineGroups,
@@ -23,7 +24,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { localized } from './texts.js';
-import { LEGACY_LINE_CURRENCY } from '../services/line-currency.js';
+import type { PartiesQuote } from '../services/party-candidates-service.js';
 
 /**
  * Builds the data one quote PDF prints (`data-model.md` §4.1, research R-12).
@@ -68,6 +69,11 @@ export interface QuoteDocumentDataBuilderDeps {
    */
   readonly storefrontUrl: (salesChannelId: string) => Promise<string | null>;
   readonly taxRate: (organizationId: string) => Promise<number>;
+  /**
+   * `specs/194-quote-request-parties/` T035 — the quote's parties as the admin detail reads them
+   * (`PartyCandidatesService.partiesOf`, system scope, FR-006 address).
+   */
+  readonly parties: (quote: PartiesQuote) => Promise<QuoteRequestParties>;
   readonly now?: () => Date;
 }
 
@@ -87,6 +93,10 @@ export type QuoteDocumentQuote = Pick<
   | 'assignedAdminUserId'
   | 'salesChannelId'
   | 'customFieldValues'
+  | 'currency'
+  | 'payerOrganizationId'
+  | 'payerFixedAt'
+  | 'sharedWithCustomer'
 >;
 
 export type QuoteDocumentLine = Pick<
@@ -188,6 +198,19 @@ export class QuoteDocumentDataBuilder {
     const groups = sections.flatMap((section) => (section.group ? [section.group] : []));
     const productIds = [...new Set(lines.map((line) => line.productId))];
     const variantParents = [...new Set(lines.filter((line) => line.variantId).map((line) => line.productId))];
+    // `specs/194-quote-request-parties/` FR-006, I-5 — a shared request before its first response
+    // carries no payer, whoever it is sent to; an operator draft's preview does.
+    const payerPrinted = quote.payerOrganizationId != null && !(quote.sharedWithCustomer && quote.payerFixedAt == null);
+    const partiesRead = payerPrinted
+      ? this.deps.parties({
+          organizationId: quote.organizationId,
+          customerAccountId: quote.customerAccountId,
+          payerOrganizationId: quote.payerOrganizationId ?? null,
+          payerFixedAt: quote.payerFixedAt ?? null,
+          status: quote.status,
+          salesChannelId: quote.salesChannelId ?? null,
+        })
+      : Promise.resolve(null);
     const [organization, customer, rep, channel, taxRate, products, variants, attributes, definitions] =
       await Promise.all([
         this.deps.organizations.findById(quote.organizationId),
@@ -200,6 +223,7 @@ export class QuoteDocumentDataBuilder {
         this.deps.attributes.listByFlag('isVisibleOnProductPage'),
         this.deps.customFieldDefinitions.listForEntity('quote_request'),
       ]);
+    const parties = await partiesRead;
     const productById = new Map(products.map((product) => [product.id, product]));
     const variantById = new Map(variants.map((variant) => [variant.id, variant]));
     const { names, urls } = await this.catalogueLinks(
@@ -236,8 +260,7 @@ export class QuoteDocumentDataBuilder {
     // the document.
     const company = organization && !organization.isPersonal ? organization : null;
     const address = company?.registeredAddress;
-    // Issue #303 — the lines' currency; a document of no lines speaks its channel's.
-    const firstCurrency = lines[0]?.lineCurrency ?? channel?.defaultCurrency ?? LEGACY_LINE_CURRENCY;
+    const payer = parties?.payer ?? null;
     return {
       generatedAt: this.now().toISOString(),
       quote: {
@@ -251,7 +274,8 @@ export class QuoteDocumentDataBuilder {
         expiresAt: quote.expiresAt?.toISOString() ?? null,
         headerNote: quote.headerNote ?? null,
         taxRate,
-        currency: firstCurrency,
+        // `specs/194-quote-request-parties/` T035 (FR-020) — the stored document currency.
+        currency: quote.currency,
       },
       channel: channel ? { id: channel.id, name: localized(channel.name, language, channel.code) } : null,
       buyer: {
@@ -265,6 +289,22 @@ export class QuoteDocumentDataBuilder {
         customerName: customer ? fullName(customer.firstName, customer.lastName) : null,
         customerEmail: customer?.email ?? null,
       },
+      payer: payer
+        ? {
+            organizationName: payer.name,
+            taxId: payer.taxId,
+            address: payer.address
+              ? {
+                  line1: payer.address.street,
+                  line2: null,
+                  postalCode: payer.address.postalCode,
+                  city: payer.address.city,
+                  country: payer.address.country,
+                }
+              : null,
+            sameAsBuyer: payer.organizationId === quote.organizationId,
+          }
+        : null,
       salesRep: rep ? { name: fullName(rep.firstName, rep.lastName) ?? rep.email, email: rep.email } : null,
       details,
       groups,

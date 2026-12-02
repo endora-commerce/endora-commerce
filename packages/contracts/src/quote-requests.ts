@@ -372,6 +372,18 @@ export const quoteRequestDeliverySchema = z
   .strict();
 export type QuoteRequestDelivery = z.infer<typeof quoteRequestDeliverySchema>;
 
+/**
+ * `specs/194-quote-request-parties/` T036 — one party a `parties_changed` or `parties_filled`
+ * entry changed: before and after (`null` = none), each by id and, where known, name.
+ */
+const quoteRequestHistoryPartyRefSchema = z.object({ id: uuidSchema, name: z.string().nullable() }).nullable();
+export const quoteRequestHistoryPartyChangeSchema = z.object({
+  party: z.enum(['contact', 'branch', 'payer']),
+  before: quoteRequestHistoryPartyRefSchema,
+  after: quoteRequestHistoryPartyRefSchema,
+});
+export type QuoteRequestHistoryPartyChange = z.infer<typeof quoteRequestHistoryPartyChangeSchema>;
+
 export const quoteRequestHistoryEntrySchema = z.object({
   /** Id of the first merged event. */
   id: uuidSchema,
@@ -388,6 +400,8 @@ export const quoteRequestHistoryEntrySchema = z.object({
   changes: z.array(quoteRequestHistoryChangeSchema).nullable(),
   /** Resubmission source. */
   relatedQuoteRequestId: uuidSchema.nullable(),
+  /** `specs/194-quote-request-parties/` T036 — `parties_changed` / `parties_filled` entries only. */
+  parties: z.array(quoteRequestHistoryPartyChangeSchema).optional(),
   /** Completion. */
   orderId: uuidSchema.nullable(),
   /**
@@ -522,6 +536,14 @@ export type RfqComparisonAgainstLastSeen = z.infer<typeof rfqComparisonAgainstLa
 export const quoteRequestPayerKindSchema = z.enum(['linked', 'root', 'self']);
 export type QuoteRequestPayerKind = z.infer<typeof quoteRequestPayerKindSchema>;
 
+/**
+ * A stored payer's kind on a detail reply (T034): one of the candidate kinds while it is still a
+ * candidate of the branch, else `stored` — kept on the quote (a fixed payer whose link was
+ * revoked, or an open one the operator has to re-pick), but no candidate any more.
+ */
+export const quoteRequestPartyPayerKindSchema = z.enum(['linked', 'root', 'self', 'stored']);
+export type QuoteRequestPartyPayerKind = z.infer<typeof quoteRequestPartyPayerKindSchema>;
+
 /** Whether a contact is an account of the branch or of the root (head office) of its tree. */
 export const quoteRequestContactRoleSchema = z.enum(['branch', 'head_office']);
 export type QuoteRequestContactRole = z.infer<typeof quoteRequestContactRoleSchema>;
@@ -567,7 +589,7 @@ export const quoteRequestPartiesSchema = z.object({
       taxId: z.string().nullable(),
       /** FR-006: the one address the link allows, else the payer's default billing address, else `null`. */
       address: addressSnapshotSchema.nullable(),
-      kind: quoteRequestPayerKindSchema,
+      kind: quoteRequestPartyPayerKindSchema,
       deleted: z.boolean(),
     })
     .nullable()
@@ -1892,6 +1914,14 @@ export const QUOTE_REQUEST_PDF_LIMITS = {
 
 const documentLanguageCode = z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/);
 
+const documentAddressSchema = z.object({
+  line1: z.string(),
+  line2: z.string().nullable(),
+  postalCode: z.string(),
+  city: z.string(),
+  country: z.string(),
+});
+
 /**
  * The data one quote PDF prints, built for the requesting administrator
  * (`data-model.md` §4.1). JSON-serialisable: the editor's sample is the same
@@ -1918,18 +1948,25 @@ export const quoteRequestDocumentDataSchema = z.object({
     organizationName: z.string(),
     legalName: z.string().nullable(),
     taxId: z.string().nullable(),
-    address: z
-      .object({
-        line1: z.string(),
-        line2: z.string().nullable(),
-        postalCode: z.string(),
-        city: z.string(),
-        country: z.string(),
-      })
-      .nullable(),
+    address: documentAddressSchema.nullable(),
     customerName: z.string().nullable(),
     customerEmail: z.string().nullable(),
   }),
+  /**
+   * `specs/194-quote-request-parties/` T035 (FR-002, FR-006) — the payer, read live: its name, tax
+   * ID and FR-006 address (`null` = none). `sameAsBuyer` when it is the branch, so it prints once.
+   * `null` when there is no payer to print: none stored, or a shared request before its first
+   * response (I-5). An operator draft's preview prints it.
+   */
+  payer: z
+    .object({
+      organizationName: z.string(),
+      taxId: z.string().nullable(),
+      address: documentAddressSchema.nullable(),
+      sameAsBuyer: z.boolean(),
+    })
+    .nullable()
+    .default(null),
   salesRep: z.object({ name: z.string(), email: z.string() }).nullable(),
   /** The quote's custom fields whose definition customers may see, with a value. */
   details: z.array(z.object({ label: z.string(), value: z.string() })),

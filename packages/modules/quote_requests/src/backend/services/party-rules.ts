@@ -1,4 +1,4 @@
-import { ERROR_CODES, type QuoteRequestStatus } from '@endora-commerce/contracts';
+import { ERROR_CODES, type QuoteRequestPayerChangeable, type QuoteRequestStatus } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { customerUnavailableError } from './operator-quote-sharing.js';
 import type { RecipientEligibility } from './recipient-eligibility.js';
@@ -56,6 +56,19 @@ export function payerRegime(row: Pick<PartyRow, 'payerOrganizationId' | 'payerFi
 
 /** The statuses in which a party other than an empty payer may change (R-06 rule 1, hole 3). */
 const PARTY_CHANGE_STATUSES: ReadonlySet<QuoteRequestStatus> = new Set(['Pending', 'Created from admin']);
+
+/**
+ * What the admin detail says about the payer now (T034, data-model §4, `payerChangeable`):
+ * `fill` while it is empty (I-3, any status); `open` while it is not fixed and the status still
+ * lets the parties change; else `none`. {@link partyChangeRefusal} judges a concrete change.
+ */
+export function payerChangeable(
+  row: Pick<PartyRow, 'status' | 'payerOrganizationId' | 'payerFixedAt'>,
+): QuoteRequestPayerChangeable {
+  const regime = payerRegime(row);
+  if (regime === 'to_be_picked') return 'fill';
+  return regime === 'open' && PARTY_CHANGE_STATUSES.has(row.status) ? 'open' : 'none';
+}
 
 interface EffectiveChange {
   readonly branch: boolean;

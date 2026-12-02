@@ -872,6 +872,8 @@ export function registerModule(ctx: ModuleContext): void {
                   salesChannelId,
                 ),
               taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
+              // `specs/194-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
+              parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
             }),
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             // A function announced late; `lazyPort` forwards method calls only,

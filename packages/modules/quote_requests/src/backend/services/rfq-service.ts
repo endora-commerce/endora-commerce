@@ -238,7 +238,7 @@ export interface RfqServiceDeps {
    * `specs/194-quote-request-parties/` T022 — the payer a customer's new request takes (the
    * preset of its branch on its channel, or none with several payer links).
    */
-  partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf'>;
+  partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf'>;
   /**
    * Feature 155 (threat F6) — where the server-side cause of an `unknown_unit`
    * refusal goes; the buyer's answer never carries it. Absent: not logged.
@@ -1647,6 +1647,20 @@ export class RfqService {
       expiresAt: rfq.expiresAt?.toISOString() ?? null,
       convertedOrderId: rfq.convertedOrderId ?? null,
       taxRate,
+      // `specs/194-quote-request-parties/` T034 (FR-020, data-model §4) — the stored document
+      // currency, and the parties: the payer reaches a customer only once fixed (I-5).
+      currency: rfq.currency,
+      parties: await this.deps.partyCandidates.partiesOf(
+        {
+          organizationId: rfq.organizationId,
+          customerAccountId: rfq.customerAccountId,
+          payerOrganizationId: rfq.payerOrganizationId ?? null,
+          payerFixedAt: rfq.payerFixedAt ?? null,
+          status: rfq.status,
+          salesChannelId: rfq.salesChannelId ?? null,
+        },
+        forAdmin ? 'admin' : 'customer',
+      ),
       // Feature 153 (owner answer Q2) — the remembered PDF template, admin
       // replies only; the customer reply carries no key.
       ...(includeFullActorIdentity ? { documentTemplateId: rfq.documentTemplateId ?? null } : {}),

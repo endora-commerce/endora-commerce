@@ -271,6 +271,91 @@ describe('PartyCandidatesService.describe (contracts/admin-api.md §2)', () => {
 });
 
 /**
+ * T034 (data-model §4, contracts/admin-api.md §6, FR-002, FR-006, FR-010, FR-015, I-5) — the
+ * detail's `parties`, read under the system scope: the branch, the payer with its kind (`stored`
+ * when it is no longer a candidate) and its FR-006 address, the contact with its status. A
+ * customer reads the payer only once it is fixed, and never `payerChangeable`.
+ */
+describe('PartyCandidatesService.partiesOf', () => {
+  const C1 = '00000000-0000-4000-8000-0000000000c1';
+  const quote = (over: Record<string, unknown> = {}) => ({
+    organizationId: BRANCH,
+    customerAccountId: C1,
+    payerOrganizationId: ROOT as string | null,
+    payerFixedAt: null as Date | null,
+    status: 'Created from admin' as const,
+    salesChannelId: CHANNEL as string | null,
+    ...over,
+  });
+  const headOfficeAddress = { recipientName: 'Billing default-a0', street: 'Street 1', city: 'City', postalCode: '00-001', country: 'PL', phone: null };
+
+  it('admin: branch, payer with kind and address, contact with status, and payerChangeable', async () => {
+    const { service, scopes } = harness();
+    expect(await service.partiesOf(quote(), 'admin')).toEqual({
+      branch: { organizationId: BRANCH, name: 'Branch', taxId: null, address: null, deleted: false },
+      payer: { organizationId: ROOT, name: 'Head office', taxId: 'PL00000000a0', address: headOfficeAddress, kind: 'root', deleted: false },
+      contact: { customerAccountId: C1, name: 'Ann c1', email: 'c1@example.test', organizationId: BRANCH, role: 'branch', status: 'active' },
+      payerFixedAt: null,
+      payerChangeable: 'open',
+    });
+    expect(scopes).toHaveLength(1);
+  });
+
+  it('a linked payer prints the one address its link allows (FR-006)', async () => {
+    const linked: LinkedPayer[] = [{ linkId: 'l1', payerOrganizationId: PAYER, billingAddressIds: ['two'], addressScope: 'one' }];
+    const parties = await harness({ linked }).service.partiesOf(quote({ payerOrganizationId: PAYER }), 'admin');
+    expect(parties.payer).toMatchObject({ organizationId: PAYER, name: 'Payer SA', kind: 'linked', address: { recipientName: 'Billing two' } });
+  });
+
+  it('a stored payer that is no longer a candidate is kind stored, with its default billing address', async () => {
+    const fixedAt = new Date('2026-11-30T10:00:00.000Z');
+    const parties = await harness().service.partiesOf(quote({ payerOrganizationId: PAYER, payerFixedAt: fixedAt, status: 'Pending' }), 'admin');
+    expect(parties.payer).toMatchObject({ organizationId: PAYER, kind: 'stored', address: { recipientName: 'Billing default-b1' } });
+    expect(parties.payerFixedAt).toBe(fixedAt.toISOString());
+    expect(parties.payerChangeable).toBe('none');
+  });
+
+  it('an empty payer is null for the admin, who may fill it', async () => {
+    const parties = await harness().service.partiesOf(quote({ payerOrganizationId: null }), 'admin');
+    expect(parties.payer).toBeNull();
+    expect(parties.payerChangeable).toBe('fill');
+  });
+
+  it('customer: no payer until it is fixed (I-5), and never payerChangeable', async () => {
+    const { service } = harness();
+    const open = await service.partiesOf(quote({ status: 'Pending' }), 'customer');
+    expect(open).not.toHaveProperty('payer');
+    expect(open).not.toHaveProperty('payerChangeable');
+    const fixed = await service.partiesOf(quote({ status: 'Pending', payerFixedAt: new Date('2026-11-30T10:00:00.000Z') }), 'customer');
+    expect(fixed.payer).toMatchObject({ organizationId: ROOT, kind: 'root' });
+    expect(fixed).not.toHaveProperty('payerChangeable');
+  });
+
+  it('a head-office contact, and one who left, keep their name with role and status', async () => {
+    const { service } = harness();
+    expect((await service.partiesOf(quote({ customerAccountId: '00000000-0000-4000-8000-0000000000c2' }), 'admin')).contact).toMatchObject({
+      role: 'head_office',
+      status: 'active',
+    });
+    expect((await service.partiesOf(quote({ customerAccountId: '00000000-0000-4000-8000-0000000000c6' }), 'admin')).contact).toMatchObject({
+      organizationId: REGION,
+      role: null,
+      status: 'left',
+    });
+  });
+
+  it('a deleted branch stays named, deleted true (FR-015)', async () => {
+    const { service } = harness();
+    ORGS[BRANCH] = { ...ORGS[BRANCH]!, deletedAt: NOW };
+    try {
+      expect((await service.partiesOf(quote(), 'admin')).branch).toMatchObject({ organizationId: BRANCH, name: 'Branch', deleted: true });
+    } finally {
+      ORGS[BRANCH] = { ...ORGS[BRANCH]!, deletedAt: null };
+    }
+  });
+});
+
+/**
  * T033 (FR-005, PQ-3 = A) — the admin list names a quote's payer even when another representative
  * governs it: names only, read under the system scope; an unknown id is absent.
  */

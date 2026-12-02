@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CatalogAttributeView, CustomFieldDefinitionWithOptions } from '@endora-commerce/contracts';
+import type { CatalogAttributeView, CustomFieldDefinitionWithOptions, QuoteRequestParties } from '@endora-commerce/contracts';
 import { QuoteDocumentDataBuilder, type QuoteDocumentDataBuilderDeps, type QuoteDocumentLine, type QuoteDocumentQuote } from './data-builder.js';
 import { resolveCustomerStorefrontUrl } from '../services/notifications/storefront-url.js';
 
@@ -40,8 +40,22 @@ const quote = (over: Partial<QuoteDocumentQuote> = {}): QuoteDocumentQuote => ({
   assignedAdminUserId: 'admin-1',
   salesChannelId: 'ch-a',
   customFieldValues: { po: 'PO-1', secret: 'internal note', site: 'north', empty: '' },
+  currency: 'PLN',
+  payerOrganizationId: 'payer-1',
+  payerFixedAt: null,
+  sharedWithCustomer: false,
   ...over,
 });
+
+/** `specs/194-quote-request-parties/` T035 — the parties the detail reads (`partiesOf`, admin). */
+const PAYER_PARTY = {
+  organizationId: 'payer-1',
+  name: 'Payer SA',
+  taxId: 'PL999',
+  address: { recipientName: 'Payer billing', street: 'Pay 2', city: 'Gdańsk', postalCode: '80-001', country: 'PL', phone: null },
+  kind: 'linked' as const,
+  deleted: false,
+};
 
 const line = (over: Partial<QuoteDocumentLine> = {}): QuoteDocumentLine => ({
   id: 'l1',
@@ -118,11 +132,58 @@ function deps(over: Partial<QuoteDocumentDataBuilderDeps> = {}) {
     },
     storefrontUrl: vi.fn(async (_channelId: string): Promise<string | null> => 'https://shop.example.com/'),
     taxRate: vi.fn(async () => 0.23),
+    parties: vi.fn(async (): Promise<QuoteRequestParties> => ({
+      branch: { organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: null, deleted: false },
+      payer: PAYER_PARTY,
+      contact: { customerAccountId: 'cust-1', name: 'Ola Buyer', email: 'ola@example.com', organizationId: 'org-1', role: 'branch' as const, status: 'active' as const },
+      payerFixedAt: null,
+      payerChangeable: 'open' as const,
+    })),
     now: () => new Date('2026-10-17T10:00:00.000Z'),
     ...over,
   };
   return d as unknown as QuoteDocumentDataBuilderDeps & typeof d;
 }
+
+describe('QuoteDocumentDataBuilder — 194 parties and currency (T035)', () => {
+  it('prints the payer with its FR-006 address, and the quote’s stored currency, not the first line’s', async () => {
+    const data = await new QuoteDocumentDataBuilder(deps()).build({
+      quote: quote({ currency: 'EUR' }),
+      lines: [line({ lineCurrency: 'PLN' })],
+      language: 'en-US',
+    });
+    expect(data.quote.currency).toBe('EUR');
+    expect(data.payer).toEqual({
+      organizationName: 'Payer SA',
+      taxId: 'PL999',
+      address: { line1: 'Pay 2', line2: null, postalCode: '80-001', city: 'Gdańsk', country: 'PL' },
+      sameAsBuyer: false,
+    });
+  });
+
+  it('a payer that is the branch is marked sameAsBuyer (FR-002); no address prints none (R3-R7)', async () => {
+    const d = deps();
+    const parties = vi.mocked(d.parties);
+    parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: { ...PAYER_PARTY, organizationId: 'org-1', address: null, kind: 'self' } });
+    const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: 'org-1' }), lines: [], language: 'en-US' });
+    expect(data.payer).toMatchObject({ sameAsBuyer: true, address: null });
+  });
+
+  it('a shared request before its first response carries no payer; an operator draft and a fixed payer do (FR-006, I-5)', async () => {
+    const build = (over: Partial<QuoteDocumentQuote>) =>
+      new QuoteDocumentDataBuilder(deps()).build({ quote: quote(over), lines: [], language: 'en-US' });
+    expect((await build({ sharedWithCustomer: true, payerFixedAt: null })).payer).toBeNull();
+    expect((await build({ sharedWithCustomer: false, payerFixedAt: null })).payer).not.toBeNull();
+    expect((await build({ sharedWithCustomer: true, payerFixedAt: new Date('2026-10-02T00:00:00.000Z') })).payer).not.toBeNull();
+  });
+
+  it('an empty payer prints none', async () => {
+    const d = deps();
+    const parties = vi.mocked(d.parties);
+    parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: null });
+    expect((await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: null }), lines: [], language: 'en-US' })).payer).toBeNull();
+  });
+});
 
 describe('QuoteDocumentDataBuilder', () => {
   it('builds the quote, buyer, representative, channel and lines in the language, one call per port', async () => {

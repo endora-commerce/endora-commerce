@@ -689,6 +689,8 @@ export const manifest = defineModuleManifest({
       category: 'quote',
       contexts: ['document'],
       fields: {
+        showPayer: { type: 'radio', label: 'Show the payer', options: [{ label: 'Yes', value: 'true' }, { label: 'No', value: 'false' }] },
+        payerHeading: { type: 'text', label: 'Payer heading' },
         buyerHeading: { type: 'text', label: 'Buyer heading' },
         showLegalName: { type: 'radio', label: 'Show the legal name', options: [{ label: 'Yes', value: 'true' }, { label: 'No', value: 'false' }] },
         showTaxId: { type: 'radio', label: 'Show the tax ID', options: [{ label: 'Yes', value: 'true' }, { label: 'No', value: 'false' }] },
@@ -709,6 +711,7 @@ export const manifest = defineModuleManifest({
         marginBottom: { type: 'number', label: 'Space below (pt)' },
       },
       defaultProps: {
+        showPayer: 'true',
         showLegalName: 'true',
         showTaxId: 'true',
         showAddress: 'true',

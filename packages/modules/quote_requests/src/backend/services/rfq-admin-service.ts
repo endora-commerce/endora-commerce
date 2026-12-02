@@ -73,6 +73,7 @@ import {
   adminActorDirectory,
   customerActorDirectory,
   predecessorsToRead,
+  partyIdsOf,
   projectHistory,
   variantLabelDirectory,
   type HistoryEventInput,
@@ -682,6 +683,17 @@ export class RfqAdminService {
 
     const adminDirectory = adminActorDirectory(admins);
     const customerDirectory = customerActorDirectory(customers);
+    // `specs/194-quote-request-parties/` T036 — the names of the parties the party entries
+    // changed: Organizations under the system scope (PQ-3 = A), contacts whatever became of them.
+    const partyIds = partyIdsOf(events);
+    const [partyOrganizations, partyContacts] = await Promise.all([
+      this.deps.partyCandidates.organizationNames(partyIds.organizations),
+      partyIds.contacts.length > 0 ? this.deps.customerAccounts.findByIds(partyIds.contacts) : [],
+    ]);
+    const partyNames = new Map(partyOrganizations);
+    for (const [id, actor] of customerActorDirectory(partyContacts)) {
+      if (actor.name !== null) partyNames.set(id, actor.name);
+    }
     return {
       entries: projectHistory(
         events,
@@ -690,6 +702,7 @@ export class RfqAdminService {
           admins: adminDirectory,
           customers: customerDirectory,
           variantLabels: variantLabelDirectory(variants),
+          parties: partyNames,
         },
         deliveriesByEvent(deliveries, { admins: adminDirectory, customers: customerDirectory }),
       ),

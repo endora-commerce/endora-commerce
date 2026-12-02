@@ -560,24 +560,50 @@ Gate: T003 is done.
     against the old build, green 6/6. Unit: `organizationNames` red first (2 failed);
     `rfq-admin-list-paging.test.ts` gained two cases. Neighbours `list-views` (12) and
     `admin-list-paging` (8) green.
-- [ ] T034 [PA] Detail DTOs: `parties` and `currency`.
+- [x] T034 [PA] Detail DTOs: `parties` and `currency`.
   - The payer is shown to the customer only when frozen (US1-8, US1-17).
   - Payer address per FR-006 (US1-7a).
   - Test `BT/contract/quote_requests/detail-parties.test.ts`.
-- [ ] T035 [P] [PA] PDF: `QR/src/backend/document/blocks/parties.ts`, `data-builder.ts`,
+  - Done: `serializeFull` adds `currency` (stored) and `parties` from
+    `PartyCandidatesService.partiesOf(quote, 'admin'|'customer')` (system scope). The payer's
+    `kind` is its candidate kind, else `stored` (a payer kept on the quote that is no longer a
+    candidate; new `quoteRequestPartyPayerKindSchema`). Its address is the candidate's FR-006
+    address, else the payer's default billing. A customer reply omits `payer` until
+    `payerFixedAt`, and never carries `payerChangeable` (`party-rules.ts` `payerChangeable`:
+    `fill` | `open` | `none`). Unit: `payerChangeable` red first ("not a function"), `partiesOf`
+    7 cases red first (7 failed). Contract file written first: red 4 failed against the old build,
+    green 4/4 (5/5 with the T036 case). Neighbours green one at a time:
+    `quote-request-response-schema` 5, `customer-routes` 14, contract `change-parties` 9,
+    `share-routes` 9, `admin-detail-organization-tax-id` 2.
+- [x] T035 [P] [PA] PDF: `QR/src/backend/document/blocks/parties.ts`, `data-builder.ts`,
   `sample.ts`, with co-located tests. Cases:
   - payer, branch and contact (R3-R9, R3-R10);
   - shown once when payer equals branch (FR-002);
   - a one-address link (US1-7a);
   - no address (R3-R7);
   - no payer on a shared, open request, while a draft preview prints it (US1-23, hole 2).
-- [ ] T036 [P] [PA] History.
+  - Done: `quoteRequestDocumentDataSchema.payer` (`organizationName`, `taxId`, `address`,
+    `sameAsBuyer`; default `null`). `data-builder.ts` reads the parties through a `parties` dep
+    (wired to `partiesOf(quote, 'admin')`), prints in `quote.currency` (the stored one, no longer
+    the first line's), and leaves the payer out for a shared request whose payer is still open.
+    `QuoteParties` prints the payer first, once when it is the branch; new manifest fields
+    `showPayer` (default on) and `payerHeading`; texts 'Payer' / 'Płatnik'; the sample has one.
+    Unit: red 6 failed / 71 passed, green 77/77. Contract `pdf-export` 18 and `pdf-send` 11 green.
+- [x] T036 [P] [PA] History.
   - The storefront label for `parties-changed` landed in the fix round after block 2 (item 4).
   - `history/history-projection.ts` shows all fields to the admin.
   - `customer-projection.ts` shows "contact person changed" without names, and never a fill
     (US1-26).
   - Labels go in `CORE_I18N` (held by `QR/src/backend/history-bundle-coverage.test.ts`).
   - Unit tests.
+  - Done: the admin entry of a `parties_changed` / `parties_filled` event carries `parties`
+    (`[{ party, before, after }]`, each `{ id, name }` or `null`; new
+    `quoteRequestHistoryPartyChangeSchema`). Names are read once per History: Organizations through
+    `organizationNames`, contacts through `customerAccounts.findByIds` (deleted ones included).
+    The customer projection and the labels were already in place (fix round after block 2, and
+    the coverage test counts 17 entry kinds). Unit: red 2 failed, green 65 (history dir). Route:
+    `detail-parties` T036 case red against the old build (no `parties` on the entry), green after.
+    Neighbours: contract `history-deliveries` 3, integration `history` 12.
 
 **Verification**: the T033 and T034 files, the co-located block and projection tests, and
 `history-bundle-coverage.test.ts`.

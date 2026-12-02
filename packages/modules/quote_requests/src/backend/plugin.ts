@@ -262,6 +262,8 @@ export interface QuoteRequestsModuleHandle {
   rfqService: RfqService;
   adminService: RfqAdminService;
   salesRepAssignment: SalesRepAssignmentPort;
+  /** `specs/194-quote-request-parties/` T035 — the quote PDF reads the parties here. */
+  partyCandidates: PartyCandidatesService;
 }
 
 export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
@@ -510,6 +512,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       rfqService,
       adminService,
       salesRepAssignment,
+      partyCandidates,
     }),
   };
 }

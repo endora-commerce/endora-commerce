@@ -8,8 +8,11 @@ import {
   type LinkedPayer,
   type OrganizationDetailsPort,
   type OrganizationRecord,
+  type QuoteRequestParties,
+  type QuoteRequestStatus,
 } from '@endora-commerce/contracts';
-import { contactParty } from './party-projection.js';
+import { contactParty, organizationParty } from './party-projection.js';
+import { payerChangeable } from './party-rules.js';
 import { payerCandidates, type PayerCandidate } from './payer-candidates.js';
 import { recipientEligibility, type RecipientEligibility } from './recipient-eligibility.js';
 
@@ -61,6 +64,16 @@ export interface ContactFacts {
   readonly eligibility: RecipientEligibility;
   /** `branch`: an account of the branch; `head_office`: of the root; `none`: neither, or unknown. */
   readonly relation: 'branch' | 'head_office' | 'none';
+}
+
+/** The stored fields a detail's `parties` is read from (T034). */
+export interface PartiesQuote {
+  readonly organizationId: string;
+  readonly customerAccountId: string;
+  readonly payerOrganizationId: string | null;
+  readonly payerFixedAt: Date | null;
+  readonly status: QuoteRequestStatus;
+  readonly salesChannelId: string | null;
 }
 
 export interface PartyCandidatesQuery {
@@ -141,6 +154,68 @@ export class PartyCandidatesService {
       const records: readonly OrganizationRecord[] = await this.deps.organizations.findByIds(ids);
       return new Map(records.map((record) => [record.id, displayName(record)]));
     });
+  }
+
+  /**
+   * A quote's `parties` on a detail reply (T034, data-model §4, contracts/admin-api.md §6), read
+   * under the system scope (PQ-3 = A: the payer and a head-office contact may lie outside the
+   * operator's scope):
+   *
+   * - the branch, named even once deleted (FR-015), with its default billing address;
+   * - the payer, `null` when empty, with its kind among the current candidates — `stored` when it
+   *   is no longer one — and its FR-006 address. A customer reads it only once it is fixed (I-5);
+   * - the contact, whatever became of the account (FR-010);
+   * - `payerFixedAt`, and for the admin `payerChangeable`.
+   */
+  partiesOf(quote: PartiesQuote, audience: 'admin' | 'customer'): Promise<QuoteRequestParties> {
+    return this.deps.systemScope(SCOPE_REASON, async () => {
+      const resolved = await this.#resolve(quote.organizationId, quote.salesChannelId);
+      const ids = [quote.organizationId, ...(quote.payerOrganizationId ? [quote.payerOrganizationId] : [])];
+      const records = new Map((await this.deps.organizations.findByIds(ids)).map((record): [string, OrganizationRecord] => [record.id, record]));
+      const branchRecord = records.get(quote.organizationId);
+      const rootId = resolved?.rootId ?? (branchRecord ? rootIdOf(branchRecord) : quote.organizationId);
+      const branchAddress = await this.deps.addresses.findDefault(quote.organizationId, 'billing');
+      const branch = {
+        ...(branchRecord
+          ? organizationParty(branchRecord)
+          : { organizationId: quote.organizationId, name: '', taxId: null, deleted: true }),
+        address: branchAddress ? snapshotOf(branchAddress) : null,
+      };
+
+      const parties: QuoteRequestParties = {
+        branch: { organizationId: branch.organizationId, name: branch.name, taxId: branch.taxId, address: branch.address, deleted: branch.deleted },
+        contact: await this.#contactParty(quote.customerAccountId, quote.organizationId, rootId),
+        payerFixedAt: quote.payerFixedAt?.toISOString() ?? null,
+      };
+      const payerVisible = audience === 'admin' || (quote.payerFixedAt !== null && quote.payerOrganizationId !== null);
+      if (payerVisible) parties.payer = await this.#payerParty(quote.payerOrganizationId, records, resolved?.candidates ?? []);
+      if (audience === 'admin') parties.payerChangeable = payerChangeable(quote);
+      return parties;
+    });
+  }
+
+  async #payerParty(
+    payerId: string | null,
+    records: ReadonlyMap<string, OrganizationRecord>,
+    candidates: readonly PayerCandidate[],
+  ): Promise<QuoteRequestParties['payer']> {
+    if (payerId === null) return null;
+    const record = records.get(payerId);
+    const named = record
+      ? organizationParty(record)
+      : { organizationId: payerId, name: '', taxId: null, deleted: true };
+    const candidate = candidates.find((c) => c.organizationId === payerId);
+    const address = candidate
+      ? await this.#address(candidate)
+      : await this.deps.addresses.findDefault(payerId, 'billing').then((a) => (a ? snapshotOf(a) : null));
+    return { ...named, address, kind: candidate ? candidate.kind : 'stored' };
+  }
+
+  async #contactParty(accountId: string, branchId: string, rootId: string): Promise<QuoteRequestParties['contact']> {
+    const account = await this.deps.customerAccounts.findById(accountId);
+    if (account !== null) return contactParty(account, branchId, rootId);
+    // No account row at all: shown as gone, never dropped (FR-010).
+    return { customerAccountId: accountId, name: null, email: '', organizationId: branchId, role: null, status: 'left' };
   }
 
   /** The party-candidates route's answer; `null` for an unknown or deleted branch. */
