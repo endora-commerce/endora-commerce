@@ -6,6 +6,7 @@ import type { Command } from './command.js';
 import { CommandHookRegistry, type CommandHookCompositionInput } from './hooks/registry.js';
 import type { FieldRuleCheck, FieldRuleCheckContext } from './hooks/types.js';
 import { DuplicateBuyerSelfServiceActionError, UndeclaredBuyerSelfServiceActionError } from './hooks/errors.js';
+import { currentFieldPermissionChecker } from './hooks/field-permission.js';
 import { EventBus, type EventBase } from '../events/bus.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { AuditPort, RecordAuditInput } from '../kernel/ports/audit.js';
@@ -321,5 +322,28 @@ describe('CommandBus — the field-rule check (193 T021)', () => {
     h.registry.seal(composition());
     h.registry.useFieldRuleCheck(checkFor([], () => undefined));
     expect(() => h.registry.useFieldRuleCheck(checkFor([], () => undefined))).toThrow(/already/);
+  });
+
+  // Issue #2103 — `fieldSlotHook` asks a `writePermission` of the checker the check asks: the bus
+  // hands the source's to every `beforeCommit` hook, which no hook context carries.
+  it('hands each module hook the source’s permission checker, and none without a source', async () => {
+    const checker = () => ({ hasPermission: async () => true }) as never;
+    const handed: unknown[] = [];
+    const observe = () => void handed.push(currentFieldPermissionChecker());
+
+    const h = makeHarness();
+    h.registry.register('acme_erp', [{ id: 'observe', on: WIDGET_UPDATE, phase: 'beforeCommit', handler: observe }]);
+    h.registry.seal(composition());
+    h.registry.useFieldRuleCheck({ ...checkFor([], () => undefined), permissionChecker: checker });
+    await run(() => h.bus.run(updateWidget()));
+    expect(handed).toEqual([checker]);
+    // Not outside the hook.
+    expect(currentFieldPermissionChecker()).toBeUndefined();
+
+    const bare = makeHarness();
+    bare.registry.register('acme_erp', [{ id: 'observe', on: WIDGET_UPDATE, phase: 'beforeCommit', handler: observe }]);
+    bare.registry.seal(composition());
+    await run(() => bare.bus.run(updateWidget()));
+    expect(handed).toEqual([checker, undefined]);
   });
 });

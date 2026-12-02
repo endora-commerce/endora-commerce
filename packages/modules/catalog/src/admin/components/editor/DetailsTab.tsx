@@ -3,7 +3,7 @@ import {
   CategoryTreePicker,
   useDeclaredForm,
   type DeclaredFieldInputProps,
-  type DeclaredFormController,
+  type DeclaredFieldRenderer,
   DeclaredFormNotices,
   DeclaredFormProvider,
   DeclaredFormSection,
@@ -13,8 +13,9 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
 import { createContext, useContext } from 'react';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { AdminZone } from '@endora-commerce/admin-kit/zones';
+import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useEffectiveForm } from '@endora-commerce/admin-kit/lib';
+import { AdminZone, useAdminFormContributions } from '@endora-commerce/admin-kit/zones';
 import {
   PRODUCT_FIELD_SET,
   PRODUCT_FORMS,
@@ -23,10 +24,11 @@ import {
   type ExtensionAttributes,
   type ScopeRef,
 } from '@endora-commerce/contracts';
-import { useProductContentForm } from './content-form.js';
+import { useProductContentForm, type ProductDeclaredForm } from './content-form.js';
 import { EditorField, globalOnlyView, useProductEditor } from './editor-context.js';
 import { SelectControl, TextControl, TextareaControl, WindowControl, type WindowValue } from './scoped-controls.js';
 import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
+import { PRODUCT_FORM_SECTION_TABS, keepWithinTabs, type ProductEditorFormTab } from '../../lib/product-form-tabs.js';
 
 /**
  * Feature 174 (T095, T100, T102; `contracts/editor-ui.md` §4, §6, §11) — the Details tab at the
@@ -34,9 +36,11 @@ import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
  * (status, audience, publication window) and Categories (global only). Every field is a
  * `ScopedField`; nothing here saves on its own.
  *
- * `specs/193-admin-form-extensions/` WP-P2 to WP-P4 — Identity ({@link IdentitySection}), Content
- * ({@link ContentSection}) and Availability ({@link AvailabilitySection}) are laid out by the
- * declared form `product.edit`; the other sections adopt it one merge request at a time.
+ * `specs/193-admin-form-extensions/` WP-P2 to WP-P5 — Identity ({@link IdentitySection}), Content
+ * ({@link ContentSection}), Availability ({@link AvailabilitySection}) and Categories
+ * ({@link CategoriesSection}) are laid out by the declared form `product.edit`, as the Media tab's
+ * section is from WP-P6 (`ProductEditor.tsx`); a position moves a field within its tab only
+ * (D-300.82, {@link FormLayoutTabNotice}).
  *
  * The URL key renders here, outside the `product.editor.seo` zone, so it stays when `seo` is
  * off (§11).
@@ -54,18 +58,6 @@ export interface DetailsTabProps {
 type Audience = { visibility: 'public' | 'logged_in_only' | 'organization_restricted'; allowedOrganizationIds: string[] };
 const VISIBILITIES = ['public', 'logged_in_only', 'organization_restricted'] as const;
 
-/**
- * One group of the tab. Issue #1488 (UX audit CAT-06): the kit's `EditorSection`, the heading every
- * tab of the editor uses — one style at one level (`h2`), a rule between sibling sections.
- */
-function Section({ title, children }: { title: string; children: ReactNode }): ReactNode {
-  return (
-    <EditorSection title={title}>
-      <ScopedFieldGrid>{children}</ScopedFieldGrid>
-    </EditorSection>
-  );
-}
-
 export function DetailsTab({
   attributeSets,
   categories,
@@ -74,21 +66,8 @@ export function DetailsTab({
   onRetryReference,
 }: DetailsTabProps): ReactNode {
   const t = useTranslation('catalog');
-  const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
   const ctx = useProductEditor();
-  const data = ctx.state.data;
-  if (!data) return null;
-  const product = data.product;
-  const scope = ctx.state.scope;
-  // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
-  const zoneProps = (fieldPath: string) => ({ productId: ctx.productId, fieldPath, scope, languageCodes: null, saveSession: ctx.saveSession });
-  const categoryName = (id: string): string => {
-    const category = categories.find((c) => c.id === id);
-    if (!category) return id.slice(0, 8);
-    // The admin's language first ("pl" reads "pl-PL"), then any name, then the slug.
-    const own = Object.entries(category.name).find(([code]) => code === adminLanguage || code.split('-')[0] === adminLanguage);
-    return own?.[1] ?? Object.values(category.name)[0] ?? category.slug;
-  };
+  if (!ctx.state.data) return null;
 
   return (
     <div className="space-y-(--section-gap)">
@@ -109,43 +88,15 @@ export function DetailsTab({
         </Alert>
       ) : null}
 
+      <FormLayoutTabNotice tab="details" />
+
       <IdentitySection attributeSets={attributeSets} referenceError={referenceError} />
 
       <ContentSection />
 
       <AvailabilitySection />
 
-      <Section title={t('productEditor.section.categories')}>
-        <EditorField<string[]>
-          fieldPath="product:categoryIds"
-          label={t('productEditor.section.categories')}
-          view={globalOnlyView(product.categoryIds)}
-          globalOnly
-          wide
-          note={<AdminZone name="product.editor.field.after" props={zoneProps('categories')} />}
-          render={(p): ReactNode =>
-            p.readOnly ? (
-              <Input {...p.inputProps} readOnly value={(p.value ?? []).map(categoryName).join('; ')} />
-            ) : (
-              <div
-                id={p.inputProps.id}
-                role="group"
-                aria-labelledby={`${p.inputProps.id}-label`}
-                tabIndex={-1}
-                aria-describedby={p.inputProps['aria-describedby']}
-              >
-                <CategoryTreePicker
-                  categories={[...categories]}
-                  selectedIds={p.value ?? []}
-                  onChange={(ids: string[]): void => p.onChange(ids)}
-                  loading={categoriesLoading}
-                  error={referenceError ? t('productEditor.reference.categoriesUnavailable') : null}
-                />
-              </div>
-            )
-          }
-        />
-      </Section>
+      <CategoriesSection categories={categories} categoriesLoading={categoriesLoading} referenceError={referenceError} />
     </div>
   );
 }
@@ -255,6 +206,99 @@ function AttributeSetField({ declared }: { declared: DeclaredFieldInputProps }):
           ]}
         />
       )}
+    />
+  );
+}
+
+/** What the Categories section's renderer reads of the tab: the category tree, whether it is loading, and whether it failed. */
+interface CategoriesReference {
+  readonly categories: DetailsTabProps['categories'];
+  readonly categoriesLoading: boolean;
+  readonly referenceError: boolean;
+}
+
+const CategoriesReferenceContext = createContext<CategoriesReference>({ categories: [], categoriesLoading: false, referenceError: false });
+
+/**
+ * `specs/193-admin-form-extensions/` WP-P5, T063 (FR-121, FR-122; `product-editor-adoption.md`
+ * §3) — the *Categories* section is the section `categories` of the declared form `product.edit`
+ * (`categories`), laid out as {@link AvailabilitySection} is: its renderer is the field's existing
+ * global-only `EditorField` — the category tree picker at Global, the Global categories named
+ * read-only below it — with its view and its `product.editor.field.after` note exactly as before,
+ * handed the effective label, help and read-only state, and a module's slot field sits at its
+ * anchor. The tree reaches the renderer through a module-local context, as the attribute sets
+ * reach Identity's. A section left with no visible field and no slot is not shown, its heading
+ * included. With no override and no slot it is unchanged (P-1).
+ */
+function CategoriesSection(reference: CategoriesReference): ReactNode {
+  const t = useTranslation('catalog');
+  const { declared } = useProductContentForm();
+
+  return (
+    <CategoriesReferenceContext.Provider value={reference}>
+      <DeclaredFormProvider form={PRODUCT_FORMS.edit} declared={declared}>
+        <DeclaredFormSection
+          section="categories"
+          className={IN_FIELD_GRID}
+          frame={(content): ReactNode => (
+            <EditorSection title={t('productEditor.section.categories')}>
+              <SectionSlotStatus section="categories" />
+              <ScopedFieldGrid>{content}</ScopedFieldGrid>
+            </EditorSection>
+          )}
+        />
+      </DeclaredFormProvider>
+    </CategoriesReferenceContext.Provider>
+  );
+}
+
+/** `categories` — the tree picker, global only; each category named in the admin's language when read-only. */
+function CategoriesField({ declared }: { declared: DeclaredFieldInputProps }): ReactNode {
+  const t = useTranslation('catalog');
+  const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
+  const { categories, categoriesLoading, referenceError } = useContext(CategoriesReferenceContext);
+  const ctx = useProductEditor();
+  const product = ctx.state.data?.product;
+  if (!product) return null;
+  // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
+  const zoneProps = { productId: ctx.productId, fieldPath: 'categories', scope: ctx.state.scope, languageCodes: null, saveSession: ctx.saveSession };
+  const categoryName = (id: string): string => {
+    const category = categories.find((c) => c.id === id);
+    if (!category) return id.slice(0, 8);
+    // The admin's language first ("pl" reads "pl-PL"), then any name, then the slug.
+    const own = Object.entries(category.name).find(([code]) => code === adminLanguage || code.split('-')[0] === adminLanguage);
+    return own?.[1] ?? Object.values(category.name)[0] ?? category.slug;
+  };
+  return (
+    <EditorField<string[]>
+      fieldPath="product:categoryIds"
+      label={t('productEditor.section.categories')}
+      {...presentation(declared)}
+      view={globalOnlyView(product.categoryIds)}
+      globalOnly
+      wide
+      note={<AdminZone name="product.editor.field.after" props={zoneProps} />}
+      render={(p): ReactNode =>
+        p.readOnly ? (
+          <Input {...p.inputProps} readOnly value={(p.value ?? []).map(categoryName).join('; ')} />
+        ) : (
+          <div
+            id={p.inputProps.id}
+            role="group"
+            aria-labelledby={`${p.inputProps.id}-label`}
+            tabIndex={-1}
+            aria-describedby={p.inputProps['aria-describedby']}
+          >
+            <CategoryTreePicker
+              categories={[...categories]}
+              selectedIds={p.value ?? []}
+              onChange={(ids: string[]): void => p.onChange(ids)}
+              loading={categoriesLoading}
+              error={referenceError ? t('productEditor.reference.categoriesUnavailable') : null}
+            />
+          </div>
+        )
+      }
     />
   );
 }
@@ -428,8 +472,8 @@ const NO_VALUES: Readonly<Record<string, unknown>> = {};
 const IGNORE_CHANGE = (): void => undefined;
 
 /**
- * A key of `product.edit` whose section has not adopted the declared form yet (WP-P5 – WP-P7): its
- * own section renders it outside the form, so the form renders nothing for it
+ * A key of `product.edit` whose section has not adopted the declared form yet (WP-P7): its own
+ * section renders it outside the form, so the form renders nothing for it
  * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
  */
 const NOT_ADOPTED = { field: (): ReactNode => null };
@@ -443,6 +487,12 @@ export interface ProductContentFormOptions {
   /** The slot values the editor read (`?extensions=`), or `null` while none is in. */
   readonly extensions: ExtensionAttributes | null;
   readonly extensionsFailed: boolean;
+  /**
+   * WP-P6 (D-300.81) — the Media section's renderers. Each returns its key's
+   * `product.editor.field.after` mount, then the whole section's component; they are the editor
+   * page's, where those two mounts have always been (P-2).
+   */
+  readonly media: { readonly gallery: DeclaredFieldRenderer; readonly attachments: DeclaredFieldRenderer };
 }
 
 /**
@@ -450,7 +500,7 @@ export interface ProductContentFormOptions {
  * show the product's values read-only; so do they while their read has not answered, never an
  * empty value a Save could overwrite a stored one with.
  */
-export function useProductContentFormController(options: ProductContentFormOptions): DeclaredFormController {
+export function useProductContentFormController(options: ProductContentFormOptions): ProductDeclaredForm {
   const t = useTranslation('catalog');
   const { scope } = options;
   // Feature 180 — the editor's save session rides on every product-editor zone but SEO.
@@ -461,7 +511,7 @@ export function useProductContentFormController(options: ProductContentFormOptio
     languageCodes: null,
     saveSession: options.saveSession,
   });
-  return useDeclaredForm({
+  const laidOut = useDeclaredForm({
     form: PRODUCT_FORMS.edit,
     fieldSet: PRODUCT_FIELD_SET,
     recordId: options.productId,
@@ -523,12 +573,98 @@ export function useProductContentFormController(options: ProductContentFormOptio
       // WP-P4 (T063): the Identity section.
       type: { field: (p): ReactNode => <TypeField declared={p} /> },
       attributeSetId: { field: (p): ReactNode => <AttributeSetField declared={p} /> },
-      categories: NOT_ADOPTED,
-      gallery: NOT_ADOPTED,
-      attachments: NOT_ADOPTED,
+      // WP-P5 (T063): the Categories section.
+      categories: { field: (p): ReactNode => <CategoriesField declared={p} /> },
+      // WP-P6 (T063): the Media section.
+      gallery: options.media.gallery,
+      attachments: options.media.attachments,
       'attributeValues.*': NOT_ADOPTED,
     },
   });
+  // D-300.82: a position moves a field within its tab only.
+  const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laidOut.sections);
+  return { ...laidOut, sections, keptOnTab: kept };
+}
+
+/** The editor's own name of each key, for the notice of a move it did not follow. */
+const KEY_LABELS: Readonly<Record<string, string>> = {
+  type: 'productEditor.field.type',
+  attributeSetId: 'productEditor.field.attributeSet',
+  name: 'productEditor.field.name',
+  urlKey: 'productEditor.field.urlKey',
+  description: 'productEditor.field.description',
+  status: 'productEditor.field.status',
+  audience: 'productEditor.field.visibility',
+  window: 'productEditor.field.publishWindow',
+  categories: 'productEditor.section.categories',
+  gallery: 'productEditor.gallery.title',
+  attachments: 'productEditor.attachments.title',
+};
+
+const DECLARED_TAB = new Map<string, ProductEditorFormTab>(
+  PRODUCT_FORMS.edit.sections.flatMap((section) => section.keys.map((key): [string, ProductEditorFormTab] => [key, PRODUCT_FORM_SECTION_TABS[section.key] ?? 'details'])),
+);
+
+/** The name an operator knows each section of `product.edit` by: its heading, or its tab where it has none. */
+const SECTION_LABELS: Readonly<Record<string, string>> = {
+  identity: 'productEditor.section.identity',
+  content: 'productEditor.section.content',
+  availability: 'productEditor.section.availability',
+  categories: 'productEditor.section.categories',
+  media: 'productEditor.tab.media',
+  attributes: 'productEditor.tab.attributes',
+};
+
+/**
+ * A slot field's label as the declared form renders it (D-300.17): the operator row's, in the
+ * reader's language, else the contribution's own from its module's bundle.
+ */
+function useSlotLabel(): (wire: string) => string {
+  const { t, language } = useTranslationContext();
+  const contributions = useAdminFormContributions();
+  const { form } = useEffectiveForm(PRODUCT_FORMS.edit.id);
+  return (wire) => {
+    const row = form?.slots?.find((slot) => slot.key === wire)?.label;
+    if (row !== undefined) {
+      const text = row.source === 'code' ? t(row.module, row.key) : row.text[language];
+      if (text !== undefined) return text;
+    }
+    const slot = contributions.fields.find((field) => `${field.module}.${field.key}` === wire);
+    return slot === undefined ? wire : t(slot.module, slot.labelKey);
+  };
+}
+
+/**
+ * `specs/193-admin-form-extensions/` D-300.82 (FR-128) — the one notice a tab gives of the
+ * form-layout moves the editor did not follow, naming each field or slot it kept and the section
+ * the layout placed it in: a field of this tab placed on another stays in its own section, and,
+ * on Details, a module's field laid out on Media or Attributes is shown after the last Details
+ * field. It is there when the tab loads, so it is a static banner, with no live role. Nothing
+ * when there is no such move.
+ */
+export function FormLayoutTabNotice({ tab }: { tab: ProductEditorFormTab }): ReactNode {
+  const t = useTranslation('catalog');
+  const slotLabel = useSlotLabel();
+  const { keptOnTab } = useProductContentForm().declared;
+  const section = (key: string): string => (SECTION_LABELS[key] === undefined ? key : t(SECTION_LABELS[key]));
+  const fields = keptOnTab.fields.filter((kept) => DECLARED_TAB.get(kept.key) === tab && KEY_LABELS[kept.key] !== undefined);
+  const slots = tab === 'details' ? keptOnTab.slots : [];
+  if (fields.length === 0 && slots.length === 0) return null;
+  return (
+    <Alert variant="warning" live="off" data-testid="product-form-layout-notice">
+      <AlertDescription>
+        <p className="m-0">{t('productEditor.formLayout.withinTab')}</p>
+        <ul className="list-disc pl-5">
+          {fields.map((kept) => (
+            <li key={kept.key}>{t('productEditor.formLayout.keptOnTab', { field: t(KEY_LABELS[kept.key]!), section: section(kept.placedIn) })}</li>
+          ))}
+          {slots.map((kept) => (
+            <li key={kept.key}>{t('productEditor.formLayout.slotOnDetails', { field: slotLabel(kept.key), section: section(kept.placedIn) })}</li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 /** Audience: the visibility select and, for a restricted audience, the organizations. */

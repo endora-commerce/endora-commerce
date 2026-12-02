@@ -10,6 +10,7 @@ import { COMMAND_HOOK_MAX_DEPTH, outboxDataViolations } from '@endora-commerce/c
 import { resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
 import { UndeclaredBuyerSelfServiceActionError, extensionUnclaimed, hookCycle, hookDataMissing } from './hooks/errors.js';
+import { runWithFieldPermissionChecker } from './hooks/field-permission.js';
 import { runWithCommandHookOrigin } from './hooks/origin.js';
 import type { CommandHookRegistry } from './hooks/registry.js';
 import type { FieldProjectionRun } from './hooks/types.js';
@@ -508,33 +509,38 @@ export class CommandBus {
     if (present.length === 0) return undefined;
     const noted = new Map<string, Set<string>>();
     const viaHook: Lineage = { ancestors: below.ancestors, viaHook: true, buyerSelfService: below.buyerSelfService };
+    // Issue #2103 — `fieldSlotHook` asks a `writePermission` of the checker the
+    // field-rule check asks, the form registry's, which no hook context carries.
+    const permissionChecker = hooks.fieldPermissionChecker();
     for (const hook of present) {
-      await runWithCommandHookOrigin({ moduleId: hook.moduleId, hookId: hook.id, action: command.action }, () =>
-        hook.handler({
-          action: command.action,
-          objectType: command.objectType,
-          objectId: command.objectId,
-          data,
-          extension: command.extensions?.[hook.moduleId],
-          em,
-          actor,
-          module: { id: hook.moduleId },
-          run: (child) => this.execute(child, em, actor, meta, state, viaHook),
-          noteAuditChanges: (fields) => {
-            for (const field of fields) {
-              if (typeof field !== 'string' || !NOTED_FIELD_RE.test(field)) {
-                throw new Error(
-                  `[command-hooks] hook '${hook.moduleId}#${hook.id}' noted ${JSON.stringify(field)} on ` +
-                    `'${command.action}', which is not a field name. noteAuditChanges takes the names ` +
-                    'of the fields a hook wrote, never their values (specs/conventions/audit-state.md).',
-                );
+      await runWithFieldPermissionChecker(permissionChecker, () =>
+        runWithCommandHookOrigin({ moduleId: hook.moduleId, hookId: hook.id, action: command.action }, () =>
+          hook.handler({
+            action: command.action,
+            objectType: command.objectType,
+            objectId: command.objectId,
+            data,
+            extension: command.extensions?.[hook.moduleId],
+            em,
+            actor,
+            module: { id: hook.moduleId },
+            run: (child) => this.execute(child, em, actor, meta, state, viaHook),
+            noteAuditChanges: (fields) => {
+              for (const field of fields) {
+                if (typeof field !== 'string' || !NOTED_FIELD_RE.test(field)) {
+                  throw new Error(
+                    `[command-hooks] hook '${hook.moduleId}#${hook.id}' noted ${JSON.stringify(field)} on ` +
+                      `'${command.action}', which is not a field name. noteAuditChanges takes the names ` +
+                      'of the fields a hook wrote, never their values (specs/conventions/audit-state.md).',
+                  );
+                }
               }
-            }
-            const set = noted.get(hook.moduleId) ?? new Set<string>();
-            for (const field of fields) set.add(field);
-            noted.set(hook.moduleId, set);
-          },
-        }),
+              const set = noted.get(hook.moduleId) ?? new Set<string>();
+              for (const field of fields) set.add(field);
+              noted.set(hook.moduleId, set);
+            },
+          }),
+        ),
       );
     }
     return noted;

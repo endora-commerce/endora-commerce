@@ -20,7 +20,9 @@ import {
  *    Command (`backend.ts`), read back through `?extensions=`;
  *  - **overrides** (US2, US4) — the tax ID relabelled *NIP* with help and a UI
  *    mask; the name capped at the ERP's 80 characters; the order-confirmation
- *    e-mails required for a VAT-exempt Organization;
+ *    e-mails required for a VAT-exempt Organization; the VAT status, and the
+ *    slot's customer number, writable only with `organizations:change-tax-id`
+ *    (FR-061, issue #2103);
  *  - **the replacement pattern** (US5, `contracts/field-replacement-pattern.md`)
  *    — the core `fulfilmentStrategy` hidden on the Organization page and
  *    replaced by the deployment's own *dispatch policy*, whose projection onto
@@ -56,6 +58,13 @@ export const FORM_EXTENSION_FIXTURE_TABLE = 'form_extension_fixture_organization
 
 /** Its one route: the API surface its off-state test proves absent. */
 export const FORM_EXTENSION_FIXTURE_PROFILES_ROUTE = '/api/v1/admin/form-extension-fixture/profiles';
+
+/**
+ * Issue #2103 — the code guarding the identity fields the fixture touches: the
+ * VAT status (a `writePermission` override) and the ERP customer number (a slot
+ * `writePermissions` entry). `organizations`' own, so the fixture declares none.
+ */
+export const FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION = 'organizations:change-tax-id';
 
 /** The ERP holds 80 characters of an Organization's name. */
 export const FORM_EXTENSION_FIXTURE_NAME_MAX = 80;
@@ -140,6 +149,14 @@ export const manifest = defineModuleManifest({
       target: 'organization.orderConfirmationEmails',
       requiredWhen: { field: 'vatStatus', op: 'equals', value: 'vat_exempt' },
       reason: 'A VAT-exempt customer’s order confirmations go to its own accounts office, so one address is required.',
+    },
+    {
+      // Issue #2103 — a `writePermission`: the field-set half of the guard an
+      // administrator must hold, asked of `admin_roles` on every write that
+      // changes the field.
+      target: 'organization.vatStatus',
+      writePermission: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION,
+      reason: 'The VAT status is part of the tax identity, so only an administrator who may change the tax ID changes it.',
     },
     {
       // The replacement pattern (US5): the dispatch policy slot takes this

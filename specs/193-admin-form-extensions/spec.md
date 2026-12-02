@@ -3,11 +3,12 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-31); the
-phase 2 rulings D-300.9 to D-300.16 (2026-11-27) and the phase 3 to 9 rulings D-300.17 to D-300.67
-(2026-11-28 and 29) are architect rulings too, recorded below. The owner's ruling on issue #2080
-(D-300.71, 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's
-answer to the question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. The
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-34); the
+phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
+(2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81 and
+D-300.82 are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
+question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
 merged in #2007, and XV 4.7.0 (the erasure and reversal sentences, R-29.2) on 2026-11-29, recorded
 on #2039, which takes effect in the release after 0.113.0 (Governance step 4).
@@ -630,6 +631,47 @@ alternatives are in R-31.
   `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
   recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
   configured, before it opens, so nothing can be recorded later and "none" is true there.
+- **D-300.70** *(architect ruling, raised by WP-P5)*: A hidden product field renders no
+  `product.editor.field.after` mount. The mount is the `note` of the field's `EditorField` (R-23),
+  so the field takes it along when hidden, as `description` has done since WP-P2 and `categories`
+  does from WP-P5. FR-122 binds where a mount sits in the source, its props and the per-file counts,
+  not whether it is present at runtime. A PIM protection toggle on a hidden field guards nothing,
+  and comes back when the field is shown again.
+
+### Phase 10 architect ruling *(D-300.68, 2026-12-01, raised by WP-F)*
+
+This does not change an owner answer, so it needs none. The reasoning and the rejected alternatives
+are in R-32.
+
+- **D-300.68** *(architect ruling, raised by WP-F)*: The `/platform/form-extensions` screen reads
+  `GET /api/v1/admin/form-extensions`. `_lifecycle` registers it beside `/command-hooks`, behind
+  `platform.modules.read`. It answers, from the sealed form model with no presence filter, every
+  declared form with its owner and declaring module, and each field's core declaration. Each field
+  carries its code overrides, one entry per module with `origin`, `kinds` and `moduleEnabled` read
+  live. A form whose owner or declaring module is off is listed and marked, not dropped. Slot fields
+  come from the admin's bundled contributions, with their module's state from the presence
+  projection. The operator layer is not on this screen. FR-023's single source is a rule about
+  rendering, and this read is a report that no form renders from
+  (`contracts/form-extensions-screen.md`).
+- **D-300.81** *(architect ruling, raised by WP-P6)*: `gallery` and `attachments` are composites
+  rendered as whole sections, so their renderer wraps the existing section component
+  (`GallerySection`, `AttachmentsSection`), which is their "existing field component" under
+  FR-121. `labelOverride` replaces the section's heading text and `helpOverride` is the section's
+  `description` line; the per-item fields and the add, remove and reorder actions are unchanged.
+  Each renderer stays in `ProductEditor.tsx` and returns the key's `product.editor.field.after`
+  mount, unchanged and before its section, then the section, so P-2's counts hold and a hidden key
+  renders no mount (D-300.70). `position` orders the two sections. When both are hidden, the Media
+  tab is not shown and `?tab=media` lands on Details. D-300.38's declarations are unchanged
+  (R-34.1).
+- **D-300.82** *(architect ruling, raised by WP-P6)*: The product editor's sections belong to tabs:
+  Details (`identity`, `content`, `availability`, `categories`), Media (`media`) and Attributes
+  (`attributes`). An effective `position` is honoured only inside the tab of the field's declared
+  section. A field moved to another tab keeps its declared section and order, and the editor
+  shows a notice, as FR-123 does for a missing member. A slot placed on Media or Attributes
+  renders after the last Details field, with the notice. The map is `catalog`'s; the form model
+  and the operator layer are unchanged. Flagging such a move on the operator screen needs an
+  additive section `group` in `@endora-commerce/contracts` reported as `position-fallback`, which
+  is the route when a case asks (R-34.2).
 
 ### Issue #2080 rulings: the slot projection *(D-300.71 to D-300.80, 2026-12-01)*
 
@@ -931,6 +973,11 @@ A module that is switched off shows as "switched off".
    or with ⌘K "Form extensions", **Then** it lists every declared form, read-only.
 2. **Given** a module that declares an override and is switched off, **Then** its override is listed
    as switched off, and the form renders without it.
+3. **Given** a form whose field set's owner, or whose declaring module, is switched off, **Then** the
+   form is still listed, with its fields and overrides, and marked as not rendered, naming the
+   module (D-300.68).
+4. **Given** a module that contributes a slot field and is switched off, **Then** its slot field is
+   listed under the form as switched off.
 
 ---
 
@@ -1162,8 +1209,9 @@ they are, with the same props. The four PIM modules render their protection togg
   the effective overrides of every declared form, filtered by presence and computed from the
   composition (§2 of `contracts/field-overrides.md`). It is gated by an authenticated admin with no
   permission code, on `/api/v1/admin/module-presence`'s terms. It answers an `ETag` and
-  `Cache-Control: private, no-cache` (D-300.21). The admin MUST take every override from it and
-  MUST NOT bundle a second copy.
+  `Cache-Control: private, no-cache` (D-300.21). The admin MUST take every override it renders from
+  it and MUST NOT bundle a second copy. No form renders from any other read; FR-072's report read
+  is not a rendering source (D-300.68).
 - **FR-024**: The admin MUST refresh the effective forms whenever it refreshes module presence, and
   after any operator-layout write. The server MUST compute them per process from the composition, the
   effective presence and the operator layer. The memo MUST be invalidated by
@@ -1255,7 +1303,10 @@ they are, with the same props. The four PIM modules render their protection togg
   Overrides and anchors that name an alias MUST be warned during that release and refused after it.
 - **FR-072**: The admin shell MUST add a read-only `/platform/form-extensions` screen, gated by
   `platform.modules.read`, with a palette action declared by `_lifecycle` (XVI). The screen reuses
-  the policy-points screen's primitives (IX).
+  the policy-points screen's primitives (IX). It reads `GET /api/v1/admin/form-extensions`, which
+  `_lifecycle` MUST serve behind the same code, with switched-off modules' declarations listed and
+  marked rather than dropped; slot fields come from the admin's bundled contributions
+  (`contracts/form-extensions-screen.md`, D-300.68).
 - **FR-073**: The Docusaurus site MUST gain `architecture/admin-form-extensions.md` and its Polish
   translation, covering the guide, the replacement pattern and the trust table.
   `customisation-ladder.md` MUST replace its *Reserved, and deliberately unnumbered* section with
@@ -1354,11 +1405,13 @@ they are, with the same props. The four PIM modules render their protection togg
   `type`, `attributeSetId`, `urlKey`, `status`, `audience` and `window`, and the key family
   `attributeValues.*`.
 - **FR-121**: The editor MUST adopt section by section, each in its own merge request. Each section's
-  `DeclaredFormSection` renderer MUST wrap the existing `EditorField` (scope, inheritance, view and
-  `globalOnly` unchanged) rather than replace it.
+  `DeclaredFormSection` renderer MUST wrap the existing field component: the `EditorField` (scope,
+  inheritance, view and `globalOnly` unchanged), or, for a composite rendered as a whole section,
+  that section's component (D-300.81), rather than replace it.
 - **FR-122**: Every existing `product.editor.field.after` mount MUST stay, at its current place,
   with its current props (`productId`, `fieldPath`, `scope`, `languageCodes`, `saveSession`). The
   per-file mount counts that the module-owned-surface test holds MUST stay unchanged.
+  A hidden field renders no mount at runtime (D-300.70).
 - **FR-123**: A family member (`attributeValues.<code>`) MAY be the target of an override or an
   anchor. Composition validates only the family. The operator screen and the editor check the member
   against the live attribute definitions, and ignore a member that no longer exists, with a notice.
@@ -1371,6 +1424,8 @@ they are, with the same props. The four PIM modules render their protection togg
   layers against the built packages (read-only, `../paid-modules`). A failure blocks the merge.
 - **FR-127**: The product slot-field write path MUST be `product.update` and `product.create`. Slot
   fields are global-scope only in this feature.
+- **FR-128**: A product field's effective `position` MUST apply only within the editor tab of its
+  declared section. A move to another tab is ignored, with a notice (D-300.82).
 
 ### Key Entities
 

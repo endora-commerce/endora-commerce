@@ -65,8 +65,6 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
 - **Usunięcia danych (erasure).** Zadeklarowanie anonimizacji klienta jako usunięcia danych, tak by
   pola profilu mogły dopuścić walidację, jest otwarte (#2088); zob.
   [Zapisy, których kontrola nie obejmuje](#writes-not-held).
-- **Ekran tylko do odczytu** w sekcji *Platforma*, wymieniający każdy zadeklarowany
-  formularz z jego nadpisaniami i slotami, jest wyspecyfikowany i niezbudowany.
 
 ## Jak części do siebie pasują {#how-it-fits-together}
 
@@ -97,7 +95,7 @@ który używa każdego punktu rozszerzenia na formularzach organizacji, bez żad
 
 | Plik | Co zawiera |
 | --- | --- |
-| `manifest.ts` | cztery nadpisania (identyfikator podatkowy przemianowany na *NIP*, z maską, `name` ograniczone do 80 znaków, e-maile potwierdzeń zamówień wymagane dla organizacji zwolnionej z VAT, `fulfilmentStrategy` ukryte na stronie organizacji), tabelę poboczną modułu, przełącznik aktywacji |
+| `manifest.ts` | pięć nadpisań (identyfikator podatkowy przemianowany na *NIP*, z maską, `name` ograniczone do 80 znaków, e-maile potwierdzeń zamówień wymagane dla organizacji zwolnionej z VAT, `fulfilmentStrategy` ukryte na stronie organizacji, `vatStatus` zmienialne tylko z uprawnieniem `organizations:change-tax-id`), tabelę poboczną modułu, przełącznik aktywacji |
 | `backend.ts` | hook zapisu pól slotów z rzutowaniem wzorca zastąpienia, loader, który podaje wartości slotów formularzowi |
 | `hooks/profile.ts` | schemat slotu, zapis i odczyt zapisanej polityki, którego używa kontrola zgodności rzutowania |
 | `admin/index.tsx` | dwa pola slotów i jedno zachowanie |
@@ -159,6 +157,7 @@ ciebie funkcją `fieldSlotHook` (`@endora-commerce/platform/kernel`):
       id: 'organization-profile',
       on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
       schema: ProfileSliceSchema,
+      writePermissions: { customerNumber: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION },
       write: writeProfile,
 ```
 
@@ -262,6 +261,14 @@ zawężone do wybranych formularzy, i niesie wymagane `reason` dla raportu rozbi
       target: 'organization.orderConfirmationEmails',
       requiredWhen: { field: 'vatStatus', op: 'equals', value: 'vat_exempt' },
       reason: 'A VAT-exempt customer’s order confirmations go to its own accounts office, so one address is required.',
+    },
+    {
+      // Issue #2103 — a `writePermission`: the field-set half of the guard an
+      // administrator must hold, asked of `admin_roles` on every write that
+      // changes the field.
+      target: 'organization.vatStatus',
+      writePermission: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION,
+      reason: 'The VAT status is part of the tax identity, so only an administrator who may change the tax ID changes it.',
     },
     {
       // The replacement pattern (US5): the dispatch policy slot takes this
@@ -700,6 +707,7 @@ Kody uprawnień, których używa ten mechanizm:
 | każdy zalogowany administrator, bez kodu | `GET /api/v1/admin/effective-forms` |
 | `custom_fields:read` | odczyt ekranu **Układ formularzy** i jego tras |
 | `custom_fields:forms` (*Zarządzanie układem formularzy*) | zmienianie, resetowanie i cofanie układu formularza |
+| `platform.modules.read` | odczyt ekranu **Rozszerzenia formularzy** i `GET /api/v1/admin/form-extensions` |
 | `writePermission` pola | zmienianie tego pola, każdą ścieżką zapisu |
 
 Przypisz je roli na ekranie **Role** (`/admin-roles`).
@@ -755,6 +763,23 @@ platformy: układ formularza jest taki sam dla każdej organizacji. Trasy:
 | `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | ustawienie układu wybranych pól (`422 FORM_LAYOUT_OVERRIDE_INVALID`, `409 FORM_LAYOUT_VERSION_CONFLICT`) |
 | `POST /api/v1/admin/custom-fields/forms/:formId/reset` | `custom_fields:forms` | usunięcie układu operatora wybranych pól albo całego formularza |
 | `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` | `custom_fields:forms` | cofnięcie ustawienia albo resetu (`409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`) |
+
+## Co jest zadeklarowane: ekran Rozszerzenia formularzy {#form-extensions-screen}
+
+**Rozszerzenia formularzy** (`/platform/form-extensions`, *Platforma → Rozszerzenia formularzy* w
+pasku bocznym albo *Rozszerzenia formularzy* w palecie poleceń) to raport tylko do odczytu dla
+administratora z uprawnieniem `platform.modules.read`. Wymienia każdy zadeklarowany formularz z jego
+polami, nadpisaniami deklarowanymi przez moduły i wdrożenie oraz polami slotów. Wyłączone moduły
+pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
+Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
+a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —
+[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie.
+
+Ekran czyta `GET /api/v1/admin/form-extensions` (`platform.modules.read`, kształt odpowiedzi
+`FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), rejestrowane przez moduł
+[`_lifecycle`](../module-reference/lifecycle.md). To raport, z którego nie renderuje się żaden
+formularz — jedynym źródłem renderowania pozostają efektywne formularze — i który nigdy nie czyta
+warstwy operatora (`specs/193-admin-form-extensions/` D-300.68).
 
 ## Twój raport rozbieżności {#divergence}
 

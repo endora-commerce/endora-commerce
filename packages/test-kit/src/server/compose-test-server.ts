@@ -483,6 +483,10 @@ export async function composeTestServer(
         container.hasRegistration('formLayoutOverrideSource')
           ? (container.cradle as unknown as { formLayoutOverrideSource: FormLayoutOverrideSource }).formLayoutOverrideSource
           : undefined,
+      // Issue #2103 — every `writePermission`, the field-rule check's and
+      // `fieldSlotHook`'s, asked of this composition's `admin_roles`, which a
+      // request's platform scope cannot resolve.
+      permissionChecker: containerPermissionChecker(container),
       log: platformLogger(),
     });
     // `specs/188-policy-points/` WP-A — as `composeApp` builds it: one registry,

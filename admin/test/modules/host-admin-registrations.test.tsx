@@ -70,7 +70,8 @@ function codeOf(relativePath: string): string {
  * each with the reason it is the admin application's own. Issue #859 added the
  * fifth, `/login`; `specs/176-command-hooks-outbox/` P4 the two command-hook tabs;
  * issue #1519 the Profile's Security tab; `specs/188-policy-points/` the
- * policy-point screen.
+ * policy-point screen; `specs/193-admin-form-extensions/` WP-F the
+ * form-extensions screen.
  *
  * **It was four until feature 134's wave 1**, and losing one is the interesting
  * part rather than a tidy-up. `/settings/dhl-parcel` was a `<Navigate>` to a
@@ -112,6 +113,11 @@ const HOST_ROUTES = [
   // the module that owns it and every module taking part, so no one module's
   // presence may decide it. Kernel resident backing route, as above.
   '/platform/policy-points',
+  // The form-extensions screen (193 WP-F, FR-072): a form spans its owner and
+  // every module that overrides it, and the screen exists to show which of
+  // them are switched off, so no one module's presence may decide it. Its
+  // backing route is kernel resident (`_lifecycle`), as above.
+  '/platform/form-extensions',
   // The signed-in admin's own profile.
   '/profile',
   // Its Security tab (issue #1519). The destination is the host's: the host
@@ -136,6 +142,9 @@ const HOST_NAV = [
   '/platform/command-hooks',
   // The policy-point screen, beside it, for the same reason (188 FR-015).
   '/platform/policy-points',
+  // The form-extensions screen, in the `platform` section, for the reason its
+  // route is the host's above.
+  '/platform/form-extensions',
   // The API description, in the `platform` section, for the reason its route
   // is the host's above — last in source order since issue #1519, matching its
   // weight, which puts it at the end of the section.

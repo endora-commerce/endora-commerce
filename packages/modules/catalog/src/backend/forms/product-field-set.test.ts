@@ -573,3 +573,33 @@ describe('the Identity section WP-P4 adopts widens nothing (T063, D-300.35, R-27
     expect(writersOfSet.length).toBeGreaterThan(0);
   });
 });
+
+describe('the Categories section WP-P5 adopts widens nothing (T063, D-300.35, R-27.1)', () => {
+  const accepts = (key: string): readonly string[] => PRODUCT_FIELD_SET.fields.find((field) => field.key === key)!.accepts;
+
+  it('keeps categories presentation only, though every writer of it is registered: no case asks for a rule on it', () => {
+    expect([...accepts('categories')].sort()).toEqual(['help', 'hidden', 'label', 'position', 'readOnly']);
+    const writersOfCategories = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes('categories')).map((writer) => writer.on.action);
+    expect(writersOfCategories.length).toBeGreaterThan(0);
+  });
+});
+
+describe('the Media section WP-P6 adopts widens nothing (T063, D-300.35, D-300.81, R-27.1)', () => {
+  const accepts = (key: string): readonly string[] => PRODUCT_FIELD_SET.fields.find((field) => field.key === key)!.accepts;
+
+  it('keeps gallery and attachments at label, help, position and hidden: composites rendered as whole sections, never read-only or tightened', () => {
+    for (const key of ['gallery', 'attachments']) {
+      expect([...accepts(key)].sort(), key).toEqual(['help', 'hidden', 'label', 'position']);
+      expect(accepts(key), key).not.toContain('readOnly');
+      expect(accepts(key), key).not.toContain('validation');
+      expect(accepts(key), key).not.toContain('writePermission');
+    }
+  });
+
+  it('registers no writer of either: their writes are composite, ledgered as unregistered (D-300.35)', () => {
+    for (const key of ['gallery', 'attachments']) {
+      const writers = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes(key as never)).map((writer) => writer.on.action);
+      expect(writers, key).toEqual([]);
+    }
+  });
+});

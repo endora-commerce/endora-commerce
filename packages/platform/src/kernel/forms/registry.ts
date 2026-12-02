@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type {
   EffectiveFormsResponse,
+  FormExtensionsResponse,
   FormLayoutDetail,
   FormLayoutFieldInput,
   FormLayoutListResponse,
@@ -13,6 +14,7 @@ import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import { computeEffectiveForms } from './effective-forms.js';
 import type { FormCompositionWarning } from './errors.js';
 import { fieldProjectionStepFor } from './field-projection.js';
+import { computeFormExtensions } from './form-extensions.js';
 import { fieldRuleCheckFor } from './field-rule-check.js';
 import { formatValidator } from './formats.js';
 import { operatorLayoutDetail, operatorLayoutForms, operatorLayoutRekeys, validateOperatorLayout, type FormLayoutRekey } from './operator-layout.js';
@@ -26,7 +28,8 @@ import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
  * writers and formats into it), the Command Bus (which asks it for an
  * action's field-rule check and slot projection step, through the
  * command-hook registry) and
- * `_lifecycle`'s `GET /api/v1/admin/effective-forms`.
+ * `_lifecycle`'s `GET /api/v1/admin/effective-forms` and
+ * `GET /api/v1/admin/form-extensions`.
  *
  * `composeModules` **seals** it after the command-hook registry, handing it
  * the declarations as data; every composition refusal is raised there
@@ -42,10 +45,12 @@ export interface FormRegistryOptions {
   /** A number that changes whenever presence does; part of the effective-forms memo key. */
   readonly presenceVersion?: () => number;
   /**
-   * `admin_roles`' permission checker. Defaults to the one the current
-   * platform scope resolves (`permissionService`), so a Command running in a
-   * request asks the request's container; `undefined` fails a guarded write
-   * closed.
+   * `admin_roles`' permission checker, asked by the field-rule check and by
+   * `fieldSlotHook`. A composition root passes `containerPermissionChecker`
+   * over its composed container (issue #2103): a request's platform scope is a
+   * child of the empty process root and resolves no `permissionService`. The
+   * default, the current platform scope's, serves bare harnesses; `undefined`
+   * fails a guarded write closed.
    */
   readonly permissionChecker?: () => AdminPermissionChecker | undefined;
   /** The operator layer (`formLayoutOverrideSource`), when the composition has one. */
@@ -153,7 +158,7 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
     this.#validateFormat = formatValidator(sealed.formats);
     const deps = {
       isPresent: this.#options.isPresent ?? ((): boolean => true),
-      permissionChecker: this.#options.permissionChecker ?? ambientPermissionChecker,
+      permissionChecker: this.permissionChecker,
       validateFormat: this.#validateFormat,
     };
     const checks = new Map<string, FieldRuleCheck>();
@@ -169,6 +174,14 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
     this.#projections = projections;
     this.#sealed = sealed;
     return sealed.warnings;
+  }
+
+  /**
+   * {@link FieldRuleCheckSource}: the checker a `writePermission` is asked of —
+   * by the field-rule check, and through the Command Bus by `fieldSlotHook`.
+   */
+  get permissionChecker(): () => AdminPermissionChecker | undefined {
+    return this.#options.permissionChecker ?? ambientPermissionChecker;
   }
 
   /** {@link FieldRuleCheckSource}: one map lookup; `undefined` before the seal and for an action with no rule. */
@@ -208,6 +221,16 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
 
   get #isPresent(): (moduleId: string) => boolean {
     return this.#options.isPresent ?? ((): boolean => true);
+  }
+
+  /**
+   * `GET /api/v1/admin/form-extensions`' body (`form-extensions-screen.md` §1):
+   * every sealed form and every module's override on it, with presence read
+   * live. No memo — the sealed model is frozen — and no operator layer. Before
+   * the seal, `{ forms: [] }`.
+   */
+  formExtensions(): FormExtensionsResponse {
+    return computeFormExtensions(this.#sealed ?? EMPTY_SEALED, this.#isPresent);
   }
 
   /** The operator layer changed (`b2b:form-layout:changed`): the next read recomputes. */

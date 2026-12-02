@@ -63,8 +63,6 @@ Still in progress, and not on this page as working behaviour:
   pull request still open (#2086).
 - **Erasures.** Declaring the customer anonymisation an erasure, so that the profile fields can
   accept validation, is open (#2088); see [Writes the check does not hold](#writes-not-held).
-- **A read-only *Form extensions* screen** under *Platform*, listing every declared form with its
-  overrides and slots, is specified and not built.
 
 ## How the parts fit together {#how-it-fits-together}
 
@@ -95,7 +93,7 @@ module:
 
 | File | What it holds |
 | --- | --- |
-| `manifest.ts` | four overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page), the side table it owns, the activation control |
+| `manifest.ts` | five overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page, `vatStatus` writable only with `organizations:change-tax-id`), the side table it owns, the activation control |
 | `backend.ts` | the slot fields' write hook with the replacement pattern's projection, the loader that serves the slot values to the form |
 | `hooks/profile.ts` | the slot schema, the write, and the stored-policy reader the projection's agreement check uses |
 | `admin/index.tsx` | two slot fields and one behaviour |
@@ -156,6 +154,7 @@ you with `fieldSlotHook` (`@endora-commerce/platform/kernel`):
       id: 'organization-profile',
       on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
       schema: ProfileSliceSchema,
+      writePermissions: { customerNumber: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION },
       write: writeProfile,
 ```
 
@@ -258,6 +257,14 @@ optionally narrowed to some forms, and carries a required `reason` for your dive
       target: 'organization.orderConfirmationEmails',
       requiredWhen: { field: 'vatStatus', op: 'equals', value: 'vat_exempt' },
       reason: 'A VAT-exempt customer’s order confirmations go to its own accounts office, so one address is required.',
+    },
+    {
+      // Issue #2103 — a `writePermission`: the field-set half of the guard an
+      // administrator must hold, asked of `admin_roles` on every write that
+      // changes the field.
+      target: 'organization.vatStatus',
+      writePermission: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION,
+      reason: 'The VAT status is part of the tax identity, so only an administrator who may change the tax ID changes it.',
     },
     {
       // The replacement pattern (US5): the dispatch policy slot takes this
@@ -685,6 +692,7 @@ The permission codes this mechanism uses:
 | any signed-in admin, no code | `GET /api/v1/admin/effective-forms` |
 | `custom_fields:read` | reading the **Form layout** screen and its routes |
 | `custom_fields:forms` (*Manage form layout*) | changing, resetting and undoing a form's layout |
+| `platform.modules.read` | reading the **Form extensions** screen and `GET /api/v1/admin/form-extensions` |
 | a field's `writePermission` | changing that field, on every write path |
 
 Grant them to a role on **Roles** (`/admin-roles`).
@@ -736,6 +744,23 @@ form's layout is the same for every organization. The routes:
 | `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | set the layout of some fields (`422 FORM_LAYOUT_OVERRIDE_INVALID`, `409 FORM_LAYOUT_VERSION_CONFLICT`) |
 | `POST /api/v1/admin/custom-fields/forms/:formId/reset` | `custom_fields:forms` | remove the operator layout of some fields, or of the form |
 | `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` | `custom_fields:forms` | undo a set or a reset (`409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`) |
+
+## What is declared: the Form extensions screen {#form-extensions-screen}
+
+**Form extensions** (`/platform/form-extensions`, *Platform → Form extensions* in the sidebar, or
+*Form extensions* in the command palette) is a read-only report for an administrator holding
+`platform.modules.read`. It lists every declared form with its fields, the overrides each module
+and the deployment declare, and the slot fields. Switched-off modules stay listed and are marked as
+switched off, so you can see what a module would change before you switch it on. It changes
+nothing: the operator's layout stays on [Form layout](#operator-layer), and an override of a field
+that no form shows is not listed — [your divergence report](#divergence) lists every override the
+deployment declares.
+
+The screen reads `GET /api/v1/admin/form-extensions` (`platform.modules.read`, answer shape
+`FormExtensionsResponseSchema` in `packages/contracts/src/admin-forms.ts`), which the
+[`_lifecycle`](../module-reference/lifecycle.md) module registers. It is a report that no form renders from — the
+effective forms stay the one rendering source — and it never reads the operator layer
+(`specs/193-admin-form-extensions/` D-300.68).
 
 ## Your divergence report {#divergence}
 
