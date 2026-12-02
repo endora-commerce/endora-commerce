@@ -10,6 +10,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { RecordMergeService, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { makeMergeFinalizeCommand } from '../commands/merge-finalize.command.js';
 import { makeMergeStructureCommand } from '../commands/merge-structure.command.js';
+import type { SubmitJoinRequestDeps } from '../commands/join-request-transitions.command.js';
 import { Organization } from '../entities/organization.entity.js';
 import { runOrganizationWrite, taxIdExistsRefusal } from '../services/organization-write.js';
 import type { OrganizationRoleCache } from '../services/organization-role-cache.js';
@@ -39,6 +40,8 @@ export interface OrganizationMergeHostDeps {
   readonly warn?: (message: string, error: unknown) => void;
   /** The bell entries on `needs_attention` and on completion (`contracts/events-and-webhooks.md` §3). */
   readonly notifier?: () => OrganizationMergeNotifier;
+  /** What re-routes a moved pending join request (`specs/191-membership-join-requests/` verdict A2). */
+  readonly joinRequestRouting?: SubmitJoinRequestDeps;
 }
 
 export class OrganizationMergeHost implements MergeHostImplementation<'organization'> {
@@ -72,7 +75,12 @@ export class OrganizationMergeHost implements MergeHostImplementation<'organizat
     const result = await runOrganizationWrite(
       this.deps.commandBus,
       makeMergeStructureCommand(
-        { recordMerge: this.deps.recordMerge, tree: this.deps.tree, membership: this.deps.membership },
+        {
+          recordMerge: this.deps.recordMerge,
+          tree: this.deps.tree,
+          membership: this.deps.membership,
+          ...(this.deps.joinRequestRouting ? { joinRequestRouting: this.deps.joinRequestRouting } : {}),
+        },
         input,
       ),
       () => taxIdExistsRefusal(),

@@ -91,9 +91,10 @@ export const contributions: AdminContributions = {
       index: true,
     },
     {
-      // **The create form, declared** (D-221). It is the same component — the
-      // id `new` is what `ProductEditor`'s own `params.id === 'new'` reads —
-      // and it is a route of its own so that the URL `new-product` advertises
+      // **The create form, declared** (D-221). It is the same component — a
+      // static path declares no `:id`, so `ProductEditor` reads the absent id
+      // as the create form (issue #2134: it once read only the id `new`, and
+      // this URL rendered nothing) — and it is a route of its own so that the URL `new-product` advertises
       // is answered by a declaration carrying the code `new-product` names.
       // `<Routes>` ranks a static segment above a parametric one, so the order
       // here is documentation rather than mechanism; it is written first

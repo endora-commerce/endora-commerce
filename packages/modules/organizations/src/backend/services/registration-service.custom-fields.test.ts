@@ -117,6 +117,7 @@ function harness(values?: RegistrationCustomFieldValues, steps: string[] = []) {
   const commandBus = new CommandBus({ em: { fork: () => em } } as unknown as MikroORM, auditLog, new EventBus(), buyerSelfService);
   const commands: CustomerAccountMemberCommandPort = {
     prepareCreate: async (input) => ({
+      customerAccountId: ACCOUNT_ID,
       command: (target) => {
         const command: Command<CustomerAccountRecord> = {
           action: 'customer_account.create',

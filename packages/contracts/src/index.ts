@@ -249,6 +249,7 @@ export * from './policy-points.js';
 // `specs/187-side-table-extensions/` B1 — `include: ['extensions.<moduleId>']` on host read ports.
 export * from './entity-extensions.js';
 export * from './organization-hooks.js';
+export * from './organization-join-requests.js';
 // `specs/188-policy-points/` WP-B — the first commutative point, `organizations.moderation`, and its admin reads.
 export * from './organizations.moderation-policy.js';
 export * from './organization-form.js';

@@ -126,6 +126,8 @@ export const EffectiveFormsResponseSchema = z.object({
     slots: z.array(EffectiveSlotOverrideSchema).optional(),
     /** Absent: no member of a family this form shows has a kind set (D-300.83). Key order. */
     members: z.array(EffectiveMemberSchema).optional(),
+    /** Non-owner modules admitted to contribute behaviours to this form's field set (R-13); absent means none (#2098). */
+    behaviourModules: z.array(z.string()).optional(),
   })),
 });
 ```
@@ -139,6 +141,10 @@ export const EffectiveFormsResponseSchema = z.object({
 - Only forms for which the owner of the form's field set and the module that renders the form are
   effectively present; only overrides of **present** declaring modules (FR-052); a `control` of an
   absent module resolves to `null`.
+- `behaviourModules` (issue #2098): every `deployment` module and every package granted the field
+  set (§4), the owner excluded, in code-point order, with presence applied — an off module is
+  absent (R-14). The admin kit applies a `fieldBehaviours` entry of no other module but on that
+  module's own slot field.
 - Computed per process from the sealed `FormRegistry`, `effectiveState` and the operator layer
   (`FormLayoutOverrideSource` port, operator-form-layout.md §4), memoised per (presence snapshot,
   operator-layer generation); the generation is bumped by `b2b:form-layout:changed` (R-18).
@@ -161,6 +167,15 @@ export const EffectiveFormsResponseSchema = z.object({
   `hidden` puts the wire key into `formLayout`'s `hidden`; `before`/`after` k becomes the anchor
   `{ field: k, position }`, and `section` alone becomes `{ section, position: 'end' }`, with the
   slot's `weight` kept.
+- **A replaced core field (D-300.71 to D-300.73, issue #2080).** The effective forms do not change
+  for a field that a slot projects onto: it is served with its overrides, `hidden: true` in the
+  replacement pattern, and with no new attribute. The projection is a server write, declared on the
+  slot's `fieldSlotHook` (field-slots.md §4.1), not an override kind, and it does not depend on
+  `hidden`: FR-062 stands, and no endpoint reads `hidden` to decide anything. The admin never
+  submits the hidden field; the platform derives it from the slot value in the host Command, before
+  the field-rule check, so the derived value meets the `validation`, `requiredWhen` and
+  `writePermission` served here for that key. A violation on it is reported at the slot's path,
+  the field the operator sees (D-300.74).
 - **Caching (D-300.21).** `Cache-Control: private, no-cache`: the browser stores the response and
   revalidates it against the `ETag` on every request, and no shared cache stores it. The admin-kit
   provider (`packages/admin-kit/src/lib/forms/`) does a plain GET beside `getModulePresence()` and
@@ -195,8 +210,9 @@ export const EffectiveFormsResponseSchema = z.object({
 Input: `fieldSets`, `adminForms`, `formOverrides`, `inputControls` from every composed manifest;
 `ctx.fieldSets` writer registrations and `ctx.fieldFormats` validators from backends; the origin map
 (189 §2); `formOverrideGrants` from the deployment's `divergence.ts`; the dependency closure; the
-permission vocabulary. Refusals are thrown before the first boot hook, each naming module, field set,
-field and remedy:
+permission vocabulary; each module's `errorCodes`, and the slot projections that the sealed
+command-hook registry collected from `fieldSlotHook` entries (field-slots.md §4.1, issue #2080).
+Refusals are thrown before the first boot hook, each naming module, field set, field and remedy:
 
 | Code | When |
 | --- | --- |
@@ -217,6 +233,16 @@ field and remedy:
 | `PackageFormOverrideNotGrantedError` | origin `package`, no grant for that field set (D-300.2) |
 | `InvalidFormOverrideGrantError` | grant `unknown-field-set` / `unknown-module` / `not-a-package` / `package-name-mismatch` / `unused` |
 | `deprecated-target` | warning (log + divergence `deprecated`) for an alias target; refusal one release later |
+| `projection-unknown-field` | a `fieldSlotHook` projection's `key` is not a live key of its `fieldSet` (an alias or a family member included), or its `fieldSet` is not composed (field-slots.md §4.1, D-300.72) |
+| `projection-unknown-slot-key` | `from` is not a key of the slot schema's shape, when the schema is a `ZodObject` (D-300.72) |
+| `projection-never-written` | no action of the hook's `on` is a writer of `fieldSet` that lists `key` in `writes` (D-300.75) |
+| `projection-scoped-writer` | an action of `on` is a `scoped` writer of `fieldSet` that writes `key`: a projection is global only (FR-127) |
+| `projection-writer-not-derivable` | an action of `on` writes `key` and its writer does not register `derivedInput: true` (field-rules.md §2, D-300.73) |
+| `projection-conflict` | two projections, of one module or of two, name one `<fieldSet>.<key>`, whatever their `on` and presence (D-300.76) |
+| `derived-input-rule-check-only` | a `ruleCheckOnly` writer registers `derivedInput: true` (field-rules.md §2) |
+| `projection-code-undeclared` | `mismatchCode` is not in the projecting module's manifest `errorCodes` (D-300.74) |
+| `projection-unlisted-writer` | a writer of `fieldSet` outside `on`, hookable or rule-check-only, writes `key` and is not listed in `unprojected` (D-300.80) |
+| `projection-unprojected-unknown` | an `unprojected` action is no writer of `fieldSet` that writes a projected key, is in `on`, or is listed twice (D-300.80) |
 
 ## §4 Grants (`divergence.ts`)
 
@@ -232,6 +258,15 @@ formOverrideGrants: z.record(
 Semantics are 189 `contracts/module-origin.md` §5 items 1–6, verbatim: a permission, not an origin;
 no carry-over; matched on module id **and** installed package name; `package` only; visible in the
 report; owned by the deployment.
+
+The same grant admits the package's `fieldBehaviours` on that field set (R-13). **An unused grant
+is refused by the static check, not by the boot** (owner ruling of 2026-12-01, issue #2098): a
+grant is unused when no `formOverrides` entry **and** no `fieldBehaviours` entry of the granted
+package targets the field set, and only the admin half reads behaviours, so the boot cannot tell.
+`check:admin-forms` and `endora generate` refuse it as `unused-grant`, judging each deployment
+against its own `divergence.ts`. `FormRegistry.seal` keeps refusing a grant that names an unknown
+field set or module, a module that is not a package, or a different package name
+(`InvalidFormOverrideGrantError`), and no longer has the `unused` reason.
 
 ## §5 Divergence
 

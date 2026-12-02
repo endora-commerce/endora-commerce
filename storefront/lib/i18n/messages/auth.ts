@@ -49,6 +49,15 @@ export const auth = defineMessages({
     'auth.register.country': 'Country',
     'auth.register.ownerLegend': 'Account owner',
     'auth.register.failed': 'Registration failed. Please try again.',
+    // `specs/191-membership-join-requests/` — the join path: the note, the acknowledgement, two refusals.
+    'auth.register.joinRequestNote.label': 'Message to the company (optional)',
+    'auth.register.joinRequestNote.hint':
+      'If your company already has an account with us, we send it your request to join, with this message.',
+    'auth.register.joinRequested.heading': 'Request sent',
+    'auth.register.joinRequested.sent': 'Request sent. Confirm your e-mail address, then sign in to follow your request.',
+    'auth.register.error.joinRequestLimit': 'This company has received too many requests to join today. Try again tomorrow.',
+    'auth.register.error.registrationConflictChanged':
+      'The company with this tax ID has just changed. Check the details and send the form again.',
     // Feature 173 — the company registry lookup on the registration form.
     'auth.register.lookup.button': 'Fetch company data',
     'auth.register.lookup.hint':
@@ -259,6 +268,14 @@ export const auth = defineMessages({
     'auth.register.country': 'Kraj',
     'auth.register.ownerLegend': 'Właściciel konta',
     'auth.register.failed': 'Rejestracja nie powiodła się. Spróbuj ponownie.',
+    'auth.register.joinRequestNote.label': 'Wiadomość do firmy (opcjonalnie)',
+    'auth.register.joinRequestNote.hint':
+      'Jeśli Twoja firma ma już u nas konto, wyślemy jej Twoją prośbę o dołączenie razem z tą wiadomością.',
+    'auth.register.joinRequested.heading': 'Prośba wysłana',
+    'auth.register.joinRequested.sent': 'Prośba wysłana. Potwierdź adres e-mail, a potem zaloguj się, aby śledzić swoją prośbę.',
+    'auth.register.error.joinRequestLimit': 'Ta firma otrzymała dziś zbyt wiele próśb o dołączenie. Spróbuj ponownie jutro.',
+    'auth.register.error.registrationConflictChanged':
+      'Firma z tym NIP-em właśnie się zmieniła. Sprawdź dane i wyślij formularz ponownie.',
     'auth.register.lookup.button': 'Pobierz dane firmy',
     'auth.register.lookup.hint':
       'Wpisz NIP lub unijny numer VAT i wybierz kraj, a uzupełnimy dane firmy z publicznego rejestru. Przed założeniem konta możesz je zmienić.',

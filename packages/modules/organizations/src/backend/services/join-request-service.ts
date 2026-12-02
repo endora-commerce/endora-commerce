@@ -1,0 +1,181 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import {
+  ERROR_CODES,
+  ORGANIZATION_JOIN_REQUEST_OPEN_STATES,
+  isUuidShape,
+  type CustomerAccountReadPort,
+  type JoinRequestPlacementList,
+  type MembershipPort,
+  type OrganizationJoinRequestPort,
+  type OrganizationJoinRequestView,
+} from '@endora-commerce/contracts';
+import type { Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { makeApproveJoinRequestCommand } from '../commands/join-request-approve.command.js';
+import { makeCreateJoinRequestCommand, type CreateJoinRequestDeps } from '../commands/join-request-create.command.js';
+import { joinRequestNotFound, toJoinRequestView, type JoinRequestOutcome } from '../commands/join-request-support.js';
+import {
+  makeEraseJoinRequestTextsCommand,
+  makeExpireJoinRequestCommand,
+  makeRejectJoinRequestCommand,
+  makeSubmitJoinRequestCommand,
+  makeWithdrawJoinRequestCommand,
+} from '../commands/join-request-transitions.command.js';
+import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
+import { joinRequestDeciderOf, type JoinRequestPlacementService } from './join-request-placement.js';
+
+/**
+ * The join requests' server-side surface (`specs/191-membership-join-requests/`
+ * `contracts/join-requests.md` §2, §5, §6): `organizationJoinRequestPort`, the
+ * two subscribers of R-19 and the expiry sweep of R-18. Every write is one
+ * Command on the bus with the ambient actor; no permission is checked here.
+ */
+export const JOIN_REQUEST_EXPIRY_SCOPE_REASON = 'organizations: expire overdue join requests';
+export const JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON = 'organizations: follow a join request’s registrant';
+export const JOIN_REQUEST_EXPIRY_BATCH_SIZE = 200;
+
+export interface JoinRequestServiceDeps extends CreateJoinRequestDeps {
+  readonly emFactory: () => EntityManager;
+  readonly commandBus: () => { run<T>(command: Command<T>): Promise<T> };
+  readonly accounts: () => Pick<CustomerAccountReadPort, 'findById'>;
+  readonly membership: () => Pick<MembershipPort, 'changeCommand'>;
+  readonly placements: JoinRequestPlacementService;
+  readonly batchSize?: number;
+}
+
+export interface JoinRequestExpiryResult {
+  readonly expiredCount: number;
+  readonly skippedCount: number;
+}
+
+export class JoinRequestService implements OrganizationJoinRequestPort {
+  constructor(private readonly deps: JoinRequestServiceDeps) {}
+
+  async #run(command: Command<JoinRequestOutcome>): Promise<OrganizationJoinRequestView> {
+    return (await this.deps.commandBus().run(command)).view;
+  }
+
+  async requestToJoin(input: { customerAccountId: string; organizationId: string; note?: string | null }): Promise<OrganizationJoinRequestView> {
+    const account = isUuidShape(input.customerAccountId) ? await this.deps.accounts().findById(input.customerAccountId) : null;
+    if (!account) throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
+    return this.#run(makeCreateJoinRequestCommand(this.deps, { account, organizationId: input.organizationId, note: input.note ?? null }));
+  }
+
+  async approve(input: {
+    requestId: string;
+    placementOrganizationId?: string;
+    organizationRoleId?: string;
+    expectedVersion?: number;
+  }): Promise<OrganizationJoinRequestView> {
+    return this.#run(makeApproveJoinRequestCommand(this.deps, input));
+  }
+
+  async listPlacements(input: { requestId: string; q?: string; limit?: number }): Promise<JoinRequestPlacementList> {
+    const em = this.deps.emFactory();
+    const request = isUuidShape(input.requestId) ? await em.findOne(OrganizationJoinRequest, { id: input.requestId }) : null;
+    if (!request) throw joinRequestNotFound();
+    return this.deps.placements.list(em, request, joinRequestDeciderOf({ actorAdminUserId: null }), { q: input.q, limit: input.limit });
+  }
+
+  async reject(input: { requestId: string; reason?: string | null; expectedVersion?: number }): Promise<OrganizationJoinRequestView> {
+    return this.#run(makeRejectJoinRequestCommand(input));
+  }
+
+  async withdraw(input: { requestId: string; expectedVersion?: number }): Promise<OrganizationJoinRequestView> {
+    return this.#run(makeWithdrawJoinRequestCommand(input));
+  }
+
+  /**
+   * Research R-11 — the registrant confirmed their address: their request
+   * awaiting confirmation, if any, is submitted and routed. A request decided
+   * meanwhile (withdrawn, expired) is a lost race and is skipped. Runs under a
+   * system scope narrowed to that one account's row: the verification is
+   * anonymous, and the request is the target's record (R-13).
+   */
+  async submitOpenFor(customerAccountId: string): Promise<void> {
+    if (!isUuidShape(customerAccountId)) return;
+    await withSystemScope(JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON, async () => {
+      const row = await this.deps.emFactory().findOne(OrganizationJoinRequest, { customerAccountId, state: 'awaiting_email_confirmation' }, { fields: ['id'] });
+      if (!row) return;
+      try {
+        await this.deps.commandBus().run(makeSubmitJoinRequestCommand(this.deps, { requestId: row.id }));
+      } catch (error) {
+        rethrowIfModuleDisabled(error);
+        if ((error as { code?: unknown }).code !== ERROR_CODES.ORGANIZATION_JOIN_REQUEST_DECIDED) throw error;
+      }
+    });
+  }
+
+  async findOpenForAccount(customerAccountId: string): Promise<OrganizationJoinRequestView | null> {
+    if (!isUuidShape(customerAccountId)) return null;
+    const row = await this.deps.emFactory().findOne(OrganizationJoinRequest, {
+      customerAccountId,
+      state: { $in: [...ORGANIZATION_JOIN_REQUEST_OPEN_STATES] },
+    });
+    return row ? toJoinRequestView(row) : null;
+  }
+
+  // --- subscribers (R-19) ---------------------------------------------------------
+
+  /** `customer_account.anonymized.v1`: the person's free texts go with them. */
+  async onAccountAnonymized(customerAccountId: string): Promise<void> {
+    if (!isUuidShape(customerAccountId)) return;
+    await withSystemScope(JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON, async () => {
+      const rows = await this.deps.emFactory().find(OrganizationJoinRequest, { customerAccountId }, { fields: ['id'] });
+      for (const row of rows) await this.deps.commandBus().run(makeEraseJoinRequestTextsCommand({ requestId: row.id }));
+    });
+  }
+
+  /**
+   * `customer_account.organization_changed.v1` by any path but an approval:
+   * the account's open request is withdrawn, as the system, so it cannot be
+   * approved into a second move (FR-047).
+   */
+  async onAccountMoved(payload: { readonly customerAccountId?: unknown; readonly source?: unknown }): Promise<void> {
+    if (payload.source === 'join_request' || typeof payload.customerAccountId !== 'string') return;
+    const customerAccountId = payload.customerAccountId;
+    await withSystemScope(JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON, async () => {
+      const open = await this.findOpenForAccount(customerAccountId);
+      if (open) await this.deps.commandBus().run(makeWithdrawJoinRequestCommand({ requestId: open.id }));
+    });
+  }
+
+  // --- expiry (R-18) -----------------------------------------------------------------
+
+  /** The `exists` probe, run with no scope before the sweep enters one. */
+  async hasExpirable(now: Date = new Date()): Promise<boolean> {
+    const [row] = await this.deps
+      .emFactory()
+      .execute<Array<{ due: boolean }>>(
+        `select exists (select 1 from "organization_join_requests" where "state" in ('awaiting_email_confirmation', 'pending') and "expires_at" <= ?) as "due"`,
+        [now],
+      );
+    return row?.due === true;
+  }
+
+  /** One batch, for a caller that already entered the system scope; a lost race is skipped. */
+  async sweepInScope(now: Date = new Date()): Promise<JoinRequestExpiryResult> {
+    const due = await this.deps.emFactory().find(
+      OrganizationJoinRequest,
+      { state: { $in: [...ORGANIZATION_JOIN_REQUEST_OPEN_STATES] }, expiresAt: { $lte: now } },
+      { orderBy: { expiresAt: 'asc', id: 'asc' }, limit: this.deps.batchSize ?? JOIN_REQUEST_EXPIRY_BATCH_SIZE, fields: ['id'] },
+    );
+    let expiredCount = 0;
+    let skippedCount = 0;
+    for (const request of due) {
+      try {
+        await this.deps.commandBus().run(makeExpireJoinRequestCommand({ requestId: request.id, now }));
+        expiredCount += 1;
+      } catch (error) {
+        // A request decided or withdrawn since the batch was read: the sweep's
+        // narrow tolerance, never a module's absence.
+        rethrowIfModuleDisabled(error);
+        if ((error as { code?: unknown }).code !== ERROR_CODES.ORGANIZATION_JOIN_REQUEST_DECIDED) throw error;
+        skippedCount += 1;
+      }
+    }
+    return { expiredCount, skippedCount };
+  }
+}

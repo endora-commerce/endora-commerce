@@ -1,8 +1,9 @@
 import type { z } from 'zod';
-import type {
+import {
+  ORGANIZATION_FIELD_SET,
   adminPatchOrganizationRequestSchema,
-  OrganizationUpdateHookData,
-  OrganizationUpdateOutbox,
+  type OrganizationUpdateHookData,
+  type OrganizationUpdateOutbox,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import type { Organization } from '../entities/organization.entity.js';
@@ -52,6 +53,27 @@ export type AdminOrganizationPatch = Omit<
  * wired); when present it validates inside, and its refusal rolls back the
  * whole PATCH — the other columns included.
  */
+/** The keys of the organization field set: what `fieldInput.sent()` may answer. */
+const FIELD_SET_KEYS: ReadonlySet<string> = new Set(ORGANIZATION_FIELD_SET.fields.map((field) => field.key));
+
+/**
+ * `fieldInput.derive`'s parse (`specs/193-admin-form-extensions/` issue #2080,
+ * D-300.73): each derived value is held to the schema the admin PATCH holds
+ * its key to, so a slot projection can write nothing an API caller could not.
+ * A key the PATCH does not carry, or a value its schema refuses, throws.
+ */
+function parseDerived(key: string, value: unknown): unknown {
+  const schema = (adminPatchOrganizationRequestSchema.shape as Readonly<Record<string, z.ZodType>>)[key];
+  if (schema === undefined || !FIELD_SET_KEYS.has(key)) {
+    throw new Error(`[organizations] organization.admin_patch cannot take a derived '${key}': the admin PATCH does not write it.`);
+  }
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(`[organizations] organization.admin_patch refuses the derived '${key}': ${parsed.error.issues.map((issue) => issue.message).join('; ')}`);
+  }
+  return parsed.data;
+}
+
 export function makeAdminPatchOrganizationCommand(input: {
   organizationId: string;
   changes: AdminOrganizationPatch;
@@ -63,6 +85,10 @@ export function makeAdminPatchOrganizationCommand(input: {
   // The names the audit state computes, kept for the hook data: a hook is
   // handed what changed exactly as the entry will name it.
   let changed: { changedFields: string[]; changedCustomFields: string[] } = { changedFields: [], changedCustomFields: [] };
+  // The patch `run` applies: the caller's, plus any value a slot projection
+  // derived into it before `capture` (issue #2080). A copy, so the caller's
+  // object is never written to.
+  const changes: Record<string, unknown> = { ...input.changes };
   return {
     action: 'organization.admin_patch',
     objectType: 'organization',
@@ -71,17 +97,28 @@ export function makeAdminPatchOrganizationCommand(input: {
     ...(input.extensions ? { extensions: input.extensions } : {}),
     hookData: (org): OrganizationUpdateHookData => ({ organization: toOrganizationRecord(org), ...changed }),
     outboxData: (org): OrganizationUpdateOutbox => ({ organizationId: org.id, ...changed }),
+    // `organization.admin_patch` registers `derivedInput` (`hookable-writers.md`
+    // §4 item 6): a slot projection's value enters the patch as if sent.
+    fieldInput: {
+      sent: () => Object.fromEntries(Object.entries(changes).filter(([key, value]) => value !== undefined && FIELD_SET_KEYS.has(key))),
+      derive: (values) => {
+        // command-coverage-ignore: merges a derived value into this Command's own input, before its
+        // `run`; the write and its one audit entry are `organization.admin_patch`'s.
+        const parsed = Object.entries(values).map(([key, value]) => [key, parseDerived(key, value)] as const);
+        for (const [key, value] of parsed) changes[key] = value;
+      },
+    },
     run: async ({ em }) => {
       const org = await loadLiveOrganization(em, input.organizationId);
       input.assertCurrent(org);
       const baseline = organizationPatchBaseline(org);
-      const { changes } = input;
-      if (changes.name !== undefined) org.name = changes.name;
-      if (changes.vatStatus !== undefined) org.vatStatus = changes.vatStatus;
-      if (changes.orderConfirmationEmails !== undefined) org.orderConfirmationEmails = changes.orderConfirmationEmails;
-      if (changes.fulfilmentStrategy !== undefined) org.fulfilmentStrategy = changes.fulfilmentStrategy;
-      if (changes.fulfilmentStrategyWarehouseOrder !== undefined) {
-        org.fulfilmentStrategyWarehouseOrder = changes.fulfilmentStrategyWarehouseOrder;
+      const patch = changes as AdminOrganizationPatch;
+      if (patch.name !== undefined) org.name = patch.name;
+      if (patch.vatStatus !== undefined) org.vatStatus = patch.vatStatus;
+      if (patch.orderConfirmationEmails !== undefined) org.orderConfirmationEmails = patch.orderConfirmationEmails;
+      if (patch.fulfilmentStrategy !== undefined) org.fulfilmentStrategy = patch.fulfilmentStrategy;
+      if (patch.fulfilmentStrategyWarehouseOrder !== undefined) {
+        org.fulfilmentStrategyWarehouseOrder = patch.fulfilmentStrategyWarehouseOrder;
       }
       if (input.mergeCustomFieldValues) await applyCustomFieldMerge(org, input.mergeCustomFieldValues);
       await em.flush();

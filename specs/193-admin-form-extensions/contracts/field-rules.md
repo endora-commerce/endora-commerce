@@ -55,6 +55,11 @@ fieldSets(entries: readonly {
     };
     /** Keys this writer can change; a field missing from every writer's list is not writable here. */
     readonly writes: readonly string[];
+    /**
+     * Issue #2080, D-300.73: the Command implements `fieldInput`, so a slot projection may derive
+     * a `writes` key into its input before `run`. Hookable writers only.
+     */
+    readonly derivedInput?: true;
   }[];
   /**
    * D-300.54 (constitution 4.7.0 XV): the owner's erasures of the entity, never writers.
@@ -159,9 +164,21 @@ fieldSets(entries: readonly {
   checks each against the merged tightenings, with the same `violationsOf` as §5. A tightening that
   rejects one is refused with `rule-excludes-system-value`, naming the module, the field and the
   value (D-300.31).
+- **`derivedInput` (issue #2080, D-300.73).** A writer that registers `derivedInput: true` admits a
+  slot projection (field-slots.md §4.1) onto the keys it `writes`. Its Command implements
+  `fieldInput` (`hookable-writers.md` §4 item 6). The flag is the owner's consent, per writer: the
+  seal refuses a projection on an action whose writer writes the key without it
+  (`projection-writer-not-derivable`), and refuses the flag on a `ruleCheckOnly` writer
+  (`derived-input-rule-check-only`), which carries no `extensions`. It is not an override kind: a
+  derived value is held to everything a sent value is, so it writes nothing an API caller could not.
 - Test helpers (`@endora-commerce/test-kit`): `expectFieldSetMatchesSchemas(set, { create, update })`
-  and `expectFieldSetWriters(set, commandsByAction)` — the latter runs each writer's Command in a
-  fixture and asserts the projection covers `writes`.
+  and `expectFieldSetWriters(set, commandsByAction)` — the latter projects each writer's Command's
+  hook data, for a result the case gives, and asserts the projection covers `writes`. It is
+  synchronous and never calls `run`. For a `derivedInput` writer the case also gives
+  `derived: { sent, refuses }`, and the helper asserts that the Command has `fieldInput`, that
+  `sent()` answers `derived.sent` (no key omitted, none outside the field set), and, last, that
+  `derive(derived.refuses)` throws (issue #2080). That a derived value reaches the projection's
+  `after` and `changed` needs `run`: the owner's Command test proves it (D-300.79).
 
 ## §3 Conditions
 
@@ -191,7 +208,10 @@ export interface AdminFieldBehaviour {
 }
 ```
 
-Requires `behaviour` in the target's `accepts` (own slot fields always accept it). `derive` writes
+Requires `behaviour` in the target's `accepts` (own slot fields always accept it), and a
+contributor the R-13 trust table admits. `check:admin-forms` and `endora generate` refuse any other
+behaviour (`behaviour-not-accepted`, `foreign-behaviour`, `behaviour-not-granted`), and the admin
+kit ignores it without loading its chunk (issue #2098). `derive` writes
 the target only while the operator has not edited it in this form session; the server never runs it.
 On an edit form it writes the target only while at least one of its `from` fields differs from its
 loaded value. When none does, and the operator has not edited the target, the target returns to its
@@ -200,14 +220,18 @@ field leaves the target as stored (D-300.20).
 A `derive` that targets a field is what clears `check:admin-forms`' `required-not-fillable` for a
 read-only field (D-300.12). The check cannot tell a `derive` from a `mask`, because both are behind
 the lazy factory, so it accepts any `fieldBehaviours` entry of the module that sets `readOnly`,
-targeting the field on that form. A mask on a read-only field does nothing, so in practice the entry
-is a derivation. A derived read-only field is submitted (field-slots.md §3).
+targeting the field on that form. Only an entry that passes both rules above counts. A mask on a
+read-only field does nothing, so in practice the entry is a derivation. A derived read-only field is submitted (field-slots.md §3).
 
 ## §5 The field-rule check (platform, per writer)
 
 Registered by `FormRegistry.seal` for every writer, as the first `beforeCommit` entry of that
 action, exempt from 176's ordering; for a `ruleCheckOnly` writer the bus runs it at the same
-position (after `run`, before commit) although the action admits no module hook. For a scoped
+position (after `run`, before commit) although the action admits no module hook. Where a slot
+projection is present on the action (field-slots.md §4.1, issue #2080), its agreement check runs
+immediately before this check, and the projection step ran before `capture`. The check therefore
+sees a derived core value in the hook data like any written one, and needs no step of its own for
+it. For a scoped
 writer, steps 3–4 run per projected scope, and `required` is evaluated for the global scope only
 (FR-124). For a Command:
 
@@ -243,6 +267,13 @@ details: [{ path: 'emails', code: 'required' | 'too_short' | 'too_long' | 'below
           | 'not_an_option' | 'pattern' | 'format', params?: { limit?: number; format?: string },
           message: string /* request language; messageKey if declared */ }]
 ```
+
+**A derived key's path (issue #2080, D-300.74).** The bus hands the check
+`projected: ReadonlyMap<string, string>`, from each core key derived on this Command to its slot's
+path `extensions.<moduleId>.<from>`. A `422` or `403` entry on such a key carries that path as
+`path`, and the core key as `projectedOnto` (optional on `FieldRuleViolationDetail` and
+`FieldWriteForbiddenDetail`, additive). The operator sees the slot, not the hidden field. A key the
+caller sent and the projection did not derive keeps its own path.
 
 `FIELD_RULE_CODES` is that `code` union (additive-only). Error codes `FIELD_RULE_VIOLATION`,
 `FIELD_WRITE_FORBIDDEN`, `FIELD_SLOT_INPUT_INVALID` are declared by `_lifecycle`, translated under

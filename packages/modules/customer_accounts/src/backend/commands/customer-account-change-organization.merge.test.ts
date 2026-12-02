@@ -80,6 +80,11 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
           state: options.mergeState ?? 'running',
         }) as RecordMergeRecord,
     }),
+    personalOrganizations: () => ({
+      provisionFor: async () => {
+        throw new Error('a merge provisions nothing');
+      },
+    }),
     toRecord: async (row) => ({ id: row.id, organizationId: row.organizationId }) as unknown as CustomerAccountRecord,
   };
   const ctx = { em, actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null } } as unknown as CommandContext;

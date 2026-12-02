@@ -1444,11 +1444,21 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
         );
       }
       // Rebuilt rather than spread, so nothing an entry carries besides the four
-      // fields — a `moduleId` in particular — reaches the registry.
+      // fields — a `moduleId` in particular — reaches the registry. The one
+      // exception is the slot projection `fieldSlotHook` stamps on a
+      // `beforeCommit` entry (issue #2080), which the form registry's seal
+      // judges.
       commandHookRegistry.register(
         module.id,
         (entries as readonly CommandHookEntry[]).map(
-          (entry) => ({ id: entry.id, on: entry.on, phase: entry.phase, handler: entry.handler }) as CommandHookEntry,
+          (entry) =>
+            ({
+              id: entry.id,
+              on: entry.on,
+              phase: entry.phase,
+              handler: entry.handler,
+              ...(entry.phase === 'beforeCommit' && entry.slotProjection !== undefined ? { slotProjection: entry.slotProjection } : {}),
+            }) as CommandHookEntry,
         ),
       );
     },

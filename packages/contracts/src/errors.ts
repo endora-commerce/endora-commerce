@@ -250,6 +250,20 @@ export const ERROR_CODES = {
 
   // Organizations / customer accounts
   ORGANIZATION_TAX_ID_EXISTS: 'ORGANIZATION_TAX_ID_EXISTS',
+  // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
+  // 429 — the target's daily limit of join requests is reached.
+  ORGANIZATION_JOIN_REQUEST_LIMIT: 'ORGANIZATION_JOIN_REQUEST_LIMIT',
+  // 409 — the account already has an open join request.
+  ORGANIZATION_JOIN_REQUEST_OPEN: 'ORGANIZATION_JOIN_REQUEST_OPEN',
+  // 409 — the request is not in a state the action accepts, or its version moved.
+  ORGANIZATION_JOIN_REQUEST_DECIDED: 'ORGANIZATION_JOIN_REQUEST_DECIDED',
+  // 409 — `details[0].issue` = `target_not_active` | `placement_not_active` |
+  // `account_unavailable` | `account_moved`.
+  ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE: 'ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE',
+  // 409 — the company a registration's tax ID named changed between the
+  // registration's pre-check and its write (research R-10); the retry follows
+  // whichever branch is right now.
+  REGISTRATION_CONFLICT_CHANGED: 'REGISTRATION_CONFLICT_CHANGED',
   // `specs/177-tax-id-scope/` — switching the tax-ID scope to `global` while a
   // tax ID is on more than one organization (409, `details.code = 'shared_tax_ids'`).
   ORGANIZATION_TAX_ID_SCOPE_DUPLICATES: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES',
@@ -911,6 +925,12 @@ export const ERROR_CODES = {
   COMMAND_EXTENSION_UNCLAIMED: 'COMMAND_EXTENSION_UNCLAIMED',
   COMMAND_HOOK_CYCLE: 'COMMAND_HOOK_CYCLE',
   COMMAND_HOOK_DATA_MISSING: 'COMMAND_HOOK_DATA_MISSING',
+  /**
+   * 500 — a present slot projection reached a Command that does not implement
+   * `fieldInput` (`specs/193-admin-form-extensions/` issue #2080, D-300.73): an
+   * owner defect, held earlier by the seal and the owner's writer test. Nothing was written.
+   */
+  COMMAND_FIELD_INPUT_MISSING: 'COMMAND_FIELD_INPUT_MISSING',
   /** A retry of a command outbox row that is not dead (176 P4): only a failed delivery can be retried. */
   COMMAND_OUTBOX_NOT_DEAD: 'COMMAND_OUTBOX_NOT_DEAD',
 
@@ -961,6 +981,13 @@ export const ERROR_CODES = {
   FIELD_WRITE_FORBIDDEN: 'FIELD_WRITE_FORBIDDEN',
   /** 422 — a slot field's value under `extensions.<moduleId>` is invalid; `details: FieldSlotInputInvalidDetail[]`. */
   FIELD_SLOT_INPUT_INVALID: 'FIELD_SLOT_INPUT_INVALID',
+  /**
+   * 500 — the owner's `fieldInput.derive` refused a value a slot projection
+   * derived (issue #2080, D-300.73): the slot module's `project` produced a value
+   * outside core's contract. The message names the module, the hook and the core
+   * key, never the value. Nothing was written.
+   */
+  FIELD_PROJECTION_INVALID: 'FIELD_PROJECTION_INVALID',
 
   // Module Lifecycle (feature 073 — operator activation)
   /** No manifest and no registry row answer to this module id. */

@@ -2,21 +2,21 @@
 // `specs/191-membership-join-requests/contracts/membership-port.md`, with the
 // `merge` mode of `specs/192-organization-merge/contracts/membership-merge-mode.md`.
 //
-// **Published in part.** This is what `specs/192-organization-merge/` (T068 –
-// T070) needs and implements: the move (`changeOrganization`, and the same
-// Command for a caller that runs it itself, `changeCommand`), in the modes
-// `move` and `merge`. 191 WP-1 (#1831) adds `detachToPersonal`, the
-// `detach_to_personal` mode and the deprecations of its §5 to this same
-// surface; nothing here has to be replaced for that, only widened.
+// `specs/192-organization-merge/` (T068 – T070) published the move
+// (`changeOrganization`, `changeCommand`) in the modes `move` and `merge`;
+// 191 WP-1 (#1831) widened the same surface with `detachToPersonal` and the
+// mode `detach_to_personal`.
 
-import { z } from 'zod';
+import type { z } from 'zod';
+import { aggregateCommandSourceSchema } from './aggregate-ports.js';
 import type { CustomerAccountRecord } from './customer-accounts.js';
 
 /**
- * A code, never prose: who or what asked for the move (191 research R-7). The
- * shape of `specs/186-aggregate-ports/`' caller source.
+ * A code, never prose: who or what asked for the move (191 research R-7). It
+ * **is** `specs/186-aggregate-ports/`' caller source schema — one regex, so an
+ * integration's module id fits both.
  */
-export const membershipChangeSourceSchema = z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/);
+export const membershipChangeSourceSchema = aggregateCommandSourceSchema;
 export type MembershipChangeSource = z.infer<typeof membershipChangeSourceSchema>;
 
 /** Core writes these; a deployment may write its own code. */
@@ -26,12 +26,17 @@ export const MEMBERSHIP_CHANGE_SOURCES = {
   integration: 'integration',
   /** An Organization merge moving the loser's members (`specs/192-organization-merge/`). */
   recordMerge: 'record_merge',
+  /**
+   * `organizations` re-binding an account written before D-178 whose
+   * Organization row is missing to its own personal Organization (191
+   * `contracts/membership-port.md` §5).
+   */
+  personalOrganizationRepair: 'personal_organization_repair',
 } as const;
 
 /**
- * The kind of move. `detach_to_personal` is 191's and is not produced until
- * #1831 lands it; a consumer switching on the mode treats a value it does not
- * know as a `move`.
+ * The kind of move. A consumer switching on the mode treats a value it does
+ * not know as a `move`.
  */
 export type MembershipChangeMode = 'move' | 'detach_to_personal' | 'merge';
 
@@ -54,6 +59,21 @@ export interface MembershipChangeInput {
    */
   readonly merge?: { readonly mergeId: string; readonly fromOrganizationId: string };
 }
+
+/**
+ * The D-178 detach (191 `contracts/membership-port.md` §2): the account moves to
+ * its **own** personal Organization, provisioned if it has never existed, as
+ * that Organization's *Administrator* (owner ruling PR-3 of spec 170).
+ */
+export interface MembershipDetachInput {
+  readonly customerAccountId: string;
+  readonly source: MembershipChangeSource;
+  /** Extension input for hook modules, keyed by module id (spec 176 FR-018). */
+  readonly extensions?: Readonly<Record<string, unknown>>;
+}
+
+/** What {@link MembershipPort.changeCommand} builds the detach from. */
+export type MembershipDetachCommandInput = MembershipDetachInput & { readonly mode: 'detach_to_personal' };
 
 export interface MembershipChangeResult {
   readonly customerAccount: CustomerAccountRecord;
@@ -93,14 +113,21 @@ export interface MembershipChangeCommand {
  * target), `409 ORG_OWNER_DEPLETION` (the last active administrator leaving a
  * company — never in the mode `merge`, whose source is archived rather than
  * depleted), `409 RECORD_MERGE_IN_PROGRESS` (`merge` outside its merge), and
- * whatever a `beforeCommit` hook vetoes with.
+ * whatever a `beforeCommit` hook vetoes with. A blocked account may be moved.
  *
  * Owner off: `customer_accounts` is non-deactivatable; the gate is never closed.
  */
 export interface MembershipPort {
   changeOrganization(input: MembershipChangeInput): Promise<MembershipChangeResult>;
-  /** The same move as a Command, for a caller that runs it as a child on its own transaction. */
-  changeCommand(input: MembershipChangeInput): MembershipChangeCommand;
+  /**
+   * The D-178 detach: to the account's own personal Organization, as its
+   * *Administrator*, provisioned if absent — one Command, one entry, in the
+   * mode `detach_to_personal`. An account already there is answered
+   * `changed: false`.
+   */
+  detachToPersonal(input: MembershipDetachInput): Promise<MembershipChangeResult>;
+  /** The same move or detach as a Command, for a caller that runs it as a child on its own transaction. */
+  changeCommand(input: MembershipChangeInput | MembershipDetachCommandInput): MembershipChangeCommand;
 }
 
 // --- hookable action, outbox, event (191 §4) ------------------------------------

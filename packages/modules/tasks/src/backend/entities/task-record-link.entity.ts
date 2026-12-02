@@ -22,6 +22,7 @@ export class TaskRecordLink {
   @Property({ type: 'uuid' })
   taskId!: string;
 
+  // merge-participation: no-host-reference — names an opportunity, an order or a quote request (`TaskLinkKind`), never an Organization or a Project
   @Property({ type: 'string', length: 32 })
   recordKind!: TaskLinkKind;
 
