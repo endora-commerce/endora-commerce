@@ -873,7 +873,10 @@ layer.
   `code: 'FIELD_RULE_VIOLATION'` and, where a cell maps to the path, the CSV `column`, as an
   additive optional `details` on `BulkImportRowError`. It is not listed in `fieldErrors`, which
   reports a refused cell whose row still applied; a rule refusal writes nothing for the row
-  (SC-002, US scenario 4; R-36).
+  (SC-002, US scenario 4; R-36). A dry run does not hold field rules: `importProducts` with
+  `dryRun` plans the rows (`planScopedImport`) without running the Command, so the field-rule check,
+  a `beforeCommit` hook, never runs and *Check file* passes a row the real import refuses. This is a
+  known limit, not part of this ruling.
 
 ## User Scenarios & Testing *(mandatory)*
 
