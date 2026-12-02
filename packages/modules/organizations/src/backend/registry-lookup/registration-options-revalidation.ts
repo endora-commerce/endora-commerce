@@ -15,6 +15,8 @@ export const REGISTRATION_OPTIONS_CACHE_TAG = 'organizations:registration-option
 const REVALIDATING_CODES: ReadonlySet<string> = new Set([
   'organizations.registration.registry_lookup_enabled',
   'organizations.registration.gus_credentials',
+  // `specs/191-membership-join-requests/` FR-091 — the answer's `joinRequestsOffered`.
+  'organizations.registration.conflict_policy',
 ]);
 
 export function registrationOptionsRevalidation(revalidator: {

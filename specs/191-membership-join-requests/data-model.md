@@ -23,7 +23,7 @@ Entity `OrganizationJoinRequest`, `packages/modules/organizations/src/backend/en
 | `sales_channel_id` | uuid | yes | the channel registered on (the notices' language and links) |
 | `language` | varchar(8) | no | the registrant's language at creation (fallback for notices) |
 | `decided_at` | timestamptz | yes | set by approve / reject / withdraw / expire |
-| `decided_by_kind` | varchar(16) | yes | `organization_administrator` \| `operator` \| `registrant` \| `system` |
+| `decided_by_kind` | varchar(32) | yes | `organization_administrator` \| `operator` \| `registrant` \| `system` |
 | `decided_by_id` | uuid | yes | the deciding customer account or admin user; `null` for `system` |
 | `rejection_reason` | varchar(500) | yes | free text; erased on anonymisation |
 | `placement_organization_id` | uuid | yes | the Organization the person was placed in on approval: the target or one of its branches (OR-12, research R-27 – R-31); FK → `organizations(id)`; **not** a tenant anchor — the request stays the target's record; `null` until approved |
@@ -100,6 +100,7 @@ caller's `expectedVersion`, and bumps `version`.
 | `organizations.join_requests.decided_by` | string | `organization_administrators` | `organization_administrators` \| `operator` |
 | `organizations.join_requests.expiry_days` | integer | `14` | 1–90 |
 | `organizations.join_requests.daily_limit_per_organization` | integer | `20` | 1–1000 |
+| `organizations.join_requests.time_zone` | string | `Europe/Warsaw` | an IANA zone the runtime knows (`isIanaTimeZone`; refused on write by a settings validator, an unknown stored value reads as the default) — whose midnight starts the daily limit's day (research R-15, FR-081) |
 
 None holds a secret. Each has `name` / `description` in the manifest and `settings.<code>.*` labels
 in the module bundle (en + pl). The storefront registration options are revalidated when

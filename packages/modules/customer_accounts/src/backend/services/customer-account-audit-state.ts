@@ -49,8 +49,14 @@ export const CUSTOMER_ACCOUNT_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'customerGroupId',
   'via',
   // Issue #652 — where a preferred-language write came from (`self_service` /
-  // `sign_in`), a code; the language itself is never recorded.
+  // `sign_in`), a code; the language itself is never recorded. Also the
+  // membership move's caller code (`specs/191-membership-join-requests/` R-7).
   'source',
+  // `customer_account.organization.change` — the kind of move, a code
+  // (`move` | `detach_to_personal` | `merge`), and in a merge the merge's id
+  // (`specs/191-membership-join-requests/` data-model §6, spec 192 R-5).
+  'mode',
+  'mergeId',
   'anonymizedAt',
   'customFieldKeys',
   'hadBlockReason',
@@ -94,8 +100,9 @@ export function changedKeys(
 }
 
 /**
- * A move between Organizations — `customer_account.organization_assigned`,
- * `.organization_unassigned`, `.attach_organization`: the role by id on each
+ * A move between Organizations — `customer_account.organization.change`
+ * (and, before 0.114.0, `.organization_assigned` / `.organization_unassigned`),
+ * `.attach_organization`: the role by id on each
  * side, and the names of what changed. Never the Organization ids.
  */
 export function organizationMoveAuditState(

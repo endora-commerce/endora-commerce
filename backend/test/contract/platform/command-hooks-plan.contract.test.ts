@@ -73,6 +73,13 @@ describe('GET /api/v1/admin/command-hooks (176 T037)', () => {
       'organization.admin_patch',
       'organization.convert_to_company',
       'organization.create',
+      // `specs/191-membership-join-requests/` — the join-request Commands are hookable.
+      'organization.join_request.approve',
+      'organization.join_request.create',
+      'organization.join_request.expire',
+      'organization.join_request.reject',
+      'organization.join_request.submit',
+      'organization.join_request.withdraw',
       // `specs/192-organization-merge/` T035 — the merge start is hookable (FR-061).
       'organization.merge.start',
       'organization.register',

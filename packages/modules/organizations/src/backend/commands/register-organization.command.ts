@@ -99,7 +99,9 @@ export interface RegisterOrganizationResult {
   verificationToken: string;
 }
 
-const TOKEN_TTL_HOURS = 48;
+/** How long a registration's e-mail verification token is valid; the join path's too (191 R-10). */
+export const EMAIL_VERIFICATION_TOKEN_TTL_HOURS = 48;
+const TOKEN_TTL_HOURS = EMAIL_VERIFICATION_TOKEN_TTL_HOURS;
 
 export function makeRegisterOrganizationCommand(
   deps: RegisterOrganizationCommandDeps,

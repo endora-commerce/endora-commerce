@@ -35,6 +35,12 @@ export interface RegistryLookupRouteDeps {
   /** `organizations.registration.registry_lookup_enabled`, fail-closed (off on any error). */
   isEnabled: () => Promise<boolean>;
   lookupService: () => Pick<RegistryLookupService, 'lookup'>;
+  /**
+   * `specs/191-membership-join-requests/` FR-091 — whether
+   * `organizations.registration.conflict_policy` is `join_request`, so the
+   * storefront offers the note field. Absent: `false`.
+   */
+  joinRequestsOffered?: () => Promise<boolean>;
 }
 
 export const REGISTRATION_OPTIONS_PATH = '/api/v1/organizations/registration-options';
@@ -76,6 +82,10 @@ export async function registerRegistryLookupRoutes(
           enabled,
           countries: enabled ? REGISTRY_LOOKUP_COUNTRIES.map(registryLookupCountryForPicker) : [],
         },
+        // `specs/191-membership-join-requests/` FR-091 — the setting, not the
+        // point's evaluation: a channel's participant may still refuse, and the
+        // registrant then gets today's answer.
+        joinRequestsOffered: (await deps.joinRequestsOffered?.()) ?? false,
       },
     };
   });

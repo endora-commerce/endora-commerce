@@ -361,7 +361,7 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
       throw error;
     }
     palette = await instancePaletteCoverage(root, scan.packages);
-    adminForms = await instanceAdminForms(root, scan.packages);
+    adminForms = await instanceAdminForms(root, scan.packages, firstPartyModulePairs(options));
     artefacts.push(
       {
         path: adminRegistryOutputPathIn(root),
@@ -569,7 +569,7 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
     declared: release.declared,
     unlisted: release.unlisted,
     releaseIndexError: release.releaseIndexError,
-    packageAdmit: packageAdmitFindings(scan, options),
+    packageAdmit: packageAdmitFindings(scan, firstPartyModulePairs(options)),
     palette,
     adminForms,
     dryRun: options.dryRun === true,
@@ -577,8 +577,7 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
 }
 
 /**
- * The installed packages whose manifest declares `admit` command middleware
- * and that are not a first-party module package of this release
+ * This release's first-party module packages, as `<package name>\0<module id>`
  * (`specs/189-command-middleware/contracts/module-origin.md` §2): the package's
  * own name **and** its module id must be one entry of this CLI's release index,
  * the same pair the platform's generated first-party list holds. An index this
@@ -586,10 +585,7 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
  * question from the platform's own list, and a refusal here is never weaker
  * than that one.
  */
-function packageAdmitFindings(
-  scan: ReturnType<typeof scanInstalledModulePackages>,
-  options: GenerateOptions,
-): PackageAdmitFinding[] {
+function firstPartyModulePairs(options: GenerateOptions): ReadonlySet<string> {
   let index: ReleaseIndex | null = null;
   try {
     const file = options.releaseIndexFile ?? ownReleaseIndexPath();
@@ -597,9 +593,18 @@ function packageAdmitFindings(
   } catch {
     index = null;
   }
-  const firstParty = new Set(
-    (index?.packages ?? []).map((entry) => `${entry.name}\0${entry.moduleId ?? ''}`),
-  );
+  return new Set((index?.packages ?? []).map((entry) => `${entry.name}\0${entry.moduleId ?? ''}`));
+}
+
+/**
+ * The installed packages whose manifest declares `admit` command middleware
+ * and that are not a first-party module package of this release
+ * ({@link firstPartyModulePairs}).
+ */
+function packageAdmitFindings(
+  scan: ReturnType<typeof scanInstalledModulePackages>,
+  firstParty: ReadonlySet<string>,
+): PackageAdmitFinding[] {
   const findings: PackageAdmitFinding[] = [];
   for (const pkg of scan.packages) {
     const target = pkg.exports.get('.');

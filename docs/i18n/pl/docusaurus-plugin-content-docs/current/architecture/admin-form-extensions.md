@@ -54,10 +54,11 @@ tego, co przyjmuje każde pole, podaje tam `accepts`.
 
 Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
 
-- **Edytor produktu przechodzi na mechanizm sekcja po sekcji.** Dziś przez zadeklarowany formularz
-  renderuje się tylko sekcja *Treść* (nazwa, klucz URL, opis). *Dostępność*, *Tożsamość*,
-  *Kategorie*, *Multimedia i pliki* oraz *Atrybuty* przejdą każde w osobnej zmianie; dopóki sekcja nie przejdzie,
-  nadpisanie jednego z jej pól nie ma w edytorze widocznego skutku.
+- **Reguły serwera dla atrybutów produktu.** Każda sekcja edytora produktu renderuje się przez
+  zadeklarowany formularz, także *Atrybuty*, więc etykieta, tekst pomocy i pozycja jednego atrybutu
+  działają tam ([Elementy rodziny](#family-members)). Zaostrzonej reguły dla jednego atrybutu jeszcze
+  nie ma: rodzina atrybutów przyjmuje tylko rodzaje prezentacyjne, dopóki nie pojawi się ona w
+  osobnej zmianie.
 - **Kilka formatów i wzorców na jednym polu.** Gdy dwa moduły zaostrzają jedno pole, serwer egzekwuje
   każdy wzorzec i każdy format, ale wstępna kontrola formularza panelu czyta jeden połączony wzorzec
   i tylko pierwszy format. Podawanie ich jako list oraz pole manifestu `ruleCheckActions` są w
@@ -316,6 +317,34 @@ pozostałych polach.
 **Po wyłączeniu** nadpisań twojego modułu nie ma: formularz renderuje pole rdzenia, a serwer
 egzekwuje tylko regułę rdzenia.
 
+### Elementy rodziny {#family-members}
+
+Rodzina to jeden klucz, który oznacza wartości nieznane właścicielowi z góry: atrybuty produktu to
+`product.attributeValues.*`, a jeden atrybut jest **elementem** rodziny,
+`product.attributeValues.color`. Element to dane — atrybut istnieje, bo ktoś go zdefiniował — więc
+nadpisanie elementu ocenia się według `accepts` jego rodziny, nigdy według listy elementów. Kompozycja
+nie sprawdza, czy element istnieje.
+
+- **Gdzie działa.** Bez `forms` nadpisanie elementu działa w każdym formularzu, który pokazuje jego
+  rodzinę, tak jak nadpisanie zadeklarowanego klucza działa w każdym formularzu, który pokazuje ten
+  klucz.
+- **Etykieta i pomoc** zastępują własne teksty elementu (w edytorze produktu: nazwę atrybutu).
+  Etykieta i pomoc samej rodziny to nagłówek i opis całej grupy. Nie są przenoszone na jej elementy.
+- **Pozycja** przenosi element przed inny element tej samej rodziny albo za niego, i nigdzie
+  indziej. Kompozycja odrzuca pozycję elementu, która wskazuje sekcję (`unknown-section`),
+  zadeklarowany klucz, element innej rodziny albo sam element (`unknown-field`), i nadal odrzuca
+  zadeklarowany klucz umieszczony obok elementu.
+- **Co dostaje formularz.** `GET /api/v1/admin/effective-forms` podaje element na liście `members`
+  formularza, obok `fields`, z warstwą obowiązującą dla jego etykiety, pomocy i pozycji. Formularz
+  bez nadpisania elementu nie ma listy `members`, więc jego odpowiedź i jej `ETag` się nie zmieniają.
+  Panel administracyjny ustawia pokazywane elementy tą samą funkcją układu co każdy formularz
+  (`declaredFamilyMembers` w `@endora-commerce/admin-kit/lib`) i pomija pozycję, której kotwicy nie
+  pokazuje.
+- **Element, który już nie istnieje.** Edytor produktu nic nie pokazuje dla elementu, którego produkt
+  nie ma. Gdy atrybut w ogóle już nie istnieje, powiadomienie zakładki *Atrybuty* go wymienia, a
+  także wymienia element, który zostaje na swoim miejscu, bo atrybut, obok którego go umieszczono,
+  już nie istnieje.
+
 ## Podmiana kontrolki wejściowej {#input-controls}
 
 Kontrolki platformy to `platform.text`, `textarea`, `email`, `tel`, `url`, `number`, `integer`,
@@ -353,9 +382,12 @@ któreś z pól źródłowych różni się od wczytanej wartości, więc otwarci
 zapisanej wartości. Pole tylko do odczytu, które wyprowadza zachowanie tego samego modułu, jest
 wysyłane z wartością wyprowadzoną.
 
-Wiersz zachowań w tabeli ([Kto może co zrobić](#trust)) nie jest jeszcze sprawdzany żadnym
-narzędziem: admin-kit nakłada zachowanie włączonego modułu na każde pole zestawu, niezależnie od
-`accepts` i pochodzenia modułu. Przestrzegania tabeli pilnuje przegląd kodu.
+Zachowanie musi też trzymać się wiersza zachowań w tabeli ([Kto może co zrobić](#trust)), a jego
+pole docelowe musi akceptować `behaviour`. Własne pole slotu modułu zawsze je akceptuje.
+`check:admin-forms` i `endora generate` odrzucają zachowanie, które łamie którąś z tych reguł:
+`foreign-behaviour`, `behaviour-not-granted` albo `behaviour-not-accepted`. Admin-kit pomija takie
+zachowanie w czasie działania i nigdy go nie wczytuje. W trybie deweloperskim zapisuje też
+ostrzeżenie.
 
 ## Co egzekwuje serwer {#server-enforcement}
 
@@ -665,9 +697,12 @@ formOverrideGrants: {
 ```
 
 Zgoda jest uprawnieniem tylko dla tego zestawu pól, dopasowanym po identyfikatorze modułu **i**
-nazwie zainstalowanego pakietu. Nigdy nie zmienia pochodzenia pakietu i jest odrzucana, gdy wskazuje
-zestaw pól albo moduł, którego nie ma, moduł, który nie jest pakietem, inną nazwę pakietu albo zgodę,
-z której nic nie korzysta (`InvalidFormOverrideGrantError`).
+nazwie zainstalowanego pakietu. Ta sama zgoda dopuszcza zachowania pakietu na tym zestawie pól.
+Nigdy nie zmienia pochodzenia pakietu. Start odrzuca zgodę, która wskazuje zestaw pól albo moduł,
+którego nie ma, moduł, który nie jest pakietem, albo inną nazwę pakietu
+(`InvalidFormOverrideGrantError`). `check:admin-forms` i `endora generate` odrzucają zgodę, z której
+nie korzysta żadne nadpisanie ani żadne zachowanie pakietu (`unused-grant`). Start nie widzi
+zachowań, więc nie odrzuca już nieużywanej zgody.
 
 ## Uprawnienia {#permissions}
 
@@ -746,6 +781,11 @@ kodem wdrożenia. Jak operator korzysta z ekranu, opisuje strona
   stosowany i figuruje jako *Już nieakceptowane*.
 - **Pola slotów** przyjmują od operatora etykietę, pomoc, pozycję i ukrycie, stosowane tylko w
   języku czytelnika.
+- **Elementy rodziny** (`attributeValues.color`) przyjmują to, co przyjmuje ich rodzina, a pozycję
+  tylko przed innym elementem tej samej rodziny albo za nim ([Elementy rodziny](#family-members)).
+  Pole slotu można umieścić obok elementu. Gdy właściciel zestawu pól odczytuje, które elementy
+  istnieją, ekran pokazuje wiersz elementu, który już nie istnieje, jako *Osierocone*, a wiersz
+  umieszczony obok takiego elementu z powiadomieniem, że jego pozycja nie jest stosowana.
 - **Każdy zapis, przywrócenie i cofnięcie to jedno audytowane polecenie** — `custom_fields.form_layout.set`,
   `.reset` i `.undo` — rejestrujące wartości każdego zmienionego wiersza przed zmianą i po niej. `set`
   i `reset` zapisują swój stan do cofnięcia w wierszu operacji należącym do `custom_fields`,
@@ -778,7 +818,8 @@ platformy: układ formularza jest taki sam dla każdej organizacji. Trasy:
 **Rozszerzenia formularzy** (`/platform/form-extensions`, *Platforma → Rozszerzenia formularzy* w
 pasku bocznym albo *Rozszerzenia formularzy* w palecie poleceń) to raport tylko do odczytu dla
 administratora z uprawnieniem `platform.modules.read`. Wymienia każdy zadeklarowany formularz z jego
-polami, nadpisaniami deklarowanymi przez moduły i wdrożenie oraz polami slotów. Wyłączone moduły
+polami, nadpisaniami deklarowanymi przez moduły i wdrożenie, nadpisaniami każdego elementu rodziny pod
+jego rodziną oraz polami slotów. Wyłączone moduły
 pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
 Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
 a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —

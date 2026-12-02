@@ -72,6 +72,13 @@ export interface MembersDeps {
    * token. The contract test reads it via `_test/latest-invitation-token`.
    */
   latestInvitationToken?: { value: string | null };
+  /**
+   * `specs/191-membership-join-requests/` WP-5 — the company's pending join
+   * requests routed to its administrators, answered beside the members so the
+   * screen shows its *Join requests* tab without a second call. Absent, the
+   * field is omitted.
+   */
+  pendingJoinRequestCount?: (organizationId: string) => Promise<number>;
 }
 
 /**
@@ -102,7 +109,10 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
       const ctx = resolveCustomerContext(request);
       const lang = await language(request);
       const members = await roleService.listMembers(ctx.organizationId);
-      return { data: await Promise.all(members.map((member) => memberView(member, lang))) };
+      const data = await Promise.all(members.map((member) => memberView(member, lang)));
+      return deps.pendingJoinRequestCount
+        ? { data, pendingJoinRequestCount: await deps.pendingJoinRequestCount(ctx.organizationId) }
+        : { data };
     },
   );
 

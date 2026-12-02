@@ -647,8 +647,32 @@ describe('sealForms — grants (193 T019, field-overrides.md §4, 189 module-ori
     );
   });
 
-  it('unused: a grant no override of that package uses', () => {
-    expect(grantRefusal({ ...granted({ moduleId: 'vendor_pim', packageName: '@vendor/pim' }) }).issue).toBe('unused');
+  it('admits a grant no override of that package uses (owner ruling 2026-12-01: `check:admin-forms` refuses it, #2098)', () => {
+    // The grant may be used by a `fieldBehaviours` entry, which only the admin
+    // half reads; the boot cannot tell a stale grant from a behaviour's.
+    const sealed = sealForms(input(granted({ moduleId: 'vendor_pim', packageName: '@vendor/pim' })));
+    expect(sealed.fieldSets.get('widget')?.behaviourModules).toEqual(['acme', 'acme_two', 'nodeps', 'vendor_pim']);
+  });
+});
+
+describe('sealForms — behaviour modules (R-13, field-rules.md §4, #2098)', () => {
+  it('admits every deployment module and no core module or ungranted package, the owner excluded', () => {
+    expect(sealForms(input()).fieldSets.get('widget')?.behaviourModules).toEqual(['acme', 'acme_two', 'nodeps']);
+  });
+
+  it('admits a package granted the field set, and only on that set', () => {
+    const sealed = sealForms(
+      input({
+        formOverrides: [override('vendor_pim', { target: 'widget.kind', labelKey: 'a.b' })],
+        formOverrideGrants: { widget: [{ moduleId: 'vendor_pim', packageName: '@vendor/pim', reason: 'PIM owns kinds.' }] },
+      }),
+    );
+    expect(sealed.fieldSets.get('widget')?.behaviourModules).toEqual(['acme', 'acme_two', 'nodeps', 'vendor_pim']);
+  });
+
+  it('never lists the owner, whatever its origin', () => {
+    const sealed = sealForms(input({ origins: { ...ORIGINS, widgets: 'deployment' } }));
+    expect(sealed.fieldSets.get('widget')?.behaviourModules).not.toContain('widgets');
   });
 });
 
@@ -1148,5 +1172,115 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
       const { writers: _writers, formats: _formats, ...rest } = input(projected({ projections: [projection('acme', { unprojected: [] })] }));
       expect(() => registry.seal(rest)).toThrow(expect.objectContaining({ code: 'projection-unlisted-writer' }));
     });
+  });
+});
+
+describe('sealForms — family members (193 T065a, D-300.84 to D-300.86; field-overrides.md §1, §3)', () => {
+  const ITEM = defineFieldSet({
+    id: 'item',
+    ownerModuleId: 'items',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+      { key: 'attributeValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+      { key: 'optionValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+    ],
+  });
+  const ITEM_EDIT = defineAdminForm({
+    id: 'item.edit',
+    fieldSet: 'item',
+    mode: 'edit',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+      { key: 'options', keys: ['optionValues.*'] },
+    ],
+  });
+  const ITEM_CREATE = defineAdminForm({
+    id: 'item.create',
+    fieldSet: 'item',
+    mode: 'create',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+    ],
+  });
+  const ITEM_QUICK = defineAdminForm({ id: 'item.quick', fieldSet: 'item', mode: 'create', sections: [{ key: 'main', keys: ['name'] }] });
+
+  const items = (extra: Partial<FormSealInput> = {}): FormSealInput =>
+    input({
+      fieldSets: [{ moduleId: 'items', set: ITEM }],
+      adminForms: [
+        { moduleId: 'items', form: ITEM_EDIT },
+        { moduleId: 'items', form: ITEM_CREATE },
+        { moduleId: 'items', form: ITEM_QUICK },
+      ],
+      hookableActions: [],
+      moduleDependencies: { items: [], acme: ['items'], acme_two: ['items'] },
+      writers: [],
+      ...extra,
+    });
+  const refuse = (extra: Partial<FormSealInput>): FormCompositionError => {
+    try {
+      sealForms(items(extra));
+    } catch (error) {
+      if (error instanceof FormCompositionError) return error;
+      throw error;
+    }
+    throw new Error('sealForms did not refuse');
+  };
+  const moving = (position: NonNullable<FieldOverride['position']>, target = 'item.attributeValues.color') =>
+    refuse({ formOverrides: [override('acme', { target, position })] });
+
+  it('a member override with no forms applies to every form that shows its family, and to no other (D-300.84)', () => {
+    const sealed = sealForms(items({ formOverrides: [override('acme', { target: 'item.attributeValues.color', labelKey: 'a.b' })] }));
+    const [member] = sealed.fieldSets.get('item')!.overrides;
+    expect(member).toMatchObject({ fieldKey: 'attributeValues.color', forms: ['item.create', 'item.edit'] });
+  });
+
+  it('admits a member position before or after a sibling of the same family (D-300.85)', () => {
+    expect(() =>
+      sealForms(
+        items({
+          formOverrides: [
+            override('acme', { target: 'item.attributeValues.color', position: { after: 'attributeValues.size' } }),
+            override('acme', { target: 'item.attributeValues.weight', position: { before: 'attributeValues.color' } }),
+          ],
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it('unknown-section: a member position that names a section, with or without an anchor', () => {
+    expect(moving({ section: 'attributes' })).toMatchObject({ code: 'unknown-section', moduleId: 'acme', field: 'attributeValues.color' });
+    expect(moving({ section: 'attributes', after: 'attributeValues.size' }).code).toBe('unknown-section');
+  });
+
+  it('unknown-field: a member anchored on a declared key, on itself, or on a member of another family', () => {
+    expect(moving({ after: 'name' })).toMatchObject({ code: 'unknown-field', field: 'name' });
+    expect(moving({ before: 'attributeValues.*' }).code).toBe('unknown-field');
+    expect(moving({ after: 'attributeValues.color' }).code).toBe('unknown-field');
+    expect(moving({ after: 'optionValues.red' }).code).toBe('unknown-field');
+  });
+
+  it('unknown-field: a declared key anchored on a member, as before', () => {
+    expect(moving({ after: 'attributeValues.color' }, 'item.name')).toMatchObject({ code: 'unknown-field', field: 'attributeValues.color' });
+  });
+
+  it('override-conflict: two modules set label on one member of one form', () => {
+    expect(
+      refuse({
+        formOverrides: [
+          override('acme', { target: 'item.attributeValues.color', labelKey: 'a.b' }),
+          override('acme_two', { target: 'item.attributeValues.color', forms: ['item.edit'], labelKey: 'c.d' }),
+        ],
+      }),
+    ).toMatchObject({ code: 'override-conflict', field: 'attributeValues.color' });
+  });
+
+  it('unknown-field: a familyMembers source on a key that is not a family of the registered set (D-300.86)', () => {
+    const live = (): Promise<readonly string[]> => Promise.resolve([]);
+    expect(() => sealForms(items({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { 'attributeValues.*': live } }] }))).not.toThrow();
+    expect(refuse({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { name: live } }] })).toMatchObject({ code: 'unknown-field', field: 'name' });
+    expect(refuse({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { 'colour.*': live } }] })).toMatchObject({ code: 'unknown-field', field: 'colour.*' });
   });
 });

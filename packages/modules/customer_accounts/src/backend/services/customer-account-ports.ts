@@ -418,6 +418,11 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     private readonly auditLog?: AuditPort,
   ) {}
 
+  /**
+   * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead —
+   * `organizations`' repair arm, its one caller, binds through it
+   * (`specs/191-membership-join-requests/` T026a).
+   */
   async attachToOrganization(
     customerAccountId: string,
     organizationId: string,

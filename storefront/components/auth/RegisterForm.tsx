@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { JOIN_REQUEST_NOTE_MAX } from '@endora-commerce/contracts';
 import { CountryPicker } from '../../lib/dictionary/pickers/CountryPicker';
 import { tForLocale } from '../../lib/i18n/messages';
 // Type only: the read module reaches `next/headers`, which a client module may not import.
@@ -101,9 +102,16 @@ export function RegisterForm({
   initialState = INITIAL_REGISTER_FORM_STATE,
   termsVersion = '2025-01',
   customFields = NO_CUSTOM_FIELDS,
+  joinRequestsOffered = false,
 }: {
   locale: string;
   lookupEnabled: boolean;
+  /**
+   * `specs/191-membership-join-requests/` FR-044, FR-091 — the store lets a
+   * registrant on a company's tax ID ask to join it: an optional note to that
+   * company is offered. Absent, the form is the one it always was.
+   */
+  joinRequestsOffered?: boolean;
   action: (state: RegisterFormState, formData: FormData) => Promise<RegisterFormState>;
   lookupAction: RegisterLookupAction;
   initialState?: RegisterFormState;
@@ -364,6 +372,22 @@ export function RegisterForm({
           t={t}
         />
       </fieldset>
+      {joinRequestsOffered ? (
+        <div className="b2b-auth__field">
+          <label htmlFor="join-request-note">{t('auth.register.joinRequestNote.label')}</label>
+          <textarea
+            id="join-request-note"
+            name="joinRequestNote"
+            rows={3}
+            maxLength={JOIN_REQUEST_NOTE_MAX}
+            aria-describedby="join-request-note-hint"
+            defaultValue={state.values.joinRequestNote}
+          />
+          <p id="join-request-note-hint" className="mt-1 mb-0 text-[13px] text-muted">
+            {t('auth.register.joinRequestNote.hint')}
+          </p>
+        </div>
+      ) : null}
       <input type="hidden" name="acceptedTermsVersion" value={termsVersion} />
       <div className="b2b-auth__actions">
         <button type="submit" name="intent" value="register">

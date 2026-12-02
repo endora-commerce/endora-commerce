@@ -832,7 +832,7 @@ layer.
   - **The operator screen.** The owner of a field set may register a source of the live members of
     each family it declares (`FieldSetRegistration.familyMembers`, beside its writers). `catalog`
     registers one for `attributeValues.*`, which reads the keys of the attribute definitions.
-    `FormLayoutRegistry.liveFamilyMembers(formId)` asks it only when the form has a row on a member,
+    `FormLayoutRegistry.liveFamilyMembers(formId, rows)` (optional; it reads only `rows` on `formId`) asks it only when the form has a row on a member,
     and `layoutForm` takes the answer as an optional third argument.
     - A member row whose member is not live is `orphaned`.
     - A member row anchored on a member that is not live carries `position-fallback`.

@@ -330,3 +330,26 @@ export const productFieldSetRegistration: FieldSetRegistration = {
     },
   ],
 };
+
+/** What the family's member source reads: every attribute definition, through the module's one attribute read model. */
+export interface ProductAttributeKeysReader {
+  listAll(): Promise<readonly { readonly key: string }[]>;
+}
+
+/**
+ * `specs/193-admin-form-extensions/` WP-P7a (D-300.86) — the registration with
+ * the attribute family's live members: every attribute definition's key,
+ * prefixed (`attributeValues.color`). The operator screen's detail asks it,
+ * only for a form with a row on a member, to say which member rows name an
+ * attribute that no longer exists. It reads through `CatalogAttributeReadService`
+ * (`catalogAttributeReadPort`), whose `emFactory` forks an `EntityManager` per
+ * read; the effective forms and the field-rule check never ask it.
+ */
+export function productFieldSetRegistrationWith(attributes: () => ProductAttributeKeysReader): FieldSetRegistration {
+  return {
+    ...productFieldSetRegistration,
+    familyMembers: {
+      [ATTRIBUTE_FAMILY]: async () => (await attributes().listAll()).map((attribute) => `${ATTRIBUTE_MEMBER}${attribute.key}`),
+    },
+  };
+}

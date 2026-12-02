@@ -16,13 +16,20 @@
  *    and were judged there, so no package form is reported unrendered here;
  *  - each deployment under `apps/` over that base, with its overlay modules'
  *    manifests, admin layers and admin sources, where every form an overlay
- *    lists must be rendered and every form an overlay renders must be listed.
+ *    lists must be rendered and every form an overlay renders must be listed,
+ *    and with the `formOverrideGrants` of its own `divergence.ts`: a package's
+ *    behaviour on a foreign field set, and a grant's use, are judged per
+ *    deployment (R-13, issue #2098).
+ *
+ * Each installed package's trust tier is the boot's (189 `module-origin.md`
+ * §2): `core` when its name and module id are a pair of this CLI's release
+ * index, `package` otherwise.
  *
  * The verdict is printed and refuses the run after the artefacts are written,
  * as the divergence report and palette coverage do.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { collectAdminContributions } from '../lib/admin-artefacts.js';
@@ -31,6 +38,7 @@ import {
   adminFormsReport,
   deploymentsUnder,
   formsModuleFromManifest,
+  formsModuleOriginOf,
   judgeAdminForms,
   readAdminLayerForms,
   readOverlayDeployment,
@@ -39,6 +47,7 @@ import {
   type FormsLayer,
   type FormsModule,
 } from '../lib/admin-forms.js';
+import { withDeploymentGrants } from '../lib/deployment-grants.js';
 import { publishedManifestEntryOf, type ModulePackage } from '../lib/module-packages.js';
 
 export type { AdminFormsJudgement };
@@ -53,8 +62,15 @@ function adminLayerFileOf(pkg: ModulePackage, specifier: string): string | null 
   return existsSync(direct) ? direct : null;
 }
 
-/** The installed packages, as the base composition. */
-async function installedPopulation(root: string, packages: readonly ModulePackage[]): Promise<AdminFormsPopulation> {
+/**
+ * The installed packages, as the base composition. `firstParty` holds this
+ * release's first-party module packages as `<package name>\0<module id>`.
+ */
+async function installedPopulation(
+  root: string,
+  packages: readonly ModulePackage[],
+  firstParty: ReadonlySet<string>,
+): Promise<AdminFormsPopulation> {
   const modules: FormsModule[] = [];
   const layers: FormsLayer[] = [];
   const unreadable: string[] = [];
@@ -63,7 +79,8 @@ async function installedPopulation(root: string, packages: readonly ModulePackag
     try {
       const { manifestPath } = publishedManifestEntryOf(pkg);
       const loaded = (await import(pathToFileURL(manifestPath).href)) as { manifest?: unknown };
-      const read = formsModuleFromManifest(loaded.manifest, pkg.name);
+      const origin = formsModuleOriginOf('package', firstParty.has(`${pkg.name}\0${pkg.moduleId}`));
+      const read = formsModuleFromManifest(loaded.manifest, pkg.name, origin);
       unreadable.push(...read.unreadable);
       if (read.module !== null) modules.push(read.module);
     } catch (error: unknown) {
@@ -86,16 +103,23 @@ async function installedPopulation(root: string, packages: readonly ModulePackag
   return { modules, layers, renders: [], unreadable, files };
 }
 
-/** The base composition and every deployment under `apps/`, judged. */
+/**
+ * The base composition and every deployment under `apps/`, judged.
+ * `firstParty` is as {@link installedPopulation} reads it; an index the caller
+ * could not read is the empty set, which makes no package first-party.
+ */
 export async function instanceAdminForms(
   root: string,
   packages: readonly ModulePackage[],
+  firstParty: ReadonlySet<string> = new Set(),
 ): Promise<readonly AdminFormsJudgement[]> {
-  const base = await installedPopulation(root, packages);
+  const base = await installedPopulation(root, packages, firstParty);
   const appsRoot = join(root, 'apps');
+  const display = (path: string): string => relative(root, path).split(sep).join('/');
   const deployments = [];
   for (const deployment of deploymentsUnder(appsRoot)) {
-    deployments.push({ deployment, population: await readOverlayDeployment(appsRoot, deployment, root) });
+    const population = await readOverlayDeployment(appsRoot, deployment, root);
+    deployments.push({ deployment, population: withDeploymentGrants(population, appsRoot, deployment, display) });
   }
   return judgeAdminForms(base, deployments, { baseRendersJudged: false });
 }

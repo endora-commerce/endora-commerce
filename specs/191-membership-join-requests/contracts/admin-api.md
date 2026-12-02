@@ -24,7 +24,7 @@ Labels `adminRoles.permission.<code>` in `packages/modules/organizations/i18n/{e
 | `GET /api/v1/admin/organization-join-requests/:id/placements?q=&limit=` | `organizations:decide-join-requests` | `JoinRequestPlacementList`: the target and its live, `active` branches the operator can see (`organizationInReach`'s rule per branch, every one under a platform-wide scope) — research R-27, R-30 |
 | `POST /api/v1/admin/organization-join-requests/:id/approve` | `organizations:decide-join-requests` | `{ placementOrganizationId?: uuid, organizationRoleId?: uuid, expectedVersion: int }`; any routing (FR-073); a placement out of reach or outside the target's subtree `404`, a blocked one `409 placement_not_active` |
 | `POST /api/v1/admin/organization-join-requests/:id/reject` | `organizations:decide-join-requests` | `{ reason?: string ≤ 500, expectedVersion: int }` |
-| `GET /api/v1/admin/organizations/:id` (existing) | unchanged | gains `pendingJoinRequestCount` when the caller holds the read code |
+| `GET /api/v1/admin/organization-join-requests?organizationId=:id&state=pending&pageSize=1` | `organizations:read-join-requests` | The Organization detail's "Join requests (n)" link reads `meta.total` here. `GET /api/v1/admin/organizations/:id` is **unchanged** and carries no join-request count, so the count reaches only callers who can open the queue, under the queue's own reach. |
 
 ```ts
 AdminJoinRequestView = CompanyJoinRequestView & {

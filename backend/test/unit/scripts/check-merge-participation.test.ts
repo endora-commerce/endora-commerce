@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { isHostReferenceProperty, type MergeDeclarationWithModule, type MergePopulationEntity } from '@endora-commerce/contracts';
 import {
@@ -10,7 +10,9 @@ import {
   declarationsFrom,
   entityTablesFromSource,
   persistedEntitiesFromSource,
+  polymorphicReferenceAdvisories,
   referenceWriteFindings,
+  report,
 } from '../../../scripts/check-merge-participation.js';
 import { MERGE_PARTICIPATION_PENDING } from '../../../scripts/ledgers/merge-participation-pending.js';
 
@@ -232,6 +234,30 @@ describe('the pending ledger', () => {
     expect(
       MERGE_PARTICIPATION_PENDING.filter((entry) => isHostReferenceProperty('organization', entry.moduleId, entry.property)),
     ).toEqual([]);
+  });
+});
+
+// Issue #2070: a reference behind a discriminator is invisible to the
+// population, so the script advises it — and an advisory never moves the code.
+describe('the polymorphic-reference advisory', () => {
+  it('is printed after the verdict line and leaves the exit code 0', () => {
+    const advisories = polymorphicReferenceAdvisories({
+      candidates: [{ moduleId: 'notes', entity: 'Note', property: 'targetId', discriminator: 'targetType' }],
+      declarations: [],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const code = report(checkMergeParticipation({ population, declarations: [ordersComplete, carts] }), 1, [], advisories);
+      expect(code).toBe(0);
+      const printed = log.mock.calls.map((call) => String(call[0]));
+      expect(printed[0]).toMatch(/findings=0 pending=\d+ advisories=1$/);
+      expect(printed[1]).toMatch(/^ {2}- \[advisory\] notes Note\.targetId \(discriminator targetType\): /);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
   });
 });
 

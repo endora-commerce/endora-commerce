@@ -17,6 +17,10 @@ import {
  * `per-tree-root`'s deferred exclusion constraint at commit — and must still be
  * the pre-check's `409 ORGANIZATION_TAX_ID_EXISTS`, never a 500. Run it in both
  * scopes (`ORGANIZATIONS_TAX_ID_SCOPE=per-tree-root` for the second).
+ *
+ * One deliberate, additive change since: the 201 body carries
+ * `outcome: 'organization_registered'` (`specs/191-membership-join-requests/`
+ * research R-16), the member of the reply union a company registration answers.
  */
 
 const REGISTER_URL = '/api/v1/organizations/register';
@@ -118,6 +122,7 @@ describe('POST /api/v1/organizations/register — the contract is unchanged (176
             "updatedAt": "string",
             "vatStatus": "string",
           },
+          "outcome": "string",
         },
       }
     `);

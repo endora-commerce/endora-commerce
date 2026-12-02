@@ -22,7 +22,7 @@ import type {
   CustomFieldValuePort,
   CustomerAccountAdminSearchPort,
   CustomerAccountCommandPort,
-  CustomerAccountLifecycleWritePort,
+  MembershipPort,
   CustomerAccountPreferencePort,
   CustomerAccountReadPort,
   CustomerAuthPort,
@@ -308,13 +308,10 @@ export function registerModule(ctx: ModuleContext): void {
             // retention scrub, the admin list's paginated query, and the
             // customer-group names beside it.
             // `specs/186-aggregate-ports/` (issue #1822) — the account writes
-            // are the aggregate port's Commands; the lifecycle port is left
-            // with the two Organization moves (`specs/191-membership-join-requests/`).
+            // are the aggregate port's Commands; the two Organization moves are
+            // the membership Command (`specs/191-membership-join-requests/` T027).
             customerAccountCommandPort: lazyPort<CustomerAccountCommandPort>(ctx, 'customerAccountCommandPort'),
-            customerAccountLifecycleWritePort: lazyPort<CustomerAccountLifecycleWritePort>(
-              ctx,
-              'customerAccountLifecycleWritePort',
-            ),
+            membershipPort: lazyPort<MembershipPort>(ctx, 'membershipPort'),
             customerAccountAdminSearchPort: lazyPort<CustomerAccountAdminSearchPort>(
               ctx,
               'customerAccountAdminSearchPort',

@@ -79,7 +79,7 @@ import { useAuth } from '../../lib/auth.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
-import { declaredFormLayout } from '../../lib/forms/layout.js';
+import { declaredFormLayout, effectiveTextOf } from '../../lib/forms/layout.js';
 import { clientFieldViolations, fieldValueChanged, isEffectivelyRequired } from '../../lib/forms/rules.js';
 import { declaredFormSubmission, type DeclaredFormSubmission } from '../../lib/forms/submission.js';
 import { useOptionalModulePresence } from '../../lib/module-presence/ModulePresenceProvider.js';
@@ -178,8 +178,13 @@ export type UseDeclaredFormOptions<F extends AdminFormDeclaration> = UseDeclared
 
 export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   readonly form: F;
-  /** The form's field set: its keys' value types, core required-ness and options. */
-  readonly fieldSet: Pick<FieldSetDeclaration, 'id' | 'fields'>;
+  /**
+   * The form's field set: its keys' value types, core required-ness, options
+   * and `accepts`. Its `ownerModuleId` admits the owner's own `fieldBehaviours`
+   * (R-13); a set passed without it admits only the modules the effective form
+   * names and each module's own slots.
+   */
+  readonly fieldSet: Pick<FieldSetDeclaration, 'id' | 'fields'> & { readonly ownerModuleId?: string };
   /** `null` on create. */
   readonly recordId?: string | null;
   /** The host's current core values. */
@@ -355,10 +360,41 @@ function behaviourTarget(behaviour: OwnedFieldBehaviour, fieldSet: Pick<FieldSet
   return head === behaviour.module ? key : null;
 }
 
+/**
+ * Whether the kit applies a behaviour (issue #2098): the target on this field
+ * set, or `null` when it is not one the kit places (another set, a family
+ * member), or why it is refused. Trust first (R-13): a module on its own slot
+ * field, the field set's owner, or a module the server admits to the form
+ * (`behaviourModules`: the deployment's modules and the packages granted the
+ * set, while present). Then the invitation (`field-rules.md` §4): but on an
+ * own slot, the target must accept `behaviour`. `check:admin-forms` and
+ * `endora generate` refuse the same behaviours at build time.
+ */
+function behaviourVerdict(
+  behaviour: OwnedFieldBehaviour,
+  fieldSet: Pick<FieldSetDeclaration, 'id' | 'fields'> & { readonly ownerModuleId?: string },
+  behaviourModules: readonly string[],
+): { readonly target: string } | { readonly refused: string } | null {
+  const target = behaviourTarget(behaviour, fieldSet);
+  if (target === null) return null;
+  // A dotted target here is the module's own slot, which always accepts it.
+  if (target.includes('.')) return { target };
+  if (behaviour.module !== fieldSet.ownerModuleId && !behaviourModules.includes(behaviour.module)) {
+    return {
+      refused: `'${behaviour.module}' is neither the owner of field set '${fieldSet.id}' nor a module the form admits to contribute behaviours to it (R-13)`,
+    };
+  }
+  const field = fieldSet.fields.find((candidate) => candidate.key === target);
+  if (field === undefined || !(field.accepts as readonly string[]).includes('behaviour')) {
+    return { refused: `'${fieldSet.id}.${target}' does not accept 'behaviour' (field-rules.md §4)` };
+  }
+  return { target };
+}
+
 export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDeclaredFormOptions<F>): DeclaredFormController {
   const { form, fieldSet } = options;
   const mode = form.mode;
-  const { form: effective } = useEffectiveForm(form.id);
+  const { form: effective, status: effectiveStatus } = useEffectiveForm(form.id);
   const contributions = useAdminFormContributions();
   const { hasPermission } = useAuth();
   // Without a presence provider no module is present: no slot, no module
@@ -422,12 +458,30 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   const slotByWire = new Map(slots.map((slot) => [wireOf(slot), slot]));
 
   // --- behaviours (masks and derivations; UI only) ----------------------------
-  const behaviours = contributions.fieldBehaviours.filter(
-    (behaviour) =>
-      isPresent(behaviour.module) &&
-      (behaviour.forms === undefined || behaviour.forms.includes(form.id)) &&
-      behaviourTarget(behaviour, fieldSet) !== null,
+  // Judged before any chunk is loaded (#2098): a refused behaviour is never
+  // fetched. With no effective form nothing is admitted, so only the owner's
+  // and own-slot behaviours apply — fail closed.
+  const admittedModules = effective?.behaviourModules ?? [];
+  const judged = contributions.fieldBehaviours
+    .filter((behaviour) => isPresent(behaviour.module) && (behaviour.forms === undefined || behaviour.forms.includes(form.id)))
+    .map((behaviour) => ({ behaviour, verdict: behaviourVerdict(behaviour, fieldSet, admittedModules) }));
+  const behaviours = judged.flatMap(({ behaviour, verdict }) => (verdict !== null && 'target' in verdict ? [{ ...behaviour, key: verdict.target }] : []));
+  const refusedBehaviours = judged.flatMap(({ behaviour, verdict }) =>
+    verdict !== null && 'refused' in verdict ? [{ id: `${behaviour.module}:${behaviour.target}`, reason: verdict.refused }] : [],
   );
+  const warnedBehaviours = useRef(new Set<string>());
+  // Warned once the effective forms have answered: until then a module the
+  // server will admit reads as refused, and the warning would be a false alarm.
+  const effectiveSettled = effectiveStatus === 'ready' || effectiveStatus === 'error';
+  const refusedBehaviourKey = effectiveSettled ? refusedBehaviours.map((refusal) => refusal.id).join('|') : '';
+  useEffect(() => {
+    if (!import.meta.env.DEV || !effectiveSettled) return;
+    for (const refusal of refusedBehaviours) {
+      if (warnedBehaviours.current.has(refusal.id)) continue;
+      warnedBehaviours.current.add(refusal.id);
+      console.warn(`[declared-form] ignored the behaviour '${refusal.id}' on '${form.id}': ${refusal.reason}.`);
+    }
+  }, [refusedBehaviourKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [, setBehaviourTick] = useState(0);
   const behaviourKey = behaviours.map((behaviour) => `${behaviour.module}:${behaviour.target}`).join('|');
   useEffect(() => {
@@ -450,9 +504,8 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   const behavioursOf = new Map<string, FieldBehaviourModule[]>();
   for (const behaviour of behaviours) {
     const loaded = loadedBehaviours.get(behaviour.behaviour);
-    const target = behaviourTarget(behaviour, fieldSet);
-    if (loaded === undefined || target === null) continue;
-    behavioursOf.set(target, [...(behavioursOf.get(target) ?? []), loaded]);
+    if (loaded === undefined) continue;
+    behavioursOf.set(behaviour.key, [...(behavioursOf.get(behaviour.key) ?? []), loaded]);
   }
   const derivedKeys = new Set([...behavioursOf].filter(([, modules]) => modules.some((m) => m.derive !== undefined)).map(([key]) => key));
 
@@ -577,12 +630,8 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   }, [effective]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- text -------------------------------------------------------------------------
-  const textOf = (text: EffectiveText | undefined): string | undefined => {
-    if (text === undefined) return undefined;
-    if (text.source === 'code') return t(text.module, text.key);
-    // Never another language's text (FR-092): without the reader's, the host's own.
-    return text.text[language];
-  };
+  // Never another language's text (FR-092): without the reader's, the host's own.
+  const textOf = (text: EffectiveText | undefined): string | undefined => effectiveTextOf(text, t, language);
   // D-300.17: an operator row on a slot key replaces its label and help in the
   // reader's language; without it, the contribution's own from its bundle.
   const slotOverrideOf = (slot: OwnedFieldContribution) => effective?.slots?.find((row) => row.key === wireOf(slot));

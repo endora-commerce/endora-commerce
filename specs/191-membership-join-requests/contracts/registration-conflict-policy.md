@@ -6,20 +6,32 @@ disagree on the *mechanism's* spelling (manifest field name, participant registr
 conformance helper), 188 wins and this file is amended in the same merge request; the input,
 verdict, default and failure semantics below are this feature's.
 
-## 1. Declaration (in `organizations' manifest.ts`)
+## 1. Declaration (188's spelling, amended in WP-3)
 
 ```ts
-policyPoints: [
-  {
-    id: 'organizations.registrationConflict',
-    combiner: 'chain',
-    input: RegistrationConflictInputSchema,
-    verdict: RegistrationConflictVerdictSchema,
-    defaultParticipant: 'registration-conflict-setting',   // implemented in organizations
-    onParticipantFailure: 'fail-closed',                   // → { decision: 'refuse' }
-  },
-],
+// packages/contracts/src/organization-join-requests.ts
+export const REGISTRATION_CONFLICT_POLICY_POINT = definePolicyPoint({
+  id: 'organizations.registrationConflict',
+  combiner: 'chain',
+  input: RegistrationConflictInputSchema,
+  verdict: RegistrationConflictVerdictSchema,
+  defaultReasonCodes: [],          // the verdict carries no reason code
+  // no onParticipantFailure: a failed participant fails the evaluation (fail-closed)
+});
+
+// organizations' manifest.ts
+policyPoints: [toPolicyPointDeclaration(REGISTRATION_CONFLICT_POLICY_POINT)],
+
+// organizations' backend (join-requests.ts)
+const point = ctx.policyPoint(REGISTRATION_CONFLICT_POLICY_POINT, {
+  default: registrationConflictDefault(readSetting),   // the default participant
+  validate: validateRegistrationConflict,              // §4 step 2
+});
 ```
+
+The owner reads every `PolicyEvaluationError` (a participant failed, the decision was refused by
+`validate` or did not parse) as `refuse` (`decideRegistrationConflict`), so the registrant gets
+`409 ORGANIZATION_TAX_ID_EXISTS`, never a `500`.
 
 ## 2. Schemas
 
@@ -73,7 +85,7 @@ match and **before** the e-mail pre-check, the password hash and the custom-fiel
 refusal costs what it costs today. The daily-limit pre-check follows a `join_request` verdict. The
 Command does not ask again: it re-resolves the target only to detect the race (R-10).
 
-## 6. Interim (188 not yet merged)
+## 6. Interim (188 not yet merged) — not taken; 188 merged before WP-3
 
 `decideRegistrationConflict(input, settings)` in
 `packages/modules/organizations/src/backend/services/registration-conflict-policy.ts` = the default

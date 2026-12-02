@@ -83,6 +83,8 @@ export interface FormSealInput extends FormDeclarationsInput {
     readonly set: FieldSetDeclaration;
     readonly writers: readonly FieldSetWriter[];
     readonly erasures?: FieldSetRegistration['erasures'];
+    /** D-300.86: the owner's sources of each family's live members; their keys are checked here. */
+    readonly familyMembers?: FieldSetRegistration['familyMembers'];
   }[];
   /** `ctx.fieldFormats` registrations. */
   readonly formats: readonly ({ readonly moduleId: string } & FieldFormatRegistration)[];
@@ -164,6 +166,12 @@ export interface SealedFieldSet {
   readonly rules: ReadonlyMap<string, readonly RuleContribution[]>;
   /** Field key → the owner's own `writePermission`. */
   readonly ownerWritePermissions: ReadonlyMap<string, string>;
+  /**
+   * The non-owner modules admitted to contribute `fieldBehaviours` to this set
+   * (R-13, `field-rules.md` §4): every `deployment` module and every package
+   * the deployment grants the set, in code-point order, before presence.
+   */
+  readonly behaviourModules: readonly string[];
   /** Resolve a key — live, alias or family member — to its declaration. */
   field(key: string): FieldDeclaration | undefined;
 }
@@ -642,7 +650,7 @@ export function sealForms(input: FormSealInput): SealedForms {
   const declarations = new Map(input.hookableActions.map((declaration) => [declaration.action, declaration]));
   const actionOwner = actionOwnership(input.hookableActions, input.ruleCheckActions ?? []);
   const registered = new Map<string, readonly FieldSetWriter[]>();
-  for (const { moduleId, set, writers, erasures } of input.writers) {
+  for (const { moduleId, set, writers, erasures, familyMembers } of input.writers) {
     const declared = sets.get(set.id);
     if (declared === undefined) {
       throw new FormCompositionError(
@@ -768,6 +776,17 @@ export function sealForms(input: FormSealInput): SealedForms {
         );
       }
     }
+    // D-300.86: a member source names a family the set declares, never a plain key.
+    for (const key of Object.keys(familyMembers ?? {}).sort(byCodePoint)) {
+      if (!key.endsWith('.*') || !declared.set.fields.some((field) => field.key === key)) {
+        throw new FormCompositionError(
+          'unknown-field',
+          { moduleId, fieldSet: set.id, field: key },
+          `ctx.fieldSets registers a familyMembers source for '${key}', which is not a family the field set declares`,
+          'Key familyMembers by a family key of the set (\'<prefix>.*\'); a plain key has one value, not members.',
+        );
+      }
+    }
     registered.set(set.id, writers);
   }
 
@@ -821,12 +840,10 @@ export function sealForms(input: FormSealInput): SealedForms {
           `the grant names '${grant.packageName}', and the installed package is '${installed ?? '(unknown)'}'`,
         );
       }
-      const used = input.formOverrides.some(
-        ({ moduleId, override }) => moduleId === grant.moduleId && override.target.startsWith(`${setId}.`),
-      );
-      if (!used) {
-        throw new InvalidFormOverrideGrantError('unused', grant.moduleId, setId, `no override of '${grant.moduleId}' targets '${setId}'`);
-      }
+      // A grant no override uses is not refused here: a `fieldBehaviours`
+      // entry may use it, and only the admin half reads those. `check:admin-forms`
+      // and `endora generate` refuse an unused grant (`unused-grant`, owner
+      // ruling of 2026-12-01, #2098).
       const granted = grantedTo.get(setId) ?? new Set<string>();
       granted.add(grant.moduleId);
       grantedTo.set(setId, granted);
@@ -925,8 +942,11 @@ export function sealForms(input: FormSealInput): SealedForms {
       );
     }
 
-    // Forms the presentation kinds apply to.
-    const showing = formsOf(setId).filter((form) => formKeys(form).includes(fieldKey));
+    // Forms the presentation kinds apply to. A family member counts as shown
+    // wherever the form shows its family (D-300.84): the form's keys are
+    // compared with the declaration's key, never with the member key.
+    const showing = formsOf(setId).filter((form) => formKeys(form).includes(field.key));
+    const member = field.key !== fieldKey && field.key.endsWith('.*');
     let forms: string[];
     if (override.forms !== undefined) {
       forms = [];
@@ -941,7 +961,30 @@ export function sealForms(input: FormSealInput): SealedForms {
       forms = showing.map((form) => form.id);
     }
 
-    if (override.position !== undefined) {
+    if (override.position !== undefined && member) {
+      // D-300.85: a member's position orders it among the members of its own
+      // family, and does nothing else. Members are data, so existence is never
+      // checked here.
+      const position = override.position;
+      if (position.section !== undefined) {
+        throw new FormCompositionError(
+          'unknown-section',
+          at,
+          `the position of family member '${fieldKey}' names section '${position.section}'`,
+          `A member stays with its family: name another member of '${field.key}' as before or after, and no section.`,
+        );
+      }
+      const anchor = position.before ?? position.after;
+      const anchorResolved = anchor === undefined ? undefined : declared.resolve(anchor);
+      if (anchor === undefined || anchorResolved === undefined || anchorResolved.field !== field || anchorResolved.key === field.key || anchor === fieldKey) {
+        throw new FormCompositionError(
+          'unknown-field',
+          { moduleId, fieldSet: setId, field: anchor ?? fieldKey },
+          `the position of family member '${fieldKey}' anchors on '${anchor ?? '(nothing)'}', which is not another member of '${field.key}'`,
+          `Anchor a member on another member of the same family ('${field.key.slice(0, -1)}<code>'), never on a declared key, on itself or on another family's member.`,
+        );
+      }
+    } else if (override.position !== undefined) {
       const position = override.position;
       for (const formId of forms) {
         const form = formsById.get(formId)!;
@@ -1225,6 +1268,9 @@ export function sealForms(input: FormSealInput): SealedForms {
       overrides,
       rules,
       ownerWritePermissions,
+      behaviourModules: Object.keys(input.origins)
+        .filter((moduleId) => moduleId !== owner && (originOf(moduleId) === 'deployment' || (grantedTo.get(set.id)?.has(moduleId) ?? false)))
+        .sort(byCodePoint),
       field: (key) => resolve(key)?.field,
     });
   }

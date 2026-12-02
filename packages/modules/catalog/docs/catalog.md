@@ -665,15 +665,31 @@ the other. The images, the files and their fields are as before, and adding,
 removing and reordering still apply at once. Neither can be made read-only. A
 hidden one is not shown, and neither is the `product.editor.field.after` zone
 that renders before it, with the same props as before. When both are hidden the
-tab is not shown, and a link to it opens **Details**. The **Attributes** tab
-shows its fields as before and accepts no override yet.
+tab is not shown, and a link to it opens **Details**.
+
+The **Attributes** tab renders through the form as well: its attributes are one
+field of the form, `attributeValues.*`, and each attribute is a member of it,
+`attributeValues.<code>`. An override of the whole field adds a heading and a
+line under it above the attributes; with none, the tab is as before. An override
+of one attribute, written for its code, applies at Global, at a channel and at a
+channel and language alike: a new label, a help text, and a position before or
+after another attribute. Without a position the attributes keep the order of the
+attribute set. An attribute cannot be hidden or made read-only by the form: its
+definition decides whether it is required. Each attribute keeps its
+`product.editor.field.after` zone, with the same props. An override of an
+attribute this product's attribute set does not have changes nothing on this
+product. When the attribute no longer exists, the tab's notice names its code;
+when an attribute was placed next to one that no longer exists, it stays in its
+place and the notice says why. The editor asks whether such an attribute exists
+once while it is open, with `GET /api/v1/admin/catalog/attributes/:code`.
 
 A position moves a field within its own tab only. A field placed on another tab
 — **Name** on **Media & files**, or **Gallery** in **Content** — stays in its
-own section, in its own place. Another module's field placed on **Media &
-files** or **Attributes**, or placed next to a field moved there, is shown on
-**Details**, after the last field. Each tab shows one notice that names every
-field it kept and the section the layout put it in.
+own section, in its own place. The attributes as a whole stay on **Attributes**
+wherever a position puts them. Another module's field placed on **Media &
+files** or **Attributes** — next to one attribute included — or placed next to a
+field moved there, is shown on **Details**, after the last field. Each tab shows
+one notice that names every field it kept and the section the layout put it in.
 
 **Name**, **URL key** and **Description** also accept a tightened rule — a
 shorter maximum length, a pattern, a format — and a permission an operator

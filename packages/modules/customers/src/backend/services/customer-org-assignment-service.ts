@@ -1,17 +1,16 @@
 import {
   ERROR_CODES,
+  MEMBERSHIP_CHANGE_SOURCES,
   type CustomerAccountCommandPort,
-  type CustomerAccountLifecycleWritePort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
+  type MembershipPort,
   type OrganizationDetailsPort,
   type OrganizationRoleReadPort,
-  type PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CustomerAuthorityService } from './customer-authority-service.js';
 import type { ModerationActor } from './customer-moderation-service.js';
-import { OrganizationDepletionGuard } from './organization-depletion-guard.js';
 
 /**
  * CustomerOrgAssignmentService — assign a Customer to an Organization, or
@@ -30,21 +29,21 @@ import { OrganizationDepletionGuard } from './organization-depletion-guard.js';
  *
  * **Feature 075, Phase C — neither row is this module's.** The membership
  * column belongs to `customer_accounts` and the organisation it points at
- * belongs to `organizations`; both are reached through their published ports
- * now, and the audit row goes with the write. The authority checks and the
- * depletion guard stay here, because they are this module's policy.
+ * belongs to `organizations`; both are reached through their published ports.
+ * Since `specs/191-membership-join-requests/` (#1831) both moves are
+ * `membershipPort`'s one audited Command, `customer_account.organization.change`
+ * with `source: 'operator'`, which also refuses moving a company's last
+ * administrator (`409 ORG_OWNER_DEPLETION`, research R-5) — for *assign* too,
+ * which never checked it. The authority checks and the role rule stay here,
+ * because they are this module's policy.
  */
 export class CustomerOrgAssignmentService {
-  /** `specs/170-organization-roles/` WP-03 — the last-administrator question, by role (T063). */
-  private readonly depletion: OrganizationDepletionGuard;
-
   constructor(
     private readonly accounts: CustomerAccountReadPort,
-    private readonly accountWrites: Pick<CustomerAccountLifecycleWritePort, 'setOrganization' | 'detachToPersonalOrganization'>,
+    /** `customer_accounts`' membership move (`specs/191-membership-join-requests/` T027). */
+    private readonly membership: Pick<MembershipPort, 'changeOrganization' | 'detachToPersonal'>,
     private readonly organizations: OrganizationDetailsPort,
     private readonly authority: CustomerAuthorityService,
-    /** D-178 — where a detached member goes. */
-    private readonly personalOrganizations: PersonalOrganizationPort,
     /**
      * `specs/170-organization-roles/` WP-02b — the predefined role an account
      * holds in the company it is assigned to.
@@ -52,14 +51,10 @@ export class CustomerOrgAssignmentService {
     private readonly organizationRoles: Pick<OrganizationRoleReadPort, 'predefinedRoleId'>,
     /**
      * `specs/186-aggregate-ports/` (issue #1822) — the group assignment is the
-     * aggregate port's `customer_account.group_assigned` Command. The two
-     * Organization moves above stay on the lifecycle port until
-     * `specs/191-membership-join-requests/` replaces them.
+     * aggregate port's `customer_account.group_assigned` Command.
      */
     private readonly commands: Pick<CustomerAccountCommandPort, 'setCustomerGroup'>,
-  ) {
-    this.depletion = new OrganizationDepletionGuard({ accounts, organizations, organizationRoles });
-  }
+  ) {}
 
   async assign(
     customerAccountId: string,
@@ -78,10 +73,13 @@ export class CustomerOrgAssignmentService {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
     }
 
-    return this.accountWrites.setOrganization(customer.id, organizationId, {
-      actorAdminUserId: actor.adminUserId,
+    const moved = await this.membership.changeOrganization({
+      customerAccountId: customer.id,
+      organizationId,
       organizationRoleId: await this.roleInTarget(customer, organizationId),
+      source: MEMBERSHIP_CHANGE_SOURCES.operator,
     });
+    return moved.customerAccount;
   }
 
   /**
@@ -108,13 +106,11 @@ export class CustomerOrgAssignmentService {
 
   /**
    * Detach the customer from the company they belong to, moving them to their
-   * own personal organisation (D-178).
-   *
-   * The destination is resolved before the depletion guard runs, so the refusal
-   * an operator sees is still the depletion one and not a provisioning failure
-   * underneath it. It is idempotent: a customer already in their own personal
-   * organisation is returned unchanged, and no audit row is written for a move
-   * that did not happen.
+   * own personal organisation (D-178), provisioned if it has never existed —
+   * `membershipPort.detachToPersonal`. A customer already in their own
+   * personal organisation is answered unchanged, with no audit entry; the
+   * last administrator of a company is refused by the Command
+   * (`409 ORG_OWNER_DEPLETION`) under its holder lock.
    */
   async unassign(
     customerAccountId: string,
@@ -123,24 +119,11 @@ export class CustomerOrgAssignmentService {
     const customer = await this.loadActive(customerAccountId);
     await this.assertAuthorized(actor, customer.organizationId);
 
-    const personal = await this.personalOrganizations.provisionPersonalOrganization(customer.id);
-    if (customer.organizationId === personal.id) return customer; // already their own
-
-    // Refuse to strand a company Organization without an administrator.
-    if (await this.depletion.wouldLeaveWithoutAdministrator(customer)) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.ORG_OWNER_DEPLETION,
-        'Cannot unassign the last organization administrator.',
-      );
-    }
-
-    // The individual administers their own personal Organization (owner
-    // ruling PR-3); its Administrator role comes with the provisioning answer.
-    return this.accountWrites.detachToPersonalOrganization(customer.id, personal.id, {
-      actorAdminUserId: actor.adminUserId,
-      organizationRoleId: personal.administratorRoleId,
+    const moved = await this.membership.detachToPersonal({
+      customerAccountId: customer.id,
+      source: MEMBERSHIP_CHANGE_SOURCES.operator,
     });
+    return moved.customerAccount;
   }
 
   /** Sets (or clears) the customer's direct customer-group (feature 040, US6). */

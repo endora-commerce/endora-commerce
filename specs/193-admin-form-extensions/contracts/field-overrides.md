@@ -126,6 +126,8 @@ export const EffectiveFormsResponseSchema = z.object({
     slots: z.array(EffectiveSlotOverrideSchema).optional(),
     /** Absent: no member of a family this form shows has a kind set (D-300.83). Key order. */
     members: z.array(EffectiveMemberSchema).optional(),
+    /** Non-owner modules admitted to contribute behaviours to this form's field set (R-13); absent means none (#2098). */
+    behaviourModules: z.array(z.string()).optional(),
     /** Issue #2099, D-300.91. Absent: no slot of this form has a write permission. */
     slotPermissions: z.array(z.object({ key: z.string() /* '<moduleId>.<localKey>' */, writePermission: z.string() })).optional(),
   })),
@@ -148,6 +150,10 @@ export const EffectiveFormsResponseSchema = z.object({
 - Only forms for which the owner of the form's field set and the module that renders the form are
   effectively present; only overrides of **present** declaring modules (FR-052); a `control` of an
   absent module resolves to `null`.
+- `behaviourModules` (issue #2098): every `deployment` module and every package granted the field
+  set (§4), the owner excluded, in code-point order, with presence applied — an off module is
+  absent (R-14). The admin kit applies a `fieldBehaviours` entry of no other module but on that
+  module's own slot field.
 - Computed per process from the sealed `FormRegistry`, `effectiveState` and the operator layer
   (`FormLayoutOverrideSource` port, operator-form-layout.md §4), memoised per (presence snapshot,
   operator-layer generation); the generation is bumped by `b2b:form-layout:changed` (R-18).
@@ -263,6 +269,15 @@ formOverrideGrants: z.record(
 Semantics are 189 `contracts/module-origin.md` §5 items 1–6, verbatim: a permission, not an origin;
 no carry-over; matched on module id **and** installed package name; `package` only; visible in the
 report; owned by the deployment.
+
+The same grant admits the package's `fieldBehaviours` on that field set (R-13). **An unused grant
+is refused by the static check, not by the boot** (owner ruling of 2026-12-01, issue #2098): a
+grant is unused when no `formOverrides` entry **and** no `fieldBehaviours` entry of the granted
+package targets the field set, and only the admin half reads behaviours, so the boot cannot tell.
+`check:admin-forms` and `endora generate` refuse it as `unused-grant`, judging each deployment
+against its own `divergence.ts`. `FormRegistry.seal` keeps refusing a grant that names an unknown
+field set or module, a module that is not a package, or a different package name
+(`InvalidFormOverrideGrantError`), and no longer has the `unused` reason.
 
 ## §5 Divergence
 
