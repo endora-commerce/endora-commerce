@@ -114,9 +114,10 @@ export class EmailVerificationService {
     const now = new Date();
     // Two units of work rather than one since the boundary cut: the account
     // column belongs to `customer_accounts`, the Organization status and the
-    // token to this module. The account is stamped **first** because that half
-    // is the recoverable one — the token is still unconsumed if the second
-    // flush fails, so a retried verification re-runs the whole flow, and
+    // token to this module (the join request's submit, below, is a third). The
+    // account is stamped **first** because that half is the recoverable one —
+    // the token is still unconsumed if a later step fails, so a retried
+    // verification re-runs the whole flow, and
     // `markEmailVerified` keeps the first timestamp rather than moving it.
     //
     // The Organization status is left alone (issue #1893). `auto` moderation
@@ -127,6 +128,22 @@ export class EmailVerificationService {
     // registration, and an approval, not the address, moves its person out
     // (`specs/191-membership-join-requests/` R-11, R-26).
     await this.accounts.write.markEmailVerified(customer.id, { verifiedAt: now });
+
+    // R-11 — the registrant's request awaiting confirmation is submitted after
+    // the address is stamped and **before** the token is consumed. The submit
+    // is a Command on the bus, so it commits in its own transaction; ordering
+    // it ahead of the token keeps every step a retry can repeat:
+    //  - a failed submit is raised with the token still unconsumed, so the
+    //    registrant follows the link again and the whole flow re-runs;
+    //  - a failed token flush after a committed submit re-runs as a no-op
+    //    submit (no request awaits confirmation any longer) and a stamp that
+    //    keeps its first timestamp.
+    // Consuming the token first would leave a failed submit's request awaiting
+    // confirmation until it expires, with no link left to confirm it again.
+    // A request withdrawn or expired in between is not submitted
+    // (`submitOpenFor` skips the lost race); any other failure is raised.
+    await this.joinRequests?.submitOpenFor(customer.id);
+
     token.consumedAt = now;
     if (this.auditLog) {
       recordAuditFromContext(this.auditLog, em, {
@@ -137,11 +154,6 @@ export class EmailVerificationService {
       });
     }
     await em.flush();
-
-    // R-11 — after the address is stamped and the token consumed. A request
-    // withdrawn or expired in between is not submitted (`submitOpenFor` skips
-    // the lost race); any other failure is raised.
-    await this.joinRequests?.submitOpenFor(customer.id);
 
     this.events.emit('organization.verified.v1', {
       eventId: randomUUID(),

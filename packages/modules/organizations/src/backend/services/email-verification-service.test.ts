@@ -134,7 +134,7 @@ describe('EmailVerificationService.verify — the registrant\'s join request (19
     expect(h.submitted).toEqual([ACCOUNT_ID]);
   });
 
-  it('submits only after the token is consumed and the address stamped', async () => {
+  it('submits after the address is stamped and before the token is consumed', async () => {
     const order: string[] = [];
     const h = harness('active', {
       isPersonal: true,
@@ -145,6 +145,34 @@ describe('EmailVerificationService.verify — the registrant\'s join request (19
 
     await h.service.verify(RAW_TOKEN);
 
-    expect(order).toEqual(['submit:consumed:1']);
+    expect(order).toEqual(['submit:open:1']);
+    expect(h.token.consumedAt).toBeInstanceOf(Date);
+  });
+
+  it('a failing submit leaves the token unconsumed, so the registrant can verify again and be submitted', async () => {
+    let failures = 1;
+    const h = harness('active', {
+      isPersonal: true,
+      submit: async () => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error('submit failed');
+        }
+      },
+    });
+
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toThrow('submit failed');
+
+    // Nothing that would refuse a retry: the token is open, no event, no audit row.
+    expect(h.token.consumedAt).toBeNull();
+    expect(h.emitted).toEqual([]);
+    expect(h.audited).toEqual([]);
+
+    const result = await h.service.verify(RAW_TOKEN);
+
+    expect(result).toMatchObject({ organizationId: ORG_ID, customerAccountId: ACCOUNT_ID });
+    expect(h.submitted).toEqual([ACCOUNT_ID, ACCOUNT_ID]);
+    expect(h.token.consumedAt).toBeInstanceOf(Date);
+    expect(h.emitted).toEqual(['organization.verified.v1']);
   });
 });
