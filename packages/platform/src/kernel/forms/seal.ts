@@ -791,6 +791,18 @@ export function sealForms(input: FormSealInput): SealedForms {
         'Override only what the owner invites in accepts; ask the owner to widen accepts for anything else.',
       );
     }
+    // D-300.89: a family's `validation` binds its members, one at a time. Their types are data,
+    // and the field-rule check reads a value only at the key a rule names, where no write has
+    // one for the family's own key: a family-wide bound would bind nothing, and a family-wide
+    // `required` would refuse every create.
+    if (fieldKey === field.key && field.key.endsWith('.*') && kinds.includes('validation')) {
+      throw new FormCompositionError(
+        'override-not-accepted',
+        at,
+        `the override sets validation on the family '${field.key}' itself, whose members' types are data`,
+        `Target one member instead: '${setId}.${field.key.slice(0, -1)}<code>'.`,
+      );
+    }
     if (override.hidden === true && field.required) {
       throw new FormCompositionError(
         'hidden-required-field',

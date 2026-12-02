@@ -675,6 +675,21 @@ dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują 
 prezentacji, podobnie jak **Rodzaj**, **Zestaw atrybutów**, **Kategorie**, **Galeria** i
 **Załączniki**.
 
+Każdy atrybut również przyjmuje zaostrzoną regułę, zapisaną dla jego kodu
+(`product.attributeValues.<kod>`) — krótszą długość maksymalną, wzorzec, mniej dozwolonych wartości
+albo wymóg wartości — ale nie atrybuty jako całość: typ wartości atrybutu wynika z jego definicji,
+więc jedna reguła nie pasuje do wszystkich, a formularz odrzuca takie nadpisanie przy starcie
+modułów. Reguła wiąże każdy zapis atrybutu: utworzenie i edycję produktu, edycję zbiorczą, zapis w
+edytorze, import, duplikowanie produktu i kopiowanie wartości do innych kanałów, na poziomie
+globalnym, kanału oraz kanału i języka. Atrybut z wartością dla każdego języka jest sprawdzany język
+po języku. Reguła, która czyni atrybut wymaganym, wiąże tylko wartość globalną, a atrybut pusty we
+wszystkich językach nie ma wartości. Edycja jest sprawdzana tylko dla atrybutów, które zmienia, więc
+wartość ustawiona przed wprowadzeniem reguły pozostaje, dopóki ktoś jej nie zmieni. Zapis, który
+łamie regułę, jest odrzucany z `422 FIELD_RULE_VIOLATION`, nic z niego nie zostaje zapisane, a
+edytor pokazuje odmowę pod atrybutem; tak samo postępuje z odmową dla każdego innego pola, które
+pokazuje, także **Nazwy**. Dla hooka na `product.update` pole `changedAttributeKeys` wymienia
+atrybuty zmienione przez aktualizację.
+
 Pole innego modułu umieszczone w formularzu zapisuje jeden przycisk **Zapisz** edytora, razem z
 pozostałymi zmianami produktu. Jego wartość należy do produktu, a nie do kanału czy języka, więc
 pole można zmienić tylko na poziomie **Global**; na poziomie kanału albo kanału i języka pokazuje

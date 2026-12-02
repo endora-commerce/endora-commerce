@@ -715,6 +715,23 @@ status that was set before the rule stays until someone changes it.
 so do **Type**, **Attribute Set**, **Categories**, **Gallery** and
 **Attachments**.
 
+Each attribute accepts a tightened rule as well, written for its code
+(`product.attributeValues.<code>`) — a shorter maximum length, a pattern,
+fewer allowed values, or a value it must have — but not the attributes as a
+whole: what type an attribute holds is its definition's, so one rule cannot fit
+them all, and the form refuses such an override when the modules start. The
+rule binds every write of the attribute: creating and editing a product, a bulk
+edit, the editor's save, an import, duplicating a product and copying a value to
+other channels, at Global, at a channel and at a channel and language. An
+attribute with a value per language is held language by language. A rule that
+makes an attribute required binds the Global value only, and an attribute empty
+in every language has no value. An edit is held only on the attributes it
+changes, so a value set before the rule stays until someone changes it. A write
+that breaks the rule is refused with `422 FIELD_RULE_VIOLATION`, nothing of it
+is saved, and the editor shows the refusal under the attribute; it does the same
+for a refusal of any other field it shows, **Name** included. For a hook on
+`product.update`, `changedAttributeKeys` names the attributes the update changed.
+
 Another module's field placed in the form is saved by the editor's one
 **Save**, with the product's other changes. Its value belongs to the product,
 not to a channel or a language, so the field can be changed at **Global** only;

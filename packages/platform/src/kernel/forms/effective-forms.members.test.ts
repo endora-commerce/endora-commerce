@@ -3,6 +3,7 @@ import {
   EffectiveFormsResponseSchema,
   defineAdminForm,
   defineFieldSet,
+  hookableAction,
   type FieldOverride,
   type FormLayoutOverrideRow,
   type ModuleOrigin,
@@ -202,6 +203,84 @@ describe('forms[].members (T065b, D-300.83)', () => {
     for (const form of response.forms) {
       expect(form.fields.map((field) => field.key)).toEqual(form.id === 'item.edit' ? ['name', 'note', 'attributeValues.*', 'optionValues.*'] : form.id === 'item.create' ? ['name', 'note', 'attributeValues.*'] : ['name', 'note']);
     }
+  });
+});
+
+/**
+ * T113 (WP-P7b, D-300.88): a member's `validation` is the merged conjunction of its present
+ * contributions, served on every form that shows its family. The family invites `validation`
+ * here, so a writer lists it (`accepts-unenforceable` otherwise).
+ */
+describe('forms[].members[].validation (T113, D-300.88)', () => {
+  const RULED = defineFieldSet({
+    id: 'item',
+    ownerModuleId: 'items',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label'] },
+      { key: 'attributeValues.*', type: 'string', required: false, bounds: { maxLength: 4000 }, accepts: ['label', 'help', 'position', 'validation'] },
+    ],
+  });
+  const EDIT = defineAdminForm({ id: 'item.edit', fieldSet: 'item', mode: 'edit', sections: [{ key: 'main', keys: ['name'] }, { key: 'attributes', keys: ['attributeValues.*'] }] });
+  const CREATE = defineAdminForm({ id: 'item.create', fieldSet: 'item', mode: 'create', sections: [{ key: 'main', keys: ['name'] }, { key: 'attributes', keys: ['attributeValues.*'] }] });
+  const QUICK = defineAdminForm({ id: 'item.quick', fieldSet: 'item', mode: 'create', sections: [{ key: 'main', keys: ['name'] }] });
+  const UPDATE = hookableAction<unknown>('item.update', 'item', ['beforeCommit']);
+
+  function ruledForms(overrides: FormSealInput['formOverrides'], isPresent: (id: string) => boolean = all) {
+    const sealed = sealForms({
+      ...sealInput(overrides),
+      fieldSets: [{ moduleId: 'items', set: RULED }],
+      adminForms: [EDIT, CREATE, QUICK].map((form) => ({ moduleId: 'items', form })),
+      hookableActions: [{ moduleId: 'items', action: 'item.update', objectType: 'item', phases: ['beforeCommit'] }],
+      writers: [{ moduleId: 'items', set: RULED, writers: [{ on: UPDATE, mode: 'update', writes: ['name', 'attributeValues.*'], project: () => ({ after: {}, changed: [] }) }] }],
+    });
+    const response = computeEffectiveForms(sealed, isPresent, []);
+    expect(EffectiveFormsResponseSchema.safeParse(response).success).toBe(true);
+    return response;
+  }
+  const membersOn = (response: ReturnType<typeof ruledForms>, id: string) => response.forms.find((form) => form.id === id)?.members;
+
+  const TIGHTENINGS = [
+    override('acme', { target: 'item.attributeValues.color', validation: { maxLength: 40, pattern: '^[a-z ]+$' } }),
+    override('acme_two', { target: 'item.attributeValues.color', validation: { maxLength: 20, pattern: '^.{2,}$' } }),
+    override('acme_erp', { target: 'item.attributeValues.color', validation: { maxLength: 8 } }),
+    override('acme', { target: 'item.attributeValues.size', validation: { options: ['S', 'M', 'L'] } }),
+  ];
+
+  it('is the conjunction of the present contributions, on every form that shows the family', () => {
+    const response = ruledForms(TIGHTENINGS, (id) => id !== 'acme_erp');
+    for (const id of ['item.edit', 'item.create']) {
+      expect(membersOn(response, id), id).toEqual([
+        {
+          key: 'attributeValues.color',
+          family: 'attributeValues.*',
+          validation: { maxLength: 20, patterns: ['^[a-z ]+$', '^.{2,}$'] },
+          overriddenBy: [
+            { module: 'acme', origin: 'deployment', kinds: ['validation'] },
+            { module: 'acme_two', origin: 'deployment', kinds: ['validation'] },
+          ],
+          operatorKinds: [],
+        },
+        {
+          key: 'attributeValues.size',
+          family: 'attributeValues.*',
+          validation: { options: ['S', 'M', 'L'] },
+          overriddenBy: [{ module: 'acme', origin: 'deployment', kinds: ['validation'] }],
+          operatorKinds: [],
+        },
+      ]);
+    }
+    expect(response.forms.find((form) => form.id === 'item.quick')).not.toHaveProperty('members');
+  });
+
+  it('follows presence: the absent module’s bound joins when it is present, and one module’s pattern is served singly too', () => {
+    const color = (isPresent: (id: string) => boolean) => membersOn(ruledForms(TIGHTENINGS, isPresent), 'item.edit')?.find((member) => member.key === 'attributeValues.color');
+    expect(color(all)?.validation).toEqual({ maxLength: 8, patterns: ['^[a-z ]+$', '^.{2,}$'] });
+    expect(color((id) => id === 'items' || id === 'acme')?.validation).toEqual({ maxLength: 40, patterns: ['^[a-z ]+$'], pattern: '^[a-z ]+$' });
+  });
+
+  it('carries no validation on a member only presentation kinds reach', () => {
+    const members = membersOn(ruledForms([override('acme', { target: 'item.attributeValues.color', labelKey: 'color.label' })]), 'item.edit');
+    expect(members?.[0]).not.toHaveProperty('validation');
   });
 });
 

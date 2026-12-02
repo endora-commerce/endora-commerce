@@ -30,7 +30,12 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { PRODUCT_FIELD_SET, type FieldDeclaration } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { PRODUCT_FIELD_SET, type FieldDeclaration, type ProductUpdateHookData, type UpdateProductRequest } from '@endora-commerce/contracts';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { PRODUCT_BULK_UPDATE_ITEM_ACTION } from '../commands/product-hook-data.js';
+import { Product } from '../entities/product.entity.js';
+import { CatalogAdminService } from '../services/catalog-admin.service.js';
 import { productFieldSetRegistration } from './product-field-set.js';
 
 const PACKAGE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -328,17 +333,13 @@ const LEDGERED: Readonly<Record<string, { readonly writes: readonly ProductField
 };
 
 /**
- * Registered writers that write a key they do not project:
- *
- * - `ProductUpdateHookData.changedFields` names `attributeValues` alone, so neither the update nor
- *   the bulk item can say which member changed — until WP-P7 adds `changedAttributeKeys` (D-300.35);
- * - the duplicate (WP-P2) copies the gallery and the attachments, and the copy to channels copies a
- *   gallery alt text or an attachment's texts: composites, which admit no tightening, so no rule
- *   can bind them and neither projects them (D-300.35, `field-rules.md` §2).
+ * Registered writers that write a key they do not project: the duplicate (WP-P2) copies the
+ * gallery and the attachments, and the copy to channels copies a gallery alt text or an
+ * attachment's texts: composites, which admit no tightening, so no rule can bind them and neither
+ * projects them (D-300.35, `field-rules.md` §2). The update and the bulk item project the
+ * attribute family since WP-P7b, through `changedAttributeKeys` (T113).
  */
 const UNPROJECTED: Readonly<Record<string, readonly ProductFieldKey[]>> = {
-  'product.update': ['attributeValues.*'],
-  'product.bulk_update.item': ['attributeValues.*'],
   'product.duplicate': ['gallery', 'attachments'],
   'product.scoped_values.copy_to_channels': ['gallery', 'attachments'],
 };
@@ -435,12 +436,15 @@ describe('every bus write of catalog is classified against the product field set
     expect(reasonless).toEqual([]);
   });
 
-  it('invites a server-enforced kind on no field a ledgered or unprojecting writer writes (I-5)', () => {
+  it('invites a server-enforced kind on no field a ledgered bus write or an unprojecting writer writes (I-5)', () => {
     const SERVER_KINDS = new Set<string>(['validation', 'requiredWhen', 'writePermission']);
+    // A `foreign` entry is a write outside the Command Bus, which XV does not bind (D-300.50,
+    // R-27.9 (d)): `renameValueKey` re-keys members of a family that accepts `validation`.
+    const busLedgered = Object.entries(LEDGERED).filter(([, entry]) => !entry.reason.startsWith('foreign'));
     const unenforceable = (PRODUCT_FIELD_SET.fields as readonly FieldDeclaration[])
       .filter((field) => field.accepts.some((kind) => SERVER_KINDS.has(kind)) || field.writePermission !== undefined)
       .flatMap((field) => [
-        ...Object.entries(LEDGERED).filter(([, entry]) => (entry.writes as readonly string[]).includes(field.key)).map(([key]) => `${field.key} ← ${key}`),
+        ...busLedgered.filter(([, entry]) => (entry.writes as readonly string[]).includes(field.key)).map(([key]) => `${field.key} ← ${key}`),
         ...Object.entries(UNPROJECTED).filter(([, keys]) => (keys as readonly string[]).includes(field.key)).map(([key]) => `${field.key} ← ${key} (unprojected)`),
       ]);
     expect(unenforceable).toEqual([]);
@@ -448,6 +452,14 @@ describe('every bus write of catalog is classified against the product field set
 
   it('names only registered writers as unprojecting', () => {
     expect(Object.keys(UNPROJECTED).filter((action) => !registered.has(action))).toEqual([]);
+  });
+
+  it('keeps renameValueKey a foreign ledger entry of the family, never a writer, and the only foreign one (T113, D-300.50)', () => {
+    const foreign = Object.entries(LEDGERED).filter(([, entry]) => entry.reason.startsWith('foreign'));
+    expect(foreign.map(([key, entry]) => [key, entry.writes])).toEqual([['CatalogAttributeValueKeyApi.renameValueKey', ['attributeValues.*']]]);
+    expect(collected.has('CatalogAttributeValueKeyApi.renameValueKey')).toBe(true);
+    expect(registered.has('CatalogAttributeValueKeyApi.renameValueKey')).toBe(false);
+    expect([...registered].filter((action) => /rename/.test(action))).toEqual([]);
   });
 });
 
@@ -501,5 +513,91 @@ describe('the walk reads an action an object spread carries', () => {
     const result = probe("export const task = { name: 'reindex', run: async () => undefined };\n");
     expect(result.actions.size).toBe(0);
     expect(result.unresolved).toEqual([]);
+  });
+});
+
+/**
+ * T113 (WP-P7b, D-300.35, R-27.1) — the update and the bulk edit's item can say which member they
+ * changed: `ProductUpdateHookData.changedAttributeKeys` names exactly the attribute codes whose
+ * stored value moved, in code-point order, and is `[]` when none did. Each Command is run on an
+ * `EntityManager` stand-in holding one product; the attribute-set guards are stubbed, since what
+ * they refuse is not the subject here.
+ */
+describe('ProductUpdateHookData.changedAttributeKeys (T113)', () => {
+  const ID = '00000000-0000-4000-8000-0000001932a1';
+  const STORED = { material: 'Steel', colour: 'red', tagline: { 'en-US': 'Strong' }, features: ['led'] };
+
+  function stored(): Product {
+    return Object.assign(new Product(), {
+      id: ID,
+      sku: 'SKU-1932',
+      slug: 'drill',
+      type: 'simple',
+      status: 'inactive',
+      name: 'Drill',
+      description: 'A drill.',
+      stockMode: null,
+      visibility: 'public',
+      attributeValues: structuredClone(STORED),
+      allowedOrganizationIds: [],
+      attributeSetId: null,
+      returnable: true,
+      publishFrom: null,
+      publishUntil: null,
+    });
+  }
+
+  /** The Command the service hands the bus for `write`, run on a stand-in `em`, and its hook data. */
+  async function hookDataOf(write: (service: CatalogAdminService) => Promise<unknown>): Promise<{ action: string; data: ProductUpdateHookData }> {
+    const commands: Array<Command<unknown>> = [];
+    const bus = {
+      run: async <R>(command: Command<R>): Promise<R> => {
+        commands.push(command as Command<unknown>);
+        return undefined as R;
+      },
+    };
+    const row = stored();
+    const em = {
+      findOne: async () => row,
+      execute: async (sql: string) => (sql.startsWith('update products set scope_version') ? [{ v: '2' }] : []),
+    } as unknown as EntityManager;
+    const service = new CatalogAdminService(() => em, { emit: () => undefined } as never, undefined, undefined, bus as unknown as CommandBus, {
+      listAll: async () => [],
+    } as never);
+    Object.assign(service, { assertAttributeValueKeysAllowed: async () => undefined, assertRequiredAttributesPresent: async () => undefined });
+    await write(service);
+    const command = commands[0]!;
+    const outcome = await command.run({ em } as never);
+    return { action: command.action, data: command.hookData!(outcome.result) as ProductUpdateHookData };
+  }
+
+  for (const [label, run] of [
+    ['product.update', (service: CatalogAdminService, req: UpdateProductRequest) => service.updateProductAudited(ID, req)],
+    [PRODUCT_BULK_UPDATE_ITEM_ACTION, (service: CatalogAdminService, req: UpdateProductRequest) => service.updateProductForBulkEdit(ID, req)],
+  ] as const) {
+    it(`${label}: names exactly the members whose value moved, in code-point order`, async () => {
+      const { action, data } = await hookDataOf((service) =>
+        run(service, { attributeValues: { tagline: { 'en-US': 'Stronger' }, material: 'Steel', colour: 'blue', features: ['led'] } } as UpdateProductRequest),
+      );
+      expect(action).toBe(label);
+      expect(data.changedAttributeKeys).toEqual(['colour', 'tagline']);
+      expect(data.changedFields).toContain('attributeValues');
+    });
+
+    it(`${label}: is empty when no member changed`, async () => {
+      const { data } = await hookDataOf((service) => run(service, { status: 'active', attributeValues: { material: 'Steel' } } as UpdateProductRequest));
+      expect(data.changedAttributeKeys).toEqual([]);
+      expect(data.changedFields).toEqual(['status']);
+    });
+  }
+
+  it('product.update through setAttributeValues: a removed member is a change too', async () => {
+    const { data } = await hookDataOf((service) =>
+      service.setAttributeValues(ID, async (current) => {
+        const { colour: _colour, ...rest } = current;
+        return { ...rest, finish: 'matte' };
+      }),
+    );
+    expect(data.changedAttributeKeys).toEqual(['colour', 'finish']);
   });
 });

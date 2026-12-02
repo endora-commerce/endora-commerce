@@ -45,7 +45,7 @@ last column; every other field accepts presentation kinds only.
 | `project` (`projects`) | `project.create` (*New project*), `project.edit` (the Project page's *Overview*) | none — presentation only |
 | `customer_account` (`customer_accounts`) | `customer_account.edit` (the Customer page, declared by `customers`) | none yet; its one section, *details*, exists for slot fields |
 | `opportunity` (`crm`) | `opportunity.create` (*New opportunity*), `opportunity.edit` (the Opportunity page) | `title`, `valueMode` (validation, write permission); `customerAccountId`, `salesChannelId`, `manualValue`, `expectedCloseDate`, `description` (write permission) |
-| `product` (`catalog`) | `product.edit` (the product editor) | `name`, `urlKey`, `description` (validation, write permission) |
+| `product` (`catalog`) | `product.edit` (the product editor) | `name`, `urlKey`, `description`, `status` (validation, write permission); each attribute, `attributeValues.<code>` (validation) |
 
 The declarations are in `packages/contracts/src/`, one file per host: `organization-form.ts`,
 `project-form.ts`, `customer-account-form.ts`, `opportunity-form.ts` and `product-form.ts`. Read
@@ -53,11 +53,6 @@ The declarations are in `packages/contracts/src/`, one file per host: `organizat
 
 Still in progress, and not on this page as working behaviour:
 
-- **The product attributes' server rules.** Every section of the product editor renders through
-  the declared form, *Attributes* included, so a label, a help text and a position of one
-  attribute apply there ([Family members](#family-members)). A tightened rule on one attribute
-  does not exist yet: the attribute family accepts presentation kinds only until it does, in its
-  own change.
 - **Several formats and patterns on one field.** When two modules tighten one field, the server
   holds every pattern and format, but the admin form's pre-check reads one combined pattern and
   the first format only. Serving them as lists, and the manifest's `ruleCheckActions`, are in a
@@ -332,6 +327,19 @@ members. Composition does not check that the member exists.
   The admin orders the members it shows with the same layout function as every form
   (`declaredFamilyMembers` in `@endora-commerce/admin-kit/lib`), and ignores a position whose
   anchor it does not show.
+- **Validation** binds one member: `product.attributeValues.tagline` with `maxLength` or a
+  `pattern`, `options`, or `required`. Composition refuses `validation` on the family's own key,
+  `product.attributeValues.*` (`override-not-accepted`, naming a member as the remedy): an
+  attribute's type is data — text, number, yes/no, a list — so one rule on every attribute could
+  not be held. The member's `validation` is served on its `members` entry. The rule binds every
+  write of the attribute: the create, the update and the bulk edit, the editor's save and the
+  scoped import at Global, Channel and Channel × language, the duplicate and the copy to other
+  channels. An attribute with a value per language is held language by language, and an
+  attribute blank in every language is empty for `required`, which binds the Global value only.
+  An update is held only on the attributes it changes. The product editor shows a refusal on the
+  attribute's field. A `catalog` connector's re-keying of stored values
+  (`catalogAttributeValueKeyPort.renameValueKey`) runs outside the Command Bus and is not held
+  ([Writes the check does not hold](#writes-not-held)).
 - **A member that no longer exists.** The product editor shows nothing for a member that the
   product does not carry. When the attribute no longer exists at all, the *Attributes* tab's notice
   names it, and names a member that stays in its place because the attribute it was placed next to

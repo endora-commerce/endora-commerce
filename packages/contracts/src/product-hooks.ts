@@ -37,6 +37,14 @@ export interface ProductUpdateHookData {
   /** Names of the fields whose value changed; empty when the write changed nothing. */
   readonly changedFields: readonly string[];
   /**
+   * The attribute codes whose stored value the write set, changed or removed, in
+   * code-point order; empty when no attribute value changed. `changedFields` names
+   * `attributeValues` for any of them; this says which
+   * (`specs/193-admin-form-extensions/` WP-P7b, D-300.35), so the field-rule check
+   * holds only the members a write changed.
+   */
+  readonly changedAttributeKeys: readonly string[];
+  /**
    * The categories the product holds after the write, when the write named its
    * category set; absent when it left the categories alone.
    */

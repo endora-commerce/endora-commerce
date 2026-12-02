@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { PRODUCT_HOOKABLE_ACTIONS } from './product-hooks.js';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { PRODUCT_HOOKABLE_ACTIONS, type ProductUpdateHookData } from './product-hooks.js';
 import { toHookableActionDeclaration } from './command-hooks.js';
 
 describe('PRODUCT_HOOKABLE_ACTIONS (specs/193-admin-form-extensions/ FR-112)', () => {
@@ -17,5 +17,12 @@ describe('PRODUCT_HOOKABLE_ACTIONS (specs/193-admin-form-extensions/ FR-112)', (
     const actions = Object.values(PRODUCT_HOOKABLE_ACTIONS).map((ref) => ref.action);
     expect(actions).not.toContain('product.bulk_update');
     expect(actions).not.toContain('product.bulk_update.undo');
+  });
+});
+
+describe('ProductUpdateHookData (specs/193-admin-form-extensions/ WP-P7b, T113, D-300.35)', () => {
+  it('names the attribute codes the write changed beside changedFields', () => {
+    expectTypeOf<ProductUpdateHookData['changedAttributeKeys']>().toEqualTypeOf<readonly string[]>();
+    expectTypeOf<ProductUpdateHookData['changedFields']>().toEqualTypeOf<readonly string[]>();
   });
 });

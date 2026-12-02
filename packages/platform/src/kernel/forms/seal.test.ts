@@ -615,6 +615,15 @@ describe('sealForms — overrides (193 T019, field-overrides.md §3)', () => {
     expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.attributeValues.color', labelKey: 'a.b' })] }))).not.toThrow();
     expect(refuse(override('acme', { target: 'widget.attributeValues.color', hidden: true })).code).toBe('override-not-accepted');
   });
+
+  it('override-not-accepted: validation on the family’s own key, with the member remedy, though the family accepts validation (193 T113, D-300.89)', () => {
+    const error = refuse(override('acme', { target: 'widget.attributeValues.*', validation: { maxLength: 40 } }));
+    expect(error).toMatchObject({ code: 'override-not-accepted', moduleId: 'acme', fieldSet: 'widget', field: 'attributeValues.*' });
+    expect(error.remedy).toContain('attributeValues.<code>');
+    // The same tightening on a member is accepted, and so is the family's own label.
+    expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.attributeValues.color', validation: { maxLength: 40, pattern: '^[a-z ]+$' } })] }))).not.toThrow();
+    expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.attributeValues.*', labelKey: 'a.b' })] }))).not.toThrow();
+  });
 });
 
 describe('sealForms — grants (193 T019, field-overrides.md §4, 189 module-origin.md §5)', () => {

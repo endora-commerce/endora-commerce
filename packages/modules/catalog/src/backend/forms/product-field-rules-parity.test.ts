@@ -178,9 +178,9 @@ describe('P-5 — a tightened name binds every writer of it, at every scope it w
   });
 
   it('the update', async () => {
-    expect(refusedOn(await check('product.update', productUpdateHookData(product({ name: LONG }), ['name'], undefined)))).toEqual(['name:too_long']);
+    expect(refusedOn(await check('product.update', productUpdateHookData(product({ name: LONG }), ['name'], undefined, [])))).toEqual(['name:too_long']);
     // Not retroactive (D-300.11): a stored long name stays, and an edit of another field goes through.
-    expect(await check('product.update', productUpdateHookData(product({ name: LONG }), ['status'], undefined))).toBeNull();
+    expect(await check('product.update', productUpdateHookData(product({ name: LONG }), ['status'], undefined, []))).toBeNull();
   });
 
   for (const action of [PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave.action, PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport.action]) {
@@ -270,12 +270,12 @@ describe('P-5 — a tightened urlKey pattern binds every key write, the derived 
 describe('P-5 — a writePermission on name asks the actor’s changes only (R-27.9)', () => {
   it('refuses an operator without it who renames, with 403; lets one holding it through', async () => {
     const without = ruled([NAME_GUARD]);
-    expect(await without('product.update', productUpdateHookData(product({ name: 'Saw' }), ['name'], undefined))).toMatchObject({
+    expect(await without('product.update', productUpdateHookData(product({ name: 'Saw' }), ['name'], undefined, []))).toMatchObject({
       statusCode: 403,
       code: 'FIELD_WRITE_FORBIDDEN',
     });
     const holding = ruled([NAME_GUARD], ['catalog:configure']);
-    expect(await holding('product.update', productUpdateHookData(product({ name: 'Saw' }), ['name'], undefined))).toBeNull();
+    expect(await holding('product.update', productUpdateHookData(product({ name: 'Saw' }), ['name'], undefined, []))).toBeNull();
   });
 
   it('never stops a duplicate: a copied name and the derived slug are no actor’s change', async () => {
@@ -320,9 +320,9 @@ describe('P-5 — a tightened status binds every writer of it, at every scope it
 
   it('the update, and the bulk edit’s product write', async () => {
     for (const action of ['product.update', PRODUCT_BULK_UPDATE_ITEM_ACTION]) {
-      expect(refusedOn(await check(action, productUpdateHookData(product({ status: 'active' }), ['status'], undefined))), action).toEqual(['status:not_an_option']);
+      expect(refusedOn(await check(action, productUpdateHookData(product({ status: 'active' }), ['status'], undefined, []))), action).toEqual(['status:not_an_option']);
       // Not retroactive (D-300.11): an active product keeps its status through an edit of another field.
-      expect(await check(action, productUpdateHookData(product({ status: 'active' }), ['attributeSetId'], undefined)), action).toBeNull();
+      expect(await check(action, productUpdateHookData(product({ status: 'active' }), ['attributeSetId'], undefined, [])), action).toBeNull();
     }
   });
 
@@ -387,5 +387,110 @@ describe('P-5 — a writePermission on status asks the actor’s changes only (W
 
   it('never stops a duplicate, whose inactive start is no actor’s choice of status', async () => {
     expect(await ruled([STATUS_GUARD])('product.duplicate', productDuplicateHookData(product({ status: 'inactive' }), [], []))).toBeNull();
+  });
+});
+
+/**
+ * WP-P7b, T113 (D-300.35, D-300.88, D-300.89): a member of the attribute family is held like any
+ * widened field. A deployment caps a text attribute and narrows its characters; each language's
+ * value of a language-scoped member is held on its own, because every projection returns the map
+ * as one flat array of its non-empty values. The rule names the member, never the family.
+ */
+describe('P-5 — a tightened attribute member binds every writer of the family, at every scope it writes (WP-P7b, T113)', () => {
+  const TAGLINE_RULE: FieldOverride = {
+    target: 'product.attributeValues.tagline',
+    validation: { maxLength: CAP, pattern: '^[\\p{L} ]+$' },
+    reason: 'The label printer holds 12 letters of a tagline.',
+  };
+  const TAGLINE_REQUIRED: FieldOverride = { target: 'product.attributeValues.tagline', validation: { required: true }, reason: 'Every product prints a tagline.' };
+  const check = ruled([TAGLINE_RULE]);
+
+  /** A language map: one language too long, one with a digit, one blank (which breaks nothing). */
+  const TOO_LONG = { 'en-US': 'Strong', 'pl-PL': 'Mocna i lekka wiertarka', 'de-DE': '' };
+  const PATTERN = { 'en-US': 'Strong', 'pl-PL': 'Mocna 2' };
+  const FITS = { 'en-US': 'Strong', 'pl-PL': 'Mocna', 'de-DE': '' };
+  const withTagline = (tagline: unknown) => product({ attributeValues: { tagline, material: 'Steel' } as never });
+  const member = (scope: ScopeRef, value: unknown) => ({ productId: P1, scopes: [savedAt(scope, { 'attribute:tagline': value })] });
+
+  it('the create', async () => {
+    expect(refusedOn(await check('product.create', productCreateHookData(withTagline(TOO_LONG), [])))).toEqual(['attributeValues.tagline:too_long']);
+    expect(refusedOn(await check('product.create', productCreateHookData(withTagline(PATTERN), [])))).toEqual(['attributeValues.tagline:pattern']);
+    expect(await check('product.create', productCreateHookData(withTagline(FITS), []))).toBeNull();
+  });
+
+  it('the update and the bulk edit’s item, holding only the members they changed (D-300.11)', async () => {
+    for (const action of ['product.update', PRODUCT_BULK_UPDATE_ITEM_ACTION]) {
+      expect(refusedOn(await check(action, productUpdateHookData(withTagline(TOO_LONG), ['attributeValues'], undefined, ['tagline']))), action).toEqual([
+        'attributeValues.tagline:too_long',
+      ]);
+      expect(refusedOn(await check(action, productUpdateHookData(withTagline(PATTERN), ['attributeValues'], undefined, ['tagline']))), action).toEqual([
+        'attributeValues.tagline:pattern',
+      ]);
+      expect(await check(action, productUpdateHookData(withTagline(FITS), ['attributeValues'], undefined, ['tagline'])), action).toBeNull();
+      // A stored tagline that breaks the rule stays editable in every other member and field.
+      expect(await check(action, productUpdateHookData(withTagline(TOO_LONG), ['attributeValues', 'status'], undefined, ['material'])), action).toBeNull();
+    }
+  });
+
+  for (const action of [PRODUCT_HOOKABLE_ACTIONS.scopedValuesSave.action, PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport.action]) {
+    it(`${action}, at Global, Channel and Channel × language`, async () => {
+      for (const scope of [GLOBAL, AT_CHANNEL, AT_LOCALE]) {
+        expect(refusedOn(await check(action, member(scope, 'Mocna i lekka wiertarka'))), scope.level).toEqual(['attributeValues.tagline:too_long']);
+        expect(refusedOn(await check(action, member(scope, 'Mocna 2'))), scope.level).toEqual(['attributeValues.tagline:pattern']);
+        expect(await check(action, member(scope, 'Mocna')), scope.level).toBeNull();
+      }
+      // A Global language map is held language by language.
+      expect(refusedOn(await check(action, member(GLOBAL, TOO_LONG)))).toEqual(['attributeValues.tagline:too_long']);
+    });
+  }
+
+  it('the copy to other channels, at each target scope', async () => {
+    const copy = (value: string) => ({
+      productId: P1,
+      scopes: [savedAt({ level: 'channel_language', channelId: OTHER, languageCode: 'pl-PL' }, { 'attribute:tagline': value }), savedAt(AT_LOCALE, { 'attribute:tagline': value })],
+    });
+    expect(refusedOn(await check('product.scoped_values.copy_to_channels', copy('Mocna i lekka wiertarka')))).toEqual([
+      'attributeValues.tagline:too_long',
+      'attributeValues.tagline:too_long',
+    ]);
+    expect(await check('product.scoped_values.copy_to_channels', copy('Mocna'))).toBeNull();
+  });
+
+  it('the duplicate, its Global copy and a copied Channel × language override', async () => {
+    expect(refusedOn(await check('product.duplicate', productDuplicateHookData(withTagline(PATTERN), [], [])))).toEqual(['attributeValues.tagline:pattern']);
+    const scopes = duplicateHookScopes([{ attributeKey: 'tagline', channelId: CHANNEL, languageCode: 'pl-PL', value: 'Mocna i lekka wiertarka' }], []);
+    expect(refusedOn(await check('product.duplicate', productDuplicateHookData(withTagline(FITS), [], scopes)))).toEqual(['attributeValues.tagline:too_long']);
+    expect(await check('product.duplicate', productDuplicateHookData(withTagline(FITS), [], []))).toBeNull();
+  });
+
+  it('a tightened required binds the Global value only, and an all-empty language map is empty (FR-124)', async () => {
+    const required = ruled([TAGLINE_REQUIRED]);
+    expect(refusedOn(await required('product.scoped_values.save', member(GLOBAL, { 'en-US': '', 'pl-PL': null })))).toEqual(['attributeValues.tagline:required']);
+    expect(await required('product.scoped_values.save', member(GLOBAL, { 'en-US': 'Strong' }))).toBeNull();
+    for (const scope of [AT_CHANNEL, AT_LOCALE]) {
+      expect(await required('product.scoped_values.save', member(scope, null)), scope.level).toBeNull();
+    }
+    expect(refusedOn(await required('product.create', productCreateHookData(product(), [])))).toEqual(['attributeValues.tagline:required']);
+  });
+
+  it('lists the writers of the family it held, and they are every registered writer of it', () => {
+    const writersOfFamily = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes('attributeValues.*')).map((writer) => writer.on.action);
+    expect(writersOfFamily.sort()).toEqual(
+      [
+        'product.create',
+        'product.update',
+        'product.scoped_values.save',
+        'product.scoped_values.import',
+        PRODUCT_BULK_UPDATE_ITEM_ACTION,
+        'product.duplicate',
+        'product.scoped_values.copy_to_channels',
+      ].sort(),
+    );
+  });
+
+  it('refuses validation on the family’s own key at composition, naming the member remedy (D-300.89)', () => {
+    expect(() => ruled([{ target: 'product.attributeValues.*', validation: { maxLength: CAP }, reason: 'Every attribute is short.' }])).toThrow(
+      /override-not-accepted[\s\S]*attributeValues\.<code>/,
+    );
   });
 });

@@ -295,3 +295,40 @@ describe('the Attributes tab renders the declared form product.edit’s attribut
     });
   }
 });
+
+/**
+ * T113 (WP-P7b, D-300.88): a member's rule is the server's. A `422 FIELD_RULE_VIOLATION` the save
+ * answers at `attributeValues.<code>` is shown on that member's field, `attribute:<code>`
+ * (`editorFieldPathOf`), with the server's sentence, and the change is kept. The editor checks
+ * nothing on the client for a member, as it checks nothing for `name` (WP-P2): no new path.
+ */
+describe('a member’s field-rule refusal is shown on the member (193 T113)', () => {
+  const SENTENCE = 'Use at most 12 characters.';
+  const refusal = (path: string) =>
+    new ApiError(422, { error: { code: 'FIELD_RULE_VIOLATION', message: 'A field breaks a rule.', details: [{ path, code: 'too_long', params: { limit: 12 }, message: SENTENCE }] } } as never);
+
+  for (const [label, query] of SCOPES) {
+    it(`at ${label}, on attribute:color, keeping the change`, async () => {
+      await open(query, editForm([member('color', { validation: { maxLength: 12 } })]));
+      api.put.mockRejectedValue(refusal('attributeValues.color'));
+      const color = screen.getByRole('textbox', { name: /^Color/ });
+      fireEvent.change(color, { target: { value: 'A very long shade of red' } });
+      // No client check: the save is sent, and the refusal is the server's.
+      fireEvent.click(screen.getByRole('button', { name: /^Save 1 change/ }));
+      await waitFor(() => expect(color).toHaveAttribute('aria-invalid', 'true'));
+      expect(color).toHaveAccessibleDescription(expect.stringContaining(SENTENCE));
+      expect(color).toHaveValue('A very long shade of red');
+      expect(screen.getByRole('textbox', { name: /^Size/ })).not.toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByTestId('product-save-error')).toHaveTextContent(en['productEditor.save.error.fields.one']!.replace('{count}', '1'));
+    });
+  }
+
+  it('a refusal at a path the editor does not render stays a form-level message', async () => {
+    await open('scope=global', editForm(undefined));
+    api.put.mockRejectedValue(refusal('attributeValues.finish'));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Color/ }), { target: { value: 'Red' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save 1 change/ }));
+    expect(await screen.findByTestId('product-save-error')).toHaveTextContent('A field breaks a rule.');
+    expect(screen.getByRole('textbox', { name: /^Color/ })).not.toHaveAttribute('aria-invalid', 'true');
+  });
+});

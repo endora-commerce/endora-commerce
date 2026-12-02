@@ -375,7 +375,7 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 - [x] T110 [T] (WP-P2) Register `product.duplicate` as a **scoped** rule-check-only `create` writer (module-local hook data `{ product, categoryIds, scopes }`, one projection per copied Global, Channel and Channel × language scope, the derived `urlKey` held to validation and kept out of `changed`), and `product.scoped_values.copy_to_channels` and `product.url_keys.update` as scoped rule-check-only writers; widen `name`, `description` and `urlKey` to `validation` and `writePermission`; remove those writers from the ledger; the P-5 parity test refuses a tightened `name` `maxLength` on every writer at every scope, the duplicate's copied channel override included, and a tightened `urlKey` pattern on the slug that create and duplicate derive (US10 scenario 3, D-300.35, D-300.50).
 - [x] T111 [T] (WP-P2) List `product.edit` in `catalog`'s manifest `adminForms` in the merge request that first renders it through `DeclaredFormProvider` (D-300.37).
 - [x] T112 [T] (WP-P3) Register `product.scopes.update` as a scoped rule-check-only writer of `status`, `audience` and `window`; widen `status` to `validation` and `writePermission` (D-300.35, D-300.36).
-- [ ] T113 [T] (WP-P7b, after WP-P7a merges; D-300.35, D-300.50, D-300.88, D-300.89) Tests
+- [x] T113 [T] (WP-P7b, after WP-P7a merges; D-300.35, D-300.50, D-300.88, D-300.89) Tests
   first, each red before T113a:
   - **Hook data** (`packages/modules/catalog/src/backend/forms/product-writers.test.ts`):
     `ProductUpdateHookData.changedAttributeKeys` names exactly the member codes a `product.update`
@@ -401,7 +401,7 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
   - **Editor** (`admin/test/modules/catalog/product-editor-attributes-declared-form.test.tsx`): a
     `422 FIELD_RULE_VIOLATION` at `attributeValues.color` is shown on the `attribute:color` field
     (`editorFieldPathOf`). Client-side checks follow what WP-P2 gave `name`, with no new path.
-- [ ] T113a (WP-P7b) Implement T113:
+- [x] T113a (WP-P7b) Implement T113:
   - **Contracts**: `ProductUpdateHookData.changedAttributeKeys` (`packages/contracts/src/product-hooks.ts`)
     and `attributeValues.*` `accepts` gaining `validation` (`product-form.ts`), with one additive
     contracts changeset.
@@ -414,6 +414,12 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
   - **Docs**: `product-editor-adoption.md` §1's "once WP-P7 projects" wording becomes present
     tense.
   - **Gate**: P-5 green, and `check-paid-admin-layers.sh` recorded.
+  - Done on `feat/193-p7b-rules` (built on WP-P7a's branch, #2138). Also: the derived writer test's
+    I-5 assertion skips a `foreign` ledger entry, which is outside the bus (D-300.50); a contract
+    test on a real database, `backend/test/contract/catalog/attribute-field-rules.test.ts`, holds
+    the update and the bulk item; the editor maps a `422 FIELD_RULE_VIOLATION` from the scoped save
+    onto any field it shows, `name` included. `check-paid-admin-layers.sh` ran with no
+    `../paid-modules` checkout (notice, exit 0).
 - [x] T114 [T] (WP-E1, #2037) #2037 implements the `form`/`declared` mismatch behaviour (throw when `import.meta.env.DEV`, `console.error` naming both ids otherwise) and tests the throw; it adds a test for the production branch with `import.meta.env.DEV` stubbed false (D-300.41). Done in #2073.
 - [x] T115 `check-estate.md` paragraph on an absent out-of-repository population (D-300.39); `product-editor-adoption.md` §1 and `form-field-declaration.md` §1 aligned (D-300.38, D-300.40). Done in `spec/193-p1-rulings`.
 - [x] T120 [T] (WP-P1) `CREATE_WRITES` lists `urlKey`, projected from the created record and kept out of `changed`; `attributeValues.*` accepts `label`, `help` and `position` only. The derived writer test per R-27.8: it collects every action `catalog`'s backend sources hand the bus, whatever the `objectType` (Command object literals, the first argument of `#auditedWrite`, parameter-borne actions through their call sites and defaults, both ternary branches, resolved constants), excludes `auditEmit` and `recordAuditFromContext`, fails on an unresolvable action, and collects the published port methods whose first parameter is an `EntityManager`. Three lists with reasons: registered writers; ledgered (`product.duplicate`, `product.scoped_values.copy_to_channels`, `product.url_keys.update` until WP-P2, `product.scopes.update` until WP-P3; `catalog.product.merge_reassign`, `product.media.update`, `gallery_item.*` and `product_attachment.*` as composite writes — `gallery.create` is the route's `auditEmit` row, which the walk excludes; `renameValueKey` `foreign`, 134 D12); not a write of the set (`product.delete`, `product.archive`, `product.restore`, `product.url_redirect.delete`, `product.content.update`, and every other product Command, each with its reason). It fails on an action in no list, on a stale entry against the full set, and on zero collected (D-300.35, D-300.38, D-300.49).
