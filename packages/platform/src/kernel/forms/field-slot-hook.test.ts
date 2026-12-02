@@ -1,7 +1,7 @@
 import { asValue } from 'awilix';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
-import { hookableAction } from '@endora-commerce/contracts';
+import { defineFieldSet, hookableAction } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandActor } from '../../commands/command.js';
 import { runWithFieldPermissionChecker } from '../../commands/hooks/field-permission.js';
@@ -213,5 +213,125 @@ describe('a slot value is never required (193 D-300.17, field-slots.md §4)', ()
     expect(fieldSlotHook({ id: 'erp-code', on: [CREATE], schema: Slice, write: async () => [] })).toHaveLength(1);
     const defaulted = z.strictObject({ tier: z.enum(['gold', 'silver']).default('silver') });
     expect(fieldSlotHook({ id: 'erp-tier', on: [CREATE], schema: defaulted, write: async () => [] })).toHaveLength(1);
+  });
+});
+
+describe('fieldSlotHook projects (193 T149, issue #2080, field-slots.md §4.1)', () => {
+  const ORG = defineFieldSet({
+    id: 'organization',
+    ownerModuleId: 'organizations',
+    fields: [
+      { key: 'name', type: 'string', required: true, accepts: [] },
+      { key: 'strategy', type: 'enum', options: ['first', 'any'], required: false, accepts: ['hidden'] },
+    ],
+  });
+  const PolicySlice = z.strictObject({ policy: z.enum(['near', 'far']).nullable().optional(), note: z.string().optional() });
+  const projects = {
+    fieldSet: ORG,
+    mismatchCode: 'ACME_ERP_PROJECTION_MISMATCH',
+    entries: [
+      {
+        key: 'strategy' as const,
+        from: 'policy' as const,
+        project: (value: 'near' | 'far' | null) => (value === null ? undefined : value === 'near' ? ('first' as const) : ('any' as const)),
+        current: async () => null,
+      },
+    ],
+  };
+
+  it('is optional: without it the entries carry no projection', () => {
+    for (const entry of slotHook()) expect('slotProjection' in entry).toBe(false);
+  });
+
+  it('stamps the same declaration on every entry it returns, with the hook id and actions', () => {
+    const entries = fieldSlotHook({ id: 'erp-policy', on: [CREATE, UPDATE], schema: PolicySlice, write: async () => [], projects });
+    expect(entries).toHaveLength(2);
+    const [first, second] = entries.map((entry) => (entry.phase === 'beforeCommit' ? entry.slotProjection : undefined));
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(first).toMatchObject({
+      hookId: 'erp-policy',
+      on: ['organization.create', 'organization.admin_patch'],
+      schema: PolicySlice,
+      fieldSet: ORG,
+      mismatchCode: 'ACME_ERP_PROJECTION_MISMATCH',
+      entries: [{ key: 'strategy', from: 'policy' }],
+    });
+    expect(first?.entries[0]?.project('far')).toBe('any');
+    expect(first?.entries[0]?.project(null)).toBeUndefined();
+  });
+
+  it('stamps unprojected, each writer outside on with its reason (D-300.80)', () => {
+    const unprojected = [{ action: 'organization.merge.start', reason: 'A merge keeps the survivor’s policy.' }];
+    const [entry] = fieldSlotHook({ id: 'erp-policy', on: [UPDATE], schema: PolicySlice, write: async () => [], projects: { ...projects, unprojected } });
+    expect(entry?.phase === 'beforeCommit' ? entry.slotProjection?.unprojected : undefined).toEqual(unprojected);
+  });
+
+  it('refuses at registration an unprojected writer with an empty reason, naming the hook and the action (D-300.80)', () => {
+    expect(() =>
+      fieldSlotHook({
+        id: 'erp-policy',
+        on: [UPDATE],
+        schema: PolicySlice,
+        write: async () => [],
+        projects: { ...projects, unprojected: [{ action: 'organization.merge.start', reason: '  ' }] },
+      }),
+    ).toThrow(/'erp-policy'.*'organization\.merge\.start'.*reason/s);
+  });
+
+  it('types the key against the field set, from against the slice, and project against FieldValueOf', () => {
+    // Never called: `tsc`'s cases.
+    const typeCases = () => {
+      fieldSlotHook({
+        id: 'erp-policy',
+        on: [UPDATE],
+        schema: PolicySlice,
+        write: async () => [],
+        // @ts-expect-error — 'colour' is not a key of the organization field set
+        projects: { fieldSet: ORG, mismatchCode: 'X', entries: [{ key: 'colour', from: 'policy', project: () => undefined, current: async () => null }] },
+      });
+      fieldSlotHook({
+        id: 'erp-policy',
+        on: [UPDATE],
+        schema: PolicySlice,
+        write: async () => [],
+        // @ts-expect-error — 'tier' is not a key of the slice
+        projects: { fieldSet: ORG, mismatchCode: 'X', entries: [{ key: 'strategy', from: 'tier', project: () => undefined, current: async () => null }] },
+      });
+      fieldSlotHook({
+        id: 'erp-policy',
+        on: [UPDATE],
+        schema: PolicySlice,
+        write: async () => [],
+        projects: {
+          fieldSet: ORG,
+          mismatchCode: 'X',
+          // @ts-expect-error — 'teleport' is not a value of the strategy enum
+          entries: [{ key: 'strategy', from: 'policy', project: () => 'teleport' as const, current: async () => null }],
+        },
+      });
+    };
+    expect(typeof typeCases).toBe('function');
+    fieldSlotHook({
+      id: 'erp-policy',
+      on: [UPDATE],
+      schema: PolicySlice,
+      write: async () => [],
+      projects: {
+        fieldSet: ORG,
+        mismatchCode: 'X',
+        entries: [
+          {
+            key: 'strategy',
+            from: 'policy',
+            project: (value) => {
+              expectTypeOf(value).toEqualTypeOf<'near' | 'far' | null>();
+              return value === 'near' ? 'first' : undefined;
+            },
+            current: async () => 'near' as const,
+          },
+        ],
+      },
+    });
   });
 });

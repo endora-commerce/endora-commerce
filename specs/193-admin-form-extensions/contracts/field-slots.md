@@ -98,7 +98,13 @@ const declared = useDeclaredForm({
   exception: a read-only, visible field that a present `fieldBehaviours` derivation targets on this
   form is in `core` with its derived value, on create always and on edit when the value differs
   from the loaded one (D-300.12; the replacement pattern relies on it). A hidden field is never
-  submitted, derived or not.
+  submitted, derived or not. **A hidden core field that a slot replaces is filled by the server**
+  (D-300.71, D-300.73): when the slot's `fieldSlotHook` declares a projection onto it (§4.1), the
+  platform derives the core value from the slot value in the host's own Command. The kit sends
+  nothing more and changes nothing for it: it submits the slot value, as for any slot. A
+  `FIELD_RULE_VIOLATION` or `FIELD_WRITE_FORBIDDEN` entry on a derived value arrives at the slot's
+  path `extensions.<moduleId>.<key>` (D-300.74), so the kit shows it on the slot field, which is
+  the field the operator can see.
 - **`readOnly` (D-300.18).** A `{ label, input }` renderer, a `{ field }` renderer, a replacing
   control and a slot component each honour `readOnly` on their own input: `readOnly` where the
   element has it, `disabled` where HTML has no read-only state (switch, select, picker). The kit adds
@@ -197,12 +203,14 @@ saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
 - **Writing.** `@endora-commerce/platform/kernel` publishes:
 
 ```ts
-export function fieldSlotHook<S extends z.ZodType>(spec: {
+export function fieldSlotHook<S extends z.ZodType, F extends FieldSetDeclaration = FieldSetDeclaration>(spec: {
   readonly id: string;
   readonly on: readonly HookableActionRef<unknown>[];   // the field set's writers it extends
   readonly schema: S;                                   // the slice: { <localKey>: value } (partial)
   readonly writePermissions?: Readonly<Record<string, string>>; // localKey → code
   readonly write: (ctx: CommandHookContext<unknown>, slice: z.infer<S>) => Promise<readonly string[]>;
+  /** The replacement pattern's projection onto core fields (§4.1, D-300.72). Absent: none. */
+  readonly projects?: FieldSlotProjections<z.infer<S>, F>;
 }): CommandHookEntry[];
 ```
 
@@ -240,6 +248,161 @@ export function fieldSlotHook<S extends z.ZodType>(spec: {
 - A slot cannot attach to a `ruleCheckOnly` writer (field-rules §2): such a Command carries no
   `extensions`. Product slot fields are written on `product.create` / `product.update`, global scope
   only (FR-127).
+
+### §4.1 Projection onto a core field (FR-017; D-300.71 to D-300.80, issue #2080)
+
+The replacement pattern (`field-replacement-pattern.md`) hides a core field and puts a slot in its
+place. The slot's value **projects** onto the hidden field, and core features read that field. The
+platform sets the hidden field from the projection in the host's own Command, so a replaced core
+field is never stale while the slot module is present (owner ruling D-300.71).
+
+**Declaration (D-300.72).** The slot module declares the projection on its `fieldSlotHook`:
+
+```ts
+// @endora-commerce/platform/kernel
+export interface FieldSlotProjections<Slice, F extends FieldSetDeclaration> {
+  /** The published field-set declaration, e.g. ORGANIZATION_FIELD_SET. Its `id` names the set. */
+  readonly fieldSet: F;
+  /** A code this module declares in its manifest `errorCodes` and translates (D-300.74). */
+  readonly mismatchCode: string;
+  readonly entries: readonly FieldSlotProjection<Slice, F>[];      // at least one
+  /**
+   * Every other writer of a projected key, outside `on`, hookable or rule-check-only, with a
+   * non-empty reason (D-300.80). The projection does not hold these writers.
+   */
+  readonly unprojected?: readonly { readonly action: string; readonly reason: string }[];
+}
+export interface FieldSlotProjection<Slice, F extends FieldSetDeclaration, K extends FieldKeyOf<F> = FieldKeyOf<F>> {
+  /** The core key replaced: a live key of `fieldSet`, never an alias or a family member. */
+  readonly key: K;
+  /** The slot's own local key whose value projects. */
+  readonly from: keyof Slice & string;
+  /**
+   * Pure. The slot value (`null` when cleared or never set) → the core value. `undefined` means
+   * "no projection": the core field is left as the write leaves it, and nothing is refused.
+   */
+  readonly project: (value: Exclude<Slice[keyof Slice & string], undefined> | null) => FieldValueOf<F, K> | null | undefined;
+  /**
+   * The stored slot value, read on the Command's `em` after `run` (agreement check, below).
+   * `null` when none. Called only on an update that changes `key` without sending `from`.
+   */
+  readonly current: (ctx: CommandHookContext<unknown>) => Promise<Exclude<Slice[keyof Slice & string], undefined> | null>;
+}
+```
+
+- The sketch above types `project`'s and `current`'s value loosely. The implementation narrows it to
+  the slice's type **at `from`** (a generic per entry, or a `slotProjection(fieldSet, entry)`
+  helper), and T149's `expectTypeOf` cases hold that.
+- `key` is type-checked against the field set: `FieldKeyOf<F>` refuses a key the set does not
+  declare. `project`'s return is typed by `FieldValueOf<F, K>`, a new type in
+  `@endora-commerce/contracts` (`admin-forms.ts`) that maps a declared `FieldValueType` to its
+  TypeScript value: `enum` to the union of its literal `options`, `string`, `reference` and the
+  date types to `string`, `integer` and `decimal` to `number`, `boolean`, the array types to arrays,
+  and `composite` to `unknown`. `from` is typed against the slot schema's inferred slice.
+- The seal holds what the types cannot (field-overrides.md §3, the `projection-*` rows).
+
+**When it applies (D-300.73).** Not in a hook phase. The Command Bus runs a **projection step** in
+`execute`, after the extension claim (`COMMAND_EXTENSION_UNCLAIMED`) and the buyer self-service
+guard, and before `capture` and `run`. It runs for every present slot module that declares a
+projection on the Command's action:
+
+1. Parse the module's slice with the slot `schema`. Invalid → `422 FIELD_SLOT_INPUT_INVALID` at
+   `extensions.<moduleId>.<key>`, before anything is written (the same refusal the hook would give
+   later, given earlier).
+2. For each entry whose `from` the slice carries: `derived = project(slice[from])`. If `derived` is
+   `undefined`, nothing happens for this entry.
+3. If the action's writer of `fieldSet` does not list `key` in `writes`, the slice value cannot be
+   projected here, and it is refused: `422 FIELD_SLOT_INPUT_INVALID` at
+   `extensions.<moduleId>.<from>`, with the platform sentence *"This value cannot be set here: it
+   also sets a field this action does not write."* (D-300.75). A slot value is never stored while
+   its projection is lost.
+4. If the caller set `key` too (`Command.fieldInput.sent()` has it), compare canonically (the
+   JSON comparison `changedKeys` uses). A disagreeing value is refused (D-300.74); a matching one
+   is accepted.
+5. Otherwise hand the derived values, keyed by core key, to `Command.fieldInput.derive(values)`
+   once, after every entry of every module was evaluated. The owner merges them into the
+   Command's input as though the caller had sent them (`hookable-writers.md` §4 item 6).
+
+Then `capture`, `run`, `hookData`, and, first in the `beforeCommit` phase:
+
+6. **The agreement check** (update writers only; on create `project(null)` is the expectation).
+   When the writer's projection says `key` changed and the slice did not carry `from`, the
+   platform reads `current(ctx)` and refuses with the mismatch refusal when the written value
+   disagrees with `project(current)`. A write of the core field alone therefore agrees with the
+   stored slot value, or is refused. A `current` of `null` whose projection is `undefined` admits
+   any value.
+7. **The field-rule check** (field-rules.md §5), over the hook data, which now holds the derived
+   value. The derived value meets the field's effective rules as any written value: `validation`,
+   `requiredWhen` and `writePermission`, the last asked of the Command's actor. The buyer
+   self-service exemption (D-300.3) applies to it as to a sent value.
+8. The module hooks, in their order, the slot's own `write` among them.
+
+**Audit (D-300.77).** Because the derived value enters the Command's input before `run`, the
+owner's own audit state names it: `changedFields` lists the core key when its value changed, and
+does not list it when the derived value equals the stored one. The slot key is named under
+`stateAfter.extensions.<moduleId>.changedFields` as before. There is one entry, and no new audit
+field.
+
+**Refusals and their precedence (D-300.74).** First the slice's own `FIELD_SLOT_INPUT_INVALID`
+(steps 1 and 3), then the mismatch (steps 4 and 6), then the field-rule check's `403` before its
+`422`, then the module hooks' own refusals. The mismatch refusal is the fixture's, generalised:
+
+```
+422 <mismatchCode>                       // the slot module's own declared, translated code
+details: [{ path: '<key>', issue: 'The value must match the projection of <moduleId>.<from>.' }]
+```
+
+`path` is the core key, the value that disagrees. The admin form never sends a hidden core field,
+so the form meets this refusal only for a visible, read-only, client-derived core field
+(the pattern's required-field variant), whose `derive` computed a different value from the
+server's `project`. That is a defect of the slot module, and the kit shows it on that field.
+
+**Two projections onto one core key (D-300.76)** are refused at composition
+(`projection-conflict`), whether they come from one module or two, whatever their `on` and
+whatever the modules' presence. One field cannot be the projection of two values.
+
+**Which writers (D-300.75).** The projection runs on the actions in the hook's `on`, and only
+there: a `ruleCheckOnly` writer carries no `extensions`, so no slot value reaches it. On an action
+of `on` whose writer writes `key` the value is derived; on one whose writer does not, a defined
+projection is refused (step 3).
+
+**Writers outside `on` (D-300.80, owner ruling).** Writers of `key` outside `on` are not held at
+run time: they write the core field as in bare core, and after one runs the core field may disagree
+with the slot value until the next write of either. They are declared instead. Every registered
+writer of a projected key outside `on`, hookable or rule-check-only, is listed in `unprojected` with
+a non-empty reason. The seal refuses a projection that leaves one out (`projection-unlisted-writer`)
+and an entry that is no writer of a projected key, is in `on`, or is listed twice
+(`projection-unprojected-unknown`); `fieldSlotHook` refuses an empty reason when the module
+registers. The divergence report carries the list, sorted by action, on the hook's `command-hook`
+entries (`DivergenceDetail` gains an optional `unprojected`), and its rendering shows each writer
+with its reason.
+
+**Off (D-300.78, XVII).** Presence is asked per Command, as for the hooks. A slot module that is off
+derives nothing and checks nothing: its extension key is refused as unclaimed, as today, and a
+write of the core field is accepted exactly as in bare core. Switching the module back on does not
+rewrite anything (off is non-destructive), so a core value written while it was off may disagree
+with the stored slot value until the next write of either; the agreement check then holds the next
+write of the core field alone.
+
+**Permissions (D-300.78).**
+- **`writePermission`.** A slot write whose projection changes the core value needs the slot key's
+  `writePermissions` code (asked by the slot hook) **and** the core field's effective
+  `writePermission` (asked by the field-rule check, on the derived value). The second refusal is at
+  the slot's path, with `projectedOnto` naming the core key. A deployment that guards the slot should
+  name the core field's code, or a code held by the same roles, so the slot's read-only state
+  (FR-061) and the server agree.
+- **`readPermission`** (issue #2078, on an open branch). The agreement check reads the stored slot
+  value with `current`, on the Command's transaction, whatever the actor's read permission on the
+  module. It is a consistency check, not a read the actor receives: the refusal carries no slot
+  value. Its only signal is that the core value disagrees with the projection, and while the module
+  is present that projection is the core value the actor can already read.
+
+**Owner side (D-300.73).** A writer of the field set that a projection targets registers
+`derivedInput: true` (field-rules.md §2), and its Command implements `fieldInput`
+(`hookable-writers.md` §4 item 6). The bus answers `500 COMMAND_FIELD_INPUT_MISSING` when a present
+projection reaches a Command without `fieldInput`, and `500 FIELD_PROJECTION_INVALID` (naming the
+module, hook and core key, never the value) when `derive` refuses a derived value. Both are defects,
+held earlier by the seal (`projection-writer-not-derivable`) and by the owner's writer test.
 - A slot module MUST declare the field set's owner in `dependencies` (`slot-owner-not-a-dependency`
   in the check; `HookOwnerNotDependedOnError` at composition already holds it server-side).
 

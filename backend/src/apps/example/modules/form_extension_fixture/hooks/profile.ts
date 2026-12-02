@@ -1,15 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { OrganizationRecord, OrganizationUpdateHookData } from '@endora-commerce/contracts';
-import { CommandHookRefusal, type CommandHookContext } from '@endora-commerce/platform/commands';
+import type { OrganizationRecord } from '@endora-commerce/contracts';
+import type { CommandHookContext } from '@endora-commerce/platform/commands';
 import { z } from 'zod';
 
 import { FormExtensionFixtureProfile } from '../entities/form-extension-fixture-profile.entity.js';
-import {
-  DISPATCH_POLICIES,
-  DISPATCH_POLICY_PROJECTION,
-  FORM_EXTENSION_FIXTURE_ERROR_CODES,
-  type DispatchPolicy,
-} from '../manifest.js';
+import { DISPATCH_POLICIES, type DispatchPolicy } from '../manifest.js';
 
 /** An ERP customer number: 1 – 20 capital letters, digits and hyphens, starting with a letter. */
 export const CUSTOMER_NUMBER_PATTERN = /^[A-Z][A-Z0-9-]{0,19}$/u;
@@ -65,37 +60,14 @@ export async function writeProfile(ctx: CommandHookContext<unknown>, slice: Prof
 }
 
 /**
- * The replacement pattern's projection check (`contracts/field-replacement-pattern.md`
- * §2 step 4), a `beforeCommit` hook on `organization.admin_patch`.
- *
- * Core's `fulfilmentStrategy` holds the projection of the dispatch policy. A
- * write that **sets** the core field must agree with the policy in force — the
- * one the same request hands the slot, or else the stored one — and is refused
- * with this module's own translated code otherwise, before anything commits.
- * So an API caller writing only the core field, or both disagreeing, is told
- * so.
- *
- * A write of the policy alone is not refused, and leaves the core value as it
- * was. The admin form cannot send both: the core field is hidden on the
- * Organization page, and the kit never submits a hidden field, derived or not
- * (`contracts/field-slots.md` §3, D-300.12) — refusing it would leave the
- * slot unsaveable from its own form.
+ * The stored dispatch policy, the projection's `current` (`contracts/field-slots.md`
+ * §4.1, issue #2080): the platform reads it, on the Organization Command's own
+ * transaction, when a write sets core's `fulfilmentStrategy` without a policy,
+ * and refuses the write with this module's code when the core value disagrees
+ * with the policy's projection. `null` when the Organization has no policy,
+ * which constrains nothing.
  */
-export async function checkDispatchProjection(ctx: CommandHookContext<OrganizationUpdateHookData>): Promise<void> {
-  if (!ctx.data.changedFields.includes('fulfilmentStrategy')) return;
-  const parsed = ProfileSliceSchema.safeParse(ctx.extension ?? {});
-  // A malformed slice is the slot hook's refusal, with its paths; not this one's.
-  if (!parsed.success) return;
-  const { organization } = ctx.data;
-  const incoming = parsed.data.dispatchPolicy;
-  const policy =
-    incoming !== undefined ? incoming : ((await storedProfile(ctx.em, organization.id))?.dispatchPolicy ?? null);
-  if (policy === null) return;
-  const expected = DISPATCH_POLICY_PROJECTION[policy as DispatchPolicy];
-  if (organization.fulfilmentStrategy === expected) return;
-  throw new CommandHookRefusal(
-    422,
-    FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH,
-    'The fulfilment strategy must match the dispatch policy: change the dispatch policy instead.',
-  );
+export async function storedDispatchPolicy(ctx: CommandHookContext<unknown>): Promise<DispatchPolicy | null> {
+  const organizationId = (ctx.data as OrganizationHookData).organization.id;
+  return ((await storedProfile(ctx.em, organizationId))?.dispatchPolicy as DispatchPolicy | null | undefined) ?? null;
 }

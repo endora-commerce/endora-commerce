@@ -38,8 +38,10 @@ import {
  *  - slots `dispatchPolicy` anchored `after: fulfilmentStrategy`, so it renders
  *    where the core field was (field-slots §5);
  *  - stores it in its own side table through `fieldSlotHook` (steps 1 – 2);
- *  - refuses, with its own translated code, a write whose core value disagrees
- *    with the projection of the policy in force (step 4).
+ *  - declares on that hook the projection of the policy onto the core field
+ *    (step 4, issue #2080): the platform derives the core value from a
+ *    slot-only write, and refuses, with the fixture's own translated code at
+ *    the core key, a write whose core value disagrees with the policy.
  *
  * The layout half reads the fixture's slot declarations off its admin layer with
  * the reader `check:admin-forms` uses (`readAdminLayerForms`), and lays the form
@@ -69,6 +71,8 @@ const policyOf = async (): Promise<string | null> => {
 };
 const strategyOf = async () => (await h.em().fork().findOneOrFail(Organization, { id })).fulfilmentStrategy;
 const entryCount = () => h.em().fork().count(AuditLogEntry, { objectId: id });
+const addedSince = async (before: number) =>
+  (await h.em().fork().find(AuditLogEntry, { objectId: id }, { orderBy: { actedAt: 'asc' } })).slice(before);
 
 /** The fixture's slots on `formId`, as its admin layer declares them. */
 function slotsOn(formId: string): FormLayoutSlot[] {
@@ -131,21 +135,33 @@ describe('form_extension_fixture — the replacement pattern (193 T074) [integra
     expect(keys.filter((key) => key === `${FIXTURE}.dispatchPolicy`)).toHaveLength(1);
   });
 
-  it('writes the new value and its projection in one Command, one entry naming both', async () => {
+  it('derives the core field from a slot-only write, in one Command, one entry naming both (issue #2080)', async () => {
     const before = await entryCount();
-    const res = await patch({
-      fulfilmentStrategy: DISPATCH_POLICY_PROJECTION['preserve-stock'],
-      extensions: { [FIXTURE]: { dispatchPolicy: 'preserve-stock' } },
-    });
+    const res = await patch({ extensions: { [FIXTURE]: { dispatchPolicy: 'preserve-stock' } } });
     expect(res.statusCode, res.body).toBe(200);
     expect(await policyOf()).toBe('preserve-stock');
     expect(await strategyOf()).toBe(DISPATCH_POLICY_PROJECTION['preserve-stock']);
-    const added = (await h.em().fork().find(AuditLogEntry, { objectId: id }, { orderBy: { actedAt: 'asc' } })).slice(before);
-    expect(added.map((entry) => entry.action)).toEqual(['organization.admin_patch']);
-    expect(added[0]!.stateAfter).toMatchObject({
+    const added = (await addedSince(before)).map((entry) => entry.stateAfter);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
       changedFields: ['fulfilmentStrategy'],
       extensions: { [FIXTURE]: { changedFields: ['dispatchPolicy'] } },
     });
+  });
+
+  it('does not name the core field when the slot value’s projection is the stored value (D-300.77)', async () => {
+    // A cleared policy projects to nothing: the core field is left as it is.
+    const cleared = await patch({ extensions: { [FIXTURE]: { dispatchPolicy: null } } });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect(await policyOf()).toBeNull();
+    expect(await strategyOf()).toBe(DISPATCH_POLICY_PROJECTION['preserve-stock']);
+    const before = await entryCount();
+    const res = await patch({ extensions: { [FIXTURE]: { dispatchPolicy: 'preserve-stock' } } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await policyOf()).toBe('preserve-stock');
+    const added = await addedSince(before);
+    expect(added.map((entry) => entry.action)).toEqual(['organization.admin_patch']);
+    expect(added[0]!.stateAfter).toMatchObject({ changedFields: [], extensions: { [FIXTURE]: { changedFields: ['dispatchPolicy'] } } });
   });
 
   it('refuses a write whose core value disagrees with the new value’s projection, writing nothing', async () => {
@@ -153,6 +169,7 @@ describe('form_extension_fixture — the replacement pattern (193 T074) [integra
     const res = await patch({ fulfilmentStrategy: 'any', extensions: { [FIXTURE]: { dispatchPolicy: 'clear-stock' } } });
     expect(res.statusCode, res.body).toBe(422);
     expect(res.json().error.code).toBe(FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH);
+    expect(res.json().error.details[0].path).toBe('fulfilmentStrategy');
     expect(await policyOf()).toBe('preserve-stock');
     expect(await strategyOf()).toBe(DISPATCH_POLICY_PROJECTION['preserve-stock']);
     expect(await entryCount()).toBe(before);
@@ -163,6 +180,7 @@ describe('form_extension_fixture — the replacement pattern (193 T074) [integra
     const res = await patch({ fulfilmentStrategy: 'any' });
     expect(res.statusCode, res.body).toBe(422);
     expect(res.json().error.code).toBe(FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH);
+    expect(res.json().error.details[0].path).toBe('fulfilmentStrategy');
     expect(await strategyOf()).toBe(DISPATCH_POLICY_PROJECTION['preserve-stock']);
     expect(await entryCount()).toBe(before);
   });
@@ -183,17 +201,46 @@ describe('form_extension_fixture — the replacement pattern (193 T074) [integra
     expect(res.json().error.details).toEqual([expect.objectContaining({ path: `extensions.${FIXTURE}.dispatchPolicy` })]);
   });
 
-  it('restores the core field and stops the check while off; the policy is kept and back with it', async () => {
+  it('refuses a policy on create, which does not write the core field, writing nothing (D-300.75)', async () => {
+    const name = `Replacement create ${Date.now().toString().slice(-8)}`;
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/organizations',
+      cookies: ADMIN,
+      payload: {
+        name,
+        taxId: taxId(),
+        registeredAddress: { street: 'ul. Zastępcza 2', city: 'Wrocław', postalCode: '50-193', country: 'PL' },
+        salesChannelIds: [channel],
+        extensions: { [FIXTURE]: { dispatchPolicy: 'preserve-stock' } },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(422);
+    expect(res.json().error.code).toBe('FIELD_SLOT_INPUT_INVALID');
+    expect(res.json().error.details).toEqual([expect.objectContaining({ path: `extensions.${FIXTURE}.dispatchPolicy` })]);
+    expect(await h.em().fork().count(Organization, { name })).toBe(0);
+  });
+
+  it('restores the core field and stops the projection while off; the policy is kept and back with it', async () => {
     await setActive(h, FIXTURE, false);
     try {
       const field = effectiveForm(await effectiveForms(h), 'organization.edit').fields.find((candidate) => candidate.key === 'fulfilmentStrategy');
       expect(field?.hidden).toBe(false);
       const res = await patch({ fulfilmentStrategy: 'any' });
       expect(res.statusCode, res.body).toBe(200);
+      // Off, the module's slice is nobody's (D-300.78).
+      const slot = await patch({ extensions: { [FIXTURE]: { dispatchPolicy: 'clear-stock' } } });
+      expect(slot.statusCode, slot.body).toBe(422);
+      expect(slot.json().error.code).toBe('COMMAND_EXTENSION_UNCLAIMED');
     } finally {
       await setActive(h, FIXTURE, true);
     }
     expect(await policyOf()).toBe('nearest-warehouse');
+    // Back on, nothing was rewritten, and a core-only write is held to the kept policy.
+    expect(await strategyOf()).toBe('any');
+    const refused = await patch({ fulfilmentStrategy: 'lowest_stock_first' });
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect(refused.json().error.code).toBe(FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH);
     const read = await h.app.inject({ method: 'GET', url: `/api/v1/admin/organizations/${id}?extensions=${FIXTURE}`, cookies: ADMIN });
     expect(read.json().data.extensions).toEqual({ [FIXTURE]: { customerNumber: null, dispatchPolicy: 'nearest-warehouse' } });
   });
