@@ -521,3 +521,103 @@ describe('contract-surface comparison — sanctioned breaks (T037, D-293.7)', ()
     expect(new Set(result.findings.map((finding) => finding.kind))).toEqual(new Set(['contract-break-malformed']));
   });
 });
+
+describe('contract-surface comparison — extensible closed sets (ruling D-302)', () => {
+  const STATUSES = 'packages/contracts/src/statuses.ts';
+  const statuses = (options: { marker?: string; status?: string; kinds?: string } = {}): string =>
+    [
+      "import { z } from 'zod';",
+      options.marker ?? '',
+      `export type Status = ${options.status ?? "'a' | 'b'"};`,
+      `export const kindSchema = z.enum([${options.kinds ?? "'x', 'y'"}]);`,
+      options.marker?.replace('Status', 'Kind') ?? '',
+      'export type Kind = z.infer<typeof kindSchema>;',
+      'export const kindRecordSchema = z.object({ kinds: z.array(kindSchema) });',
+      'export type KindRecord = z.infer<typeof kindRecordSchema>;',
+      '/** Container name: `statusPort`. */',
+      'export interface StatusPort {',
+      '  read(id: string): Promise<{ status: Status }>;',
+      '  kinds(id: string): Promise<KindRecord>;',
+      '  set(id: string, status: Status): Promise<void>;',
+      '}',
+      '',
+    ].join('\n');
+  const MARK = '/** @extensible unknown values: treat it as draft. */';
+  const both = (base: string, head: string) => ({ base: { [STATUSES]: base }, head: { [STATUSES]: head } });
+
+  it('lets a closed set the base marked gain a member in a read position, and only then', { timeout: TIMEOUT }, () => {
+    const marked = verdict(both(statuses({ marker: MARK }), statuses({ marker: MARK, status: "'a' | 'b' | 'c'" })));
+    expect(marked.findings).toEqual([]);
+    expect(marked.extended).toEqual(['port:statusPort#read']);
+
+    const unmarked = verdict(both(statuses(), statuses({ status: "'a' | 'b' | 'c'" })));
+    expect(kinds(unmarked)).toEqual(['contract-changed-without-deprecation port:statusPort#read']);
+    expect(unmarked.extended).toEqual([]);
+  });
+
+  it('takes the licence from the base: a marker new at HEAD licenses nothing yet', { timeout: TIMEOUT }, () => {
+    const result = verdict(both(statuses(), statuses({ marker: MARK, status: "'a' | 'b' | 'c'" })));
+    expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:statusPort#read']);
+  });
+
+  it('reaches a `z.infer` of a marked `z.enum` through the records built from it', { timeout: TIMEOUT }, () => {
+    const result = verdict(both(statuses({ marker: MARK }), statuses({ marker: MARK, kinds: "'x', 'y', 'z'" })));
+    expect(result.findings).toEqual([]);
+    expect(result.extended).toEqual(['port:statusPort#kinds']);
+  });
+
+  it('never relaxes a parameter: a member removed from a set a consumer supplies is still a break', { timeout: TIMEOUT }, () => {
+    const result = verdict(both(statuses({ marker: MARK }), statuses({ marker: MARK, status: "'b' | 'c'" })));
+    expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:statusPort#set']);
+  });
+
+  it('refuses a marker outside the grammar, or on something that is not a closed set', { timeout: TIMEOUT }, () => {
+    const noPeriod = verdict(both(statuses(), statuses({ marker: '/** @extensible unknown values: treat it as draft */' })));
+    // The fixture puts the marker on both aliases, so both are refused.
+    expect(kinds(noPeriod)).toEqual([
+      expect.stringMatching(/^extensible-marker-unparseable packages\/contracts\/src\/statuses\.ts:/),
+      expect.stringMatching(/^extensible-marker-unparseable packages\/contracts\/src\/statuses\.ts:/),
+    ]);
+
+    const onInterface = verdict({
+      base: { [STATUSES]: statuses() },
+      head: { [STATUSES]: statuses().replace('/** Container name: `statusPort`. */', '/**\n * Container name: `statusPort`.\n *\n * @extensible unknown values: ignore it.\n */') },
+    });
+    expect(kinds(onInterface)).toEqual([expect.stringMatching(/^extensible-marker-unparseable /)]);
+  });
+
+  it('holds the handling frozen while the marker stays, and lets the marker go', { timeout: TIMEOUT }, () => {
+    const changed = verdict(both(statuses({ marker: MARK }), statuses({ marker: '/** @extensible unknown values: drop it. */' })));
+    expect(kinds(changed)).toEqual(['frozen-contract-changed extensible:Kind', 'frozen-contract-changed extensible:Status']);
+
+    const removed = verdict(both(statuses({ marker: MARK }), statuses()));
+    expect(removed.findings).toEqual([]);
+  });
+
+  it('reports a ledger entry the marker now absorbs as stale', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      ...both(statuses({ marker: MARK }), statuses({ marker: MARK, status: "'a' | 'b' | 'c'" })),
+      ledger: {
+        'port:statusPort#read': {
+          base: BASE_TAG,
+          finding: 'contract-changed-without-deprecation',
+          ruling: 'D-999',
+          upgradeNote: 'status-c',
+          why: 'A fixture ruling.',
+        },
+      },
+    });
+    expect(kinds(result)).toEqual(['stale-contract-break port:statusPort#read']);
+  });
+});
+
+describe('contract-surface comparison — a marker names the next release, not a later one', () => {
+  it('refuses a postdated marker and accepts each release that can follow the base', { timeout: TIMEOUT }, () => {
+    const marker = (version: string) =>
+      replace('  archive(id: string)', `  /** @deprecated since ${version}; use {@link WidgetPort.rename} instead. */\n  archive(id: string)`);
+    expect(kinds(verdict({ head: { [WIDGETS]: marker('0.5.0') } }))).toEqual(['deprecation-postdated port:widgetPort#archive']);
+    for (const next of ['0.1.1', '0.2.0', '1.0.0']) {
+      expect(verdict({ head: { [WIDGETS]: marker(next) } }).findings).toEqual([]);
+    }
+  });
+});

@@ -3210,7 +3210,7 @@ not owed work.
   additive, and it is the route when a case asks. Until then the editor's notice is what an
   operator sees.
 
-## R-35: Phase 12 rulings (D-300.83 to D-300.89; architect rulings, 2026-12-02)
+## R-35: Phase 12 rulings (D-300.83 to D-300.92; architect rulings, 2026-12-02)
 
 WP-P7 (the product editor's *Attributes* tab, FR-123) stopped before it changed any code, on
 `master` at `ad386f6b8`. None of these rulings changes an owner answer. R-33 is taken by the open
@@ -3384,6 +3384,19 @@ refused once the family accepts it.
   the projected members, a second code path for one key.
 - *A new composition code.* `override-not-accepted` with a family-specific message and remedy says
   the same, and adds nothing to `FORM_COMPOSITION_CODES`.
+
+### R-35.8: No `required` on a member (D-300.92)
+
+**Decision.** The seal refuses `validation.required` on a family member (`attributeValues.<code>`)
+with `override-not-accepted`; a member's presence is its owner's, for an attribute the Required
+setting on the attribute set. Length, pattern and format bounds stay accepted: they bind only a
+value the record holds, so a product whose set lacks the attribute is never refused by one.
+
+**Rejected.**
+- *(a) A per-member applicability predicate, or an out-of-set mark on the projection,* so that
+  `required` binds only the records whose set holds the attribute. It duplicates the attribute's
+  Required flag, needs the set's attribute codes in the hook data of every writer, and adds a
+  platform projection field that one owner would use.
 
 ## R-36: Field-set rules for a surface that is not a declared form (D-300.90, architect ruling, 2026-12-02)
 

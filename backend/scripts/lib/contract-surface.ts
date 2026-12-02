@@ -59,8 +59,24 @@
  * and a sentinel assertion that must fail refuses a checker that reported nothing —
  * either would make every comparison pass vacuously.
  *
+ * ## Extensible closed sets (ruling D-302)
+ *
+ * A closed set — an exported alias that is a union of string literals, or a `z.infer`
+ * of an exported `z.enum([...])` — may gain a member in a **read** position (a `read`
+ * entry, a method's return type) when the **base** release marked the alias
+ * `@extensible unknown values: <handling>.` The failing relaxable assertions are
+ * compiled a second time against a base whose marked sets carry base ∪ HEAD members
+ * (text rewritten at the declaration, so the set is reached through every record
+ * and `z.infer` object); one that then compiles is `extended`. A parameter or `write`
+ * position is never relaxed, a removed member never licensed, and the handling is
+ * frozen while the marker stays (`frozen-contract-changed` on `extensible:<Alias>`).
+ *
  * ## Limits, stated rather than discovered
  *
+ *   * **Extensible sets**: polarity *inside* a return type is not tracked, so a marked
+ *     set used as a mapped-type key in a parameter of a returned function is relaxed
+ *     too (the convention forbids marking such a set); an alias is identified by name,
+ *     so renaming or moving it drops the licence (strict, so it fails safe).
  *   * **Overloads**: `Parameters<>` and `ReturnType<>` read the **last** overload of
  *     an overloaded method; an incompatible change to an earlier overload passes.
  *   * **Dependency types**: both trees resolve one dependency set (`HEAD`'s), so a
@@ -102,7 +118,8 @@ export type ContractEntryKind =
   | 'hook-data'
   | 'outbox-data'
   | 'manifest-field'
-  | 'host-binding';
+  | 'host-binding'
+  | 'extensible-set';
 
 /** The 186-owned kinds, each of which must derive at least one entry on both sides. */
 export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
@@ -130,7 +147,9 @@ export type ContractSurfaceFindingKind =
   | 'contract-break-malformed'
   | 'contract-break-unannounced'
   | 'stale-contract-break'
-  | 'spent-contract-break';
+  | 'spent-contract-break'
+  | 'deprecation-postdated'
+  | 'extensible-marker-unparseable';
 
 export interface ContractSurfaceFinding {
   readonly kind: ContractSurfaceFindingKind;
@@ -210,6 +229,11 @@ export interface ContractSurfaceResult {
   readonly removed: readonly string[];
   /** Entries present on both sides that fail their direction, accepted or not. */
   readonly changed: readonly string[];
+  /**
+   * Entries whose only incompatibility is a member a closed set gained, where the base release
+   * marked that set `@extensible` (ruling D-302) — compatible, and printed.
+   */
+  readonly extended: readonly string[];
   /** Findings a live ledger entry licensed, as `<id> (<D-nnn>)`. */
   readonly ruled: readonly string[];
   /** Ledger entries whose base release has shipped. */
@@ -251,6 +275,168 @@ const TAG = /^v(\d+\.\d+\.\d+)$/;
 /** `v0.113.0` → `0.113.0`; `null` for anything that is not a release tag. */
 export function versionOfTag(tag: string): string | null {
   return TAG.exec(tag)?.[1] ?? null;
+}
+
+/**
+ * The releases that may follow `base`: the next patch, minor and major. A new
+ * `@deprecated` marker names the release it ships in, which is one of these —
+ * never the base (backdated) and never a later one (postdated).
+ */
+export function nextReleases(base: string): readonly string[] {
+  const match = SEMVER.exec(base);
+  if (match === null) return [];
+  const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  return [`${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major + 1}.0.0`];
+}
+
+// --- extensible closed sets (ruling D-302) -------------------------------------
+
+/** `@extensible unknown values: <handling>.` — the tag text after `@extensible`. */
+const EXTENSIBLE_GRAMMAR = /^unknown values: (\S(?:.*\S)?)\.$/;
+
+/** The handling an `@extensible` tag states, or `null` when it is not in the grammar. */
+export function parseExtensible(text: string): string | null {
+  return EXTENSIBLE_GRAMMAR.exec(text)?.[1] ?? null;
+}
+
+/**
+ * One closed set a tree declares: an exported type alias that is a union of
+ * string literals, or a `z.infer` of an exported `z.enum([...])` in the same file.
+ */
+export interface ClosedSet {
+  readonly alias: string;
+  readonly file: string;
+  readonly line: number;
+  readonly members: readonly string[];
+  /** The handling the alias's `@extensible` tag states; `null` when it carries none. */
+  readonly handling: string | null;
+  /** The text to replace to change the members: the union node, or the `z.enum` array literal. */
+  readonly range: { readonly start: number; readonly end: number };
+  readonly render: (members: readonly string[]) => string;
+}
+
+function tagText(tag: ts.JSDocTag, sf: ts.SourceFile, name: string): string {
+  return sf.text
+    .slice(tag.getStart(sf), tag.end)
+    .replace(/\*\/\s*$/, '')
+    .split('\n')
+    .map((line) => line.replace(/^\s*\*\s?/, ''))
+    .join(' ')
+    .replace(new RegExp(`^@${name}\\s*`), '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Every closed set of a tree, and every `@extensible` tag that is not on one or
+ * not in the grammar. Read off the source text alone: the members are literals.
+ */
+export function closedSets(tree: ContractTree): {
+  readonly sets: ReadonlyMap<string, ClosedSet>;
+  readonly malformed: readonly ContractSurfaceFinding[];
+} {
+  const sets = new Map<string, ClosedSet>();
+  const malformed: ContractSurfaceFinding[] = [];
+  for (const [rel, text] of [...tree.files].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!text.includes('@extensible') && !text.includes('z.enum') && !text.includes("'")) continue;
+    const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
+    const enums = new Map<string, { members: string[]; node: ts.ArrayLiteralExpression }>();
+    for (const statement of sf.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
+        const call = unwrap(declaration.initializer);
+        if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) continue;
+        if (call.expression.name.text !== 'enum') continue;
+        const list = call.arguments[0];
+        if (list === undefined || !ts.isArrayLiteralExpression(list)) continue;
+        const members = list.elements.map((element) => stringLiteral(element));
+        if (members.some((member) => member === null)) continue;
+        enums.set(declaration.name.text, { members: members as string[], node: list });
+      }
+    }
+    for (const statement of sf.statements) {
+      const tags = ts.getJSDocTags(statement).filter((tag) => tag.tagName.text === 'extensible');
+      const line = sf.getLineAndCharacterOfPosition(statement.getStart(sf)).line + 1;
+      const refuse = (why: string): void => {
+        malformed.push({ kind: 'extensible-marker-unparseable', subject: `${rel}:${String(line)}`, message: why });
+      };
+      let set: Omit<ClosedSet, 'handling'> | null = null;
+      if (
+        ts.isTypeAliasDeclaration(statement) &&
+        (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export) !== 0
+      ) {
+        const type = statement.type;
+        const parts = ts.isUnionTypeNode(type) ? type.types : [type];
+        const literals = parts.map((part) =>
+          ts.isLiteralTypeNode(part) && ts.isStringLiteral(part.literal) ? part.literal.text : null,
+        );
+        if (literals.length > 0 && literals.every((literal) => literal !== null)) {
+          set = {
+            alias: statement.name.text,
+            file: rel,
+            line,
+            members: literals as string[],
+            range: { start: type.getStart(sf), end: type.end },
+            render: (members) => members.map((member) => JSON.stringify(member)).join(' | '),
+          };
+        } else if (
+          ts.isTypeReferenceNode(type) &&
+          type.typeName.getText(sf) === 'z.infer' &&
+          type.typeArguments?.length === 1 &&
+          ts.isTypeQueryNode(type.typeArguments[0] as ts.TypeNode)
+        ) {
+          const schema = ((type.typeArguments[0] as ts.TypeQueryNode).exprName as ts.EntityName).getText(sf);
+          const found = enums.get(schema);
+          if (found !== undefined) {
+            set = {
+              alias: statement.name.text,
+              file: rel,
+              line,
+              members: found.members,
+              range: { start: found.node.getStart(sf), end: found.node.end },
+              render: (members) => `[${members.map((member) => JSON.stringify(member)).join(', ')}]`,
+            };
+          }
+        }
+      }
+      if (tags.length === 0) {
+        if (set !== null && !sets.has(set.alias)) sets.set(set.alias, { ...set, handling: null });
+        continue;
+      }
+      if (set === null) {
+        refuse(
+          '`@extensible` sits on something that is not an exported closed set — a union of string literals, or a ' +
+            '`z.infer` of an exported `z.enum([...])` in the same file. Put it on the exported type alias.',
+        );
+        continue;
+      }
+      const text = tagText(tags[0] as ts.JSDocTag, sf, 'extensible');
+      const handling = parseExtensible(text);
+      if (handling === null) {
+        refuse(`\`${set.alias}\` reads \`@extensible ${text}\`; the grammar is \`@extensible unknown values: <handling>.\``);
+        if (!sets.has(set.alias)) sets.set(set.alias, { ...set, handling: null });
+        continue;
+      }
+      if (!sets.has(set.alias)) sets.set(set.alias, { ...set, handling });
+    }
+  }
+  return { sets, malformed };
+}
+
+/** The tree with each named set's members replaced, text only. */
+function widenSets(tree: ContractTree, widen: ReadonlyMap<ClosedSet, readonly string[]>): ContractTree {
+  const byFile = new Map<string, { set: ClosedSet; members: readonly string[] }[]>();
+  for (const [set, members] of widen) byFile.set(set.file, [...(byFile.get(set.file) ?? []), { set, members }]);
+  const files = new Map(tree.files);
+  for (const [file, edits] of byFile) {
+    let text = files.get(file) as string;
+    for (const { set, members } of [...edits].sort((a, b) => b.set.range.start - a.set.range.start)) {
+      text = text.slice(0, set.range.start) + set.render(members) + text.slice(set.range.end);
+    }
+    files.set(file, text);
+  }
+  return { root: tree.root, files };
 }
 
 // --- the program --------------------------------------------------------------
@@ -670,6 +856,11 @@ interface Assertion {
   /** `guard` lines must compile; `check` lines are the comparisons; `sentinel` must fail. */
   readonly role: 'guard' | 'check' | 'sentinel';
   readonly label: string;
+  /**
+   * A comparison in a read position — a `read` entry, or a method's return type — which an
+   * extensible closed set the base marked may relax (ruling D-302). Never a parameter or `write`.
+   */
+  readonly relaxable?: boolean;
 }
 
 function buildProbe(
@@ -733,12 +924,14 @@ function buildProbe(
         entry: b.id,
         role: 'check',
         label: 'the return type is wider than the base one',
+        relaxable: true,
       });
     } else if (b.direction === 'read') {
       push((n) => `const ${n}: true = null! as Ok<${hType}, ${bType}>;`, {
         entry: b.id,
         role: 'check',
         label: 'the type a consumer reads no longer satisfies the base type',
+        relaxable: true,
       });
     } else if (b.direction === 'write') {
       push((n) => `const ${n}: true = null! as Ok<${bType}, ${hType}>;`, {
@@ -784,6 +977,51 @@ const LICENSABLE: ReadonlySet<string> = new Set([
   'frozen-contract-changed',
   'additive-contract-narrowed',
 ]);
+
+/**
+ * Compile the probe against one pair of trees and answer which assertion lines
+ * failed. A guard that failed, a diagnostic that is not an assignability failure
+ * on an assertion line, or a sentinel that compiled is a refusal.
+ */
+function runProbe(
+  trees: Trees,
+  options: ts.CompilerOptions,
+  roots: readonly string[],
+  probe: { readonly text: string; readonly assertions: readonly Assertion[] },
+  probePath: string,
+  host: ts.CompilerHost,
+  oldProgram?: ts.Program,
+): { readonly failed: Set<number> } | ContractSurfaceRefusal {
+  trees.virtual.set(probePath, probe.text);
+  const probeProgram = ts.createProgram({
+    rootNames: [...roots, probePath],
+    options,
+    host,
+    ...(oldProgram === undefined ? {} : { oldProgram }),
+  });
+  const probeFile = probeProgram.getSourceFile(probePath);
+  if (probeFile === undefined) return { reason: 'the probe program could not be created' };
+  const failed = new Set<number>();
+  for (const diagnostic of probeProgram.getSemanticDiagnostics(probeFile)) {
+    const line =
+      diagnostic.start === undefined ? 0 : probeFile.getLineAndCharacterOfPosition(diagnostic.start).line + 1;
+    const assertion = probe.assertions.find((candidate) => candidate.line === line);
+    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
+    if (assertion === undefined || assertion.role === 'guard' || diagnostic.code !== 2322) {
+      return {
+        reason:
+          `the probe did not compile as a comparison (line ${String(line)}` +
+          `${assertion === undefined ? '' : `, ${assertion.entry} ${assertion.label}`}: TS${String(diagnostic.code)} ${message})`,
+      };
+    }
+    failed.add(line);
+  }
+  const sentinel = probe.assertions.find((assertion) => assertion.role === 'sentinel') as Assertion;
+  if (!failed.has(sentinel.line)) {
+    return { reason: 'the probe\'s sentinel assertion compiled — the checker reported nothing, so no comparison was made' };
+  }
+  return { failed };
+}
 
 /** The comparison. Exit-2 conditions come back as a refusal, never as an empty pass. */
 export function compareContractSurface(
@@ -835,34 +1073,59 @@ export function compareContractSurface(
 
   const probe = buildProbe(trees, pairs);
   const probePath = normalise(join(input.repoRoot, 'packages', 'contracts', 'src', PROBE_NAME));
-  trees.virtual.set(probePath, probe.text);
-  const probeProgram = ts.createProgram({ rootNames: [...roots, probePath], options, host, oldProgram: program });
-  const probeFile = probeProgram.getSourceFile(probePath);
-  if (probeFile === undefined) return { reason: 'the probe program could not be created' };
-
-  const failedLines = new Set<number>();
-  for (const diagnostic of probeProgram.getSemanticDiagnostics(probeFile)) {
-    const line =
-      diagnostic.start === undefined ? 0 : probeFile.getLineAndCharacterOfPosition(diagnostic.start).line + 1;
-    const assertion = probe.assertions.find((candidate) => candidate.line === line);
-    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
-    if (assertion === undefined || assertion.role === 'guard' || diagnostic.code !== 2322) {
-      return {
-        reason:
-          `the probe did not compile as a comparison (line ${String(line)}` +
-          `${assertion === undefined ? '' : `, ${assertion.entry} ${assertion.label}`}: TS${String(diagnostic.code)} ${message})`,
-      };
-    }
-    failedLines.add(line);
-  }
-  const sentinel = probe.assertions.find((assertion) => assertion.role === 'sentinel') as Assertion;
-  if (!failedLines.has(sentinel.line)) {
-    return { reason: 'the probe\'s sentinel assertion compiled — the checker reported nothing, so no comparison was made' };
-  }
+  const strict = runProbe(trees, options, roots, probe, probePath, host, program);
+  if ('reason' in strict) return strict;
+  const failedLines = strict.failed;
   const checks = probe.assertions.filter((assertion) => assertion.role === 'check');
   if (checks.length === 0) return { reason: 'the probe compiled no assertion — no typed entry is present on both sides' };
 
-  const raw: ContractSurfaceFinding[] = [];
+  // Extensible closed sets (ruling D-302). A set the BASE release marked may gain
+  // members in a read position: the failing relaxable assertions are compiled
+  // again against a base whose marked sets carry base ∪ HEAD members, and one that
+  // then compiles is `extended`, not a finding. The licence is the base's, as a
+  // deprecation is: a consumer was told to keep a default branch only if a
+  // release shipped the marker.
+  const baseSets = closedSets(input.base);
+  const headSets = closedSets(input.head);
+  const extended: string[] = [];
+  const widen = new Map<ClosedSet, readonly string[]>();
+  for (const set of baseSets.sets.values()) {
+    if (set.handling === null) continue;
+    const now = headSets.sets.get(set.alias);
+    if (now === undefined || now.members.every((member) => set.members.includes(member))) continue;
+    widen.set(set, [...set.members, ...now.members.filter((member) => !set.members.includes(member))]);
+  }
+  const relaxableFailures = checks.filter((assertion) => assertion.relaxable === true && failedLines.has(assertion.line));
+  if (widen.size > 0 && relaxableFailures.length > 0) {
+    const relaxedTrees = treesOf(input.repoRoot, widenSets(input.base, widen), input.head);
+    const relaxedHost = createHost(relaxedTrees, options);
+    const relaxed = runProbe(relaxedTrees, options, [...relaxedTrees.virtual.keys()], probe, probePath, relaxedHost);
+    if ('reason' in relaxed) return { reason: `the probe relaxed for the extensible sets: ${relaxed.reason}` };
+    for (const assertion of relaxableFailures) {
+      if (relaxed.failed.has(assertion.line)) continue;
+      failedLines.delete(assertion.line);
+      if (!checks.some((other) => other.entry === assertion.entry && failedLines.has(other.line))) {
+        extended.push(assertion.entry);
+      }
+    }
+  }
+  // The handling is frozen while the marker stays; adding or removing the marker
+  // is compatible, so only a set marked on both sides is compared.
+  const handlingChanges: ContractSurfaceFinding[] = [];
+  for (const set of baseSets.sets.values()) {
+    const now = headSets.sets.get(set.alias);
+    if (set.handling === null || now?.handling == null || now.handling === set.handling) continue;
+    handlingChanges.push({
+      kind: 'frozen-contract-changed',
+      subject: `extensible:${set.alias}`,
+      message:
+        `handled an unknown value as \`${set.handling}\` at \`${input.baseTag}\` and as \`${now.handling}\` at HEAD ` +
+        `(${now.file}:${String(now.line)}). A consumer implemented the old handling; change it through a deprecation ` +
+        'or a ruled break.',
+    });
+  }
+
+  const raw: ContractSurfaceFinding[] = [...handlingChanges, ...headSets.malformed];
   const removed: string[] = [];
   const changed = new Set<string>();
   const deprecatedAt = (entry: ContractSurfaceEntry | undefined): boolean =>
@@ -977,6 +1240,16 @@ export function compareContractSurface(
       continue;
     }
     if (deprecatedAt(baseById.get(entry.id))) continue;
+    if ((compareVersions(version, baseVersion) ?? 1) > 0 && !nextReleases(baseVersion).includes(version)) {
+      raw.push({
+        kind: 'deprecation-postdated',
+        subject: entry.id,
+        message:
+          `is new at HEAD and names ${version}, which is not a release that can follow \`${input.baseTag}\` ` +
+          `(${nextReleases(baseVersion).join(', ')}) — the version is the release the marker ships in.`,
+      });
+      continue;
+    }
     if ((compareVersions(version, baseVersion) ?? 1) <= 0) {
       raw.push({
         kind: 'deprecation-backdated',
@@ -1077,6 +1350,7 @@ export function compareContractSurface(
     ruled: ruled.sort(),
     spent: spent.sort(),
     assertions: checks.length,
+    extended: extended.sort(),
   };
 }
 
@@ -1085,7 +1359,8 @@ export function contractSurfaceLine(prefix: string, baseTag: string, result: Con
   return (
     `${prefix} contract-base=${baseTag} entries=${String(result.headEntries)}/${String(result.baseEntries)} ` +
     `deprecated-at-base=${String(result.deprecatedAtBase)} removed=${String(result.removed.length)} ` +
-    `changed=${String(result.changed.length)} ruled=${String(result.ruled.length)} ` +
+    `changed=${String(result.changed.length)} extended=${String(result.extended.length)} ` +
+    `ruled=${String(result.ruled.length)} ` +
     `spent=${String(result.spent.length)} violations=${String(result.findings.length)}`
   );
 }
@@ -1122,8 +1397,8 @@ export function readContractTree(root: string): ContractTree {
 }
 
 /**
- * The base release: `--contract-base` if given, else the highest `v*` tag
- * reachable from `HEAD`. Returns the ref to archive and its release tag.
+ * The base release: `--contract-base` if given, else the nearest `v*` tag
+ * reachable from `HEAD` (`git describe`). Returns the ref to archive and its release tag.
  */
 export function resolveContractBase(
   repoRoot: string,

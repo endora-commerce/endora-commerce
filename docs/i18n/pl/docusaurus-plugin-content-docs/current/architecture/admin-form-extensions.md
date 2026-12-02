@@ -46,7 +46,7 @@ polach z ostatniej kolumny; każde inne pole dopuszcza wyłącznie rodzaje preze
 | `project` (`projects`) | `project.create` (*Nowy projekt*), `project.edit` (*Przegląd* na stronie projektu) | brak — tylko prezentacja |
 | `customer_account` (`customer_accounts`) | `customer_account.edit` (strona klienta, deklarowany przez `customers`) | na razie brak; jego jedyna sekcja, `details`, istnieje dla pól slotów |
 | `opportunity` (`crm`) | `opportunity.create` (*Nowa szansa*), `opportunity.edit` (strona szansy) | `title`, `valueMode` (walidacja, uprawnienie zapisu); `customerAccountId`, `salesChannelId`, `manualValue`, `expectedCloseDate`, `description` (uprawnienie zapisu) |
-| `product` (`catalog`) | `product.edit` (edytor produktu) | `name`, `urlKey`, `description` (walidacja, uprawnienie zapisu) |
+| `product` (`catalog`) | `product.edit` (edytor produktu) | `name`, `urlKey`, `description`, `status` (walidacja, uprawnienie zapisu); każdy atrybut, `attributeValues.<kod>` (walidacja) |
 
 Deklaracje są w `packages/contracts/src/`, po jednym pliku na gospodarza: `organization-form.ts`,
 `project-form.ts`, `customer-account-form.ts`, `opportunity-form.ts` i `product-form.ts`. Pełną listę
@@ -54,11 +54,6 @@ tego, co przyjmuje każde pole, podaje tam `accepts`.
 
 Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
 
-- **Reguły serwera dla atrybutów produktu.** Każda sekcja edytora produktu renderuje się przez
-  zadeklarowany formularz, także *Atrybuty*, więc etykieta, tekst pomocy i pozycja jednego atrybutu
-  działają tam ([Elementy rodziny](#family-members)). Zaostrzonej reguły dla jednego atrybutu jeszcze
-  nie ma: rodzina atrybutów przyjmuje tylko rodzaje prezentacyjne, dopóki nie pojawi się ona w
-  osobnej zmianie.
 - **Kilka formatów i wzorców na jednym polu.** Gdy dwa moduły zaostrzają jedno pole, serwer egzekwuje
   każdy wzorzec i każdy format, ale wstępna kontrola formularza panelu czyta jeden połączony wzorzec
   i tylko pierwszy format. Podawanie ich jako list oraz pole manifestu `ruleCheckActions` są w
@@ -356,6 +351,30 @@ nie sprawdza, czy element istnieje.
   Panel administracyjny ustawia pokazywane elementy tą samą funkcją układu co każdy formularz
   (`declaredFamilyMembers` w `@endora-commerce/admin-kit/lib`) i pomija pozycję, której kotwicy nie
   pokazuje.
+- **Walidacja** dotyczy jednego elementu: `product.attributeValues.tagline` z `maxLength` albo
+  `pattern`, albo `options`. Kompozycja odrzuca `validation` na kluczu samej rodziny,
+  `product.attributeValues.*` (`override-not-accepted`, ze wskazaniem elementu jako rozwiązania):
+  typ atrybutu to dane — tekst, liczba, tak/nie, lista — więc jednej reguły dla wszystkich atrybutów
+  nie dałoby się egzekwować. `validation` elementu jest podawana w jego wpisie na liście `members`.
+  Reguła obejmuje każdy zapis atrybutu: utworzenie, aktualizację i edycję zbiorczą, zapis edytora i
+  import wartości w zakresie globalnym, kanału oraz kanału × języka, duplikowanie i kopiowanie do
+  innych kanałów. Atrybut z wartością dla każdego języka jest sprawdzany język po języku, a atrybut
+  pusty we wszystkich językach nie ma wartości. Aktualizacja jest sprawdzana tylko dla atrybutów,
+  które zmienia (`changedAttributeKeys`, które porównuje wartości kanonicznie, więc mapa języków
+  wysłana ponownie z kluczami w innej kolejności nie jest zmianą), a zmieniony element jest
+  sprawdzany we wszystkich swoich językach: element to jeden klucz. Ograniczenie długości albo
+  `pattern` dotyczy tylko wartości tekstowych, więc element liczbowy, logiczny albo z datą nigdy nie
+  jest nim sprawdzany; typy atrybutów to dane, więc kompozycja o tym nie ostrzega.
+- **Bez `required` na elemencie** (w każdej rodzinie). Kompozycja odrzuca nadpisanie elementu,
+  którego `validation` ustawia `required` (`override-not-accepted`). To, czy element dotyczy
+  rekordu, to dane: produkt, którego zestaw atrybutów nie zawiera atrybutu, nie ma dla niego
+  wartości, a utworzenie sprawdza każdą obowiązującą regułę, więc `required` na elemencie
+  odrzucałoby każde utworzenie, upsert przez klucz API i duplikowanie takiego produktu. Rozwiązaniem
+  jest reguła obecności samego właściciela — dla atrybutu jego ustawienie **Wymagany** w zestawie
+  atrybutów. `minLength`, `maxLength`, `pattern` i `format` na elemencie są przyjmowane. Edytor produktu pokazuje
+  odmowę przy polu atrybutu. Przeniesienie zapisanych wartości pod nowy klucz przez konektor
+  `catalog` (`catalogAttributeValueKeyPort.renameValueKey`) działa poza Command Bus i nie jest
+  sprawdzane ([Zapisy, których kontrola nie obejmuje](#writes-not-held)).
 - **Element, który już nie istnieje.** Edytor produktu nic nie pokazuje dla elementu, którego produkt
   nie ma. Gdy atrybut w ogóle już nie istnieje, powiadomienie zakładki *Atrybuty* go wymienia, a
   także wymienia element, który zostaje na swoim miejscu, bo atrybut, obok którego go umieszczono,

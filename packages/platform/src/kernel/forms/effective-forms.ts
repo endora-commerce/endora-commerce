@@ -290,12 +290,16 @@ function formMembers(
       for (const kind of kinds) entry.kinds.add(kind);
       by.set(sealed.moduleId, entry);
     }
+    // WP-P7b (D-300.88): the merged conjunction of the member's present tightenings, as a
+    // declared key's; a family accepts `validation` alone of the server kinds.
+    const { validation } = effectiveValidation(set, key, isPresent);
     return {
       key,
       family: familyOf(set, form, key)!,
       ...(label === undefined ? {} : { label }),
       ...(help === undefined ? {} : { help }),
       ...(position === undefined ? {} : { position }),
+      ...(validation === undefined ? {} : { validation }),
       overriddenBy: [...by]
         .sort(([a], [b]) => byCodePoint(a, b))
         .map(([module, entry]) => ({ module, origin: entry.origin, kinds: [...entry.kinds].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)) })),
