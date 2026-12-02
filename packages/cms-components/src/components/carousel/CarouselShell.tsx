@@ -32,6 +32,9 @@ import {
   itemHasTag,
   type CarouselFilterOptions,
 } from './carousel-filter.js';
+import { carouselEasing, clampTransitionMs, easingOption, type CarouselEasing } from './carousel-motion.js';
+
+export type { CarouselEasing } from './carousel-motion.js';
 
 /**
  * The one carousel shell (`specs/163-page-builder-marketing-pages/` research
@@ -98,6 +101,22 @@ import {
  * `-al-lg-`); unset, that row keeps today's start. **`keepArrowsWhenFit`**
  * keeps the controls when every slide fits: both arrows disabled, the dots
  * hidden (their box kept); off, the controls hide as before.
+ *
+ * **Transition duration and easing** (`transitionMs`, `easing`). Unset, a page
+ * change is the browser's native smooth scroll and the fade its 400 ms ease,
+ * exactly as before. Set (200–2000 ms), the slide effect animates the track's
+ * `scrollLeft` frame by frame with the easing (`carousel-motion.ts`), the
+ * scroll snap off on the track for the animation's duration and restored
+ * after, on an interruption and on unmount; scroll events are ignored
+ * meanwhile, so the arrows and dots do not flicker. A click during an
+ * animation restarts it from where the track is; a pointer, wheel or touch on
+ * the track cancels it and leaves the track to the visitor. A loop's
+ * wrap-around (last to first, first to last) jumps rather than sweeping the
+ * whole track. The fade reads both from `--pb-carousel-transition` and
+ * `--pb-carousel-easing`. Autoplay then waits at least the transition plus
+ * one second. Under reduced motion nothing animates, as before. The shell
+ * does not handle right-to-left scrolling (a negative `scrollLeft`) — neither
+ * the native path nor this one.
  */
 
 export type CarouselEffect = 'slide' | 'fade';
@@ -177,6 +196,10 @@ export interface CarouselShellProps {
   effect?: CarouselEffect;
   autoplay?: boolean;
   intervalMs?: number;
+  /** A page change's duration in ms (200–2000); unset is the browser's own smooth scroll and the fade's 400 ms. */
+  transitionMs?: number;
+  /** The transition's timing curve; unset is `ease`. */
+  easing?: CarouselEasing;
   showArrows?: boolean;
   showDots?: boolean;
   /** Where the arrows sit: over the track's edges (today's look), below it, or in the header; per breakpoint. */
@@ -575,6 +598,8 @@ export function CarouselShell({
   effect = 'slide',
   autoplay = false,
   intervalMs = 5000,
+  transitionMs,
+  easing,
   showArrows = true,
   showDots = true,
   controlsPlacement = 'overlay',
@@ -640,6 +665,10 @@ export function CarouselShell({
   activeRef.current = active;
   const programmaticRef = useRef(false);
   const programmaticTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The running slide animation (`transitionMs` set): its frame and the track's inline snap to restore. */
+  const animationRef = useRef<{ frame: number; snap: string; track: HTMLElement } | null>(null);
+  const transition = clampTransitionMs(transitionMs);
+  const easingValue = easingOption(easing);
 
   // ── Filter (T131) ──
   const buttons = useMemo(() => (filter ? filterButtons(filter, labels.filterAll) : []), [filter, labels.filterAll]);
@@ -733,12 +762,86 @@ export function CarouselShell({
     setActive((current) => Math.min(current, Math.max(0, pages - 1)));
   }, [pages]);
 
+  /** The page the track's scroll position shows. */
+  const syncFromScroll = useCallback((track: HTMLElement): void => {
+    const geometry = measureTrack(track);
+    const page =
+      track.scrollLeft >= geometry.maxScroll - 1
+        ? geometry.pages - 1
+        : Math.round(track.scrollLeft / Math.max(1, geometry.step));
+    setActive(Math.max(0, Math.min(page, geometry.pages - 1)));
+  }, []);
+
+  /** Stops a running slide animation where it is and restores the track's scroll snap; nothing when none runs. */
+  const stopAnimation = useCallback((): boolean => {
+    const running = animationRef.current;
+    if (!running) return false;
+    animationRef.current = null;
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(running.frame);
+    // The animated track itself: on unmount the ref is already detached.
+    running.track.style.scrollSnapType = running.snap;
+    return true;
+  }, []);
+
+  /**
+   * Animates the track's `scrollLeft` to `left` over `duration` ms with the
+   * easing, from wherever it is now (a running animation is taken over). The
+   * scroll snap is off meanwhile, and scroll events are ignored until the end,
+   * where the page is read from the scroll position as a scroll would.
+   */
+  const animateTo = useCallback(
+    (track: HTMLElement, left: number, duration: number, ease: (time: number) => number): void => {
+      const previous = animationRef.current;
+      if (previous && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(previous.frame);
+      const snap = previous ? previous.snap : track.style.scrollSnapType;
+      const from = track.scrollLeft;
+      if (programmaticTimer.current) clearTimeout(programmaticTimer.current);
+      programmaticTimer.current = null;
+      programmaticRef.current = true;
+      track.style.scrollSnapType = 'none';
+      const start = performance.now();
+      const finish = (): void => {
+        animationRef.current = null;
+        track.style.scrollSnapType = snap;
+        programmaticRef.current = false;
+        syncFromScroll(track);
+      };
+      const tick = (time: number): void => {
+        const progress = Math.min(1, Math.max(0, (time - start) / duration));
+        track.scrollLeft = progress >= 1 ? left : from + (left - from) * ease(progress);
+        if (progress >= 1) {
+          finish();
+          return;
+        }
+        animationRef.current = { frame: requestAnimationFrame(tick), snap, track };
+      };
+      animationRef.current = { frame: requestAnimationFrame(tick), snap, track };
+    },
+    [syncFromScroll],
+  );
+
   useEffect(
     () => (): void => {
       if (programmaticTimer.current) clearTimeout(programmaticTimer.current);
+      stopAnimation();
     },
-    [],
+    [stopAnimation],
   );
+
+  // A pointer, wheel or touch on the track during an animation hands the track back to the visitor.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || transition === null) return undefined;
+    const onUser = (): void => {
+      if (!stopAnimation()) return;
+      programmaticRef.current = false;
+    };
+    const kinds = ['pointerdown', 'wheel', 'touchstart'] as const;
+    for (const kind of kinds) track.addEventListener(kind, onUser, { passive: true });
+    return (): void => {
+      for (const kind of kinds) track.removeEventListener(kind, onUser);
+    };
+  }, [transition, stopAnimation, grid]);
 
   // ── Navigation ──
   const goTo = useCallback(
@@ -755,16 +858,29 @@ export function CarouselShell({
       setActive(target);
       if (fade) return;
       const track = trackRef.current;
-      if (!track || typeof track.scrollTo !== 'function') return;
+      if (!track) return;
+      // A chosen duration: the shell's own animation, except under reduced motion and for a loop's
+      // wrap-around, which jumps rather than sweeping the whole track.
+      const wraps = loop && (index < 0 || index >= total);
+      if (transition !== null && !reducedMotion && !wraps && typeof requestAnimationFrame === 'function') {
+        const geometry = measureTrack(track);
+        animateTo(track, Math.min(geometry.maxScroll, target * geometry.step), transition, carouselEasing(easingValue));
+        return;
+      }
+      stopAnimation();
+      if (typeof track.scrollTo !== 'function') return;
       const geometry = measureTrack(track);
       programmaticRef.current = true;
       if (programmaticTimer.current) clearTimeout(programmaticTimer.current);
       programmaticTimer.current = setTimeout(() => {
         programmaticRef.current = false;
       }, 500);
-      track.scrollTo({ left: Math.min(geometry.maxScroll, target * geometry.step), behavior: reducedMotion ? 'auto' : 'smooth' });
+      track.scrollTo({
+        left: Math.min(geometry.maxScroll, target * geometry.step),
+        behavior: reducedMotion || (transition !== null && wraps) ? 'auto' : 'smooth',
+      });
     },
-    [editorPreview, editorPages, editorCarouselId, pages, fade, reducedMotion, loop],
+    [editorPreview, editorPages, editorCarouselId, pages, fade, reducedMotion, loop, transition, easingValue, animateTo, stopAnimation],
   );
 
   const step = useCallback((dir: -1 | 1): void => goTo(activeRef.current + dir), [goTo]);
@@ -784,6 +900,7 @@ export function CarouselShell({
     setHiddenItems(next);
     setAnnouncement(labels.filterCount(items.length - next.size, items.length));
     setActive(0);
+    if (stopAnimation()) programmaticRef.current = false;
     if (!grid && !fade && typeof track.scrollTo === 'function') track.scrollTo({ left: 0, behavior: 'auto' });
   };
 
@@ -791,19 +908,18 @@ export function CarouselShell({
     if (editorPreview || fade || programmaticRef.current) return;
     const track = trackRef.current;
     if (!track) return;
-    const geometry = measureTrack(track);
-    const page =
-      track.scrollLeft >= geometry.maxScroll - 1
-        ? geometry.pages - 1
-        : Math.round(track.scrollLeft / Math.max(1, geometry.step));
-    setActive(Math.max(0, Math.min(page, geometry.pages - 1)));
+    syncFromScroll(track);
   };
 
   // ── Autoplay ──
   const autoplayAvailable = autoplay && !grid && !editorPreview && !reducedMotion && !fits && pages > 1;
   // T171: not looping, autoplay stops on the last page.
   const autoplayRunning = autoplayAvailable && !hovered && !stopped && (loop || active < pages - 1);
-  const interval = Math.min(20_000, Math.max(2_000, Number.isFinite(intervalMs) ? intervalMs : 5_000));
+  // A chosen transition gets at least one second of rest after it, whatever the interval.
+  const interval = Math.max(
+    Math.min(20_000, Math.max(2_000, Number.isFinite(intervalMs) ? intervalMs : 5_000)),
+    transition === null ? 0 : transition + 1_000,
+  );
 
   useEffect(() => {
     if (!autoplayRunning) return undefined;
@@ -853,6 +969,9 @@ export function CarouselShell({
   // R19B (T241): the glyph of a solid arrow, only when chosen.
   const glyph = arrowGlyphColor?.trim() ? colorToCss(arrowGlyphColor.trim()) : '';
   if (glyph && !grid) vars['--pb-arrow-glyph'] = glyph;
+  // The fade's duration and easing, only when chosen (the stylesheet's fallback is today's 400 ms ease).
+  if (fade && transition !== null) vars['--pb-carousel-transition'] = `${transition}ms`;
+  if (fade && easingValue && easingValue !== 'ease') vars['--pb-carousel-easing'] = easingValue;
 
   // The placement at each breakpoint; the editor shows the previewed one's only.
   const perTier = placementsPerTier(controlsPlacement, 'overlay');

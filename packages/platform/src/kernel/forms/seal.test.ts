@@ -1049,3 +1049,113 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
     });
   });
 });
+
+describe('sealForms — family members (193 T065a, D-300.84 to D-300.86; field-overrides.md §1, §3)', () => {
+  const ITEM = defineFieldSet({
+    id: 'item',
+    ownerModuleId: 'items',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+      { key: 'attributeValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+      { key: 'optionValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+    ],
+  });
+  const ITEM_EDIT = defineAdminForm({
+    id: 'item.edit',
+    fieldSet: 'item',
+    mode: 'edit',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+      { key: 'options', keys: ['optionValues.*'] },
+    ],
+  });
+  const ITEM_CREATE = defineAdminForm({
+    id: 'item.create',
+    fieldSet: 'item',
+    mode: 'create',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+    ],
+  });
+  const ITEM_QUICK = defineAdminForm({ id: 'item.quick', fieldSet: 'item', mode: 'create', sections: [{ key: 'main', keys: ['name'] }] });
+
+  const items = (extra: Partial<FormSealInput> = {}): FormSealInput =>
+    input({
+      fieldSets: [{ moduleId: 'items', set: ITEM }],
+      adminForms: [
+        { moduleId: 'items', form: ITEM_EDIT },
+        { moduleId: 'items', form: ITEM_CREATE },
+        { moduleId: 'items', form: ITEM_QUICK },
+      ],
+      hookableActions: [],
+      moduleDependencies: { items: [], acme: ['items'], acme_two: ['items'] },
+      writers: [],
+      ...extra,
+    });
+  const refuse = (extra: Partial<FormSealInput>): FormCompositionError => {
+    try {
+      sealForms(items(extra));
+    } catch (error) {
+      if (error instanceof FormCompositionError) return error;
+      throw error;
+    }
+    throw new Error('sealForms did not refuse');
+  };
+  const moving = (position: NonNullable<FieldOverride['position']>, target = 'item.attributeValues.color') =>
+    refuse({ formOverrides: [override('acme', { target, position })] });
+
+  it('a member override with no forms applies to every form that shows its family, and to no other (D-300.84)', () => {
+    const sealed = sealForms(items({ formOverrides: [override('acme', { target: 'item.attributeValues.color', labelKey: 'a.b' })] }));
+    const [member] = sealed.fieldSets.get('item')!.overrides;
+    expect(member).toMatchObject({ fieldKey: 'attributeValues.color', forms: ['item.create', 'item.edit'] });
+  });
+
+  it('admits a member position before or after a sibling of the same family (D-300.85)', () => {
+    expect(() =>
+      sealForms(
+        items({
+          formOverrides: [
+            override('acme', { target: 'item.attributeValues.color', position: { after: 'attributeValues.size' } }),
+            override('acme', { target: 'item.attributeValues.weight', position: { before: 'attributeValues.color' } }),
+          ],
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it('unknown-section: a member position that names a section, with or without an anchor', () => {
+    expect(moving({ section: 'attributes' })).toMatchObject({ code: 'unknown-section', moduleId: 'acme', field: 'attributeValues.color' });
+    expect(moving({ section: 'attributes', after: 'attributeValues.size' }).code).toBe('unknown-section');
+  });
+
+  it('unknown-field: a member anchored on a declared key, on itself, or on a member of another family', () => {
+    expect(moving({ after: 'name' })).toMatchObject({ code: 'unknown-field', field: 'name' });
+    expect(moving({ before: 'attributeValues.*' }).code).toBe('unknown-field');
+    expect(moving({ after: 'attributeValues.color' }).code).toBe('unknown-field');
+    expect(moving({ after: 'optionValues.red' }).code).toBe('unknown-field');
+  });
+
+  it('unknown-field: a declared key anchored on a member, as before', () => {
+    expect(moving({ after: 'attributeValues.color' }, 'item.name')).toMatchObject({ code: 'unknown-field', field: 'attributeValues.color' });
+  });
+
+  it('override-conflict: two modules set label on one member of one form', () => {
+    expect(
+      refuse({
+        formOverrides: [
+          override('acme', { target: 'item.attributeValues.color', labelKey: 'a.b' }),
+          override('acme_two', { target: 'item.attributeValues.color', forms: ['item.edit'], labelKey: 'c.d' }),
+        ],
+      }),
+    ).toMatchObject({ code: 'override-conflict', field: 'attributeValues.color' });
+  });
+
+  it('unknown-field: a familyMembers source on a key that is not a family of the registered set (D-300.86)', () => {
+    const live = (): Promise<readonly string[]> => Promise.resolve([]);
+    expect(() => sealForms(items({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { 'attributeValues.*': live } }] }))).not.toThrow();
+    expect(refuse({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { name: live } }] })).toMatchObject({ code: 'unknown-field', field: 'name' });
+    expect(refuse({ writers: [{ moduleId: 'items', set: ITEM, writers: [], familyMembers: { 'colour.*': live } }] })).toMatchObject({ code: 'unknown-field', field: 'colour.*' });
+  });
+});

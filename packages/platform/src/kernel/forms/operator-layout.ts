@@ -15,7 +15,7 @@ import {
   type FormLayoutOverrideRowDto,
   type OperatorKind,
 } from '@endora-commerce/contracts';
-import { formKeysOf, honouredPosition, operatorKindsOf, requiredOnCreate, rowKeyOn } from './layout-rows.js';
+import { familyOf, formKeysOf, honouredPosition, operatorKindsOf, requiredOnCreate, rowKeyOn } from './layout-rows.js';
 import { byCodePoint } from './rules.js';
 import type { SealedFieldSet, SealedForm, SealedForms, SealedOverride } from './seal.js';
 
@@ -150,10 +150,18 @@ export function validateOperatorLayout(
     }
 
     // Position: an anchor on a core key the form shows, else a declared section.
+    // A family member's is before or after another member of its own family
+    // only, whether or not that member exists (D-300.85), and a slot may anchor
+    // on a member of a family the form shows.
     if (input.position !== undefined && !refused.has('position')) {
       const anchor = input.position.before ?? input.position.after;
-      if (anchor !== undefined) {
-        if (!keys.includes(anchor) || anchor === input.key) details.push({ path: at('position'), code: 'unknown-field' });
+      const family = familyOf(set, form, input.key);
+      if (family !== null) {
+        if (input.position.section !== undefined) details.push({ path: at('position'), code: 'unknown-section' });
+        else if (anchor === undefined || anchor === input.key || familyOf(set, form, anchor) !== family) details.push({ path: at('position'), code: 'unknown-field' });
+      } else if (anchor !== undefined) {
+        const shown = keys.includes(anchor) || (named.kind === 'slot' && familyOf(set, form, anchor) !== null);
+        if (!shown || anchor === input.key) details.push({ path: at('position'), code: 'unknown-field' });
       } else if (input.position.section !== undefined && !form.sections.some((section) => section.key === input.position!.section)) {
         details.push({ path: at('position'), code: 'unknown-section' });
       }
@@ -245,20 +253,41 @@ function coreField(
     accepts,
     locks,
     status,
-    notices: row !== undefined && honouredPosition(form, row) === null ? ['position-fallback'] : [],
+    notices: row !== undefined && honouredPosition(set, form, row) === null ? ['position-fallback'] : [],
   };
+}
+
+/** The live members of each family a source answered for (D-300.86), as `FormLayoutRegistry.liveFamilyMembers` reads them. */
+export type LiveFamilyMembers = ReadonlyMap<string, ReadonlySet<string>>;
+
+/**
+ * A member row judged against the live members (D-300.86), while the form is
+ * present: a member that is not live is `orphaned` (deletable through
+ * `reset`), and a sibling anchor that is not live is `position-fallback`. A
+ * family no source answered for is judged as before.
+ */
+function judgedMember(entry: DetailField, family: string, row: FormLayoutOverrideRow, live: LiveFamilyMembers | undefined): DetailField {
+  const members = live?.get(family);
+  if (members === undefined || entry.status === 'owner-absent') return entry;
+  if (!members.has(row.fieldKey)) return { ...entry, status: 'orphaned' };
+  const anchor = row.before ?? row.after;
+  if (anchor !== null && !members.has(anchor) && entry.notices.length === 0) return { ...entry, notices: ['position-fallback'] };
+  return entry;
 }
 
 /**
  * One form, for the operator screen; `undefined` for a form nobody declares.
  * Core fields in declared order, then rows on family members, then rows on a
  * key the form no longer has (`orphaned`); slot rows apart, in key order.
+ * With `live` (D-300.86), a member row is also judged against the live
+ * members of its family; without it, as before.
  */
 export function operatorLayoutDetail(
   sealed: SealedForms,
   isPresent: (moduleId: string) => boolean,
   formId: string,
   rows: readonly FormLayoutOverrideRow[],
+  live?: LiveFamilyMembers,
 ): FormLayoutDetail | undefined {
   const form = sealed.forms.find((candidate) => candidate.id === formId);
   if (form === undefined) return undefined;
@@ -279,7 +308,8 @@ export function operatorLayoutDetail(
     if (declared.has(row.fieldKey)) continue;
     const named = rowKeyOn(set, form, row.fieldKey);
     if (named.kind === 'core') {
-      members.push(coreField(set, form, row.fieldKey, named.field, named.section, row, present, isPresent));
+      const entry = coreField(set, form, row.fieldKey, named.field, named.section, row, present, isPresent);
+      members.push(judgedMember(entry, named.field.key, row, live));
     } else if (named.kind === 'slot' && sealed.modules.has(named.moduleId)) {
       const kinds = operatorKindsOf(row);
       const status = !present || !isPresent(named.moduleId) ? 'owner-absent' : kinds.some((kind) => !SLOT_KINDS.includes(kind)) ? 'no-longer-accepted' : 'active';
@@ -288,7 +318,7 @@ export function operatorLayoutDetail(
         operator: toWire(row),
         accepts: [...SLOT_OPERATOR_KINDS],
         status,
-        notices: honouredPosition(form, row) === null ? ['position-fallback'] : [],
+        notices: honouredPosition(set, form, row) === null ? ['position-fallback'] : [],
       });
     } else {
       orphaned.push({ key: row.fieldKey, core: null, code: [], operator: toWire(row), accepts: [], locks: [], status: 'orphaned', notices: [] });
