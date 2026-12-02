@@ -144,9 +144,12 @@ sloty przy każdym punkcie zaczepienia według wagi, identyfikatora modułu i kl
 tym samym punkcie zaczepienia, pozycji i wadze są porządkowane tą regułą rozstrzygania i zgłaszane
 jako ostrzeżenie `ambiguous-slot-order`. Slot może zaczepić się o klucz rdzenia, sekcję albo slot
 własnego modułu, nigdy o slot innego modułu. `requiredPermission` ukrywa slot przed
-administratorem, który tego uprawnienia nie ma, podobnie jak `readPermission`, czyli kod, pod
-którym udostępniane są odczyty panelu twojego modułu; `visibleWhen` pokazuje go tylko, gdy warunek
-jest spełniony.
+administratorem, który tego uprawnienia nie ma; `visibleWhen` pokazuje go tylko, gdy warunek jest
+spełniony. W formularzu edycji slot jest renderowany tylko wtedy, gdy odczyt gospodarza zwrócił
+klucz `extensions` twojego modułu, więc moduł, którego odczyt nie zwraca — bo nie włączył odczytów
+panelu albo chroni je uprawnienie odczytu, którego administrator nie ma — nie pokazuje slotu. Wkład
+nie zawiera własnego kodu uprawnienia: gdzie trafia każdy z nich, mówi sekcja
+[Uprawnienia](#permissions).
 
 **Część serwerowa** to hook `beforeCommit` na zapisujących gospodarza, który platforma buduje za
 ciebie funkcją `fieldSlotHook` (`@endora-commerce/platform/kernel`):
@@ -715,9 +718,13 @@ zapisu**.
   dla każdego pola, które zapis zmienia — niezmieniona wartość w tym samym żądaniu nie jest odmową —
   i odrzuca kodem `403 FIELD_WRITE_FORBIDDEN`, podając pole. Formularz renderuje pole tylko do odczytu
   dla administratora, który nie ma tego kodu.
-- **Na polu slotu** `writePermission` we wkładzie renderuje pole tylko do odczytu dla administratora,
-  który go nie ma, a egzekwuje je serwer na podstawie mapy `writePermissions` w `fieldSlotHook`, dla
-  `extensions.<moduleId>.<key>`. Zadeklaruj ten sam kod w obu miejscach.
+- **Na polu slotu** jedynym uprawnieniem zapisu jest mapa `writePermissions` w `fieldSlotHook`.
+  Serwer egzekwuje ją dla `extensions.<moduleId>.<key>` i przekazuje panelowi jako `slotPermissions`
+  w efektywnych formularzach, na tej podstawie formularz renderuje pole tylko do odczytu dla
+  administratora, który nie ma kodu. Deklaruj kod tylko tam. `writePermission` we wkładzie slotu
+  jest przestarzałe od 0.114.0 i ignorowane: kod znany tylko formularzowi wyszarzałby pole, które
+  każde API nadal przyjmuje. `check:admin-forms` i `endora generate` ostrzegają
+  `deprecated-slot-permission` o wkładzie, który nadal je ustawia.
 - **`requiredPermission`** na polu slotu decyduje tylko o tym, czy jest renderowane.
 - **Klucze API i system.** Powiązany klucz API, który zmienia pole z uprawnieniem zapisu, jest
   odrzucany, bo jego zakresy nie docierają jeszcze do polecenia. System — worker, import, wywołanie
@@ -728,12 +735,14 @@ zapisu**.
   udostępniany pod `extensions.<moduleId>` tylko administratorowi z tym uprawnieniem, a dla
   pozostałych klucza nie ma
   ([Ochrona odczytów uprawnieniem](./schema-extensions.md#guarding-admin-reads-with-a-permission)).
-  Nadaj każdemu wkładowi slotu tego modułu ten sam `readPermission`, aby formularz pominął slot u
-  takiego administratora, zamiast pokazać pustą wartość, którą zapis mógłby nadpisać.
-- **Łącz `readPermission` z `writePermission`.** `readPermission` ogranicza tylko odczyt:
+  W formularzu edycji slot jest renderowany tylko wtedy, gdy odczyt zwrócił klucz modułu, więc
+  formularz pomija slot u takiego administratora, zamiast pokazać pustą wartość, którą zapis mógłby
+  nadpisać. Nic nie trafia do wkładu slotu: jego `readPermission` jest przestarzałe od 0.114.0 i
+  ignorowane.
+- **Łącz uprawnienie odczytu z uprawnieniem zapisu.** `readPermission` ogranicza tylko odczyt:
   administrator bez niego nadal może zapisać slot przez API. Jeśli nikt bez kodu odczytu nie powinien
-  zmieniać wartości, nadaj slotowi ten sam kod (albo mocniejszy) jako `writePermission` i w mapie
-  `writePermissions` w `fieldSlotHook`.
+  zmieniać wartości, wskaż ten sam kod (albo mocniejszy) w mapie `writePermissions` w
+  `fieldSlotHook`.
 
 Kody uprawnień, których używa ten mechanizm:
 
@@ -743,7 +752,7 @@ Kody uprawnień, których używa ten mechanizm:
 | `custom_fields:read` | odczyt ekranu **Układ formularzy** i jego tras |
 | `custom_fields:forms` (*Zarządzanie układem formularzy*) | zmienianie, resetowanie i cofanie układu formularza |
 | `platform.modules.read` | odczyt ekranu **Rozszerzenia formularzy** i `GET /api/v1/admin/form-extensions` |
-| `writePermission` pola | zmienianie tego pola, każdą ścieżką zapisu |
+| `writePermission` pola albo kod slotu w mapie `writePermissions` w `fieldSlotHook` | zmienianie tego pola, każdą ścieżką zapisu |
 
 Przypisz je roli na ekranie **Role** (`/admin-roles`).
 

@@ -27,7 +27,7 @@ import {
   type LiveFamilyMembers,
 } from './operator-layout.js';
 import { ambientPermissionChecker } from './permissions.js';
-import { sealForms, type FormSealInput, type SealedForms } from './seal.js';
+import { sealForms, type FormSealInput, type SealedForms, type SlotWritePermissionRegistration } from './seal.js';
 import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
 
 /**
@@ -76,6 +76,7 @@ const EMPTY_SEALED: SealedForms = {
   fieldSets: new Map(),
   forms: [],
   writersByAction: new Map(),
+  slotWritePermissions: new Map(),
   projectionsByAction: new Map(),
   controls: new Map(),
   formats: new Map(),
@@ -128,6 +129,7 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
   readonly #options: FormRegistryOptions;
   readonly #writers: { moduleId: string; registration: FieldSetRegistration }[] = [];
   readonly #formats: ({ moduleId: string } & FieldFormatRegistration)[] = [];
+  readonly #slotWritePermissions: SlotWritePermissionRegistration[] = [];
   #sealed: SealedForms | undefined;
   #checks = new Map<string, FieldRuleCheck>();
   #projections = new Map<string, FieldProjectionStep>();
@@ -163,14 +165,25 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
   }
 
   /**
+   * Called by `ctx.commandHooks` for every `fieldSlotHook` entry (issue #2099,
+   * D-300.91): the codes the hook enforces — `{}` when it names none — judged
+   * at the seal and served as the effective forms' `slotPermissions`.
+   */
+  registerSlotWritePermissions(moduleId: string, actions: readonly string[], writePermissions: Readonly<Record<string, string>>): void {
+    this.#refuseSealed(moduleId, 'a slot write permission');
+    this.#slotWritePermissions.push({ moduleId, actions: [...actions], writePermissions: { ...writePermissions } });
+  }
+
+  /**
    * Judge every declaration and registration against the composition, once.
    * Throws the first refusal; answers the warnings (deprecated targets), which
    * the composer logs.
    */
-  seal(input: Omit<FormSealInput, 'writers' | 'formats'>): readonly FormCompositionWarning[] {
+  seal(input: Omit<FormSealInput, 'writers' | 'formats' | 'slotWritePermissions'>): readonly FormCompositionWarning[] {
     if (this.#sealed !== undefined) throw new Error('[forms] the form registry is already sealed.');
     const sealed = sealForms({
       ...input,
+      slotWritePermissions: this.#slotWritePermissions,
       writers: this.#writers.map(({ moduleId, registration }) => ({
         moduleId,
         set: registration.set,

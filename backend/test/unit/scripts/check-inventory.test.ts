@@ -4330,11 +4330,12 @@ function adminFormsLayer(slots: readonly string[], controls = ''): { file: strin
   };
 }
 
-function adminFormsSlot(change: Partial<Record<'fieldSet' | 'key' | 'anchor' | 'forms', string>> = {}): string {
+function adminFormsSlot(change: Partial<Record<'fieldSet' | 'key' | 'anchor' | 'forms' | 'writePermission', string>> = {}): string {
   return (
     `{ fieldSet: ${change.fieldSet ?? "'organization'"}, key: ${change.key ?? "'erpCode'"}, type: 'string', ` +
     `weight: 0, labelKey: 'fields.erpCode', anchor: ${change.anchor ?? "{ field: 'taxId', position: 'after' }"}, ` +
-    `${change.forms === undefined ? '' : `forms: ${change.forms}, `}component: () => import('./ErpCode.js') }`
+    `${change.forms === undefined ? '' : `forms: ${change.forms}, `}` +
+    `${change.writePermission === undefined ? '' : `writePermission: ${change.writePermission}, `}component: () => import('./ErpCode.js') }`
   );
 }
 
@@ -5205,11 +5206,11 @@ const CHECKS: readonly CheckEntry[] = [
     // `endora generate`.
     //
     // It lands at **zero declarations** — no module declares a field set until
-    // the first adopter — so this entry carries the weight: fourteen finding
+    // the first adopter — so this entry carries the weight: fifteen finding
     // codes, one proof each, each entering as source text; the unreadable
     // declaration, which is a refusal rather than a skip (issue #113); and the
     // five exit-2 reasons, one per input whose absence would make a predicate
-    // vacuously clean. The two warnings are proven too: a warning that cannot
+    // vacuously clean. The three warnings are proven too: a warning that cannot
     // fire is as blind as a refusal that cannot.
     script: 'backend/scripts/check-admin-forms.ts',
     npmScript: 'check:admin-forms',
@@ -5312,6 +5313,12 @@ const CHECKS: readonly CheckEntry[] = [
       'deprecated-anchor': top(() =>
         adminFormsFindingCount('deprecated-anchor', {
           layers: { acme_erp: adminFormsLayer([adminFormsSlot({ anchor: "{ field: 'nip', position: 'after' }" })]) },
+        }),
+      ),
+      // Issue #2099 — a slot contribution still naming a permission code nothing reads.
+      'deprecated-slot-permission': top(() =>
+        adminFormsFindingCount('deprecated-slot-permission', {
+          layers: { acme_erp: adminFormsLayer([adminFormsSlot({ writePermission: "'erp:write'" })]) },
         }),
       ),
       'unreadable-declaration': top(() =>
@@ -12566,10 +12573,10 @@ describe('every red proof enters at the top of the analysis', () => {
       // it still tells a vocabulary name from a utility.
       'backend/scripts/check-class-vocabulary.ts': 7,
       'backend/scripts/check-bundle-pairing.ts': 5,
-      // Fourteen finding codes (two of them warnings; `required-not-fillable`
-      // is D-300.12's), the unreadable declaration and the five exit-2 reasons
-      // (193 T033).
-      'backend/scripts/check-admin-forms.ts': 20,
+      // Fifteen finding codes (three of them warnings; `required-not-fillable`
+      // is D-300.12's, `deprecated-slot-permission` #2099's), the unreadable
+      // declaration and the five exit-2 reasons (193 T033).
+      'backend/scripts/check-admin-forms.ts': 21,
       // Four findings, the help popover's own 280 edge, and three
       // discriminations: a setting description at 120, a help popover at 280,
       // and a palette description outside the grammar.
