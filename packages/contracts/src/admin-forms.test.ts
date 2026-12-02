@@ -407,8 +407,9 @@ describe('AdminFieldContributionSchema (193 T013, field-slots.md §1)', () => {
     ).toBe(true);
   });
 
-  it('carries the permission the module’s admin reads are served under (#2078)', () => {
-    const parsed = AdminFieldContributionSchema.parse({ ...slot, readPermission: 'acme_erp:read' });
+  it('still parses the deprecated writePermission and readPermission, which nothing reads (#2078, #2099)', () => {
+    const parsed = AdminFieldContributionSchema.parse({ ...slot, writePermission: 'acme_erp:write', readPermission: 'acme_erp:read' });
+    expect(parsed.writePermission).toBe('acme_erp:write');
     expect(parsed.readPermission).toBe('acme_erp:read');
   });
 
@@ -487,6 +488,16 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(parsed.forms[0]!.behaviourModules).toEqual(['acme', 'vendor_pim']);
     expect(EffectiveFormsResponseSchema.parse({ forms: [form] }).forms[0]!.behaviourModules).toBeUndefined();
     expect(EffectiveFormsResponseSchema.safeParse({ forms: [{ ...form, behaviourModules: [1] }] }).success).toBe(false);
+  });
+
+  it('serves each slot’s write permission from the server’s fieldSlotHook map, and none when absent (#2099)', () => {
+    const form = { id: 'organization.edit', fieldSet: 'organization', fields: [field] };
+    const parsed = EffectiveFormsResponseSchema.parse({
+      forms: [{ ...form, slotPermissions: [{ key: 'acme_erp.code', writePermission: 'acme_erp:write' }] }],
+    });
+    expect(parsed.forms[0]?.slotPermissions).toEqual([{ key: 'acme_erp.code', writePermission: 'acme_erp:write' }]);
+    expect(EffectiveFormsResponseSchema.parse({ forms: [form] }).forms[0]?.slotPermissions).toBeUndefined();
+    expect(EffectiveFormsResponseSchema.safeParse({ forms: [{ ...form, slotPermissions: [{ key: 'acme_erp.code' }] }] }).success).toBe(false);
   });
 
   it('refuses an unknown origin, a fractional order and an undefined control', () => {

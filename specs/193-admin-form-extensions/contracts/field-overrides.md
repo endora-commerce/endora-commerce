@@ -128,9 +128,18 @@ export const EffectiveFormsResponseSchema = z.object({
     members: z.array(EffectiveMemberSchema).optional(),
     /** Non-owner modules admitted to contribute behaviours to this form's field set (R-13); absent means none (#2098). */
     behaviourModules: z.array(z.string()).optional(),
+    /** Issue #2099, D-300.91. Absent: no slot of this form has a write permission. */
+    slotPermissions: z.array(z.object({ key: z.string() /* '<moduleId>.<localKey>' */, writePermission: z.string() })).optional(),
   })),
 });
 ```
+
+- **Slot write permissions (issue #2099, D-300.91).** `slotPermissions` lists, per slot wire key,
+  the code its module's `fieldSlotHook({ writePermissions })` names (`field-slots.md` §4): the one
+  write permission of a slot field, which the server enforces. The admin renders a slot read-only
+  exactly when this list names a code for its key that the session lacks, and never from the slot
+  contribution's deprecated `writePermission`. It is served under the same presence rule as the
+  rest of the form, so a module that is off contributes no entry.
 
 - **Patterns and formats (issue #2030).** `validation.patterns` and `validation.formats` list every
   present module's pattern and format on the field, and the admin tests each on its own, as the
@@ -208,7 +217,8 @@ export const EffectiveFormsResponseSchema = z.object({
 ## §3 Composition — `FormRegistry.seal` (platform `forms/`, called from `composeModules`)
 
 Input: `fieldSets`, `adminForms`, `formOverrides`, `inputControls` from every composed manifest;
-`ctx.fieldSets` writer registrations and `ctx.fieldFormats` validators from backends; the origin map
+`ctx.fieldSets` writer registrations, `ctx.fieldFormats` validators and the `fieldSlotHook`
+`writePermissions` `ctx.commandHooks` forwards from backends; each module's own permission codes; the origin map
 (189 §2); `formOverrideGrants` from the deployment's `divergence.ts`; the dependency closure; the
 permission vocabulary; each module's `errorCodes`, and the slot projections that the sealed
 command-hook registry collected from `fieldSlotHook` entries (field-slots.md §4.1, issue #2080).
@@ -228,6 +238,7 @@ Refusals are thrown before the first boot hook, each naming module, field set, f
 | `control-type-mismatch`, `unknown-control`, `format-without-validator` | input-controls.md §2 |
 | `condition-foreign-field` | condition names a field outside field-rules.md §3's scope |
 | `unknown-permission` | `writePermission` outside the vocabulary |
+| `slot-write-permission-conflict`, `undeclared-slot-write-permission`, `partial-slot-write-permission` | a `fieldSlotHook`'s `writePermissions`, forwarded by `ctx.commandHooks`: one key given two codes, a code neither the module nor its dependency closure declares, or a key guarded on some of the actions the module's slot hooks cover for the field set and not on others (field-slots.md §4, issue #2099, D-300.91) |
 | `foreign-override` | origin `core` overriding another module's field set |
 | `override-owner-not-a-dependency` | declaring module does not depend on the field set's owner |
 | `PackageFormOverrideNotGrantedError` | origin `package`, no grant for that field set (D-300.2) |
