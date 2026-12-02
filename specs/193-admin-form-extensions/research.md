@@ -3398,7 +3398,7 @@ value the record holds, so a product whose set lacks the attribute is never refu
   Required flag, needs the set's attribute codes in the hook data of every writer, and adds a
   platform projection field that one owner would use.
 
-## R-36: A field-rule refusal of an import row (D-300.93; architect ruling, 2026-12-02)
+## R-37: A field-rule refusal of an import row (D-300.93; architect ruling, 2026-12-02)
 
 **Rejected.** *Listing it in `fieldErrors`*, which says the row's other cells applied, while a rule
 refusal writes nothing for the row; *a follow-up issue*, which would leave SC-002 and US scenario 4
