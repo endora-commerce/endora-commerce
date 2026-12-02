@@ -85,4 +85,9 @@ Pakiety tłumaczeń w katalogu `i18n` modułu, po jednym pliku na każdy obsług
 
 ## Polecenia operatora
 
-_Brak._
+Uruchamiaj je w katalogu głównym instancji. W klonie repozytorium Endora Commerce te same
+polecenia mają postać `pnpm --filter backend run cli -- quote_requests <command>`.
+
+| Polecenie | Działanie |
+| --- | --- |
+| `pnpm run cli quote_requests parties-fill` | Wypisuje oferty z pustym płatnikiem i płatnika, którego dostałaby każda z nich; z opcją --apply wypełnia je (raz, bez powiadomień). |

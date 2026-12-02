@@ -658,17 +658,34 @@ Gate: T003 is done.
 
 ## Phase 10 — Upgrade fill, docs, hardening (PA): FR-013
 
-- [ ] T041 [PA] `quote_request.fill_parties` (system actor, `parties-filled`, no notification)
+- [x] T041 [PA] `quote_request.fill_parties` (system actor, `parties-filled`, no notification)
   in `party-commands.ts`, and the CLI `QR/src/backend/cli/parties-fill.ts` (dry run, `--apply`,
   idempotent), registered in `QR/src/manifest.ts` `cliCommands`.
   - Test `BT/integration/quote_requests/parties-fill-cli.test.ts` (US1-15, US1-19): the dry run
     writes nothing; apply sets the preset and leaves several-link rows empty; one history event
     per row; zero notifications; a second run changes nothing.
-- [ ] T042 [P] [PA] Docs:
+  - Done: `makeFillQuoteRequestPartiesCommand` (`party-commands.ts`; sets only the empty payer to
+    the branch's preset, version moved, `parties-filled` with actor `System`, no notification; a
+    set payer or no preset writes nothing and skips the audit), `PartiesFillService` (one Command
+    per quote, under a system scope; the dry run reads the preset only), the CLI
+    `cli/parties-fill.ts` (`--apply`; any other argument exits 2) and `cliCommands` in the
+    manifest (generated index and module reference regenerated). Unit: 3 cases red first
+    ("makeFillQuoteRequestPartiesCommand is not a function"), green 23/23. Integration
+    `parties-fill-cli` 4/4. **Deviation:** the integration file was written after the code, so
+    its red run against a build without T041 could not be made meaningful (the package build
+    without the CLI fails to resolve); the unit red stands for it.
+- [x] T042 [P] [PA] Docs:
   - `QR/docs/quote_requests.md`: parties, currency, *What the PDF prints*, the CLI;
   - `RP/docs/related-payers/index.md`: the port;
   - `docs/docs/upgrading-an-instance/<next>.md` (en + pl): migration, `parties-fill` dry run
     then apply, conversion on the quote's channel, the order currency guard.
+  - Done: `quote_requests.md` *Parties: branch, contact and payer* (`#parties`, with
+    *Filling quotes that exist at the upgrade*, `#parties-fill`) and the payer in *What the PDF
+    prints*; `related-payers/index.md` documents `relatedPayerLinkReadPort`;
+    `upgrading-an-instance/0.114.0.md` *Quote request parties* (migration, fill, operators, API,
+    module authors) before *Quote conversion and the order currency*. Polish for each, the
+    generated module reference's CLI table included; pinned. `check:docs-translations` 0
+    findings, `check:module-docs` 0 findings.
 - [ ] T043 [PA] Re-run the drift command (R-14) and rebase. Then run:
   - `pnpm -r run typecheck` and `pnpm -r run lint`;
   - `pnpm run check:naming && pnpm run check:language`;

@@ -4,7 +4,9 @@ import {
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
   type CustomFieldWriteDeclaration,
+  type ModuleCliCommand,
 } from '@endora-commerce/contracts';
+import type { ModuleContext } from '@endora-commerce/platform/kernel';
 
 /**
  * Settings manifest for the Quote Requests module — feature 008.
@@ -865,3 +867,15 @@ export const manifest = defineModuleManifest({
 
 /** Legacy export retained for backward compatibility. */
 export const quoteRequestsManifest = settings;
+
+/**
+ * Operator commands (`pnpm run cli quote_requests <name>`). `specs/194-quote-request-parties/`
+ * T041 (FR-013, research R-14): the one-time payer fill of the quotes that exist at the upgrade.
+ */
+export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
+  {
+    name: 'parties-fill',
+    summary: 'List quotes with an empty payer and the payer each would get; with --apply, fill them (once, no notification).',
+    run: async (context) => (await import('./backend/cli/parties-fill.js')).partiesFill(context),
+  },
+];

@@ -190,6 +190,14 @@ await payers.revokePayer({ buyerOrganizationId, payerOrganizationId, source: 'pr
 Moduł publikuje też `relatedPayerPolicyPort`, przez który `orders`, `carts` i `payment_methods`
 pytają, czy powiązania można użyć i na jakich warunkach; moduły nakładkowe zwykle go nie potrzebują.
 
+`relatedPayerLinkReadPort` (`RelatedPayerLinkReadPort.linkedPayers(buyerOrganizationId,
+{ salesChannelId, at })`) zwraca powiązania płatników kupującego, których w danej chwili można użyć
+w danym kanale, według tej samej reguły co zamówienie i bez uprawnień żadnej osoby: odczyt działa w
+zakresie systemowym. `quote_requests` czyta go, ustalając kandydatów na płatnika oferty
+(`specs/194-quote-request-parties/`): jedno takie powiązanie ustawia płatnika oferty, kilka
+zostawia wybór operatorowi. `salesChannelId: null` jest oceniany w kanale domyślnym. Gdy moduł jest
+wyłączony, `quote_requests` nie używa powiązanych płatników, a kandydatami są centrala i oddział.
+
 **Akcje z hookami.** `related_payers.request.create`, `.request.accept`, `.request.reject`,
 `.request.expire`, `.request.route` i `related_payers.link.revoke` są publiczne, tylko z fazą
 `afterCommit`. Moduł dostarcza z nich własne powiadomienia; moduł nakładkowy może zarejestrować

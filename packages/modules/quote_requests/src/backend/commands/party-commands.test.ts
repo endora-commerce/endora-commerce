@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
-import { makeChangeQuoteRequestPartiesCommand } from './party-commands.js';
+import { makeChangeQuoteRequestPartiesCommand, makeFillQuoteRequestPartiesCommand } from './party-commands.js';
 import { recipientEligibility } from '../services/recipient-eligibility.js';
 
 /**
@@ -260,3 +260,80 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
     });
   });
 });
+
+/**
+ * T041 — `quote_request.fill_parties` (FR-013, data-model I-3): the empty payer of an existing
+ * quote gets the branch's preset, by the system, with one `parties-filled` entry and no
+ * notification; a set payer or a branch with no preset writes nothing.
+ */
+describe('quote_request.fill_parties (T041)', () => {
+  function fillRig(options: { payer?: string | null; preset?: string | null } = {}) {
+    const quote = Object.assign(new QuoteRequest(), {
+      id: QUOTE,
+      organizationId: BRANCH,
+      customerAccountId: BRANCH_MEMBER,
+      salesChannelId: CHANNEL,
+      status: 'Approved',
+      sharedWithCustomer: true,
+      payerOrganizationId: options.payer === undefined ? null : options.payer,
+      payerFixedAt: null,
+      currentRevisionNumber: 2,
+      version: 5,
+    });
+    const em = {
+      findOne: vi.fn(async () => quote),
+      execute: vi.fn(async () => [{ version: quote.version }]),
+      flush: vi.fn(async () => undefined),
+    };
+    const deps = {
+      eventService: { append: vi.fn(async (input: Record<string, unknown>) => ({ id: 'evt', ...input })) },
+      revisionService: { byNumber: vi.fn(async () => ({ id: 'rev-2' })) },
+      partyCandidates: {
+        resolve: vi.fn(async () => ({ branch: { id: BRANCH } as never, rootId: ROOT, candidates: [], preset: options.preset === undefined ? ROOT : options.preset })),
+      },
+    };
+    const command = makeFillQuoteRequestPartiesCommand(deps as never, { quoteRequestId: QUOTE });
+    const ctx = { em, actor: { kind: 'system' } } as never;
+    return { quote, em, deps, command, ctx };
+  }
+
+  it('sets the preset, moves the version and records one system parties-filled entry', async () => {
+    const r = fillRig();
+    const outcome = await r.command.run(r.ctx);
+    expect(outcome.result).toEqual({ quoteRequestId: QUOTE, payerOrganizationId: ROOT });
+    expect(r.quote.payerOrganizationId).toBe(ROOT);
+    expect(r.quote.version).toBe(6);
+    expect(r.quote.customerAccountId).toBe(BRANCH_MEMBER);
+    expect(r.quote.organizationId).toBe(BRANCH);
+    expect(r.deps.partyCandidates.resolve).toHaveBeenCalledWith(BRANCH, CHANNEL);
+    expect(r.deps.eventService.append).toHaveBeenCalledTimes(1);
+    expect(r.deps.eventService.append.mock.calls[0]![0]).toMatchObject({
+      quoteRequestId: QUOTE,
+      eventType: 'parties-filled',
+      actor: { roleLabel: 'System' },
+      payload: { type: 'parties-filled', payer: { before: null, after: ROOT } },
+      revisionId: 'rev-2',
+    });
+    expect(r.em.execute).toHaveBeenCalledTimes(1);
+    expect(outcome).toMatchObject({ before: { payerOrganizationId: null, version: 5 }, after: { payerOrganizationId: ROOT, version: 6 } });
+  });
+
+  it('a payer already set writes nothing and reads no candidates (idempotent)', async () => {
+    const r = fillRig({ payer: LINKED });
+    const outcome = await r.command.run(r.ctx);
+    expect(outcome).toMatchObject({ result: { payerOrganizationId: null }, skipAudit: true });
+    expect(r.deps.partyCandidates.resolve).not.toHaveBeenCalled();
+    expect(r.deps.eventService.append).not.toHaveBeenCalled();
+    expect(r.quote.version).toBe(5);
+  });
+
+  it('several payer links (no preset) leave the payer empty and write nothing', async () => {
+    const r = fillRig({ preset: null });
+    const outcome = await r.command.run(r.ctx);
+    expect(outcome).toMatchObject({ result: { payerOrganizationId: null }, skipAudit: true });
+    expect(r.quote.payerOrganizationId).toBeNull();
+    expect(r.deps.eventService.append).not.toHaveBeenCalled();
+    expect(r.em.execute).not.toHaveBeenCalled();
+  });
+});
+

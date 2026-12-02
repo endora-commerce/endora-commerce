@@ -184,3 +184,69 @@ export function makeChangeQuoteRequestPartiesCommand(
     },
   };
 }
+
+/** {@link makeFillQuoteRequestPartiesCommand}'s reads and writes. */
+export type FillPartiesDeps = Pick<QuoteRequestAdminCommandDeps, 'eventService' | 'revisionService'> & {
+  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
+};
+
+/** What one fill did: the payer it set, or `null` when it set none. */
+export interface FillPartiesResult {
+  readonly quoteRequestId: string;
+  readonly payerOrganizationId: string | null;
+}
+
+/**
+ * `quote_request.fill_parties` — the one-time fill of a quote that exists at the upgrade
+ * (`specs/194-quote-request-parties/` FR-013, research R-14, data-model I-3; T041). The branch and
+ * contact are the quote's own columns already; this sets the empty payer to the branch's preset
+ * (FR-001: one linked payer; else the root or the branch when no link exists), read from the tree
+ * and the payer links of the day of the fill.
+ *
+ * - A system actor: the `parties-filled` entry names no administrator.
+ * - No notification (R2-3): nobody is told about a fill.
+ * - Idempotent: a payer already set, or a branch with several links (no preset), writes nothing
+ *   — no entry, no version, no audit row.
+ * - It sets nothing but the payer (I-3); an open shared row keeps its later freeze.
+ */
+export function makeFillQuoteRequestPartiesCommand(
+  deps: FillPartiesDeps,
+  input: { readonly quoteRequestId: string },
+): Command<FillPartiesResult> {
+  const nothing: FillPartiesResult = { quoteRequestId: input.quoteRequestId, payerOrganizationId: null };
+  return {
+    action: 'quote_request.fill_parties',
+    objectType: 'quote_request',
+    objectId: input.quoteRequestId,
+    run: async ({ em }) => {
+      if (!isUuidShape(input.quoteRequestId)) throw notFound();
+      const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
+      if (!quote) throw notFound();
+      if ((quote.payerOrganizationId ?? null) !== null) return { result: nothing, skipAudit: true };
+      const preset = (await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null))?.preset ?? null;
+      if (preset === null) return { result: nothing, skipAudit: true };
+
+      await lockUnchangedRow(em, quote);
+      const before = auditState(partyRow(quote), quote.version);
+      quote.payerOrganizationId = preset;
+      quote.version += 1;
+      const revision = await deps.revisionService.byNumber(quote.id, quote.currentRevisionNumber);
+      await deps.eventService.append(
+        {
+          quoteRequestId: quote.id,
+          eventType: 'parties-filled',
+          actor: { roleLabel: 'System' },
+          payload: { type: 'parties-filled', payer: { before: null, after: preset } },
+          revisionId: revision?.id ?? null,
+        },
+        em,
+      );
+      await em.flush();
+      return {
+        result: { quoteRequestId: quote.id, payerOrganizationId: preset },
+        before,
+        after: auditState(partyRow(quote), quote.version),
+      };
+    },
+  };
+}

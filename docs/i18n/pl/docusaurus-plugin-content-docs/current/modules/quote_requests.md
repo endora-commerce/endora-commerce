@@ -194,6 +194,80 @@ wartość `null` dla oferty bez kanału. Hook, który potrzebuje pozycji, odczyt
 
 Żaden inny zapis tego modułu nie jest dostępny dla hooków.
 
+## Strony oferty: oddział, osoba kontaktowa i płatnik {#parties}
+
+`specs/194-quote-request-parties/`. Każda oferta wskazuje trzy strony:
+
+- **oddział** — Organizację oferty (`organizationId`), która kupuje;
+- **osobę kontaktową** — konto klienta, dla którego jest oferta (`customerAccountId`): konto
+  oddziału albo centrali (korzenia drzewa oddziału), gdy to konto widzi oferty całego poddrzewa;
+- **płatnika** — Organizację, która płaci (`payerOrganizationId`).
+
+**Kandydaci na płatnika i ustawienie domyślne.** Płatnik jest jednym z kandydatów oddziału, w tej
+kolejności: jego powiązania płatników z `related_payers`, których można teraz użyć w kanale oferty,
+centrala (gdy oddział nie jest korzeniem) i sam oddział. Jedno takie powiązanie ustawia płatnika na
+nie; kilka zostawia płatnika pustego do wyboru przez operatora (oferta tworzona przez operatora musi
+wtedy go wskazać, `422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia centralę (dla korzenia — sam
+oddział). Organizacje między oddziałem a korzeniem nigdy nie są kandydatami. Gdy `related_payers`
+jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
+kandydatów, osoby kontaktowe i ustawienie domyślne dla ekranów tworzenia i zmiany, a
+`GET /api/v1/admin/quote-requests/branch-search` znajduje oddział po nazwie lub NIP w drzewach, do
+których handlowiec ma dostęp. Oba wymagają `rfqs:handle`.
+
+**Kiedy płatnik jest ustalony.** W szkicu płatnik może się zmieniać. Ustala go (`payerFixedAt`)
+pierwsza odpowiedź sprzedawcy na udostępnionej ofercie — udostępnienie oferty operatora, pierwsza
+zmiana lub akceptacja zapytania klienta — i potem nie zmienia się, chyba że przez scalenie
+Organizacji. Płatnik, który przestał być kandydatem, jest w tym momencie odrzucany
+(`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`), dopóki operator nie wybierze aktualnego.
+
+**Zmiana stron.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`, `If-Match`)
+przyjmuje `customerAccountId`, `organizationId` i `payerOrganizationId`, co najmniej jedno z nich.
+Uruchamia polecenie z hookami `quote_request.change_parties` i zwraca szczegóły oferty panelu.
+Oddział zmienia się tylko w nieudostępnionej ofercie i tylko na oddział przypisany do kanału
+oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
+dopóki oferta jest otwarta, a w ofercie `Approved` tylko z osoby z centrali na członka oddziału
+(aby oddział mógł zamówić). Zmiana osoby kontaktowej w udostępnionej ofercie powiadamia tylko nową
+osobę (*oferta przygotowana*); poprzednia nie dostaje nic. Każda odmowa to
+`409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, `422 RFQ_PAYER_NOT_CANDIDATE` albo
+`409 RFQ_SHARE_CUSTOMER_UNAVAILABLE` z tokenem `details.code`.
+
+**Co widzi każda strona.** Odpowiedzi ze szczegółami zawierają `parties` (oddział, osobę kontaktową
+z jej rolą i stanem — `active`, `inactive`, `blocked` albo `left` — płatnika z rodzajem i adresem
+oraz `payerFixedAt`) i walutę oferty `currency`. Odpowiedź panelu dodaje `payerChangeable` (`fill`,
+`open` albo `none`). Płatnik, którego Organizację usunięto, pozostaje nazwany i oznaczony jako
+`deleted`. Klient widzi płatnika dopiero, gdy jest ustalony. Adres płatnika to jego domyślny adres
+rozliczeniowy albo jedyny adres, na który pozwala powiązanie płatnika. Lista w panelu filtruje po
+`payerOrganizationId`, `customerAccountId` i `currency`, a każdy wiersz podaje płatnika i osobę
+kontaktową. Historia w panelu nazywa każdą stronę, którą zmiana zastąpiła i ustawiła; historia
+klienta pokazuje tylko „zmieniono osobę kontaktową”, bez nazw, i nigdy wypełnienia płatnika.
+
+**Waluta.** Oferta zapisuje walutę (`currency`) przy utworzeniu: domyślną walutę swojego kanału
+sprzedaży. Nie jest wyliczana ponownie, a PDF drukuje w niej ceny.
+
+**Konwersja i zamówienie.** Oferta konwertuje się w kanale, w którym ją złożono: do koszyka
+kupującego w tym kanale, w jego walucie. Gdy kupujący konwertuje z innego kanału, `checkoutUrl` to
+bezwzględny adres kasy sklepu tego kanału; bez adresu sklepu konwersja zwraca
+`409 RFQ_CHANNEL_MISMATCH`. `orders` odmawia złożenia zamówienia z koszyka z oferty z metodą
+dostawy w innej walucie (`409 ORDER_CURRENCY_MISMATCH`). Osoba z centrali, która nie jest członkiem
+oddziału, nie może konwertować oferty, a *Przygotuj koszyk klienta* jest dla niej odrzucane:
+zamawia oddział albo operator najpierw zmienia osobę kontaktową na konto oddziału.
+
+### Wypełnienie ofert istniejących w chwili aktualizacji {#parties-fill}
+
+Oferty utworzone przed tą funkcją mają oddział i osobę kontaktową (swoją Organizację i konto
+klienta), ale nie mają płatnika. Operator wypełnia go raz, po aktualizacji:
+
+```bash
+pnpm run cli quote_requests parties-fill            # próba: wypisuje każdą ofertę i jej płatnika
+pnpm run cli quote_requests parties-fill --apply    # zapis
+```
+
+Próba niczego nie zapisuje. `--apply` nadaje każdej ofercie z pustym płatnikiem dzisiejsze
+ustawienie domyślne oddziału przez polecenie `quote_request.fill_parties`: aktorem jest system,
+każda oferta dostaje jeden wpis historii *Ustawiono płatnika*, nikt nie jest powiadamiany. Oddział
+z kilkoma powiązaniami płatników zostaje pusty; operator wybiera płatnika w ofercie. Kolejne
+uruchomienie nie zmienia niczego, co już wypełniono.
+
 ## Uzgodnione ceny
 
 Zapytanie ofertowe staje się zamówieniem wyłącznie po cenach jednostkowych uzgodnionych przez
@@ -960,6 +1034,12 @@ siedziby nie ma), klienta składającego zapytanie i przypisanego opiekuna handl
 dodatkowe oferty widoczne dla klientów oraz teksty i logo dodane w szablonie. Pozycje bez
 uzgodnionej ceny drukują pustą cenę, a sumy wymagające wszystkich cen są pomijane — według tej samej
 zasady co ekrany oferty.
+
+Blok stron drukuje najpierw płatnika — nazwę, NIP i adres — potem nabywcę i osobę kontaktową;
+płatnik, który jest samym oddziałem, jest drukowany raz. Udostępniona oferta, której płatnik nie
+jest jeszcze ustalony, nie drukuje płatnika; podgląd szkicu operatora go drukuje. Pole bloku
+**Show the payer** wyłącza płatnika, a **Payer heading** zmienia jego nagłówek. Ceny są drukowane w
+zapisanej walucie oferty.
 
 Tabela pozycji oferuje dla każdej pozycji pola: liczba porządkowa, nazwa produktu, wariant, SKU,
 ilość, opakowanie, ilość w opakowaniach, **cena katalogowa**, cena proponowana przez klienta, cena

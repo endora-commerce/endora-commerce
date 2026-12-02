@@ -60,6 +60,7 @@ import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { AddressReadPort, LinkedPayer } from '@endora-commerce/contracts';
 import { PartyCandidatesService } from './services/party-candidates-service.js';
+import { PartiesFillService } from './services/parties-fill-service.js';
 
 /**
  * Conditions the storefront flag handler has already reported (D-43). Per
@@ -264,6 +265,8 @@ export interface QuoteRequestsModuleHandle {
   salesRepAssignment: SalesRepAssignmentPort;
   /** `specs/194-quote-request-parties/` T035 — the quote PDF reads the parties here. */
   partyCandidates: PartyCandidatesService;
+  /** `specs/194-quote-request-parties/` T041 — the `parties-fill` operator command's pass. */
+  partiesFill: PartiesFillService;
 }
 
 export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
@@ -350,6 +353,15 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     partyCandidates,
     // `specs/194-quote-request-parties/` T037 — the quote channel's storefront, as the e-mails read it.
     conversionChannels: { getById: (id) => options.delivery.salesChannels.getById(id), storefrontUrl: options.delivery.storefrontUrl },
+  });
+
+  const partiesFill = new PartiesFillService({
+    emFactory: options.emFactory,
+    commandBus: options.commandBus,
+    systemScope: withSystemScope,
+    eventService,
+    revisionService,
+    partyCandidates,
   });
 
   const adminService = new RfqAdminService({
@@ -515,6 +527,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       adminService,
       salesRepAssignment,
       partyCandidates,
+      partiesFill,
     }),
   };
 }

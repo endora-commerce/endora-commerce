@@ -185,6 +185,15 @@ await payers.revokePayer({ buyerOrganizationId, payerOrganizationId, source: 'pr
 The module also publishes `relatedPayerPolicyPort`, which `orders`, `carts` and `payment_methods`
 read to ask whether a link is usable and on which terms; overlays do not normally need it.
 
+`relatedPayerLinkReadPort` (`RelatedPayerLinkReadPort.linkedPayers(buyerOrganizationId,
+{ salesChannelId, at })`) lists a buyer's payer links that are usable on that channel at that
+moment, by the same rule an order applies, without any person's permission: the read runs under a
+system scope. `quote_requests` reads it for a quote's payer candidates
+(`specs/194-quote-request-parties/`): one usable link presets the quote's payer, several leave it
+for the operator to pick. `salesChannelId: null` is judged on the default channel. While the
+module is off, `quote_requests` uses no linked payers and the candidates are the head office and
+the branch.
+
 **Hookable actions.** `related_payers.request.create`, `.request.accept`, `.request.reject`,
 `.request.expire`, `.request.route` and `related_payers.link.revoke` are public, `afterCommit`
 only. The module delivers its own notifications from them; an overlay may register further
