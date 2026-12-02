@@ -254,4 +254,6 @@ The held set: on an edit form, a field the operator has not changed, and whose `
 are unchanged, is not checked (D-300.11); a server `details[]` entry is
 mapped onto the field by `path` (core key, or `extensions.<moduleId>.<key>` for a slot). A shared
 vector table (`packages/contracts/src/admin-forms.vectors.ts`) is run by the contracts, platform and
-admin-kit tests so the two ends cannot drift (SC-002).
+admin-kit tests so the two ends cannot drift (SC-002). A surface that is not a declared form reads
+the same rules from the effective forms' `fieldSets` (field-overrides.md §2, D-300.90) and runs this
+check over the keys it holds, evaluating a `requiredWhen` only when every leaf is one of them.
