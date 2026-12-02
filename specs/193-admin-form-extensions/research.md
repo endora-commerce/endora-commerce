@@ -3210,7 +3210,7 @@ not owed work.
   additive, and it is the route when a case asks. Until then the editor's notice is what an
   operator sees.
 
-## R-35: Phase 12 rulings (D-300.83 to D-300.89; architect rulings, 2026-12-02)
+## R-35: Phase 12 rulings (D-300.83 to D-300.92; architect rulings, 2026-12-02)
 
 WP-P7 (the product editor's *Attributes* tab, FR-123) stopped before it changed any code, on
 `master` at `ad386f6b8`. None of these rulings changes an owner answer. R-33 is taken by the open
@@ -3384,3 +3384,59 @@ refused once the family accepts it.
   the projected members, a second code path for one key.
 - *A new composition code.* `override-not-accepted` with a family-specific message and remedy says
   the same, and adds nothing to `FORM_COMPOSITION_CODES`.
+
+### R-35.8: No `required` on a member (D-300.92)
+
+**Decision.** The seal refuses `validation.required` on a family member (`attributeValues.<code>`)
+with `override-not-accepted`; a member's presence is its owner's, for an attribute the Required
+setting on the attribute set. Length, pattern and format bounds stay accepted: they bind only a
+value the record holds, so a product whose set lacks the attribute is never refused by one.
+
+**Rejected.**
+- *(a) A per-member applicability predicate, or an out-of-set mark on the projection,* so that
+  `required` binds only the records whose set holds the attribute. It duplicates the attribute's
+  Required flag, needs the set's attribute codes in the hook data of every writer, and adds a
+  platform projection field that one owner would use.
+
+## R-36: Field-set rules for a surface that is not a declared form (D-300.90, architect ruling, 2026-12-02)
+
+Issue #2115, a follow-up to #2105 item 2. Neither alternative changes an owner answer. R-35 is
+taken by the open #2126 (D-300.83 to D-300.89), and D-300.91 by #2099's slot permissions.
+
+**Measured.** The organization member dialog (`OrganizationMembersSection.tsx`) edits
+`customer_account` `email`, `firstName` and `lastName`, and it is not a declared form. The only
+form over that set, `customer_account.edit`, is `customers`' and has a slot-only `details` section
+(D-300.55), so `computeEffectiveForms` served no entry for those keys and the dialog had no source
+for the rules a deployment sets on them. A guarded field stayed editable and a narrowed rule was
+met only on save. The server refused every such write, so this was a gap in the UX and not in
+access control (constitution XV). The member create's writer names no `changed`, so the check
+counts every key it writes with a value as changed (field-rules.md §5 step 5): a `writePermission`
+on any profile key refuses a create by an operator who lacks it.
+
+**Decision.** Option (b) of the issue, narrowed. The effective forms serve, beside `forms`, the
+server-enforced kinds per field set while its owner is present, computed by the same
+`effectiveValidation` as a form's field and therefore equal to it. A surface that holds a set's
+core keys without being a declared form reads them through `useEffectiveFieldRules`. It works out
+read-only from its own permissions and runs `clientFieldViolations` over its own keys, and it
+evaluates a `requiredWhen` only when every leaf is one of those keys. Presentation kinds stay
+form-level: they are layout decisions about a form, and a surface that is not a form has no layout
+for them to describe. The operator layer sets no server kind (D-300.6), so it adds nothing. Slot
+keys have no rule here; their write permission is per form (D-300.91).
+
+**Rejected.**
+- *(a) A declared member form, e.g. `customer_account.member`.* FR-083 requires the module that
+  renders a form to depend on its field set's owner, and `customer_accounts` depends on
+  `organizations`, the tenancy root, so `organizations` cannot take that dependency. Declaring the
+  form from `customer_accounts` for a screen `organizations` renders would need an FR-083
+  amendment, and a second ruling on whether a declaring module may be a non-renderer. Both
+  are new rules for the same UX result.
+- *Leave the documented gap.* The server keeps enforcing, and the operator learns of a rule only
+  on save, as an error naming a field the dialog let them edit. The gap was documented on the
+  organizations module page under #2105. Closing it costs one optional response key, computed with
+  code that already exists.
+
+## R-37: A field-rule refusal of an import row (D-300.93; architect ruling, 2026-12-02)
+
+**Rejected.** *Listing it in `fieldErrors`*, which says the row's other cells applied, while a rule
+refusal writes nothing for the row; *a follow-up issue*, which would leave SC-002 and US scenario 4
+unmet on the import path.

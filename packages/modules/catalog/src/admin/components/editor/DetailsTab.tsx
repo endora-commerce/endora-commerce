@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CategoryTreePicker,
   useDeclaredForm,
@@ -14,7 +14,7 @@ import {
 import { Alert, AlertDescription, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
 import { createContext, useContext } from 'react';
 import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { useEffectiveForm } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, declaredFamilyMembers, effectiveTextOf, useEffectiveForm } from '@endora-commerce/admin-kit/lib';
 import { AdminZone, useAdminFormContributions } from '@endora-commerce/admin-kit/zones';
 import {
   PRODUCT_FIELD_SET,
@@ -27,8 +27,17 @@ import {
 import { useProductContentForm, type ProductDeclaredForm } from './content-form.js';
 import { EditorField, globalOnlyView, useProductEditor } from './editor-context.js';
 import { SelectControl, TextControl, TextareaControl, WindowControl, type WindowValue } from './scoped-controls.js';
+import { ProductAttributesTab } from '../ProductAttributesTab.js';
 import { ProductUrlRedirects } from '../ProductUrlRedirects.js';
+import {
+  ATTRIBUTE_FAMILY,
+  attributeCodeOf,
+  attributeMemberKey,
+  attributeMemberNotice,
+  type AttributeLookup,
+} from '../../lib/product-form-members.js';
 import { PRODUCT_FORM_SECTION_TABS, keepWithinTabs, type ProductEditorFormTab } from '../../lib/product-form-tabs.js';
+import { pickAttributeLabel } from '../../lib/variant-axes.js';
 
 /**
  * Feature 174 (T095, T100, T102; `contracts/editor-ui.md` §4, §6, §11) — the Details tab at the
@@ -472,11 +481,33 @@ const NO_VALUES: Readonly<Record<string, unknown>> = {};
 const IGNORE_CHANGE = (): void => undefined;
 
 /**
- * A key of `product.edit` whose section has not adopted the declared form yet (WP-P7): its own
- * section renders it outside the form, so the form renders nothing for it
- * (`product-editor-adoption.md` §3 — a section that is not adopted accepts no override).
+ * WP-P7a (D-300.86) — whether each attribute code a served member entry names, and the product
+ * does not carry, still exists: `GET …/attributes/:code`, once per code for the editor's life,
+ * whatever tab is shown and however often the effective forms answer. A `404` is `missing`; any
+ * other failure is `unknown`, which the notice never reports. No request while every named member
+ * is live, which is the case with no member override.
  */
-const NOT_ADOPTED = { field: (): ReactNode => null };
+function useAttributeLookups(keys: readonly string[]): ReadonlyMap<string, AttributeLookup> {
+  const [lookups, setLookups] = useState<ReadonlyMap<string, AttributeLookup>>(() => new Map());
+  // A ref, not state: StrictMode's second effect run must not ask again, and an answer that
+  // arrives after a re-render is still this session's.
+  const asked = useRef(new Set<string>());
+  const joined = keys.join('\n');
+  useEffect(() => {
+    for (const key of keys) {
+      if (asked.current.has(key)) continue;
+      asked.current.add(key);
+      const answer = (lookup: AttributeLookup): void => setLookups((current) => new Map(current).set(key, lookup));
+      apiClient.get(`/api/v1/admin/catalog/attributes/${encodeURIComponent(attributeCodeOf(key))}`).then(
+        () => answer('present'),
+        (error: unknown) => answer(error instanceof ApiError && error.status === 404 ? 'missing' : 'unknown'),
+      );
+    }
+    // `joined` stands for `keys`, whose identity changes on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joined]);
+  return lookups;
+}
 
 export interface ProductContentFormOptions {
   readonly productId: string;
@@ -493,6 +524,12 @@ export interface ProductContentFormOptions {
    * page's, where those two mounts have always been (P-2).
    */
   readonly media: { readonly gallery: DeclaredFieldRenderer; readonly attachments: DeclaredFieldRenderer };
+  /**
+   * WP-P7a (D-300.86) — the codes of the attributes the product carries (the read's
+   * `data.attributes`, in set order), or `null` until it is read: the attribute family's live
+   * members. Nothing is looked up while it is `null`.
+   */
+  readonly attributeCodes: readonly string[] | null;
 }
 
 /**
@@ -578,12 +615,24 @@ export function useProductContentFormController(options: ProductContentFormOptio
       // WP-P6 (T063): the Media section.
       gallery: options.media.gallery,
       attachments: options.media.attachments,
-      'attributeValues.*': NOT_ADOPTED,
+      // WP-P7a (T066): the Attributes tab. The grid and its member mounts stay in
+      // `ProductAttributesTab.tsx` (P-2); the family's label and help are its heading (D-300.89).
+      'attributeValues.*': {
+        field: (p): ReactNode => <ProductAttributesTab labelOverride={p.labelOverride} helpOverride={p.helpOverride} />,
+      },
     },
   });
   // D-300.82: a position moves a field within its tab only.
   const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laidOut.sections);
-  return { ...laidOut, sections, keptOnTab: kept };
+
+  // WP-P7a (D-300.85 to D-300.87): the attribute family's members.
+  const { form: effective } = useEffectiveForm(PRODUCT_FORMS.edit.id);
+  const codes = options.attributeCodes;
+  const live = useMemo(() => (codes === null ? null : codes.map(attributeMemberKey)), [codes === null ? null : codes.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const family = declaredFamilyMembers({ effective, family: ATTRIBUTE_FAMILY, live: live ?? [] });
+  const lookups = useAttributeLookups(live === null ? [] : family.unresolved);
+  const notice = attributeMemberNotice({ members: effective?.members, live: live ?? [], lookups });
+  return { ...laidOut, sections, keptOnTab: kept, attributeMembers: { keys: family.keys, entries: family.entries, notice } };
 }
 
 /** The editor's own name of each key, for the notice of a move it did not follow. */
@@ -599,6 +648,8 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
   categories: 'productEditor.section.categories',
   gallery: 'productEditor.gallery.title',
   attachments: 'productEditor.attachments.title',
+  // WP-P7a: the attribute family is the Attributes tab, so a move of it is said by that name.
+  'attributeValues.*': 'productEditor.tab.attributes',
 };
 
 const DECLARED_TAB = new Map<string, ProductEditorFormTab>(
@@ -645,26 +696,69 @@ function useSlotLabel(): (wire: string) => string {
 export function FormLayoutTabNotice({ tab }: { tab: ProductEditorFormTab }): ReactNode {
   const t = useTranslation('catalog');
   const slotLabel = useSlotLabel();
-  const { keptOnTab } = useProductContentForm().declared;
+  const memberLabel = useMemberLabel();
+  const { keptOnTab, attributeMembers } = useProductContentForm().declared;
   const section = (key: string): string => (SECTION_LABELS[key] === undefined ? key : t(SECTION_LABELS[key]));
   const fields = keptOnTab.fields.filter((kept) => DECLARED_TAB.get(kept.key) === tab && KEY_LABELS[kept.key] !== undefined);
   const slots = tab === 'details' ? keptOnTab.slots : [];
-  if (fields.length === 0 && slots.length === 0) return null;
+  // D-300.87: on Attributes, the member overrides and anchors whose attribute no longer exists.
+  const missing = tab === 'attributes' ? attributeMembers.notice.missing : [];
+  const anchorsMissing = tab === 'attributes' ? attributeMembers.notice.anchorsMissing : [];
+  const moved = fields.length > 0 || slots.length > 0;
+  const ignored = missing.length > 0 || anchorsMissing.length > 0;
+  if (!moved && !ignored) return null;
   return (
     <Alert variant="warning" live="off" data-testid="product-form-layout-notice">
       <AlertDescription>
-        <p className="m-0">{t('productEditor.formLayout.withinTab')}</p>
-        <ul className="list-disc pl-5">
-          {fields.map((kept) => (
-            <li key={kept.key}>{t('productEditor.formLayout.keptOnTab', { field: t(KEY_LABELS[kept.key]!), section: section(kept.placedIn) })}</li>
-          ))}
-          {slots.map((kept) => (
-            <li key={kept.key}>{t('productEditor.formLayout.slotOnDetails', { field: slotLabel(kept.key), section: section(kept.placedIn) })}</li>
-          ))}
-        </ul>
+        {moved ? (
+          <>
+            <p className="m-0">{t('productEditor.formLayout.withinTab')}</p>
+            <ul className="list-disc pl-5">
+              {fields.map((kept) => (
+                <li key={kept.key}>{t('productEditor.formLayout.keptOnTab', { field: t(KEY_LABELS[kept.key]!), section: section(kept.placedIn) })}</li>
+              ))}
+              {slots.map((kept) => (
+                <li key={kept.key}>{t('productEditor.formLayout.slotOnDetails', { field: slotLabel(kept.key), section: section(kept.placedIn) })}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {ignored ? (
+          <>
+            <p className="m-0">{t('productEditor.formLayout.membersIgnored')}</p>
+            <ul className="list-disc pl-5">
+              {missing.map((key) => (
+                <li key={key}>{t('productEditor.formLayout.memberMissing', { key: attributeCodeOf(key) })}</li>
+              ))}
+              {anchorsMissing.map(({ member, anchor }) => (
+                <li key={`${member}\n${anchor}`}>
+                  {t('productEditor.formLayout.memberAnchorMissing', { field: memberLabel(member), key: attributeCodeOf(anchor) })}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </AlertDescription>
     </Alert>
   );
+}
+
+/**
+ * A live attribute member's label as the Attributes tab renders it: the served entry's, in the
+ * reader's language, else the attribute definition's.
+ */
+function useMemberLabel(): (key: string) => string {
+  const { t, language } = useTranslationContext();
+  const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
+  const ctx = useProductEditor();
+  const { attributeMembers } = useProductContentForm().declared;
+  return (key) => {
+    const served = effectiveTextOf(attributeMembers.entries.get(key)?.label, t, language);
+    if (served !== undefined) return served;
+    const code = attributeCodeOf(key);
+    const attribute = ctx.state.data?.attributes.find((candidate) => candidate.key === code);
+    return attribute === undefined ? code : pickAttributeLabel(attribute.label, code, adminLanguage);
+  };
 }
 
 /** Audience: the visibility select and, for a restricted audience, the organizations. */

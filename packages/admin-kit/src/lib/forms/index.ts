@@ -7,6 +7,7 @@
 export {
   EffectiveFormsProvider,
   getEffectiveForms,
+  useEffectiveFieldRules,
   useEffectiveForm,
   useEffectiveForms,
 } from './EffectiveFormsProvider.js';
@@ -15,11 +16,11 @@ export type {
   EffectiveFormsProviderProps,
   EffectiveFormsStatus,
 } from './EffectiveFormsProvider.js';
-export { declaredFormLayout, declaredFormSections } from './layout.js';
-export type { DeclaredFormLayoutInput, EffectiveForm } from './layout.js';
+export { declaredFamilyMembers, declaredFormLayout, declaredFormSections, effectiveTextOf } from './layout.js';
+export type { DeclaredFamilyMembers, DeclaredFamilyMembersInput, DeclaredFormLayoutInput, EffectiveForm } from './layout.js';
 export { checkPlatformFieldFormat } from './formats.js';
 export { clientFieldViolations, fieldValueChanged, isEffectivelyRequired } from './rules.js';
-export type { ClientFieldViolation, ClientFieldViolationsInput } from './rules.js';
+export type { ClientFieldRule, ClientFieldViolation, ClientFieldViolationsInput } from './rules.js';
 export { declaredFormSubmission } from './submission.js';
 export type {
   DeclaredFormSubmission,

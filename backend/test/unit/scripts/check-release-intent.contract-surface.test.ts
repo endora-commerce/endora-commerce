@@ -1,0 +1,623 @@
+/**
+ * The contract-surface comparison of `check:release-intent --since`
+ * (`specs/186-aggregate-ports/` US2: T034 the findings, T035 the refusals, T037 the
+ * D-293.7 ledger). One red/green fixture pair per finding kind of
+ * `contracts/release-intent-contract-surface.md` §6, entering
+ * `compareContractSurface` where a real run enters — two in-memory trees, the
+ * base tag, the D-212 shape, the ledger and the upgrade-note page (issue #130).
+ *
+ * The fixture trees live under virtual roots that exist nowhere on disk; anything
+ * outside them (`zod`, the lib files) resolves through this checkout, as a real
+ * run's does.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+
+import type { SanctionedContractBreak } from '../../../scripts/ledgers/contract-surface-breaks.js';
+import {
+  compareContractSurface,
+  compareVersions,
+  materialiseContractBase,
+  parseDeprecation,
+  resolveContractBase,
+  type ContractSurfaceInput,
+  type ContractSurfaceRefusal,
+  type ContractSurfaceResult,
+  type ContractTree,
+  type UpgradeNotePage,
+} from '../../../scripts/lib/contract-surface.js';
+
+const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\/$/, '');
+const SCRIPT = fileURLToPath(new URL('../../../scripts/check-release-intent.ts', import.meta.url));
+const BACKEND = fileURLToPath(new URL('../../../', import.meta.url));
+const BASE_TAG = 'v0.1.0';
+
+/** The five 186-owned kinds, at their smallest. Every fixture starts here. */
+const BASELINE: Readonly<Record<string, string>> = {
+  'packages/contracts/src/widgets.ts': [
+    '/**',
+    ' * The widget write port.',
+    ' *',
+    ' * Container name: `widgetPort`. Owner: `widgets`.',
+    ' */',
+    'export interface WidgetPort {',
+    '  create(name: string): Promise<{ id: string; status: "draft" | "live" }>;',
+    '  rename(id: string, name: string): Promise<string | null>;',
+    '  archive(id: string): Promise<void>;',
+    '}',
+    '',
+    '/** Container name: `widgetReadPort`. */',
+    'export interface WidgetReadPort {',
+    '  get(id: string): Promise<{ id: string } | null>;',
+    '}',
+    '',
+  ].join('\n'),
+  'packages/contracts/src/command-hooks.ts': [
+    'export interface HookableActionRef<D = unknown, O = unknown> {',
+    '  readonly action: string;',
+    '  readonly objectType: string;',
+    '  readonly phases: readonly string[];',
+    '  readonly __types?: { readonly data: D; readonly outbox: O };',
+    '}',
+    'export declare function hookableAction<D, O = unknown>(',
+    '  action: string, objectType: string, phases: readonly string[],',
+    '): HookableActionRef<D, O>;',
+    '',
+  ].join('\n'),
+  'packages/contracts/src/widget-hooks.ts': [
+    "import { hookableAction } from './command-hooks.js';",
+    'export const WIDGET_HOOKABLE_ACTIONS = {',
+    "  create: hookableAction<{ id: string; name: string }, { widgetId: string }>('widget.create', 'widget', [",
+    "    'beforeCommit',",
+    "    'afterCommit',",
+    '  ]),',
+    '};',
+    '',
+  ].join('\n'),
+  'packages/contracts/src/modules.ts': [
+    "import { z } from 'zod';",
+    'export const ModuleManifestSchema = z.object({',
+    '  id: z.string(),',
+    "  hookableActions: z.array(z.object({ action: z.string(), phases: z.array(z.enum(['beforeCommit', 'afterCommit'])) })).optional(),",
+    '});',
+    '',
+  ].join('\n'),
+  'packages/contracts/src/custom-fields.ts': [
+    'export const CUSTOM_FIELD_HOST_BINDINGS = {',
+    "  widget: { table: 'widgets', valueColumn: 'custom_field_values', ownerModuleId: 'widgets' },",
+    '} as const;',
+    '',
+  ].join('\n'),
+};
+
+type Edit = Readonly<Record<string, string | ((text: string) => string)>>;
+
+function tree(root: string, edit: Edit = {}): ContractTree {
+  const files = new Map(Object.entries(BASELINE));
+  for (const [path, change] of Object.entries(edit)) {
+    const current = files.get(path) ?? '';
+    files.set(path, typeof change === 'function' ? change(current) : change);
+  }
+  return { root, files };
+}
+
+const WIDGETS = 'packages/contracts/src/widgets.ts';
+const HOOKS = 'packages/contracts/src/widget-hooks.ts';
+const MODULES = 'packages/contracts/src/modules.ts';
+const HOSTS = 'packages/contracts/src/custom-fields.ts';
+
+const replace = (from: string, to: string) => (text: string): string => {
+  if (!text.includes(from)) throw new Error(`fixture edit does not apply: ${from}`);
+  return text.replace(from, to);
+};
+
+function note(anchor: string, body: string): UpgradeNotePage {
+  const page = `# Upgrading to 0.2.0\n\n## A break {#${anchor}}\n\n${body}\n\n## Something else\n\nnothing\n`;
+  return { version: '0.2.0', en: page, pl: page };
+}
+
+function compare(
+  options: {
+    base?: Edit;
+    head?: Edit;
+    shape?: ContractSurfaceInput['shape'];
+    ledger?: Readonly<Record<string, SanctionedContractBreak>>;
+    upgradeNote?: UpgradeNotePage | null;
+    baseTag?: string;
+  } = {},
+): ContractSurfaceResult | ContractSurfaceRefusal {
+  return compareContractSurface({
+    repoRoot: REPO_ROOT,
+    base: tree('/contract-surface-fixture/base', options.base),
+    head: tree('/contract-surface-fixture/head', options.head),
+    baseTag: options.baseTag ?? BASE_TAG,
+    shape: options.shape ?? 'ordinary',
+    ledger: options.ledger ?? {},
+    upgradeNote: options.upgradeNote ?? null,
+  });
+}
+
+function verdict(options: Parameters<typeof compare>[0] = {}): ContractSurfaceResult {
+  const result = compare(options);
+  if ('reason' in result) throw new Error(`refused: ${result.reason}`);
+  return result;
+}
+
+const kinds = (result: ContractSurfaceResult): string[] =>
+  result.findings.map((finding) => `${finding.kind} ${finding.subject}`).sort();
+
+const TIMEOUT = 60_000;
+
+describe('contract-surface grammar', () => {
+  it('parses the two forms and refuses everything else', () => {
+    expect(parseDeprecation('since 0.113.0; use {@link OrganizationCommandPort.create} instead.')).toBe('0.113.0');
+    expect(parseDeprecation('since 1.2.3; no replacement: nothing calls it.')).toBe('1.2.3');
+    expect(parseDeprecation('since 1.2.3; use {@link Foo} instead. Longer prose may follow.')).toBe('1.2.3');
+    expect(parseDeprecation('Since issue #1341; use renderInvoice.')).toBeNull();
+    expect(parseDeprecation('since 0.113; use {@link Foo} instead.')).toBeNull();
+    expect(parseDeprecation('since 0.113.0; use Foo instead.')).toBeNull();
+    expect(compareVersions('0.114.0', '0.113.9')).toBe(1);
+    expect(compareVersions('0.9.0', '0.10.0')).toBe(-1);
+  });
+});
+
+describe('contract-surface comparison — findings (T034)', () => {
+  it('reads identical trees as one surface, with every kind derived', { timeout: TIMEOUT }, () => {
+    const result = verdict();
+    expect(result.findings).toEqual([]);
+    expect(result.headEntries).toBe(result.baseEntries);
+    // 2 ports, their 2 interface sets and 4 methods, 4 hookable entries, 1 manifest field, 1 host.
+    expect(result.baseEntries).toBe(14);
+    expect(result.assertions).toBeGreaterThan(0);
+  });
+
+  it('refuses a stable method removed without a base deprecation, and accepts it with one', { timeout: TIMEOUT }, () => {
+    const red = verdict({ head: { [WIDGETS]: replace('  archive(id: string): Promise<void>;\n', '') } });
+    expect(kinds(red)).toEqual(['contract-removed-without-deprecation port:widgetPort#archive']);
+
+    const green = verdict({
+      base: {
+        [WIDGETS]: replace(
+          '  archive(id: string): Promise<void>;',
+          '  /** @deprecated since 0.1.0; use {@link WidgetPort.rename} instead. */\n  archive(id: string): Promise<void>;',
+        ),
+      },
+      head: { [WIDGETS]: replace('  archive(id: string): Promise<void>;\n', '') },
+    });
+    expect(green.findings).toEqual([]);
+    expect(green.removed).toEqual(['port:widgetPort#archive']);
+    expect(green.deprecatedAtBase).toBe(1);
+  });
+
+  it('holds a container name frozen', { timeout: TIMEOUT }, () => {
+    const renamed = verdict({ head: { [WIDGETS]: replace('Container name: `widgetPort`', 'Container name: `widgetsPort`') } });
+    expect(kinds(renamed)).toEqual([
+      'contract-removed-without-deprecation port:widgetPort#archive',
+      'contract-removed-without-deprecation port:widgetPort#create',
+      'contract-removed-without-deprecation port:widgetPort#rename',
+      'frozen-contract-changed port:widgetPort',
+    ]);
+  });
+
+  it('holds the interfaces a container binds as an additive-only set', { timeout: TIMEOUT }, () => {
+    const second =
+      '\n/** Container name: `widgetPort`. */\nexport interface WidgetBulkPort {\n  archiveMany(ids: string[]): Promise<void>;\n}\n';
+    const grown = verdict({ head: { [WIDGETS]: (text) => text + second } });
+    expect(grown.findings).toEqual([]);
+
+    const rebound = verdict({ head: { [WIDGETS]: (text) => text.split('WidgetPort ').join('GadgetPort ') } });
+    expect(kinds(rebound)).toEqual(['additive-contract-narrowed port:widgetPort#interfaces']);
+  });
+
+  it('compares every declaration of a method two bound interfaces share', { timeout: TIMEOUT }, () => {
+    const twin = (signature: string) => (text: string): string =>
+      `${text}\n/** Container name: \`widgetPort\`. */\nexport interface WidgetTwinPort {\n  ${signature}\n}\n`;
+    const result = verdict({
+      base: { [WIDGETS]: twin('archive(id: string): Promise<void>;') },
+      head: { [WIDGETS]: twin('archive(id: string, force: boolean): Promise<void>;') },
+    });
+    expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:widgetPort#archive']);
+  });
+
+  it('accepts a port removed whole when every method shipped deprecated, and refuses it otherwise', { timeout: TIMEOUT }, () => {
+    const readPort = '/** Container name: `widgetReadPort`. */\nexport interface WidgetReadPort {\n  get(id: string): Promise<{ id: string } | null>;\n}\n';
+    const green = verdict({
+      base: { [WIDGETS]: replace('  get(id: string)', '  /** @deprecated since 0.1.0; no replacement: nobody reads widgets. */\n  get(id: string)') },
+      head: { [WIDGETS]: replace(readPort, '') },
+    });
+    expect(green.findings).toEqual([]);
+    expect(green.removed).toEqual(['port:widgetReadPort', 'port:widgetReadPort#get', 'port:widgetReadPort#interfaces']);
+
+    const red = verdict({ head: { [WIDGETS]: replace(readPort, '') } });
+    expect(kinds(red)).toEqual([
+      'contract-removed-without-deprecation port:widgetReadPort#get',
+      'frozen-contract-changed port:widgetReadPort',
+    ]);
+  });
+
+  it('accepts an optional parameter and refuses a required one', { timeout: TIMEOUT }, () => {
+    const green = verdict({ head: { [WIDGETS]: replace('archive(id: string)', 'archive(id: string, reason?: string)') } });
+    expect(green.findings).toEqual([]);
+
+    const red = verdict({ head: { [WIDGETS]: replace('archive(id: string)', 'archive(id: string, reason: string)') } });
+    expect(kinds(red)).toEqual(['contract-changed-without-deprecation port:widgetPort#archive']);
+    expect(red.findings[0]?.message).toContain('parameters');
+  });
+
+  it('accepts a narrowed return and refuses a widened one', { timeout: TIMEOUT }, () => {
+    const green = verdict({ head: { [WIDGETS]: replace('Promise<string | null>', 'Promise<string>') } });
+    expect(green.findings).toEqual([]);
+
+    const red = verdict({ head: { [WIDGETS]: replace('"draft" | "live"', '"draft" | "live" | "archived"') } });
+    expect(kinds(red)).toEqual(['contract-changed-without-deprecation port:widgetPort#create']);
+    expect(red.changed).toEqual(['port:widgetPort#create']);
+  });
+
+  it('lets a changed method through when the base shipped it deprecated', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      base: {
+        [WIDGETS]: replace(
+          '  archive(id: string)',
+          '  /** @deprecated since 0.1.0; no replacement: archiving goes away. */\n  archive(id: string)',
+        ),
+      },
+      head: {
+        [WIDGETS]: replace(
+          '  archive(id: string)',
+          '  /** @deprecated since 0.1.0; no replacement: archiving goes away. */\n  archive(id: string, force: boolean)',
+        ),
+      },
+    });
+    expect(result.findings).toEqual([]);
+    expect(result.changed).toEqual(['port:widgetPort#archive']);
+  });
+
+  it('holds additive-only hook data, outbox data and phases in both directions', { timeout: TIMEOUT }, () => {
+    const grown = verdict({
+      head: {
+        [HOOKS]: (text) =>
+          text
+            .replace('{ id: string; name: string }', '{ id: string; name: string; colour?: string }')
+            .replace("'afterCommit',", "'afterCommit',\n    'beforeValidate',"),
+      },
+    });
+    expect(grown.findings).toEqual([]);
+
+    const narrowed = verdict({
+      head: {
+        [HOOKS]: (text) =>
+          text
+            .replace('{ id: string; name: string }', '{ id: string }')
+            .replace('{ widgetId: string }', '{ widgetId: number }')
+            .replace("    'afterCommit',\n", ''),
+      },
+    });
+    expect(kinds(narrowed)).toEqual([
+      'additive-contract-narrowed hookable:widget.create#data',
+      'additive-contract-narrowed hookable:widget.create#outbox',
+      'additive-contract-narrowed hookable:widget.create#phases',
+    ]);
+  });
+
+  it('holds a hookable action id and its object type frozen', { timeout: TIMEOUT }, () => {
+    const result = verdict({ head: { [HOOKS]: replace("'widget.create', 'widget'", "'widget.create', 'gadget'") } });
+    expect(kinds(result)).toEqual(['frozen-contract-changed hookable:widget.create']);
+  });
+
+  it('holds an extensible host binding frozen', { timeout: TIMEOUT }, () => {
+    const result = verdict({ head: { [HOSTS]: replace("table: 'widgets'", "table: 'widget_rows'") } });
+    expect(kinds(result)).toEqual(['frozen-contract-changed host:widget']);
+  });
+
+  it('holds a manifest extension field to its write direction', { timeout: TIMEOUT }, () => {
+    const widened = verdict({ head: { [MODULES]: replace("z.enum(['beforeCommit', 'afterCommit'])", "z.enum(['beforeCommit', 'afterCommit', 'beforeValidate'])") } });
+    expect(widened.findings).toEqual([]);
+
+    const narrowed = verdict({ head: { [MODULES]: replace("z.enum(['beforeCommit', 'afterCommit'])", "z.enum(['beforeCommit'])") } });
+    expect(kinds(narrowed)).toEqual(['contract-changed-without-deprecation manifest:hookableActions']);
+  });
+
+  it('refuses a marker outside the grammar', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      head: { [WIDGETS]: replace('  archive(id: string)', '  /** @deprecated Since issue #12; use rename. */\n  archive(id: string)') },
+    });
+    expect(kinds(result)).toEqual(['deprecation-unparseable port:widgetPort#archive']);
+  });
+
+  it('refuses a new marker naming the base release, and accepts one naming the next', { timeout: TIMEOUT }, () => {
+    const marker = (version: string) =>
+      replace('  archive(id: string)', `  /** @deprecated since ${version}; use {@link WidgetPort.rename} instead. */\n  archive(id: string)`);
+    expect(kinds(verdict({ head: { [WIDGETS]: marker('0.1.0') } }))).toEqual(['deprecation-backdated port:widgetPort#archive']);
+    expect(kinds(verdict({ head: { [WIDGETS]: marker('0.0.9') } }))).toEqual(['deprecation-backdated port:widgetPort#archive']);
+    expect(verdict({ head: { [WIDGETS]: marker('0.2.0') } }).findings).toEqual([]);
+  });
+});
+
+describe('contract-surface comparison — refusals (T035)', () => {
+  it('refuses an empty base or HEAD population', { timeout: TIMEOUT }, () => {
+    const noPorts = { [WIDGETS]: 'export interface WidgetPort { create(): void }\n' };
+    const base = compare({ base: noPorts });
+    expect('reason' in base && base.reason).toMatch(/base population of `port` entries is empty/);
+    const head = compare({ head: noPorts });
+    expect('reason' in head && head.reason).toMatch(/HEAD population of `port` entries is empty/);
+    const empty = compareContractSurface({
+      repoRoot: REPO_ROOT,
+      base: { root: '/contract-surface-fixture/base', files: new Map() },
+      head: tree('/contract-surface-fixture/head'),
+      baseTag: BASE_TAG,
+      shape: 'ordinary',
+      ledger: {},
+      upgradeNote: null,
+    });
+    expect('reason' in empty && empty.reason).toMatch(/base tree .* holds no contract source/);
+  });
+
+  it('refuses an import that resolves to nothing', { timeout: TIMEOUT }, () => {
+    const result = compare({ head: { [HOOKS]: replace("'./command-hooks.js'", "'./no-such-file.js'") } });
+    expect('reason' in result && result.reason).toMatch(/resolve to nothing/);
+  });
+
+  it('refuses a probe that compiles no assertion', { timeout: TIMEOUT }, () => {
+    // Every typed entry renamed: the populations are non-empty and nothing pairs.
+    const rename: Edit = {
+      [WIDGETS]: (text) => text.split('widget').join('gizmo').split('Widget').join('Gizmo'),
+      [HOOKS]: replace("'widget.create'", "'gizmo.create'"),
+      [MODULES]: replace('hookableActions', 'schemaExtensions'),
+    };
+    const result = compare({ head: rename });
+    expect('reason' in result && result.reason).toMatch(/compiled no assertion/);
+  });
+
+  it('refuses a base that is not a release tag', { timeout: TIMEOUT }, () => {
+    const result = compare({ baseTag: 'main' });
+    expect('reason' in result && result.reason).toMatch(/not a `v<major>/);
+  });
+
+  describe('over a real git repository', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'contract-surface-git-'));
+    const git = (...args: string[]): string =>
+      execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'fixture@example.invalid');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'commit.gpgsign', 'false');
+    execFileSync('mkdir', ['-p', join(repo, 'packages/contracts/src')]);
+    writeFileSync(join(repo, WIDGETS), BASELINE[WIDGETS] as string);
+    git('add', '.');
+    git('commit', '-q', '-m', 'one');
+    afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+    it('refuses when no `v*` tag is reachable and no base was given', () => {
+      const result = resolveContractBase(repo, undefined);
+      expect('reason' in result && result.reason).toMatch(/no `v\*` release tag is reachable from HEAD/);
+    });
+
+    it('resolves the highest reachable tag, and an override, and refuses an unresolvable one', () => {
+      git('tag', 'v0.1.0');
+      git('commit', '-q', '--allow-empty', '-m', 'two');
+      expect(resolveContractBase(repo, undefined)).toEqual({ ref: 'v0.1.0', tag: 'v0.1.0' });
+      expect(resolveContractBase(repo, 'HEAD')).toEqual({ ref: 'HEAD', tag: 'v0.1.0' });
+      const missing = resolveContractBase(repo, 'v9.9.9');
+      expect('reason' in missing && missing.reason).toMatch(/does not resolve to a commit/);
+    });
+
+    it('materialises the base out of git, and refuses a failed `git archive`', () => {
+      const materialised = materialiseContractBase(repo, 'v0.1.0');
+      if ('reason' in materialised) throw new Error(materialised.reason);
+      expect([...materialised.tree.files.keys()]).toEqual([WIDGETS]);
+      materialised.dispose();
+      const failed = materialiseContractBase(repo, 'no-such-ref');
+      expect('reason' in failed && failed.reason).toMatch(/`git archive no-such-ref` failed/);
+    });
+  });
+
+  it('refuses `--contract-base` without a value', { timeout: TIMEOUT }, () => {
+    const run = spawnSync(process.execPath, ['--import', 'tsx', SCRIPT, '--since', 'HEAD', '--contract-base'], {
+      cwd: BACKEND,
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain('`--contract-base` needs a ref');
+  });
+
+  it('skips the comparison for a branch the baseline already contains', { timeout: TIMEOUT }, () => {
+    const run = spawnSync(process.execPath, ['--import', 'tsx', SCRIPT, '--since', 'HEAD', '--contract-base', 'no-such-ref'], {
+      cwd: BACKEND,
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('contained=yes');
+    expect(run.stdout).not.toContain('contract-base=');
+  });
+});
+
+describe('contract-surface comparison — sanctioned breaks (T037, D-293.7)', () => {
+  const removeArchive: Edit = { [WIDGETS]: replace('  archive(id: string): Promise<void>;\n', '') };
+  const entry = (over: Partial<SanctionedContractBreak> = {}): SanctionedContractBreak => ({
+    base: BASE_TAG,
+    finding: 'contract-removed-without-deprecation',
+    ruling: 'D-999',
+    upgradeNote: 'widget-archive-removed',
+    why: 'Archiving leaked other tenants’ widgets and cannot wait a release.',
+    ...over,
+  });
+  const announced = note('widget-archive-removed', 'D-999 removes `WidgetPort.archive`; call `rename` instead.');
+
+  it('licenses exactly its finding kind on its id', { timeout: TIMEOUT }, () => {
+    const result = verdict({ head: removeArchive, ledger: { 'port:widgetPort#archive': entry() }, upgradeNote: announced });
+    expect(result.findings).toEqual([]);
+    expect(result.ruled).toEqual(['port:widgetPort#archive (D-999)']);
+
+    const otherKind = verdict({
+      head: removeArchive,
+      ledger: { 'port:widgetPort#archive': entry({ finding: 'contract-changed-without-deprecation' }) },
+      upgradeNote: announced,
+    });
+    expect(kinds(otherKind)).toEqual([
+      'contract-removed-without-deprecation port:widgetPort#archive',
+      'stale-contract-break port:widgetPort#archive',
+    ]);
+  });
+
+  it('refuses a live entry the upgrade notes do not announce', { timeout: TIMEOUT }, () => {
+    const ledger = { 'port:widgetPort#archive': entry() };
+    const missingEverywhere = verdict({ head: removeArchive, ledger, upgradeNote: null });
+    expect(kinds(missingEverywhere)).toEqual([
+      'contract-break-unannounced port:widgetPort#archive',
+      'contract-break-unannounced port:widgetPort#archive',
+    ]);
+
+    const missingInPolish = verdict({ head: removeArchive, ledger, upgradeNote: { ...announced, pl: '# Aktualizacja\n' } });
+    expect(missingInPolish.findings.map((finding) => finding.message)).toEqual([
+      expect.stringContaining('(pl)'),
+    ]);
+
+    const noSymbol = verdict({ head: removeArchive, ledger, upgradeNote: note('widget-archive-removed', 'D-999 removes a method.') });
+    expect(kinds(noSymbol)).toEqual([
+      'contract-break-unannounced port:widgetPort#archive',
+      'contract-break-unannounced port:widgetPort#archive',
+    ]);
+
+    const noRuling = verdict({ head: removeArchive, ledger, upgradeNote: note('widget-archive-removed', '`WidgetPort.archive` is removed.') });
+    expect(kinds(noRuling)).toHaveLength(2);
+  });
+
+  it('refuses a live entry that matches no finding', { timeout: TIMEOUT }, () => {
+    const result = verdict({ ledger: { 'port:widgetPort#archive': entry() }, upgradeNote: announced });
+    expect(kinds(result)).toEqual(['stale-contract-break port:widgetPort#archive']);
+  });
+
+  it('prints a spent entry on an ordinary branch and refuses it on a release', { timeout: TIMEOUT }, () => {
+    const ledger = { 'port:widgetPort#archive': entry({ base: 'v0.0.9' }) };
+    const ordinary = verdict({ ledger });
+    expect(ordinary.findings).toEqual([]);
+    expect(ordinary.spent).toEqual(['port:widgetPort#archive']);
+
+    const release = verdict({ ledger, shape: 'release' });
+    expect(kinds(release)).toEqual(['spent-contract-break port:widgetPort#archive']);
+  });
+
+  it('refuses a malformed entry, field by field', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      ledger: {
+        a: entry({ ruling: 'D-12' }),
+        b: entry({ base: 'main' }),
+        c: entry({ base: 'v0.2.0' }),
+        d: entry({ why: '  ' }),
+        e: entry({ upgradeNote: '' }),
+      },
+    });
+    expect(result.findings.map((finding) => `${finding.subject} ${finding.message}`)).toEqual([
+      'a `ruling` is not `D-nnn`',
+      'b `base` is not a `v<major>.<minor>.<patch>` tag',
+      'c `base` v0.2.0 is newer than the run\'s base v0.1.0',
+      'd `why` is empty',
+      'e `upgradeNote` is empty',
+    ]);
+    expect(new Set(result.findings.map((finding) => finding.kind))).toEqual(new Set(['contract-break-malformed']));
+  });
+});
+
+describe('contract-surface comparison — extensible closed sets (ruling D-302)', () => {
+  const STATUSES = 'packages/contracts/src/statuses.ts';
+  const statuses = (options: { marker?: string; status?: string; kinds?: string } = {}): string =>
+    [
+      "import { z } from 'zod';",
+      options.marker ?? '',
+      `export type Status = ${options.status ?? "'a' | 'b'"};`,
+      `export const kindSchema = z.enum([${options.kinds ?? "'x', 'y'"}]);`,
+      options.marker?.replace('Status', 'Kind') ?? '',
+      'export type Kind = z.infer<typeof kindSchema>;',
+      'export const kindRecordSchema = z.object({ kinds: z.array(kindSchema) });',
+      'export type KindRecord = z.infer<typeof kindRecordSchema>;',
+      '/** Container name: `statusPort`. */',
+      'export interface StatusPort {',
+      '  read(id: string): Promise<{ status: Status }>;',
+      '  kinds(id: string): Promise<KindRecord>;',
+      '  set(id: string, status: Status): Promise<void>;',
+      '}',
+      '',
+    ].join('\n');
+  const MARK = '/** @extensible unknown values: treat it as draft. */';
+  const both = (base: string, head: string) => ({ base: { [STATUSES]: base }, head: { [STATUSES]: head } });
+
+  it('lets a closed set the base marked gain a member in a read position, and only then', { timeout: TIMEOUT }, () => {
+    const marked = verdict(both(statuses({ marker: MARK }), statuses({ marker: MARK, status: "'a' | 'b' | 'c'" })));
+    expect(marked.findings).toEqual([]);
+    expect(marked.extended).toEqual(['port:statusPort#read']);
+
+    const unmarked = verdict(both(statuses(), statuses({ status: "'a' | 'b' | 'c'" })));
+    expect(kinds(unmarked)).toEqual(['contract-changed-without-deprecation port:statusPort#read']);
+    expect(unmarked.extended).toEqual([]);
+  });
+
+  it('takes the licence from the base: a marker new at HEAD licenses nothing yet', { timeout: TIMEOUT }, () => {
+    const result = verdict(both(statuses(), statuses({ marker: MARK, status: "'a' | 'b' | 'c'" })));
+    expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:statusPort#read']);
+  });
+
+  it('reaches a `z.infer` of a marked `z.enum` through the records built from it', { timeout: TIMEOUT }, () => {
+    const result = verdict(both(statuses({ marker: MARK }), statuses({ marker: MARK, kinds: "'x', 'y', 'z'" })));
+    expect(result.findings).toEqual([]);
+    expect(result.extended).toEqual(['port:statusPort#kinds']);
+  });
+
+  it('never relaxes a parameter: a member removed from a set a consumer supplies is still a break', { timeout: TIMEOUT }, () => {
+    const result = verdict(both(statuses({ marker: MARK }), statuses({ marker: MARK, status: "'b' | 'c'" })));
+    expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:statusPort#set']);
+  });
+
+  it('refuses a marker outside the grammar, or on something that is not a closed set', { timeout: TIMEOUT }, () => {
+    const noPeriod = verdict(both(statuses(), statuses({ marker: '/** @extensible unknown values: treat it as draft */' })));
+    // The fixture puts the marker on both aliases, so both are refused.
+    expect(kinds(noPeriod)).toEqual([
+      expect.stringMatching(/^extensible-marker-unparseable packages\/contracts\/src\/statuses\.ts:/),
+      expect.stringMatching(/^extensible-marker-unparseable packages\/contracts\/src\/statuses\.ts:/),
+    ]);
+
+    const onInterface = verdict({
+      base: { [STATUSES]: statuses() },
+      head: { [STATUSES]: statuses().replace('/** Container name: `statusPort`. */', '/**\n * Container name: `statusPort`.\n *\n * @extensible unknown values: ignore it.\n */') },
+    });
+    expect(kinds(onInterface)).toEqual([expect.stringMatching(/^extensible-marker-unparseable /)]);
+  });
+
+  it('holds the handling frozen while the marker stays, and lets the marker go', { timeout: TIMEOUT }, () => {
+    const changed = verdict(both(statuses({ marker: MARK }), statuses({ marker: '/** @extensible unknown values: drop it. */' })));
+    expect(kinds(changed)).toEqual(['frozen-contract-changed extensible:Kind', 'frozen-contract-changed extensible:Status']);
+
+    const removed = verdict(both(statuses({ marker: MARK }), statuses()));
+    expect(removed.findings).toEqual([]);
+  });
+
+  it('reports a ledger entry the marker now absorbs as stale', { timeout: TIMEOUT }, () => {
+    const result = verdict({
+      ...both(statuses({ marker: MARK }), statuses({ marker: MARK, status: "'a' | 'b' | 'c'" })),
+      ledger: {
+        'port:statusPort#read': {
+          base: BASE_TAG,
+          finding: 'contract-changed-without-deprecation',
+          ruling: 'D-999',
+          upgradeNote: 'status-c',
+          why: 'A fixture ruling.',
+        },
+      },
+    });
+    expect(kinds(result)).toEqual(['stale-contract-break port:statusPort#read']);
+  });
+});
+
+describe('contract-surface comparison — a marker names the next release, not a later one', () => {
+  it('refuses a postdated marker and accepts each release that can follow the base', { timeout: TIMEOUT }, () => {
+    const marker = (version: string) =>
+      replace('  archive(id: string)', `  /** @deprecated since ${version}; use {@link WidgetPort.rename} instead. */\n  archive(id: string)`);
+    expect(kinds(verdict({ head: { [WIDGETS]: marker('0.5.0') } }))).toEqual(['deprecation-postdated port:widgetPort#archive']);
+    for (const next of ['0.1.1', '0.2.0', '1.0.0']) {
+      expect(verdict({ head: { [WIDGETS]: marker(next) } }).findings).toEqual([]);
+    }
+  });
+});

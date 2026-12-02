@@ -414,6 +414,8 @@ export interface VideoProps extends HideOnProps, BoxStyleProps {
 }
 
 export type CarouselEffect = 'slide' | 'fade';
+/** A carousel transition's timing curve; unset is `ease`. */
+export type CarouselEasing = 'ease' | 'ease-in-out' | 'linear';
 /** R19B (T253): `slide` draws the controls inside each split slide, under its text. */
 export type CarouselControlsPlacement = 'header' | 'below' | 'overlay' | 'slide';
 export type CarouselBleed = 'none' | 'end' | 'both';
@@ -549,6 +551,10 @@ export interface ContentSliderProps extends HideOnProps, BoxStyleProps, BlockHea
   gap?: SectionGap | number | ResponsiveProp<SectionGap | number>;
   gapPx?: number | ResponsiveProp<number>;
   effect?: CarouselEffect;
+  /** A page change's duration in ms (200–2000); unset is the browser's own smooth scroll and the fade's 400 ms. */
+  transitionMs?: number;
+  /** The transition's timing curve; unset is `ease`. */
+  easing?: CarouselEasing;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;
@@ -965,6 +971,10 @@ export interface CarouselTrackOptions {
   gap?: SectionGap | number | ResponsiveProp<SectionGap | number>;
   gapPx?: number | ResponsiveProp<number>;
   effect?: CarouselEffect;
+  /** A page change's duration in ms (200–2000); unset is the browser's own smooth scroll and the fade's 400 ms. */
+  transitionMs?: number;
+  /** The transition's timing curve; unset is `ease`. */
+  easing?: CarouselEasing;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;

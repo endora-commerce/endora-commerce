@@ -28,6 +28,7 @@ import { BlockHeading, blockHeadingStyle, blockHeadingStyleFields, gapCss, isEmp
 import { colorValueToCss } from '../../utils/color-value.js';
 import { customOnlyLeading, lineHeightField } from '../text-style.js';
 import { tierLeading } from '../tier-leading.js';
+import { clampTransitionMs, easingOption, MAX_TRANSITION_MS, MIN_TRANSITION_MS } from './carousel-motion.js';
 
 /**
  * The Carousel's options as parts, shared by every block that shows a
@@ -113,6 +114,23 @@ export const CAROUSEL_TRACK_FIELDS = {
     options: [
       { label: 'Slide', value: 'slide' },
       { label: 'Fade (one per view)', value: 'fade' },
+    ],
+  },
+  // A page change's duration and timing curve; empty keeps the browser's own smooth scroll (and the fade's 400 ms).
+  transitionMs: {
+    type: 'number' as const,
+    label: 'Transition duration (ms)',
+    min: MIN_TRANSITION_MS,
+    max: MAX_TRANSITION_MS,
+    step: 50,
+  },
+  easing: {
+    type: 'select' as const,
+    label: 'Transition easing',
+    options: [
+      { label: 'Ease', value: 'ease' },
+      { label: 'Ease in and out', value: 'ease-in-out' },
+      { label: 'Linear', value: 'linear' },
     ],
   },
   // T171: wrap around at the ends (today's, first) or stop there with the arrow at an end disabled.
@@ -428,7 +446,12 @@ export function carouselShellOptions(
   const controls = props.controls ?? {};
   const effect: CarouselEffect = props.effect === 'fade' ? 'fade' : 'slide';
   const bleed: CarouselBleed = props.bleed === 'end' || props.bleed === 'both' ? props.bleed : 'none';
+  // The transition, only when it leaves today's behaviour (`ease` is the default curve).
+  const transitionMs = clampTransitionMs(props.transitionMs);
+  const easing = easingOption(props.easing);
   return {
+    ...(transitionMs !== null ? { transitionMs } : {}),
+    ...(easing && easing !== 'ease' ? { easing } : {}),
     slidesPerView: props.slidesPerView ?? fallbacks.slidesPerView ?? 1,
     gap: gapLengths(props, fallbacks.gapPx ?? 16),
     effect,

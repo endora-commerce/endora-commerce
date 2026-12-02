@@ -12,12 +12,16 @@
  * copy of step 1 that the vectors could only hold where they look.
  */
 import {
+  applyFieldMoves,
   formLayout,
   type AdminFormDeclaration,
   type EffectiveFormsResponse,
+  type EffectiveMember,
   type EffectiveSlotOverride,
+  type EffectiveText,
   type FieldCondition,
   type FormLayoutSection,
+  type FormLayoutMove,
   type FormLayoutSectionKeys,
   type FormLayoutSlot,
 } from '@endora-commerce/contracts';
@@ -118,4 +122,72 @@ export function declaredFormLayout(input: DeclaredFormLayoutInput): FormLayoutSe
     slots,
     values: input.values,
   });
+}
+
+/**
+ * An effective label, help or placeholder in the reader's language: a code
+ * layer's bundle key through `t`, an operator's text in `language` only —
+ * never another language's (FR-092) — and `undefined` when there is none, so
+ * the host's own text applies.
+ */
+export function effectiveTextOf(
+  text: EffectiveText | undefined,
+  t: (module: string, key: string) => string,
+  language: string,
+): string | undefined {
+  if (text === undefined) return undefined;
+  if (text.source === 'code') return t(text.module, text.key);
+  return text.text[language];
+}
+
+export interface DeclaredFamilyMembersInput {
+  readonly effective: EffectiveForm | undefined;
+  /** The family's own key, as the form shows it (`attributeValues.*`). */
+  readonly family: string;
+  /** The live members the host renders, as full keys, in the host's base order. */
+  readonly live: readonly string[];
+}
+
+export interface DeclaredFamilyMembers {
+  /** The live members, after the served positions. */
+  readonly keys: readonly string[];
+  /** The served entry of each live member that has one. */
+  readonly entries: ReadonlyMap<string, EffectiveMember>;
+  /**
+   * Every member key a served entry names, as its target or as its anchor,
+   * that is not live, once each, in code-point order. The host decides whether
+   * each one exists (D-300.86): one that does is dormant on this record, one
+   * that does not is said in the host's notice (D-300.87).
+   */
+  readonly unresolved: readonly string[];
+}
+
+/**
+ * The order of a family's live members (`specs/193-admin-form-extensions/`
+ * D-300.85, `field-slots.md` §5). Members sit in no section: the host renders
+ * the family as one item, and its members inside it. The server serves each
+ * overridden member's position among its siblings (`forms[].members`), and
+ * does not know which members exist, so this is where they are laid out — by
+ * the contracts' one `applyFieldMoves` (D-300.14), over one section holding
+ * `live` in the host's base order, with one move per served position. A move
+ * whose member or anchor is not live is ignored there; this reports it.
+ */
+export function declaredFamilyMembers(input: DeclaredFamilyMembersInput): DeclaredFamilyMembers {
+  const served = (input.effective?.members ?? []).filter((member) => member.family === input.family);
+  if (served.length === 0) return { keys: [...input.live], entries: new Map(), unresolved: [] };
+  const live = new Set(input.live);
+  const moves: FormLayoutMove[] = [];
+  const unresolved = new Set<string>();
+  const entries = new Map<string, EffectiveMember>();
+  for (const member of served) {
+    if (live.has(member.key)) entries.set(member.key, member);
+    else unresolved.add(member.key);
+    const position = member.position;
+    if (position === undefined) continue;
+    const anchor = 'before' in position ? position.before : position.after;
+    if (!live.has(anchor)) unresolved.add(anchor);
+    moves.push({ moduleId: position.module, key: member.key, ...('before' in position ? { before: position.before } : { after: position.after }) });
+  }
+  const [laid] = applyFieldMoves([{ key: input.family, keys: input.live }], moves);
+  return { keys: laid!.keys, entries, unresolved: [...unresolved].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
 }

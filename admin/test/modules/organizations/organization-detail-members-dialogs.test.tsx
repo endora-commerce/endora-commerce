@@ -7,6 +7,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { answerConfirm } from '../../helpers/confirm-dialog';
 import { expectNoAxeViolations } from '../../helpers/axe';
+import type { EffectiveFieldRule } from '@endora-commerce/contracts';
 
 /**
  * Issue #1516 (UX audit 2026-11-17, SALES-14) — the Organization screen's members are one
@@ -67,7 +68,7 @@ vi.mock('../../../../packages/modules/organizations/src/admin/components/Organiz
 const { OrganizationDetail } = await import(
   '../../../../packages/modules/organizations/src/admin/pages/OrganizationDetail'
 );
-const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
+const { ApiError, EffectiveFormsProvider } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
   '@endora-commerce/admin-kit/lib',
 );
 
@@ -77,7 +78,15 @@ const CORE_EN = JSON.parse(
 const OWN_EN = JSON.parse(
   readFileSync(resolve(process.cwd(), '../packages/modules/organizations/i18n/en.json'), 'utf8'),
 ) as Record<string, string>;
-const bundle = { core: CORE_EN, organizations: OWN_EN };
+const LIFECYCLE_EN = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../packages/platform/src/lifecycle/i18n/en.json'), 'utf8'),
+) as Record<string, string>;
+const bundle = { core: CORE_EN, organizations: OWN_EN, _lifecycle: LIFECYCLE_EN };
+const lifecycle = (key: string, vars: Record<string, string | number> = {}): string => {
+  const value = LIFECYCLE_EN[key];
+  if (value === undefined) throw new Error(`missing _lifecycle key ${key}`);
+  return Object.entries(vars).reduce((text, [name, v]) => text.replace(`{${name}}`, String(v)), value);
+};
 const core = (key: string): string => {
   const value = CORE_EN[key];
   if (value === undefined) throw new Error(`missing core key ${key}`);
@@ -140,20 +149,34 @@ function org(overrides: Record<string, unknown> = {}) {
 
 let detail: ReturnType<typeof org>;
 
-function renderDetail(permissions: readonly string[] = ['customers:read', 'customers:manage'], first = org()): ReturnType<typeof renderWithI18n> {
+function renderDetail(
+  permissions: readonly string[] = ['customers:read', 'customers:manage'],
+  first = org(),
+  /** Issue #2115: the `customer_account` rules the effective forms serve; absent mounts no provider. */
+  customerAccountRules?: readonly EffectiveFieldRule[],
+): ReturnType<typeof renderWithI18n> {
   detail = first;
   getSpy.mockImplementation((path: string) => {
     if (path === ORG_URL) return Promise.resolve({ data: detail });
     if (path.startsWith('/api/v1/admin/warehouses')) return Promise.resolve({ items: [] });
     return Promise.resolve({ data: [] });
   });
+  const page = (
+    <MemoryRouter initialEntries={[`/organizations/${ORG_ID}?tab=members`]}>
+      <Routes>
+        <Route path="/organizations/:id" element={<OrganizationDetail />} />
+      </Routes>
+    </MemoryRouter>
+  );
   return renderWithI18n(
     withSession(
-      <MemoryRouter initialEntries={[`/organizations/${ORG_ID}?tab=members`]}>
-        <Routes>
-          <Route path="/organizations/:id" element={<OrganizationDetail />} />
-        </Routes>
-      </MemoryRouter>,
+      customerAccountRules === undefined ? (
+        page
+      ) : (
+        <EffectiveFormsProvider initial={{ forms: [], fieldSets: [{ id: 'customer_account', fields: [...customerAccountRules] }] }}>
+          {page}
+        </EffectiveFormsProvider>
+      ),
       {
         session: adminSession({ permissions }),
         presence: modulePresence({ present: ['organizations'] }),
@@ -496,6 +519,177 @@ describe('OrganizationDetail — one Members section (SALES-14)', () => {
       await waitFor(() => expect(field(dialog, 'organizations.detail.lastName')).toHaveAccessibleDescription('Letters only.'));
       expect(field(dialog, 'organizations.detail.email')).toHaveAccessibleDescription('Invalid email address');
       expect(field(dialog, 'organizations.detail.firstName')).not.toHaveAttribute('aria-invalid');
+    });
+  });
+
+  // Issue #2116 review — a refusal said on the create way's names and password belongs to that
+  // way: switching to the invitation and back must not show it again.
+  it('clears the create way\'s field refusals when the way is switched', async () => {
+    postSpy.mockRejectedValueOnce(
+      new ApiError(422, {
+        error: {
+          code: 'FIELD_RULE_VIOLATION',
+          message: 'One or more fields break a rule.',
+          requestId: 'r',
+          details: [
+            { path: 'firstName', code: 'pattern', message: 'Letters only.' },
+            { path: 'password', issue: 'Too weak' },
+          ],
+        },
+      } as never),
+    );
+    renderDetail();
+    const dialog = await openAdd();
+    fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.create') }));
+    fireEvent.change(field(dialog, 'organizations.detail.email'), { target: { value: 'fay@acme.test' } });
+    fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: 'F4y' } });
+    fireEvent.change(field(dialog, 'organizations.detail.lastName'), { target: { value: 'Doe' } });
+    fireEvent.change(field(dialog, 'organizations.detail.tempPassword'), { target: { value: 'a-long-enough-pass' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.createMember') }));
+    await waitFor(() => expect(field(dialog, 'organizations.detail.firstName')).toHaveAccessibleDescription('Letters only.'));
+    expect(field(dialog, 'organizations.detail.tempPassword')).toHaveAccessibleDescription('Too weak');
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.invite') }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.create') }));
+    expect(field(dialog, 'organizations.detail.firstName')).not.toHaveAttribute('aria-invalid');
+    expect(field(dialog, 'organizations.detail.tempPassword')).not.toHaveAttribute('aria-invalid');
+  });
+
+  // Issue #2115, D-300.90 — the dialogs edit `customer_account`'s e-mail and names without
+  // being a declared form; the effective forms' `fieldSets` give them the server-enforced
+  // rules, read-only worked out from the session's permissions.
+  describe('the customer_account rules the server enforces (#2115, D-300.90)', () => {
+    const MANAGE = ['customers:read', 'customers:manage'];
+    const GUARDED: EffectiveFieldRule[] = [
+      { key: 'lastName', writePermission: 'acme:names', overriddenBy: [{ module: 'acme', origin: 'deployment', kinds: ['writePermission'] }] },
+    ];
+
+    function fillCreate(dialog: HTMLElement, values: { firstName?: string } = {}): void {
+      fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.create') }));
+      fireEvent.change(field(dialog, 'organizations.detail.email'), { target: { value: 'fay@acme.test' } });
+      fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: values.firstName ?? 'Fay' } });
+      const lastName = field(dialog, 'organizations.detail.lastName');
+      if (!lastName.readOnly) fireEvent.change(lastName, { target: { value: 'Doe' } });
+      fireEvent.change(field(dialog, 'organizations.detail.tempPassword'), { target: { value: 'a-long-enough-pass' } });
+    }
+
+    it('shows a guarded field read-only in the edit dialog without its code, and editable with it', async () => {
+      const view = renderDetail(MANAGE, org(), GUARDED);
+      let dialog = await openEdit('bea@acme.test');
+      expect(field(dialog, 'organizations.detail.lastName')).toHaveAttribute('readonly');
+      expect(field(dialog, 'organizations.detail.firstName')).not.toHaveAttribute('readonly');
+      fireEvent.change(field(dialog, 'organizations.detail.lastName'), { target: { value: 'Smith' } });
+      expect(field(dialog, 'organizations.detail.lastName')).toHaveValue('Doe');
+      view.unmount();
+
+      renderDetail([...MANAGE, 'acme:names'], org(), GUARDED);
+      dialog = await openEdit('bea@acme.test');
+      expect(field(dialog, 'organizations.detail.lastName')).not.toHaveAttribute('readonly');
+    });
+
+    it('shows a guarded field read-only on the create way without its code, and editable with it', async () => {
+      const view = renderDetail(MANAGE, org(), GUARDED);
+      let dialog = await openAdd();
+      fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.create') }));
+      expect(field(dialog, 'organizations.detail.lastName')).toHaveAttribute('readonly');
+      expect(field(dialog, 'organizations.detail.firstName')).not.toHaveAttribute('readonly');
+      view.unmount();
+
+      renderDetail([...MANAGE, 'acme:names'], org(), GUARDED);
+      dialog = await openAdd();
+      fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.create') }));
+      expect(field(dialog, 'organizations.detail.lastName')).not.toHaveAttribute('readonly');
+    });
+
+    it('blocks a create whose required field is read-only, saying why under it, and sends nothing', async () => {
+      renderDetail(MANAGE, org(), GUARDED);
+      const dialog = await openAdd();
+      fillCreate(dialog);
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.createMember') }));
+
+      const lastName = field(dialog, 'organizations.detail.lastName');
+      await waitFor(() => expect(lastName).toHaveAttribute('aria-invalid', 'true'));
+      expect(lastName).toHaveAccessibleDescription(lifecycle('errors.FIELD_WRITE_FORBIDDEN'));
+      expect(postSpy).not.toHaveBeenCalled();
+    });
+
+    it('drops the create way\'s rule sentence on the e-mail when the way switches to the invitation', async () => {
+      renderDetail(MANAGE, org(), [{ key: 'email', writePermission: 'acme:mail', overriddenBy: [] }]);
+      const dialog = await openAdd();
+      fillCreate(dialog);
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.createMember') }));
+      await waitFor(() => expect(field(dialog, 'organizations.detail.email')).toHaveAccessibleDescription(lifecycle('errors.FIELD_WRITE_FORBIDDEN')));
+
+      fireEvent.click(within(dialog).getByRole('radio', { name: own('members.add.invite') }));
+      expect(field(dialog, 'organizations.detail.email')).not.toHaveAttribute('aria-invalid');
+      expect(field(dialog, 'organizations.detail.email')).not.toHaveAttribute('readonly');
+    });
+
+    it('leaves the invitation alone: it writes no account, so a guarded e-mail stays editable', async () => {
+      renderDetail(MANAGE, org(), [{ key: 'email', writePermission: 'acme:mail', overriddenBy: [] }]);
+      const dialog = await openAdd();
+      const email = field(dialog, 'organizations.detail.email');
+      expect(email).not.toHaveAttribute('readonly');
+      fireEvent.change(email, { target: { value: 'dan@acme.test' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.sendInvite') }));
+      await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    });
+
+    it('says a client rule violation under the field, as the server would, and sends nothing', async () => {
+      renderDetail(MANAGE, org(), [{ key: 'email', validation: { maxLength: 15 }, overriddenBy: [] }]);
+      const dialog = await openEdit('bea@acme.test');
+      fireEvent.change(field(dialog, 'organizations.detail.email'), { target: { value: 'beatrix.long@acme.test' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+
+      const email = field(dialog, 'organizations.detail.email');
+      await waitFor(() => expect(email).toHaveAttribute('aria-invalid', 'true'));
+      expect(email).toHaveAccessibleDescription(expect.stringContaining(lifecycle('fieldRules.too_long', { limit: 15 })));
+      expect(patchSpy).not.toHaveBeenCalled();
+    });
+
+    it('checks a violation on the create way too, beside the dialog\'s own checks', async () => {
+      renderDetail(MANAGE, org(), [{ key: 'firstName', validation: { minLength: 3 }, overriddenBy: [] }]);
+      const dialog = await openAdd();
+      fillCreate(dialog, { firstName: 'Fa' });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.createMember') }));
+
+      await waitFor(() =>
+        expect(field(dialog, 'organizations.detail.firstName')).toHaveAccessibleDescription(lifecycle('fieldRules.too_short', { limit: 3 })),
+      );
+      expect(postSpy).not.toHaveBeenCalled();
+    });
+
+    it('evaluates a requiredWhen over the dialog\'s own keys, and skips one reading any other key', async () => {
+      const inside: EffectiveFieldRule = { key: 'firstName', requiredWhen: { field: 'lastName', op: 'isNotEmpty' }, overriddenBy: [] };
+      const view = renderDetail(MANAGE, org(), [inside]);
+      let dialog = await openEdit('bea@acme.test');
+      fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: '' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+      await waitFor(() => expect(field(dialog, 'organizations.detail.firstName')).toHaveAccessibleDescription(lifecycle('fieldRules.required')));
+      expect(patchSpy).not.toHaveBeenCalled();
+      view.unmount();
+
+      // `phone` is no field of this dialog: the condition is the server's to judge.
+      const outside: EffectiveFieldRule = {
+        key: 'firstName',
+        requiredWhen: { all: [{ field: 'lastName', op: 'isNotEmpty' }, { field: 'phone', op: 'isEmpty' }] },
+        overriddenBy: [],
+      };
+      renderDetail(MANAGE, org(), [outside]);
+      dialog = await openEdit('bea@acme.test');
+      fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: '' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+      await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+      expect(patchSpy.mock.calls[0]?.[1]).toMatchObject({ firstName: '' });
+    });
+
+    it('behaves as before when the server serves no rule for the set', async () => {
+      renderDetail(MANAGE, org(), []);
+      const dialog = await openEdit('bea@acme.test');
+      expect(field(dialog, 'organizations.detail.lastName')).not.toHaveAttribute('readonly');
+      fireEvent.change(field(dialog, 'organizations.detail.lastName'), { target: { value: 'Smith' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+      await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     });
   });
 

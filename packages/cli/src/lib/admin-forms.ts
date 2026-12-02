@@ -141,6 +141,10 @@ export type FormsSlotAnchor =
   | { readonly field: string; readonly position: string }
   | { readonly section: string; readonly position: string };
 
+/** The slot contribution properties issue #2099 deprecated; the server's declarations replace them. */
+export const DEPRECATED_SLOT_PERMISSIONS = ['writePermission', 'readPermission'] as const;
+export type DeprecatedSlotPermission = (typeof DEPRECATED_SLOT_PERMISSIONS)[number];
+
 /** One slot field an admin layer contributes (`field-slots.md` §1). */
 export interface FormsSlot {
   readonly moduleId: string;
@@ -151,7 +155,12 @@ export interface FormsSlot {
   readonly key: string;
   /** Its value type; one key on two forms must agree on it (D-300.15). */
   readonly type: string;
-  readonly writePermission?: string;
+  /**
+   * The deprecated contribution properties it still sets (issue #2099), in
+   * declaration order; absent is none. Their values are not read: nothing
+   * enforces them, so only their presence is a finding.
+   */
+  readonly deprecatedPermissions?: readonly DeprecatedSlotPermission[];
   readonly anchor: FormsSlotAnchor;
   readonly weight: number;
 }
@@ -215,12 +224,14 @@ export type AdminFormsFindingKind =
   | 'foreign-behaviour'
   | 'behaviour-not-granted'
   | 'behaviour-not-accepted'
-  | 'unused-grant';
+  | 'unused-grant'
+  | 'deprecated-slot-permission';
 
 /** §6's two severities: a refusal fails the run, a warning is printed and fails nothing. */
 export const ADMIN_FORMS_WARNINGS: ReadonlySet<AdminFormsFindingKind> = new Set([
   'ambiguous-slot-order',
   'deprecated-anchor',
+  'deprecated-slot-permission',
 ]);
 
 export interface AdminFormsFinding {
@@ -303,6 +314,12 @@ export const ADMIN_FORMS_REMEDIES: Readonly<Record<AdminFormsFindingKind, string
     "A deployment's `formOverrideGrants` entry names a package no `formOverrides` entry and no " +
     '`fieldBehaviours` entry of which targets the field set (owner ruling of 2026-12-01). A stale grant ' +
     'would admit the next override silently; remove it.',
+  'deprecated-slot-permission':
+    "A slot contribution still sets `writePermission` or `readPermission`. Both are deprecated and " +
+    'ignored (#2099): the admin renders a slot read-only from the code the server enforces, and in ' +
+    'an edit form shows it only when the host read serves its module. Move a write code to the ' +
+    "module's `fieldSlotHook({ writePermissions })`, a read code to its backend `adminReads` " +
+    '`readPermission` (`defineColumnExtension` or the loader registration), and remove the property.',
 };
 
 /** 1 when any finding is a refusal or anything was unreadable; warnings alone pass. */
@@ -441,6 +458,15 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
 
   for (const slot of slots) {
     const wire = `${slot.moduleId}.${slot.key}`;
+    if (slot.deprecatedPermissions !== undefined && slot.deprecatedPermissions.length > 0) {
+      note(
+        'deprecated-slot-permission',
+        slot.moduleId,
+        wire,
+        slot.where,
+        `slot '${wire}' sets ${slot.deprecatedPermissions.map((property) => `\`${property}\``).join(' and ')}, deprecated and ignored: the server's declarations decide`,
+      );
+    }
     const set = sets.get(slot.fieldSet);
     if (set === undefined) {
       note('unknown-field-set', slot.moduleId, wire, slot.where, `slot '${wire}' names field set '${slot.fieldSet}', which no manifest in this composition declares`);
@@ -626,18 +652,16 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
         note('duplicate-slot-key', same[0]!.moduleId, wire, same[0]!.where, `'${same[0]!.moduleId}' declares slot key '${key}' on field set '${set.id}' ${String(same.length)} times, on forms that overlap`);
         continue;
       }
-      // On disjoint forms the declarations share one wire key, one hook schema
-      // and one write gate, so they must agree on both (D-300.15).
-      const disagree = (['type', 'writePermission'] as const).filter(
-        (property) => new Set(same.map((slot) => slot[property] ?? '(none)')).size > 1,
-      );
-      if (disagree.length > 0) {
+      // On disjoint forms the declarations share one wire key and one hook
+      // schema, so they must agree on the type (D-300.15). The write gate is
+      // the hook's one map, which the contribution no longer states (#2099).
+      if (new Set(same.map((slot) => slot.type)).size > 1) {
         note(
           'duplicate-slot-key',
           same[0]!.moduleId,
           wire,
           same[0]!.where,
-          `'${same[0]!.moduleId}' declares slot key '${key}' on field set '${set.id}' on disjoint forms with different ${disagree.join(' and ')}; one wire key has one type and one write gate`,
+          `'${same[0]!.moduleId}' declares slot key '${key}' on field set '${set.id}' on disjoint forms with different type; one wire key has one type`,
         );
       }
     }
@@ -981,11 +1005,12 @@ function lineOf(tree: ts.SourceFile, node: ts.Node): number {
 /** A slot entry as data, or why it is not one. */
 function slotOf(moduleId: string, where: string, value: Literal): FormsSlot | string {
   if (!isRecord(value)) return 'not an object literal';
-  const { fieldSet, forms, key, anchor, weight, type, writePermission } = value;
+  const { fieldSet, forms, key, anchor, weight, type } = value;
   if (!isString(fieldSet)) return '`fieldSet` is not a string literal or a same-file constant';
   if (!isString(key)) return '`key` is not a string literal or a same-file constant';
   if (!isString(type)) return '`type` is not a string literal or a same-file constant';
-  if (writePermission !== undefined && !isString(writePermission)) return '`writePermission` is not a string literal';
+  // Issue #2099: present at all is the finding, whatever the value reads as.
+  const deprecatedPermissions = DEPRECATED_SLOT_PERMISSIONS.filter((property) => Object.prototype.hasOwnProperty.call(value, property) && value[property] !== undefined);
   if (forms !== undefined && !isStrings(forms)) return '`forms` is not a literal array of form ids';
   if (typeof weight !== 'number') return '`weight` is not a number literal';
   if (!isRecord(anchor)) return '`anchor` is not an object literal';
@@ -1001,7 +1026,7 @@ function slotOf(moduleId: string, where: string, value: Literal): FormsSlot | st
     ...(forms === undefined ? {} : { forms }),
     key,
     type,
-    ...(writePermission === undefined ? {} : { writePermission }),
+    ...(deprecatedPermissions.length === 0 ? {} : { deprecatedPermissions }),
     anchor: isString(field) ? { field, position } : { section: section as string, position },
     weight,
   };

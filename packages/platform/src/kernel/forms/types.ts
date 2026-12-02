@@ -84,6 +84,17 @@ export interface FieldSetRegistration {
    * count as a writer for `accepts-unenforceable`.
    */
   readonly erasures?: readonly { readonly action: string; readonly objectType: string }[];
+  /**
+   * `specs/193-admin-form-extensions/` D-300.86: per family key the set
+   * declares (`'attributeValues.*'`), a source of its live members, as full
+   * keys (`'attributeValues.color'`). Members are data, so only the owner
+   * knows which exist. Read by the operator screen's detail alone, once per
+   * request and only for a form with a row on a member, on the owner's own
+   * forked `EntityManager`; never by the effective forms or the field-rule
+   * check. A key that is not a family of the set is refused at the seal
+   * (`unknown-field`). A source that throws is logged and treated as absent.
+   */
+  readonly familyMembers?: Readonly<Record<string, () => Promise<readonly string[]>>>;
 }
 
 /** One `ctx.fieldFormats` entry: a module format's server validator (FR-033). */
