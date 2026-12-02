@@ -12,6 +12,10 @@ import {
   updatePushPreferences,
 } from '../../../lib/api/pwa-server';
 import { getUnreadNotificationCount } from '../../../lib/api/customer-notifications';
+import { getMyJoinRequest, type RegistrantJoinRequestView } from '../../../lib/api/join-requests';
+import { JoinRequestNotice } from '../../../components/account/JoinRequestNotice';
+import { JOIN_REQUEST_NOTICE_ERRORS } from '../../../lib/account/join-request-errors';
+import { withdrawJoinRequestAction } from './join-request-actions';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
 import { ModalDialog } from '../../../components/ModalDialog';
 import {
@@ -49,7 +53,15 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export default async function AccountProfilePage({
   searchParams,
 }: {
-  searchParams: Promise<{ pushSaved?: string; pushError?: string; languageSaved?: string; languageError?: string }>;
+  searchParams: Promise<{
+    pushSaved?: string;
+    pushError?: string;
+    languageSaved?: string;
+    languageError?: string;
+    /** `specs/191-membership-join-requests/` — the withdraw action's answer. */
+    joinRequest?: string;
+    joinRequestError?: string;
+  }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
@@ -64,7 +76,7 @@ export default async function AccountProfilePage({
   const ownRolePromise = mePromise.then((me) =>
     showsRole(me) ? getMyRole(session, ctx).catch((): OwnRole | null => null) : null,
   );
-  const [me, creditLimit, pwaConfig, pushPreferences, ownRole, unread, dictionary] = await Promise.all([
+  const [me, creditLimit, pwaConfig, pushPreferences, ownRole, unread, dictionary, joinRequest] = await Promise.all([
     mePromise,
     getMyCreditLimit(session),
     fetchPwaConfig(ctx.salesChannelCode),
@@ -78,7 +90,11 @@ export default async function AccountProfilePage({
     // Issue #652 — the languages' own names for the e-mail-language row. A
     // failed read leaves the codes as their labels.
     fetchDictionary({ ctx }).catch((): DictionaryRegistry | null => null),
+    // `specs/191-membership-join-requests/` FR-051 — the registrant's own request,
+    // open or decided in the last 30 days. A failed read is said, with a retry.
+    getMyJoinRequest(session, ctx).catch((): RegistrantJoinRequestView | 'unavailable' => 'unavailable'),
   ]);
+  const joinRequestErrorKey = JOIN_REQUEST_NOTICE_ERRORS.errorKey(sp.joinRequestError);
   const channelLanguages = urlState.languages.map((language) => language.languageCode);
   const channelDefault =
     urlState.languages.find((language) => language.isDefault)?.languageCode ?? channelLanguages[0] ?? locale;
@@ -89,6 +105,17 @@ export default async function AccountProfilePage({
   return (
     <>
       <h2>{t('account.profile.heading')}</h2>
+      {sp.joinRequest === 'withdrawn' ? (
+        <p className="b2b-auth__success" role="status">
+          {t('account.joinRequest.withdrawn')}
+        </p>
+      ) : null}
+      {joinRequestErrorKey ? (
+        <p className="b2b-auth__error" role="alert">
+          {t(joinRequestErrorKey)}
+        </p>
+      ) : null}
+      <JoinRequestNotice request={joinRequest} locale={locale} withdrawAction={withdrawJoinRequestAction} />
       {unread > 0 ? (
         <p className="mb-[16px]">
           <LocalizedLink href="/account/notifications" className="b2b-account__link b2b-account__link--standalone">

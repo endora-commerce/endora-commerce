@@ -26,11 +26,20 @@
  * module's rows, so they are withdrawn here, by the same organisation and
  * before it. The link tables that cascade from it are this module's schema
  * acting on this module's rows.
+ *
+ * A join request (`specs/191-membership-join-requests/`) is a third: a
+ * registrant who asked to join the demo organisation leaves a row naming it as
+ * the target, and an approved request names it as the placement too. Both
+ * foreign keys are `on delete restrict`, so every request naming the demo
+ * organisation either way is withdrawn before it — the target's record (R-13)
+ * goes with the target, and an approved request's placement cannot be detached
+ * (`organization_join_requests_placement_check`).
  */
 import type { DemoResetResult, ModuleDemoContext } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { OrganizationInvitation } from '../entities/organization-invitation.entity.js';
+import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { OrganizationSalesRepAssignment } from '../entities/organization-sales-rep-assignment.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { TaxIdLookupService } from '../services/tax-id-lookup-service.js';
@@ -54,11 +63,15 @@ export async function resetDemo(
   });
   let invitations = 0;
   let assignments = 0;
+  let joinRequests = 0;
   let removed = 0;
   if (demo) {
     const ofTheDemoOrganization = { organizationId: { $in: [demo.id] } };
     invitations = await em.nativeDelete(OrganizationInvitation, ofTheDemoOrganization);
     assignments = await em.nativeDelete(OrganizationSalesRepAssignment, ofTheDemoOrganization);
+    joinRequests = await em.nativeDelete(OrganizationJoinRequest, {
+      $or: [ofTheDemoOrganization, { placementOrganizationId: { $in: [demo.id] } }],
+    });
     removed = await em.nativeDelete(Organization, { id: demo.id });
   }
   return {
@@ -66,6 +79,7 @@ export async function resetDemo(
       { entity: 'Organization', count: removed },
       { entity: 'OrganizationInvitation', count: invitations },
       { entity: 'OrganizationSalesRepAssignment', count: assignments },
+      { entity: 'OrganizationJoinRequest', count: joinRequests },
     ],
   };
 }

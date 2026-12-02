@@ -250,6 +250,20 @@ export const ERROR_CODES = {
 
   // Organizations / customer accounts
   ORGANIZATION_TAX_ID_EXISTS: 'ORGANIZATION_TAX_ID_EXISTS',
+  // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
+  // 429 — the target's daily limit of join requests is reached.
+  ORGANIZATION_JOIN_REQUEST_LIMIT: 'ORGANIZATION_JOIN_REQUEST_LIMIT',
+  // 409 — the account already has an open join request.
+  ORGANIZATION_JOIN_REQUEST_OPEN: 'ORGANIZATION_JOIN_REQUEST_OPEN',
+  // 409 — the request is not in a state the action accepts, or its version moved.
+  ORGANIZATION_JOIN_REQUEST_DECIDED: 'ORGANIZATION_JOIN_REQUEST_DECIDED',
+  // 409 — `details[0].issue` = `target_not_active` | `placement_not_active` |
+  // `account_unavailable` | `account_moved`.
+  ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE: 'ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE',
+  // 409 — the company a registration's tax ID named changed between the
+  // registration's pre-check and its write (research R-10); the retry follows
+  // whichever branch is right now.
+  REGISTRATION_CONFLICT_CHANGED: 'REGISTRATION_CONFLICT_CHANGED',
   // `specs/177-tax-id-scope/` — switching the tax-ID scope to `global` while a
   // tax ID is on more than one organization (409, `details.code = 'shared_tax_ids'`).
   ORGANIZATION_TAX_ID_SCOPE_DUPLICATES: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES',

@@ -75,6 +75,9 @@ const SC001_EXCEPTIONS: Readonly<Record<string, (pair: Pair) => string>> = {
   'RelatedPayerLink.payerOrganizationId': ({ survivorId }) =>
     `not ("state" = 'revoked' and "organization_id" = '${survivorId}')`,
   'OrganizationRole.organizationId': () => 'false',
+  // `specs/191-membership-join-requests/` A2: only an open join request follows the survivor; a
+  // decided one stays the record of the Organization it was addressed to.
+  'OrganizationJoinRequest.organizationId': () => `"state" in ('awaiting_email_confirmation', 'pending')`,
 };
 
 describe('Organization merge — end to end (T072)', () => {
@@ -242,6 +245,13 @@ describe('Organization merge — end to end (T072)', () => {
             [id(), organizationId, TEST_ADMIN_ID],
           ] as const,
       ),
+      // organizations (host structure): an open join request to the loser (191 A2)
+      [
+        `insert into "organization_join_requests" ("id","organization_id","customer_account_id","state","origin","routing","requested_tax_id","language","expires_at","created_at","updated_at")
+         values (?, ?, ?, 'pending', 'port', 'organization_administrators', 'PL0000000000', 'en', now() + interval '7 days', now(), now())`,
+        // A registrant of their own (foreign keys are off while seeding), not a member the merge moves.
+        [id(), loserId, id()],
+      ],
       // organizations (kept on the loser: survivor wins)
       [`insert into "organization_payment_methods" ("organization_id","payment_method_id") values (?, ?)`, [loserId, id()]],
       // addresses

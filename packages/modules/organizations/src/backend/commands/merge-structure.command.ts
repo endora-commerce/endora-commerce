@@ -11,9 +11,12 @@ import {
   channelsToAdd,
   childrenOf,
   customRolesToCopy,
+  openJoinRequestsOf,
   pendingInvitationsOf,
 } from '../merge/organization-merge-structure.js';
+import { routeJoinRequest, type JoinRequestRoute } from '../services/join-request-routing.js';
 import type { OrganizationTreeService } from '../services/organization-tree-service.js';
+import type { SubmitJoinRequestDeps } from './join-request-transitions.command.js';
 
 /**
  * `organization.merge.structure` (`specs/192-organization-merge/` FR-041,
@@ -22,7 +25,9 @@ import type { OrganizationTreeService } from '../services/organization-tree-serv
  *  1. the role map, once: the loser's custom roles the survivor lacks are
  *     copied into it, and loser role → survivor role goes into the merge's host
  *     context for the members phase;
- *  2. the loser's pending invitations, re-pointed with the mapped role;
+ *  2. the loser's pending invitations, re-pointed with the mapped role; its
+ *     open join requests, re-pointed, each `pending` one re-routed against
+ *     the merged company (`specs/191-membership-join-requests/` verdict A2);
  *  3. its sales-representative assignments, unioned into the survivor's;
  *  4. its sales channels, unioned through the kernel's membership service;
  *  5. its children, each moved under the survivor by the tree service's own
@@ -36,6 +41,8 @@ export interface MergeStructureDeps {
   readonly recordMerge: () => RecordMergeService;
   readonly tree: () => OrganizationTreeService;
   readonly membership: () => Pick<SalesChannelMembershipPort, 'copyMemberships'>;
+  /** The live reads of a join request's routing (research R-12); absent, a moved request keeps its routing. */
+  readonly joinRequestRouting?: SubmitJoinRequestDeps;
 }
 
 export interface MergeStructureResult {
@@ -91,6 +98,28 @@ export function makeMergeStructureCommand(deps: MergeStructureDeps, input: Merge
           budget -= 1;
         }
         await em.flush();
+      }
+
+      // 2b. Open join requests (verdict A2): the survivor is their target now. A
+      //     `pending` one is routed again from the merged company's facts — its
+      //     status, the decided-by setting, and its active Administrators, which
+      //     are the survivor's plus the loser's, who join it in the members phase.
+      //     The request's own entries stay as they were; this entry names it.
+      if (budget > 0) {
+        const open = await openJoinRequestsOf(em, loserId, budget);
+        let route: JoinRequestRoute | null = null;
+        for (const request of open) {
+          if (request.state === 'pending' && deps.joinRequestRouting) {
+            route ??= await mergedRoute(em, deps.joinRequestRouting, survivorId, loserId);
+            request.routing = route.routing;
+            request.operatorReason = route.operatorReason;
+          }
+          request.organizationId = survivorId;
+          request.version += 1;
+          ids.push(request.id);
+          budget -= 1;
+        }
+        if (open.length > 0) await em.flush();
       }
 
       // 3. Sales-representative assignments: the survivor's twin, then the loser's row goes.
@@ -152,4 +181,20 @@ export function makeMergeStructureCommand(deps: MergeStructureDeps, input: Merge
       };
     },
   };
+}
+
+/** The routing of R-12 for the merged company: the survivor's status, and both sides' active Administrators. */
+async function mergedRoute(
+  em: EntityManager,
+  routing: SubmitJoinRequestDeps,
+  survivorId: string,
+  loserId: string,
+): Promise<JoinRequestRoute> {
+  const survivor = await em.findOne(Organization, { id: survivorId, deletedAt: null });
+  const decidedBy = await routing.decidedBy();
+  const administrators =
+    survivor === null || decidedBy === 'operator'
+      ? 0
+      : (await routing.activeAdministratorCount(survivorId)) + (await routing.activeAdministratorCount(loserId));
+  return routeJoinRequest({ decidedBy, targetStatus: survivor?.status ?? 'deleted', activeAdministratorCount: administrators });
 }

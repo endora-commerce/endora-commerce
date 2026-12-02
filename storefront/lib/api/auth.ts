@@ -43,13 +43,30 @@ export interface RegisterOrganizationPayload {
    * is sent back.
    */
   registryLookupId?: string;
+  /**
+   * `specs/191-membership-join-requests/` FR-044 — the registrant's note to the
+   * company whose tax ID they entered; ignored unless a join request is created.
+   */
+  joinRequestNote?: string;
 }
 
-export interface RegisterOrganizationResult {
-  organization: { id: string; name: string };
-  customerAccount: { id: string; email: string; emailVerifiedAt: string | null };
-  emailVerificationSent: boolean;
-}
+/**
+ * `specs/191-membership-join-requests/` R-16 — `201 organization_registered`
+ * as before, or `202 join_request_sent` when the tax ID belongs to a company
+ * and the store lets the registrant ask to join it. Nothing names the company.
+ */
+export type RegisterOrganizationResult =
+  | {
+      outcome: 'organization_registered';
+      organization: { id: string; name: string };
+      customerAccount: { id: string; email: string; emailVerifiedAt: string | null };
+      emailVerificationSent: boolean;
+    }
+  | {
+      outcome: 'join_request_sent';
+      customerAccount: { id: string; email: string; emailVerifiedAt: string | null };
+      emailConfirmationSent: boolean;
+    };
 
 export async function registerOrganization(
   payload: RegisterOrganizationPayload,

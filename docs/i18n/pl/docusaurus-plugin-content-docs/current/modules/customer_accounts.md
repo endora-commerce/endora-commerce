@@ -335,6 +335,42 @@ z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.
   który ten punkt wcześniej wskazywał (`totp-enrolment-service.ts`), usunięto 2026-08-25 — nigdy
   nie pozwalał dokończyć ani jednej rejestracji drugiego składnika.
 
+## Przeniesienie konta do innej organizacji {#membership}
+
+`membershipPort` (`MembershipPort` w `@endora-commerce/contracts`) to jedyny sposób zmiany
+organizacji, do której należy konto. Każde wywołanie uruchamia Command
+`customer_account.organization.change`, który zapisuje jeden wpis audytu i emituje jedno
+zdarzenie `customer_account.organization_changed.v1`:
+
+- `changeOrganization({ customerAccountId, organizationId, organizationRoleId?, source })`
+  przenosi konto do innej organizacji. Bez roli konto dostaje rolę *Członek* tej organizacji.
+  Rola innej organizacji daje odpowiedź `404`. Przeniesienie ostatniego aktywnego
+  Administratora z firmy daje odpowiedź `409 ORG_OWNER_DEPLETION`. Prywatna organizacja
+  źródłowa nigdy nie jest powodem odmowy. Przeniesienie tam, gdzie konto już jest, niczego nie
+  zmienia, nie zapisuje wpisu i nie emituje zdarzenia.
+- `detachToPersonal({ customerAccountId, source })` przenosi konto z powrotem do jego własnej
+  organizacji prywatnej i tworzy ją, jeśli nie istnieje.
+- `changeCommand(…)` zwraca to samo przeniesienie lub odłączenie jako Command, dla
+  wywołującego, który uruchamia go jako potomny w swojej transakcji. Tak robi zatwierdzona
+  prośba o dołączenie, z `source: 'join_request'`.
+
+`source` to jedna z wartości `MEMBERSHIP_CHANGE_SOURCES` (`operator`, `join_request`,
+`integration`, `record_merge`, `personal_organization_repair`) albo inny kod w formacie źródła
+komend agregatów. Wpis audytu zawiera `mode` i `source`, nigdy nazwę organizacji.
+
+Zdarzenie niesie `customerAccountId`, `fromOrganizationId`, `toOrganizationId`,
+`organizationRoleId`, `mode`, `source` i `mergeId`. Sesja przeniesionej osoby trwa dalej: jej
+kolejne żądanie dotyczy już nowej organizacji. Jej koszyk w poprzedniej organizacji zostaje
+tam, gdzie był.
+
+**Wycofywane od 0.114.0** (usunięcie nie wcześniej niż w kolejnym wydaniu):
+`CustomerAccountLifecycleWritePort.setOrganization` zastępuje
+`membershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization`
+i `CustomerAccountMemberWritePort.attachToOrganization` zastępuje
+`membershipPort.detachToPersonal`. Wycofywane metody już delegują do Commandu.
+`CustomerAccountOrganizationMoveInput.actorAdminUserId` jest ignorowane: aktorem jest aktor z
+kontekstu.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Każdy członek duplikatu, łącznie z kontami usuniętymi i zablokowanymi, przechodzi do
