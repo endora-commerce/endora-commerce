@@ -3,7 +3,9 @@ import {
   AdminFieldBehaviourSchema,
   AdminFieldContributionSchema,
   AdminFormDeclarationSchema,
+  EffectiveFieldRuleSchema,
   EffectiveFieldSchema,
+  EffectiveFieldSetRulesSchema,
   EffectiveFormsResponseSchema,
   EffectiveMemberSchema,
   EffectiveTextSchema,
@@ -580,6 +582,43 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveMemberSchema.safeParse({ ...member, family: undefined }).success).toBe(false);
     expect(Object.keys(EffectiveMemberSchema.shape)).not.toContain('section');
     expect(Object.keys(EffectiveMemberSchema.shape)).not.toContain('order');
+  });
+});
+
+describe('fieldSets: server-enforced rules per field set (issue #2115, D-300.90, field-overrides.md §2)', () => {
+  const rule = {
+    key: 'email',
+    validation: { maxLength: 120, formats: ['email'] },
+    requiredWhen: { field: 'firstName', op: 'isNotEmpty' },
+    writePermission: 'customers.accounts.contact.write',
+    overriddenBy: [{ module: 'acme', origin: 'deployment', kinds: ['validation', 'requiredWhen', 'writePermission'] }],
+  };
+
+  it('EffectiveFieldRuleSchema carries the server kinds and nothing presentational', () => {
+    expect(Object.keys(EffectiveFieldRuleSchema.shape).sort()).toEqual(['key', 'overriddenBy', 'requiredWhen', 'validation', 'writePermission']);
+    expect(EffectiveFieldRuleSchema.safeParse(rule).success).toBe(true);
+    expect(EffectiveFieldRuleSchema.safeParse({ key: 'email', writePermission: 'x.y', overriddenBy: [] }).success).toBe(true);
+    expect(EffectiveFieldRuleSchema.safeParse({ key: 'email' }).success).toBe(false);
+    expect(EffectiveFieldRuleSchema.safeParse({ ...rule, validation: { patterns: [] } }).success).toBe(false);
+  });
+
+  it('strips presentation kinds an entry might carry', () => {
+    const parsed = EffectiveFieldRuleSchema.parse({ ...rule, readOnly: true, hidden: false, label: { source: 'code', module: 'a', key: 'b' } });
+    expect(parsed).not.toHaveProperty('readOnly');
+    expect(parsed).not.toHaveProperty('hidden');
+    expect(parsed).not.toHaveProperty('label');
+  });
+
+  it('EffectiveFieldSetRulesSchema is an id and its rules', () => {
+    expect(EffectiveFieldSetRulesSchema.safeParse({ id: 'customer_account', fields: [rule] }).success).toBe(true);
+    expect(EffectiveFieldSetRulesSchema.safeParse({ fields: [rule] }).success).toBe(false);
+  });
+
+  it('the response may carry fieldSets, and absent means no field set has a server-enforced rule', () => {
+    expect(EffectiveFormsResponseSchema.safeParse({ forms: [], fieldSets: [{ id: 'customer_account', fields: [rule] }] }).success).toBe(true);
+    const parsed = EffectiveFormsResponseSchema.parse({ forms: [] });
+    expect(parsed.fieldSets).toBeUndefined();
+    expect(EffectiveFormsResponseSchema.safeParse({ forms: [], fieldSets: [{ id: 'customer_account' }] }).success).toBe(false);
   });
 });
 

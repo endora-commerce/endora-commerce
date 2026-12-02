@@ -6,7 +6,8 @@
 **D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-37); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
-D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02), and the field-set rules ruling D-300.90
+(2026-12-02, issue #2115, R-36) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
 question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
@@ -883,6 +884,31 @@ layer.
     change. A changed member is held across all its languages: the member is one key (D-300.35).
   - **Types.** A length or pattern bound binds text values only; a number, boolean or date member
     is never held to one. This is documented, not warned at the seal: attribute types are data.
+
+### Field-set rules architect ruling *(D-300.90, 2026-12-02, raised by issue #2115)*
+
+This does not change an owner answer, so it needs none. The reasoning and the rejected alternatives
+are in R-36.
+
+- **D-300.90** *(architect ruling, issue #2115, option (b) narrowed)*: The effective forms carry,
+  beside `forms`, an optional `fieldSets`: one entry `{ id, fields }` per field set whose owner is
+  effectively present, listing each core key on which at least one server-enforced kind is in
+  force, `{ key, validation?, requiredWhen?, writePermission?, overriddenBy }`. The values are
+  exactly the ones `forms[].fields` carries for the same key: the merged conjunction of present
+  modules' tightenings, the disjunction of their `requiredWhen` (several are served as one
+  `{ any: [...] }`, so the field is required when any of them holds), and the owner's or else the
+  deployment's `writePermission`. `overriddenBy` lists only the server kinds. The operator layer
+  adds nothing (D-300.6), and presentation kinds are never served here. A set with no such key has
+  no entry, and the key is absent when no set has one. Slot keys are never listed: a slot's write
+  permission is the per-form `slotPermissions` (D-300.91). `fieldSets` is computed in the same
+  build, under the same memo, `ETag` and provider as `forms`. The admin kit exposes it as
+  `useEffectiveFieldRules(fieldSetId)`, for a surface that edits a field set's core keys without
+  being a declared form. Such a surface works out read-only from its own session permissions and
+  checks the client rules with `clientFieldViolations` over the keys it holds. It evaluates a
+  `requiredWhen` only when every leaf names one of those keys, and otherwise leaves it to the
+  server. The first consumer is the organization member dialog, for `customer_account` `email`,
+  `firstName` and `lastName`. FR-083 is unchanged; the declared member form (option (a)) is
+  rejected in R-36.
 
 ### T072 architect ruling *(D-300.93, 2026-12-02, raised by T072)*
 

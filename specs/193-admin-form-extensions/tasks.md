@@ -554,6 +554,16 @@ D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-e
 - D-300.92 lands in WP-P7b (T113, T113a): the seal refuses `required` on a member, and the
   WP-P7b changesets, the 0.114.0 note and `catalog.md` advertise no member `required`.
 
+## Field-set rules ruling follow-ups (D-300.90, R-36, issue #2115)
+
+T161 to T165 are numbered after the open branches' T147 to T160, to avoid a collision.
+
+- [x] T161 [T] `EffectiveFieldRuleSchema` (`EffectiveFieldSchema.pick` of `key`, `validation`, `requiredWhen`, `writePermission`, `overriddenBy`), `EffectiveFieldSetRulesSchema` (`{ id, fields }`) and an optional `fieldSets` on `EffectiveFormsResponseSchema`, absent when no field set has a server-enforced rule; schema tests and a `minor` contracts changeset (D-300.90). Done on `feat/2115-field-set-rules`.
+- [x] T162 [T] `computeEffectiveForms` serves `fieldSets`: per field set whose owner is present, every core key in `rules ∪ ownerWritePermissions` with a server kind, through the same `effectiveValidation`, `overriddenBy` filtered to server kinds, sets by id and keys by code point, empty sets and an empty list omitted; the operator rows not read. Tests: every key a served form shows equals that form's server kinds; owner off serves no entry; a rendering module off still serves it; operator rows change nothing; no slot key is listed. A `minor` platform changeset (D-300.90). Done on `feat/2115-field-set-rules`.
+- [x] T163 [T] The admin kit's `useEffectiveFieldRules(fieldSetId)` over the existing provider (`fieldRulesOf` on the context), exported from the barrels; `clientFieldViolations` and `isEffectivelyRequired` take an `EffectiveField` or a `ClientFieldRule` (`EffectiveFieldRule` with an optional `control`; none means no integer check). Tests for the hook's fetch, refresh, failure and no-provider states, and for the check over field-set rules; a `minor` admin-kit changeset (D-300.90). Done on `feat/2115-field-set-rules`.
+- [x] T164 [T] The organization member dialogs consume `customer_account`'s rules for `email`, `firstName` and `lastName`: read-only when the effective `writePermission` is not held, in the edit dialog and on the add dialog's create way (the invitation writes no account); a create whose required field is read-only is blocked with `_lifecycle` `errors.FIELD_WRITE_FORBIDDEN` under it, after a test confirming that the create counts every written field as changed (field-rules.md §5 step 5); `clientFieldViolations` over the three keys in the `fieldRules.<code>` sentences; a `requiredWhen` with a leaf outside them is dropped. The add dialog clears the create way's stale name and password refusals on a way switch (#2116 review). Tests in `organization-detail-members-dialogs.test.tsx`; a `minor` mod-organizations changeset. Done on `feat/2115-field-set-rules`.
+- [x] T165 (WP-DOC) `contracts/field-overrides.md` §2 and `field-rules.md` §6; `docs/docs/architecture/admin-form-extensions.md`, the organizations module page (the documented gap replaced) and the 0.114.0 upgrade notes, `en` and `pl`, re-pinned (D-300.90). Done on `feat/2115-field-set-rules`.
+
 ## Dependencies (summary)
 
 ```text
