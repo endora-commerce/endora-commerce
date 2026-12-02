@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import * as rule from '@endora-commerce/cli/lib/admin-forms.js';
+import { withDeploymentGrants } from '@endora-commerce/cli/lib/deployment-grants.js';
+import { moduleOriginOf, type ModuleIdClaimOrigin } from '@endora-commerce/platform/lifecycle';
 
 import * as host from '../../../scripts/check-admin-forms.js';
 import {
@@ -135,5 +137,72 @@ describe('check-admin-forms — a deployment on disk, judged over bare core', ()
           "import { contributions as contributions1 } from '../../../backend/src/apps/example/modules/overlay_notes_fixture/admin/index.js';\n",
       ),
     ).toEqual(['example_erp_keys', 'overlay_notes_fixture']);
+  });
+});
+
+describe('check-admin-forms — behaviours and grants per deployment (R-13, #2098)', () => {
+  it("pins the analysis' tier rule to the platform's, for every discovery", () => {
+    const discoveries: readonly ModuleIdClaimOrigin[] = ['core', 'overlay', 'package'];
+    for (const discovery of discoveries) {
+      for (const firstParty of [false, true]) {
+        expect(rule.formsModuleOriginOf(discovery, firstParty)).toBe(moduleOriginOf(discovery, firstParty));
+      }
+    }
+  });
+
+  function deploymentTree(divergence: string, behaviourTarget: string): string {
+    const root = mkdtempSync(join(tmpdir(), 'check-admin-forms-grants-'));
+    scratch.push(root);
+    write(join(root, 'apps', 'acme', 'divergence.ts'), divergence);
+    const erp = join(root, 'apps', 'acme', 'modules', 'acme_erp');
+    write(join(erp, 'manifest.ts'), "export const manifest = { id: 'acme_erp', dependencies: ['organizations'] };\n");
+    write(
+      join(erp, 'admin', 'index.tsx'),
+      `export const contributions = { fieldBehaviours: [{ target: '${behaviourTarget}', behaviour: () => import('./B.js') }] };\n`,
+    );
+    return root;
+  }
+  const ACCEPTING = {
+    ...ORGANIZATIONS,
+    fieldSets: [
+      { id: 'organization', ownerModuleId: 'organizations', fields: [{ key: 'name', accepts: ['label'] }, { key: 'taxId', accepts: ['behaviour'] }] },
+    ],
+  };
+  const base = { modules: [rule.formsModuleFromManifest(ACCEPTING, 'o').module!], layers: [], renders: [], unreadable: [], files: 1 };
+  const deploymentOf = async (root: string) => {
+    const read = await readOverlayDeployment(join(root, 'apps'), 'acme', root);
+    return { read, population: withDeploymentGrants(read, join(root, 'apps'), 'acme', (path) => path.slice(root.length + 1)) };
+  };
+
+  it("reads a deployment's grants off its own divergence.ts, and refuses one nothing uses", async () => {
+    const root = deploymentTree(
+      'export const divergence = { omittedModules: [], decorationOrder: {}, reasons: {}, ' +
+        "formOverrideGrants: { organization: [{ moduleId: 'vendor_pim', packageName: '@vendor/pim', reason: 'PIM.' }] } };\n",
+      'organization.taxId',
+    );
+    const { read, population } = await deploymentOf(root);
+    expect(population.files).toBe(read.files + 1);
+    expect(population.formOverrideGrants).toEqual({
+      organization: [{ moduleId: 'vendor_pim', packageName: '@vendor/pim', where: 'apps/acme/divergence.ts' }],
+    });
+    const [, acme] = judgeAdminForms(base, [{ deployment: 'acme', population }]);
+    // The overlay module is a deployment module: its behaviour on an accepting field passes.
+    expect(acme!.findings.map((finding) => `${finding.kind} ${finding.where}`)).toEqual(['unused-grant apps/acme/divergence.ts']);
+  });
+
+  it("refuses a deployment module's behaviour on a field that does not accept it", async () => {
+    const root = deploymentTree('export const divergence = { omittedModules: [], decorationOrder: {}, reasons: {} };\n', 'organization.name');
+    const { population } = await deploymentOf(root);
+    const [, acme] = judgeAdminForms(base, [{ deployment: 'acme', population }]);
+    expect(acme!.findings.map((finding) => finding.kind)).toEqual<AdminFormsFindingKind[]>(['behaviour-not-accepted']);
+  });
+
+  it('names a grant it cannot read, rather than reading it as none', async () => {
+    const root = deploymentTree(
+      'const GRANTS = {};\nexport const divergence = { omittedModules: [], decorationOrder: {}, reasons: {}, formOverrideGrants: GRANTS };\n',
+      'organization.taxId',
+    );
+    const { population } = await deploymentOf(root);
+    expect(population.unreadable.some((line) => line.includes('formOverrideGrants'))).toBe(true);
   });
 });

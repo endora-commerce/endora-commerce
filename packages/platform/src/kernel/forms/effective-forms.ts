@@ -319,6 +319,9 @@ export function computeEffectiveForms(
     if (!isPresent(set.ownerModuleId) || !isPresent(form.moduleId)) continue;
     const slots = formSlots(set, form, isPresent, operatorRows);
     const members = formMembers(set, form, isPresent, operatorRows);
+    // R-13 / R-14 (#2098): who the admin kit may apply a behaviour of, besides
+    // the owner and a module's own slots — present modules only.
+    const behaviourModules = set.behaviourModules.filter(isPresent);
     forms.push({
       id: form.id,
       fieldSet: form.fieldSet,
@@ -326,6 +329,7 @@ export function computeEffectiveForms(
       ...(slots.length === 0 ? {} : { slots }),
       // Absent when none, so a response with no member override is byte-identical and keeps its ETag.
       ...(members.length === 0 ? {} : { members }),
+      ...(behaviourModules.length === 0 ? {} : { behaviourModules }),
     });
   }
   return { forms };

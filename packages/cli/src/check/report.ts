@@ -55,6 +55,9 @@ function ruleLines(result: RuleResult, ledger: LedgerRead): readonly string[] {
     );
     lines.push(`        reason: ${reasonFor(ledger, finding)}`);
   }
+  for (const advisory of result.advisories ?? []) {
+    lines.push(`      advisory  ${advisory.location ?? result.id}  ${advisory.message}`);
+  }
   return lines;
 }
 

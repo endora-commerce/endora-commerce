@@ -1163,6 +1163,12 @@ export const EffectiveFormsResponseSchema = z.object({
       slots: z.array(EffectiveSlotOverrideSchema).optional(),
       /** Absent: no member of a family this form shows has a kind set (D-300.83). In key order. */
       members: z.array(EffectiveMemberSchema).optional(),
+      /**
+       * Non-owner modules admitted to contribute behaviours to this form's
+       * field set (R-13); absent means none. The admin kit applies a
+       * `fieldBehaviours` entry of any other module only to its own slots.
+       */
+      behaviourModules: z.array(z.string()).optional(),
     }),
   ),
 });

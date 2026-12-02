@@ -208,7 +208,7 @@ describe('forms[].members (T065b, D-300.83)', () => {
 describe('no member override: the response and its ETag are what they were (T065b)', () => {
   /** Compositions with no member override, each with code and operator layers on declared keys and a slot row. */
   const FIXTURES: readonly { name: string; overrides: FormSealInput['formOverrides']; rows: FormLayoutOverrideRow[]; etag: string }[] = [
-    { name: 'bare', overrides: [], rows: [], etag: '"xZckFHQR2cO5yKTWEnTG3SBvqePxdTyN_dqRpSsOfLs"' },
+    { name: 'bare', overrides: [], rows: [], etag: '"mde6yPYFBpXgM8GbpK-ilM611CccxjAi8dWuoOdvmcc"' },
     {
       name: 'code overrides on declared keys and the family',
       overrides: [
@@ -217,7 +217,7 @@ describe('no member override: the response and its ETag are what they were (T065
         override('acme_two', { target: 'item.note', forms: ['item.edit'], helpKey: 'note.help' }),
       ],
       rows: [],
-      etag: '"rZJdJJiypzlnPvVRe6gQRjtveC_LbkTP1gqGjb781f8"',
+      etag: '"AzqUvNFm1JtTxUherNVorEc6-RcafA00DgbbM7uDFOk"',
     },
     {
       name: 'operator rows on declared keys, the family and a slot',
@@ -227,7 +227,7 @@ describe('no member override: the response and its ETag are what they were (T065
         row({ formId: 'item.edit', fieldKey: 'attributeValues.*', before: 'name' }),
         row({ formId: 'item.create', fieldKey: 'acme_erp.code', after: 'name', labels: BOTH }),
       ],
-      etag: '"hTUBoJflEwKGfOF1_EXOfO9UjX28kH899Hb2SaNcRuw"',
+      etag: '"JcFMwm5gRICS8KJ_JRWA8-PjFN4dHNI4Vl3jaGvJhvI"',
     },
   ];
 
@@ -238,7 +238,7 @@ describe('no member override: the response and its ETag are what they were (T065
       registry.seal(input);
       const { response, etag } = await registry.effectiveForms();
       for (const form of response.forms) expect(form).not.toHaveProperty('members');
-      // Recorded against `master` before WP-P7a: the digest of the body, so the body byte for byte.
+      // Recorded against `master` (re-recorded after #2118, 0b8bdbb45, which changed the body): the digest of the body, so the body byte for byte.
       expect(etag).toBe(fixture.etag);
     });
   }

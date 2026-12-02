@@ -173,8 +173,11 @@ type FormError =
 
 export function ProductEditor(): ReactNode {
   const params = useParams<{ id: string }>();
-  if (params.id === 'new') return <ProductCreateForm />;
-  if (!params.id) return null;
+  // Issue #2134: the create form has a static route of its own,
+  // `/catalog/products/new`, which declares no `:id`; there `params.id` is
+  // undefined, not 'new'. The `'new'` arm stays for `/catalog/products/:id`
+  // reached with the literal id, which a bookmark from before D-221 holds.
+  if (params.id === undefined || params.id === 'new') return <ProductCreateForm />;
   return <ProductEditorSession key={params.id} productId={params.id} />;
 }
 

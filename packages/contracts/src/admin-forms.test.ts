@@ -481,6 +481,14 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveFormsResponseSchema.safeParse({ forms: [] }).success).toBe(true);
   });
 
+  it('carries the modules admitted to contribute behaviours, and treats absent as none (R-13, #2098)', () => {
+    const form = { id: 'organization.create', fieldSet: 'organization', fields: [field] };
+    const parsed = EffectiveFormsResponseSchema.parse({ forms: [{ ...form, behaviourModules: ['acme', 'vendor_pim'] }] });
+    expect(parsed.forms[0]!.behaviourModules).toEqual(['acme', 'vendor_pim']);
+    expect(EffectiveFormsResponseSchema.parse({ forms: [form] }).forms[0]!.behaviourModules).toBeUndefined();
+    expect(EffectiveFormsResponseSchema.safeParse({ forms: [{ ...form, behaviourModules: [1] }] }).success).toBe(false);
+  });
+
   it('refuses an unknown origin, a fractional order and an undefined control', () => {
     expect(EffectiveFieldSchema.safeParse({ ...field, overriddenBy: [{ module: 'acme', origin: 'overlay', kinds: [] }] }).success).toBe(false);
     expect(EffectiveFieldSchema.safeParse({ ...field, order: 1.5 }).success).toBe(false);
