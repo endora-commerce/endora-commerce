@@ -173,8 +173,9 @@ export const EffectiveFormsResponseSchema = z.object({
 - **Field-set rules (issue #2115, D-300.90).** `fieldSets` holds one entry `{ id, fields }` per
   field set whose owner is effectively present, listing each core key on which at least one
   server-enforced kind is in force. Its values are exactly the ones `forms[].fields` carries for the
-  same key: the merged conjunction of present modules' tightenings, the conjunction of their
-  `requiredWhen`, and the owner's or else the deployment's `writePermission`. `overriddenBy` lists
+  same key: the merged conjunction of present modules' tightenings, the disjunction of their
+  `requiredWhen` (several are served as one `{ any: [...] }`, so the field is required when any of
+  them holds), and the owner's or else the deployment's `writePermission`. `overriddenBy` lists
   only the server kinds. The operator layer adds nothing (D-300.6), and presentation kinds are never
   served here. A set with no such key has no entry, and the key is absent when no set has one. Slot
   keys are never listed: a slot's write permission is the per-form `slotPermissions` (D-300.91). It

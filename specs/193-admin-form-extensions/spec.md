@@ -777,7 +777,8 @@ are in R-36.
   effectively present, listing each core key on which at least one server-enforced kind is in
   force, `{ key, validation?, requiredWhen?, writePermission?, overriddenBy }`. The values are
   exactly the ones `forms[].fields` carries for the same key: the merged conjunction of present
-  modules' tightenings, the conjunction of their `requiredWhen`, and the owner's or else the
+  modules' tightenings, the disjunction of their `requiredWhen` (several are served as one
+  `{ any: [...] }`, so the field is required when any of them holds), and the owner's or else the
   deployment's `writePermission`. `overriddenBy` lists only the server kinds. The operator layer
   adds nothing (D-300.6), and presentation kinds are never served here. A set with no such key has
   no entry, and the key is absent when no set has one. Slot keys are never listed: a slot's write

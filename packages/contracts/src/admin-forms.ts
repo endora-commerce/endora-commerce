@@ -1084,8 +1084,10 @@ export type EffectiveSlotOverride = z.infer<typeof EffectiveSlotOverrideSchema>;
  * The server-enforced kinds on one core key of a field set (issue #2115,
  * D-300.90, `field-overrides.md` §2). The values are exactly the ones
  * `forms[].fields` carries for the same key: the merged conjunction of the
- * present modules' tightenings, the conjunction of their `requiredWhen`, and
- * the owner's or else the deployment's `writePermission`. `overriddenBy` lists
+ * present modules' tightenings, the disjunction of their `requiredWhen`
+ * (several are served as one `{ any: [...] }`, so the field is required when
+ * any of them holds), and the owner's or else the deployment's
+ * `writePermission`. `overriddenBy` lists
  * only the server kinds. Presentation kinds are never served here.
  */
 export const EffectiveFieldRuleSchema = EffectiveFieldSchema.pick({
