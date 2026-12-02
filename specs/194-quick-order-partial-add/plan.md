@@ -11,7 +11,7 @@ answer (A); `spec.md` *Owner decisions* records them. The plan was written to th
 nothing moves. One refinement from OQ-2 = A: the upgrade note is written in **this** pull request,
 on the existing 0.114.0 page (`docs/docs/upgrading-an-instance/0.114.0.md`) and its Polish
 translation, with the translation re-pinned, instead of being handed to the release pull request
-(T043). From OQ-4 = A: a follow-up issue, filed by the owner, wires a backend-translated `message`
+(T043). From OQ-4 = A: a follow-up, filed by the owner as issue #2143, wires a backend-translated `message`
 for all four 200-body line reports together (`tasks.md`, *Follow-ups*). §*If the owner answers
 differently* is kept as the record of the alternatives.
 

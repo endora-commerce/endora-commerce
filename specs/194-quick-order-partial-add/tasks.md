@@ -166,6 +166,17 @@ same push, so nothing goes red.
   `quote_request` build behaves as before. T009 should already satisfy both. If it does not, fix it
   in the service, not in the route.
 
+**Status (2026-12-02).** T010, T011, T012, T013 and T015 are **written** (type-checked and linted
+with `backend`'s `test/tsconfig.json` program) but **not run**: Postgres (5432 and the test
+instance on 5441), Redis and Meilisearch refused connections and the Docker daemon was not
+running, so no contract or integration file could boot. They stay unticked until they have run
+against `pnpm run dev:infra:test`, and T014 with them. The failing-first evidence for the
+behaviour change is T008's (10 unit cases failing on `'throw'` mode and the missing `addedCount`
+before T009). T012 drives `carts` off on the platform axis (it is `nonDeactivatable`); because
+`carts` is a hard dependency of `quick_order`, that also takes `quick_order` absent, so the
+contract case pins the whole-request `503` and the per-line rethrow inside the seam is pinned by
+T008 (f).
+
 **Review checkpoint A (backend).** The contract shape matches `contracts/quick-order-build-api.md`.
 No `carts` diff. The F1 tests are rewritten, not deleted.
 
@@ -288,8 +299,8 @@ that were not added.
 
 ## Follow-ups (outside this feature)
 
-- **Backend-translated messages for 200-body line reports** (OQ-4 = A, owner 2026-12-02; the
-  owner files the issue). This feature ships machine tokens only (`reason`, `kind`, `code`), and
+- **Backend-translated messages for 200-body line reports**: issue #2143 (OQ-4 = A, owner
+  2026-12-02). This feature ships machine tokens only (`reason`, `kind`, `code`), and
   the storefront and the admin translate them. `specs/conventions/module-i18n.md` (*Where the
   translation happens*) puts an HTTP response in the case where the backend can resolve the
   reader's language, so the target state is a backend-resolved `message` beside each token. The

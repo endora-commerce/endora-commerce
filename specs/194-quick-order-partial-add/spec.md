@@ -78,7 +78,7 @@ All four are **closed** (owner, 2026-12-02). Each was answered with (A):
 - **OQ-3 = A.** One-click buy stays whole-or-nothing. The order-history reorder is unchanged.
 - **OQ-4 = A.** The consumers (storefront and admin) translate the per-line reasons with keys they
   have. There is no backend message now. Wiring a backend message for all four 200-body line
-  reports is a follow-up issue, filed by the owner (`tasks.md`, *Follow-ups*).
+  reports is a follow-up, filed by the owner as issue #2143 (`tasks.md`, *Follow-ups*).
 
 The questions are kept below as they were asked. The reasoning is in `research.md`, under the
 R-number given.
