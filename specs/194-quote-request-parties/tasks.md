@@ -612,7 +612,7 @@ Gate: T003 is done.
 
 ## Phase 9 — FR-024: conversion and order currency (PA)
 
-- [ ] T037 [PA] Test first: `BT/integration/quote_requests/cross-channel-conversion.test.ts`, with
+- [x] T037 [PA] Test first: `BT/integration/quote_requests/cross-channel-conversion.test.ts`, with
   a PLN channel, an EUR channel and an Organization on both.
   - An approved EUR quote converted from the PLN channel → the basket is on the EUR channel at
     the agreed EUR prices, and `checkoutUrl` is the absolute EUR storefront checkout (US2-5).
@@ -620,17 +620,37 @@ Gate: T003 is done.
   - A null-channel legacy quote keeps today's channel.
 
   Implement in `rfq-service.ts` `convertToOrder` (R-09).
-- [ ] T038 [PA] `ORD/src/backend/services/order-service.ts`: `ORDER_CURRENCY_MISMATCH` for baskets
+  - Done: `convertToOrder` seeds on `rfq.salesChannelId ?? <request channel>`; on another channel
+    than the request's, `checkoutUrl` is that storefront's absolute checkout (new dep
+    `conversionChannels`: the delivery's `storefrontUrl` and `salesChannels.getById`), else
+    `409 RFQ_CHANNEL_MISMATCH` (`{ salesChannelId, salesChannelName }`) before anything is
+    written; the code left `UNRAISED_ERROR_CODES`. Test written first: red 2 failed / 2 passed
+    against the old build (200 instead of 409; the basket on the PLN channel), green 4/4. The EUR
+    storefront address comes from `STOREFRONT_BASE_URL` (stubbed); the channel setting is the
+    first rung of the same resolver the e-mails use. Neighbours green: `conversion` 6,
+    `place-order-from-quote-request` 16, `admin-prepare-customer-basket` 6, contract
+    `customer-routes` 14.
+- [x] T038 [PA] `ORD/src/backend/services/order-service.ts`: `ORDER_CURRENCY_MISMATCH` for baskets
   made from a quote, checked before totals are computed (contract §8).
   - Test `BT/integration/orders/place-order-currency-guard.test.ts`:
     - an EUR quote basket with a PLN delivery method → refused, nothing written (US2-8);
     - an EUR basket with an EUR delivery method → an EUR order (SC-003);
     - an ordinary basket → unchanged.
-- [ ] T039 [P] [PA] File a public issue for the broader defect: an ordinary order takes the
+  - Done: `assertQuoteBasketCurrency` after the method-channel gate and before the first stock
+    reservation, for `cart.sourceQuoteRequestId` only; the code left `UNRAISED_ERROR_CODES`. Unit
+    `quote-basket-currency.test.ts` red 2 failed ("not a function"), green 2/2. Integration red 2
+    failed / 1 passed against the old build (a `201` PLN order of EUR lines), green 3/3. The EUR
+    method is the seeded one switched to EUR for that case (the probe channel ships from the
+    default warehouse; product 102 gets a stock row).
+- [x] T039 [P] [PA] File a public issue for the broader defect: an ordinary order takes the
   delivery method's currency and sums lines whatever their currency (R-09). Link it from
   research R-09.
-- [ ] T040 [PA] Changesets for `mod-orders` and `mod-quote-requests`. Upgrade-note entry:
+  - Done: duplicate search (currency / order currency / multi-currency / delivery method) found
+    none; filed as endora-commerce#2151 and linked from R-09.
+- [x] T040 [PA] Changesets for `mod-orders` and `mod-quote-requests`. Upgrade-note entry:
   conversion uses the quote's channel.
+  - Done: `.changeset/194-quote-request-parties-conversion-currency.md`; `0.114.0.md` (en, pl)
+    section *Quote conversion and the order currency*, pinned.
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/quote_requests/cross-channel-conversion.test.ts test/integration/orders/place-order-currency-guard.test.ts test/integration/quote_requests/conversion.test.ts test/integration/orders/place-order-from-quote-request.test.ts`.
 

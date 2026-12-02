@@ -391,6 +391,8 @@ content.
    written. Other baskets are unchanged (FR-024).
 3. **Public issue** for the broader defect, filed in task T039: an ordinary order can be
    labelled with a delivery method's currency that differs from its lines.
+   Filed as [endora-commerce#2151](https://github.com/endora-commerce/endora-commerce/issues/2151)
+   (T039, after a duplicate search found none).
 
 **Alternatives rejected**:
 - *A basket on the caller's channel carrying the quote's currency.* Pricing, minimums, coupons

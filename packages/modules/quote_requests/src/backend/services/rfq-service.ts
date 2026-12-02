@@ -240,6 +240,16 @@ export interface RfqServiceDeps {
    */
   partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf'>;
   /**
+   * `specs/194-quote-request-parties/` T037 (FR-024, research R-09) — a conversion seeds the basket
+   * of the channel the quote was raised on. When that is not the channel the buyer converts on,
+   * the checkout is that channel's storefront: its address (`sales_channels.storefront_url`, else
+   * `STOREFRONT_BASE_URL`; `null` = none), and its name for the refusal when there is none.
+   */
+  conversionChannels: {
+    getById(id: string): Promise<{ code: string; name: Record<string, string>; defaultLanguage: string } | null>;
+    storefrontUrl(salesChannelId: string): Promise<string | null>;
+  };
+  /**
    * Feature 155 (threat F6) — where the server-side cause of an `unknown_unit`
    * refusal goes; the buyer's answer never carries it. Absent: not logged.
    */
@@ -1214,11 +1224,11 @@ export class RfqService {
   // -------------------------------------------------------------------------
 
   /**
-   * Seed the customer's basket on `salesChannelId` — the channel of the
-   * caller's request — with the approved quote's agreed lines. A customer holds
-   * one basket per channel (`specs/154-sales-channel-access/`), so the basket
-   * seeded is the one of the store the buyer converts on and goes to checkout
-   * from.
+   * Seed the customer's basket on the quote's channel (T037; a legacy quote on
+   * no channel: `salesChannelId`, the channel of the caller's request) with the
+   * approved quote's agreed lines. A customer holds one basket per channel
+   * (`specs/154-sales-channel-access/`), so the basket seeded is the one of the
+   * store the quote was agreed in, and the buyer checks out there.
    */
   async convertToOrder(
     rfqId: string,
@@ -1241,10 +1251,16 @@ export class RfqService {
         { code: 'head_office_contact' },
       );
     }
+    // `specs/194-quote-request-parties/` T037 (FR-024, research R-09) — the quote's channel, as
+    // `prepareCustomerBasket` already seeds: its lines are priced in that channel's currency. A
+    // legacy quote recorded on no channel keeps the channel converted on. Refused before anything
+    // is written when the buyer could not reach that channel's checkout.
+    const basketChannelId = rfq.salesChannelId ?? salesChannelId;
+    const storefront = basketChannelId === salesChannelId ? '' : await this.#conversionStorefront(basketChannelId);
     const seeded = await this.seedBasketFromApproved(em, rfq, {
       customerAccountId: ctx.customerAccountId,
       organizationId: ctx.organizationId,
-      salesChannelId,
+      salesChannelId: basketChannelId,
     });
     const cartId = seeded.cartId;
     this.#audit(em, 'quote_request.convert_to_order', rfq.id, null, {
@@ -1255,8 +1271,27 @@ export class RfqService {
 
     return {
       cartId,
-      checkoutUrl: `/checkout?cartId=${cartId}&fromRfq=${rfq.id}`,
+      checkoutUrl: `${storefront}/checkout?cartId=${cartId}&fromRfq=${rfq.id}`,
     };
+  }
+
+  /**
+   * The absolute storefront address, without a trailing slash, a conversion onto another channel
+   * sends the buyer to (T037). None configured: `409 RFQ_CHANNEL_MISMATCH`, naming the channel.
+   */
+  async #conversionStorefront(salesChannelId: string): Promise<string> {
+    const address = await this.deps.conversionChannels.storefrontUrl(salesChannelId);
+    if (address !== null) return address.replace(/\/+$/, '');
+    const channel = await this.deps.conversionChannels.getById(salesChannelId);
+    throw new HttpError(
+      409,
+      ERROR_CODES.RFQ_CHANNEL_MISMATCH,
+      'This quote is ordered in the store it was agreed in, and that store has no address to check out at.',
+      {
+        salesChannelId,
+        salesChannelName: channel ? (channel.name[channel.defaultLanguage] ?? Object.values(channel.name)[0] ?? channel.code) : null,
+      },
+    );
   }
 
   /**

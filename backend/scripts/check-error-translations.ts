@@ -491,14 +491,8 @@ export const UNRAISED_ERROR_CODES: ReadonlySet<string> = new Set([
   'PRICE_LIST_NOT_FOUND',
   // promotions (1) — also on UNTRANSLATED_ERROR_CODES, on this ground.
   'PROMOTION_INVALID',
-  // orders (1) — spec 194 declares it ahead of its raise site (T038, Phase 9); this
-  // entry leaves in the commit that raises it.
-  'ORDER_CURRENCY_MISMATCH',
   // quote_requests (3)
   'RFQ_ALREADY_CLAIMED', 'RFQ_NOT_ACCEPTED', 'RFQ_NOT_NEW',
-  // quote_requests, spec 194 (1) — declared ahead of its raise site, the convert channel
-  // refusal (T037, Phase 9). The entry leaves in the commit that raises it.
-  'RFQ_CHANNEL_MISMATCH',
   // sales_channels (3)
   'SALES_CHANNEL_ATTRIBUTION_IMMUTABLE', 'UNKNOWN_CURRENCY_CODE', 'UNKNOWN_LANGUAGE_CODE',
   // settings (2)

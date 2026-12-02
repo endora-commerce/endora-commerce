@@ -348,6 +348,8 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     commandBus: options.commandBus,
     assigneeEligibility,
     partyCandidates,
+    // `specs/194-quote-request-parties/` T037 — the quote channel's storefront, as the e-mails read it.
+    conversionChannels: { getById: (id) => options.delivery.salesChannels.getById(id), storefrontUrl: options.delivery.storefrontUrl },
   });
 
   const adminService = new RfqAdminService({
