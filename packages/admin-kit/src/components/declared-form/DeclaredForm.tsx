@@ -79,7 +79,7 @@ import { useAuth } from '../../lib/auth.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
-import { declaredFormLayout } from '../../lib/forms/layout.js';
+import { declaredFormLayout, effectiveTextOf } from '../../lib/forms/layout.js';
 import { clientFieldViolations, fieldValueChanged, isEffectivelyRequired } from '../../lib/forms/rules.js';
 import { declaredFormSubmission, type DeclaredFormSubmission } from '../../lib/forms/submission.js';
 import { useOptionalModulePresence } from '../../lib/module-presence/ModulePresenceProvider.js';
@@ -554,12 +554,8 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   }, [effective]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- text -------------------------------------------------------------------------
-  const textOf = (text: EffectiveText | undefined): string | undefined => {
-    if (text === undefined) return undefined;
-    if (text.source === 'code') return t(text.module, text.key);
-    // Never another language's text (FR-092): without the reader's, the host's own.
-    return text.text[language];
-  };
+  // Never another language's text (FR-092): without the reader's, the host's own.
+  const textOf = (text: EffectiveText | undefined): string | undefined => effectiveTextOf(text, t, language);
   // D-300.17: an operator row on a slot key replaces its label and help in the
   // reader's language; without it, the contribution's own from its bundle.
   const slotOverrideOf = (slot: OwnedFieldContribution) => effective?.slots?.find((row) => row.key === wireOf(slot));

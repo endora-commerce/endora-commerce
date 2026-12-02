@@ -1659,5 +1659,8 @@
   "module.nonDeactivatableReason": "Products, variants and categories. A commerce platform without a catalogue is a different product, not a reduced one.",
   "productEditor.formLayout.keptOnTab": "{field} stays here: the form layout places it in {section}, on another tab.",
   "productEditor.formLayout.slotOnDetails": "{field} is shown here, after the last Details field: the form layout places it in {section}, on another tab.",
-  "productEditor.formLayout.withinTab": "A form layout moves a field within its own tab only."
+  "productEditor.formLayout.withinTab": "A form layout moves a field within its own tab only.",
+  "productEditor.formLayout.membersIgnored": "The form layout names attributes that no longer exist, and the editor ignores those settings.",
+  "productEditor.formLayout.memberMissing": "{key}: no attribute has this code any more.",
+  "productEditor.formLayout.memberAnchorMissing": "{field} stays in its place: the form layout puts it next to {key}, and no attribute has this code any more."
 }

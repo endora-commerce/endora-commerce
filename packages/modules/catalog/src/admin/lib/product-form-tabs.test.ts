@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PRODUCT_FORMS, type FormLayoutSection } from '@endora-commerce/contracts';
+import { PRODUCT_FORMS, formLayout, type FormLayoutSection } from '@endora-commerce/contracts';
 import { PRODUCT_FORM_SECTION_TABS, keepWithinTabs } from './product-form-tabs.js';
 
 /**
@@ -136,5 +136,32 @@ describe('the product editor tab map (D-300.82)', () => {
     expect(sections.find((section) => section.key === 'categories')!.items).toEqual([field('categories'), slot('acme.afterName')]);
     expect(sections.find((section) => section.key === 'media')!.items).toEqual([field('gallery'), field('attachments')]);
     expect(kept).toEqual({ fields: [{ key: 'name', placedIn: 'media' }], slots: [{ key: 'acme.afterName', placedIn: 'media' }] });
+  });
+
+  // T065e (WP-P7a, D-300.82, D-300.85): the attribute family is one item of the Attributes tab.
+  it('keeps the attribute family moved to Content on Attributes, and reports it', () => {
+    const laid: FormLayoutSection[] = [
+      { key: 'identity', items: [field('type'), field('attributeSetId')] },
+      { key: 'content', items: [field('name'), field('attributeValues.*'), field('urlKey'), field('description')] },
+      { key: 'availability', items: [field('status'), field('audience'), field('window')] },
+      { key: 'categories', items: [field('categories')] },
+      { key: 'media', items: [field('gallery'), field('attachments')] },
+    ];
+    const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laid);
+    expect(sections.find((section) => section.key === 'content')!.items).toEqual([field('name'), field('urlKey'), field('description')]);
+    expect(sections.find((section) => section.key === 'attributes')!.items).toEqual([field('attributeValues.*')]);
+    expect(kept).toEqual({ fields: [{ key: 'attributeValues.*', placedIn: 'content' }], slots: [] });
+  });
+
+  it('sends a slot anchored on an attribute member after the last Details field, laid out beside the family', () => {
+    const laid = formLayout({
+      sections: PRODUCT_FORMS.edit.sections,
+      slots: [{ moduleId: 'acme', key: 'afterColor', anchor: { field: 'attributeValues.color', position: 'after' }, weight: 0 }],
+    });
+    expect(laid.find((section) => section.key === 'attributes')!.items).toEqual([field('attributeValues.*'), slot('acme.afterColor')]);
+    const { sections, kept } = keepWithinTabs(PRODUCT_FORMS.edit, laid);
+    expect(sections.find((section) => section.key === 'categories')!.items).toEqual([field('categories'), slot('acme.afterColor')]);
+    expect(sections.find((section) => section.key === 'attributes')!.items).toEqual([field('attributeValues.*')]);
+    expect(kept.slots).toEqual([{ key: 'acme.afterColor', placedIn: 'attributes' }]);
   });
 });

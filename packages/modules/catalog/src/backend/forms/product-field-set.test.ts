@@ -47,6 +47,7 @@ import {
   PRODUCT_SCOPES_UPDATE_RULE_CHECK,
   PRODUCT_URL_KEYS_UPDATE_RULE_CHECK,
   productFieldSetRegistration,
+  productFieldSetRegistrationWith,
 } from './product-field-set.js';
 
 const P1 = '00000000-0000-4000-8000-0000001930a1';
@@ -601,5 +602,28 @@ describe('the Media section WP-P6 adopts widens nothing (T063, D-300.35, D-300.8
       const writers = productFieldSetRegistration.writers.filter((writer) => writer.writes.includes(key as never)).map((writer) => writer.on.action);
       expect(writers, key).toEqual([]);
     }
+  });
+});
+
+describe('the attribute family’s live members (T065e, WP-P7a, D-300.86)', () => {
+  it('answers every attribute definition’s key, prefixed, read when asked and never before', async () => {
+    let reads = 0;
+    const registration = productFieldSetRegistrationWith(() => ({
+      listAll: async () => {
+        reads += 1;
+        return [{ key: 'color' }, { key: 'size' }, { key: 'description_blocks' }];
+      },
+    }));
+    expect(registration.set).toBe(productFieldSetRegistration.set);
+    expect(registration.writers).toBe(productFieldSetRegistration.writers);
+    expect(Object.keys(registration.familyMembers ?? {})).toEqual(['attributeValues.*']);
+    expect(reads).toBe(0);
+    expect(await registration.familyMembers!['attributeValues.*']!()).toEqual(['attributeValues.color', 'attributeValues.size', 'attributeValues.description_blocks']);
+    expect(reads).toBe(1);
+  });
+
+  it('keeps the family at label, help and position in WP-P7a: no validation before WP-P7b (D-300.88)', () => {
+    const accepts = PRODUCT_FIELD_SET.fields.find((field) => field.key === 'attributeValues.*')!.accepts;
+    expect([...accepts].sort()).toEqual(['help', 'label', 'position']);
   });
 });

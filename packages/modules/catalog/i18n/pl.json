@@ -1659,5 +1659,8 @@
   "module.nonDeactivatableReason": "Produkty, warianty i kategorie. Platforma handlowa bez katalogu to inny produkt, a nie okrojona wersja tego samego.",
   "productEditor.formLayout.keptOnTab": "{field} zostaje tutaj: układ formularza umieszcza to pole w sekcji {section}, na innej karcie.",
   "productEditor.formLayout.slotOnDetails": "{field} jest wyświetlane tutaj, po ostatnim polu karty Szczegóły: układ formularza umieszcza to pole w sekcji {section}, na innej karcie.",
-  "productEditor.formLayout.withinTab": "Układ formularza przenosi pole tylko w obrębie jego własnej karty."
+  "productEditor.formLayout.withinTab": "Układ formularza przenosi pole tylko w obrębie jego własnej karty.",
+  "productEditor.formLayout.membersIgnored": "Układ formularza wskazuje atrybuty, które już nie istnieją, więc edytor pomija te ustawienia.",
+  "productEditor.formLayout.memberMissing": "{key}: żaden atrybut nie ma już tego kodu.",
+  "productEditor.formLayout.memberAnchorMissing": "{field} zostaje na swoim miejscu: układ formularza umieszcza to pole obok {key}, a żaden atrybut nie ma już tego kodu."
 }
