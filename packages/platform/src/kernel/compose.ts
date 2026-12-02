@@ -660,6 +660,9 @@ export function composeModules(
       ...(options.forms ?? EMPTY_FORM_DECLARATIONS),
       origins,
       installedPackageNames,
+      // `specs/193-admin-form-extensions/` issue #2080 — the slot projections
+      // `fieldSlotHook` declared, which the hook seal collected above.
+      projections: options.commandHookRegistry?.slotProjections() ?? [],
     });
     for (const warning of warnings) {
       options.log.warn(
@@ -668,6 +671,7 @@ export function composeModules(
       );
     }
     options.commandHookRegistry?.useFieldRuleCheck(options.formRegistry);
+    options.commandHookRegistry?.useFieldProjections(options.formRegistry);
   }
 
   // ---- Sealing the policy registry (`specs/188-policy-points/` WP-A) ------

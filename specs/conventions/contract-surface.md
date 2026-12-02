@@ -68,6 +68,9 @@ written here would be a second declaration of the same fact, and the two would d
 | Platform input control id and output type | `PLATFORM_INPUT_CONTROLS` | stable | identity |
 | Field format id | `FIELD_FORMATS` | additive-only | identity |
 | Field-rule violation codes | `FIELD_RULE_CODES` | additive-only | read |
+| Slot projection declaration | `fieldSlotHook`'s `projects` on `@endora-commerce/platform/kernel` (`FieldSlotProjections`, `FieldSlotProjection`: `fieldSet`, `mismatchCode`, `entries` of `key`, `from`, `project`, `current`, and `unprojected` of `action`, `reason`, D-300.80) | stable | write |
+| Command field input | `Command.fieldInput` on `@endora-commerce/platform/commands` (`CommandFieldInput`: `sent`, `derive`) | stable | call |
+| Writer `derivedInput` | the `derivedInput` flag of a `ctx.fieldSets` writer (`FieldSetWriter`) | stable | write |
 
 **There is no `@api` tag, and do not add one.** Issue #1820 named the port population "`@api`
 ports"; the marker that already makes an interface a published port is `Container name:`, and a
@@ -76,7 +79,9 @@ second tag would be a second declaration of one fact.
 The five rows from *Extensible host primary key* to *Command-middleware `meta` / `outcome`* belong
 to `specs/187-side-table-extensions/`, `specs/188-policy-points/` and
 `specs/189-command-middleware/`; the seven rows after them are the form-extension kinds of
-`specs/193-admin-form-extensions/` (FR-005, `contracts/form-field-declaration.md` §5). A feature
+`specs/193-admin-form-extensions/` (FR-005, `contracts/form-field-declaration.md` §5), and the last
+three are its slot projection (issue #2080, `contracts/field-slots.md` §4.1): a slot module writes
+`projects`, the platform calls an owner's `fieldInput`, and the owner writes `derivedInput`. A feature
 that ships a kind adds its derivation to the comparison in the same merge request; until then its
 row is the rule and not yet an instrument.
 

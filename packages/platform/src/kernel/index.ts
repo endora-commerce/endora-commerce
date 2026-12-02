@@ -360,7 +360,14 @@ export type {
   FieldSetRegistration,
   FieldSetWriter,
 } from './forms/types.js';
-export { fieldSlotHook, fieldSlotInputInvalid, type FieldSlotHookSpec } from './forms/field-slot-hook.js';
+export {
+  fieldSlotHook,
+  fieldSlotInputInvalid,
+  type FieldSlotHookSpec,
+  /** `fieldSlotHook`'s `projects`: the replacement pattern's projection onto core fields (issue #2080). */
+  type FieldSlotProjections,
+  type FieldSlotProjection,
+} from './forms/field-slot-hook.js';
 /**
  * …and what `custom_fields`, the owner of the operator layout layer, asks of
  * the root's form registry, resolved as `formRegistry` (WP-L1).

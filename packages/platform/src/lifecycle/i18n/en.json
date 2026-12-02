@@ -74,6 +74,8 @@
   "errors.FIELD_RULE_VIOLATION": "Some values break the rules of this form. Nothing was saved; correct the marked fields.",
   "errors.FIELD_WRITE_FORBIDDEN": "You may not change some of these fields. Nothing was saved.",
   "errors.FIELD_SLOT_INPUT_INVALID": "Some values added to this form by an extension are not valid. Nothing was saved.",
+  "errors.FIELD_PROJECTION_INVALID": "An installed extension derived a value this record does not accept, so nothing was saved. Ask the administrator of the installed extensions.",
+  "fieldSlots.notProjectedHere": "This value cannot be set here: it also sets a field this action does not write.",
   "fieldRules.required": "This field is required.",
   "fieldRules.too_short": "Enter at least {limit} characters.",
   "fieldRules.too_long": "Enter at most {limit} characters.",

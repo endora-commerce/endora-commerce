@@ -53,6 +53,8 @@ export {
   type AuditState,
   /** What {@link resolveCommandActor} returns and what a Command's `ctx.actor` is. */
   type CommandActor,
+  /** {@link Command.fieldInput}'s shape: a `derivedInput` writer's seam for a slot projection (issue #2080). */
+  type CommandFieldInput,
 } from './command.js';
 /** Row 5's "+5" — both derive the actor server-side, never from a request body. */
 export { resolveCommandActor, actorFromContext } from './actor.js';

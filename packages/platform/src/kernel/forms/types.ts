@@ -56,6 +56,14 @@ export interface FieldSetWriter {
   readonly project: (data: unknown) => FieldProjection | readonly FieldScopedProjection[];
   /** The keys this writer can change **and projects**; nothing else is checked on it. */
   readonly writes: readonly string[];
+  /**
+   * `specs/193-admin-form-extensions/` issue #2080, D-300.73: the owner's
+   * consent that a slot projection may derive a `writes` key into this writer's
+   * input before `run`. Its Command then implements `fieldInput`
+   * (`hookable-writers.md` §4 item 6). Hookable writers only: the seal refuses
+   * it on a `ruleCheckOnly` one, which carries no `extensions`.
+   */
+  readonly derivedInput?: true;
 }
 
 /** One `ctx.fieldSets` entry: the owner's own field set, its writers and its erasures. */

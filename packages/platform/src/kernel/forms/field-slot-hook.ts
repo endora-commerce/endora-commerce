@@ -1,7 +1,15 @@
-import { ERROR_CODES, type FieldSlotInputInvalidDetail, type FieldWriteForbiddenDetail, type HookableActionRef } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  type FieldKeyOf,
+  type FieldSetDeclaration,
+  type FieldSlotInputInvalidDetail,
+  type FieldValueOf,
+  type FieldWriteForbiddenDetail,
+  type HookableActionRef,
+} from '@endora-commerce/contracts';
 import type { z } from 'zod';
 import { currentFieldPermissionChecker } from '../../commands/hooks/field-permission.js';
-import type { CommandHookContext, CommandHookEntry } from '../../commands/hooks/types.js';
+import type { CommandHookContext, CommandHookEntry, SlotProjectionDeclaration } from '../../commands/hooks/types.js';
 import { HttpError } from '../../http/error-envelope.js';
 import { forbiddenDetail } from './field-rule-check.js';
 import { FIELD_RULE_ERROR_MESSAGES } from './messages.js';
@@ -36,7 +44,62 @@ import { ambientPermissionChecker, forbiddenReason } from './permissions.js';
  * }));
  * ```
  */
-export interface FieldSlotHookSpec<S extends z.ZodType> {
+/**
+ * One projection of a slot key onto a core key (`specs/193-admin-form-extensions/`
+ * issue #2080, `contracts/field-slots.md` §4.1, D-300.72), typed at `from`
+ * and `key`: `project` takes the slice's value at `from` and answers a value of
+ * the core field, as `FieldValueOf` types it.
+ */
+export interface FieldSlotProjection<
+  Slice,
+  F extends FieldSetDeclaration,
+  From extends keyof Slice & string = keyof Slice & string,
+  K extends FieldKeyOf<F> = FieldKeyOf<F>,
+> {
+  /** The core key replaced: a live key of the field set, never an alias or a family member. */
+  readonly key: K;
+  /** The slot's own local key whose value projects. */
+  readonly from: From;
+  /**
+   * Pure. The slot value (`null` when cleared or never set) → the core value.
+   * `undefined` means "no projection": the core field is left as the write
+   * leaves it, and nothing is refused.
+   */
+  readonly project: (value: Exclude<Slice[From], undefined> | null) => FieldValueOf<F, K> | null | undefined;
+  /**
+   * The stored slot value, read on the Command's `em` after `run`, for the
+   * agreement check; `null` when none. Called only on an update that changes
+   * `key` without sending `from`.
+   */
+  readonly current: (ctx: CommandHookContext<unknown>) => Promise<Exclude<Slice[From], undefined> | null>;
+}
+
+/** Every (from, key) pairing of `Slice` and `F`, so an entry literal is typed at its own `from` and `key`. */
+export type FieldSlotProjectionEntry<Slice, F extends FieldSetDeclaration> = {
+  [From in keyof Slice & string]: { [K in FieldKeyOf<F>]: FieldSlotProjection<Slice, F, From, K> }[FieldKeyOf<F>];
+}[keyof Slice & string];
+
+/** `fieldSlotHook`'s `projects`: the replacement pattern's projection onto core fields (issue #2080). */
+export interface FieldSlotProjections<Slice, F extends FieldSetDeclaration> {
+  /** The published field-set declaration, e.g. `ORGANIZATION_FIELD_SET`. Its `id` names the set. */
+  readonly fieldSet: F;
+  /** A code this module declares in its manifest `errorCodes` and translates (D-300.74). */
+  readonly mismatchCode: string;
+  /** At least one. */
+  readonly entries: readonly FieldSlotProjectionEntry<Slice, F>[];
+  /**
+   * Every other writer of a projected key, outside `on`, hookable or
+   * rule-check-only, with a non-empty reason (owner ruling D-300.80). The
+   * projection does not hold these writers: they write the core key as in bare
+   * core, so the slot value and the core field may part there. Listing them
+   * makes the gap a declared one, and the divergence report shows each. The
+   * seal refuses a projection that leaves one out (`projection-unlisted-writer`),
+   * and an entry that is no such writer (`projection-unprojected-unknown`).
+   */
+  readonly unprojected?: readonly { readonly action: string; readonly reason: string }[];
+}
+
+export interface FieldSlotHookSpec<S extends z.ZodType, F extends FieldSetDeclaration = FieldSetDeclaration> {
   /** Kebab-case. With one writer it is the hook id; with several, each id is suffixed with the action. */
   readonly id: string;
   /** The field set's writers this slot extends; slot fields attach to hookable writers only. */
@@ -52,6 +115,13 @@ export interface FieldSlotHookSpec<S extends z.ZodType> {
   readonly writePermissions?: Readonly<Record<string, string>>;
   /** Write the slice to the module's own storage on `ctx.em`; answer the names of the fields it changed. */
   readonly write: (ctx: CommandHookContext<unknown>, slice: z.infer<S>) => Promise<readonly string[]>;
+  /**
+   * The replacement pattern's projection onto core fields (`field-slots.md`
+   * §4.1, D-300.72). Absent: none. With it, the Command Bus derives each core
+   * key from the slot value in the host's own Command, before `capture`, and
+   * holds a core value written without the slot value to the stored one.
+   */
+  readonly projects?: FieldSlotProjections<z.infer<S>, F>;
 }
 
 const slug = (action: string): string => action.replace(/[._]+/gu, '-');
@@ -73,7 +143,8 @@ export class FieldSlotValueRequiredError extends Error {
   }
 }
 
-function invalid(moduleId: string, issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string; readonly keys?: readonly string[] }[]): HttpError {
+/** `422 FIELD_SLOT_INPUT_INVALID`, each issue at `extensions.<moduleId>.<path>`. */
+export function slotInputInvalid(moduleId: string, issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string; readonly keys?: readonly string[] }[]): HttpError {
   const details: FieldSlotInputInvalidDetail[] = issues.map((issue) => {
     const path = issue.path.map(String);
     return { path: ['extensions', moduleId, ...path].join('.'), issue: issue.message };
@@ -94,7 +165,7 @@ function invalid(moduleId: string, issues: readonly { readonly path: readonly Pr
  * ```
  */
 export function fieldSlotInputInvalid(moduleId: string, issues: readonly { readonly key: string; readonly message: string }[]): HttpError {
-  return invalid(
+  return slotInputInvalid(
     moduleId,
     issues.map((issue) => ({ path: [issue.key], message: issue.message })),
   );
@@ -109,13 +180,39 @@ export function fieldSlotInputInvalid(moduleId: string, issues: readonly { reado
  */
 const SLOT_WRITE_PERMISSIONS: unique symbol = Symbol('fieldSlotHook.writePermissions');
 
-export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): CommandHookEntry[] {
+export function fieldSlotHook<S extends z.ZodType, F extends FieldSetDeclaration = FieldSetDeclaration>(
+  spec: FieldSlotHookSpec<S, F>,
+): CommandHookEntry[] {
   if (!spec.schema.safeParse({}).success) throw new FieldSlotValueRequiredError(spec.id);
+  for (const { action, reason } of spec.projects?.unprojected ?? []) {
+    if (typeof reason !== 'string' || reason.trim().length === 0) {
+      throw new Error(
+        `[forms] fieldSlotHook '${spec.id}': unprojected '${action}' has no reason. ` +
+          'Say why this writer of the projected key is left unprojected: the divergence report shows it (D-300.80).',
+      );
+    }
+  }
+  // One declaration, the same object on every entry: the hook registry
+  // collects one record per `fieldSlotHook` call (issue #2080).
+  const slotProjection: SlotProjectionDeclaration | undefined =
+    spec.projects === undefined
+      ? undefined
+      : Object.freeze({
+          hookId: spec.id,
+          on: Object.freeze(spec.on.map((ref) => ref.action)),
+          schema: spec.schema as SlotProjectionDeclaration['schema'],
+          fieldSet: spec.projects.fieldSet,
+          mismatchCode: spec.projects.mismatchCode,
+          entries: Object.freeze(spec.projects.entries.map((entry) => Object.freeze({ ...entry }) as unknown as SlotProjectionDeclaration['entries'][number])),
+          ...(spec.projects.unprojected === undefined
+            ? {}
+            : { unprojected: Object.freeze(spec.projects.unprojected.map((writer) => Object.freeze({ action: writer.action, reason: writer.reason }))) }),
+        });
   const handler = async (ctx: CommandHookContext<unknown>): Promise<void> => {
     if (ctx.extension === undefined) return;
     const moduleId = ctx.module.id;
     const parsed = spec.schema.safeParse(ctx.extension);
-    if (!parsed.success) throw invalid(moduleId, parsed.error.issues);
+    if (!parsed.success) throw slotInputInvalid(moduleId, parsed.error.issues);
     const changed = await spec.write(ctx, parsed.data as z.infer<S>);
     const forbidden: FieldWriteForbiddenDetail[] = [];
     for (const key of [...new Set(changed)].sort()) {
@@ -135,6 +232,7 @@ export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): 
       on: ref,
       phase: 'beforeCommit',
       handler,
+      ...(slotProjection === undefined ? {} : { slotProjection }),
     };
     // Issue #2099: what `ctx.commandHooks` forwards to the form registry. Set
     // without `writePermissions` too (as `{}`): the seal needs every action a
