@@ -45,8 +45,13 @@ import { hookableAction } from './command-hooks.js';
  *    audit action is `order.place`.
  *
  * **More origins may be added** (the type is additive-only). A hook must not
- * assume this list is complete: it treats an origin it does not know as it
- * treats the one closest to it, or lets it pass.
+ * assume this list is complete: it treats an origin it does not know as an
+ * `integration` — platform code placing the order — which is the safe reading,
+ * since no buyer, impersonating administrator or API key is vouched for by it
+ * (`specs/conventions/contract-surface.md` § *Closed sets a consumer reads*,
+ * owner ruling D-302).
+ *
+ * @extensible unknown values: treat it as integration.
  */
 export type OrderPlaceOrigin = 'storefront' | 'on_behalf' | 'api_key' | 'integration';
 

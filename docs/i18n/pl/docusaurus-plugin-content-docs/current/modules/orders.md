@@ -1183,7 +1183,9 @@ Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system
 którego działa zadanie, nigdy klient.
 
 Mogą dojść kolejne wartości `origin`. Zaczep nie może zakładać, że ta lista jest pełna: wartość,
-której nie zna, powinien traktować jak najbliższą znaną albo ją przepuścić.
+której nie zna, traktuje jak `integration` — zamówienie złożone przez kod platformy. Typ ma znacznik
+`@extensible unknown values: treat it as integration.`, więc nowa wartość jest dodaniem, a nie
+zmianą łamiącą kontrakt (`specs/conventions/contract-surface.md`, orzeczenie D-302).
 
 **`beforeCommit` działa w transakcji składania zamówienia, na końcu.** Do tej chwili zapisane są już
 zamówienie i jego pozycje, alokacja stanów, rezerwacja kredytu, wiersze wykorzystania promocji,
