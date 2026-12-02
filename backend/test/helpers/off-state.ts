@@ -89,10 +89,17 @@ export async function withModuleOff<T>(
     );
   }
 
+  // Every other module keeps the operator axis it had (#2118): the seam resets
+  // activation for whatever `deactivated` does not name, so a flip that passed
+  // only `moduleId` switched every deactivated fixture back on, and a response
+  // that depends on other modules' presence (`behaviourModules`) then measured
+  // that side effect rather than this module's absence.
+  const wasDeactivated = baseline.filter((id) => registryCache.activationValue(id) === false);
+  const deactivated = wasDeactivated.filter((id) => id !== moduleId);
   if (axis === 'deactivated') {
-    registryCache.__setEnabledForTesting(baseline, { deactivated: [moduleId] });
+    registryCache.__setEnabledForTesting(baseline, { deactivated: [...deactivated, moduleId] });
   } else {
-    registryCache.__setEnabledForTesting(baseline.filter((id) => id !== moduleId));
+    registryCache.__setEnabledForTesting(baseline.filter((id) => id !== moduleId), { deactivated });
   }
 
   try {
@@ -112,7 +119,7 @@ export async function withModuleOff<T>(
     }
     return await body();
   } finally {
-    registryCache.__setEnabledForTesting(baseline);
+    registryCache.__setEnabledForTesting(baseline, { deactivated: wasDeactivated });
   }
 }
 
