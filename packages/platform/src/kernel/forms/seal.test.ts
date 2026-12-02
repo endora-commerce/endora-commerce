@@ -746,7 +746,7 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
   });
 });
 
-describe('sealForms — slot write permissions (#2099, D-300.80, field-slots.md §4)', () => {
+describe('sealForms — slot write permissions (#2099, D-300.91, field-slots.md §4)', () => {
   const PERMISSIONS = { widgets: ['widgets:secret', 'widgets:code'], acme: ['acme:code'], acme_two: ['acme_two:code'] };
   const slot = (moduleId: string, actions: readonly string[], writePermissions: Record<string, string>) => ({ moduleId, actions, writePermissions });
 

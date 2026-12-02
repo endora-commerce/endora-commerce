@@ -4,7 +4,7 @@ import { FormRegistry } from './registry.js';
 import type { FormDeclarationsInput } from './seal.js';
 
 /**
- * Issue #2099 (`specs/193-admin-form-extensions/` D-300.80,
+ * Issue #2099 (`specs/193-admin-form-extensions/` D-300.91,
  * `contracts/field-overrides.md` §2): the effective forms serve each slot's
  * write permission — the code its module's `fieldSlotHook({ writePermissions })`
  * names — as `forms[].slotPermissions`, the one source the admin kit renders a
@@ -66,7 +66,7 @@ function registry(options: { present?: (moduleId: string) => boolean; slots?: bo
 const slotPermissionsOf = async (forms: FormRegistry, formId: string) =>
   (await forms.effectiveForms()).response.forms.find((form) => form.id === formId)?.slotPermissions;
 
-describe('effective forms — slotPermissions (#2099, D-300.80)', () => {
+describe('effective forms — slotPermissions (#2099, D-300.91)', () => {
   it('serves every form of the field set its hooked writers write, sorted by wire key', async () => {
     const forms = registry();
     const expected = [

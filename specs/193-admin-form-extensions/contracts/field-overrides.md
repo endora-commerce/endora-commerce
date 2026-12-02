@@ -100,13 +100,13 @@ export const EffectiveFormsResponseSchema = z.object({
     id: z.string(), fieldSet: z.string(), fields: z.array(EffectiveFieldSchema),
     /** Absent: no operator row on a slot of this form. */
     slots: z.array(EffectiveSlotOverrideSchema).optional(),
-    /** Issue #2099, D-300.80. Absent: no slot of this form has a write permission. */
+    /** Issue #2099, D-300.91. Absent: no slot of this form has a write permission. */
     slotPermissions: z.array(z.object({ key: z.string() /* '<moduleId>.<localKey>' */, writePermission: z.string() })).optional(),
   })),
 });
 ```
 
-- **Slot write permissions (issue #2099, D-300.80).** `slotPermissions` lists, per slot wire key,
+- **Slot write permissions (issue #2099, D-300.91).** `slotPermissions` lists, per slot wire key,
   the code its module's `fieldSlotHook({ writePermissions })` names (`field-slots.md` §4): the one
   write permission of a slot field, which the server enforces. The admin renders a slot read-only
   exactly when this list names a code for its key that the session lacks, and never from the slot
@@ -173,7 +173,7 @@ field and remedy:
 | `control-type-mismatch`, `unknown-control`, `format-without-validator` | input-controls.md §2 |
 | `condition-foreign-field` | condition names a field outside field-rules.md §3's scope |
 | `unknown-permission` | `writePermission` outside the vocabulary |
-| `slot-write-permission-conflict`, `undeclared-slot-write-permission`, `partial-slot-write-permission` | a `fieldSlotHook`'s `writePermissions`, forwarded by `ctx.commandHooks`: one key given two codes, a code neither the module nor its dependency closure declares, or a key guarded on some of the actions the module's slot hooks cover for the field set and not on others (field-slots.md §4, issue #2099, D-300.80) |
+| `slot-write-permission-conflict`, `undeclared-slot-write-permission`, `partial-slot-write-permission` | a `fieldSlotHook`'s `writePermissions`, forwarded by `ctx.commandHooks`: one key given two codes, a code neither the module nor its dependency closure declares, or a key guarded on some of the actions the module's slot hooks cover for the field set and not on others (field-slots.md §4, issue #2099, D-300.91) |
 | `foreign-override` | origin `core` overriding another module's field set |
 | `override-owner-not-a-dependency` | declaring module does not depend on the field set's owner |
 | `PackageFormOverrideNotGrantedError` | origin `package`, no grant for that field set (D-300.2) |

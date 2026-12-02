@@ -244,7 +244,7 @@ export function computeEffectiveForms(
     const set = sealed.fieldSets.get(form.fieldSet)!;
     if (!isPresent(set.ownerModuleId) || !isPresent(form.moduleId)) continue;
     const slots = formSlots(set, form, isPresent, operatorRows);
-    // Issue #2099 (D-300.80): the codes the slot modules' `fieldSlotHook`s
+    // Issue #2099 (D-300.91): the codes the slot modules' `fieldSlotHook`s
     // enforce, the one source the admin renders a slot read-only from; an off
     // module's are not served. Sealed in (module id, key) order.
     const slotPermissions = (sealed.slotWritePermissions.get(set.id) ?? [])

@@ -1440,7 +1440,7 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
           (entry) => ({ id: entry.id, on: entry.on, phase: entry.phase, handler: entry.handler }) as CommandHookEntry,
         ),
       );
-      // Issue #2099 (D-300.80): a `fieldSlotHook`'s `writePermissions`, which
+      // Issue #2099 (D-300.91): a `fieldSlotHook`'s `writePermissions`, which
       // the rebuild above drops, go to the form registry — judged at the seal,
       // served to the admin as `slotPermissions`. A slot hook naming none is
       // forwarded too, as `{}`, so the seal sees every action a key's module

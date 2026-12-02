@@ -22,8 +22,8 @@ export const AdminFieldContributionSchema = z.object({
   labelKey: translationKey,                     // contributor's own bundle
   helpKey: translationKey.optional(),
   requiredPermission: PermissionRequirementSchema.optional(),   // render gate
-  writePermission: z.string().optional(),       // @deprecated, ignored (#2099, D-300.80): see below
-  readPermission: z.string().optional(),        // @deprecated, ignored (#2099, D-300.80): see below
+  writePermission: z.string().optional(),       // @deprecated, ignored (#2099, D-300.91): see below
+  readPermission: z.string().optional(),        // @deprecated, ignored (#2099, D-300.91): see below
   /** Shown only when true; same vocabulary as overrides (field-rules.md §3). */
   visibleWhen: FieldConditionSchema.optional(),
 });
@@ -35,7 +35,7 @@ export interface AdminFieldContribution extends z.infer<typeof AdminFieldContrib
 
 `anchor.field` may name a core key of the set (or a live alias, warned) or `<ownModuleId>.<key>`.
 
-**A slot's permissions are the server's, never the contribution's (issue #2099, D-300.80).** The
+**A slot's permissions are the server's, never the contribution's (issue #2099, D-300.91).** The
 contribution's `writePermission` and `readPermission` are deprecated since 0.114.0 and ignored; they
 still parse, and `check:admin-forms` warns `deprecated-slot-permission` (§6). Removal follows
 `specs/conventions/contract-surface.md`.
@@ -99,7 +99,7 @@ const declared = useDeclaredForm({
 - The provider reads the effective overrides (`field-overrides.md` §2) and the slot contributions,
   filtered by presence and `requiredPermission`, and, in edit mode, by the served `extensions` key
   (below), and computes the layout (§5).
-- **Rendered in edit mode when the host read serves the module's key (issue #2099, D-300.80;
+- **Rendered in edit mode when the host read serves the module's key (issue #2099, D-300.91;
   replaces #2078's contribution `readPermission`).** On an edit form a slot renders only when the
   host read's `extensions` holds its module's key, as an object or `null`. An absent key means the
   module is not served there (§4): not opted into `adminReads`, off, or guarded by an `adminReads`
@@ -180,7 +180,7 @@ saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
     this field" and closes nothing.
   - A `409` keeps the draft (the host's draft handling) and reloads the value.
 - **Edit permission.** `canEdit` is false when the host is read-only or the operator lacks the
-  code the effective forms serve for the slot in `slotPermissions` (FR-061, D-300.80).
+  code the effective forms serve for the slot in `slotPermissions` (FR-061, D-300.91).
 - **No unsaved guard.** As with every fact in `specs/158-crm-opportunity-inline-editing/`, an open
   draft does not block navigation.
 
@@ -260,7 +260,7 @@ export function fieldSlotHook<S extends z.ZodType>(spec: {
   `403 FIELD_WRITE_FORBIDDEN` (same resolution as `field-rules.md` §5). `write` returns the changed
   field names, which the helper passes to `noteAuditChanges`.
 
-  **`writePermissions` is the slot's one write permission (D-300.80).** The platform serves it to
+  **`writePermissions` is the slot's one write permission (D-300.91).** The platform serves it to
   the admin as the effective forms' `slotPermissions` (`field-overrides.md` §2), which is what the
   kit renders read-only from; the contribution's `writePermission` is deprecated and ignored (§1).
   - **How it reaches the form registry.** Each entry `fieldSlotHook` returns carries its
@@ -332,7 +332,7 @@ empty or short read. Findings:
 | --- | --- |
 | `unknown-field-set`, `unknown-form`, `unknown-anchor`, `foreign-slot-anchor`, `position-anchor-mismatch`, `duplicate-slot-key`, `slot-owner-not-a-dependency`, `undeclared-form`, `unrendered-form`, `control-without-declaration`, `declaration-without-control` | refusal |
 | `required-not-fillable` (a field effectively required on a create form, made `readOnly` there by an override, with no `fieldBehaviours` entry of the same module targeting it on that form; D-300.12) | refusal |
-| `ambiguous-slot-order`, `deprecated-anchor`, `deprecated-slot-permission` (a contribution that still sets `writePermission` or `readPermission`; D-300.80) | warning |
+| `ambiguous-slot-order`, `deprecated-anchor`, `deprecated-slot-permission` (a contribution that still sets `writePermission` or `readPermission`; D-300.91) | warning |
 
 How the codes read (D-300.15):
 
@@ -348,7 +348,7 @@ How the codes read (D-300.15):
   disjoint forms two contributions are legitimate, for example a different anchor on a create form
   and an edit form. They must still agree on `type`, because they are one wire key and one hook
   schema, and otherwise the finding fires. Their write permission is not compared: it is the hook's
-  one `writePermissions` map, which the contribution no longer states (D-300.80). Until issue #2099
+  one `writePermissions` map, which the contribution no longer states (D-300.91). Until issue #2099
   the two had to agree on the deprecated contribution `writePermission` too.
 - `deprecated-slot-permission` fires once per slot contribution that sets the deprecated
   `writePermission` or `readPermission`, whatever its value reads as, and names each property. The

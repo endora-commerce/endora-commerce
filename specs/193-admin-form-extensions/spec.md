@@ -629,7 +629,7 @@ alternatives are in R-31.
   `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
   recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
   configured, before it opens, so nothing can be recorded later and "none" is true there.
-- **D-300.80** *(owner ruling, 2026-12-01, issue #2099, option (b))*: A slot field has one write
+- **D-300.91** *(owner ruling, 2026-12-01, issue #2099, option (b))*: A slot field has one write
   permission and one read permission, and both are the server's. The write permission is the code
   the slot module's `fieldSlotHook({ writePermissions })` names for the key; the platform serves it
   to the admin as the effective forms' `forms[].slotPermissions`, and the kit renders the slot
@@ -647,7 +647,8 @@ alternatives are in R-31.
   the hook's map, was rejected: it would keep two declarations of one fact. Two behaviour changes
   follow and are in the 0.114.0 upgrade notes: a contribution code the hook does not enforce no
   longer greys a field out, and in edit mode a slot whose module the host read does not serve is no
-  longer shown. *(D-300.70 to D-300.79 are taken by open branches of this feature.)*
+  longer shown. *(Numbered D-300.91 because D-300.80 and D-300.90 are taken by other branches of
+  this feature, #2121 and #2115.)*
 - **D-300.70** *(architect ruling, raised by WP-P5)*: A hidden product field renders no
   `product.editor.field.after` mount. The mount is the `note` of the field's `EditorField` (R-23),
   so the field takes it along when hidden, as `description` has done since WP-P2 and `categories`
@@ -1203,7 +1204,7 @@ they are, with the same props. The four PIM modules render their protection togg
   add one where the field accepts `writePermission`. Neither MAY remove one.
 - **FR-061**: The form MUST render a field read-only when the operator lacks its `writePermission`,
   as a mirror of FR-043. For a slot field that is the code the server enforces, served as
-  `slotPermissions`, and never one only the contribution names (D-300.80).
+  `slotPermissions`, and never one only the contribution names (D-300.91).
 - **FR-062**: `hidden`, `readOnly` and `visibleWhen` MUST be presentation. No API endpoint may read
   them to accept, refuse, filter or answer anything. Per-field read access control is out of scope.
 

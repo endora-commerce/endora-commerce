@@ -169,7 +169,7 @@ export interface SealedForms {
   readonly writersByAction: ReadonlyMap<string, readonly SealedWriter[]>;
   /**
    * Field set id → its slot keys' write permissions, in (module id, key)
-   * order (issue #2099, D-300.80). A field set no slot hook guards has no entry.
+   * order (issue #2099, D-300.91). A field set no slot hook guards has no entry.
    */
   readonly slotWritePermissions: ReadonlyMap<string, readonly SealedSlotWritePermission[]>;
   /** Control id → its declaring module (`null` for a platform control) and declaration. */
@@ -421,7 +421,7 @@ function assertWriterOwnedByDependency(
 }
 
 /**
- * The slot keys' write permissions, per field set (issue #2099, D-300.80,
+ * The slot keys' write permissions, per field set (issue #2099, D-300.91,
  * `field-slots.md` §4): each `fieldSlotHook`'s `writePermissions`, mapped
  * through the actions it is on to the field sets those writers write. A hook
  * on an action that writes no field set guards no form field and is not

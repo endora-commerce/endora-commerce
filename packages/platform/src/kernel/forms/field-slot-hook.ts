@@ -102,7 +102,7 @@ export function fieldSlotInputInvalid(moduleId: string, issues: readonly { reado
 
 /**
  * The `writePermissions` a {@link fieldSlotHook} entry carries, under a symbol
- * private to the platform (issue #2099, D-300.80): `ctx.commandHooks` hands it
+ * private to the platform (issue #2099, D-300.91): `ctx.commandHooks` hands it
  * to the form registry, which judges it at the seal and serves it to the admin
  * as the effective forms' `slotPermissions`. Not exported from any barrel, so
  * no published type changes; an entry built by hand carries none.
