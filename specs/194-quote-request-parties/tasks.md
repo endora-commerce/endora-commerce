@@ -694,6 +694,21 @@ Gate: T003 is done.
   - the contract and integration files of Phases 3 – 10.
 
   Record the commands and their results here.
+  - **Partly done (block 3, 2026-12-02).** Skipped, moved to the release gate by the coordinator:
+    the drift re-run and rebase, `pnpm -r run typecheck` / `lint`, `test:unit:fast` and the
+    full-directory contract and integration runs (ci-pg gate). Run here instead:
+    - `check:naming`, `check:language`, `check:module-boundary` (0 violations),
+      `check:custom-field-writes` (0 findings), `check:error-translations` (0 violations,
+      `unraisedStale=0`), `check:port-shape` (0), `check:docs-translations` (0 findings),
+      `check:module-docs` (0 findings), `check-release-intent` (0 violations);
+    - the error-code routing tests (`error-code-routing-equality`, `platform-error-code-block`,
+      `error-code-migration-progress`, `check-error-translations`): 200 passed;
+    - typecheck of `mod-quote-requests`, `mod-orders`, `contracts`, the backend tests, admin and
+      storefront: no errors; ESLint over every touched TS file: 0 errors;
+    - unit: `mod-quote-requests` `src/backend` 64 files / 962 tests, `contracts` 174 / 3443,
+      `mod-orders` `src/backend/services` 28 / 182;
+    - every contract and integration file this branch touched, one at a time on the final build:
+      39 files, all green (summary `tmp/194/t043.summary` plus the three Phase 9 – 10 files).
 
 **Verification**: T041's file and T043's list, all green.
 

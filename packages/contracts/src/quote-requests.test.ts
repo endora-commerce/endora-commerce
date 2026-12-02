@@ -503,11 +503,12 @@ describe('quote PDF — the remembered template and the choices (T020)', () => {
         },
       ],
     };
-    // Feature 159 added `groups` and each line's `groupId`/`position`, and
-    // issue #1904 each line's `productUrl`, defaulted so data built before
-    // them still parses.
+    // Feature 159 added `groups` and each line's `groupId`/`position`,
+    // issue #1904 each line's `productUrl`, and spec 194 (T035) `payer`,
+    // defaulted so data built before them still parses.
     expect(quoteRequestDocumentDataSchema.parse(JSON.parse(JSON.stringify(data)))).toEqual({
       ...data,
+      payer: null,
       groups: [],
       lines: data.lines.map((l) => ({ ...l, groupId: null, position: 0, productUrl: null })),
     });
@@ -1284,6 +1285,37 @@ describe('194 — quote request parties (contracts/admin-api.md §1–§6, §10)
     expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, contact: { ...PARTIES.contact, status: 'gone' } }).success).toBe(false);
     expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, contact: { ...PARTIES.contact, role: 'region' } }).success).toBe(false);
     expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, payerChangeable: 'always' }).success).toBe(false);
+  });
+
+  it('parties: a stored payer that is no longer a candidate is of kind stored (T034)', () => {
+    for (const kind of ['linked', 'root', 'self', 'stored']) {
+      expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, payer: { ...PARTIES.payer, kind } }).success, kind).toBe(true);
+    }
+    expect(quoteRequestPartiesSchema.safeParse({ ...PARTIES, payer: { ...PARTIES.payer, kind: 'other' } }).success).toBe(false);
+  });
+
+  it('the History names the parties a change replaced and set (T036)', () => {
+    const entry = {
+      id: ID(30),
+      eventIds: [ID(30)],
+      kind: 'parties_changed',
+      occurredAt: '2026-12-02T10:00:00.000Z',
+      actor: { kind: 'system' },
+      revisionNumber: 1,
+      note: null,
+      reason: null,
+      changes: null,
+      relatedQuoteRequestId: null,
+      orderId: null,
+      parties: [
+        { party: 'contact', before: { id: ID(12), name: 'Anna Nowak' }, after: { id: ID(13), name: null } },
+        { party: 'payer', before: null, after: { id: ID(20), name: 'Head office' } },
+      ],
+    };
+    expect(quoteRequestHistoryEntrySchema.parse(entry).parties).toHaveLength(2);
+    const { parties: _parties, ...withoutParties } = entry;
+    expect(quoteRequestHistoryEntrySchema.parse(withoutParties)).not.toHaveProperty('parties');
+    expect(quoteRequestHistoryEntrySchema.safeParse({ ...entry, parties: [{ party: 'region', before: null, after: null }] }).success).toBe(false);
   });
 
   it('the admin list row names the payer and the contact', () => {
