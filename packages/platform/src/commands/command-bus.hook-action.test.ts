@@ -4,7 +4,13 @@ import { hookableAction, type OutboxData } from '@endora-commerce/contracts';
 import { CommandBus } from './command-bus.js';
 import type { Command } from './command.js';
 import { CommandHookRegistry, type CommandHookCompositionInput } from './hooks/registry.js';
-import type { AfterCommitContext, CommandHookContext } from './hooks/types.js';
+import { UndeclaredBuyerSelfServiceActionError } from './hooks/errors.js';
+import type {
+  AfterCommitContext,
+  CommandHookContext,
+  FieldProjectionStepContext,
+  FieldRuleCheckContext,
+} from './hooks/types.js';
 import { CommandMiddlewareRegistry } from './middleware/registry.js';
 import type { CommandAdmissionMeta, CommandRunOutcome } from './middleware/types.js';
 import { CommandOutboxEntry } from './outbox/command-outbox-entry.entity.js';
@@ -38,13 +44,14 @@ const GADGET_PLACE = hookableAction<{ id: string; origin: string }, GadgetOutbox
   'afterCommit',
 ]);
 
-function composition(): CommandHookCompositionInput {
+function composition(options: { buyerSelfServiceActions?: readonly string[] } = {}): CommandHookCompositionInput {
   return {
     hookableActions: [
       { moduleId: 'gadgets', action: 'gadget.place', objectType: 'gadget', phases: ['beforeCommit', 'afterCommit'] },
     ],
     moduleDependencies: { gadgets: [], acme_erp: ['gadgets'] },
     commandHookOrder: {},
+    buyerSelfServiceActions: (options.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'gadgets', action })),
   };
 }
 
@@ -259,5 +266,57 @@ describe('CommandBus — Command.hookAction (issue #1887)', () => {
     expect(observed).toHaveLength(1);
     expect(observed[0]!.root.action).toBe('gadget.place_on_behalf');
     expect(observed[0]!.commands.map((entry) => entry.action)).toEqual(['gadget.place_on_behalf']);
+  });
+
+  it('admits buyerSelfService on the declared hook key, and refuses it when only the audit action is declared', async () => {
+    const allowed = makeHarness();
+    allowed.registry.seal(composition({ buyerSelfServiceActions: ['gadget.place'] }));
+    await run(() => allowed.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { buyerSelfService: true })));
+    expect(allowed.committedAudit.map((entry) => entry.action)).toEqual(['gadget.place_on_behalf']);
+
+    const refused = makeHarness();
+    refused.registry.seal(composition({ buyerSelfServiceActions: ['gadget.place_on_behalf'] }));
+    const err = await run(() => refused.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { buyerSelfService: true }))).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(UndeclaredBuyerSelfServiceActionError);
+    expect(err).toMatchObject({ action: 'gadget.place' });
+    expect(refused.committedAudit).toEqual([]);
+  });
+
+  it('looks the field-rule check up by the hook key and hands it the hook key', async () => {
+    const h = makeHarness();
+    h.registry.seal(composition());
+    const seen: FieldRuleCheckContext[] = [];
+    h.registry.useFieldRuleCheck({
+      fieldRuleCheck: (action) => (action === 'gadget.place' ? (ctx) => void seen.push(ctx) : undefined),
+    });
+
+    await run(() => h.bus.run(placeGadget('gadget.place_on_behalf')));
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ action: 'gadget.place', objectType: 'gadget', objectId: 'g-1' });
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual(['gadget.place_on_behalf']);
+  });
+
+  it('looks the projection step up by the hook key and hands it the hook key', async () => {
+    const h = makeHarness();
+    h.registry.seal(composition());
+    const derived: FieldProjectionStepContext[] = [];
+    h.registry.useFieldProjections({
+      fieldProjection: (action) =>
+        action === 'gadget.place'
+          ? {
+              derive: (ctx) => {
+                derived.push(ctx);
+                return undefined;
+              },
+            }
+          : undefined,
+    });
+
+    await run(() => h.bus.run(placeGadget('gadget.place_on_behalf')));
+
+    expect(derived.map((ctx) => ctx.action)).toEqual(['gadget.place']);
   });
 });
