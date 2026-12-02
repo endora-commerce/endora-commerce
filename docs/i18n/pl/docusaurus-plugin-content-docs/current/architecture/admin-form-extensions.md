@@ -103,11 +103,11 @@ ustawiono żadnej reguły), ekran działa tak jak wcześniej, a serwer nadal egz
 
 `backend/src/apps/example/modules/form_extension_fixture/` to moduł nakładkowy wdrożenia `example`,
 który używa każdego punktu rozszerzenia na formularzach organizacji, bez żadnej zmiany w module
-`organizations`:
+`organizations`, i nakłada jedną regułę na zestaw pól produktu, bez żadnej zmiany w `catalog`:
 
 | Plik | Co zawiera |
 | --- | --- |
-| `manifest.ts` | pięć nadpisań (identyfikator podatkowy przemianowany na *NIP*, z maską, `name` ograniczone do 80 znaków, e-maile potwierdzeń zamówień wymagane dla organizacji zwolnionej z VAT, `fulfilmentStrategy` ukryte na stronie organizacji, `vatStatus` zmienialne tylko z uprawnieniem `organizations:change-tax-id`), tabelę poboczną modułu, przełącznik aktywacji |
+| `manifest.ts` | sześć nadpisań (identyfikator podatkowy przemianowany na *NIP*, z maską, `name` ograniczone do 80 znaków, e-maile potwierdzeń zamówień wymagane dla organizacji zwolnionej z VAT, `fulfilmentStrategy` ukryte na stronie organizacji, `vatStatus` zmienialne tylko z uprawnieniem `organizations:change-tax-id`, `name` produktu ograniczone do 120 znaków w każdym zakresie), tabelę poboczną modułu, przełącznik aktywacji |
 | `backend.ts` | hook zapisu pól slotów z rzutowaniem wzorca zastąpienia, loader, który podaje wartości slotów formularzowi |
 | `hooks/profile.ts` | schemat slotu, zapis i odczyt zapisanej polityki, którego używa kontrola zgodności rzutowania |
 | `admin/index.tsx` | dwa pola slotów i jedno zachowanie |
@@ -115,10 +115,13 @@ który używa każdego punktu rozszerzenia na formularzach organizacji, bez żad
 | `i18n/en.json`, `i18n/pl.json` | etykiety i pomoc, które wskazują jego nadpisania i sloty |
 
 **Jest dostarczany wyłączony** (ustawienie `form_extension_fixture.enabled`): reguła wiąże każdy
-zapis swojego pola, więc włączony moduł odrzucałby długą nazwę organizacji w każdej instancji
-`example`. Jego testy, które możesz skopiować, są w `backend/test/integration/overlay/`:
-`form-extension-fixture-parity.test.ts` (każda reguła odrzuca tak samo w formularzu, w API panelu, w
-imporcie i w wywołaniu portu), `-off-state.test.ts` (po wyłączeniu odpowiedzi i wiersze audytu są
+zapis swojego pola, więc włączony moduł odrzucałby długą nazwę organizacji lub produktu w każdej
+instancji `example`. Jego testy, które możesz skopiować, są w `backend/test/integration/overlay/`:
+`form-extension-fixture-parity.test.ts` (każda reguła organizacji odrzuca tak samo w formularzu, w
+API panelu, w imporcie i w wywołaniu portu), `-product-parity.test.ts` (nazwa produktu odrzucana
+tak samo przez `product.update` w zakresie globalnym i przez zapis zakresowy w zakresie kanał ×
+język: w zapisie edytora produktu, w API panelu, w wierszu importu produktów i w porcie poleceń
+katalogu), `-off-state.test.ts` (po wyłączeniu odpowiedzi i wiersze audytu są
 bajt w bajt takie jak w rdzeniu), `-replacement.test.ts` i `-merge.test.ts`.
 
 Nie pokazuje podmiany kontrolki wejściowej: żadne pole organizacji dopuszczające `control` nie ma
@@ -293,6 +296,13 @@ zawężone do wybranych formularzy, i niesie wymagane `reason` dla raportu rozbi
       hidden: true,
       reason: 'Replaced on the Organization page by the dispatch policy, which projects onto it.',
     },
+    {
+      // A rule on a product field (T072): `product.update`, the scoped save and
+      // every other writer of a product name, at every scope.
+      target: 'product.name',
+      validation: { maxLength: FORM_EXTENSION_FIXTURE_PRODUCT_NAME_MAX },
+      reason: 'The ERP holds 120 characters of a product name, in every channel and language; a longer one would be cut on export.',
+    },
   ],
 ```
 
@@ -460,6 +470,12 @@ który ma pierwszeństwo, gdy zachodzą oba — z `details: [{ path, code, param
 jednym wpisie na pole, w języku żądania. `code` to jedna z wartości `FIELD_RULE_CODES`: `required`,
 `too_short`, `too_long`, `below_min`, `above_max`, `not_an_option`, `pattern` albo `format`.
 Odrzucone polecenie nic nie zapisuje, nie tworzy wpisu audytu i niczego nie kolejkuje.
+
+Wiersz importu produktów jest odrzucany tak samo i również wskazuje pole: `catalogBulkImportPort`
+zgłasza go jako błąd wiersza z `code: 'FIELD_RULE_VIOLATION'` i tymi samymi `details` (`path`,
+`code`, `params`), każdy z kolumną CSV (`column`), gdy ścieżce odpowiada jedna komórka wiersza. Nie
+jest to odrzucona komórka w `fieldErrors`: reguła odrzuca cały wiersz, więc nic z niego nie zostaje
+zapisane.
 
 Dla wartości edytora produktu przypisanych do zakresów reguły obowiązują w każdym zakresie, w którym
 wartość jest zapisywana, a zaostrzone `required` wiąże tylko wartość globalną, bo brak wartości

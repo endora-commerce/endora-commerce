@@ -25,6 +25,25 @@ export interface BulkImportRowError {
   reason: string;
   /** Feature 174 — a stable code for the row's refusal, so a client labels it without parsing `reason`. */
   code?: string;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.93 — present when a field rule refused the row
+   * (`code: 'FIELD_RULE_VIOLATION'`): the rule's `422 FIELD_RULE_VIOLATION` `details[]` entries
+   * (FR-042: `path`, `code`, `params`), each with the CSV `column` where a cell of the row maps to
+   * the path. The rule discarded the row's whole write, so it is a row error, never a `fieldErrors`
+   * entry. Additive.
+   */
+  details?: BulkImportRowErrorDetail[];
+}
+
+/** One entry of {@link BulkImportRowError.details} (D-300.93). */
+export interface BulkImportRowErrorDetail {
+  /** A core key, or `extensions.<moduleId>.<key>` for a slot. */
+  path: string;
+  /** A `FieldRuleCode`; typed as a string so the list stays additive. */
+  code: string;
+  params?: Record<string, unknown>;
+  /** The file column of the row's one cell that maps to `path`; absent when none or several do. */
+  column?: string;
 }
 
 /**
