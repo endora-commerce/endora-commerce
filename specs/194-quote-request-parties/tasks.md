@@ -439,7 +439,7 @@ Gate: T003 is done.
       opens, accepts and rejects a branch quote and gets `prepared`. After a contact change the
       previous contact gets 404 and no e-mail, unless they are the Organization administrator.
       The roll-up exception is asserted only as far as T003 found.
-- [ ] T031 [PA] FR-009b conversion owner (US1-22), following T003.
+- [x] T031 [PA] FR-009b conversion owner (US1-22), following T003.
   - **P2 = A**: `convertToOrder` seeds for `rfq.organizationId`, and placement vouches against
     the basket's Organization.
   - **Fallback B**: `RFQ_PARTY_CHANGE_NOT_ALLOWED` / `head_office_contact`.
@@ -456,6 +456,15 @@ Gate: T003 is done.
     branch still cannot change. Every other post-decision change stays refused (`status`).
     Tests: the exception passes; Approved branch→branch refused; Approved head office→another
     head-office account refused; Canceled/Expired refused. Record in `contracts/admin-api.md`.
+  - Done (block 2, Phase 7 part): `prepareCustomerBasket` refuses token
+    `head_office_contact_basket` (a token of its own, so the operator sentence differs from the
+    customer-facing `head_office_contact`); test in
+    `BT/integration/quote_requests/admin-prepare-customer-basket.test.ts` instead of
+    `head-office-contact.test.ts`, which arrives with T030. Contract §7a. The P7 = A rule is in
+    `party-rules.ts` (`headOfficeContactHandOver`, facts `storedContactInBranch` /
+    `contactInBranch`) with its unit tests; the Command, route and `prepared` record are T028/T029.
+    The customer-side refusal (`convertToOrder`, token `head_office_contact`) becomes reachable
+    only once T030 lets the contact read across the subtree, so it lands with T030.
   - Test in `head-office-contact.test.ts`.
 - [ ] T032 [P] [PA] Contact `status` and `deleted` Organizations in the DTOs (FR-010, FR-015;
   US1-28), with a serialisation test.

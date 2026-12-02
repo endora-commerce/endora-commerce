@@ -577,7 +577,7 @@ export const manifest = defineModuleManifest({
     { code: 'RFQ_PAYER_NOT_CANDIDATE', tokens: ['not_candidate', 'different_customer', 'stored_payer_valid', 'stale'] },
     {
       code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED',
-      tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact'],
+      tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
     },
     { code: 'RFQ_CHANNEL_MISMATCH' },
   ],

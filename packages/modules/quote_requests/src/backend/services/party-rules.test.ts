@@ -40,7 +40,14 @@ function row(overrides: Partial<PartyRow> = {}): PartyRow {
 }
 
 function facts(overrides: Partial<PartyChangeFacts> = {}): PartyChangeFacts {
-  return { candidates: [ROOT, BRANCH], branchOnChannel: true, contactEligibility: 'eligible', ...overrides };
+  return {
+    candidates: [ROOT, BRANCH],
+    branchOnChannel: true,
+    contactEligibility: 'eligible',
+    storedContactInBranch: true,
+    contactInBranch: true,
+    ...overrides,
+  };
 }
 
 function refusal(error: HttpError | null): { status: number; code: string; token: unknown } | null {
@@ -306,5 +313,55 @@ describe('payerFreezeRefusal and payerFreezes (research R-03; FR-011, FR-012, R3
     expect(payerFreezes(row({ sharedWithCustomer: true }))).toBe(true);
     expect(payerFreezes(row({ sharedWithCustomer: true, payerFixedAt: FIXED_AT }))).toBe(false);
     expect(payerFreezes(row({ sharedWithCustomer: false }))).toBe(false);
+  });
+});
+
+describe('partyChangeRefusal — an Approved quote’s head-office contact hands over (owner decision P7 = A)', () => {
+  const approved = row({ status: 'Approved', sharedWithCustomer: true, payerFixedAt: FIXED_AT });
+  const STATUS = { status: 409, code: ERROR_CODES.RFQ_PARTY_CHANGE_NOT_ALLOWED, token: 'status' };
+
+  it('a head-office contact outside the branch may move to an eligible branch member', () => {
+    expect(
+      partyChangeRefusal(approved, { customerAccountId: NEW_CONTACT }, facts({ storedContactInBranch: false, contactInBranch: true })),
+    ).toBeNull();
+    expect(partyChangeEvent(approved, { customerAccountId: NEW_CONTACT })).toBe('parties-changed');
+  });
+
+  it('refuses a branch member changed to another on an Approved quote', () => {
+    expect(refusal(partyChangeRefusal(approved, { customerAccountId: NEW_CONTACT }, facts()))).toEqual(STATUS);
+  });
+
+  it('refuses a head-office contact changed to another head-office account', () => {
+    expect(
+      refusal(
+        partyChangeRefusal(approved, { customerAccountId: NEW_CONTACT }, facts({ storedContactInBranch: false, contactInBranch: false })),
+      ),
+    ).toEqual(STATUS);
+  });
+
+  it('refuses a branch member who is not eligible, and any payer or branch change with it', () => {
+    const handOver = facts({ storedContactInBranch: false, contactInBranch: true });
+    expect(
+      refusal(partyChangeRefusal(approved, { customerAccountId: NEW_CONTACT }, { ...handOver, contactEligibility: 'blocked' })),
+    ).toEqual(STATUS);
+    expect(refusal(partyChangeRefusal(approved, { customerAccountId: NEW_CONTACT, payerOrganizationId: BRANCH }, handOver))).toEqual(STATUS);
+    expect(refusal(partyChangeRefusal(approved, { customerAccountId: NEW_CONTACT, organizationId: OTHER_BRANCH }, handOver))).toEqual(
+      STATUS,
+    );
+  });
+
+  it('refuses the hand-over on a Canceled or Expired quote', () => {
+    for (const status of ['Canceled', 'Expired'] as const) {
+      expect(
+        refusal(
+          partyChangeRefusal(
+            row({ status, sharedWithCustomer: true }),
+            { customerAccountId: NEW_CONTACT },
+            facts({ storedContactInBranch: false, contactInBranch: true }),
+          ),
+        ),
+        status,
+      ).toEqual(STATUS);
+    }
   });
 });

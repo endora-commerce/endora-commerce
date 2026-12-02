@@ -240,7 +240,8 @@ export const ERROR_CODES = {
   RFQ_PAYER_NOT_CANDIDATE: 'RFQ_PAYER_NOT_CANDIDATE',
   /**
    * 409 — the quote's parties may not change now: `details.code` is `status`,
-   * `shared`, `payer_fixed`, `channel` or `head_office_contact`.
+   * `shared`, `payer_fixed`, `channel`, `head_office_contact` (a customer's
+   * conversion) or `head_office_contact_basket` (the operator's basket).
    */
   RFQ_PARTY_CHANGE_NOT_ALLOWED: 'RFQ_PARTY_CHANGE_NOT_ALLOWED',
   /**

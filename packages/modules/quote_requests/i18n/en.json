@@ -40,6 +40,7 @@
   "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.payer_fixed": "The payer of this quote is fixed and can no longer be changed. A different payer needs a new quote.",
   "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.channel": "This branch does not buy on the quote's sales channel. Choose another branch.",
   "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact": "This quote belongs to a branch, so a user of that branch or your sales representative turns it into an order.",
+  "errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact_basket": "The customer's basket needs a user of the quote's branch, and the contact is a head-office account. Change the contact to a branch account first, or let the branch order itself.",
   "errors.RFQ_CHANNEL_MISMATCH": "This quote was prepared for the store {salesChannelName}, which has no online shop to order it in. Ask your sales representative to place the order.",
   "nav.quoteRequests.label": "Quote requests",
   "negotiation.title": "Price negotiation on quote requests",

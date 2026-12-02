@@ -37,6 +37,10 @@ export interface PartyChangeFacts {
   readonly branchOnChannel: boolean;
   /** `recipientEligibility` of the contact after the change, against the branch after the change. */
   readonly contactEligibility: RecipientEligibility;
+  /** Whether the stored contact is an account of the quote's branch itself (P7 = A). */
+  readonly storedContactInBranch: boolean;
+  /** Whether the contact after the change is an account of the branch after the change (P7 = A). */
+  readonly contactInBranch: boolean;
 }
 
 /**
@@ -81,11 +85,30 @@ function notCandidate(
 }
 
 /**
+ * Owner decision P7 = A (2026-12-02; contracts/admin-api.md §3): on an `Approved` quote whose
+ * contact is a head-office account outside the branch, the contact alone may move to an eligible
+ * account of the branch, so the operator can prepare the basket under FR-009b fallback B. Payer
+ * and branch stay; every other change after the customer's decision stays refused.
+ */
+function headOfficeContactHandOver(row: PartyRow, effective: EffectiveChange, facts: PartyChangeFacts): boolean {
+  return (
+    row.status === 'Approved' &&
+    effective.contact &&
+    !effective.branch &&
+    !effective.payer &&
+    !facts.storedContactInBranch &&
+    facts.contactInBranch &&
+    facts.contactEligibility === 'eligible'
+  );
+}
+
+/**
  * The refusal for a `change_parties` body, or `null` when it may be written.
  * In order (research R-06):
  *
  * 1. **Status** — only `Pending` and `Created from admin`; a write that only
- *    fills an empty payer is allowed in any status (FR-013).
+ *    fills an empty payer is allowed in any status (FR-013), and an `Approved`
+ *    quote's head-office contact may hand over to a branch member (P7 = A).
  * 2. **Branch** — only while unshared (I-6), onto a branch assigned to the
  *    quote's channel, whose candidates include the stored payer (FR-009).
  * 3. **Payer** — an empty payer takes any current candidate, once (I-3); a
@@ -104,7 +127,7 @@ export function partyChangeRefusal(row: PartyRow, change: PartyChange, facts: Pa
   const effective = effectiveChange(row, change);
   if (!effective.branch && !effective.payer && !effective.contact) return null;
 
-  if (!effective.fillOnly && !PARTY_CHANGE_STATUSES.has(row.status)) {
+  if (!effective.fillOnly && !PARTY_CHANGE_STATUSES.has(row.status) && !headOfficeContactHandOver(row, effective, facts)) {
     return notAllowed('status', 'Quote Request parties cannot change in its current state.');
   }
 

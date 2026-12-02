@@ -121,6 +121,16 @@ Only reachable Organizations are listed, each with its root's name and tax ID.
   response, a `prepared` notification for the new contact and none for the previous one;
 - an audit entry from the bus.
 
+**Exception P7 = A** (owner decision 2026-12-02, built with T028): on an **`Approved`** quote whose
+current contact is a head-office account that is **not a member of the branch**, the contact may
+change to an **eligible member of the branch** (`recipientEligibility` = `eligible`, account of
+the branch itself). It is how the operator prepares the basket under fallback B (§7a). The
+change writes `parties-changed` (the customer projection shows a contact change without names),
+records `prepared` for the new contact, and leaves the quote `Approved`. Payer and branch still
+cannot change. Any other change after the customer's decision stays refused (`status`): a
+branch-member contact changed on an `Approved` quote, a head-office contact changed to another
+head-office account, and any change on `Canceled`, `Expired` or `Completed`.
+
 ## 3a. Cross-module command port: `quoteRequestCommandPort.create` (FR-016, PQ-2 = B)
 
 The input is `AdminCreateQuoteRequest`, so it gains the same optional `payerOrganizationId`.
@@ -128,9 +138,10 @@ The input is `AdminCreateQuoteRequest`, so it gains the same optional `payerOrga
 - **Difference from the route**: with several active links and no payer named, the draft is
   created with `payerOrganizationId: null` (`422 RFQ_PAYER_REQUIRED` is not raised). Sharing it
   is then refused until a payer is picked (§4).
-- **How the Command knows its caller**: `AggregateCommandOptions` carries it. The port sets it,
-  the route does not. The port's doc comment in `packages/contracts/src/quote-requests.ts` says
-  so.
+- **How the Command knows its caller**: as built (Phase 6), the port sets `allowEmptyPayer: true`
+  on the Command's input (`makeCreateOnBehalfCommand`), not on the public
+  `AggregateCommandOptions`; the route never sets it. The port's doc comment in
+  `packages/contracts/src/quote-requests.ts` describes the behaviour.
 
 ## 4. Share and first response: refusals added
 
@@ -174,6 +185,15 @@ Saved views store them (`quote-request-list-saved-view`). The summary gains
   orders cannot serve a roll-up login for a subtree Organization: a head-office contact who is
   not a member of the branch is refused conversion (`409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, token
   `head_office_contact`). The branch's user or the operator converts instead.
+
+## 7a. Admin basket: `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket`
+
+**Fallback B** (owner decision T031, 2026-12-02): when the quote's contact is a head-office
+account that is not a member of the quote's branch, the route refuses
+`409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, token `head_office_contact_basket`, and prepares nothing.
+The operator-facing sentence (en, pl) says the basket needs a branch user: change the contact to
+a branch account first (§3, exception P7 = A), or the branch orders itself. The route is not
+widened: there is no option to name another branch member.
 
 ## 8. Orders: placement guard
 

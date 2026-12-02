@@ -6,6 +6,8 @@ import {
 } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+import { CustomerAccount } from '../../helpers/package-entities.js';
+import { makeOrganization } from '../related_payers/fixtures.js';
 
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -119,5 +121,37 @@ describe('admin — prepare the customer’s basket from an approved Quote Reque
 
     expect(res.statusCode, res.body).toBe(409);
     expect((res.json() as { error: { code: string } }).error.code).toBe('RFQ_NOT_QUOTED');
+  });
+
+  // `specs/194-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02).
+  it('refuses a head-office contact who is not a member of the branch, preparing nothing', async () => {
+    const id = await approved();
+    const head = await makeOrganization(h.em(), '194 basket head office');
+    const em = h.em();
+    const contact = em.create(CustomerAccount, {
+      organizationId: head,
+      email: `194-basket-${id.slice(0, 8)}@prepare-basket.example`,
+      passwordHash: 'x',
+      firstName: '194',
+      lastName: 'head office',
+      subtreeRollupEnabled: true,
+    });
+    await em.persist(contact).flush();
+    await h.em().getConnection().execute(`update "quote_requests" set "customer_account_id" = ? where "id" = ?`, [contact.id, id]);
+
+    const res = await prepare(id);
+
+    expect(res.statusCode, res.body).toBe(409);
+    expect((res.json() as { error: { code: string; details?: { code?: string } } }).error).toMatchObject({
+      code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED',
+      details: { code: 'head_office_contact_basket' },
+    });
+    const audits = await h
+      .em()
+      .execute<Array<{ n: number }>>(
+        `select count(*)::int as "n" from "audit_log_entries" where "object_id" = ? and "action" = 'quote_request.prepare_customer_basket'`,
+        [id],
+      );
+    expect(audits[0]!.n).toBe(0);
   });
 });

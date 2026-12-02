@@ -775,6 +775,19 @@ export class RfqAdminService {
   ): Promise<{ cartId: string; customerAccountId: string; itemCount: number }> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
+    // `specs/194-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02) — a
+    // basket belongs to a member of the quote's branch: a head-office contact who is not one is
+    // refused, and the operator changes the contact to a branch account first, or the branch
+    // orders itself. There is no option to name another branch member here.
+    const contact = await this.deps.customerAccounts.findById(rfq.customerAccountId);
+    if (contact !== null && contact.organizationId !== rfq.organizationId) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.RFQ_PARTY_CHANGE_NOT_ALLOWED,
+        "The quote's contact is not a member of its branch, so no basket is prepared for them.",
+        { code: 'head_office_contact_basket' },
+      );
+    }
     const owner = {
       customerAccountId: rfq.customerAccountId,
       organizationId: rfq.organizationId,
