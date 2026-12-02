@@ -7,7 +7,7 @@ import {
   type FieldOverride,
   type ModuleOrigin,
 } from '@endora-commerce/contracts';
-import { FIELD_CONDITION_VECTORS } from '@endora-commerce/contracts/admin-forms.vectors';
+import { FIELD_CONDITION_VECTORS, REQUIRED_WHEN_CONTRIBUTION_VECTORS } from '@endora-commerce/contracts/admin-forms.vectors';
 import type { CommandActor } from '../../commands/command.js';
 import { HttpError } from '../../http/error-envelope.js';
 import type { AdminPermissionChecker } from '../ports/require-admin.js';
@@ -226,6 +226,39 @@ describe('fieldRuleCheckFor — merging, conditions, presence (193 T020)', () =>
         () => true,
       );
       expect(outcome, vector.name).toBe(vector.expected);
+    }
+  });
+
+  it('holds each requiredWhen contribution on its own changed fields, over the shared vectors (#2129, D-300.94)', async () => {
+    for (const vector of REQUIRED_WHEN_CONTRIBUTION_VECTORS) {
+      const keys = [...new Set([vector.target, ...Object.keys(vector.before), ...Object.keys(vector.after)])];
+      const set = defineFieldSet({
+        id: 'contact',
+        ownerModuleId: 'contacts',
+        fields: keys.map((key) => ({ key, type: 'string' as const, required: false, accepts: key === vector.target ? ['requiredWhen' as const] : [] })),
+      });
+      const on = hookableAction<FieldProjection>('contact.update', 'contact', ['beforeCommit']);
+      const modules = [...new Set(vector.contributions.map((contribution) => contribution.moduleId))];
+      const model = sealForms({
+        fieldSets: [{ moduleId: 'contacts', set }],
+        adminForms: [],
+        formOverrides: vector.contributions.map(({ moduleId, requiredWhen }) => ({ moduleId, override: { target: `contact.${vector.target}`, requiredWhen, reason: 'Because.' } as FieldOverride })),
+        inputControls: [],
+        hookableActions: [{ moduleId: 'contacts', action: 'contact.update', objectType: 'contact', phases: ['beforeCommit'] }],
+        moduleDependencies: { contacts: [], ...Object.fromEntries(modules.map((id) => [id, ['contacts']])) },
+        permissionCodes: [],
+        origins: { contacts: 'core', ...Object.fromEntries(modules.map((id) => [id, 'deployment' as const])) },
+        installedPackageNames: {},
+        writers: [{ moduleId: 'contacts', set, writers: [{ on, mode: 'update', writes: keys, project: (data) => data as FieldProjection }] }],
+        formats: [],
+      });
+      const check = fieldRuleCheckFor(model.writersByAction.get('contact.update')!, { isPresent: () => true, permissionChecker: () => undefined, validateFormat: () => true })!;
+      const projection: FieldProjection = { before: vector.before, after: vector.after };
+      const refused = await Promise.resolve(check({ action: 'contact.update', objectType: 'contact', objectId: 'c', data: projection, actor: admin, buyerSelfService: false })).then(
+        () => false,
+        (error: unknown) => error instanceof HttpError && detailsOf(error).some((detail) => detail.path === vector.target && detail.code === 'required'),
+      );
+      expect(refused, vector.name).toBe(vector.required);
     }
   });
 

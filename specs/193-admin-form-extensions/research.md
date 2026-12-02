@@ -3434,3 +3434,50 @@ keys have no rule here; their write permission is per form (D-300.91).
   on save, as an error naming a field the dialog let them edit. The gap was documented on the
   organizations module page under #2105. Closing it costs one optional response key, computed with
   code that already exists.
+
+## R-38: Each `requiredWhen` contribution served and held on its own (D-300.94, architect ruling, 2026-12-02)
+
+Issue #2129, raised in the review of #2127. It changes no owner answer. D-300.93 and R-37 are taken
+by the open #2154.
+
+**Measured.** The server's field-rule check holds each module's `requiredWhen` on its own changed
+fields (`field-rule-check.ts`, D-300.11, FR-045): a contribution is held when the write touched the
+field or changed a field that contribution reads, and the field is required when any held one is
+true. The effective forms served one contribution as declared and several as one
+`{ any: [c1, c2] }`, and the admin kit held that whole condition as soon as any of its leaves
+changed. With two modules on `lastName`, c1 reading `firstName` and c2 reading `email`, an edit that
+changes only `firstName` while c1 is false and c2 is true was accepted by the server and blocked by
+the client, on a record whose `lastName` was stored empty. From the served shape the kit could not
+do better: a combined `{ any }` is indistinguishable from one module's own top-level `any`, which
+the server holds as one condition.
+
+The combination also broke the condition caps: wrapping two contributions adds a level and sums
+their leaves, so two depth-4 contributions, or two of 9 and 8 leaves, make a combined condition
+`FieldConditionSchema` refuses. On master that did not reach the endpoint: composition refused such
+a pair at boot as `override-conflict` (`seal.ts`), so a deployment whose two modules were each
+within the caps did not start. With the contributions served apart, that refusal is lifted.
+
+**Decision.** Option (a) of the issue, exact. `EffectiveFieldSchema` gains
+`requiredWhenConditions`, every present module's `requiredWhen`, one per contribution, in module
+order, each as declared and without de-duplication, and `EffectiveFieldRuleSchema` picks it, so
+`fieldSets[].fields` carries it too. The combined `requiredWhen` stays one release, deprecated since
+0.114.0, served as before and left out only when the combination breaks the caps. The kit reads the
+list, falling back to the combined key as one condition, as it does for `patterns`; it holds each
+condition whose own leaves changed, or all of them when the field was touched, and requires the
+field when any held one is true. `isEffectivelyRequired` is true when any condition is. A D-300.90
+surface applies "every leaf is a held key" to each condition on its own. The shared vectors
+(`REQUIRED_WHEN_CONTRIBUTION_VECTORS`) pin the two-module case, a single module's top-level `any`,
+and two contributions that only fit the caps apart, for the server's check, the effective forms and
+the kit.
+
+**Rejected.**
+- *(b) Split a top-level `any` in the kit and hold each element on its own.* Exact for several
+  modules, but knowingly more lenient than the server when one module writes a top-level `any`,
+  whose refusal then shows only on save. It also leaves the size-bound failure in place: the
+  combined condition still has to fit the caps to be served at all.
+- *Tell the contributions apart by `overriddenBy`.* One module may declare `requiredWhen` on a key
+  in two overrides, so the number of modules naming the kind is not the number of contributions,
+  and the served condition still cannot be split back into them.
+- *Make the server hold the combined condition as one.* Stricter than today, and it would change
+  D-300.11: a write changing a field that only one module's condition reads would hold every
+  module's condition, refusing edits of records stored before a rule existed.

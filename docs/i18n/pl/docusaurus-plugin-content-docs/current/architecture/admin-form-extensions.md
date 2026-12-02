@@ -92,8 +92,8 @@ Takim ekranem jest okno członka organizacji: edytuje `email`, `firstName` i `la
 z admin-kitu, który zwraca `{ rules, status }` z tego samego dostawcy co `useEffectiveForm`. Pole
 staje się tylko do odczytu, gdy jego `writePermission` to uprawnienie, którego zalogowanemu
 operatorowi brakuje, a przed wysłaniem ekran uruchamia `clientFieldViolations` na kluczach, które
-obsługuje. `requiredWhen` jest obliczany tylko wtedy, gdy każde pole czytane przez warunek jest
-jednym z tych kluczy; każdy inny warunek zostaje dla serwera. Do takiego ekranu docierają tylko
+obsługuje. `requiredWhen` każdego modułu jest obliczany osobno i tylko wtedy, gdy każde pole
+czytane przez ten warunek jest jednym z tych kluczy; każdy inny warunek zostaje dla serwera. Do takiego ekranu docierają tylko
 rodzaje egzekwowane przez serwer. Etykiety, pomoc, pozycje, ukrywanie i nadpisania tylko do odczytu
 należą do formularzy. Dopóki `rules` ma wartość `undefined` (właściciel jest wyłączony albo nie
 ustawiono żadnej reguły), ekran działa tak jak wcześniej, a serwer nadal egzekwuje każdą regułę
@@ -323,7 +323,11 @@ wymagane w formularzu tworzenia, którego nie wyprowadza żadne zachowanie tego 
 Zaostrzona reguła **nie działa wstecz**. Utworzenie obejmuje każde pole, które zapisuje; zmiana
 obejmuje pole tylko wtedy, gdy je zmienia albo czyści — a pole z `requiredWhen` także wtedy, gdy
 zmiana dotyczy pola, które czyta warunek. Rekord zapisany przed regułą pozostaje edytowalny w
-pozostałych polach.
+pozostałych polach. Gdy kilka modułów ustawia `requiredWhen` na jednym polu, warunek każdego modułu
+jest obejmowany osobno: zmiana pola, które czyta tylko twój warunek, obejmuje twój warunek, a nie
+warunki pozostałych. Pole jest wymagane, gdy którykolwiek objęty warunek jest spełniony. Efektywne
+formularze zwracają warunki po jednym na moduł jako `requiredWhenConditions`, a zestaw panelu
+sprawdza je przed wysłaniem w ten sam sposób.
 
 **Po wyłączeniu** nadpisań twojego modułu nie ma: formularz renderuje pole rdzenia, a serwer
 egzekwuje tylko regułę rdzenia.

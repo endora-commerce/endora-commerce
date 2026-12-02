@@ -249,9 +249,11 @@ writer, steps 3–4 run per projected scope, and `required` is evaluated for the
 4. For each field with an effective rule, decide whether this write **holds** it (D-300.4,
    D-300.11). A create holds every field the writer writes (its `writes`; the check guards no
    other key). An update holds a field when the field is in `changed`
-   (set or cleared). For `requiredWhen` only, an update also holds the field when `changed` contains
-   any field the condition reads (the leaves' `field`s). A held field is checked: `required` (or a
-   true `requiredWhen`, via `evaluateFieldCondition(cond, after)`) on `after`; and bounds,
+   (set or cleared). For `requiredWhen` only, each present contribution is held on its own leaves
+   (D-300.94): an update also holds the field for one module's `requiredWhen` when `changed` contains
+   any field **that** condition reads (its leaves' `field`s), and the other contributions are not
+   held by it. A held field is checked: `required` (or any held `requiredWhen` that is true, via
+   `evaluateFieldCondition(cond, after)`) on `after`; and bounds,
    `options`, `pattern` and `format` on `after` when the value is present. A field that is not held
    is not checked at all, so a record stored before a rule existed stays editable in its other
    fields.
@@ -289,9 +291,14 @@ platform formats and the integer format that `platform.integer` implies. Each se
 each served platform format is tested on its own (§1). A module format is left to the server. The core declaration's `required` and bounds stay the host's own validation, as they
 were before it adopted; the kit shows the core `required` marker but does not check it (D-300.19).
 The held set: on an edit form, a field the operator has not changed, and whose `requiredWhen` inputs
-are unchanged, is not checked (D-300.11); a server `details[]` entry is
+are unchanged, is not checked (D-300.11). The kit gates each served condition on its own
+(D-300.94): it reads `requiredWhenConditions` (or, from a server that serves no list, the deprecated
+combined `requiredWhen` as one condition), holds each condition whose own leaves changed, or all of
+them when the field itself changed, and requires the field when any held one is true. A server
+`details[]` entry is
 mapped onto the field by `path` (core key, or `extensions.<moduleId>.<key>` for a slot). A shared
 vector table (`packages/contracts/src/admin-forms.vectors.ts`) is run by the contracts, platform and
 admin-kit tests so the two ends cannot drift (SC-002). A surface that is not a declared form reads
 the same rules from the effective forms' `fieldSets` (field-overrides.md §2, D-300.90) and runs this
-check over the keys it holds, evaluating a `requiredWhen` only when every leaf is one of them.
+check over the keys it holds, evaluating each served `requiredWhen` condition only when every leaf of
+that condition is one of them (D-300.94).
