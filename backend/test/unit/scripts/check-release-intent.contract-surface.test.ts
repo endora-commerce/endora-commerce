@@ -522,7 +522,7 @@ describe('contract-surface comparison — sanctioned breaks (T037, D-293.7)', ()
   });
 });
 
-describe('contract-surface comparison — extensible closed sets (ruling D-301)', () => {
+describe('contract-surface comparison — extensible closed sets (ruling D-302)', () => {
   const STATUSES = 'packages/contracts/src/statuses.ts';
   const statuses = (options: { marker?: string; status?: string; kinds?: string } = {}): string =>
     [

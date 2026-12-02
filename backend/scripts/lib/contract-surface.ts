@@ -59,7 +59,7 @@
  * and a sentinel assertion that must fail refuses a checker that reported nothing —
  * either would make every comparison pass vacuously.
  *
- * ## Extensible closed sets (ruling D-301)
+ * ## Extensible closed sets (ruling D-302)
  *
  * A closed set — an exported alias that is a union of string literals, or a `z.infer`
  * of an exported `z.enum([...])` — may gain a member in a **read** position (a `read`
@@ -231,7 +231,7 @@ export interface ContractSurfaceResult {
   readonly changed: readonly string[];
   /**
    * Entries whose only incompatibility is a member a closed set gained, where the base release
-   * marked that set `@extensible` (ruling D-301) — compatible, and printed.
+   * marked that set `@extensible` (ruling D-302) — compatible, and printed.
    */
   readonly extended: readonly string[];
   /** Findings a live ledger entry licensed, as `<id> (<D-nnn>)`. */
@@ -289,7 +289,7 @@ export function nextReleases(base: string): readonly string[] {
   return [`${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major + 1}.0.0`];
 }
 
-// --- extensible closed sets (ruling D-301) -------------------------------------
+// --- extensible closed sets (ruling D-302) -------------------------------------
 
 /** `@extensible unknown values: <handling>.` — the tag text after `@extensible`. */
 const EXTENSIBLE_GRAMMAR = /^unknown values: (\S(?:.*\S)?)\.$/;
@@ -858,7 +858,7 @@ interface Assertion {
   readonly label: string;
   /**
    * A comparison in a read position — a `read` entry, or a method's return type — which an
-   * extensible closed set the base marked may relax (ruling D-301). Never a parameter or `write`.
+   * extensible closed set the base marked may relax (ruling D-302). Never a parameter or `write`.
    */
   readonly relaxable?: boolean;
 }
@@ -1079,7 +1079,7 @@ export function compareContractSurface(
   const checks = probe.assertions.filter((assertion) => assertion.role === 'check');
   if (checks.length === 0) return { reason: 'the probe compiled no assertion — no typed entry is present on both sides' };
 
-  // Extensible closed sets (ruling D-301). A set the BASE release marked may gain
+  // Extensible closed sets (ruling D-302). A set the BASE release marked may gain
   // members in a read position: the failing relaxable assertions are compiled
   // again against a base whose marked sets carry base ∪ HEAD members, and one that
   // then compiles is `extended`, not a finding. The licence is the base's, as a
@@ -1397,8 +1397,8 @@ export function readContractTree(root: string): ContractTree {
 }
 
 /**
- * The base release: `--contract-base` if given, else the highest `v*` tag
- * reachable from `HEAD`. Returns the ref to archive and its release tag.
+ * The base release: `--contract-base` if given, else the nearest `v*` tag
+ * reachable from `HEAD` (`git describe`). Returns the ref to archive and its release tag.
  */
 export function resolveContractBase(
   repoRoot: string,

@@ -41,7 +41,7 @@ the other name: one word with two meanings inside one check is read as the first
 So a port method may gain an **optional** parameter or narrow what it returns, and may not gain a
 required parameter or widen its return.
 
-### Closed sets a consumer reads (ruling D-301, 2026-12-02)
+### Closed sets a consumer reads (owner ruling D-302, 2026-12-02)
 
 A **closed set** is an exported type alias that is a union of string literals, or a `z.infer` of an
 exported `z.enum([...])` in the same file. A consumer reading one may switch over it exhaustively, so
@@ -183,7 +183,7 @@ upgrade note still describes what the entry now does.
 ## What enforces it
 
 `check:release-intent --since` (its row in `check-inventory.md`): the surface at `HEAD` against
-the highest `v*` release tag reachable from it — run in the `release-changeset` job — with the
+the nearest `v*` release tag reachable from it (`git describe`) — run in the `release-changeset` job — with the
 deprecation-release rule, the grammar, the extensible-set licence and the sanctioned-break ledger
 above, derived for the rows
 `specs/186-aggregate-ports/` owns (ports, their interfaces and methods, hookable action ids, their

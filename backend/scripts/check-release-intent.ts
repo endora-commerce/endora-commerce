@@ -514,7 +514,7 @@
  *
  * After the D-212 classification, for every shape but `contained`, the mode compares
  * the **contract surface** at `HEAD` — the types and identifiers a consumer compiles
- * against, never D-162's *published surface* of files — with the highest `v*`
+ * against, never D-162's *published surface* of files — with the nearest `v*`
  * release tag reachable from `HEAD` (D-293.3, OD-4): a stable entry is removed or
  * changed incompatibly only after a release that shipped it `@deprecated`, a frozen
  * one never changes, an additive-only one only grows, and the one exception is a
