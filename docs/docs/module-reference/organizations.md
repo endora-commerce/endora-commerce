@@ -76,6 +76,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `convert-personal-organization` | `/organizations/convert-to-company` | `organizations:convert-to-company` |
 | `merge-organizations` | `/organizations/merge` | `organizations:merge` |
 | `new-organization` | `/organizations/new` | `customers:manage` |
+| `open-moderation-queue` | `/organizations/moderation` | `customers:read` |
 | `open-organizations` | `/organizations` | `customers:read` |
 | `open-record-merges` | `/organizations/merges` | `organizations:merge` |
 | `open-registration-registry-lookup-settings` | `/settings` | `settings:read` |
@@ -86,7 +87,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Name | Type |
 | --- | --- | --- |
 | `organizations.hierarchy.credit_inheritance_mode` | Credit inheritance mode (organization hierarchy) | `string` |
-| `organizations.moderation.mode` | Moderation mode for new Organizations | `string` |
+| `organizations.moderation.mode` | Moderation default rule for new Organizations | `string` |
 | `organizations.notifications.new_registration_recipients` | New Organization registration — email recipients | `json` |
 | `organizations.registration.gus_credentials` | Registration — GUS REGON credentials | `credential_ref` |
 | `organizations.registration.registry_lookup_enabled` | Registration — company registry lookup | `boolean` |

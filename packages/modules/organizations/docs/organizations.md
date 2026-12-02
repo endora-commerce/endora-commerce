@@ -41,7 +41,8 @@ writes need `customers:manage`, unless a row names another code.
 | `DELETE /api/v1/organizations/mine/addresses/:id` | customer (`addresses.manage`) | Remove |
 | `GET /api/v1/organizations/mine/custom-fields` | customer | The Organization's custom fields visible to customers, with their values, each marked `editable` or not (see *Custom fields on the buyer's account* below) |
 | `PATCH /api/v1/organizations/mine/custom-fields` | customer (`organizations.edit_custom_fields`) | Edit the fields open on the buyer's account (`{ values }`) |
-| `GET /api/v1/admin/organizations` | admin | List with `filter[status]` / `filter[vatStatus]` / `q` (name or tax ID, see *Tax IDs* below). Personal Organizations are left out unless `includePersonal=true`; with it, `filter[isPersonal]=true\|false` keeps one kind. `customFieldFilters` — the Organization custom fields marked as list filters, as JSON, the shape the Orders and Projects lists take; a field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it. A sales representative sees only the Organizations they reach (see below the table), with or without a filter |
+| `GET /api/v1/admin/organizations` | admin | List with `filter[status]` / `filter[vatStatus]` / `q` (name or tax ID, see *Tax IDs* below). Personal Organizations are left out unless `includePersonal=true`; with it, `filter[isPersonal]=true\|false` keeps one kind. `customFieldFilters` — the Organization custom fields marked as list filters, as JSON, the shape the Orders and Projects lists take; a field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it. A sales representative sees only the Organizations they reach (see below the table), with or without a filter. A `pending_verification` item carries `moderation`: its latest moderation evaluation, or `null` when none was recorded (see *Moderation policy* below) |
+| `GET /api/v1/admin/organizations/:id/moderation-evaluations` | admin | `{ items: ModerationEvaluationRecord[] }` — the latest ten evaluations of the moderation policy, newest first, each with its verdict, trigger, time, reasons (labelled in the reader's language), failed and skipped rules, and the codes the rules saw (see *Moderation policy* below). `404 NOT_FOUND` outside a sales representative's reach |
 | `GET /api/v1/admin/organizations/custom-field-filters` | admin (`customers:read` or `customers:manage`) | `{ data: CustomFieldListFilterField[] }` — the Organization custom fields marked as list filters |
 | `POST /api/v1/admin/organizations` | admin (`customers:manage`) | Create an Organization with its sales channels (see *Sales channels* below) and its custom-field values (`customFieldValues`). An optional `parentId` creates it as a branch (platform administrators only, see *Tax IDs* below) |
 | `GET /api/v1/admin/organizations/tax-id-scope` | admin (`organizations:manage-tax-id-scope`, platform administrator) | The tax-ID scope in force, when and by whom it was set, how many tax IDs are shared, and whether the database enforces it (see *Tax-ID scope* below) |
@@ -86,9 +87,11 @@ Configure **`SMTP_URL`** in the backend environment so outbound mail uses SMTP i
 
 ## Entities
 
-`Organization`, `OrganizationInvitation`, `EmailVerificationToken`, and the
+`Organization`, `OrganizationInvitation`, `EmailVerificationToken`, the
 single-row `OrganizationTaxIdPolicy` (table `organization_tax_id_policy`) that
-holds the installation's tax-ID scope. A company Organization always has a tax
+holds the installation's tax-ID scope, and `OrganizationModerationEvaluation`
+(table `organization_moderation_evaluations`): one row per applied evaluation
+of the moderation policy, codes and ids only (see *Moderation policy* below). A company Organization always has a tax
 ID and a personal one never does; where a tax ID may repeat is decided by the
 tax-ID scope and enforced by the database (see *Tax IDs* below).
 
@@ -109,7 +112,12 @@ convertedAt }` — no name and no tax ID; dispatched once, after the conversion
 commits), `organization.tax_id_changed.v1` (`OrganizationTaxIdChangedEvent`:
 `{ eventId, occurredAt, organizationId, changedAt }` — neither the old nor the
 new tax ID; dispatched once, after a tax-ID correction commits, and not for a
-correction to the value already stored).
+correction to the value already stored), `organization.tax_id_validation.resolved.v1`
+(`OrganizationTaxIdValidationResolvedEvent`: `{ eventId, occurredAt,
+organizationId, outcome }` — emitted after a tax-ID validation when the
+Organization's previous outcome was `deferred`, the new one is not, and the
+Organization is still pending; this module's own subscriber evaluates the
+moderation policy again on it when at least one contributed rule takes part).
 
 ## Extension points
 
@@ -143,6 +151,10 @@ correction to the value already stored).
 - **Command hooks** — six Organization writes are declared hookable, so another
   module can take part in them inside their transaction (see *Hookable actions*
   below).
+- **Moderation rules** — the policy point `organizations.moderation` decides
+  whether a new Organization is approved automatically or waits for an
+  operator; a deployment, or a package the deployment grants it, contributes
+  rules to it (see *Moderation policy* below).
 
 ### Hookable actions
 
@@ -370,9 +382,9 @@ the runtime surface.
 ### Lifecycle status (`pending_verification` → `active` → `blocked` / `rejected`)
 
 Every newly-registered Organization starts in `pending_verification`. The
-platform-wide setting `organizations.moderation.mode` (`manual` /
-`auto`) controls whether an admin must approve manually before the
-Organization can transact. While the status is anything other than
+moderation policy (below), whose default rule is the platform-wide setting
+`organizations.moderation.mode` (`manual` / `auto`), decides whether it is
+approved automatically or waits for an administrator before it can transact. While the status is anything other than
 `active`, the platform refuses Order placement, RFQ submission, and
 cart-line addition with HTTP 423.
 
@@ -380,8 +392,8 @@ Each transition — approve, reject, block, unblock — is one Command:
 `organization.approved`, `organization.rejected`, `organization.blocked` and
 `organization.unblocked`. The status change and its audit entry are written
 in one transaction, and the entry names whoever acted: the administrator, or
-nobody for the approval `auto` mode makes on registration (the `system`
-actor). The `organization.status_changed.v1` event is sent once the change
+nobody for an approval the moderation policy makes (the `system` actor, with
+`source: 'organizations.moderation'` in the entry's state). The `organization.status_changed.v1` event is sent once the change
 has committed, and never for one that was refused or rolled back. The
 customer's approval or rejection e-mail follows the commit, and a message
 that cannot be sent does not undo the transition.
@@ -418,6 +430,156 @@ the language the response is answered in (the storefront's
 the `moderation.*` keys of this module's bundle.
 The cart and checkout pages render `<OrganizationModerationBanner>`
 above the form when `canTransact === false`.
+
+### Moderation policy
+
+Whether a new Organization is approved automatically is a **policy point**,
+`organizations.moderation` (`specs/188-policy-points/`; the mechanism is
+described in *Policy points* in the kernel guide). It is evaluated after a
+self-registration commits, and again when a pending Organization's `deferred`
+registry lookup resolves after an administrator's retry — that second
+evaluation is recorded and applied only when at least one contributed rule
+takes part, so with none a resolved lookup changes nothing, as before.
+Otherwise the setting alone would approve an Organization registered under
+`manual` once the setting became `auto`. When a contributed rule does take
+part, the re-evaluation is a fresh decision under the **current** setting: an
+Organization still pending from `manual` can then be approved if the setting is
+now `auto` and no rule holds — for instance when your rule always approves.
+
+- **The default rule is the setting.** `auto` approves (reason `mode_auto`),
+  `manual` holds (`mode_manual`), and a setting that cannot be read holds
+  (`default_unreadable`).
+- **Contributed rules are evaluated beside it.** Each answers `approve` or
+  `hold`, with one reason code it declared. The rules are independent of each
+  other, and their order does not matter.
+- **Hold wins.** One `hold` holds the Organization, whatever the other rules
+  say; the decision carries the reasons of every rule that held. An approval
+  carries the reasons of every rule that approved.
+- **Nothing rejects.** There is no `reject` verdict. Rejecting is an
+  operator's decision, as before.
+- **A failing rule holds.** A rule that throws, takes longer than its 5-second
+  budget, or answers outside its contract counts as `hold`, with the reason
+  `participant_failed` naming the rule. The evaluation runs before the
+  storefront registration answers, so a slow rule can add up to its 5-second
+  budget to the registration.
+- **`manual` never approves.** Because hold wins and `manual` holds, no
+  contributed rule can approve an Organization under `manual`. To approve
+  automatically *with exceptions*, set `auto` and write each exception as a
+  rule that holds. A rule that approves is "no objection, for this reason":
+  its code is recorded, and it never overrides a hold.
+- **A switched-off module's rules are skipped**, and listed as skipped on the
+  evaluation. Switching it back on needs no restart.
+
+**What is recorded.** The decision is applied by one Command,
+`organization.moderation.record_evaluation`, which runs as the `system` actor.
+It writes one `organization_moderation_evaluations` row and one audit entry —
+the trigger, the verdict, the reasons, and the failed and skipped rules, as
+codes and module ids, never a name, a tax ID or an e-mail — and on `approve`
+runs the approve Command as its child, in the same transaction, with
+`source: 'organizations.moderation'`. The approval e-mail and
+`organization.status_changed.v1` follow the commit, as for an administrator's
+approval. If the Organization changed while the rules were deciding — an
+administrator approved or rejected it, or anything else moved its version —
+nothing is written and the Organization stays as the administrator left it.
+With no contributed rule, outcomes, e-mails and events are the same as before
+this policy existed; the evaluation row and its audit entry are the only
+additions. Organizations registered earlier have no evaluation.
+
+**Reasons in the queue.** The palette action *Moderation queue* opens
+`/organizations/moderation`: the Organizations list filtered to
+`pending_verification` (the list also reads `?status=` as its first filter),
+with a *Waiting because* column — the first reason and how many more, every
+reason behind the ⓘ button. The Organization page shows the latest
+evaluation (verdict, trigger and time, reasons, failed and skipped rules) and
+the earlier ones; "No automatic evaluation" for an Organization none was
+recorded for. Each reason is labelled in the reader's language from the
+bundle of the module that emitted the code, under
+`organizations.moderation.reason.<code>`; a code with no label is shown as the
+code.
+
+#### Writing a rule
+
+A rule lives in your own module — an overlay module of your deployment, or a
+module package. It reads the input it is handed and, if it needs to, its own
+module's tables; it never writes, emits an event or runs a Command (each is
+refused inside a rule). Declare it in the manifest, register it in code,
+label its codes, and test it against the real point.
+
+```ts
+// manifest.ts
+policyContributions: [
+  {
+    point: 'organizations.moderation',
+    id: 'domains',
+    reasonCodes: ['no_objection', 'domain_listed'],
+    reason: 'Holds a registration whose first account e-mail domain is on our review list.',
+  },
+],
+```
+
+```ts
+// backend.ts
+import { ORGANIZATION_POLICY_POINTS } from '@endora-commerce/contracts';
+
+ctx.policyParticipants([
+  {
+    id: 'domains',
+    point: ORGANIZATION_POLICY_POINTS.moderation,
+    decide: (input) =>
+      REVIEW_LIST.has(input.firstAccountEmailDomain ?? '')
+        ? { verdict: 'hold', reasonCode: 'domain_listed' }
+        : { verdict: 'approve', reasonCode: 'no_objection' },
+  },
+]);
+```
+
+```json
+// i18n/en.json (and the same keys in pl.json)
+{
+  "organizations.moderation.reason.no_objection": "No objection from our rules",
+  "organizations.moderation.reason.domain_listed": "The e-mail domain is on the review list"
+}
+```
+
+A rule receives the Organization's id, whether it is personal, its country,
+its normalised tax ID, its registration sales channel, the registry lookup's
+outcome and provider, the domain (never the address) of its first
+Administrator's e-mail, and the trigger. It runs under a system scope, so a
+rule that reads its own tables must constrain them by the Organization id it
+was given. A rule that calls an outside service passes `ctx.signal` on: it is
+aborted when the 5-second budget is spent.
+
+Test the rule with `expectPolicyParticipantConformance` from
+`@endora-commerce/test-kit/policies`, which runs it against this module's real
+schemas and combiner, with and without the rule, and checks your English and
+Polish labels. The example deployment's `moderation_policy_fixture`
+(`backend/src/apps/example/modules/moderation_policy_fixture/`) is the worked
+example: two rules, their bundles, and their conformance test.
+
+#### Granting a third-party package's rule
+
+A rule shipped by an installed third-party package takes part only when the
+deployment grants that package the point, in its committed
+`backend/src/apps/<deployment>/divergence.ts`:
+
+```ts
+policyParticipantGrants: {
+  'organizations.moderation': [
+    {
+      moduleId: 'acme_vendor_rules',
+      packageName: '@acme/endora-vendor-rules',
+      reason: 'The vendor rule list is reviewed and pinned by this deployment.',
+    },
+  ],
+},
+```
+
+Without the grant the platform refuses to start and names the field. Granted,
+the package's rules are peers of every other rule: their `hold` holds, their
+`approve` overrides no one's `hold`, and their failure holds with
+`participant_failed`. The grant is listed in the deployment's divergence
+report. A stale grant — the package uninstalled, or no longer contributing —
+also refuses the start, until the entry is removed.
 
 ### Admin notifications
 
@@ -1020,7 +1182,7 @@ so it is a migration of `name_search`, not an edit.
 
 | Code | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `organizations.moderation.mode` | `string` enum | `'manual'` | `manual` ⇒ pending_verification; `auto` ⇒ active on registration |
+| `organizations.moderation.mode` | `string` enum | `'manual'` | The moderation policy's default rule: `manual` holds a new Organization in pending_verification; `auto` approves it unless a contributed rule holds it |
 | `organizations.notifications.new_registration_recipients` | `json` array | `[]` | E-mail recipients for new-Organization notifications |
 | `organizations.hierarchy.credit_inheritance_mode` | `string` enum | `'shared_pool'` | `shared_pool` \| `independent_default`: how a branch with no credit limit of its own draws on an ancestor's (see *Organization hierarchy*) |
 | `organizations.registration.registry_lookup_enabled` | `boolean` | `false` | The registry lookup at registration (see above) |
@@ -1097,6 +1259,11 @@ so it is a migration of `name_search`, not an edit.
   scope forbids it, listing up to 50 such groups; find them before upgrading with
   `select upper(regexp_replace(tax_id, '[[:space:]-]', '', 'g')), array_agg(id) from organizations where tax_id is not null group by 1 having count(*) > 1;`
   and give each organization its own tax ID.
+- `20261130T221738_organizations_moderation_evaluations.ts` — creates
+  `organization_moderation_evaluations`, one row per applied evaluation of the moderation
+  policy, with its foreign key to `organizations` (cascading a hard delete) and the index
+  the moderation queue reads the latest evaluation through. No data is migrated: an
+  Organization registered earlier has no evaluation.
 
 ### Personal organizations (B2C)
 

@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
   supportedLanguageOf,
   type ChannelMemberEntityType,
@@ -66,6 +67,11 @@ import type {
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { ORGANIZATIONS_SETTING_CODES } from '../manifest.js';
+import {
+  moderationDefaultRule,
+  validateModerationDecision,
+  type ModerationMode,
+} from './services/organization-moderation-policy.js';
 import {
   creditInheritanceModeSchema,
   gusCredentialsRefSchema,
@@ -163,6 +169,7 @@ import { OrganizationInvitation } from './entities/organization-invitation.entit
 import { OrganizationPaymentMethodLink } from './entities/organization-payment-method-link.entity.js';
 import { OrganizationSalesRepAssignment } from './entities/organization-sales-rep-assignment.entity.js';
 import { OrganizationTaxIdValidation } from './entities/organization-tax-id-validation.entity.js';
+import { OrganizationModerationEvaluation } from './entities/organization-moderation-evaluation.entity.js';
 import { OrganizationTaxIdPolicy } from './entities/organization-tax-id-policy.entity.js';
 import { OrganizationWarehouseLink } from './entities/organization-warehouse-link.entity.js';
 
@@ -453,6 +460,28 @@ export function registerModule(ctx: ModuleContext): void {
       return fallback;
     }
   };
+
+  /**
+   * `specs/188-policy-points/` WP-B (`contracts/organization-moderation-policy.md`
+   * §2) — the `organizations.moderation` policy point this module owns. The
+   * moderation setting is its default rule: read at each evaluation, and
+   * **not** through `readSetting`, because a setting that cannot be read is no
+   * longer a silent `manual` but a hold with its own reason
+   * (`default_unreadable`, research R-19). Deployments and granted packages
+   * contribute rules beside it; `OrganizationModerationService.evaluateModeration`
+   * evaluates them all and records the decision.
+   */
+  const moderationPolicy = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
+    default: moderationDefaultRule(
+      async () =>
+        (await cradle().settingsReadPort.get(
+          ORGANIZATIONS_SETTING_CODES.MODERATION_MODE,
+          null,
+          moderationModeSchema,
+        )) as ModerationMode,
+    ),
+    validate: validateModerationDecision,
+  });
 
   /**
    * The VAT-ID validator, published — feature 076, D-86.
@@ -774,12 +803,20 @@ export function registerModule(ctx: ModuleContext): void {
             // which names no import specifier and so crossed the boundary
             // invisibly to the import predicate.
             lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-            () =>
-              readSetting<'auto' | 'manual'>(
-                ORGANIZATIONS_SETTING_CODES.MODERATION_MODE,
-                moderationModeSchema,
-                'manual',
-              ),
+            // `specs/188-policy-points/` WP-B — the moderation policy, whose
+            // default rule reads the setting (bound below), and the channel
+            // its input names: the kernel's membership reader, read per call.
+            {
+              policy: () => moderationPolicy,
+              registrationChannelIds: async (organizationId) =>
+                (
+                  await lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity(
+                    'organization',
+                    organizationId,
+                  )
+                ).map((channel) => channel.id),
+              log: ctx.log,
+            },
             // Where the approval and rejection messages get their language
             // (`specs/093-backend-delivered-prose/` § the seam-B carve-out).
             // Until this argument existed both were composed as hard-coded
@@ -823,6 +860,10 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, eventBus, commandBus, auditLogService }: OrganizationsCradle) =>
           organizationsModule({
             translate: organizationsTranslate,
+            // `specs/188-policy-points/` FR-041 — a moderation reason is labelled
+            // by the module that emitted its code, resolved per call.
+            translateModule: (moduleId, key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
             emFactory,
             eventBus,
             commandBus,
@@ -950,6 +991,9 @@ export function registerModule(ctx: ModuleContext): void {
               emFactory,
               auditLog: auditLogService,
               ...cradle().organizationsTaxIdClients,
+              // `specs/188-policy-points/` FR-036 — a resolved deferred lookup
+              // re-evaluates the moderation policy (the subscriber below).
+              events: eventBus,
             }),
           }),
       )
@@ -1442,9 +1486,22 @@ export function registerModule(ctx: ModuleContext): void {
     const { organizationId } = payload as unknown as { organizationId: string };
     await cradle().organizationRegistrationNotifier.handleRegistered(organizationId);
   });
+  // `specs/188-policy-points/` FR-035, FR-036 — the moderation policy, after a
+  // self-registration commits and after a pending Organization's deferred
+  // registry lookup resolves. The subscriber runs in whatever scope the
+  // emitter left — a storefront visitor's, an administrator's, or none — so the
+  // evaluation and its record are the system's, named (Principle XI).
   ctx.subscribe('organization.registered.v1', async (payload) => {
     const { organizationId } = payload as unknown as { organizationId: string };
-    await cradle().organizationModerationService.handleNewlyRegistered(organizationId);
+    await withSystemScope('organizations: evaluate the moderation policy', () =>
+      cradle().organizationModerationService.evaluateModeration(organizationId, 'registered'),
+    );
+  });
+  ctx.subscribe('organization.tax_id_validation.resolved.v1', async (payload) => {
+    const { organizationId } = payload as unknown as { organizationId: string };
+    await withSystemScope('organizations: evaluate the moderation policy', () =>
+      cradle().organizationModerationService.evaluateModeration(organizationId, 'registry_lookup_resolved'),
+    );
   });
   // `specs/186-aggregate-ports/` research R-16.4 — the customer's approval or
   // rejection notice, after the transition committed, whichever path ran it: an
@@ -1609,6 +1666,8 @@ export const entities = [
   OrganizationWarehouseLink,
   Organization,
   OrganizationTaxIdPolicy,
+  // `specs/188-policy-points/` WP-B — one row per applied moderation evaluation.
+  OrganizationModerationEvaluation,
 ];
 
 /**

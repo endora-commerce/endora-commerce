@@ -40,7 +40,8 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `DELETE /api/v1/organizations/mine/addresses/:id` | klient (`addresses.manage`) | Usunięcie |
 | `GET /api/v1/organizations/mine/custom-fields` | klient | Pola niestandardowe organizacji widoczne dla klientów, z wartościami, każde oznaczone jako edytowalne (`editable`) albo nie (zob. *Pola niestandardowe na koncie kupującego* poniżej) |
 | `PATCH /api/v1/organizations/mine/custom-fields` | klient (`organizations.edit_custom_fields`) | Edycja pól otwartych na koncie kupującego (`{ values }`) |
-| `GET /api/v1/admin/organizations` | administrator | Lista z `filter[status]` / `filter[vatStatus]` / `q` (nazwa albo NIP, zob. *Numery podatkowe* niżej). Organizacje osobiste są pomijane, chyba że podano `includePersonal=true`; wtedy `filter[isPersonal]=true\|false` zostawia jeden rodzaj. `customFieldFilters` — pola niestandardowe organizacji oznaczone jako filtry listy, jako JSON, w kształcie przyjmowanym przez listy zamówień i projektów; pole, którego lista nie oferuje, daje `400 CUSTOM_FIELD_FILTER_UNAVAILABLE` z jego nazwą. Przedstawiciel handlowy widzi tylko organizacje ze swojego zasięgu (zob. pod tabelą), z filtrem czy bez |
+| `GET /api/v1/admin/organizations` | administrator | Lista z `filter[status]` / `filter[vatStatus]` / `q` (nazwa albo NIP, zob. *Numery podatkowe* niżej). Organizacje osobiste są pomijane, chyba że podano `includePersonal=true`; wtedy `filter[isPersonal]=true\|false` zostawia jeden rodzaj. `customFieldFilters` — pola niestandardowe organizacji oznaczone jako filtry listy, jako JSON, w kształcie przyjmowanym przez listy zamówień i projektów; pole, którego lista nie oferuje, daje `400 CUSTOM_FIELD_FILTER_UNAVAILABLE` z jego nazwą. Przedstawiciel handlowy widzi tylko organizacje ze swojego zasięgu (zob. pod tabelą), z filtrem czy bez. Pozycja w stanie `pending_verification` ma pole `moderation`: ostatnią ocenę moderacji albo `null`, gdy żadnej nie zapisano (zob. *Polityka moderacji* niżej) |
+| `GET /api/v1/admin/organizations/:id/moderation-evaluations` | administrator | `{ items: ModerationEvaluationRecord[] }` — dziesięć ostatnich ocen polityki moderacji, od najnowszej, każda z werdyktem, wyzwalaczem, czasem, powodami (z etykietami w języku czytającego), regułami, które nie zadziałały lub zostały pominięte, oraz kodami, które widziały reguły (zob. *Polityka moderacji* niżej). `404 NOT_FOUND` poza zasięgiem przedstawiciela handlowego |
 | `GET /api/v1/admin/organizations/custom-field-filters` | administrator (`customers:read` lub `customers:manage`) | `{ data: CustomFieldListFilterField[] }` — pola niestandardowe organizacji oznaczone jako filtry listy |
 | `POST /api/v1/admin/organizations` | administrator (`customers:manage`) | Utworzenie organizacji z jej kanałami sprzedaży (zob. *Kanały sprzedaży* niżej) i wartościami pól niestandardowych (`customFieldValues`). Opcjonalne `parentId` tworzy ją jako oddział (tylko administrator platformy, zob. *Numery podatkowe* niżej) |
 | `GET /api/v1/admin/organizations/tax-id-scope` | administrator (`organizations:manage-tax-id-scope`, administrator platformy) | Obowiązujący zakres unikalności NIP, kiedy i przez kogo został ustawiony, ile numerów jest współdzielonych i czy baza danych go egzekwuje (zob. *Zakres unikalności NIP* niżej) |
@@ -86,9 +87,11 @@ konsoli.
 
 ## Encje
 
-`Organization`, `OrganizationInvitation`, `EmailVerificationToken` oraz jednowierszowa
+`Organization`, `OrganizationInvitation`, `EmailVerificationToken`, jednowierszowa
 `OrganizationTaxIdPolicy` (tabela `organization_tax_id_policy`), w której zapisany jest zakres
-unikalności NIP instalacji. Organizacja firmowa zawsze ma NIP, a osobista nigdy; to, gdzie ten sam
+unikalności NIP instalacji, oraz `OrganizationModerationEvaluation` (tabela
+`organization_moderation_evaluations`): jeden wiersz na każdą zastosowaną ocenę polityki moderacji,
+same kody i identyfikatory (zob. *Polityka moderacji* niżej). Organizacja firmowa zawsze ma NIP, a osobista nigdy; to, gdzie ten sam
 NIP może się powtórzyć, rozstrzyga zakres unikalności NIP, a egzekwuje baza danych (zob. *Numery
 podatkowe* niżej).
 
@@ -107,7 +110,12 @@ roleId, added, removed }`, po zmianie uprawnień roli),
 occurredAt, organizationId, convertedAt }` — bez nazwy i bez NIP; wysyłane raz, po zatwierdzeniu
 zamiany), `organization.tax_id_changed.v1` (`OrganizationTaxIdChangedEvent`: `{ eventId,
 occurredAt, organizationId, changedAt }` — bez starego i bez nowego NIP; wysyłane raz, po
-zatwierdzeniu korekty NIP, i nie dla korekty na wartość, która jest już zapisana).
+zatwierdzeniu korekty NIP, i nie dla korekty na wartość, która jest już zapisana),
+`organization.tax_id_validation.resolved.v1` (`OrganizationTaxIdValidationResolvedEvent`:
+`{ eventId, occurredAt, organizationId, outcome }` — wysyłane po walidacji NIP, gdy poprzedni wynik
+organizacji był `deferred`, nowy nie jest, a organizacja nadal czeka na weryfikację; subskrybent
+tego modułu ponownie ocenia na nim politykę moderacji, gdy bierze w niej udział co najmniej jedna
+dodana reguła).
 
 ## Punkty rozszerzenia
 
@@ -136,6 +144,9 @@ zatwierdzeniu korekty NIP, i nie dla korekty na wartość, która jest już zapi
   kolumny rozszerzeń* w przewodniku po architekturze.
 - **Hooki poleceń** — sześć zapisów organizacji są zadeklarowane jako dostępne dla hooków, więc inny
   moduł może brać w nich udział wewnątrz ich transakcji (zob. *Akcje dostępne dla hooków* poniżej).
+- **Reguły moderacji** — punkt polityki `organizations.moderation` rozstrzyga, czy nowa organizacja
+  zostaje zatwierdzona automatycznie, czy czeka na operatora; wdrożenie albo pakiet, któremu wdrożenie
+  to przyznało, dodaje do niego reguły (zob. *Polityka moderacji* niżej).
 
 ### Akcje dostępne dla hooków
 
@@ -375,16 +386,17 @@ Organizacja jest pełnoprawną stroną transakcji handlowych. Ta sekcja opisuje,
 
 ### Status (`pending_verification` → `active` → `blocked` / `rejected`)
 
-Każda nowo zarejestrowana organizacja zaczyna w stanie `pending_verification`. Ustawienie dla całej
-platformy `organizations.moderation.mode` (`manual` / `auto`) decyduje, czy przed pierwszą
-transakcją administrator musi ją ręcznie zatwierdzić. Gdy status jest inny niż `active`, platforma
+Każda nowo zarejestrowana organizacja zaczyna w stanie `pending_verification`. Polityka moderacji
+(niżej), której domyślną regułą jest ustawienie dla całej platformy `organizations.moderation.mode`
+(`manual` / `auto`), decyduje, czy zostaje zatwierdzona automatycznie, czy przed pierwszą transakcją
+czeka na administratora. Gdy status jest inny niż `active`, platforma
 odrzuca składanie zamówień, wysyłanie zapytań ofertowych i dodawanie pozycji do koszyka z HTTP 423.
 
 Każde przejście — zatwierdzenie, odrzucenie, zablokowanie, odblokowanie — jest jednym poleceniem:
 `organization.approved`, `organization.rejected`, `organization.blocked` i `organization.unblocked`.
 Zmiana statusu i jej wpis w dzienniku audytu zapisują się w jednej transakcji, a wpis wskazuje, kto
-działał: administratora albo nikogo przy zatwierdzeniu, którego tryb `auto` dokonuje przy rejestracji
-(aktor `system`). Zdarzenie `organization.status_changed.v1` wychodzi dopiero po zatwierdzeniu
+działał: administratora albo nikogo przy zatwierdzeniu, którego dokonuje polityka moderacji (aktor
+`system`, z `source: 'organizations.moderation'` w stanie wpisu). Zdarzenie `organization.status_changed.v1` wychodzi dopiero po zatwierdzeniu
 zmiany w bazie i nigdy dla zmiany odrzuconej lub wycofanej. Wiadomość e-mail do klienta o
 zatwierdzeniu lub odrzuceniu wysyłana jest po zapisie, a wiadomość, której nie udało się wysłać, nie
 cofa przejścia.
@@ -417,6 +429,143 @@ napisany w języku, w którym udzielana jest odpowiedź (`Accept-Language` store
 domyślny język kanału sprzedaży), na podstawie kluczy `moderation.*` z bundla tego modułu.
 Strony koszyka i checkoutu wyświetlają nad formularzem `<OrganizationModerationBanner>`, gdy
 `canTransact === false`.
+
+### Polityka moderacji
+
+To, czy nowa organizacja zostaje zatwierdzona automatycznie, jest **punktem polityki**
+`organizations.moderation` (`specs/188-policy-points/`; mechanizm opisuje sekcja *Punkty polityki*
+w przewodniku po jądrze). Jest oceniany po zatwierdzeniu samodzielnej rejestracji i ponownie, gdy
+odroczone (`deferred`) sprawdzenie w rejestrze organizacji czekającej na weryfikację rozstrzygnie się
+po ponowieniu przez administratora — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
+bierze w niej udział co najmniej jedna dodana reguła, więc bez nich rozstrzygnięte sprawdzenie, jak
+dotąd, niczego nie zmienia. Inaczej samo ustawienie zatwierdziłoby organizację zarejestrowaną w
+trybie `manual`, gdy ustawienie zmieniło się na `auto`. Gdy dodana reguła bierze udział, ponowna
+ocena jest nową decyzją według **bieżącego** ustawienia: organizacja wciąż czekająca z trybu
+`manual` może wtedy zostać zatwierdzona, jeśli ustawienie to teraz `auto`, a żadna reguła nie
+wstrzymuje — na przykład gdy twoja reguła zawsze zatwierdza.
+
+- **Domyślną regułą jest ustawienie.** `auto` zatwierdza (powód `mode_auto`), `manual` wstrzymuje
+  (`mode_manual`), a ustawienie, którego nie da się odczytać, wstrzymuje (`default_unreadable`).
+- **Dodane reguły są oceniane obok niej.** Każda odpowiada `approve` albo `hold`, z jednym
+  zadeklarowanym przez siebie kodem powodu. Reguły są od siebie niezależne, a ich kolejność nie ma
+  znaczenia.
+- **Wstrzymanie wygrywa.** Jedno `hold` wstrzymuje organizację, cokolwiek powiedzą inne reguły;
+  decyzja niesie powody każdej reguły, która wstrzymała. Zatwierdzenie niesie powody każdej reguły,
+  która zatwierdziła.
+- **Nic nie odrzuca.** Werdykt `reject` nie istnieje. Odrzucenie jest, jak dotąd, decyzją operatora.
+- **Reguła, która zawiodła, wstrzymuje.** Reguła, która rzuci wyjątek, przekroczy swój 5-sekundowy
+  limit czasu albo odpowie niezgodnie z kontraktem, liczy się jako `hold`, z powodem
+  `participant_failed` wskazującym tę regułę. Ocena odbywa się, zanim rejestracja w sklepie
+  odpowie, więc wolna reguła może wydłużyć rejestrację o swój limit, do 5 sekund.
+- **`manual` nigdy nie zatwierdza.** Ponieważ wstrzymanie wygrywa, a `manual` wstrzymuje, żadna
+  dodana reguła nie zatwierdzi organizacji w trybie `manual`. Aby zatwierdzać automatycznie *z
+  wyjątkami*, ustaw `auto` i zapisz każdy wyjątek jako regułę, która wstrzymuje. Reguła, która
+  zatwierdza, znaczy „brak zastrzeżeń, z tego powodu”: jej kod jest zapisywany i nigdy nie przeważa
+  nad wstrzymaniem.
+- **Reguły wyłączonego modułu są pomijane** i wymieniane w ocenie jako pominięte. Ponowne włączenie
+  nie wymaga restartu.
+
+**Co jest zapisywane.** Decyzję stosuje jedno polecenie, `organization.moderation.record_evaluation`,
+wykonywane przez aktora `system`. Zapisuje jeden wiersz `organization_moderation_evaluations` i jeden
+wpis audytu — wyzwalacz, werdykt, powody oraz reguły, które zawiodły lub zostały pominięte, jako kody
+i identyfikatory modułów, nigdy nazwę, NIP ani e-mail — a przy `approve` uruchamia polecenie
+zatwierdzenia jako swoje polecenie podrzędne, w tej samej transakcji, z
+`source: 'organizations.moderation'`. E-mail o zatwierdzeniu i `organization.status_changed.v1`
+następują po zapisie, tak jak po zatwierdzeniu przez administratora. Jeśli organizacja zmieniła się,
+gdy reguły decydowały — administrator ją zatwierdził lub odrzucił albo cokolwiek innego zmieniło jej
+wersję — nic nie jest zapisywane, a organizacja zostaje taka, jak zostawił ją administrator. Bez
+dodanych reguł wyniki, e-maile i zdarzenia są takie same jak przed wprowadzeniem tej polityki; wiersz
+oceny i jego wpis audytu to jedyne nowości. Organizacje zarejestrowane wcześniej nie mają oceny.
+
+**Powody w kolejce.** Akcja palety *Kolejka moderacji* otwiera `/organizations/moderation`: listę
+organizacji przefiltrowaną do `pending_verification` (lista czyta też `?status=` jako pierwszy
+filtr), z kolumną *Czeka, ponieważ* — pierwszy powód i liczba pozostałych, wszystkie pod przyciskiem
+ⓘ. Strona organizacji pokazuje ostatnią ocenę (werdykt, wyzwalacz i czas, powody, reguły, które
+zawiodły lub zostały pominięte) i wcześniejsze; „Brak automatycznej oceny” dla organizacji, dla
+której żadnej nie zapisano. Każdy powód ma etykietę w języku czytającego z pakietu tłumaczeń modułu,
+który wyemitował kod, pod kluczem `organizations.moderation.reason.<code>`; kod bez etykiety jest
+pokazywany jako kod.
+
+#### Pisanie reguły
+
+Reguła mieszka w Twoim własnym module — module nakładki Twojego wdrożenia albo pakiecie modułu.
+Czyta przekazane jej dane wejściowe i, jeśli potrzebuje, tabele własnego modułu; nigdy nie zapisuje,
+nie emituje zdarzeń i nie uruchamia poleceń (każda z tych prób jest wewnątrz reguły odrzucana).
+Zadeklaruj ją w manifeście, zarejestruj w kodzie, opisz etykietami jej kody i przetestuj na
+prawdziwym punkcie.
+
+```ts
+// manifest.ts
+policyContributions: [
+  {
+    point: 'organizations.moderation',
+    id: 'domains',
+    reasonCodes: ['no_objection', 'domain_listed'],
+    reason: 'Holds a registration whose first account e-mail domain is on our review list.',
+  },
+],
+```
+
+```ts
+// backend.ts
+import { ORGANIZATION_POLICY_POINTS } from '@endora-commerce/contracts';
+
+ctx.policyParticipants([
+  {
+    id: 'domains',
+    point: ORGANIZATION_POLICY_POINTS.moderation,
+    decide: (input) =>
+      REVIEW_LIST.has(input.firstAccountEmailDomain ?? '')
+        ? { verdict: 'hold', reasonCode: 'domain_listed' }
+        : { verdict: 'approve', reasonCode: 'no_objection' },
+  },
+]);
+```
+
+```json
+// i18n/pl.json (i te same klucze w en.json)
+{
+  "organizations.moderation.reason.no_objection": "Nasze reguły nie mają zastrzeżeń",
+  "organizations.moderation.reason.domain_listed": "Domena e-mail jest na liście do sprawdzenia"
+}
+```
+
+Reguła otrzymuje identyfikator organizacji, informację, czy jest osobista, jej kraj, znormalizowany
+NIP, kanał sprzedaży rejestracji, wynik i dostawcę sprawdzenia w rejestrze, domenę (nigdy adres)
+e-maila jej pierwszego administratora oraz wyzwalacz. Działa w zakresie systemowym, więc reguła
+czytająca własne tabele musi je zawęzić do otrzymanego identyfikatora organizacji. Reguła
+odpytująca usługę zewnętrzną przekazuje dalej `ctx.signal`: jest przerywany, gdy minie 5-sekundowy
+limit.
+
+Przetestuj regułę funkcją `expectPolicyParticipantConformance` z `@endora-commerce/test-kit/policies`,
+która uruchamia ją na prawdziwych schematach i kombinatorze tego modułu, z regułą i bez niej, i
+sprawdza Twoje etykiety angielskie i polskie. Przykładem jest `moderation_policy_fixture` wdrożenia
+przykładowego (`backend/src/apps/example/modules/moderation_policy_fixture/`): dwie reguły, ich
+pakiety tłumaczeń i test zgodności.
+
+#### Przyznawanie reguły pakietu zewnętrznego
+
+Reguła dostarczona przez zainstalowany pakiet zewnętrzny bierze udział tylko wtedy, gdy wdrożenie
+przyzna temu pakietowi punkt w swoim zatwierdzonym w repozytorium pliku
+`backend/src/apps/<deployment>/divergence.ts`:
+
+```ts
+policyParticipantGrants: {
+  'organizations.moderation': [
+    {
+      moduleId: 'acme_vendor_rules',
+      packageName: '@acme/endora-vendor-rules',
+      reason: 'The vendor rule list is reviewed and pinned by this deployment.',
+    },
+  ],
+},
+```
+
+Bez przyznania platforma odmawia startu i wskazuje to pole. Po przyznaniu reguły pakietu są
+równorzędne z każdą inną regułą: ich `hold` wstrzymuje, ich `approve` nie przeważa nad niczyim
+`hold`, a ich błąd wstrzymuje z `participant_failed`. Przyznanie jest wymienione w raporcie
+rozbieżności wdrożenia. Nieaktualne przyznanie — pakiet odinstalowany albo już niedodający reguły —
+również blokuje start, dopóki wpis nie zostanie usunięty.
 
 ### Powiadomienia w panelu
 
@@ -991,7 +1140,7 @@ edycji.
 
 | Kod | Typ | Wartość domyślna | Przeznaczenie |
 | --- | --- | --- | --- |
-| `organizations.moderation.mode` | wyliczenie `string` | `'manual'` | `manual` ⇒ pending_verification; `auto` ⇒ active od razu po rejestracji |
+| `organizations.moderation.mode` | wyliczenie `string` | `'manual'` | Domyślna reguła polityki moderacji: `manual` wstrzymuje nową organizację w pending_verification; `auto` ją zatwierdza, chyba że dodana reguła ją wstrzyma |
 | `organizations.notifications.new_registration_recipients` | tablica `json` | `[]` | Adresy e-mail powiadamiane o nowej organizacji |
 | `organizations.hierarchy.credit_inheritance_mode` | wyliczenie `string` | `'shared_pool'` | `shared_pool` \| `independent_default`: jak oddział bez własnego limitu kredytowego korzysta z limitu organizacji nadrzędnej (zob. *Hierarchia organizacji*) |
 | `organizations.registration.registry_lookup_enabled` | `boolean` | `false` | Pobieranie danych firmy z rejestru przy rejestracji (zobacz wyżej) |
@@ -1061,6 +1210,11 @@ edycji.
   zabrania, i wypisuje do 50 takich grup; przed aktualizacją znajdziesz je zapytaniem
   `select upper(regexp_replace(tax_id, '[[:space:]-]', '', 'g')), array_agg(id) from organizations where tax_id is not null group by 1 having count(*) > 1;`
   i nadaj każdej organizacji własny NIP.
+- `20261130T221738_organizations_moderation_evaluations.ts` — tworzy
+  `organization_moderation_evaluations`, jeden wiersz na każdą zastosowaną ocenę polityki moderacji,
+  z kluczem obcym do `organizations` (kaskadowo przy twardym usunięciu) i indeksem, przez który
+  kolejka moderacji czyta ostatnią ocenę. Żadne dane nie są migrowane: organizacja zarejestrowana
+  wcześniej nie ma oceny.
 
 ### Organizacje osobiste (B2C)
 
