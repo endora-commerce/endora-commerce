@@ -102,8 +102,9 @@ admit `SLOT_OPERATOR_KINDS`, which are `label`, `help`, `position` and `hidden`.
 
 **Slot keys (D-300.17).** `set` admits a key that is neither a core key nor a family member when it
 matches `<moduleIdRe>.<slotFieldKeyRe>` with a composed module id (present or not), its kinds are in
-`SLOT_OPERATOR_KINDS` (`override-not-accepted` otherwise), and its `position` names a core key or a
-section of the form (`unknown-field`, `unknown-section`). Any other key is `unknown-field`. `hidden`
+`SLOT_OPERATOR_KINDS` (`override-not-accepted` otherwise), and its `position` names a core key, a
+member of a family the form shows (D-300.85), or a section of the form (`unknown-field`,
+`unknown-section`). Any other key is `unknown-field`. `hidden`
 on a slot needs no required-ness check: a slot value is never required (`field-slots.md` §4,
 D-300.17). The
 server cannot tell whether the module contributes that slot. The screen reads the admin
@@ -138,6 +139,29 @@ slots: z.array(z.object({
   `after` names no core key the form shows after code moves, or its `section` is not declared. The
   effective forms then drop the position (`field-overrides.md` §2). That is the same check and the
   same place as for a core row.
+
+**Member keys (FR-123, D-300.85, D-300.86).** `set` admits a member of a family the form shows
+(`attributeValues.color`) with the family's `accepts`. It never checks that the member exists.
+- **Position.** A member's `position` must be `before` or `after` another member of the same family.
+  A `section` is `unknown-section`. An anchor on a declared key, on a member of another family or on
+  the member itself is `unknown-field`. A declared key's anchor on a member is `unknown-field`, as
+  before.
+- **In the detail**, a member row is listed after the declared fields, with its family's `core`,
+  `accepts` and locks, as today. Its `notices` carry `position-fallback` when its stored position is
+  one that `set` would now refuse.
+- **Existence.** When the field set's owner registered a member source for the family
+  (`FieldSetRegistration.familyMembers`, `form-field-declaration.md` §1), the detail also judges it:
+  - a member row whose member is not live is `orphaned`, still deletable through `reset`. This is
+    judged only while the form is present: `owner-absent` wins, and no source of an absent owner is
+    asked;
+  - a member row whose anchor is not live carries `position-fallback`.
+- **How the detail gets the live members.** `FormLayoutRegistry.liveFamilyMembers(formId)` returns
+  `ReadonlyMap<familyKey, ReadonlySet<memberKey>>`, or `undefined` when the form has no member row
+  or no source. It calls each source once per request, with no cache. A source that throws is
+  logged and treated as absent (fail-open: the notice is presentation). `custom_fields`'
+  `form-layout.service.ts` passes the answer to `layoutForm(formId, rows, liveMembers)`, whose third
+  argument is optional. `FormLayoutDetailSchema` is unchanged: `orphaned` already means "names a
+  removed key".
 
 ## §3 Layering (normative)
 
