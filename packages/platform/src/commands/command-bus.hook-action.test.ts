@@ -4,7 +4,7 @@ import { hookableAction, type OutboxData } from '@endora-commerce/contracts';
 import { CommandBus } from './command-bus.js';
 import type { Command } from './command.js';
 import { CommandHookRegistry, type CommandHookCompositionInput } from './hooks/registry.js';
-import { UndeclaredBuyerSelfServiceActionError } from './hooks/errors.js';
+import { InvalidHookActionError, UndeclaredBuyerSelfServiceActionError } from './hooks/errors.js';
 import type {
   AfterCommitContext,
   CommandHookContext,
@@ -318,5 +318,112 @@ describe('CommandBus — Command.hookAction (issue #1887)', () => {
     await run(() => h.bus.run(placeGadget('gadget.place_on_behalf')));
 
     expect(derived.map((ctx) => ctx.action)).toEqual(['gadget.place']);
+  });
+
+  describe('validating hookAction before anything is written', () => {
+    async function attempt(command: Command<unknown>, options: { registry?: boolean } = {}) {
+      const h = makeHarness();
+      let ran = false;
+      h.registry.register('acme_erp', [{ id: 'check', on: GADGET_PLACE, phase: 'beforeCommit', handler: () => undefined }]);
+      h.registry.seal(composition());
+      const bus =
+        options.registry === false
+          ? new CommandBus(
+              { em: { fork: () => ({ transactional: (cb: (em: unknown) => unknown) => cb({ persist: () => undefined }) }) } } as unknown as MikroORM,
+              { recordWithin: () => ({}) as never } as unknown as AuditPort,
+              new EventBus<Record<string, EventBase>>(),
+            )
+          : h.bus;
+      const err = await run(() =>
+        bus.run({
+          ...command,
+          async run(ctx) {
+            ran = true;
+            return command.run(ctx);
+          },
+        }),
+      ).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      return { err, ran, audit: h.committedAudit, outbox: h.outboxRows() };
+    }
+
+    it('refuses a hookAction that no composed module declares hookable (a typo)', async () => {
+      const { err, ran, audit, outbox } = await attempt(placeGadget('gadget.place_on_behalf', 'g-1', { hookAction: 'gadget.plcae' }));
+      expect(err).toBeInstanceOf(InvalidHookActionError);
+      expect(err).toMatchObject({ action: 'gadget.place_on_behalf', hookAction: 'gadget.plcae', reason: 'undeclared' });
+      expect(ran).toBe(false);
+      expect(audit).toEqual([]);
+      expect(outbox).toEqual([]);
+    });
+
+    it('refuses a hookAction in another namespace than the audit action, even a declared one', async () => {
+      const { err, ran } = await attempt(placeGadget('widget.place_on_behalf', 'g-1'));
+      expect(err).toBeInstanceOf(InvalidHookActionError);
+      expect(err).toMatchObject({ action: 'widget.place_on_behalf', hookAction: 'gadget.place', reason: 'namespace' });
+      expect(ran).toBe(false);
+    });
+
+    it('refuses a hookAction that is not hookable-action syntax, with or without a registry', async () => {
+      for (const registry of [true, false]) {
+        const { err, ran } = await attempt(placeGadget('gadget.place_on_behalf', 'g-1', { hookAction: 'gadget.Place' }), { registry });
+        expect(err).toBeInstanceOf(InvalidHookActionError);
+        expect(err).toMatchObject({ hookAction: 'gadget.Place', reason: 'syntax' });
+        expect(ran).toBe(false);
+      }
+    });
+
+    it('refuses a hookAction in a child Command before the child writes', async () => {
+      const h = makeHarness();
+      h.registry.seal(composition());
+      let childRan = false;
+      const child: Command<{ id: string; origin: string }> = {
+        ...placeGadget('gadget.place_on_behalf', 'g-1', { hookAction: 'gadget.plcae' }),
+        async run() {
+          childRan = true;
+          return { result: { id: 'g-1', origin: 'on_behalf' } };
+        },
+      };
+      const parent: Command<null> = {
+        action: 'gadget.batch',
+        objectType: 'gadget',
+        objectId: 'batch-1',
+        async run(ctx) {
+          await ctx.run!(child);
+          return { result: null };
+        },
+      };
+      const err = await run(() => h.bus.run(parent)).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(InvalidHookActionError);
+      expect(childRan).toBe(false);
+      expect(h.committedAudit).toEqual([]);
+    });
+
+    it('refuses a root hookAction before middleware admits it', async () => {
+      const admitted: string[] = [];
+      const middleware = new CommandMiddlewareRegistry({ log: silentLog });
+      middleware.register('acme_mw', [{ id: 'gate', phase: 'admit', admit: (meta) => void admitted.push(meta.action) }]);
+      middleware.seal({
+        declarations: [{ moduleId: 'acme_mw', id: 'gate', phase: 'admit', actions: ['gadget.place_on_behalf'] }],
+        moduleDependencies: {},
+        origins: { acme_mw: 'deployment' },
+      });
+      const h = makeHarness({ middleware });
+      h.registry.seal(composition());
+      const err = await run(() => h.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { hookAction: 'gadget.plcae' }))).catch(
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(InvalidHookActionError);
+      expect(admitted).toEqual([]);
+      expect(h.committedAudit).toEqual([]);
+    });
+
+    it('accepts a declared hookAction in the audit action’s namespace', async () => {
+      const { err, ran, audit } = await attempt(placeGadget('gadget.place_on_behalf'));
+      expect(err).toBeUndefined();
+      expect(ran).toBe(true);
+      expect(audit.map((entry) => entry.action)).toEqual(['gadget.place_on_behalf']);
+    });
   });
 });
