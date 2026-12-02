@@ -20,6 +20,7 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
     "form_extension_fixture",
     "ledger_challenger_fixture",
     "ledger_vendor_fixture",
+    "moderation_policy_fixture",
     "overlay_notes_fixture",
     "payment_gateway_fixture",
     "pim_challenger_fixture",
@@ -475,6 +476,40 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         "targetMatched": true
       },
       "reason": "The exclusive capability’s enforcement, which is each member’s own. It runs before the kernel’s activation handler, asks `invoice_ledger` whether a sibling vendor is already active, and refuses with the owner’s code when one is. It vetoes only a request naming this module and only when that request switches it on; every other activation, and every deactivation, passes through untouched."
+    },
+    {
+      "key": "policy-participant:moderation_policy_fixture:organizations.moderation#domains",
+      "kind": "policy-participant",
+      "module": "moderation_policy_fixture",
+      "subject": "organizations.moderation#domains",
+      "owner": "organizations",
+      "rung": 3,
+      "detail": {
+        "kind": "policy-participant",
+        "point": "organizations.moderation",
+        "combiner": "commutative",
+        "participantId": "domains",
+        "position": null,
+        "override": null
+      },
+      "reason": "Core moderates a new Organization by the moderation setting alone. This rule holds a registration whose first account e-mail domain is on the fixture list, and fails on purpose for two marker domains so the tests show a failing rule holding with participant_failed. It has no objection to every other registration and writes nothing."
+    },
+    {
+      "key": "policy-participant:moderation_policy_fixture:organizations.moderation#registry",
+      "kind": "policy-participant",
+      "module": "moderation_policy_fixture",
+      "subject": "organizations.moderation#registry",
+      "owner": "organizations",
+      "rung": 3,
+      "detail": {
+        "kind": "policy-participant",
+        "point": "organizations.moderation",
+        "combiner": "commutative",
+        "participantId": "registry",
+        "position": null,
+        "override": null
+      },
+      "reason": "Core moderates a new Organization by the moderation setting alone. For a registration from this fixture’s marker domain, this rule approves when the company registry confirmed the tax ID and holds when it did not; any hold wins, so under the manual setting it never approves anyone. It has no objection to every other registration, which is the reference contributed rule the moderation-policy tests compose."
     },
     {
       "key": "port-consumed:carrier_fixture:shippingAdapterRegistry",

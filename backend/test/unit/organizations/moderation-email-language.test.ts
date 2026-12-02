@@ -214,7 +214,8 @@ function harness(options: { channelLanguage: string | null; senderWired?: boolea
         return MEMBERS;
       },
     } as unknown as CustomerAccountReadPort,
-    async () => 'manual',
+    // No moderation policy: this test drives the transitions, not the reactor.
+    undefined,
     templateEmail,
   );
   subscribeNotice(events, service);
@@ -294,7 +295,8 @@ describe('organizations — the moderation e-mails are sent in the recipient\'s 
           return MEMBERS;
         },
       } as unknown as CustomerAccountReadPort,
-      async () => 'manual',
+      // No moderation policy: this test drives the transitions, not the reactor.
+      undefined,
       templateEmail,
     );
     subscribeNotice(events, service);

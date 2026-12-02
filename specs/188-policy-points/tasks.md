@@ -257,122 +257,131 @@ it is a separate issue (to be filed, D-295 item 7).
 
 **Goal**: with no contributed rule, outcomes are identical to the previous release.
 
-- [ ] T038 [P] [US2] Failing tests in `packages/contracts/src/organizations.moderation-policy.test.ts`:
+- [x] T038 [P] [US2] Failing tests in `packages/contracts/src/organizations.moderation-policy.test.ts`:
   - schemas, and no `reject` value;
   - `combine` (hold wins, reasons of the winners, `codeOwner` for substitutes);
-  - `expectCommutativeCombine` over the sample sets.
-- [ ] T039 [P] [US2] Failing tests in
+  - `expectCommutativeCombine` over the sample sets. — ADAPTED: the schemas and `combine` are tested in `packages/contracts/src/organizations.moderation-policy.test.ts`; the `expectCommutativeCombine` proof is in `packages/modules/organizations/src/backend/services/organization-moderation-service.test.ts`, because `@endora-commerce/contracts` cannot depend on `@endora-commerce/test-kit` (the kit depends on it). The helper permutes the outcomes it is given, so `combine` now sorts its winners itself instead of relying on the evaluator's order: the contract's combine was order-independent only behind the evaluator.
+- [x] T039 [P] [US2] Failing tests in
   `packages/modules/organizations/src/backend/services/organization-moderation-service.test.ts`.
   The default rule maps `auto` to `mode_auto`, `manual` to `mode_manual`, and an unreadable setting
   to `default_unreadable`. The reactor skips missing organizations and organizations that are not
-  pending.
-- [ ] T040 [P] [US2] Failing tests in
+  pending. — The file also holds the reactor's input-building tests and the commutativity proof (T038).
+- [x] T040 [P] [US2] Failing tests in
   `packages/modules/organizations/src/backend/commands/record-moderation-evaluation.command.test.ts`:
   - one transaction;
   - the child approve on `approve`, and no approve on `hold`;
   - FR-039 nothing written when the status or version changed;
   - the audit state keys a subset of `ORGANIZATIONS_AUDIT_KEYS`;
-  - the sentinel test with `expectNoAuditValues`.
-- [ ] T041 [P] [US2] Failing integration test in
+  - the sentinel test with `expectNoAuditValues`. — Uses `expectNoAuditValues` from `@endora-commerce/test-kit/audit` and the module's `ORGANIZATION_AUDIT_KEYS` (the task's `ORGANIZATIONS_AUDIT_KEYS`).
+- [x] T041 [P] [US2] Failing integration test in
   `backend/test/integration/organizations/moderation-policy.test.ts`:
   - parity for `auto` (approved by the `system` actor with source `organizations.moderation`,
     approval mail, `status_changed`) and for `manual` (pending);
   - one evaluation row each;
-  - no rejection under any configuration.
-- [ ] T042 [US2] Add `ORGANIZATION_POLICY_POINTS.moderation` and the moderation schemas to
-  `packages/contracts/src/organizations.ts`.
-- [ ] T043 [US2] Declare `policyPoints` in `packages/modules/organizations/src/manifest.ts`.
+  - no rejection under any configuration. — `setupBackendServer()` on bare core; the approval mail is asserted on the `email_deliveries` row whose message id is `organization.approved.<id>.<version>`.
+- [x] T042 [US2] Add `ORGANIZATION_POLICY_POINTS.moderation` and the moderation schemas to
+  `packages/contracts/src/organizations.ts`. — ADAPTED: the ref, the moderation schemas, the admin read schemas and the resolved-event type are in a new `packages/contracts/src/organizations.moderation-policy.ts`, exported from the barrel (the contract says "beside `ORGANIZATION_HOOKABLE_ACTIONS`", which lives in its own `organization-hooks.ts`; `organizations.ts` is 2 200 lines). Only `adminOrganizationSchema.moderation` is added to `organizations.ts`.
+- [x] T043 [US2] Declare `policyPoints` in `packages/modules/organizations/src/manifest.ts`.
   Rewrite `settingLabels.organizations.moderation.mode.*` in English and Polish within the text
-  budget (FR-043).
-- [ ] T044 [US2] Create `OrganizationModerationEvaluation` in
+  budget (FR-043). — Also declares `OrganizationModerationEvaluation` as a `kept` reference in the manifest's `merge.participates` (192): a loser's moderation history stays its own. Text budget: en 102, pl 110 characters.
+- [x] T044 [US2] Create `OrganizationModerationEvaluation` in
   `packages/modules/organizations/src/backend/entities/organization-moderation-evaluation.entity.ts`
-  (`@OrgScoped`, `data-model.md` §5). Register it where the module registers entities.
-- [ ] T045 [US2] Create the migration with `pnpm --filter backend run migration:new` in
+  (`@OrgScoped`, `data-model.md` §5). Register it where the module registers entities. — Registered in the `entities` array of `backend/index.ts`; class-level index `organization_moderation_evaluations_latest_idx`.
+- [x] T045 [US2] Create the migration with `pnpm --filter backend run migration:new` in
   `packages/modules/organizations/src/migrations/`, **after #1073 has merged**, following
-  `specs/conventions/module-migrations.md`. Run `composer:generate`.
-- [ ] T046 [US2] Create `record-moderation-evaluation.command.ts`. It runs 186's approve Command as
+  `specs/conventions/module-migrations.md`. Run `composer:generate`. — `20261130T221738_organizations_moderation_evaluations.ts`, scaffolded by `migration:new`; added by hand to the module's `migrations/index.ts` barrel (not generated); `composer:generate` registered it and regenerated `docs/docs/module-reference/organizations.md`.
+- [x] T046 [US2] Create `record-moderation-evaluation.command.ts`. It runs 186's approve Command as
   a child with `source: 'organizations.moderation'` (`contracts/organization-moderation-policy.md`
-  §4).
-- [ ] T047 [US2] Replace `handleNewlyRegistered` with `evaluateModeration(orgId, trigger)` in
+  §4). — The child is `withCallerOptions(makeApproveOrganizationCommand(…), { source })`, the wrapper the port uses. Classified in `organization-writer-completeness.test.ts` as writing no field of the set.
+- [x] T047 [US2] Replace `handleNewlyRegistered` with `evaluateModeration(orgId, trigger)` in
   `organization-moderation-service.ts`. In `index.ts`, wire `ctx.policyPoint`, drop the
   `resolveModerationMode` argument, and run the reactor under
-  `withSystemScope('organizations: evaluate the moderation policy', …)`.
-- [ ] T048 [US2] Translate `organizations.moderation.reason.{mode_auto,mode_manual,default_unreadable,participant_failed}`
+  `withSystemScope('organizations: evaluate the moderation policy', …)`. — The reactor is `evaluateOrganizationModeration` in `services/organization-moderation-policy.ts`; `OrganizationModerationService.evaluateModeration` delegates to it. The constructor's fifth argument is now `ModerationPolicyCollaborators | undefined` (evaluator, channel reader, log); the four tests that passed a mode resolver pass `undefined`. "First binding": the bridge stores no binding order, so the lowest channel id of `listChannelsForEntity` is taken (a registration binds one).
+- [x] T048 [US2] Translate `organizations.moderation.reason.{mode_auto,mode_manual,default_unreadable,participant_failed}`
   in `packages/modules/organizations/i18n/{en,pl}.json`.
 
 ## Phase 8: User Story 3 — contributed rules, reasons in the queue (P1)
 
 **Goal**: a deployment rule holds or approves, and the operator sees why.
 
-- [ ] T049 [P] [US3] Failing integration tests in `moderation-policy.test.ts`, using a fixture
+- [x] T049 [P] [US3] Failing integration tests in `moderation-policy.test.ts`, using a fixture
   overlay contributor:
   - `validated` lookup approved with the contributor's code in the audit entry;
   - `failed` lookup held;
   - approve plus hold gives hold;
   - a throwing rule and a timed-out rule both hold with `participant_failed`;
-  - under `manual`, all contributed approves still hold (D-295 item 6).
-- [ ] T070 [P] [US3] Failing contract test in
+  - under `manual`, all contributed approves still hold (D-295 item 6). — The fixture is a new overlay module of the `example` deployment, `backend/src/apps/example/modules/moderation_policy_fixture/` (rules `registry` and `domains`, acting only on marker e-mail domains, so other suites composing `example` see no change), with its divergence reasons in `example/divergence.ts` and the artefacts regenerated. ADAPTED: a storefront registration cannot choose its registry-lookup outcome, so the `validated` / `failed` cases seed a pending Organization with that outcome and its Administrator, then emit `organization.registered.v1`, which the real reactor answers; the hold, throw and timeout cases register through the storefront route.
+- [x] T070 [P] [US3] Failing contract test in
   `backend/test/contract/organizations/moderation-package-grant.test.ts`, with a fixture module
   composed with origin `package` that holds when the e-mail domain is on its list:
   - without a grant for `organizations.moderation`, composition refuses and names the field;
   - with the grant, a listed domain is held and the queue shows the package's translated reason;
   - its `approve` does not override the default rule's `mode_manual` hold, nor another rule's hold;
-  - a throwing package rule holds with `participant_failed` naming the package.
-- [ ] T050 [P] [US3] Failing contract test in
+  - a throwing package rule holds with `participant_failed` naming the package. — ADAPTED: the repository holds no installed package, so the test seals a `PolicyRegistry` with the facts `composeModules` derives for one (origin `package`, the installed package name) and runs the real organizations reactor and record Command against PostgreSQL. The package's bundle is not installed, so the queue shows its code as the label (FR-041's fallback); translated labels are asserted in T050.
+- [x] T050 [P] [US3] Failing contract test in
   `backend/test/contract/organizations/moderation-evaluations.test.ts`:
   - the list summary only for pending organizations;
   - labels in `en` and `pl` request languages;
   - code fallback when a label is missing;
   - `GET /:id/moderation-evaluations` gated by `customers:read` and organization reach (out of
     reach gives 404);
-  - "No automatic evaluation" for an organization with no row (FR-044).
-- [ ] T051 [P] [US3] Failing jsdom tests for `OrganizationsList.tsx` and `ModerationActionsPanel.tsx`
+  - "No automatic evaluation" for an organization with no row (FR-044). — Out of reach is an Organization assigned to another representative: an unassigned pending one is in a representative's reach (D-3W).
+- [x] T051 [P] [US3] Failing jsdom tests for `OrganizationsList.tsx` and `ModerationActionsPanel.tsx`
   in the organizations admin tests:
   - `?status=` deep link;
   - the *Waiting because* column with the "+n" overflow and its tooltip;
   - the panel's verdict, reasons, failed and skipped rules, trigger and history;
-  - every enum label through `defineEnumLabels`.
-- [ ] T052 [US3] Add the read schemas to `packages/contracts/src/organizations.ts`. Implement the
+  - every enum label through `defineEnumLabels`. — `admin/test/modules/organizations/moderation-policy-views.test.tsx`, beside the other organizations admin tests.
+- [x] T052 [US3] Add the read schemas to `packages/contracts/src/organizations.ts`. Implement the
   summary and the evaluations route in `packages/modules/organizations/src/backend/routes.admin.ts`,
-  with labels through `adminI18nService` (`policyReasonLabelKey`).
-- [ ] T053 [US3] Implement the admin UI in `src/admin/pages/OrganizationsList.tsx`,
+  with labels through `adminI18nService` (`policyReasonLabelKey`). — Reads in `services/moderation-evaluation-reads.ts`. Both cross the tenant filter under `withSystemScope` after the route proved the reach: the rows are `@OrgScoped`, and a representative's `allowed-set` context, which may read an unassigned pending Organization, would otherwise see none. The labeller is a new `translateModule` route dependency (`adminI18nService.translate` for any module), threaded through `plugin.ts`.
+- [x] T053 [US3] Implement the admin UI in `src/admin/pages/OrganizationsList.tsx`,
   `src/admin/panels/ModerationActionsPanel.tsx` and `src/admin/lib/labels.ts`. Add the
-  `moderation.policy.*` keys in English and Polish.
-- [ ] T054 [US3] Add the palette action `open-moderation-queue` to the organizations manifest, with
+  `moderation.policy.*` keys in English and Polish. — ADAPTED: "tooltip" is the kit's `HelpTip` disclosure (the kit has no tooltip; a button opens by keyboard and touch, WCAG 1.4.13). The panel's section is `panels/ModerationEvaluations.tsx`, with loading, error-with-retry and empty states. Enum labels in `src/admin/lib/labels.ts`.
+- [x] T054 [US3] Add the palette action `open-moderation-queue` to the organizations manifest, with
   its keys in English and Polish. Resolve R-b: if `check:action-route-permissions` refuses the
-  query, match the path part in the check.
-- [ ] T055 [US3] Write a contributor conformance example as a test in the fixture overlay
+  query, match the path part in the check. — R-b RESOLVED by its second mitigation: `admin-actions.ts` refuses a query string in `targetRoute` at the manifest schema, before any check runs, so the action targets a static route `/organizations/moderation` (`OrganizationModerationQueuePage`, the list with `initialStatus` pending). The list still reads `?status=` as its first filter. `check:action-route-permissions`: violations=0.
+- [x] T055 [US3] Write a contributor conformance example as a test in the fixture overlay
   (`expectPolicyParticipantConformance` with the module's bundles). It is the worked example the
-  docs cite.
+  docs cite. — `backend/src/apps/example/modules/moderation_policy_fixture/moderation-policy-fixture.test.ts`, over the manifest's own declarations and bundles. Also added: `backend/test/unit/_i18n/policy-reason-labels.test.ts`, the module-i18n coverage rule of `contracts/admin-and-introspection.md` §5, which WP-A had not built.
 
 ## Phase 9: User Story 4 — re-evaluation after a deferred lookup resolves (P2)
 
-- [ ] T056 [P] [US4] Failing tests in `organization-tax-id-validation-service.test.ts`. The event
+- [x] T056 [P] [US4] Failing tests in `organization-tax-id-validation-service.test.ts`. The event
   is emitted only when the previous outcome was `deferred`, the new one is anything else, and the
-  organization is pending.
-- [ ] T057 [P] [US4] Failing integration test: register with a stub answering `deferred` and a rule
+  organization is pending. — New co-located `organization-tax-id-validation-service.test.ts` (the service had none); also asserts the emission follows the flush and that a composition wiring no bus emits nothing.
+- [x] T057 [P] [US4] Failing integration test: register with a stub answering `deferred` and a rule
   holding unless `validated`, retry with `validated`, and check that the second evaluation has
   trigger `registry_lookup_resolved` and approves. Add the not-pending and still-deferred negative
-  cases.
-- [ ] T058 [US4] Emit `organization.tax_id_validation.resolved.v1` from
-  `organization-tax-id-validation-service.ts` and add it to `OrganizationEventBus`'s map.
-- [ ] T059 [US4] Add `ctx.subscribe('organization.tax_id_validation.resolved.v1', …)` in
+  cases. — In `moderation-policy.test.ts`, on the `example` deployment with the fixture's `registry` rule. The `registered` evaluation is seeded as in T049 with outcome `deferred`; the retry is the admin's `POST /:id/vat-validations`, answered by the harness's fake registry by the tax ID's last digits (`…00000` validated, `…99999` deferred). Written after T058/T059 in this session, not before; it fails without the subscriber (the second row never appears).
+- [x] T058 [US4] Emit `organization.tax_id_validation.resolved.v1` from
+  `organization-tax-id-validation-service.ts` and add it to `OrganizationEventBus`'s map. — `OrganizationTaxIdValidationServiceDeps.events` (optional), wired with the module's `eventBus`; the event type `OrganizationTaxIdValidationResolvedEvent` is in `@endora-commerce/contracts` (`organizations.moderation-policy.ts`).
+- [x] T059 [US4] Add `ctx.subscribe('organization.tax_id_validation.resolved.v1', …)` in
   `packages/modules/organizations/src/backend/index.ts`. It calls the same reactor with trigger
   `registry_lookup_resolved`.
+- [x] T059a [US4] Review fix (PR #2108, FR-045): re-evaluation on a resolved lookup records and
+  applies a decision **only when a contributed rule takes part** — a trace entry other than the
+  owner's `default` that is not `skipped-absent`. With none, the reactor writes nothing, exactly as
+  before WP-B; otherwise `auto` set after a `manual` registration would approve on a retry. — In
+  `evaluateOrganizationModeration` (`contracts/organization-moderation-policy.md` §3 step 3a), read
+  off the trace so no platform surface changed. Tests: the integration case *a deferred lookup
+  resolving later under auto approves nothing and records nothing* (no fixture; failed before the
+  fix with the Organization `active`), and the reactor unit cases for default-only, contributed but
+  switched off, and contributed; T057 above still re-evaluates with the fixture's rule.
 
 ## Phase 10: WP-B polish (MR-2)
 
-- [ ] T060 [P] Document the moderation policy in `packages/modules/organizations/docs/organizations.md`
+- [x] T060 [P] Document the moderation policy in `packages/modules/organizations/docs/organizations.md`
   § *Commercial party and moderation*: the default rule, hold wins, no reject, writing a rule as a
   hold condition (`manual` never approves, D-295 item 6), the worked example from T055, how a
   deployment grants a third-party package's rule, and reasons in the queue. Write it in English and
-  Polish.
-- [ ] T061 Off-state test (XVII) for moderation in `moderation-policy.test.ts`. With the fixture
+  Polish. — The section is *Moderation policy* under *Commercial party and moderation*, with *Writing a rule* and *Granting a third-party package's rule*; the public surface, entities, events, extension points, settings and migrations entries are updated too. Polish twin `docs/i18n/pl/.../modules/organizations.md` re-pinned, and the regenerated module reference (`generated:module-reference/organizations`) translated and re-pinned; `check:docs-translations` findings=0, `check:module-docs` findings=0.
+- [x] T061 Off-state test (XVII) for moderation in `moderation-policy.test.ts`. With the fixture
   contributor switched off, its rule is skipped and listed in `skipped`, and the remaining rules
-  decide. Switched back on, the rule takes part again.
-- [ ] T062 Add a changeset for contracts and organizations. Regenerate the artefacts and run the
+  decide. Switched back on, the rule takes part again. — In `moderation-policy.test.ts` (`switched off, the rules are skipped and listed; …`), through `registryCache.__setEnabledForTesting`, as 189's off-state test does; the audit entry's `skippedParticipants` is asserted too.
+- [x] T062 Add a changeset for contracts and organizations. Regenerate the artefacts and run the
   T037 gate. Also run `check:text-budget`, `i18n:hardcoded`, the permission inventory and
-  `check:error-translations`.
+  `check:error-translations`. — Changesets `188-contracts-moderation-policy.md` and `188-organizations-moderation-policy.md` (both minor; `check:release-intent --since origin/feat/188-policy-points-core` violations=0). Regenerated: `composer:generate` (migration registry, module reference), `manifests:generate` (no change), `pnpm install --lockfile-only` (no change), the three divergence artefacts (`example` gains the fixture's two participants), and the OpenAPI baseline (one added path, `GET /api/v1/admin/organizations/{id}/moderation-evaluations`, additions only). Gate: `pnpm -r run typecheck` green; lint 0 errors in every touched workspace; `test:unit:fast` 422 files / 9146 tests green; `check:naming`, `check:language`, `check:docs-translations`, `check:module-docs`, `check:command-coverage`, `check:test-ownership`, `check:platform-surface`, `check:divergence`, `check:error-translations`, `check:action-route-permissions` (the permission inventory), `check:text-budget` and `i18n:hardcoded` (regressions=0) all clean. The gate found that `ctx.policyPoint` refuses a hand-built root with no policy registry: four test roots that compose `organizations` now seal one through `backend/test/helpers/generated-list-policies.ts`, as they do the form registry; the new route is recorded in two route ledgers.
 
 ## Dependencies & execution order
 
