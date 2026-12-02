@@ -541,7 +541,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   perClassToken,
@@ -694,7 +694,9 @@ export type ReleaseIntentFindingKind =
   | 'contract-break-malformed'
   | 'contract-break-unannounced'
   | 'stale-contract-break'
-  | 'spent-contract-break';
+  | 'spent-contract-break'
+  | 'deprecation-postdated'
+  | 'extensible-marker-unparseable';
 
 export interface ReleaseIntentFinding {
   readonly kind: ReleaseIntentFindingKind;
@@ -3551,7 +3553,9 @@ async function main(): Promise<void> {
   const rootFlag = process.argv.indexOf('--root');
   const repoRoot =
     rootFlag >= 0 && process.argv[rootFlag + 1] !== undefined
-      ? process.argv[rootFlag + 1]!
+      ? // Resolved: the contract-surface probe imports both trees by absolute path, so
+        // a relative root (`--root ..`) would resolve nothing and refuse.
+        resolve(process.argv[rootFlag + 1]!)
       : fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
 
   const registryFlag = process.argv.indexOf('--publish-registry');

@@ -1792,3 +1792,21 @@ story's last task. Every story (US1, US3–US10) merged before the signal, and a
 drain tasks (T032, T053, T062, T069, T075, T081, T086, T091, T096) are closed by T042 rather than by
 deleting an entry.
 
+### R-24.7 The extensible-set amendment (D-301 follow-up)
+
+**Ruling (owner, 2026-12-02; text drafted by the architect).** `specs/conventions/contract-surface.md`
+§ *Closed sets a consumer reads*: a member added to a closed set in a read position is compatible only
+when the **base** release marked the type `@extensible unknown values: <handling>.`; parameters and
+`write` entries are never relaxed, a removed member is never licensed, the handling is frozen while the
+marker stays (answer (a)), and adding the marker is compatible with a changeset. The gate compiles the
+failing read and return-type assertions a second time against a base whose marked sets carry
+base ∪ HEAD members (`extended` in its line); a type-level `Widen<T>` was rejected because it cannot
+reach a set inside a resolved alias. `CustomFieldInputSurface` is marked (`not a buyer surface`). As
+`v0.113.0` does not carry the marker, the six D-301 entries stay in use until the 0.114.0 release pull
+request deletes them as spent. `MembershipChangeMode` is marked in a follow-up (answer (b)).
+
+The review of #2152 asked for three things, done in the same change: a relative `--root` is resolved;
+a ledger entry licensing a kind (not one change) is said under *Sanctioned breaks*; a new
+`@deprecated` naming a release later than the next patch, minor or major is
+`deprecation-postdated`.
+
