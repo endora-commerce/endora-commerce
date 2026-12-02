@@ -231,7 +231,7 @@ merges first.
     - the member's label and help are overridden;
     - `size` placed `after` `color` renders after it;
     - the `product.editor.field.after` mount per member keeps its props;
-    - a member outside the product's set but defined makes no request and shows no notice;
+    - a member outside the product's set but defined makes one request for the session, answered `200`, and renders nothing and shows no notice;
     - a member answered `404` makes one request for the session and shows a notice line naming its
       code;
     - an anchor answered `404` leaves the member in its set order, with a notice line;
@@ -282,14 +282,6 @@ merges first.
   - Run `pnpm run build:packages` before the admin tests.
 
 Notes on T065 to T066, as built:
-- `FormLayoutRegistry.liveFamilyMembers` takes the rows as well as the form id,
-  `liveFamilyMembers(formId, rows)`: "asks the source only when the form has a member row" needs
-  the rows, which the registry does not hold. It is optional on the interface, so a registry
-  written before it still satisfies it; `custom_fields`' detail calls it when present.
-- T065e's "a member outside the product's set but defined makes no request" is built as
-  D-300.86 rules it: the member is unresolved, so the editor asks once, the answer is not `404`,
-  and nothing is rendered or reported. Telling a dormant member from a removed one without a
-  request would need the full attribute list, which R-35.4 rejects.
 - The member vector is marked `family` in `FORM_LAYOUT_VECTORS`; the platform's effective-forms
   layout test skips it, because composition would refuse its absent anchor and members are never
   laid out by the server.
