@@ -63,6 +63,13 @@ fieldSets(entries: readonly {
    * (`erasure-object-type-mismatch`).
    */
   readonly erasures?: readonly { readonly action: string; readonly objectType: string }[];
+  /**
+   * D-300.86: per family key the set declares (`'attributeValues.*'`), the live members, as full
+   * keys (`'attributeValues.color'`). Read by the operator detail only, once per request, on the
+   * owner's own forked `EntityManager`; never by the effective forms or the field-rule check.
+   * A key that is not a family of the set is refused (`unknown-field`).
+   */
+  readonly familyMembers?: Readonly<Record<string, () => Promise<readonly string[]>>>;
 }[]): void;
 ```
 
