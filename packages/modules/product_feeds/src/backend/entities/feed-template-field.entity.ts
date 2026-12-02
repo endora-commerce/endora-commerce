@@ -36,6 +36,7 @@ export class FeedTemplateField {
   @Property({ type: 'varchar', length: 128, fieldName: 'output_name' })
   outputName!: string;
 
+  // merge-participation: no-host-reference — names a product data source (`FeedFieldSourceKind`), never a record
   @Property({ type: 'varchar', length: 32, fieldName: 'source_kind' })
   sourceKind!: FeedFieldSourceKind;
 

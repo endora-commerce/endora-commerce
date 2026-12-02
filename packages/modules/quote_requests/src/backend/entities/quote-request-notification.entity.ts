@@ -68,6 +68,7 @@ export class QuoteRequestNotification {
   @Property({ type: 'string', length: 32 })
   change!: QuoteRequestNotificationChange;
 
+  // merge-participation: no-host-reference — names an admin or a customer account (`NotificationRecipientKind`), never an Organization
   @Property({ type: 'string', length: 16 })
   recipientKind!: NotificationRecipientKind;
 
