@@ -6949,9 +6949,9 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // `deployment-admin` counts the overlay layers the generated deployment
     // registries import, and is omitted rather than printed `0/0` when no
     // deployment ships one.
-    // `specs/193-admin-form-extensions/` adopters WP-E1, E2, E3, E4, P1: their field sets, forms and renders.
-    files: 915,
-    sites: 17,
+    // `specs/193-admin-form-extensions/` adopters WP-E1 – E4 and P1 – P5: their field sets, forms and renders.
+    files: 934,
+    sites: 27,
     sources: ['manifest-index', 'module-admin'],
     conditionalSources: ['deployment-admin'],
   },

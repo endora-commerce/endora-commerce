@@ -67,8 +67,6 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
   [Zapisy, których kontrola nie obejmuje](#writes-not-held).
 - **Rzutowanie we wzorcu zastąpienia wykonywane przez platformę** jest rozstrzygnięte, ale
   niezbudowane (#2080); zob. [Wzorzec zastąpienia](#replacement-pattern).
-- **Ekran tylko do odczytu** w sekcji *Platforma*, wymieniający każdy zadeklarowany
-  formularz z jego nadpisaniami i slotami, jest wyspecyfikowany i niezbudowany.
 
 ## Jak części do siebie pasują {#how-it-fits-together}
 
@@ -652,6 +650,7 @@ Kody uprawnień, których używa ten mechanizm:
 | każdy zalogowany administrator, bez kodu | `GET /api/v1/admin/effective-forms` |
 | `custom_fields:read` | odczyt ekranu **Układ formularzy** i jego tras |
 | `custom_fields:forms` (*Zarządzanie układem formularzy*) | zmienianie, resetowanie i cofanie układu formularza |
+| `platform.modules.read` | odczyt ekranu **Rozszerzenia formularzy** i `GET /api/v1/admin/form-extensions` |
 | `writePermission` pola albo kod slotu w mapie `writePermissions` w `fieldSlotHook` | zmienianie tego pola, każdą ścieżką zapisu |
 
 Przypisz je roli na ekranie **Role** (`/admin-roles`).
@@ -707,6 +706,23 @@ platformy: układ formularza jest taki sam dla każdej organizacji. Trasy:
 | `PUT /api/v1/admin/custom-fields/forms/:formId` | `custom_fields:forms` | ustawienie układu wybranych pól (`422 FORM_LAYOUT_OVERRIDE_INVALID`, `409 FORM_LAYOUT_VERSION_CONFLICT`) |
 | `POST /api/v1/admin/custom-fields/forms/:formId/reset` | `custom_fields:forms` | usunięcie układu operatora wybranych pól albo całego formularza |
 | `POST /api/v1/admin/custom-fields/forms/operations/:operationId/undo` | `custom_fields:forms` | cofnięcie ustawienia albo resetu (`409 FORM_LAYOUT_OPERATION_ALREADY_REVERTED`) |
+
+## Co jest zadeklarowane: ekran Rozszerzenia formularzy {#form-extensions-screen}
+
+**Rozszerzenia formularzy** (`/platform/form-extensions`, *Platforma → Rozszerzenia formularzy* w
+pasku bocznym albo *Rozszerzenia formularzy* w palecie poleceń) to raport tylko do odczytu dla
+administratora z uprawnieniem `platform.modules.read`. Wymienia każdy zadeklarowany formularz z jego
+polami, nadpisaniami deklarowanymi przez moduły i wdrożenie oraz polami slotów. Wyłączone moduły
+pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
+Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
+a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —
+[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie.
+
+Ekran czyta `GET /api/v1/admin/form-extensions` (`platform.modules.read`, kształt odpowiedzi
+`FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), rejestrowane przez moduł
+[`_lifecycle`](../module-reference/lifecycle.md). To raport, z którego nie renderuje się żaden
+formularz — jedynym źródłem renderowania pozostają efektywne formularze — i który nigdy nie czyta
+warstwy operatora (`specs/193-admin-form-extensions/` D-300.68).
 
 ## Twój raport rozbieżności {#divergence}
 

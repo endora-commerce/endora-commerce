@@ -11,6 +11,7 @@ import { MODULE_ADMIN_CONTRIBUTIONS } from '../../src/modules.generated.js';
 import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import type {
   AdminBlockContribution,
+  AdminFieldContribution,
   AdminModulePresenceResponse,
   AdminZoneContribution,
   ModulePresence,
@@ -231,6 +232,8 @@ export interface SessionWrapperOptions {
     readonly contributions: {
       readonly zones?: readonly AdminZoneContribution[];
       readonly blocks?: readonly AdminBlockContribution[];
+      /** Feature 193: a declared form's slot fields, read through `useAdminFormContributions`. */
+      readonly fields?: readonly AdminFieldContribution[];
     };
   }[];
   /**

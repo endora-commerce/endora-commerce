@@ -148,9 +148,10 @@ of its bullets are open and are T144 to T146:
 ## Phase 6: Product sections, screens, fixture
 
 ### WP-P2 to P6 product sections (FR-121, FR-122, FR-124; one MR each, in order: Content, Availability, Identity, Categories, Media)
-- [ ] T062 [T] For each section, a test that a label, hidden or read-only override and a slot apply to that section at all three scopes.
-- [ ] T063 Swap each section to `DeclaredFormSection` with renderers wrapping `EditorField` (`labelOverride`, `helpOverride`, `presentationReadOnly`), keeping the existing `note` zone mounts.
-- [ ] T064 Gate for each MR: T052 snapshots green; `batch-fifteen-surfaces.module-owned-surface.test.tsx` unedited and green; existing catalog editor tests unedited and green; `check-paid-admin-layers.sh` run and recorded.
+- [x] T062 [T] For each section, a test that a label, hidden or read-only override and a slot apply to that section at all three scopes.
+- [x] T063 Swap each section to `DeclaredFormSection` with renderers wrapping `EditorField` (`labelOverride`, `helpOverride`, `presentationReadOnly`), keeping the existing `note` zone mounts.
+- [x] T064 Gate for each MR: T052 snapshots green; `batch-fifteen-surfaces.module-owned-surface.test.tsx` unedited and green; existing catalog editor tests unedited and green; `check-paid-admin-layers.sh` run and recorded.
+- [x] T064a [T] (WP-P6) The editor's tab map (D-300.82, FR-128): `catalog`'s `PRODUCT_FORM_SECTION_TABS` puts `identity`, `content`, `availability` and `categories` on Details, `media` on Media and `attributes` on Attributes. A position is honoured within a tab only: a field moved across tabs keeps its declared section and order, and a slot laid out on Media or Attributes renders after the last Details field, each with a notice on the tab that shows it. This is the regression test of a field that a move onto Media made vanish.
 
 ### WP-P7 product attributes family (FR-123)
 - [ ] T065 [T] Tests for a family-member override and anchor (`attributeValues.color`), and a notice when the attribute no longer exists.
@@ -168,9 +169,16 @@ of its bullets are open and are T144 to T146:
 - [ ] T068 [T] Palette coverage, bundle-shape and axe tests.
 - [ ] T069 Add `FormLayoutPage.tsx`, `FormLayoutEditorPage.tsx`, the routes, the sidebar entry, the `actions.openFormLayout` palette action, and the bundles.
 
-### WP-F platform screen (FR-072; US7)
-- [ ] T070 [T] Screen test: switched-off modules are listed, and the origin badge comes from `defineEnumLabels`. Add the palette coverage test.
-- [ ] T071 Add `FormExtensionsPage.tsx`, the `_lifecycle` palette action, and its i18n entries.
+### WP-F platform screen (FR-072; US7; `contracts/form-extensions-screen.md`, D-300.68)
+- [x] T070 [T] The tests of `contracts/form-extensions-screen.md` §5:
+  - `FormExtensionsResponseSchema` in `packages/contracts/src/admin-forms.test.ts`;
+  - `computeFormExtensions` in `packages/platform/src/kernel/forms/form-extensions.test.ts`: every sealed form listed, forms with an off owner or declaring module included and marked, off modules' overrides listed with `moduleEnabled: false`, presentation kinds only on the override's `forms` and server kinds on every form, one entry per module, alias targets under the live key, `{ forms: [] }` before the seal;
+  - the route in `routes.admin.forms.test.ts`: `platform.modules.read`, no `ETag`, the operator layer never called;
+  - the contract test on Postgres, `backend/test/contract/_lifecycle/form-extensions.contract.test.ts`: `form_extension_fixture`'s overrides listed on and off, and `crm`'s forms listed while `crm` is off, against the effective forms that omit both;
+  - the screen test `admin/test/modules/platform/FormExtensionsPage.test.tsx`: switched-off modules are listed for overrides, slot fields and forms ("Not rendered"); the origin and kind badges come from `defineEnumLabels`; the grant note on `package` rows; the Form layout link only with `custom_fields:read`; empty, loading and error states; axe;
+  - the palette coverage test `admin/test/components/AppShell.palette-form-extensions.test.tsx`.
+  Done in #2106.
+- [x] T071 Add the schemas to `packages/contracts/src/admin-forms.ts` (additive), `computeFormExtensions` and `FormRegistry.formExtensions()`, `registerFormExtensionsAdminRoutes` (`GET /api/v1/admin/form-extensions`, registered by `_lifecycle` in its own `ctx.ungatedRoutes` beside the command-hook plan, when the root composes a form registry), `FormExtensionsPage.tsx` with `form-extensions-api.ts`, the `/platform/form-extensions` route and AppShell entry, the `_lifecycle` palette action `open-form-extensions`, the `en` and `pl` entries in `_lifecycle`'s bundles, and changesets for contracts, platform and admin-shell (`minor`). Done in #2106.
 
 ### WP-G example overlay (US1 – US5; SC-001, SC-002, SC-004)
 - [ ] T072 [T] 4-path parity integration test: form, admin API, import row and port, for each fixture rule on organization and one rule on `product.update` and `product.scoped_values.save`.
@@ -232,9 +240,9 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
 
 ## Phase 5 ruling follow-ups (D-300.35 to D-300.41, D-300.49, D-300.50, R-27)
 
-- [ ] T110 [T] (WP-P2) Register `product.duplicate` as a **scoped** rule-check-only `create` writer (module-local hook data `{ product, categoryIds, scopes }`, one projection per copied Global, Channel and Channel × language scope, the derived `urlKey` held to validation and kept out of `changed`), and `product.scoped_values.copy_to_channels` and `product.url_keys.update` as scoped rule-check-only writers; widen `name`, `description` and `urlKey` to `validation` and `writePermission`; remove those writers from the ledger; the P-5 parity test refuses a tightened `name` `maxLength` on every writer at every scope, the duplicate's copied channel override included, and a tightened `urlKey` pattern on the slug that create and duplicate derive (US10 scenario 3, D-300.35, D-300.50).
-- [ ] T111 [T] (WP-P2) List `product.edit` in `catalog`'s manifest `adminForms` in the merge request that first renders it through `DeclaredFormProvider` (D-300.37).
-- [ ] T112 [T] (WP-P3) Register `product.scopes.update` as a scoped rule-check-only writer of `status`, `audience` and `window`; widen `status` to `validation` and `writePermission` (D-300.35, D-300.36).
+- [x] T110 [T] (WP-P2) Register `product.duplicate` as a **scoped** rule-check-only `create` writer (module-local hook data `{ product, categoryIds, scopes }`, one projection per copied Global, Channel and Channel × language scope, the derived `urlKey` held to validation and kept out of `changed`), and `product.scoped_values.copy_to_channels` and `product.url_keys.update` as scoped rule-check-only writers; widen `name`, `description` and `urlKey` to `validation` and `writePermission`; remove those writers from the ledger; the P-5 parity test refuses a tightened `name` `maxLength` on every writer at every scope, the duplicate's copied channel override included, and a tightened `urlKey` pattern on the slug that create and duplicate derive (US10 scenario 3, D-300.35, D-300.50).
+- [x] T111 [T] (WP-P2) List `product.edit` in `catalog`'s manifest `adminForms` in the merge request that first renders it through `DeclaredFormProvider` (D-300.37).
+- [x] T112 [T] (WP-P3) Register `product.scopes.update` as a scoped rule-check-only writer of `status`, `audience` and `window`; widen `status` to `validation` and `writePermission` (D-300.35, D-300.36).
 - [ ] T113 [T] (WP-P7) `ProductUpdateHookData.changedAttributeKeys`, filled by `product.update` and `product.bulk_update.item`; every projection returns a language-scoped member as `Object.values(map).flat()` with `undefined`, `null` and `''` dropped (a multiselect map becomes one flat array); the duplicate and the copy project every member; `renameValueKey` stays a `foreign` ledger entry, not a writer (D-300.50); widen `attributeValues.*` to `validation`; an additive contracts changeset (D-300.35).
 - [x] T114 [T] (WP-E1, #2037) #2037 implements the `form`/`declared` mismatch behaviour (throw when `import.meta.env.DEV`, `console.error` naming both ids otherwise) and tests the throw; it adds a test for the production branch with `import.meta.env.DEV` stubbed false (D-300.41). Done in #2073.
 - [x] T115 `check-estate.md` paragraph on an absent out-of-repository population (D-300.39); `product-editor-adoption.md` §1 and `form-field-declaration.md` §1 aligned (D-300.38, D-300.40). Done in `spec/193-p1-rulings`.
@@ -282,6 +290,10 @@ T141 and T142 go into WP-E2. T143 is a WP-E2 follow-up that waits for #2048 (WP-
 - [x] T144 [T] (WP-E1 follow-up, T043's first bullet) The fixture slot module also hooks `organization.admin_patch`; a contract test: `PATCH /api/v1/admin/organizations/:id` with `extensions` writes the fixture side row in the patch's transaction and records one audit entry whose `changedFields` names the slot field; an `extensions`-only `PATCH` does the same. Done in #2073.
 - [x] T145 [T] (WP-E1 follow-up, T043's third bullet) A contract test: `GET /api/v1/admin/organizations/:id?extensions=<fixture>` serves a B2 `adminReads` loader's value under `extensions.<fixture>`, `null` for a record with no value, and the key absent for a module not requested. Done in #2073 (through a probe reader, as the projects and crm tests do; `compose-app.ts` handing the real loader registry over is not exercised, see #2073).
 - [x] T146 [T] (WP-E1 follow-up, T043's fourth bullet) A contract test: with a deployment override hiding a field of `organization.edit` (I-9), `PATCH /api/v1/admin/organizations/:id` naming that field still writes it, and the effective form still serves it hidden. Done in #2073.
+
+## Phase 10 ruling follow-ups (D-300.68, R-32)
+
+D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-extensions-screen.md`, which adds the screen's read to WP-F.
 
 ## Dependencies (summary)
 
