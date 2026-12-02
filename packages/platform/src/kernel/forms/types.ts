@@ -78,8 +78,10 @@ export interface FieldSetRegistration {
    * refuses it; it still runs on the Command Bus and is audited (XIII). Only
    * the set's owner registers the set, so only the owner declares one. A
    * declared erasure that is also a writer of the set is refused
-   * (`erasure-is-writer`). It does not count as a writer for
-   * `accepts-unenforceable`.
+   * (`erasure-is-writer`), and so is one whose action is not the owner's
+   * (`erasure-owner-mismatch`) or whose `objectType` is not the one every
+   * writer of the set writes (`erasure-object-type-mismatch`). It does not
+   * count as a writer for `accepts-unenforceable`.
    */
   readonly erasures?: readonly { readonly action: string; readonly objectType: string }[];
 }

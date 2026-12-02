@@ -28,6 +28,10 @@ export const FORM_COMPOSITION_CODES = [
   'accepts-unenforceable',
   /** An action the owner declares an erasure is also a writer of the set (field-rules.md §2, D-300.54). */
   'erasure-is-writer',
+  /** A declared erasure's action is not the field set owner's (field-rules.md §2, issue #2105). */
+  'erasure-owner-mismatch',
+  /** A declared erasure's objectType is not the one every writer of the set writes (field-rules.md §2, issue #2105). */
+  'erasure-object-type-mismatch',
   // Both sides.
   'unknown-field',
   'unknown-permission',

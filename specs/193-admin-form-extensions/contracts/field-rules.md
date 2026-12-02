@@ -63,9 +63,18 @@ fieldSets(entries: readonly {
   }[];
   /**
    * D-300.54 (constitution 4.7.0 XV): the owner's erasures of the entity, never writers.
-   * Refused when also a writer of the set (`erasure-is-writer`).
+   * Refused when also a writer of the set (`erasure-is-writer`), when its action is not the
+   * owner's (`erasure-owner-mismatch`), and when its objectType is not every writer's
+   * (`erasure-object-type-mismatch`).
    */
   readonly erasures?: readonly { readonly action: string; readonly objectType: string }[];
+  /**
+   * D-300.86: per family key the set declares (`'attributeValues.*'`), the live members, as full
+   * keys (`'attributeValues.color'`). Read by the operator detail only, once per request, on the
+   * owner's own forked `EntityManager`; never by the effective forms or the field-rule check.
+   * A key that is not a family of the set is refused (`unknown-field`).
+   */
+  readonly familyMembers?: Readonly<Record<string, () => Promise<readonly string[]>>>;
 }[]): void;
 ```
 
@@ -131,6 +140,15 @@ fieldSets(entries: readonly {
   owner declares it in its own registration, `erasures: [ref]`, so only the owner can exempt a
   write of its record (`foreign-field-set-registration`). An erasure is never a writer: the seal
   refuses an action listed in both (`erasure-is-writer`), because the rule would then refuse it.
+  The declaration is held to what it claims (issue #2105). Its action must be the owner's, by
+  the resolver the writers' ownership uses — the hookable declaration, then `ruleCheckActions`,
+  then the namespace; an erasure is never listed in `ruleCheckActions`, so for an unhookable
+  erasure the namespace decides — else `erasure-owner-mismatch`, naming the module that owns it
+  or saying no module owns its namespace. Its `objectType` must be the one objectType every writer
+  of the set writes — read strictly, so a set whose writers disagree, or that has no writer,
+  admits no erasure — else `erasure-object-type-mismatch`. A typo in the verb of an action in the
+  owner's namespace resolves to the owner, so the seal cannot see it; the owner's derived writer
+  test does, because it holds every erasure to a Command its sources run.
   It is admitted beside a server-enforced kind, and it does not count as a writer for
   `accepts-unenforceable`. The owner's derived writer test (D-300.49) lists it in a fourth class,
   "erasure", with the keys it writes and why it is one.
