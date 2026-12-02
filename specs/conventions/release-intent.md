@@ -59,8 +59,9 @@ hookable action, its hook or outbox data and the other entries overlays compile 
 incompatibly only after one release that shipped them `@deprecated`, or as a ruled break with a
 D-number, an upgrade note and a ledger entry (D-293.3, D-293.7). The changeset for such a change is
 still required, and is still written for the consumer; the tiers, the deprecation grammar and the
-exception are `contract-surface.md`'s, and so is the status of their comparison inside
-`check:release-intent --since`.
+exception are `contract-surface.md`'s. The comparison that holds them runs inside
+`check:release-intent --since`, against the previous `v*` release tag (its row in
+`check-inventory.md`).
 
 **One level is not yours to choose: `major` is refused while the package is in `0.x`** (D-225,
 owner ruling of 2026-09-11, amended 2026-09-13 — no package leaves `0.x` until a release

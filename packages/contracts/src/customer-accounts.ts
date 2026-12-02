@@ -470,9 +470,10 @@ export interface CustomerAccountMemberWritePort {
    * statement: the composite foreign key refuses the previous Organization's
    * role (`specs/170-organization-roles/` data-model §2, research R-34).
    *
-   * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead, which
-   * provisions and binds in one recorded Command (`specs/191-membership-join-requests/`
-   * `contracts/membership-port.md` §5).
+   * Its replacement provisions and binds in one recorded Command
+   * (`specs/191-membership-join-requests/` `contracts/membership-port.md` §5).
+   *
+   * @deprecated since 0.114.0; use {@link MembershipPort.detachToPersonal} instead.
    */
   attachToOrganization(
     customerAccountId: string,
