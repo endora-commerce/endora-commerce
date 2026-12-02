@@ -102,3 +102,26 @@ A bulk edit writes no `product.update`. Here is how it writes, measured on WP-H3
 4. A changeset on `@endora-commerce/contracts` and the owner package. The change is additive.
 5. The owner's aggregate command port forwards `options.extensions`, as `organizationCommandPort`
    does (176 *Ports*).
+6. **Only for a writer registered `derivedInput: true`** (issue #2080, D-300.73;
+   `field-rules.md` §2): the Command implements
+
+   ```ts
+   // packages/platform/src/commands/command.ts — Command gains, optional:
+   readonly fieldInput?: {
+     /** The field-set values the caller set on this Command, keyed by field key; keys outside the set omitted. */
+     sent(): Readonly<Record<string, unknown>>;
+     /**
+      * Merge platform-derived values into the input, as if the caller had sent them. Called once,
+      * before `capture` and `run`, only with keys the writer `writes`. Parses each value with the
+      * schema the owner's route holds that key to, and throws when one fails.
+      */
+     derive(values: Readonly<Record<string, unknown>>): void;
+   };
+   ```
+
+   The writer test (`expectFieldSetWriters`) holds what needs no `run`: `fieldInput` is there,
+   `sent()` answers the case's `derived.sent`, and `derive` throws on `derived.refuses`. The owner's
+   Command test holds that a derived value reaches the projection's `after` and `changed`
+   (D-300.79). `organizations` implements it on
+   `organization.admin_patch` first, the writer the example overlay projects onto. A writer opts in
+   when a deployment needs it, and not before (Principle IV).

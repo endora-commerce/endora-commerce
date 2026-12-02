@@ -3,11 +3,13 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-32); the
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-35); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
-(2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01) and the field-set rules ruling
-D-300.90 (2026-12-02, issue #2115, R-36) are architect rulings too, recorded below. No question
-is open. The
+(2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
+D-300.82 and D-300.83 to D-300.89 (2026-12-02), and the field-set rules ruling D-300.90
+(2026-12-02, issue #2115, R-36) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
+question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
 merged in #2007, and XV 4.7.0 (the erasure and reversal sentences, R-29.2) on 2026-11-29, recorded
 on #2039, which takes effect in the release after 0.113.0 (Governance step 4).
@@ -672,6 +674,84 @@ are in R-32.
   additive section `group` in `@endora-commerce/contracts` reported as `position-fallback`, which
   is the route when a case asks (R-34.2).
 
+### Issue #2080 rulings: the slot projection *(D-300.71 to D-300.80, 2026-12-01)*
+
+D-300.71 and D-300.80 are the owner's. D-300.72 to D-300.79 are architect rulings that give it its shape, as the
+issue listed it, and change no owner answer. The reasoning and the rejected alternatives are in
+R-33. The one question that went beyond the ruling, OQ-2080-1, the owner answered as D-300.80.
+
+- **D-300.71** *(owner ruling, 2026-11-30, issue #2080, option A)*: In the replacement pattern the
+  platform sets the hidden core field from the slot's projection on write, so a replaced core field
+  is never stale. Option B (refuse a slot-only write until the client sends the core field too) and
+  option C (document that the core field may be stale) are not chosen. This supersedes the
+  hand-written projection check of `contracts/field-replacement-pattern.md` §2 step 4 and US5's
+  "needs no new mechanism".
+- **D-300.72** *(architect ruling)*: The projection is declared on the slot's `fieldSlotHook`, as
+  `projects: { fieldSet, mismatchCode, entries: [{ key, from, project, current }] }`
+  (`contracts/field-slots.md` §4.1). `fieldSet` is the published declaration object, so `key` is
+  type-checked as `FieldKeyOf<F>`, and `project`'s result as the new `FieldValueOf<F, K>`. The seal
+  holds the rest: `projection-unknown-field`, `projection-unknown-slot-key`,
+  `projection-never-written`, `projection-scoped-writer`, `projection-writer-not-derivable` and
+  `projection-code-undeclared` (`contracts/field-overrides.md` §3). `project` returns `undefined`
+  for "no projection", which is what a cleared slot usually answers (R-33.1).
+- **D-300.73** *(architect ruling)*: There is no phase before `run` that can change a Command's
+  input; both hook phases run after it. The Command Bus therefore gains a **projection step**, a
+  platform step and not a hook phase, in `execute` after the extension claim and the buyer
+  self-service guard and before `capture`. It parses the slice, derives the core values and hands
+  them to the Command's new optional `fieldInput.derive`, which merges them into the input as if the
+  caller had sent them. The owner consents per writer with `derivedInput: true` on its
+  `ctx.fieldSets` writer. After `run`, an **agreement check** runs first in `beforeCommit`, then
+  the field-rule check, which sees the derived value in the hook data and holds it to
+  `validation`, `requiredWhen` and `writePermission` against the actor, as any written value. Two
+  new `500` codes mark owner defects: `COMMAND_FIELD_INPUT_MISSING` and `FIELD_PROJECTION_INVALID`
+  (R-33.2).
+- **D-300.74** *(architect ruling)*: A caller that sends the core field with a value that disagrees
+  with the projection, or sends the core field alone and disagrees with the stored slot value
+  (`current`), is refused with `422 <mismatchCode>`. That is the slot module's own declared,
+  translated code, as the fixture's `FORM_EXTENSION_FIXTURE_PROJECTION_MISMATCH` is today, with
+  `details: [{ path: '<coreKey>' }]`. The fixture's refusal carries no `details`, and the platform
+  adds this one entry. A matching value is accepted. A field-rule `422` or `403` on a derived key is
+  reported at the slot's path `extensions.<moduleId>.<from>` with `projectedOnto: '<coreKey>'`.
+  Precedence: the slice's `FIELD_SLOT_INPUT_INVALID`, then the mismatch, then the field-rule check
+  (R-33.3).
+- **D-300.75** *(architect ruling)*: The projection runs on the actions of the hook's `on` and
+  nowhere else. On an action whose writer writes the core key it derives. On one whose writer does
+  not, a slot value with a defined projection is refused with `422 FIELD_SLOT_INPUT_INVALID` at the
+  slot's path, so a slot value is never stored without its projection. In the example overlay this
+  refuses a dispatch policy on `organization.create`, which does not write `fulfilmentStrategy`.
+  A `ruleCheckOnly` writer carries no `extensions`, and the seal refuses `derivedInput` on one.
+  Writers of the core key outside `on` are D-300.80's (R-33.4, R-33.9).
+- **D-300.76** *(architect ruling)*: Two projections onto one `<fieldSet>.<key>` are refused at
+  composition (`projection-conflict`), whether they come from one module or two, whatever their
+  `on` and their modules' presence (R-33.5).
+- **D-300.77** *(architect ruling)*: Audit needs no new field. The derived value enters the input
+  before `run`, so the owner's own audit state names the core key in `changedFields` when its value
+  changed and does not name it otherwise, in the one entry that also names the slot key under
+  `extensions` (R-33.6).
+- **D-300.78** *(architect ruling)*: A slot module that is off derives nothing and checks nothing
+  (presence per Command). The core field is written as in bare core, and switching the module back
+  on rewrites nothing (XVII). A slot write whose projection changes the core value needs both the
+  slot's `writePermissions` code and the core field's effective `writePermission`. The agreement
+  check reads the stored slot value whatever the actor's module `readPermission` (#2078), and its
+  refusal carries no value (R-33.7).
+- **D-300.79** *(architect ruling)*: `expectFieldSetWriters` stays synchronous. For a `derivedInput`
+  writer the kit checks only what needs no `run`: the Command has `fieldInput`, `sent()` answers
+  the case's `derived.sent` (no key omitted, none outside the field set), and
+  `derive(derived.refuses)` throws. The case's `derived` is required for such a writer. That
+  `derive` reaches the projection's `after` and `changed` is proven by the owner's Command test,
+  which runs the Command (T156). Making the helper asynchronous and adding an asynchronous sibling
+  are rejected (R-33.8).
+- **D-300.80** *(owner ruling, 2026-12-01, answering OQ-2080-1, option (b))*: At boot, the form
+  registry seal refuses a slot projection unless every other writer of its core key is listed. A
+  writer of the key outside the slot hook's `on`, any registered field-set writer whether hookable
+  or rule-check-only, must appear in a new `unprojected: [{ action, reason }]` on the projection
+  declaration (`projects`), and `reason` is a required, non-empty string. Two new seal refusals:
+  `projection-unlisted-writer` (a writer of the core key is neither in `on` nor in `unprojected`)
+  and `projection-unprojected-unknown` (an `unprojected` action is not a writer of that key, or is
+  already in `on`). The divergence report lists each `unprojected` entry with its reason, so the gap
+  is declared and visible. Nothing is refused at run time: those writers, such as
+  `organization.merge.start` and `organization.merge.finalize`, behave as before (R-33.9).
+
 ### Phase 12 architect rulings *(D-300.83 to D-300.89, 2026-12-02, raised by WP-P7)*
 
 None of these changes an owner answer, so none needs one. They are how FR-123 is built. The
@@ -942,24 +1022,36 @@ as a select from the deployment's own list, or a single text as two parts. It fo
 core type.
 
 **Why this priority**: It closes the most common reason for forking a core form. The cost is
-documentation and a worked example. It needs no new mechanism.
+documentation, a worked example and one platform mechanism, the slot projection (FR-017,
+D-300.71). Without the mechanism the hidden core field goes stale, because the form never submits
+it.
 
-**Independent Test**: The example overlay applies the pattern to one optional core string field.
-The core field is hidden. The new field is slotted where the core field was and stored in the
-overlay's side table. The core field is filled with a compatible projection, so core search and
-export keep working. An API write whose projection disagrees with the new value is refused.
+**Independent Test**: The example overlay applies the pattern to one optional core field. The core
+field is hidden. The new field is slotted where the core field was and stored in the overlay's side
+table. The platform fills the core field with the projection, so core search and export keep
+working. An API write whose core value disagrees with the projection is refused.
 
 **Acceptance Scenarios**:
 
 1. **Given** the pattern applied, **When** an operator edits the record, **Then** they see one field,
    the new one, in the core field's place.
-2. **Given** the projection option, **When** the record is saved, **Then** the core field holds the
-   projection of the new value, in the same Command. The overlay's `beforeCommit` hook refuses a
-   write whose core value disagrees with the projection, so an API caller that writes only one of
-   the two is told so.
-3. **Given** a required core field, **When** a deployment tries the pattern, **Then** `hidden` is
+2. **Given** the projection declared, **When** the record is saved with the new value only, **Then**
+   the core field holds the projection of the new value, written in the same Command, and the one
+   audit entry names the core field in `changedFields` when its value changed (D-300.77).
+3. **Given** the projection declared, **When** an API caller sends the core field with a value that
+   disagrees with the projection of the new value it also sends, or sends the core field alone and
+   it disagrees with the stored new value, **Then** the write is refused with the overlay's own code
+   at the core field's path, and nothing is written. A matching value is accepted (D-300.74).
+4. **Given** a rule on the core field (for example a `writePermission` the operator lacks), **When**
+   the operator changes the new value so that its projection changes the core value, **Then** the
+   write is refused as a write of the core field would be, and the refusal is shown on the new field
+   (D-300.73, D-300.74).
+5. **Given** the overlay module switched off, **When** the core field is written, **Then** it is
+   written as in bare core, and nothing is derived or checked (D-300.78).
+6. **Given** a required core field, **When** a deployment tries the pattern, **Then** `hidden` is
    refused (FR-021). The guide shows the required-field variant instead: the core field is read-only
-   and derived from the new field, and it is not hidden.
+   and derived from the new field, and it is not hidden. The server projection derives the same
+   value, so the client's derived value is accepted when it matches.
 
 ---
 
@@ -1200,6 +1292,19 @@ they are, with the same props. The four PIM modules render their protection togg
   inline-edits like a fact. Its own *Save*
   sends the host's update with `extensions` carrying that one key alone, under the host's
   concurrency token (D-300.59).
+- **FR-017** *(issue #2080, D-300.71 to D-300.80)*: A slot module MAY declare, on its
+  `fieldSlotHook`, a projection of one of its keys onto a core key of the field set
+  (`contracts/field-slots.md` §4.1). The platform MUST then, in the host's own Command and before
+  `capture` and `run`, set the core field to the projection of a slot value the write carries, so
+  that the derived value is held to the field's effective rules against the actor (FR-041 to
+  FR-045) and named in the one audit entry's `changedFields` when it changed. It MUST refuse, with
+  the slot module's declared code at the core key's path, a write whose core value disagrees with
+  the projection of the slot value sent, or, when none is sent, with the stored one, and MUST
+  accept a matching value. It MUST refuse a slot value with a defined projection on an action
+  whose writer does not write the core key. Composition MUST refuse two projections onto one core
+  key, a projection onto a writer that has not opted in with `derivedInput`, and a projection that
+  leaves a writer of its core key outside `on` unlisted in `unprojected` (D-300.80). A slot module
+  that is off MUST derive and check nothing (XVII).
 
 ### Deployment field overrides
 
@@ -1274,7 +1379,9 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-044**: Masks and derivations MUST be admin-layer code (`AdminContributions.fieldBehaviours`)
   that constrains the UI only. A mask MUST declare in the override, as data, whether it has a
   server-side `pattern`. A derivation MUST pre-fill only while the operator has not edited the target
-  in this form session, and the server MUST NOT recompute it. On an edit form it MUST write the target
+  in this form session, and the server MUST NOT recompute it. (A slot projection, FR-017, is a
+  server write declared on the backend, not a derivation; it does not run an admin-layer `derive`.)
+  On an edit form it MUST write the target
   only while one of its `from` fields differs from its loaded value, and the target MUST return to its
   loaded value when none does, so opening a record never rewrites a stored value (D-300.20). A
   read-only field that a present derivation targets is submitted with its derived value
@@ -1489,8 +1596,12 @@ they are, with the same props. The four PIM modules render their protection togg
 
 ## Open questions
 
-None. OQ-193-1 to OQ-193-6 were answered by the owner on 2026-11-27 and are recorded above as D-300.
-`research.md` R-21 to R-23 rule on everything the answers left to the architect.
+OQ-193-1 to OQ-193-6 were answered by the owner on 2026-11-27 and are recorded above as D-300.
+`research.md` R-21 to R-23 rule on everything the answers left to the architect. No question is
+open. The one issue #2080 raised was answered:
+
+- **OQ-2080-1** *(raised by issue #2080's design, 2026-12-01)*: answered by the owner on 2026-12-01
+  with option (b), recorded as D-300.80. Options (a) and (c) are rejected in R-33.9.
 
 ## Assumptions
 

@@ -181,6 +181,37 @@ export function hookDataMissing(action: string, member: 'hookData' | 'outboxData
 }
 
 /**
+ * A present slot projection reached a Command that does not implement
+ * `fieldInput` (`specs/193-admin-form-extensions/` issue #2080, D-300.73). An
+ * owner defect — the seal refuses a projection onto a writer that did not
+ * register `derivedInput`, and the owner's writer test holds the Command — so
+ * a 500, before anything is written.
+ */
+export function fieldInputMissing(action: string, hook: string): HttpError {
+  return new HttpError(
+    500,
+    ERROR_CODES.COMMAND_FIELD_INPUT_MISSING,
+    `The Command '${action}' implements no fieldInput, and the slot projection of '${hook}' derives a value into it.`,
+  );
+}
+
+/**
+ * The owner's `fieldInput.derive` refused a derived value (issue #2080,
+ * D-300.73): the slot module's `project` produced a value outside core's
+ * contract. Names each projection that derived on the Command and its core
+ * key, never a value.
+ */
+export function fieldProjectionInvalid(action: string, derived: readonly { readonly hook: string; readonly key: string }[]): HttpError {
+  return new HttpError(
+    500,
+    ERROR_CODES.FIELD_PROJECTION_INVALID,
+    `The owner of '${action}' refused a value derived by a slot projection: ` +
+      derived.map(({ hook, key }) => `'${hook}' onto '${key}'`).join(', ') +
+      '. The projection produces a value outside the core field’s contract.',
+  );
+}
+
+/**
  * Two modules list one action in `buyerSelfServiceActions`
  * (`specs/193-admin-form-extensions/` D-300.10, issue #2027). The action has
  * one owner, so the composition refuses rather than picking one.

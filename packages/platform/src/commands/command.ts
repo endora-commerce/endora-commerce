@@ -164,4 +164,30 @@ export interface Command<TResult = unknown> {
    * ignored. It grants nothing else: no gate, guard or audit reads it.
    */
   readonly buyerSelfService?: true;
+
+  /**
+   * The owner's seam for a slot projection (`specs/193-admin-form-extensions/`
+   * issue #2080, D-300.73; `contracts/hookable-writers.md` §4 item 6). Required
+   * only of a Command whose action a field set's writer registers with
+   * `derivedInput: true`: the bus answers a present projection that reaches a
+   * Command without it with `500 COMMAND_FIELD_INPUT_MISSING`.
+   */
+  readonly fieldInput?: CommandFieldInput;
+}
+
+/**
+ * How the Command Bus reads and extends a writer's input for a slot projection
+ * (issue #2080, D-300.73). The input is the owner's, captured in its factory's
+ * closure; this is the one way the platform reaches it.
+ */
+export interface CommandFieldInput {
+  /** The field-set values the caller set on this Command, keyed by field key; keys outside the set omitted. */
+  sent(): Readonly<Record<string, unknown>>;
+  /**
+   * Merge platform-derived values into the input, as if the caller had sent
+   * them. Called once, before `capture` and `run`, only with keys the writer
+   * `writes`. Parses each value with the schema the owner's route holds that key
+   * to, and throws when one fails.
+   */
+  derive(values: Readonly<Record<string, unknown>>): void;
 }

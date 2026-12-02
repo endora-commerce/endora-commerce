@@ -133,3 +133,89 @@ describe('expectFieldSetWriters (193 T028)', () => {
     expect(failure(() => expectFieldSetWriters(registration([createWriter, updateWriter, flat]), { ...cases, 'widget.scoped.save': scopedCase }))).toMatch(/scoped.*array/);
   });
 });
+
+/**
+ * Issue #2080, T154 (`contracts/field-rules.md` §2, D-300.79): a `derivedInput`
+ * writer's Command implements `fieldInput`. The kit holds what needs no `run`:
+ * `sent()` answers the case's field-set values, and `derive` refuses a value
+ * the owner's write schema refuses. Whether `derive` reaches the projection's
+ * `after` and `changed` needs `run` and an `em`, so the owner's Command test
+ * proves it.
+ */
+describe('expectFieldSetWriters: a derivedInput writer (193 T154, D-300.79)', () => {
+  const derivable = { ...updateWriter, derivedInput: true as const };
+
+  function patchCommand(options: { readonly sent?: () => Record<string, unknown>; readonly derive?: (values: Readonly<Record<string, unknown>>) => void; readonly noFieldInput?: boolean } = {}) {
+    const changes: Record<string, unknown> = { name: 'Gizmo' };
+    const base = command<Widget>('widget.update', (result) => ({ widget: result, changedFields: ['name'] }));
+    if (options.noFieldInput === true) return base;
+    return {
+      ...base,
+      fieldInput: {
+        sent: options.sent ?? (() => ({ ...changes })),
+        derive:
+          options.derive ??
+          ((values: Readonly<Record<string, unknown>>) => {
+            for (const [key, value] of Object.entries(values)) {
+              if (typeof value !== 'string') throw new Error(`'${key}' must be a string`);
+              changes[key] = value;
+            }
+          }),
+      },
+    };
+  }
+
+  const derived = { sent: { name: 'Gizmo' }, refuses: { code: 42 } };
+  const run = (entry: Record<string, unknown>) => () =>
+    expectFieldSetWriters(registration([createWriter, derivable]), { ...cases, 'widget.update': { result: widget, ...entry } as never });
+
+  it('passes a correct writer', () => {
+    expect(run({ command: patchCommand(), derived })).not.toThrow();
+  });
+
+  it('fails when the case has no derived', () => {
+    expect(failure(run({ command: patchCommand() }))).toMatch(/'widget\.update'.*derivedInput.*no derived/);
+  });
+
+  it('fails when the Command has no fieldInput', () => {
+    expect(failure(run({ command: patchCommand({ noFieldInput: true }), derived }))).toMatch(/'widget\.update'.*no fieldInput/);
+  });
+
+  it('fails when sent() omits a key the case sent', () => {
+    expect(failure(run({ command: patchCommand({ sent: () => ({}) }), derived }))).toMatch(/'widget\.update'.*sent\(\) omits 'name'/);
+  });
+
+  it('fails when sent() answers a key outside the field set', () => {
+    const message = failure(run({ command: patchCommand({ sent: () => ({ name: 'Gizmo', colour: 'red' }) }), derived }));
+    expect(message).toMatch(/'widget\.update'.*sent\(\) answers 'colour', which is not a key of the field set/);
+  });
+
+  it('fails when sent() answers a value other than the case sent', () => {
+    expect(failure(run({ command: patchCommand({ sent: () => ({ name: 'Other' }) }), derived }))).toMatch(/'widget\.update'.*sent\(\) answers 'name' with another value/);
+  });
+
+  it('fails when derive accepts the value the case says it refuses', () => {
+    expect(failure(run({ command: patchCommand({ derive: () => undefined }), derived }))).toMatch(/'widget\.update'.*derive.*did not throw/);
+  });
+
+  it('calls derive last, after sent() and the projection', () => {
+    const calls: string[] = [];
+    const cmd = patchCommand({
+      sent: () => {
+        calls.push('sent');
+        return { name: 'Gizmo' };
+      },
+      derive: () => {
+        calls.push('derive');
+        throw new Error('refused');
+      },
+    });
+    const traced = { ...cmd, hookData: (result: Widget) => (calls.push('hookData'), { widget: result, changedFields: ['name'] }) };
+    expect(run({ command: traced, derived })).not.toThrow();
+    expect(calls).toEqual(['hookData', 'sent', 'derive']);
+  });
+
+  it('leaves a writer without the flag unchanged: it needs neither fieldInput nor derived', () => {
+    expect(() => expectFieldSetWriters(registration([createWriter, updateWriter]), cases)).not.toThrow();
+  });
+});

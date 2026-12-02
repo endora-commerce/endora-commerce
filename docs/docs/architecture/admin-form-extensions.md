@@ -63,8 +63,6 @@ Still in progress, and not on this page as working behaviour:
   pull request still open (#2086).
 - **Erasures.** Declaring the customer anonymisation an erasure, so that the profile fields can
   accept validation, is open (#2088); see [Writes the check does not hold](#writes-not-held).
-- **The replacement pattern's projection by the platform** is ruled and not built (#2080); see
-  [The replacement pattern](#replacement-pattern).
 
 ## How the parts fit together {#how-it-fits-together}
 
@@ -84,9 +82,11 @@ Still in progress, and not on this page as working behaviour:
    `DeclaredFormSection`), which applies the overrides, places the slot fields, evaluates
    conditions and checks the tightened rules before it submits.
 5. One request carries the core fields and, for each slot module, `extensions.<moduleId>`.
-6. The host's Command runs. In its `beforeCommit` phase the **field-rule check** runs first, over
-   the values the Command writes, then each slot module's hook writes its own value. One audit
-   entry records the write, naming the slot fields that changed.
+6. The host's Command runs. Where a slot module projects onto a core field, the platform first
+   derives that field from the slot value into the Command's input. In its `beforeCommit` phase the
+   **field-rule check** runs first, over the values the Command writes, then each slot module's
+   hook writes its own value. One audit entry records the write, naming the slot fields that
+   changed.
 
 A screen can edit some core keys of a field set without being a declared form. The organization
 member dialog is one: it edits `email`, `firstName` and `lastName` of `customer_account`. Such a
@@ -109,8 +109,8 @@ module:
 | File | What it holds |
 | --- | --- |
 | `manifest.ts` | five overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page, `vatStatus` writable only with `organizations:change-tax-id`), the side table it owns, the activation control |
-| `backend.ts` | the slot fields' write hook, the projection check of the replacement pattern, the loader that serves the slot values to the form |
-| `hooks/profile.ts` | the slot schema, the write, and the projection check |
+| `backend.ts` | the slot fields' write hook with the replacement pattern's projection, the loader that serves the slot values to the form |
+| `hooks/profile.ts` | the slot schema, the write, and the stored-policy reader the projection's agreement check uses |
 | `admin/index.tsx` | two slot fields and one behaviour |
 | `admin/behaviours/tax-id-mask.ts` | the tax ID's input mask |
 | `i18n/en.json`, `i18n/pl.json` | the labels and help its overrides and slots name |
@@ -165,14 +165,15 @@ you with `fieldSlotHook` (`@endora-commerce/platform/kernel`):
 <!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/backend.ts -->
 
 ```ts
-    ...fieldSlotHook({
+    fieldSlotHook({
       id: 'organization-profile',
       on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
       schema: ProfileSliceSchema,
       writePermissions: { customerNumber: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION },
       write: writeProfile,
-    }),
 ```
+
+The call continues with `projects`, the replacement pattern's projection, shown [below](#replacement-pattern).
 
 It parses the slice your module received against `schema` and refuses a bad one with
 `422 FIELD_SLOT_INPUT_INVALID`, each path as `extensions.<moduleId>.<key>`. It then calls `write`
@@ -468,6 +469,14 @@ When a rule refuses it, the document is left without an Opportunity, and nothing
 
 An operator creates the Opportunity by hand once the rule or the data allows.
 
+### A replaced core field {#replaced-core-field}
+
+When a slot module projects onto a core field ([the replacement pattern](#replacement-pattern)), the
+platform derives the core value from the slot value in the host's own Command, before `run`. The
+field-rule check above sees the derived value like a sent one, and holds it against the actor. A
+refusal on it is reported at the slot's path with `projectedOnto` naming the core key. A core value
+that disagrees with the slot value is refused with the slot module's own code.
+
 ### Writes the check does not hold {#writes-not-held}
 
 A few writes are not held, and none of them can be refused by a deployment's rule — deliberately:
@@ -505,9 +514,12 @@ mechanisms above.
      renders where the core field was;
    - a *required* core field: `hidden` is refused. Override it `readOnly: true`, add a `derive`
      behaviour that fills it from the new field, and anchor the slot `before` it.
-4. **The projection** onto the core field, so core features that read it keep working: a
-   `beforeCommit` hook of yours refuses a write whose core value disagrees with the projection of
-   the new value, with a translated code of your module's own.
+4. **The projection** onto the core field, so core features that read it keep working. Declare it
+   on the step 2 hook as `projects: { fieldSet, mismatchCode, entries: [{ key, from, project, current }] }`:
+   `key` is the core key, `from` your slot key, `project` maps your value to the core value (or
+   `undefined` for no projection), and `current` reads your stored value. The platform then writes
+   the core field in the host's own Command. `mismatchCode` is a code of your module's own, declared
+   in its `errorCodes` and translated.
 5. **Reads** of the new value go through the host's read port with `include: ['extensions.<moduleId>']`
    or the admin `?extensions=` wire.
 
@@ -530,47 +542,99 @@ Organization page. Its slot is anchored after the hidden core field:
     },
 ```
 
-and its projection check runs on `organization.admin_patch`:
+and its hook declares the projection of the policy onto the hidden core field:
 
-<!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/hooks/profile.ts -->
+<!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/backend.ts -->
 
 ```ts
-export async function checkDispatchProjection(ctx: CommandHookContext<OrganizationUpdateHookData>): Promise<void> {
-  if (!ctx.data.changedFields.includes('fulfilmentStrategy')) return;
-  const parsed = ProfileSliceSchema.safeParse(ctx.extension ?? {});
-  // A malformed slice is the slot hook's refusal, with its paths; not this one's.
-  if (!parsed.success) return;
-  const { organization } = ctx.data;
-  const incoming = parsed.data.dispatchPolicy;
-  const policy =
-    incoming !== undefined ? incoming : ((await storedProfile(ctx.em, organization.id))?.dispatchPolicy ?? null);
-  if (policy === null) return;
-  const expected = DISPATCH_POLICY_PROJECTION[policy as DispatchPolicy];
-  if (organization.fulfilmentStrategy === expected) return;
-  throw new CommandHookRefusal(
-    422,
-    FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH,
-    'The fulfilment strategy must match the dispatch policy: change the dispatch policy instead.',
-  );
-}
+      projects: {
+        fieldSet: ORGANIZATION_FIELD_SET,
+        mismatchCode: FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH,
+        entries: [
+          {
+            key: 'fulfilmentStrategy',
+            from: 'dispatchPolicy',
+            project: (policy) => (policy === null ? undefined : DISPATCH_POLICY_PROJECTION[policy]),
+            current: storedDispatchPolicy,
+          },
+        ],
+        // The writers of `fulfilmentStrategy` outside `on` (owner ruling
+        // D-300.80): the projection does not hold them, and the seal refuses it
+        // unless each is listed with its reason. The divergence report shows them.
+        unprojected: [
+          {
+            action: 'organization.merge.start',
+            reason:
+              'A merge fixes the survivor’s fulfilment strategy from the operator’s field choices, while this ' +
+              'fixture’s merge participant keeps the survivor’s profile, or takes the loser’s when the survivor ' +
+              'has none, so after a merge the two may disagree until the next edit of either.',
+          },
+          {
+            action: 'organization.merge.finalize',
+            reason:
+              'The merge’s finalisation writes the strategy fixed at its start, in the runner’s system scope, ' +
+              'with no slice: the same gap as the merge start, held by the next edit of either.',
+          },
+        ],
+      },
 ```
 
-**What holds today, for an optional core field.** The admin form never submits a hidden field, so
-it cannot send the projected core value beside the slot. A write that **sets** the core field to a
-value that disagrees with the new field is refused, as above. A write of the slot alone is
-accepted and **leaves the core value as it was**, so core features read a stale value until
-something writes it. The owner has ruled that the platform will set the hidden core field from the
-slot's projection in the same Command (#2080); that is not built yet. Until it is, if core features
-must see the new value at once, write the projection from an `afterCommit` handler through the
-owner's command port — eventually consistent, with an audit entry of its own — and say in your
-divergence reason which you chose.
+**What the platform does with it.** The admin form never submits a hidden field, so it sends the
+slot value alone. The Command Bus therefore runs a projection step in the host's Command, after the
+`extensions` check and before `capture` and `run`:
+
+- **It derives.** A write that carries the slot value gets the core field set to `project(value)`,
+  as if the caller had sent it. The owner's own write writes it, so core features never read a
+  stale value while your module is on.
+- **It holds the derived value to the core field's rules**, against the actor, like any written
+  value: `validation`, conditional required-ness and `writePermission`. A refusal is reported at the
+  slot's path, `extensions.<moduleId>.<key>`, with `projectedOnto` naming the core key, because the
+  operator sees the slot and not the hidden field.
+- **It refuses a disagreeing core value** with your `mismatchCode`, at the core key's path. That is a
+  write that sends the core field with a value other than the projection of the slot value it also
+  sends, or that sends the core field alone and disagrees with your stored value, read through
+  `current`. A matching value is accepted. A stored value that projects to `undefined` admits any
+  core value.
+- **One audit entry.** The host's entry names the core key in `changedFields` when its value changed,
+  and your slot key under `extensions.<moduleId>.changedFields`, as before.
+- **Only the writers in your hook's `on`.** On a writer of `on` that does not write the core key, a
+  slot value with a projection is refused with `422 FIELD_SLOT_INPUT_INVALID` at the slot's path, so
+  it is never stored without its projection. In the example, a dispatch policy sent on
+  `organization.create` is refused, because the create does not write `fulfilmentStrategy`.
+- **Off.** While your module is switched off, nothing is derived or checked: its `extensions` are
+  refused as unclaimed, and the core field is written as in bare core. Switching it back on rewrites
+  nothing. The next write of the core field alone is held to your stored value again.
+
+The writer you project onto must register `derivedInput: true` and implement `fieldInput` on its
+Command. `organization.admin_patch` does; ask the owner of any other writer. Composition refuses a
+projection onto a key the field set does not declare, from a key your schema does not declare,
+onto a writer that has not opted in or is scoped, with an undeclared `mismatchCode`, and two
+projections onto one core key, whichever modules are switched on. A hand-written `beforeCommit`
+projection check is no longer needed.
+
+**The writers outside your `on`.** Any other writer of the core key, hookable or rule-check-only,
+must be listed in `unprojected`, each with a reason that says why it may leave the core field apart
+from your slot value. Composition refuses a projection that leaves one out
+(`projection-unlisted-writer`), and an entry that is not such a writer, is in your `on`, or is
+listed twice (`projection-unprojected-unknown`). A reason may not be empty. Nothing is refused at
+run time: those writers write the core field as in bare core. The divergence report shows each one
+with its reason under your hook's entries, so the gap is declared rather than silent. In the
+example, both halves of an Organization merge write `fulfilmentStrategy` and are listed.
+
+**Permissions.** A slot write whose projection changes the core value needs your slot key's code
+from `writePermissions` **and** the core field's effective `writePermission`. Guard the slot with the
+core field's code, or with a code held by the same roles, so the slot's read-only state and the
+server agree.
 
 **What you give up.** Core features see only the projection. An import or integration that writes
-the core field directly bypasses your field unless it sends `extensions` too; the projection check
-is what tells it. The new field is yours to migrate, export and search.
+the core field through a writer in your `on` is held to your stored value, and one that sends your
+slot value gets the core field derived. A writer of the core field **outside** your `on`, such as an
+Organization merge, is not held by the projection: you list it in `unprojected` with your reason, and
+after it runs the core field may disagree with your slot value until the next write of either. The
+new field is yours to migrate, export and search.
 
-**Switched off**, the core field is back, the slot and the projection check are gone, and your
-stored values stay. **When more than one deployment needs the wider type**, or the projection loses
+**Switched off**, the core field is back, the slot and the projection are gone, and your stored
+values stay. **When more than one deployment needs the wider type**, or the projection loses
 information core needs, the answer is a change to core under the contract-surface rules, not this
 pattern.
 
@@ -718,7 +782,8 @@ effective forms stay the one rendering source — and it never reads the operato
 Each override your deployment declares is a `form-override` entry of your divergence report, at
 rung 2 of [the customisation ladder](./customisation-ladder.md#declared-form-extensions), and each
 grant a `form-override-grant` entry; both need their sentence in `divergence.ts`. Slot fields are
-your module's own surface and are not recorded; the hooks behind them are `command-hook` entries.
+your module's own surface and are not recorded; the hooks behind them are `command-hook` entries,
+and a projection's `unprojected` writers are shown on them, each with its reason.
 `check:admin-forms` (in this repository) and `pnpm run generate` (in an instance) check the admin
 half: an anchor on a key or section that does not exist, a slot on a form its field set does not
 have, a module that does not depend on the field set's owner, a control without its component, and
@@ -739,5 +804,6 @@ Field-set ids and admin form ids are **frozen**. Field keys and section keys, ea
 type and core bounds, its `accepts`, and the platform input controls are **stable**: a key the owner
 renames stays accepted as a deprecated alias for one release, and anchors and overrides that name
 it are warned during that release. `accepts` may widen at any time. The field formats and the
-field-rule codes are **additive-only**. [The contract surface](./contract-surface.md) says what each
-tier means for your module.
+field-rule codes are **additive-only**. `fieldSlotHook`'s `projects`, the Command's `fieldInput`
+and the writer's `derivedInput` are **stable**: a slot module, an owner and the platform agree on
+them. [The contract surface](./contract-surface.md) says what each tier means for your module.

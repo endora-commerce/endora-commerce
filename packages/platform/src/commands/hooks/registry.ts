@@ -19,8 +19,12 @@ import type {
   AfterCommitHandler,
   BeforeCommitHook,
   CommandHookEntry,
+  FieldProjectionSource,
+  FieldProjectionStep,
   FieldRuleCheck,
   FieldRuleCheckSource,
+  SlotProjectionDeclaration,
+  SlotProjectionRecord,
 } from './types.js';
 
 /**
@@ -103,6 +107,10 @@ export class CommandHookRegistry {
   #claimants = new Map<string, ReadonlySet<string>>();
   #seq = 0;
   #fieldRules: FieldRuleCheckSource | undefined;
+  #fieldProjections: FieldProjectionSource | undefined;
+  /** `fieldSlotHook` projection declarations as registered, one per module and declaration. */
+  readonly #declaredProjections: SlotProjectionRecord[] = [];
+  #slotProjections: readonly SlotProjectionRecord[] = Object.freeze([]);
   #buyerSelfServiceActions: ReadonlySet<string> = new Set();
 
   constructor(options: CommandHookRegistryOptions = {}) {
@@ -142,7 +150,14 @@ export class CommandHookRegistry {
         handler: entry.handler as CommandHookRegistration['handler'],
         seq: this.#seq,
       });
+      if (entry.phase === 'beforeCommit' && entry.slotProjection !== undefined) this.#noteProjection(moduleId, entry.slotProjection);
     }
+  }
+
+  /** One record per `fieldSlotHook` declaration: its entries share the object (issue #2080). */
+  #noteProjection(moduleId: string, projection: SlotProjectionDeclaration): void {
+    const known = this.#declaredProjections.some((record) => record.moduleId === moduleId && record.projection === projection);
+    if (!known) this.#declaredProjections.push({ moduleId, hookId: projection.hookId, projection });
   }
 
   /**
@@ -242,6 +257,11 @@ export class CommandHookRegistry {
     }
 
     this.#buyerSelfServiceActions = new Set(buyerOwners.keys());
+    this.#slotProjections = Object.freeze(
+      [...this.#declaredProjections].sort(
+        (left, right) => (left.moduleId < right.moduleId ? -1 : left.moduleId > right.moduleId ? 1 : 0) || (left.hookId < right.hookId ? -1 : left.hookId > right.hookId ? 1 : 0),
+      ),
+    );
     this.#declarations = declarations;
     this.#beforeCommit = beforeCommit;
     this.#afterCommit = afterCommit;
@@ -302,6 +322,35 @@ export class CommandHookRegistry {
   /** The field-rule check of `action`, or `undefined` when none applies (no source, or no rule). */
   fieldRuleCheck(action: string): FieldRuleCheck | undefined {
     return this.#fieldRules?.fieldRuleCheck(action);
+  }
+
+  /**
+   * The slot projections `fieldSlotHook` declared (`specs/193-admin-form-extensions/`
+   * issue #2080, D-300.72): one record per projecting hook, with its module,
+   * sorted by module and hook id. Empty before sealing. The form registry's
+   * seal judges them, presence-blind.
+   */
+  slotProjections(): readonly SlotProjectionRecord[] {
+    return this.#slotProjections;
+  }
+
+  /**
+   * Attach the platform's projection step (issue #2080, D-300.73). Called once
+   * by `composeModules`, beside {@link useFieldRuleCheck}, after the form
+   * registry sealed. Like the field-rule check it is not a registration: the
+   * bus runs it in `execute` before `capture`, and its agreement check first in
+   * `beforeCommit`.
+   */
+  useFieldProjections(source: FieldProjectionSource): void {
+    if (this.#fieldProjections !== undefined) {
+      throw new Error('[command-hooks] a field projection source is already attached to this registry.');
+    }
+    this.#fieldProjections = source;
+  }
+
+  /** The projection step of `action`, or `undefined` when none applies (no source, or no projection). */
+  projectionSource(action: string): FieldProjectionStep | undefined {
+    return this.#fieldProjections?.fieldProjection(action);
   }
 
   /**

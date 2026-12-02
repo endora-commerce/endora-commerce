@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { renderDivergenceMarkdown } from '../src/lib/divergence-artefacts.js';
 import { deriveDivergence, type DivergenceInput } from '../src/lib/divergence.js';
 
 const HEADER = `
@@ -173,5 +174,76 @@ export function registerModule(ctx: ModuleContext): void {
     expect(findings.filter((finding) => finding.kind === 'computed-subject').map((finding) => finding.detail)).toEqual([
       expect.stringContaining('LOCAL_REF'),
     ]);
+  });
+});
+
+/**
+ * Owner ruling D-300.80 (`specs/193-admin-form-extensions/`, issue #2080): the
+ * writers of a projected core key outside the hook's `on` are listed in
+ * `projects.unprojected`, each with a reason, and the divergence report shows
+ * each under the hook's `command-hook` entries.
+ */
+describe('`fieldSlotHook` `projects.unprojected` (D-300.80)', () => {
+  const PROJECTED = `${HEADER}
+import { ORGANIZATION_FIELD_SET } from '@endora-commerce/contracts';
+
+export function registerModule(ctx: ModuleContext): void {
+  ctx.commandHooks(fieldSlotHook({
+    id: 'erp-policy',
+    on: [ORG.create, ORG.adminPatch],
+    schema,
+    write,
+    projects: {
+      fieldSet: ORGANIZATION_FIELD_SET,
+      mismatchCode: 'ACME_POLICY_MISMATCH',
+      entries: [{ key: 'fulfilmentStrategy', from: 'policy', project, current }],
+      unprojected: [
+        { action: 'organization.merge.start', reason: 'A merge keeps the survivor’s policy.' },
+        { action: 'organization.merge.finalize', reason: 'The finalisation ' + 'writes what the start fixed.' },
+      ],
+    },
+  }));
+}
+`;
+  const unprojected = [
+    { action: 'organization.merge.finalize', reason: 'The finalisation writes what the start fixed.' },
+    { action: 'organization.merge.start', reason: 'A merge keeps the survivor’s policy.' },
+  ];
+
+  it('carries each unprojected writer and its reason, sorted by action, on every entry of the hook', () => {
+    const { report, findings } = deriveDivergence(input(PROJECTED));
+    const hooks = report.entries.filter((entry) => entry.kind === 'command-hook');
+    expect(hooks.map((entry) => entry.key)).toEqual([
+      'command-hook:acme_erp:organization.admin_patch#erp-policy-organization-admin-patch',
+      'command-hook:acme_erp:organization.create#erp-policy-organization-create',
+    ]);
+    for (const entry of hooks) expect(entry.detail).toEqual({ kind: 'command-hook', phase: 'beforeCommit', id: entry.detail.kind === 'command-hook' ? entry.detail.id : '', unprojected });
+    expect(findings.filter((finding) => finding.kind === 'computed-subject')).toEqual([]);
+  });
+
+  it('carries no unprojected member for a hook without projects, or whose projects lists none', () => {
+    const { report } = deriveDivergence(input(HELPER));
+    for (const entry of report.entries) expect(entry.detail).not.toHaveProperty('unprojected');
+    const none = PROJECTED.replace(/unprojected: \[[\s\S]*?\],\n    \},/u, '},');
+    const bare = deriveDivergence(input(none));
+    expect(bare.report.entries).toHaveLength(2);
+    for (const entry of bare.report.entries) expect(entry.detail).not.toHaveProperty('unprojected');
+  });
+
+  it('shows each unprojected writer with its reason in the report', () => {
+    const markdown = renderDivergenceMarkdown(deriveDivergence(input(PROJECTED)).report);
+    const row = markdown.split('\n').find((line) => line.includes('erp-policy-organization-admin-patch'));
+    expect(row).toContain('`organization.merge.start`');
+    expect(row).toContain('A merge keeps the survivor’s policy.');
+    expect(row).toContain('`organization.merge.finalize`');
+  });
+
+  it('refuses an unprojected list it cannot read, naming the call', () => {
+    const variable = PROJECTED.replace(/unprojected: \[[\s\S]*?\],\n    \},/u, 'unprojected: GAPS,\n    },');
+    const { report, findings } = deriveDivergence(input(variable));
+    expect(findings.filter((finding) => finding.kind === 'computed-subject').map((finding) => finding.detail)).toEqual([
+      expect.stringMatching(/unprojected.*GAPS/s),
+    ]);
+    expect(report.entries.filter((entry) => entry.kind === 'command-hook')).toEqual([]);
   });
 });
