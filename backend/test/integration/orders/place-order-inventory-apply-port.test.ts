@@ -19,7 +19,7 @@ import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_me
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { StockAllocation } from '../../helpers/package-entities.js';
 import { StockLevel } from '../../helpers/package-entities.js';
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { Order } from '../../helpers/package-entities.js';
 
 /**
@@ -67,6 +67,7 @@ describe('placeOrder — the stock reservation apply port, against a live transa
     const registry = new PaymentAdapterRegistry();
     for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');
     return new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: { ...orderServiceNeighbours(h.em), ...over },
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,

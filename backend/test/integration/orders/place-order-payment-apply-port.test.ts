@@ -23,7 +23,7 @@ import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_me
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { PaymentPlacementApplyService } from '../../../../packages/modules/payments/src/backend/services/payment-placement-apply-port.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { Order } from '../../helpers/package-entities.js';
 import { Payment } from '../../helpers/package-entities.js';
 
@@ -75,6 +75,7 @@ describe('placeOrder — the payment row apply port, against a live transaction'
     adapters: PaymentAdapterRegistry = registryWithBuiltIns(),
   ): OrderService {
     return new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: { ...orderServiceNeighbours(h.em), ...over },
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => adapters,

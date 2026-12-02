@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  defineModuleErrorCodes,
   ORDER_HOOKABLE_ACTIONS,
   toHookableActionDeclaration,
   type OrderPlaceHookData,
@@ -18,7 +19,7 @@ import {
 } from '@endora-commerce/contracts';
 import { CommandBus, CommandHookRefusal, type CommandHookEntry } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
-import { runWithTenantContext, type TenantContext } from '@endora-commerce/platform/tenancy';
+import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectHookableCommand, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { Order } from '../entities/order.entity.js';
 import { makeOrderPlaceCommand, ORDER_PLACE_AUDIT_ACTIONS, type OrderPlaceResult } from './order-place.command.js';
@@ -30,6 +31,7 @@ const ADMIN = randomUUID();
 const PROMO_AUTO = randomUUID();
 const PROMO_COUPON = randomUUID();
 const COUPON = randomUUID();
+const PROBE_CODES = defineModuleErrorCodes(['ORDER_PROBE_REFUSED']);
 
 /** What this file reads of a `command_outbox` row the bus persisted. */
 interface OutboxRow {
@@ -113,12 +115,17 @@ function placement(origin: OrderPlaceOrigin, orderId = randomUUID(), writeId = o
   });
 }
 
-const CONTEXTS: Record<OrderPlaceOrigin, TenantContext> = {
-  storefront: { mode: 'single-org', organizationId: ORG, customerAccountId: BUYER, actor: { kind: 'customer', id: BUYER } },
-  on_behalf: { mode: 'all', actor: { kind: 'admin', id: ADMIN } },
-  api_key: { mode: 'single-org', organizationId: ORG, actor: { kind: 'api_key', id: randomUUID() } },
-};
-const as = <T>(origin: OrderPlaceOrigin, fn: () => Promise<T>): Promise<T> => runWithTenantContext(CONTEXTS[origin], fn);
+/**
+ * The bus resolves the actor from the ambient context; a module test enters
+ * one through the sanctioned escape hatches. An administrator for the
+ * on-behalf placement, the system otherwise — the buyer's and the API key's
+ * own contexts are the composed platform's, measured over HTTP by
+ * `backend/test/contract/orders/order-place-command.contract.test.ts`.
+ */
+const as = <T>(origin: OrderPlaceOrigin, fn: () => Promise<T>): Promise<T> =>
+  origin === 'on_behalf'
+    ? withSystemScopeActingFor(ADMIN, 'order.place command test', fn)
+    : withSystemScope('order.place command test', fn);
 
 const ORIGINS: readonly OrderPlaceOrigin[] = ['storefront', 'on_behalf', 'api_key'];
 
@@ -147,16 +154,11 @@ describe('order.place (issue #1887)', () => {
     });
   });
 
-  it('takes its actor from the ambient context', async () => {
+  it('records the actor of the ambient context', async () => {
     const h = harness();
-    await as('storefront', () => h.commandBus.run(placement('storefront')));
     await as('on_behalf', () => h.commandBus.run(placement('on_behalf')));
-    await as('api_key', () => h.commandBus.run(placement('api_key')));
-    expect(h.entries.map((entry) => [entry.actorCustomerAccountId ?? null, entry.actorAdminUserId])).toEqual([
-      [BUYER, null],
-      [null, ADMIN],
-      [null, null],
-    ]);
+    await as('storefront', () => h.commandBus.run(placement('storefront')));
+    expect(h.entries.map((entry) => entry.actorAdminUserId)).toEqual([ADMIN, null]);
   });
 
   it('is held to ORDER_HOOKABLE_ACTIONS.place, with outbox data that is ids and codes only', () => {
@@ -214,7 +216,7 @@ describe('order.place (issue #1887)', () => {
         on: ORDER_HOOKABLE_ACTIONS.place,
         phase: 'beforeCommit',
         handler: async () => {
-          throw new CommandHookRefusal(409, 'ORDER_PROBE_REFUSED', 'Refused by the probe.');
+          throw new CommandHookRefusal(409, PROBE_CODES.ORDER_PROBE_REFUSED, 'Refused by the probe.');
         },
       },
     ]);
