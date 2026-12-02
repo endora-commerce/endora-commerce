@@ -1080,6 +1080,35 @@ export const EffectiveSlotOverrideSchema = z.object({
 });
 export type EffectiveSlotOverride = z.infer<typeof EffectiveSlotOverrideSchema>;
 
+/**
+ * The server-enforced kinds on one core key of a field set (issue #2115,
+ * D-300.90, `field-overrides.md` §2). The values are exactly the ones
+ * `forms[].fields` carries for the same key: the merged conjunction of the
+ * present modules' tightenings, the conjunction of their `requiredWhen`, and
+ * the owner's or else the deployment's `writePermission`. `overriddenBy` lists
+ * only the server kinds. Presentation kinds are never served here.
+ */
+export const EffectiveFieldRuleSchema = EffectiveFieldSchema.pick({
+  key: true,
+  validation: true,
+  requiredWhen: true,
+  writePermission: true,
+  overriddenBy: true,
+});
+export type EffectiveFieldRule = z.infer<typeof EffectiveFieldRuleSchema>;
+
+/**
+ * One field set whose owner is effectively present, listing each core key on
+ * which at least one server-enforced kind is in force (D-300.90). Slot keys
+ * are never listed. For a surface that edits a field set's core keys without
+ * being a declared form.
+ */
+export const EffectiveFieldSetRulesSchema = z.object({
+  id: z.string(),
+  fields: z.array(EffectiveFieldRuleSchema),
+});
+export type EffectiveFieldSetRules = z.infer<typeof EffectiveFieldSetRulesSchema>;
+
 export const EffectiveFormsResponseSchema = z.object({
   forms: z.array(
     z.object({
@@ -1090,6 +1119,8 @@ export const EffectiveFormsResponseSchema = z.object({
       slots: z.array(EffectiveSlotOverrideSchema).optional(),
     }),
   ),
+  /** Absent: no field set has a server-enforced rule (D-300.90). */
+  fieldSets: z.array(EffectiveFieldSetRulesSchema).optional(),
 });
 export type EffectiveFormsResponse = z.infer<typeof EffectiveFormsResponseSchema>;
 
