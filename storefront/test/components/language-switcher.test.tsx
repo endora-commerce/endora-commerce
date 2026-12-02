@@ -70,6 +70,13 @@ describe('LocaleSwitcher', () => {
     expect(render()).toMatch(/<nav[^>]*aria-label="Language"/);
   });
 
+  it('renders the list under the class its stylesheet reset keys on (issue #2135)', () => {
+    // `.industria-topbar__switcher ul` / `li` / `a[aria-current]` in app/globals.css
+    // own the list reset, the separator and the current-language style
+    // (language-switcher.css.test.ts); the list carries no utility of its own.
+    expect(render()).toMatch(/<nav[^>]*class="industria-topbar__switcher"[^>]*><ul><li><a/);
+  });
+
   it('renders nothing for a channel with one language (US4 #4)', () => {
     const html = render([plEn[0]!]);
     expect(html).not.toContain('<nav');
