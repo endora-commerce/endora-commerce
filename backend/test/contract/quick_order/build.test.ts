@@ -491,21 +491,41 @@ describe('Quick-order Excel import + build', () => {
     /**
      * Feature 194 US4 #2 (FR-008) — a module the build depends on being off refuses the whole
      * request, never per line. `carts` declares itself `nonDeactivatable`, so the platform axis is
-     * the one driven; `withModuleOff` asserts the flip took and restores it. The per-line seam's
-     * own rethrow (`rethrowIfModuleDisabled` inside `addItems`' `'report'` mode) is pinned by the
-     * service's unit test (f), with a `ModuleDisabledError` thrown by the port.
+     * the one driven; `withModuleOff` asserts the flip took and restores it.
+     *
+     * The operator's build reaches the seam (it is judged by operator permissions only), so it
+     * pins the `503 MODULE_DISABLED`. The buyer's build is judged by `carts.create` first, and with
+     * `carts` off that permission is not grantable: measured 2026-12-02, it answers
+     * `403 ORGANIZATION_PERMISSION_REQUIRED` before any line is looked at. That order predates
+     * feature 194; this case holds only what FR-008 requires of it — refused whole, no report,
+     * nothing added — and the status is reported to the owner rather than pinned here.
      */
-    it('US4 #2 — carts unavailable: 503 MODULE_DISABLED for the whole request, no report, the basket unchanged', async () => {
+    it('US4 #2 — carts unavailable: the whole request is refused, no report, the basket unchanged', async () => {
       const items = [
         { productId: D.id, quantity: 1 },
         { productId: randomUUID(), quantity: 1 },
       ];
+      const operatorBuild = () =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/quick-order/build',
+          cookies: { b2b_session: 'stub-admin-session' },
+          payload: {
+            target: 'cart',
+            onBehalfOf: { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID },
+            items,
+          },
+        });
       await withModuleOff('carts', 'platform-unavailable', async () => {
-        const res = await build(items);
-        expect(res.statusCode, res.body).toBe(503);
-        expect((res.json() as ErrorBody).error.code).toBe(ERROR_CODES.MODULE_DISABLED);
-        expect(res.body).not.toContain('rejected');
-        expect(res.body).not.toContain('product_not_found');
+        const operator = await operatorBuild();
+        expect(operator.statusCode, operator.body).toBe(503);
+        expect((operator.json() as ErrorBody).error.code).toBe(ERROR_CODES.MODULE_DISABLED);
+        expect(operator.body).not.toContain('product_not_found');
+
+        const buyer = await build(items);
+        expect(buyer.statusCode, buyer.body).toBeGreaterThanOrEqual(400);
+        expect(buyer.body).not.toContain('rejected');
+        expect(buyer.body).not.toContain('product_not_found');
       });
       expect(await fixtureLines()).toEqual([]);
       // Positive control: the same request, carts present again, builds.

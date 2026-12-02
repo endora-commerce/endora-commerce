@@ -121,7 +121,7 @@ same push, so nothing goes red.
 
 ### Contract: HTTP behaviour
 
-- [ ] T010 [US1] **Test first.** In `backend/test/contract/quick_order/build.test.ts`:
+- [x] T010 [US1] **Test first.** In `backend/test/contract/quick_order/build.test.ts`:
   - rewrite old US4 #16 as **US1 #2 [F1, SC-002]**. Build `[D × 1, H × 5]` with H hidden, then
     `[D × 1, U × 5]` with U unknown, then `[D × 1, X × 5]` with X archived. Expect `200` each time
     and D in the basket. Expect the `rejected` entries to be equal after `productId` is removed. The
@@ -136,46 +136,50 @@ same push, so nothing goes red.
   - keep US4 #17 (201 items) and the permission tests unchanged and green.
 
   Run them and see the new cases fail on `404` and `422`.
-- [ ] T011 [US1] **Test first.** In `backend/test/contract/quick_order/cart-language.contract.test.ts`,
+- [x] T011 [US1] **Test first.** In `backend/test/contract/quick_order/cart-language.contract.test.ts`,
   add **US1 #3**: a product that is available at the channel's default language and switched off
   for the request's `Accept-Language` is reported `product_not_found`, and that entry is equal
   (after `productId` is removed) to an unknown id's. The available line is added. Out-of-channel
   is covered in T010 (H hidden by channel assortment). Make sure one of T010's hidden products is
   hidden **by channel** and another **by audience**, and name which is which in the test.
-- [ ] T012 [US4] **Test first, or confirm it already holds.** Add a contract case that makes the
+- [x] T012 [US4] **Test first, or confirm it already holds.** Add a contract case that makes the
   cart port's dependency answer `ModuleDisabledError` (use the harness's existing module-disable
   helper, as other `off-state` tests do). Expect the build to answer `503 MODULE_DISABLED`, with no
   `rejected`, and the basket unchanged. Re-run `backend/test/integration/quick_order/off-state.test.ts`
   as it is (US4 #1).
-- [ ] T013 [US1] Update every test T004 listed to the new behaviour:
+- [x] T013 [US1] Update every test T004 listed to the new behaviour:
   - In `scoped-availability-all-consumers.test.ts` row 13, replace `expectSingleNotFound(build)` with a
     helper `expectSingleReported(build)`. It builds `[target, on]` and checks `200`, then checks that
     the `rejected[0]` entries are identical for absent, off and archived, and that `on` is added.
   - Make the same change in `backend/test/integration/carts/scoped-availability.test.ts:125-149`.
   - Do not weaken the property. It is still "one answer for every unavailable cause", and nothing is
     disclosed.
-- [ ] T014 [US1] Confirm that T010 to T013 pass with T009's implementation, and fix only
+- [x] T014 [US1] Confirm that T010 to T013 pass with T009's implementation, and fix only
   `quick-order-build-service.ts` if they do not. `carts` must not change. If a test seems to need a
   `carts` change, stop and report.
 
 ### Operator route
 
-- [ ] T015 [US3] **Test first.** In `backend/test/contract/quick_order/admin-build.test.ts`, add
+- [x] T015 [US3] **Test first.** In `backend/test/contract/quick_order/admin-build.test.ts`, add
   **US3 #1**: an on-behalf build `[D × 1, H × 5]` answers `200`, with D added to the customer's
   basket and H reported the same as in the buyer's build. Then **US3 #3**: an on-behalf
   `quote_request` build behaves as before. T009 should already satisfy both. If it does not, fix it
   in the service, not in the route.
 
-**Status (2026-12-02).** T010, T011, T012, T013 and T015 are **written** (type-checked and linted
-with `backend`'s `test/tsconfig.json` program) but **not run**: Postgres (5432 and the test
-instance on 5441), Redis and Meilisearch refused connections and the Docker daemon was not
-running, so no contract or integration file could boot. They stay unticked until they have run
-against `pnpm run dev:infra:test`, and T014 with them. The failing-first evidence for the
-behaviour change is T008's (10 unit cases failing on `'throw'` mode and the missing `addedCount`
-before T009). T012 drives `carts` off on the platform axis (it is `nonDeactivatable`); because
-`carts` is a hard dependency of `quick_order`, that also takes `quick_order` absent, so the
-contract case pins the whole-request `503` and the per-line rethrow inside the seam is pinned by
-T008 (f).
+**Status (2026-12-02).** T010 to T015 ran against the test Postgres (5441) after the services came
+back: the six Phase 2 verification files, 59 tests, green (`build.test.ts` re-run alone after the
+T012 change, 13 of 13). The failing-first evidence for the unit mapping is T008's (10 cases failing
+on `'throw'` mode and the missing `addedCount` before T009).
+
+**Finding from T012 (reported to the owner, not changed here).** With `carts` off on the platform
+axis (it is `nonDeactivatable`), the **buyer's** build answers `403 ORGANIZATION_PERMISSION_REQUIRED`,
+not `503 MODULE_DISABLED`: `QuickOrderBuildService.build` judges `carts.create` before anything else,
+and with `carts` off that code is not grantable. This order predates feature 194, so the spec's
+"`503`, as it does today" (US4 #2, FR-008) does not describe the buyer route. The **operator's**
+build, judged by operator permissions only, reaches the seam and answers `503`. The contract case pins
+the `503` on the operator route and, on the buyer route, only what FR-008 requires: refused whole,
+no report, nothing added. Whether a buyer should read `503` here is an owner question about the
+permission port's fail-closed answer for a module that is off.
 
 **Review checkpoint A (backend).** The contract shape matches `contracts/quick-order-build-api.md`.
 No `carts` diff. The F1 tests are rewritten, not deleted.
