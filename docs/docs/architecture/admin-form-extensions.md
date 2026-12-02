@@ -53,10 +53,11 @@ The declarations are in `packages/contracts/src/`, one file per host: `organizat
 
 Still in progress, and not on this page as working behaviour:
 
-- **The product editor adopts section by section.** Only its *Content* section (name, URL key,
-  description) renders through the declared form today. *Availability*, *Identity*,
-  *Categories*, *Media & files* and *Attributes* follow, each in its own change; until a section adopts,
-  an override on one of its fields has no visible effect in the editor.
+- **The product attributes' server rules.** Every section of the product editor renders through
+  the declared form, *Attributes* included, so a label, a help text and a position of one
+  attribute apply there ([Family members](#family-members)). A tightened rule on one attribute
+  does not exist yet: the attribute family accepts presentation kinds only until it does, in its
+  own change.
 - **Several formats and patterns on one field.** When two modules tighten one field, the server
   holds every pattern and format, but the admin form's pre-check reads one combined pattern and
   the first format only. Serving them as lists, and the manifest's `ruleCheckActions`, are in a
@@ -307,6 +308,34 @@ a field the condition reads. A record stored before the rule stays editable in i
 
 **Switched off**, your module's overrides are absent: the form renders the core field and the
 server holds the core rule only.
+
+### Family members {#family-members}
+
+A family is one key that stands for values the owner does not know in advance: the product's
+attributes are `product.attributeValues.*`, and one attribute is a **member**,
+`product.attributeValues.color`. A member is data — an attribute exists because someone defined
+it — so an override of one is judged against its family's `accepts` and never against a list of
+members. Composition does not check that the member exists.
+
+- **Where it applies.** With no `forms`, an override of a member applies to every form that shows
+  its family, as an override of a declared key applies to every form that shows the key.
+- **Label and help** replace the member's own (the attribute's name, on the product editor). The
+  family's own label and help are the heading and the description of the whole group. They are
+  not copied to its members.
+- **Position** moves a member before or after another member of the same family, and nowhere
+  else. Composition refuses a member's position that names a section (`unknown-section`), a
+  declared key, a member of another family or the member itself (`unknown-field`), and it still
+  refuses a declared key placed next to a member.
+- **What the form receives.** `GET /api/v1/admin/effective-forms` serves a member in the form's
+  `members` list, beside `fields`, with the layer in force for its label, help and position. A
+  form with no member override has no `members` list, so its answer and its `ETag` do not change.
+  The admin orders the members it shows with the same layout function as every form
+  (`declaredFamilyMembers` in `@endora-commerce/admin-kit/lib`), and ignores a position whose
+  anchor it does not show.
+- **A member that no longer exists.** The product editor shows nothing for a member that the
+  product does not carry. When the attribute no longer exists at all, the *Attributes* tab's notice
+  names it, and names a member that stays in its place because the attribute it was placed next to
+  no longer exists.
 
 ## Replacing an input control {#input-controls}
 
@@ -719,6 +748,11 @@ changes what the API accepts stays deployment code. How an operator uses it is o
   makes the field required is switched on — is not applied, and is listed as *No longer accepted*.
 - **Slot fields** take label, help, position and hidden from the operator, applied in the reader's
   language only.
+- **Family members** (`attributeValues.color`) take what their family accepts, and a position only
+  before or after another member of the same family ([Family members](#family-members)). A slot
+  field may be placed next to a member. When the owner of the field set reads which members exist,
+  the screen lists a row on a member that no longer exists as *Orphaned*, and a row placed next to
+  one with a notice that its position is not applied.
 - **Every Save, reset and undo is one audited Command** — `custom_fields.form_layout.set`, `.reset`
   and `.undo` — recording each changed row's values before and after. `set` and `reset` record
   their revert state in an operation row of `custom_fields`' own,
@@ -750,7 +784,8 @@ form's layout is the same for every organization. The routes:
 **Form extensions** (`/platform/form-extensions`, *Platform → Form extensions* in the sidebar, or
 *Form extensions* in the command palette) is a read-only report for an administrator holding
 `platform.modules.read`. It lists every declared form with its fields, the overrides each module
-and the deployment declare, and the slot fields. Switched-off modules stay listed and are marked as
+and the deployment declare, the overrides of each family member under its family, and the slot
+fields. Switched-off modules stay listed and are marked as
 switched off, so you can see what a module would change before you switch it on. It changes
 nothing: the operator's layout stays on [Form layout](#operator-layer), and an override of a field
 that no form shows is not listed — [your divergence report](#divergence) lists every override the

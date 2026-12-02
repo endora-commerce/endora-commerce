@@ -631,14 +631,28 @@ pod nim, a pozycja ustawia jedną sekcję przed drugą. Zdjęcia, pliki i ich po
 dodawanie, usuwanie i zmiana kolejności nadal działają od razu. Żadnej z nich nie można ustawić
 tylko do odczytu. Ukryta sekcja nie jest pokazywana, podobnie jak strefa
 `product.editor.field.after`, która renderuje się przed nią, z tymi samymi właściwościami co dotąd.
-Gdy obie są ukryte, zakładka nie jest pokazywana, a link do niej otwiera **Szczegóły**. Zakładka
-**Atrybuty** pokazuje pola tak jak dotąd i na razie nie przyjmuje nadpisań.
+Gdy obie są ukryte, zakładka nie jest pokazywana, a link do niej otwiera **Szczegóły**.
+
+Przez formularz renderowana jest też zakładka **Atrybuty**: jej atrybuty to jedno pole formularza,
+`attributeValues.*`, a każdy atrybut jest jego elementem, `attributeValues.<kod>`. Nadpisanie całego
+pola dodaje nad atrybutami nagłówek i wiersz pod nim; bez niego zakładka jest taka jak dotąd.
+Nadpisanie jednego atrybutu, zapisane dla jego kodu, działa tak samo na poziomie globalnym, kanału
+oraz kanału i języka: nowa etykieta, tekst pomocy oraz pozycja przed innym atrybutem albo po nim. Bez
+pozycji atrybuty zachowują kolejność z zestawu atrybutów. Formularz nie może ukryć atrybutu ani
+ustawić go tylko do odczytu: o tym, czy atrybut jest wymagany, decyduje jego definicja. Każdy atrybut
+zachowuje swoją strefę `product.editor.field.after`, z tymi samymi właściwościami. Nadpisanie
+atrybutu, którego nie ma w zestawie atrybutów tego produktu, niczego w tym produkcie nie zmienia. Gdy
+atrybut już nie istnieje, powiadomienie zakładki podaje jego kod; gdy atrybut umieszczono obok
+takiego, który już nie istnieje, zostaje on na swoim miejscu, a powiadomienie mówi dlaczego. Edytor
+pyta, czy taki atrybut istnieje, jeden raz, dopóki jest otwarty, przez
+`GET /api/v1/admin/catalog/attributes/:code`.
 
 Pozycja przenosi pole tylko w obrębie jego własnej zakładki. Pole umieszczone na innej zakładce —
 **Nazwa** na **Multimedia i pliki** albo **Galeria** w sekcji **Treść** — zostaje w swojej sekcji,
-na swoim miejscu. Pole innego modułu umieszczone na zakładce **Multimedia i pliki** albo
-**Atrybuty**, albo obok pola tam przeniesionego, jest pokazywane na zakładce **Szczegóły**, po
-ostatnim polu. Każda zakładka pokazuje jedno powiadomienie, które wymienia każde zatrzymane pole i
+na swoim miejscu. Atrybuty jako całość zostają na zakładce **Atrybuty**, gdziekolwiek umieści je
+pozycja. Pole innego modułu umieszczone na zakładce **Multimedia i pliki** albo **Atrybuty** — także
+obok jednego atrybutu — albo obok pola tam przeniesionego, jest pokazywane na zakładce
+**Szczegóły**, po ostatnim polu. Każda zakładka pokazuje jedno powiadomienie, które wymienia każde zatrzymane pole i
 sekcję, w której umieścił je układ.
 
 **Nazwa**, **Klucz URL** i **Opis** przyjmują też zaostrzoną regułę — krótszą długość maksymalną,

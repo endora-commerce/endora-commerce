@@ -159,7 +159,7 @@ One merge request, before WP-P7b (D-300.88). Tests first. Each [T] task is red b
 #2121 edits `seal.ts`, `registry.ts`, `types.ts` and `admin-forms.ts` too: rebase on whichever
 merges first.
 
-- [ ] T065 [T] Contracts (`packages/contracts/src/admin-forms.test.ts`,
+- [x] T065 [T] Contracts (`packages/contracts/src/admin-forms.test.ts`,
   `admin-forms.layout.test.ts`, `admin-forms.vectors.ts`):
   - `EffectiveFormsResponseSchema` parses a response with no `members` (unchanged) and one with
     `members`.
@@ -169,7 +169,7 @@ merges first.
   - One new `FORM_LAYOUT_VECTORS` vector: a member chain over one section, two `after` moves on one
     anchor, and one move on an anchor not in the section, which is ignored (`field-slots.md` §5,
     D-300.85).
-- [ ] T065a [T] Seal (`packages/platform/src/kernel/forms/seal.test.ts`):
+- [x] T065a [T] Seal (`packages/platform/src/kernel/forms/seal.test.ts`):
   - A member override with no `forms` applies to every form that shows `attributeValues.*`, and to
     no form that does not show it (D-300.84).
   - A member `position` `after` a sibling is accepted.
@@ -180,7 +180,7 @@ merges first.
   - Two modules setting `label` on one member of one form is `override-conflict`.
   - A `familyMembers` key that is not a family of the registered set is `unknown-field`
     (D-300.86).
-- [ ] T065b [T] Effective forms and the report (new
+- [x] T065b [T] Effective forms and the report (new
   `packages/platform/src/kernel/forms/effective-forms.members.test.ts`, `form-extensions.test.ts`):
   - `members` carries a code `label` and `help` for a member, and the operator's over the code's.
   - The served `position` is the operator's sibling anchor with `module: 'custom_fields'`, else the
@@ -195,7 +195,7 @@ merges first.
   - `fields` never carries a member key.
   - The form-extensions report lists member overrides under the family's field entry, not filtered
     by presence.
-- [ ] T065c [T] Operator layer (`packages/platform/src/kernel/forms/operator-layout.test.ts`,
+- [x] T065c [T] Operator layer (`packages/platform/src/kernel/forms/operator-layout.test.ts`,
   `packages/modules/custom_fields/src/backend/services/form-layout.service.test.ts`):
   - `validateOperatorLayout` gives a member position with `section` `unknown-section`, and a member
     anchored on a declared key, on itself or on another family's member `unknown-field`. It admits a
@@ -211,14 +211,14 @@ merges first.
     - asks it once per call;
     - answers `undefined` and logs a warning when the source throws.
   - The service passes the live members to `layoutForm`.
-- [ ] T065d [T] Admin kit (new `admin/test/kit/kit-declared-family-members.test.ts`):
+- [x] T065d [T] Admin kit (new `admin/test/kit/kit-declared-family-members.test.ts`):
   - `declaredFamilyMembers({ effective, family, live })` returns `live` unchanged with no effective
     form or no `members`.
   - It applies served positions through `applyFieldMoves`, and runs T065's vector.
   - It returns the entry per live member.
   - It lists as `unresolved` every member key that a served entry names, as target or anchor, and
     that is not in `live`.
-- [ ] T065e [T] Catalog (`packages/modules/catalog/src/backend/forms/product-field-set.test.ts`,
+- [x] T065e [T] Catalog (`packages/modules/catalog/src/backend/forms/product-field-set.test.ts`,
   new `packages/modules/catalog/src/admin/lib/product-form-members.test.ts`, new
   `admin/test/modules/catalog/product-editor-attributes-declared-form.test.tsx`,
   `product-form-tabs.test.ts`):
@@ -240,7 +240,7 @@ merges first.
     - the family moved to `content` stays on Attributes with the kept line;
     - a slot anchored on a member renders after the last Details field with the Details notice
       (D-300.82).
-- [ ] T066 Implement WP-P7a, then run the T064 gate: T052 snapshots (FR-125), the module-owned
+- [x] T066 Implement WP-P7a, then run the T064 gate: T052 snapshots (FR-125), the module-owned
   surface test (P-2), the existing catalog editor tests unedited, and `check-paid-admin-layers.sh`
   recorded.
   - **Contracts** (`packages/contracts/src/admin-forms.ts`): `EffectiveMemberSchema`,
@@ -280,6 +280,22 @@ merges first.
   - **Changesets**: `minor` for contracts, platform and admin-kit; `patch` for catalog and
     custom_fields.
   - Run `pnpm run build:packages` before the admin tests.
+
+Notes on T065 to T066, as built:
+- `FormLayoutRegistry.liveFamilyMembers` takes the rows as well as the form id,
+  `liveFamilyMembers(formId, rows)`: "asks the source only when the form has a member row" needs
+  the rows, which the registry does not hold. It is optional on the interface, so a registry
+  written before it still satisfies it; `custom_fields`' detail calls it when present.
+- T065e's "a member outside the product's set but defined makes no request" is built as
+  D-300.86 rules it: the member is unresolved, so the editor asks once, the answer is not `404`,
+  and nothing is rendered or reported. Telling a dormant member from a removed one without a
+  request would need the full attribute list, which R-35.4 rejects.
+- The member vector is marked `family` in `FORM_LAYOUT_VECTORS`; the platform's effective-forms
+  layout test skips it, because composition would refuse its absent anchor and members are never
+  laid out by the server.
+- T064 gate: the T052 snapshots, `batch-fifteen-surfaces.module-owned-surface.test.tsx` and the
+  existing catalog editor tests pass unedited. `check-paid-admin-layers.sh` exited 0 with its notice
+  (`../paid-modules` absent).
 
 ### WP-L2 operator screen (FR-096; US8)
 - [ ] T067 [T] Screen tests:
