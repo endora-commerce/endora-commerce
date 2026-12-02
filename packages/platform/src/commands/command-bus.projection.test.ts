@@ -79,15 +79,16 @@ const WRITERS: FieldSetWriter[] = [
 const adminCtx: TenantContext = { mode: 'all', actor: { kind: 'admin', id: 'admin-1' } };
 const systemCtx: TenantContext = { mode: 'system', actor: { kind: 'system' } };
 
-function makeHarness() {
+function makeHarness(options: { readonly tierPermission?: string } = {}) {
   const order: string[] = [];
   const calls: string[] = [];
   const projected: unknown[] = [];
   const derives: Record<string, unknown>[] = [];
   const captured: WidgetValues[] = [];
   const committedAudit: RecordAuditInput[] = [];
+  const asked: string[] = [];
   const present = new Set(['widgets', 'acme', 'acme_two']);
-  const state = { stored: { id: 'w-1', name: 'Gizmo', kind: null } as Widget, tier: null as string | null, granted: true };
+  const state = { stored: { id: 'w-1', name: 'Gizmo', kind: null } as Widget, tier: null as string | null, granted: true, holders: null as ReadonlySet<string> | null };
   let pendingAudit: RecordAuditInput[] = [];
 
   const fakeEm = {
@@ -113,6 +114,7 @@ function makeHarness() {
       id: 'erp-kind',
       on: [CREATE, UPDATE, RENAME],
       schema: z.strictObject({ tier: z.enum(['gold', 'silver', 'plain']).nullable().optional() }),
+      ...(options.tierPermission === undefined ? {} : { writePermissions: { tier: options.tierPermission } }),
       write: async (_ctx, slice) => {
         if (slice.tier === undefined) return [];
         state.tier = slice.tier;
@@ -175,9 +177,10 @@ function makeHarness() {
   const forms = new FormRegistry({
     isPresent,
     permissionChecker: () => ({
-      hasPermission: async () => {
+      hasPermission: async (adminUserId: string, code: string) => {
         order.push('field-rules');
-        return state.granted;
+        asked.push(`${adminUserId}:${code}`);
+        return state.granted && (state.holders === null || state.holders.has(adminUserId));
       },
       isActiveAdministrator: async () => true,
     }),
@@ -190,7 +193,7 @@ function makeHarness() {
     inputControls: [],
     hookableActions,
     moduleDependencies,
-    permissionCodes: ['widgets:kind'],
+    permissionCodes: ['widgets:kind', ...(options.tierPermission === undefined ? [] : [options.tierPermission])],
     origins: { widgets: 'core', acme: 'deployment', acme_two: 'deployment' },
     installedPackageNames: {},
     errorCodes: [
@@ -258,7 +261,7 @@ function makeHarness() {
   }
 
   const run = <T>(command: Command<T>, tenant: TenantContext = adminCtx): Promise<T> => runWithTenantContext(tenant, () => bus.run(command));
-  return { bus, order, calls, projected, derives, captured, committedAudit, present, state, widget, run };
+  return { bus, order, calls, projected, derives, captured, committedAudit, asked, present, state, widget, run };
 }
 
 async function refusal(promise: Promise<unknown>): Promise<HttpError> {
@@ -319,6 +322,35 @@ describe('CommandBus — the projection step: order (193 T151)', () => {
       expect.objectContaining({ path: 'extensions.acme.tier', projectedOnto: 'kind', permission: 'widgets:kind', reason: 'missing-permission' }),
     ]);
     expect(h.order).not.toContain('hook');
+    expect(h.committedAudit).toEqual([]);
+  });
+});
+
+describe('CommandBus — the projection step: writePermission over the composed checker (193 D-300.78, #2103)', () => {
+  // The harness's form registry carries the composed checker; no platform
+  // scope is open, so the ambient fallback finds none and would refuse a holder.
+  const holderCtx: TenantContext = { mode: 'all', actor: { kind: 'admin', id: 'holder' } };
+  const otherCtx: TenantContext = { mode: 'all', actor: { kind: 'admin', id: 'other' } };
+
+  it('allows a holder a slot write whose derived core value is guarded, asking both codes of the composed checker', async () => {
+    const h = makeHarness({ tierPermission: 'acme:tier' });
+    h.state.holders = new Set(['holder']);
+    await h.run(h.widget('widget.update', {}, { extensions: { acme: { tier: 'gold' } } }), holderCtx);
+    expect(h.state.stored.kind).toBe('a');
+    expect(h.state.tier).toBe('gold');
+    expect(h.asked).toEqual(['holder:widgets:kind', 'holder:acme:tier']);
+    expect(h.committedAudit).toHaveLength(1);
+  });
+
+  it('refuses a non-holder the derived core value at the slot’s path, over the composed checker, writing nothing', async () => {
+    const h = makeHarness({ tierPermission: 'acme:tier' });
+    h.state.holders = new Set(['holder']);
+    const error = await refusal(h.run(h.widget('widget.update', {}, { extensions: { acme: { tier: 'gold' } } }), otherCtx));
+    expect(error).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+    expect(error.details).toEqual([
+      expect.objectContaining({ path: 'extensions.acme.tier', projectedOnto: 'kind', permission: 'widgets:kind', reason: 'missing-permission' }),
+    ]);
+    expect(h.asked).toEqual(['other:widgets:kind']);
     expect(h.committedAudit).toEqual([]);
   });
 });
