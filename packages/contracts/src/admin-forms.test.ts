@@ -5,6 +5,7 @@ import {
   AdminFormDeclarationSchema,
   EffectiveFieldSchema,
   EffectiveFormsResponseSchema,
+  EffectiveMemberSchema,
   EffectiveTextSchema,
   FIELD_FORMATS,
   FIELD_OVERRIDE_KINDS,
@@ -527,6 +528,40 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(EffectiveTextSchema.safeParse({ source: 'operator', key: 'a.b' }).success).toBe(false);
     expect(EffectiveTextSchema.safeParse({ source: 'bundle', key: 'a.b' }).success).toBe(false);
   });
+
+  // T065 (WP-P7a, D-300.83, D-300.85): family members are served apart from `fields`.
+  const member = {
+    key: 'attributeValues.color',
+    family: 'attributeValues.*',
+    label: { source: 'code', module: 'acme', key: 'forms.color.label' },
+    help: { source: 'operator', text: { en: 'The shade', pl: 'Odcień' } },
+    position: { module: 'custom_fields', after: 'attributeValues.size' },
+    overriddenBy: [{ module: 'acme', origin: 'deployment', kinds: ['label'] }],
+    operatorKinds: ['help', 'position'],
+  };
+
+  it('parses a form with no members (unchanged) and one with members (D-300.83)', () => {
+    const form = { id: 'product.edit', fieldSet: 'product', fields: [field] };
+    const bare = EffectiveFormsResponseSchema.parse({ forms: [form] });
+    expect(bare.forms[0]).not.toHaveProperty('members');
+    const parsed = EffectiveFormsResponseSchema.parse({ forms: [{ ...form, members: [member] }] });
+    expect(parsed.forms[0]!.members).toEqual([member]);
+    expect(EffectiveMemberSchema.safeParse({ ...member, label: undefined, help: undefined, position: undefined }).success).toBe(true);
+  });
+
+  it('refuses a member position with both before and after, with neither, or with a section (D-300.85)', () => {
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', before: 'attributeValues.size' } }).success).toBe(true);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', before: 'attributeValues.a', after: 'attributeValues.b' } }).success).toBe(false);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme' } }).success).toBe(false);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', section: 'attributes' } }).success).toBe(false);
+    expect(EffectiveMemberSchema.safeParse({ ...member, position: { module: 'acme', section: 'attributes', after: 'attributeValues.size' } }).success).toBe(false);
+  });
+
+  it('a member carries no section and no order', () => {
+    expect(EffectiveMemberSchema.safeParse({ ...member, family: undefined }).success).toBe(false);
+    expect(Object.keys(EffectiveMemberSchema.shape)).not.toContain('section');
+    expect(Object.keys(EffectiveMemberSchema.shape)).not.toContain('order');
+  });
 });
 
 describe('FormExtensionsResponseSchema (193 T070, form-extensions-screen.md §2)', () => {
@@ -575,6 +610,13 @@ describe('FormExtensionsResponseSchema (193 T070, form-extensions-screen.md §2)
     }
     expect(FormExtensionsOverrideSchema.safeParse({ module: 'a', origin: 'core', kinds: [...FIELD_OVERRIDE_KINDS], moduleEnabled: true }).success).toBe(true);
     expect(FormExtensionsModuleSchema.safeParse({ module: 'crm' }).success).toBe(false);
+  });
+
+  it('parses an optional members list on a field (D-300.83)', () => {
+    expect(FormExtensionsFieldSchema.parse(field)).not.toHaveProperty('members');
+    const members = [{ key: 'attributeValues.color', overrides: [{ module: 'acme', origin: 'deployment', kinds: ['label'], moduleEnabled: true }] }];
+    expect(FormExtensionsFieldSchema.parse({ ...field, key: 'attributeValues.*', members }).members).toEqual(members);
+    expect(FormExtensionsFieldSchema.safeParse({ ...field, members: [{ key: 'attributeValues.color', overrides: [] }] }).success).toBe(false);
   });
 });
 
