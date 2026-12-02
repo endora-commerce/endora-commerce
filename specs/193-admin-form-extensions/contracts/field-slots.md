@@ -268,6 +268,16 @@ server's order and no moves. `check:admin-forms` calls `formLayout` for its own 
 determinism test. `FORM_LAYOUT_VECTORS` is run by the contracts' own test. Every sort is by code
 point (`a < b`), never `localeCompare`, whose answer depends on the process's ICU locale.
 
+**Family members (D-300.85).** Members sit in no section. A family's item is one key of step 1,
+and its members are ordered inside the host's renderer of that item, by the same function:
+`applyFieldMoves([{ key: family, keys: liveMembers }], moves)`, where the base order is the host's,
+and the moves are the served member positions (`field-overrides.md` §2, `forms[].members`). The kit
+exports it as `declaredFamilyMembers`. A member never moves out of its family, and a declared key
+never moves in among members. `FORM_LAYOUT_VECTORS` gains one vector for a member chain: a
+one-section input, two `after` moves on one anchor, and one move on an anchor not in the section.
+The contracts' test runs it as every vector, and the kit's test runs it through
+`declaredFamilyMembers`.
+
 ## §6 Check: `admin-forms` analysis
 
 One analysis, `packages/cli/src/lib/admin-forms.ts`, two readers: `check:admin-forms` in this
