@@ -463,14 +463,10 @@ describe('P-5 — a tightened attribute member binds every writer of the family,
     expect(await check('product.duplicate', productDuplicateHookData(withTagline(FITS), [], []))).toBeNull();
   });
 
-  it('a tightened required binds the Global value only, and an all-empty language map is empty (FR-124)', async () => {
-    const required = ruled([TAGLINE_REQUIRED]);
-    expect(refusedOn(await required('product.scoped_values.save', member(GLOBAL, { 'en-US': '', 'pl-PL': null })))).toEqual(['attributeValues.tagline:required']);
-    expect(await required('product.scoped_values.save', member(GLOBAL, { 'en-US': 'Strong' }))).toBeNull();
-    for (const scope of [AT_CHANNEL, AT_LOCALE]) {
-      expect(await required('product.scoped_values.save', member(scope, null)), scope.level).toBeNull();
-    }
-    expect(refusedOn(await required('product.create', productCreateHookData(product(), [])))).toEqual(['attributeValues.tagline:required']);
+  it('refuses required on a member when the forms are sealed: whether the attribute applies to a product is data (D-300.92)', () => {
+    expect(() => ruled([TAGLINE_REQUIRED])).toThrow(/override-not-accepted/u);
+    // A blank language breaks no bound: a member rule binds only the values the product holds.
+    expect(() => ruled([TAGLINE_RULE])).not.toThrow();
   });
 
   it('lists the writers of the family it held, and they are every registered writer of it', () => {

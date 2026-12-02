@@ -116,7 +116,8 @@ export const PRODUCT_FIELD_SET = defineFieldSet({
     // copy to other channels. A language-scoped member is held language by language. An override
     // names a member (`product.attributeValues.<code>`): `validation` on the family's own key is
     // refused at composition, because a member's type is data and no write has a value at
-    // `attributeValues.*` (D-300.89).
+    // `attributeValues.*` (D-300.89). A member's `validation` takes no `required` (D-300.92): whether
+    // it applies to a product is its attribute set's, and the attribute's Required setting binds that.
     {
       key: 'attributeValues.*',
       type: 'string',

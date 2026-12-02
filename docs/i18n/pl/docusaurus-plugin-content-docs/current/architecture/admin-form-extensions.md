@@ -333,15 +333,26 @@ nie sprawdza, czy element istnieje.
   (`declaredFamilyMembers` w `@endora-commerce/admin-kit/lib`) i pomija pozycję, której kotwicy nie
   pokazuje.
 - **Walidacja** dotyczy jednego elementu: `product.attributeValues.tagline` z `maxLength` albo
-  `pattern`, `options` albo `required`. Kompozycja odrzuca `validation` na kluczu samej rodziny,
+  `pattern`, albo `options`. Kompozycja odrzuca `validation` na kluczu samej rodziny,
   `product.attributeValues.*` (`override-not-accepted`, ze wskazaniem elementu jako rozwiązania):
   typ atrybutu to dane — tekst, liczba, tak/nie, lista — więc jednej reguły dla wszystkich atrybutów
   nie dałoby się egzekwować. `validation` elementu jest podawana w jego wpisie na liście `members`.
   Reguła obejmuje każdy zapis atrybutu: utworzenie, aktualizację i edycję zbiorczą, zapis edytora i
   import wartości w zakresie globalnym, kanału oraz kanału × języka, duplikowanie i kopiowanie do
   innych kanałów. Atrybut z wartością dla każdego języka jest sprawdzany język po języku, a atrybut
-  pusty we wszystkich językach jest pusty dla `required`, które obejmuje tylko wartość globalną.
-  Aktualizacja jest sprawdzana tylko dla atrybutów, które zmienia. Edytor produktu pokazuje
+  pusty we wszystkich językach nie ma wartości. Aktualizacja jest sprawdzana tylko dla atrybutów,
+  które zmienia (`changedAttributeKeys`, które porównuje wartości kanonicznie, więc mapa języków
+  wysłana ponownie z kluczami w innej kolejności nie jest zmianą), a zmieniony element jest
+  sprawdzany we wszystkich swoich językach: element to jeden klucz. Ograniczenie długości albo
+  `pattern` dotyczy tylko wartości tekstowych, więc element liczbowy, logiczny albo z datą nigdy nie
+  jest nim sprawdzany; typy atrybutów to dane, więc kompozycja o tym nie ostrzega.
+- **Bez `required` na elemencie** (w każdej rodzinie). Kompozycja odrzuca nadpisanie elementu,
+  którego `validation` ustawia `required` (`override-not-accepted`). To, czy element dotyczy
+  rekordu, to dane: produkt, którego zestaw atrybutów nie zawiera atrybutu, nie ma dla niego
+  wartości, a utworzenie sprawdza każdą obowiązującą regułę, więc `required` na elemencie
+  odrzucałoby każde utworzenie, upsert przez klucz API i duplikowanie takiego produktu. Rozwiązaniem
+  jest reguła obecności samego właściciela — dla atrybutu jego ustawienie **Wymagany** w zestawie
+  atrybutów. `minLength`, `maxLength`, `pattern` i `format` na elemencie są przyjmowane. Edytor produktu pokazuje
   odmowę przy polu atrybutu. Przeniesienie zapisanych wartości pod nowy klucz przez konektor
   `catalog` (`catalogAttributeValueKeyPort.renameValueKey`) działa poza Command Bus i nie jest
   sprawdzane ([Zapisy, których kontrola nie obejmuje](#writes-not-held)).

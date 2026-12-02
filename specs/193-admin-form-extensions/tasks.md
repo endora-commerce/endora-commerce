@@ -389,12 +389,18 @@ WP-DOC, and T107 is a follow-up issue. The XIII deviation behind D-300.32 is #20
     - The duplicate and the copy project every member.
   - **Parity** (`product-field-rules-parity.test.ts`, P-5): a member `validation` (`maxLength`, and
     `pattern` on each language's value) is refused on every registered writer of the family, at
-    every scope it writes. A tightened `required` binds the Global value only (FR-124).
+    every scope it writes. A member takes no `required`: the seal refuses it (D-300.92).
   - **Ledger**: `renameValueKey` stays a `foreign` ledger entry, not a writer (D-300.50), and the
     derived writer test passes (D-300.49).
   - **Seal** (`packages/platform/src/kernel/forms/seal.test.ts`): `validation` on
     `product.attributeValues.*` itself is `override-not-accepted` with the member remedy
-    (D-300.89). The same on `attributeValues.color` is accepted.
+    (D-300.89). The same on `attributeValues.color` is accepted. `required` on a member is
+    `override-not-accepted` with the owner remedy, and `pattern` on one is accepted (D-300.92).
+  - **Contract** (`backend/test/contract/catalog/attribute-field-rules.test.ts`): with `maxLength`
+    and `pattern` on an attribute the product's set lacks, the admin create, the API-key upsert
+    create and the duplicate succeed (D-300.92).
+  - **Changed members**: `changedAttributeKeys` compares values canonically, so a language map
+    re-sent with its keys reordered is no change (D-300.92).
   - **Effective forms** (`effective-forms.members.test.ts`): `members[].validation` is the merged
     conjunction of the member's present contributions, and is listed on every form that shows the
     family.
@@ -535,7 +541,7 @@ every test run, and rebuild the edited package before the next MR's tests.
 
 D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-extensions-screen.md`, which adds the screen's read to WP-F.
 
-## Phase 12 ruling follow-ups (D-300.83 to D-300.89, R-35)
+## Phase 12 ruling follow-ups (D-300.83 to D-300.92, R-35)
 
 - WP-P7 is split in two (D-300.88). T065 to T066 above are WP-P7a. T113 and T113a, in Phase 5's
   follow-ups, are WP-P7b, which starts after WP-P7a merges.
@@ -544,6 +550,8 @@ D-300.68 adds no task. It amends T070 and T071 (WP-F) above to `contracts/form-e
 - WP-F's screen shows `fields[].members` under the family's row.
 - WP-DOC describes member overrides, their sibling-only `position`, and the dormant and missing
   cases in `docs/docs/architecture/admin-form-extensions.md`, in `en` and `pl`.
+- D-300.92 lands in WP-P7b (T113, T113a): the seal refuses `required` on a member, and the
+  WP-P7b changesets, the 0.114.0 note and `catalog.md` advertise no member `required`.
 
 ## Dependencies (summary)
 

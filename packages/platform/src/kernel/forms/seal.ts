@@ -785,6 +785,7 @@ export function sealForms(input: FormSealInput): SealedForms {
     const fieldKey = resolved.key;
     const at = { moduleId, fieldSet: setId, field: fieldKey };
     const kinds = fieldOverrideKinds(override);
+    const member = field.key !== fieldKey && field.key.endsWith('.*');
 
     const notAccepted = kinds.filter((kind) => !field.accepts.includes(kind));
     if (notAccepted.length > 0) {
@@ -805,6 +806,17 @@ export function sealForms(input: FormSealInput): SealedForms {
         at,
         `the override sets validation on the family '${field.key}' itself, whose members' types are data`,
         `Target one member instead: '${setId}.${field.key.slice(0, -1)}<code>'.`,
+      );
+    }
+    // D-300.92: a member's `validation` takes no `required`. Whether a member applies to a record
+    // is data, and a create holds every rule in force (D-300.11): a member `required` would refuse
+    // every create of a record the member does not apply to. The owner binds that presence itself.
+    if (member && override.validation?.required === true) {
+      throw new FormCompositionError(
+        'override-not-accepted',
+        at,
+        `the override sets required on family member '${fieldKey}', whose applicability to a record is data`,
+        'Drop required: make the member required where its owner keeps that, for an attribute its Required setting on the attribute set.',
       );
     }
     if (override.hidden === true && field.required) {
@@ -831,7 +843,6 @@ export function sealForms(input: FormSealInput): SealedForms {
     // wherever the form shows its family (D-300.84): the form's keys are
     // compared with the declaration's key, never with the member key.
     const showing = formsOf(setId).filter((form) => formKeys(form).includes(field.key));
-    const member = field.key !== fieldKey && field.key.endsWith('.*');
     let forms: string[];
     if (override.forms !== undefined) {
       forms = [];

@@ -328,15 +328,25 @@ members. Composition does not check that the member exists.
   (`declaredFamilyMembers` in `@endora-commerce/admin-kit/lib`), and ignores a position whose
   anchor it does not show.
 - **Validation** binds one member: `product.attributeValues.tagline` with `maxLength` or a
-  `pattern`, `options`, or `required`. Composition refuses `validation` on the family's own key,
+  `pattern`, or `options`. Composition refuses `validation` on the family's own key,
   `product.attributeValues.*` (`override-not-accepted`, naming a member as the remedy): an
   attribute's type is data — text, number, yes/no, a list — so one rule on every attribute could
   not be held. The member's `validation` is served on its `members` entry. The rule binds every
   write of the attribute: the create, the update and the bulk edit, the editor's save and the
   scoped import at Global, Channel and Channel × language, the duplicate and the copy to other
   channels. An attribute with a value per language is held language by language, and an
-  attribute blank in every language is empty for `required`, which binds the Global value only.
-  An update is held only on the attributes it changes. The product editor shows a refusal on the
+  attribute blank in every language has no value. An update is held only on the attributes it
+  changes (`changedAttributeKeys`, which compares values canonically, so a language map re-sent in
+  another key order is no change), and a changed member is held across all its languages: the
+  member is one key. A length or `pattern` bound binds text values only, so a number, boolean or
+  date member is never held to one; attribute types are data, so composition does not warn of it.
+- **No `required` on a member** (any family). Composition refuses a member override whose
+  `validation` sets `required` (`override-not-accepted`). Whether a member applies to a record is
+  data: a product whose attribute set lacks the attribute has no value for it, and a create holds
+  every rule in force, so a member `required` would refuse every create, API-key upsert and
+  duplicate of such a product. The remedy is the owner's own presence rule — for an attribute, its
+  **Required** setting on the attribute set. `minLength`, `maxLength`, `pattern` and `format` on a
+  member are accepted. The product editor shows a refusal on the
   attribute's field. A `catalog` connector's re-keying of stored values
   (`catalogAttributeValueKeyPort.renameValueKey`) runs outside the Command Bus and is not held
   ([Writes the check does not hold](#writes-not-held)).

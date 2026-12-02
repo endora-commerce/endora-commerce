@@ -56,7 +56,9 @@ import { PRODUCT_BULK_UPDATE_ITEM_ACTION, type ProductDuplicateHookData, type Pr
  *   attribute is not held to another's rule (D-300.11). Every projection returns
  *   a language-scoped member (`{ "<lang>": value }`) as one flat array of its
  *   non-empty values, so a length bound or a pattern is held on each language's
- *   value, and an all-empty map is empty for `required`.
+ *   value, and an all-empty map holds no value to bound. A member takes no
+ *   `required` (D-300.92): whether it applies to a product is the attribute
+ *   set's, data.
  *
  * `writes` lists only what the projection returns (I-5). The duplicate and the
  * copy also copy gallery and attachment values, composites that admit no rule,

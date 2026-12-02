@@ -33,7 +33,7 @@ import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { PRODUCT_FIELD_SET, type FieldDeclaration, type ProductUpdateHookData, type UpdateProductRequest } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
-import { PRODUCT_BULK_UPDATE_ITEM_ACTION } from '../commands/product-hook-data.js';
+import { PRODUCT_BULK_UPDATE_ITEM_ACTION, changedAttributeKeysOf } from '../commands/product-hook-data.js';
 import { Product } from '../entities/product.entity.js';
 import { CatalogAdminService } from '../services/catalog-admin.service.js';
 import { productFieldSetRegistration } from './product-field-set.js';
@@ -599,5 +599,14 @@ describe('ProductUpdateHookData.changedAttributeKeys (T113)', () => {
       }),
     );
     expect(data.changedAttributeKeys).toEqual(['colour', 'finish']);
+  });
+
+  it('compares values canonically: a language map re-sent with its keys reordered is no change, a real change still is', () => {
+    const before = { tagline: { 'en-US': 'Strong', 'pl-PL': 'Mocna' }, spec: { size: { w: 1, h: 2 }, tags: ['a', 'b'] } };
+    expect(changedAttributeKeysOf(before, { tagline: { 'pl-PL': 'Mocna', 'en-US': 'Strong' }, spec: { tags: ['a', 'b'], size: { h: 2, w: 1 } } })).toEqual([]);
+    expect(changedAttributeKeysOf(before, { tagline: { 'pl-PL': 'Mocniejsza', 'en-US': 'Strong' }, spec: { tags: ['b', 'a'], size: { h: 2, w: 1 } } })).toEqual([
+      'spec',
+      'tagline',
+    ]);
   });
 });

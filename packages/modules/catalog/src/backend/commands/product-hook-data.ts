@@ -149,10 +149,22 @@ export function productUpdateHookData(
   };
 }
 
+/** A JSON form with object keys sorted recursively, so equal values compare equal whatever their key order. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 /**
  * The attribute codes whose stored value differs between `before` and `after` — set, changed or
- * removed — in code-point order. Values compare as JSON, so a language map or a multiselect
- * re-sent unchanged is no change.
+ * removed — in code-point order. Values compare canonically, object keys sorted, so a language
+ * map or a multiselect re-sent unchanged, in any key order, is no change.
  */
 export function changedAttributeKeysOf(
   before: Readonly<Record<string, unknown>>,
@@ -161,7 +173,7 @@ export function changedAttributeKeysOf(
   const own = (values: Readonly<Record<string, unknown>>, key: string): unknown =>
     Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined;
   return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-    .filter((key) => JSON.stringify(own(before, key)) !== JSON.stringify(own(after, key)))
+    .filter((key) => canonical(own(before, key)) !== canonical(own(after, key)))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
