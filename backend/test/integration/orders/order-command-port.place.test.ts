@@ -412,6 +412,7 @@ describe('orderCommandPort.place — the checkout’s order.place Command (186 U
       };
       probed = new OrderCommandService({
         commandBus: bus,
+        emFactory: h.em,
         transitions: unused,
         graph: unused,
         orders: () => service,

@@ -2072,11 +2072,15 @@ export interface OrderCommandPort {
    * announcements and confirmation e-mail (`specs/186-aggregate-ports/` US11,
    * issue #1887). Supersedes `OrderPlacementPort.placeOrder`.
    *
-   * The entry is `order.place` with the ambient actor — the `system` actor
-   * under `withSystemScope(reason)` — and `options.source` beside it; the hook
-   * data's `origin` is `storefront`. When `ctx.impersonatorAdminUserId` names
-   * an administrator the order is stamped with them, and the entry is
-   * `order.place_on_behalf` with origin `on_behalf`.
+   * The entry is written with the ambient actor — the `system` actor under
+   * `withSystemScope(reason)` — and `options.source` beside it. The audit
+   * action and the hook data's `origin` follow who is acting, never this entry
+   * point or `source`: when `ctx.impersonatorAdminUserId` names an
+   * administrator the order is stamped with them, and the entry is
+   * `order.place_on_behalf` with origin `on_behalf`; else, under a `customer`
+   * actor, `order.place` with origin `storefront`; else — a `system` actor, or
+   * an `admin` actor without an impersonation (`withSystemScopeActingFor`) —
+   * `order.place` with origin `integration`.
    *
    * **The payer** is `request.payerOrganizationId`, validated by
    * `related_payers` inside the placement exactly as at checkout, never
@@ -2090,7 +2094,9 @@ export interface OrderCommandPort {
    * the system default. A request outside `placeOrderRequestSchema` (a payer
    * together with a billing override among it) is refused
    * `422 VALIDATION_FAILED`; every other refusal is the checkout's, with its
-   * status and code, and writes nothing. No permission is checked, and `ctx`
+   * status and code, and writes nothing. Every refusal, a `422
+   * VALIDATION_FAILED` included, removes the working basket
+   * `options.workingBasketId` named. No permission is checked, and `ctx`
    * is taken as the caller states it: the caller vouches that the customer
    * account belongs to the Organization and may order for it.
    */

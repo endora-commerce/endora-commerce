@@ -1903,6 +1903,28 @@ export class OrderService {
     return { sourceQuoteRequestId: null, quoteRequest, honoursExemptions, quoteRequestLines: [] };
   }
 
+  /**
+   * Issue #169 — a refused placement leaves no working basket behind: the
+   * placement's own refusal path calls this, and so does a caller that refuses
+   * the request before the placement runs (`orderCommandPort.place`'s
+   * `422 VALIDATION_FAILED`, `specs/186-aggregate-ports/` US11). Never throws:
+   * the refusal travels whatever happens here, and a leftover working basket is
+   * nobody's basket and is read by nothing.
+   */
+  async discardRefusedWorkingBasket(ctx: CustomerContext, workingBasketId: string): Promise<void> {
+    try {
+      await this.neighbours.cartPlacementApply.discardWorkingBasket({
+        cartId: workingBasketId,
+        customerAccountId: ctx.customerAccountId,
+      });
+    } catch (discardError) {
+      this.log?.warn(
+        { err: discardError, cartId: workingBasketId },
+        '[orders] could not remove the working basket of a refused placement',
+      );
+    }
+  }
+
   async placeOrder(
     ctx: CustomerContext,
     req: PlaceOrderRequest,
@@ -3169,22 +3191,7 @@ export class OrderService {
       },
     }), options?.caller ?? {});
     const { order } = await commandBus.run(placeCommand).catch(async (error: unknown) => {
-      if (workingBasketId) {
-        // Issue #169 — a refused placement leaves no working basket behind. The
-        // refusal travels whatever happens here: a leftover working basket is
-        // nobody's basket and is read by nothing.
-        try {
-          await this.neighbours.cartPlacementApply.discardWorkingBasket({
-            cartId: workingBasketId,
-            customerAccountId: ctx.customerAccountId,
-          });
-        } catch (discardError) {
-          this.log?.warn(
-            { err: discardError, cartId: workingBasketId },
-            '[orders] could not remove the working basket of a refused placement',
-          );
-        }
-      }
+      if (workingBasketId) await this.discardRefusedWorkingBasket(ctx, workingBasketId);
       if (repriceCartId !== null) {
         // The refusal travels whatever happens here: a basket left stale is
         // refused again, and brought up to date again, on the next attempt.
