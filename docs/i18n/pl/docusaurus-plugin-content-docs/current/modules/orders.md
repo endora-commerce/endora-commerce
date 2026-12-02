@@ -1067,7 +1067,7 @@ Wpis przeżywa swojego autora: odinstalowanie modułu, który go zapisał, zosta
 jako historię. Migracja `20261110T143322_orders_order_external_references.ts` tworzy pustą tabelę
 (`order_external_references`, unikalną dla pary zamówienie i system).
 
-## Zapisy po stronie serwera
+## Zapisy po stronie serwera {#server-side-writes}
 
 Inny moduł, moduł nakładkowy lub worker integracji (ERP, system magazynowy, łącznik płatności lub
 przewoźnika) zmienia zamówienie przez **`orderCommandPort`**, port zapisu agregatu zamówienia,
@@ -1083,6 +1083,7 @@ modułu wywołującego.
 | `setCustomFieldValues(id, merge, options?)` | `order.custom_fields.update` | `PATCH /api/v1/admin/orders/:id/custom-fields` |
 | `addComment(id, { body, isCustomerVisible, notifyCustomer }, options?)` | `order.comment.add` | `POST /api/v1/admin/orders/:id/comments` |
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (zob. *Numery z systemów zewnętrznych*) |
+| `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` dla administratora, niżej) | `POST /api/v1/orders`, kasa kupującego |
 
 **Jedna ścieżka zapisu.** Każda metoda uruchamia tę samą komendę co punkt końcowy panelu, więc oba
 nie mogą zapisać inaczej: jeden wpis audytu o tym samym stanie, te same działania następcze i te
@@ -1097,6 +1098,35 @@ sprawdzane z tymi samymi limitami, a odmowy to błędy punktów końcowych z ich
 `409 ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED`, `409 ORDER_COMMENTS_CLOSED`).
 `setExternalReference` zachowuje `400 VALIDATION_FAILED`, którym zawsze odpowiadał na błędną
 wartość.
+
+**Składanie zamówienia za klienta.** `place({ customerAccountId, organizationId }, request, options?)`
+składa zamówienie z koszyka tego klienta — jego aktywnego koszyka w kanale zamówienia albo koszyka
+roboczego wskazanego w `options.workingBasketId` — dokładnie tak jak kasa kupującego: jedna
+transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji, wierszem
+płatności i fakturą proforma, te same zaczepy komendy `order.place`, a potem `order.created.v1`
+i e-mail z potwierdzeniem. `request` to treść żądania kasy. `request.salesChannelId` to kanał, który
+już ustaliłeś dla klienta; bez niego zamówienie trafia do domyślnego kanału systemu. Zwracany rekord
+zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
+
+- **Płatnik.** Wskaż go w `request.payerOrganizationId`, a jako `billingAddressId` podaj jeden
+  z adresów rozliczeniowych płatnika. Sprawdzają go reguły modułu `related_payers` w trakcie
+  składania zamówienia, dokładnie jak w kasie, i nigdy nie są pomijane: płatnik, z którego kupujący
+  nie może skorzystać, jest odrzucany z `422 RELATED_PAYER_NOT_USABLE` (adres, który nie należy do
+  płatnika, z `403 ADDRESS_NOT_OWNED`), a przy wyłączonym `related_payers` żądanie wskazujące
+  płatnika jest odrzucane z `503 MODULE_DISABLED`. Płatnik razem z nadpisaniem nazwy firmy lub NIP
+  do faktury jest odrzucany z `422 VALIDATION_FAILED`. W żadnym z tych przypadków nic nie zostaje
+  zapisane.
+- **Wpis audytu** to `order.place`, z aktorem z otoczenia i Twoim `source` obok; `origin` w danych
+  zaczepu to `storefront`. Gdy kontekst klienta wskazuje administratora w
+  `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
+  (`origin` równe `on_behalf`).
+- **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
+  kod ręczy, że konto klienta należy do tej organizacji i może w jej imieniu zamawiać.
+- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag`
+  i `workingBasketId` obok opcji opisanych niżej.
+
+`orderPlacementPort.placeOrder` jest przestarzałe od 0.114.0 i wywołuje `place`; przejdź na
+`orderCommandPort.place(ctx, request, options)` (zob. uwagi o aktualizacji do 0.114.0).
 
 **Zmiana statusu zwraca wynik zamiast zgłaszać błąd.** `applyStatus` zwraca
 `{ applied: true, from, to }` albo `{ applied: false, reason, from, detail }`, gdzie `reason` to
@@ -1127,13 +1157,12 @@ własną transakcję, a otwarta wewnątrz Twojej zatwierdziłaby się niezależn
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane. `payment` i
   `shipment` nazywają też aktora w zdarzeniach zmiany statusu.
 - `expectedVersion` — ignorowane: zamówienie nie ma wersji.
-- `extensions` — dane dla zaczepów komend. Żadna z akcji tego portu nie jest zadeklarowana jako
-  obsługująca zaczepy (obsługuje je tylko składanie zamówienia, zob. *Akcja z zaczepami
-  `order.place`*), więc każdy klucz jest odrzucany z `422 COMMAND_EXTENSION_UNCLAIMED`, zanim
-  cokolwiek zostanie zapisane.
+- `extensions` — dane dla zaczepów komend. Zaczepy obsługuje tylko składanie zamówienia (zob.
+  *Akcja z zaczepami `order.place`*): w `place` klucz, który przejmuje obecny moduł zaczepu, trafia
+  do jego zaczepów, a każdy inny klucz — i każdy klucz w pozostałych metodach — jest odrzucany
+  z `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek zostanie zapisane.
 
-**Celowo niedostępne:** złożenie zamówienia (składanie zamówienia działa jako komenda
-`order.place`; kolejne wydanie doda je do tego portu), ponowne zamówienie (buduje koszyk), skopiowanie do zapytania ofertowego
+**Celowo niedostępne:** ponowne zamówienie (buduje koszyk), skopiowanie do zapytania ofertowego
 (`quoteRequestCommandPort`), zbiorcza zmiana statusu (wywołaj `applyStatus` dla każdego
 zamówienia), konfiguracja statusów i przejść oraz własne anulowanie przez kupującego.
 
@@ -1175,6 +1204,10 @@ mówi, która to była ścieżka:
 | Własne zamówienie kupującego — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
 | Zamówienie administratora dla klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
 | Zamówienie integracji — `POST /api/v1/external/orders` z kluczem API | `api_key` | `order.place_via_api_key` |
+
+Zamówienie złożone przez `orderCommandPort.place` (zob. *Zapisy po stronie serwera*) przychodzi
+jako `storefront` / `order.place` albo jako `on_behalf` / `order.place_on_behalf`, gdy jego kontekst
+klienta wskazuje administratora.
 
 Mogą dojść kolejne wartości `origin`. Zaczep nie może zakładać, że ta lista jest pełna: wartość,
 której nie zna, powinien traktować jak najbliższą znaną albo ją przepuścić.

@@ -1137,7 +1137,7 @@ entry on the order, as history. Migration
 `20261110T143322_orders_order_external_references.ts` creates the table
 (`order_external_references`, unique on order and system), empty.
 
-## Server-side writes
+## Server-side writes {#server-side-writes}
 
 Another module, an overlay module or an integration worker (an ERP, a warehouse
 system, a payment or carrier connector) changes an order through
@@ -1154,6 +1154,7 @@ calling module's manifest `dependencies`.
 | `setCustomFieldValues(id, merge, options?)` | `order.custom_fields.update` | `PATCH /api/v1/admin/orders/:id/custom-fields` |
 | `addComment(id, { body, isCustomerVisible, notifyCustomer }, options?)` | `order.comment.add` | `POST /api/v1/admin/orders/:id/comments` |
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (see *External system references*) |
+| `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` for an administrator, below) | `POST /api/v1/orders`, the buyer's checkout |
 
 **One write path.** Each method runs the same Command the admin endpoint runs,
 so the two cannot write differently: one audit entry with the same state, the
@@ -1169,6 +1170,41 @@ with the same limits, and refusals are the endpoints' errors with their codes
 `409 ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED`, `409 ORDER_COMMENTS_CLOSED`).
 `setExternalReference` keeps the `400 VALIDATION_FAILED` it has always answered
 for a malformed value.
+
+**Placing an order for a customer.** `place({ customerAccountId, organizationId }, request, options?)`
+places an order from that customer's basket — their active basket of the
+order's channel, or the working basket `options.workingBasketId` names — exactly
+as the buyer's checkout does: one transaction with the same stock allocation,
+credit reservation, promotion usage, payment row and proforma, the same
+`order.place` command hooks, then `order.created.v1` and the confirmation
+e-mail. `request` is the checkout's body. `request.salesChannelId` is the
+channel you have already established for the customer; without it the order is
+placed on the system default channel. The record it answers carries
+`nextAction` (where to send the buyer to pay) and `payer`.
+
+- **The payer.** Name it as `request.payerOrganizationId`, with one of the
+  payer's billing addresses as `billingAddressId`. It is checked by the
+  `related_payers` rules inside the placement, exactly as at checkout, and never
+  skipped: a payer the buyer may not use is refused with
+  `422 RELATED_PAYER_NOT_USABLE` (an address that is not one of the payer's
+  `403 ADDRESS_NOT_OWNED`), and with `related_payers` switched off a request
+  naming a payer is refused with `503 MODULE_DISABLED`. A payer together with a
+  billing company or tax ID override is refused with `422 VALIDATION_FAILED`.
+  Nothing is written for any of them.
+- **The audit entry** is `order.place`, with the ambient actor and your
+  `source` beside it; the hook data's `origin` is `storefront`. When the
+  customer context names an administrator in `impersonatorAdminUserId`, the
+  order is stamped with them and the entry is `order.place_on_behalf` (origin
+  `on_behalf`).
+- **No permission is checked**, and the customer context is taken as you state
+  it: your code vouches that the customer account belongs to that Organization
+  and may order for it.
+- `options` takes `language` (the language a refusal names a product in),
+  `languageTag` and `workingBasketId` beside the options below.
+
+`orderPlacementPort.placeOrder` is deprecated since 0.114.0 and runs `place`;
+move to `orderCommandPort.place(ctx, request, options)` (see the upgrade notes
+for 0.114.0).
 
 **A status change answers an outcome rather than throwing.** `applyStatus`
 returns `{ applied: true, from, to }`, or `{ applied: false, reason, from, detail }`
@@ -1202,13 +1238,13 @@ opens its own transaction, and one opened inside yours would commit on its own.
   anything is read or written. `payment` and `shipment` also name the actor on
   the status events.
 - `expectedVersion` — ignored: an order has no version.
-- `extensions` — input for command hooks. None of this port's actions is
-  declared hookable (only the placement is, see *The `order.place` hookable
-  action*), so any key is refused with `422 COMMAND_EXTENSION_UNCLAIMED` before
+- `extensions` — input for command hooks. Only the placement is declared
+  hookable (see *The `order.place` hookable action*): on `place` a key a present
+  hook module claims reaches its hooks, and any other key — and every key on the
+  other methods — is refused with `422 COMMAND_EXTENSION_UNCLAIMED` before
   anything is written.
 
-**Deliberately not offered:** placing an order (placement runs as the
-`order.place` Command; a later release adds it to this port), reorder (it builds a basket), clone to a quote request
+**Deliberately not offered:** reorder (it builds a basket), clone to a quote request
 (`quoteRequestCommandPort`), the bulk status change (call `applyStatus` per
 order), the status and transition configuration, and the buyer's own
 cancellation.
@@ -1253,6 +1289,10 @@ of the path it came by, and every path runs as the hookable action
 | The buyer's own order — checkout, one-click, reorder | `storefront` | `order.place` |
 | An administrator's order for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
 | An integration's order — `POST /api/v1/external/orders` with an API key | `api_key` | `order.place_via_api_key` |
+
+An order placed through `orderCommandPort.place` (see *Server-side writes*)
+comes in as `storefront` / `order.place`, or as `on_behalf` /
+`order.place_on_behalf` when its customer context names an administrator.
 
 More origins may be added. A hook must not assume this list is complete: treat
 an origin you do not know as you treat the one closest to it, or let it pass.
