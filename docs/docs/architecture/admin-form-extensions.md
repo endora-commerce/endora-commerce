@@ -75,8 +75,11 @@ Still in progress, and not on this page as working behaviour:
    override, control and grant against those declarations and refuses the boot on the first
    problem, naming the module, the field and the remedy.
 3. `GET /api/v1/admin/effective-forms` serves the result — every declared form with its
-   overrides, filtered by which modules are switched on, with the operator layer on top. The
-   admin fetches it once, beside module presence, and never bundles a copy.
+   overrides, filtered by which modules are switched on, with the operator layer on top. Beside
+   the forms it serves `fieldSets`: for each field set whose owner is switched on, the
+   validation, `requiredWhen` and `writePermission` in force on each core key, with the values a
+   form carries for that key. The admin fetches it once, beside module presence, and never
+   bundles a copy.
 4. The host screen renders through the admin kit (`useDeclaredForm`, `DeclaredFormProvider`,
    `DeclaredFormSection`), which applies the overrides, places the slot fields, evaluates
    conditions and checks the tightened rules before it submits.
@@ -84,6 +87,18 @@ Still in progress, and not on this page as working behaviour:
 6. The host's Command runs. In its `beforeCommit` phase the **field-rule check** runs first, over
    the values the Command writes, then each slot module's hook writes its own value. One audit
    entry records the write, naming the slot fields that changed.
+
+A screen can edit some core keys of a field set without being a declared form. The organization
+member dialog is one: it edits `email`, `firstName` and `lastName` of `customer_account`. Such a
+screen reads the set's rules with the admin kit's `useEffectiveFieldRules(fieldSetId)`, which
+returns `{ rules, status }` from the same provider as `useEffectiveForm`. It makes a field
+read-only when the field's `writePermission` is one the signed-in operator lacks, and it runs
+`clientFieldViolations` over the keys it holds before it submits. It evaluates a `requiredWhen`
+only when every field the condition reads is one of those keys; any other condition is left to
+the server. Only the server-enforced kinds reach such a screen. Labels, help, positions, hiding
+and read-only overrides belong to forms. While `rules` is `undefined` (the owner is off, or no
+rule is set), the screen behaves as it did before, and the server still enforces every rule
+(`specs/193-admin-form-extensions/` D-300.90).
 
 ## The worked example {#the-worked-example}
 
