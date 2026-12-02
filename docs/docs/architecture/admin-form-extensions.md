@@ -93,7 +93,7 @@ module:
 
 | File | What it holds |
 | --- | --- |
-| `manifest.ts` | four overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page), the side table it owns, the activation control |
+| `manifest.ts` | five overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page, `vatStatus` writable only with `organizations:change-tax-id`), the side table it owns, the activation control |
 | `backend.ts` | the slot fields' write hook, the projection check of the replacement pattern, the loader that serves the slot values to the form |
 | `hooks/profile.ts` | the slot schema, the write, and the projection check |
 | `admin/index.tsx` | two slot fields and one behaviour |
@@ -154,6 +154,7 @@ you with `fieldSlotHook` (`@endora-commerce/platform/kernel`):
       id: 'organization-profile',
       on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
       schema: ProfileSliceSchema,
+      writePermissions: { customerNumber: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION },
       write: writeProfile,
     }),
 ```
@@ -255,6 +256,14 @@ optionally narrowed to some forms, and carries a required `reason` for your dive
       target: 'organization.orderConfirmationEmails',
       requiredWhen: { field: 'vatStatus', op: 'equals', value: 'vat_exempt' },
       reason: 'A VAT-exempt customer’s order confirmations go to its own accounts office, so one address is required.',
+    },
+    {
+      // Issue #2103 — a `writePermission`: the field-set half of the guard an
+      // administrator must hold, asked of `admin_roles` on every write that
+      // changes the field.
+      target: 'organization.vatStatus',
+      writePermission: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION,
+      reason: 'The VAT status is part of the tax identity, so only an administrator who may change the tax ID changes it.',
     },
     {
       // The replacement pattern (US5): the dispatch policy slot takes this
