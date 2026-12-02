@@ -6,7 +6,11 @@ import { z } from 'zod';
 
 import { FormExtensionFixtureProfile } from './entities/form-extension-fixture-profile.entity.js';
 import { ProfileSliceSchema, checkDispatchProjection, writeProfile } from './hooks/profile.js';
-import { FORM_EXTENSION_FIXTURE_HOST, FORM_EXTENSION_FIXTURE_PROFILES_ROUTE } from './manifest.js';
+import {
+  FORM_EXTENSION_FIXTURE_HOST,
+  FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION,
+  FORM_EXTENSION_FIXTURE_PROFILES_ROUTE,
+} from './manifest.js';
 import { FORM_EXTENSION_FIXTURE_MERGE_KEY, formExtensionFixtureMergeParticipant } from './merge.js';
 
 /**
@@ -64,6 +68,7 @@ export function registerModule(ctx: ModuleContext): void {
       id: 'organization-profile',
       on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
       schema: ProfileSliceSchema,
+      writePermissions: { customerNumber: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION },
       write: writeProfile,
     }),
   ]);
