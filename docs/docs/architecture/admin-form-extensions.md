@@ -90,11 +90,11 @@ Still in progress, and not on this page as working behaviour:
 
 `backend/src/apps/example/modules/form_extension_fixture/` is an overlay module of the `example`
 deployment that uses each seam on the organization forms, with no edit to the `organizations`
-module:
+module, and holds one rule on the product field set, with no edit to `catalog`:
 
 | File | What it holds |
 | --- | --- |
-| `manifest.ts` | five overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page, `vatStatus` writable only with `organizations:change-tax-id`), the side table it owns, the activation control |
+| `manifest.ts` | six overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page, `vatStatus` writable only with `organizations:change-tax-id`, a product's `name` capped at 120 characters at every scope), the side table it owns, the activation control |
 | `backend.ts` | the slot fields' write hook with the replacement pattern's projection, the loader that serves the slot values to the form |
 | `hooks/profile.ts` | the slot schema, the write, and the stored-policy reader the projection's agreement check uses |
 | `admin/index.tsx` | two slot fields and one behaviour |
@@ -102,10 +102,12 @@ module:
 | `i18n/en.json`, `i18n/pl.json` | the labels and help its overrides and slots name |
 
 **It ships switched off** (setting `form_extension_fixture.enabled`): a rule binds every write of
-its field, so a fixture switched on would refuse a long organization name in any `example`
-instance. Its tests, which you can copy, are under `backend/test/integration/overlay/`:
-`form-extension-fixture-parity.test.ts` (every rule refused alike through the form, the admin API,
-an import and a port call), `-off-state.test.ts` (switched off, responses and audit rows are
+its field, so a fixture switched on would refuse a long organization or product name in any
+`example` instance. Its tests, which you can copy, are under `backend/test/integration/overlay/`:
+`form-extension-fixture-parity.test.ts` (every organization rule refused alike through the form,
+the admin API, an import and a port call), `-product-parity.test.ts` (the product name refused
+alike by `product.update` at Global and the scoped save at Channel × language, through the product
+editor's save, the admin API, a products-import row and the catalog command port), `-off-state.test.ts` (switched off, responses and audit rows are
 byte-identical to core), `-replacement.test.ts` and `-merge.test.ts`.
 
 It does not show a replaced input control: no organization field that accepts `control` has a
@@ -274,6 +276,13 @@ optionally narrowed to some forms, and carries a required `reason` for your dive
       forms: ['organization.edit'],
       hidden: true,
       reason: 'Replaced on the Organization page by the dispatch policy, which projects onto it.',
+    },
+    {
+      // A rule on a product field (T072): `product.update`, the scoped save and
+      // every other writer of a product name, at every scope.
+      target: 'product.name',
+      validation: { maxLength: FORM_EXTENSION_FIXTURE_PRODUCT_NAME_MAX },
+      reason: 'The ERP holds 120 characters of a product name, in every channel and language; a longer one would be cut on export.',
     },
   ],
 ```
