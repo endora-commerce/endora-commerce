@@ -19,10 +19,16 @@ import {
 } from '@endora-commerce/contracts';
 import { CommandBus, CommandHookRefusal, type CommandHookEntry } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
-import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectHookableCommand, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import { systemTenant, tenantFor } from '@endora-commerce/test-kit/module';
 import { Order } from '../entities/order.entity.js';
-import { makeOrderPlaceCommand, ORDER_PLACE_AUDIT_ACTIONS, type OrderPlaceResult } from './order-place.command.js';
+import {
+  makeOrderPlaceCommand,
+  ORDER_PLACE_AUDIT_ACTIONS,
+  orderPlaceOrigin,
+  type OrderPlaceResult,
+} from './order-place.command.js';
 
 const ORG = randomUUID();
 const CHANNEL = randomUUID();
@@ -127,13 +133,14 @@ const as = <T>(origin: OrderPlaceOrigin, fn: () => Promise<T>): Promise<T> =>
     ? withSystemScopeActingFor(ADMIN, 'order.place command test', fn)
     : withSystemScope('order.place command test', fn);
 
-const ORIGINS: readonly OrderPlaceOrigin[] = ['storefront', 'on_behalf', 'api_key'];
+const ORIGINS: readonly OrderPlaceOrigin[] = ['storefront', 'on_behalf', 'api_key', 'integration'];
 
 describe('order.place (issue #1887)', () => {
   it.each([
     ['storefront', 'order.place'],
     ['on_behalf', 'order.place_on_behalf'],
     ['api_key', 'order.place_via_api_key'],
+    ['integration', 'order.place'],
   ] as const)('a %s placement records %s and runs as the hook action order.place', async (origin, action) => {
     const command = placement(origin);
     expect(command.action).toBe(action);
@@ -151,6 +158,45 @@ describe('order.place (issue #1887)', () => {
       objectId: command.objectId,
       stateBefore: null,
       stateAfter: { status: 'new' },
+    });
+  });
+
+  describe('the origin, decided by the ambient actor — never by the entry point', () => {
+    const customerActor = tenantFor({ kind: 'customer', customerAccountId: BUYER, organizationId: ORG }).actor;
+    const API_KEY = randomUUID();
+
+    it('a buyer acting as themself places a storefront order', () => {
+      expect(orderPlaceOrigin({ actor: customerActor })).toBe('storefront');
+    });
+
+    it('an impersonated buyer session places an on_behalf order', () => {
+      expect(orderPlaceOrigin({ actor: customerActor, impersonatorAdminUserId: ADMIN })).toBe('on_behalf');
+    });
+
+    it('a placement naming the API key it was made with is an api_key order, whatever the actor', () => {
+      expect(orderPlaceOrigin({ actor: customerActor, apiKeyId: API_KEY })).toBe('api_key');
+      expect(orderPlaceOrigin({ actor: systemTenant().actor, apiKeyId: API_KEY, impersonatorAdminUserId: ADMIN })).toBe(
+        'api_key',
+      );
+    });
+
+    it('a system actor places an integration order, recorded as order.place', async () => {
+      const origin = await withSystemScope('order.place origin test', async () =>
+        orderPlaceOrigin({ actor: getTenantContext()?.actor }),
+      );
+      expect(origin).toBe('integration');
+      expect(ORDER_PLACE_AUDIT_ACTIONS[origin]).toBe('order.place');
+    });
+
+    it('a worker acting for an administrator, with no impersonation, places an integration order', async () => {
+      const origin = await withSystemScopeActingFor(ADMIN, 'order.place origin test', async () =>
+        orderPlaceOrigin({ actor: getTenantContext()?.actor }),
+      );
+      expect(origin).toBe('integration');
+    });
+
+    it('no ambient actor at all is an integration order, never a storefront one', () => {
+      expect(orderPlaceOrigin({ actor: undefined })).toBe('integration');
     });
   });
 

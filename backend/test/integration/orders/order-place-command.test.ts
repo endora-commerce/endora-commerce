@@ -8,10 +8,15 @@ import {
   type OrderPlaceOutbox,
 } from '@endora-commerce/contracts';
 import { CommandBus, CommandHookRefusal } from '@endora-commerce/platform/commands';
-import { PostgresOutboxStore, runCommandOutboxDrainTick } from '@endora-commerce/platform/composition';
+import {
+  PostgresOutboxStore,
+  resolveTenantContext,
+  runCommandOutboxDrainTick,
+} from '@endora-commerce/platform/composition';
 import { EventBus } from '@endora-commerce/platform/events';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import {
   setupBackendServer,
@@ -57,7 +62,10 @@ import { builtInPaymentAdapters } from '../../../../packages/modules/payments/sr
  *    `promotion.used.v1` after the commit (the order is readable from another
  *    connection when they arrive);
  *  - an `afterCommit` handler on `order.place` is delivered one row per
- *    placement, for each of the three origins, ids only.
+ *    placement, for each of the four origins, ids only;
+ *  - the origin is the ambient actor's: the buyer's own context is
+ *    `storefront`, a `system` actor and a worker acting for an administrator
+ *    (`withSystemScopeActingFor`) are `integration`, recorded as `order.place`.
  *
  * Credit reservation is not exercised here: the seeded payment method is a
  * bank transfer, which reserves no credit. `place-order-payment-apply-port.test.ts`
@@ -88,7 +96,7 @@ describe('order.place — hooks, rollback and announcements on the placement tra
   const orderCommitted = async (orderId: string): Promise<boolean> =>
     (await count(`select count(*)::text as n from "orders" where "id" = ?`, [orderId])) === 1;
 
-  const place = (origin: OrderPlaceOrigin) =>
+  const placeOrder = (origin: OrderPlaceOrigin) =>
     service.placeOrder(
       {
         customerAccountId: TEST_CUSTOMER_ID,
@@ -103,6 +111,27 @@ describe('order.place — hooks, rollback and announcements on the placement tra
       },
       origin === 'api_key' ? { apiKeyId: '00000000-0000-4000-8000-000000001887' } : undefined,
     );
+
+  /** The buyer's own request context — the actor a storefront placement runs under. */
+  const buyerContext = (impersonatorAdminUserId?: string) =>
+    resolveTenantContext({
+      kind: 'customer',
+      customerAccountId: TEST_CUSTOMER_ID,
+      organizationId: TEST_ORGANIZATION_ID,
+      ...(impersonatorAdminUserId ? { impersonatorAdminUserId } : {}),
+    });
+
+  /**
+   * Each origin under the actor it has in a composed platform: the buyer's own
+   * context, the buyer's context an administrator impersonates, the API key's
+   * intake (system-scoped here), and a `system` actor for an integration.
+   */
+  const place = (origin: OrderPlaceOrigin) =>
+    origin === 'storefront'
+      ? runWithTenantContext(buyerContext(), () => placeOrder(origin))
+      : origin === 'on_behalf'
+        ? runWithTenantContext(buyerContext(TEST_ADMIN_ID), () => placeOrder(origin))
+        : withSystemScope(`test: #1887 ${origin} placement`, () => placeOrder(origin));
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -243,7 +272,7 @@ describe('order.place — hooks, rollback and announcements on the placement tra
     for (const { committed } of announced) expect(await committed).toBe(true);
   });
 
-  it.each(['storefront', 'on_behalf', 'api_key'] as const)(
+  it.each(['storefront', 'on_behalf', 'api_key', 'integration'] as const)(
     'delivers a %s placement to an afterCommit handler on order.place, ids only, pinned to the Organization',
     async (origin) => {
       const order = await place(origin);
@@ -273,4 +302,29 @@ describe('order.place — hooks, rollback and announcements on the placement tra
       expect(stored.id).toBe(order.id);
     },
   );
+
+  const placementActions = async (orderId: string) =>
+    (await h.orm.em.fork().find(AuditLogEntry, { objectId: orderId, action: { $like: 'order.place%' } })).map(
+      (entry) => ({ action: entry.action, actorAdminUserId: entry.actorAdminUserId ?? null }),
+    );
+
+  it("a placement under the buyer's own actor is a storefront order", async () => {
+    const order = await place('storefront');
+    expect(handed.map((data) => data.origin)).toEqual(['storefront']);
+    expect(await placementActions(order.id)).toEqual([{ action: 'order.place', actorAdminUserId: null }]);
+  });
+
+  it('a placement under a system actor is an integration order, recorded as order.place', async () => {
+    const order = await withSystemScope('test: #1887 system placement', () => placeOrder('storefront'));
+    expect(handed.map((data) => data.origin)).toEqual(['integration']);
+    expect(await placementActions(order.id)).toEqual([{ action: 'order.place', actorAdminUserId: null }]);
+  });
+
+  it('a worker acting for an administrator, with no impersonation, places an integration order', async () => {
+    const order = await withSystemScopeActingFor(TEST_ADMIN_ID, 'test: #1887 queued placement', () =>
+      placeOrder('storefront'),
+    );
+    expect(handed.map((data) => data.origin)).toEqual(['integration']);
+    expect(await placementActions(order.id)).toEqual([{ action: 'order.place', actorAdminUserId: TEST_ADMIN_ID }]);
+  });
 });
