@@ -3,8 +3,9 @@
 **Feature Branch**: `feat/194-quote-request-parties`
 **Created**: 2026-12-02
 **Status**: Draft — every decision of the originating specification is carried below as a platform
-decision (*Clarifications*, carried decisions); platform clarify round 1 (2026-12-02) leaves three
-questions for the owner, PQ-1 – PQ-3, marked in FR-001, FR-005 and FR-016
+decision (*Clarifications*, carried decisions); platform clarify round 1 (2026-12-02) raised
+PQ-1 – PQ-3, answered by the owner in round 2 (2026-12-02); round 3 found nothing further. No
+question open
 **Input**: A B2B customer is often three parties at once: the Organization that **pays** and is
 invoiced, the Organization that **buys** (a branch of a head office, or the head office itself),
 and the **person** at the customer the operator deals with. A quote today names one Organization
@@ -98,7 +99,7 @@ specification does not use:
 | FR-020 – FR-025 | same numbers | owner decisions (carried) |
 | FR-014 | none | derived: Principle XVII applied to the payer links the candidates read |
 | FR-015 | none | derived: the originating plan's handling of Organization merge and deletion (not an owner decision) |
-| FR-016 | none | new platform question PQ-2 (the cross-module command port has no counterpart in the deployment) |
+| FR-016 | none | owner decision PQ-2 (round 2); the cross-module command port has no counterpart in the originating specification |
 
 ## Clarifications
 
@@ -229,6 +230,27 @@ sales representatives scoped to part of the Organization registry. They are open
   Admin UI. Is it still offered and shown as payer (name, tax ID, address), and is a head-office
   account still offered as contact? → open; marker in FR-005 (affects FR-001, FR-003, FR-004).
 
+### Session 2026-12-02 (round 2)
+
+Owner answers, each the recommended option:
+
+- PQ-1 → **A**: the payer is only the tree's root, the branch itself or a linked payer; the
+  contact is only an account of the branch or of the root. Intermediate Organizations are neither
+  candidates nor contacts; extending this later does not change stored data (FR-001, FR-004).
+- PQ-2 → **B**: a quote created through the cross-module command port for a branch with several
+  active payer links and no payer named is created as a draft with an empty payer ("to be
+  picked"); sharing is refused until the operator picks one. The port's create gains an optional
+  payer (FR-001, FR-016).
+- PQ-3 → **A**: the branch decides who sees a quote. A scoped sales representative sees the payer
+  and a head-office contact (name, tax ID, address) as part of the quote and may pick them, but
+  gains no access to those Organizations' own cards. The list and its filters show only quotes the
+  representative already sees (FR-005).
+
+### Session 2026-12-02 (round 3)
+
+Coverage pass over the spec as amended by round 2: every taxonomy category is Clear or left to
+the plan (performance, observability, concurrency of party changes). No question asked.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 — The operator makes a quote for a branch, paid by its head office, for a named person (Priority: P1) — MVP
@@ -348,6 +370,17 @@ the PDF and the customer's view.
 28. **Given** a quote whose payer is Organization A, **When** A is merged into Organization B,
     **Then** the quote names B as payer; **Given** a payer Organization deleted later, **When**
     the quote is opened, **Then** the payer is shown as deleted (FR-015).
+29. **Given** a branch with two active payer links, **When** another module creates a quote for it
+    through the cross-module command port without naming a payer, **Then** a draft is created with
+    the payer "to be picked", and sharing it is refused until the operator picks one (FR-016).
+30. **Given** a scoped sales representative who sees branch 1 but not its head office or its linked
+    payer, **When** they create a quote for branch 1, **Then** the head office and the linked payer
+    are offered and shown with name, tax ID and address and may be picked, a head-office account
+    may be picked as contact, and the representative still cannot open those Organizations' cards
+    (FR-005).
+31. **Given** a tree head office → region → branch 1, **When** the operator creates a quote for
+    branch 1, **Then** the region is neither a payer candidate nor a source of contacts (FR-001,
+    FR-004).
 
 ---
 
@@ -454,10 +487,9 @@ and the basket and order made from the accepted EUR quote.
   payer link to (a link usable for an order on the quote's sales channel; not usable: inactive,
   revoked or outside its validity; payer blocked or a personal Organization; no live billing
   address the link allows; related payers switched off on the channel) (hole 1); the root of the
-  branch's tree when the branch is not the root; the branch itself. Whether intermediate
-  Organizations between the branch and the root are candidates too: `[NEEDS CLARIFICATION: PQ-1 —
-  root and branch only, or every ancestor on the path?]`. The payer MAY be empty only in the cases
-  of FR-011 and FR-013 with several payer links (R3-2). The payer MUST be preset to the linked
+  branch's tree when the branch is not the root; the branch itself. Organizations between the
+  branch and the root are not candidates (PQ-1). The payer MAY be empty only in the cases of
+  FR-011, FR-013 and FR-016 with several payer links (R3-2, PQ-2). The payer MUST be preset to the linked
   payer if there is exactly one, else the tree's root, else the branch itself (Q1). With several
   active, valid payer links nothing MUST be preset and the quote MUST NOT be saved until the
   operator picks a payer (R2-2, R3-R1).
@@ -465,9 +497,11 @@ and the basket and order made from the accepted EUR quote.
   customer view MUST show it once.
 - **FR-003**: The create screen MUST let the operator find the customer by the name or tax ID of
   the head office or of any branch, and pick the head office or any branch of its tree as the
-  branch.
+  branch. A scoped operator finds and picks only branches they may see, also when matched by the
+  head office's name or tax ID (PQ-3).
 - **FR-004**: The contact MUST be an active customer account of the branch or of the root (head
-  office) of the branch's tree (Q3; intermediate Organizations: PQ-1). The contact is the quote's
+  office) of the branch's tree; accounts of Organizations between them are not contacts (Q3,
+  PQ-1). The contact is the quote's
   platform recipient (its customer account).
 - **FR-004a**: *Reserved, not built here.* A contact person without a login account, in a field of
   its own next to the platform recipient of FR-004, is a later feature (Q3, *Out of Scope*). The
@@ -482,9 +516,10 @@ and the basket and order made from the accepted EUR quote.
   admin quote list and as list filters; the payer filter lists every quote whose stored payer is
   the chosen Organization, whichever of its branches buys; a quote with an empty payer (R3-2) is
   shown as "payer not set" and is not listed by the payer filter (R3-R8). The list and its filters
-  show only quotes the operator may see, as today. What a scoped operator sees of a payer or a
-  head-office contact governed by another representative: `[NEEDS CLARIFICATION: PQ-3 — shown and
-  offered as part of the quote, or limited to Organizations the operator can see?]`
+  show only quotes the operator may see, as today: the branch decides it. A payer candidate or a
+  head-office contact governed by another sales representative MUST still be offered, shown (name,
+  tax ID, address) and pickable on a quote the operator handles; this MUST NOT give the operator
+  access to that Organization's own card or any other surface (PQ-3).
 - **FR-006**: The PDF MUST print the payer (name, tax ID, address), the branch (name, address) and
   the contact (name, e-mail) (R3-R9, R3-R10). The payer's address MUST be its default billing
   address; when the payer is a linked payer whose link allows only one of its billing addresses,
@@ -566,11 +601,11 @@ and the basket and order made from the accepted EUR quote.
   carry a quote's payer from the merged Organization to the surviving one, as it carries the
   branch; a payer Organization deleted later MUST stay named on the quote and be shown as deleted.
 - **FR-016** *(platform-only)*: A quote created through the cross-module command port follows the
-  admin create's rules for payer, branch and contact (192 FR-036: it runs the same Command): the
-  caller MAY name a payer, which MUST be a candidate; without one the preset applies. With several
-  active payer links and no payer named: `[NEEDS CLARIFICATION: PQ-2 — refuse the create, as the
-  create screen does (R3-R1), or create the draft with an empty payer to be picked before the
-  share (FR-012)?]`
+  admin create's rules for branch and contact (192 FR-036: it runs the same Command). The port's
+  create MUST accept an optional payer, which MUST be a candidate; without one the preset applies.
+  With several active payer links and no payer named, the create MUST NOT be refused: the draft is
+  created with an empty payer ("to be picked"), and sharing it is refused until the operator picks
+  one (FR-012) (PQ-2). The create screen keeps R3-R1.
 
 **Document currency**
 
@@ -599,7 +634,7 @@ and the basket and order made from the accepted EUR quote.
 ### Key Entities
 
 - **Quote request**: gains stored payer, branch and contact roles (the payer may be empty only in
-  the R3-2 cases, and is fixed from the share or the first response on); its document currency
+  the R3-2 and FR-016 cases, and is fixed from the share or the first response on); its document currency
   becomes an explicit, stored, visible property, still decided by the sales channel.
 - **Payer**: the Organization that pays for and is invoiced for what the branch buys — a linked
   payer, the tree's root or the branch itself. Its address on the quote is its default billing
@@ -659,10 +694,4 @@ edited.
 
 ## Open Questions
 
-- **PQ-1** (FR-001, FR-003, FR-004, FR-004b): intermediate Organizations in trees deeper than two
-  levels — payer candidates and contacts, or root and branch only?
-- **PQ-2** (FR-016): command-port create for a branch with several payer links and no payer named
-  — refuse, or empty payer to be picked before the share?
-- **PQ-3** (FR-005, FR-001, FR-003, FR-004): a scoped sales representative and a payer or
-  head-office contact governed by another representative — shown and offered as part of the
-  quote, or limited to Organizations the operator can see?
+None. PQ-1 – PQ-3 were answered by the owner on 2026-12-02 (*Clarifications*, round 2).

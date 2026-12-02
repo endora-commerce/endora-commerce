@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — three open for the owner: PQ-1 (FR-001), PQ-2 (FR-016), PQ-3 (FR-005)
+- [x] No [NEEDS CLARIFICATION] markers remain (PQ-1 – PQ-3 answered 2026-12-02, round 2)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -24,7 +24,7 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria — FR-016 and PQ-3's part of FR-005 wait for the owner's answers
+- [x] All functional requirements have clear acceptance criteria (FR-014 – FR-016 and PQ-3: US1 scenarios 27–31)
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
@@ -42,6 +42,5 @@
 - Requirement numbers follow the originating specification one to one; FR-014 – FR-016 are
   platform-only and listed in the mapping table.
 - Every owner decision of the originating specification is carried under *Clarifications*.
-  Platform clarify round 1 (2026-12-02) raised PQ-1 – PQ-3; re-run clarify after the owner
-  answers. FR-001's candidate set, FR-004's contact set, FR-005's scoped-operator rule and FR-016
-  are not ready to plan until then.
+  Platform clarify round 1 (2026-12-02) raised PQ-1 – PQ-3; the owner answered them in round 2;
+  round 3 found no further question. Clarify is exhausted; ready for plan.
