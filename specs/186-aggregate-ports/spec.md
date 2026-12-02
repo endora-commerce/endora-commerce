@@ -69,6 +69,9 @@ decision list of the same day and are cited, not re-decided.
   The rule is to be amended in its own change: a value added to a closed set in a read position is
   additive **only** for a type documented as extensible with a documented handling of an unknown value;
   every other type keeps the strict rule (research R-24.3).
+- **D-302** — that amendment: a closed set gains a member in a read position only when the base
+  release marked it `@extensible unknown values: <handling>.`; the handling is frozen while the marker
+  stays (`specs/conventions/contract-surface.md` § *Closed sets a consumer reads*, research R-24.7).
 - **Placement (#1887)** — one hookable action `order.place`, whose hook data carries an `origin`
   (`storefront` / `on_behalf` / `api_key`), and three audit actions as today (`order.place`,
   `order.place_on_behalf`, `order.place_via_api_key`). #1887 lands first; US11 adds `place` over it
@@ -541,7 +544,7 @@ None. Both questions of the first draft are closed by the owner's answers of 202
 ## Assumptions
 
 - 0.112.0 ships before this feature's first merge; 0.113.0 carries the deprecations, 0.114.0 the
-  removals. "The previous release" is the highest `v*` tag reachable from the branch.
+  removals. "The previous release" is the nearest `v*` tag reachable from the branch (`git describe`).
 - No schema change and no migration: every operation writes columns its owner already has.
 - No HTTP API change and no admin UI change; no new permission, palette action or setting.
 - The paid modules in the separate repository use eight of the superseded ports; they migrate during

@@ -100,6 +100,7 @@ import {
   type ScopedEditorState,
 } from '../lib/scoped-editor-store.js';
 import { getEditorPreference, getScopedValues, putEditorPreference, saveScopedValues } from '../lib/scoped-values-api.js';
+import { editorFieldPathOf } from '../lib/product-form-fields.js';
 import {
   channelName,
   languageName,
@@ -911,6 +912,7 @@ function ScopedProductEditor({
       });
       return;
     }
+    if (e.code === ERROR_CODES.FIELD_RULE_VIOLATION && showFieldRuleRefusal(err, s)) return;
     const fields = e.details?.['fields'];
     if (Array.isArray(fields) && fields.length > 0) {
       const errors: Record<string, string> = {};
@@ -948,6 +950,36 @@ function ScopedProductEditor({
       return;
     }
     setFormError({ kind: 'message', text: e.message });
+  }
+
+  /**
+   * `specs/193-admin-form-extensions/` WP-P7b (T113) — a field rule's refusal names the product
+   * field set's keys (`name`, `attributeValues.<code>`): each entry whose key the editor renders
+   * here is said beside that field (`editorFieldPathOf`, so `attributeValues.color` on
+   * `attribute:color`) in the server's sentence, and the change is kept. False when no entry names
+   * a field shown here, which leaves the refusal a form-level message. An entry that names no field
+   * here beside one that does turns the summary into the server's message.
+   */
+  function showFieldRuleRefusal(err: unknown, s: ScopedEditorState): boolean {
+    const details = err instanceof ApiError && Array.isArray(err.envelope.error.details) ? (err.envelope.error.details as Array<Record<string, unknown>>) : [];
+    const errors: Record<string, string> = {};
+    let unshown = 0;
+    for (const entry of details) {
+      const path = typeof entry['path'] === 'string' ? editorFieldPathOf(entry['path']) : undefined;
+      const shown = path !== undefined && s.data !== null && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
+      if (!shown) {
+        unshown += 1;
+        continue;
+      }
+      const message = typeof entry['message'] === 'string' && entry['message'] !== '' ? entry['message'] : t('productEditor.save.reason.invalid');
+      errors[path] = errors[path] === undefined ? message : `${errors[path]} ${message}`;
+    }
+    const paths = Object.keys(errors);
+    if (paths.length === 0) return false;
+    dispatch({ type: 'errors', errors });
+    setFormError(unshown > 0 ? { kind: 'message', text: errorOf(err)?.message ?? t('productEditor.error.save') } : { kind: 'validation', count: paths.length });
+    setTimeout(() => document.getElementById(fieldDomId(paths[0]!))?.focus(), 0);
+    return true;
   }
 
   const reloadDiscarding = (): void => {
