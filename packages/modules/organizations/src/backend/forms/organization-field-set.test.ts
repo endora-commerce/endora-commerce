@@ -9,6 +9,7 @@
  * `organization.register` is a writer too — it is proven here like the others,
  * and the field-rule check skips it for a buyer (D-300.3, D-300.10).
  */
+import { makeCreateJoinRequestCommand, makeRegistrationJoinRequestCommand } from '../commands/join-request-create.command.js';
 import { describe, expect, it } from 'vitest';
 import {
   AdminOrganizationCreateBodySchema,
@@ -125,6 +126,9 @@ describe('the writers organizations registers (T042, I-5)', () => {
       'organization.admin_patch': {
         command: makeAdminPatchOrganizationCommand({ organizationId: ORG_ID, changes: { name: 'Acme' }, assertCurrent: () => undefined }),
         result: organization(),
+        // `derivedInput` (issue #2080, D-300.79): what the kit holds without `run`. That a derived
+        // value reaches the projection's `after` and `changed` is proven by the Command's own test.
+        derived: { sent: { name: 'Acme' }, refuses: { fulfilmentStrategy: 'teleport' } },
       },
       'organization.set_custom_field_values': {
         command: makeSetCustomFieldValuesCommand({ organizationId: ORG_ID, merge: async (current) => current }),
@@ -164,6 +168,14 @@ describe('the writers organizations registers (T042, I-5)', () => {
         result: organization(),
       },
     });
+  });
+
+  it('registers organization.admin_patch, and no other writer, with derivedInput (issue #2080, D-300.73)', () => {
+    const derivable = organizationFieldSetRegistration.writers.filter((writer) => writer.derivedInput === true).map((writer) => writer.on.action);
+    expect(derivable).toEqual(['organization.admin_patch']);
+    const command = makeAdminPatchOrganizationCommand({ organizationId: ORG_ID, changes: {}, assertCurrent: () => undefined });
+    expect(typeof command.fieldInput?.sent).toBe('function');
+    expect(typeof command.fieldInput?.derive).toBe('function');
   });
 
   it('registers the merge: start as an update writer of the outcome it fixes, finalize as the rule-check-only backstop (D-300.28)', () => {
@@ -270,8 +282,35 @@ describe('the manifest declares the field set, its forms and the buyer write (FR
   });
 
   it('lists organization.register as a buyer self-service action, and its Command says so', () => {
-    expect(manifest.buyerSelfServiceActions).toEqual(['organization.register']);
+    // `specs/191-membership-join-requests/` R-10 — and the join path of the same registration.
+    expect(manifest.buyerSelfServiceActions).toEqual(['organization.register', 'organization.join_request.create']);
     expect(registerCommand().buyerSelfService).toBe(true);
+  });
+
+  it('marks only the registration origin of organization.join_request.create as buyer self-service', () => {
+    const account = { id: ORG_ID, organizationId: ORG_ID, emailVerifiedAt: null, blockedAt: null, deletedAt: null, preferredLanguage: null };
+    const settings = async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' });
+    expect(
+      makeCreateJoinRequestCommand(
+        { settings, decidedBy: async () => 'operator', activeAdministratorCount: async () => 0 },
+        { account, organizationId: ORG_ID },
+      ).buyerSelfService,
+    ).toBeUndefined();
+    expect(
+      makeRegistrationJoinRequestCommand(
+        { events: { emit: () => undefined } as never, settings, provisionCommand: () => ({}) as never },
+        {
+          taxId: 'PL1111111111',
+          expectedOrganizationId: ORG_ID,
+          requestedName: 'Acme',
+          salesChannelId: null,
+          personalStatus: 'active',
+          account: { customerAccountId: ORG_ID, command: () => ({}) as never },
+          person: { email: 'a@example.test', firstName: 'A', lastName: 'B' },
+          language: null,
+        },
+      ).buyerSelfService,
+    ).toBe(true);
   });
 
   it('marks no operator write as buyer self-service', () => {

@@ -334,7 +334,15 @@ this feature.
 
 Grants follow 189 §5 exactly. They name the package by module id **and** installed package name,
 they grant one field set, they never change origin, and they are refused when misdirected (core or
-deployment) or stale.
+deployment) or stale. A grant that no override and no behaviour of its package uses is refused by
+`check:admin-forms` and `endora generate` (`unused-grant`), not at boot: the owner ruled so on
+2026-12-01, because the boot never sees behaviours (issue #2098, `contracts/field-overrides.md` §4).
+
+The behaviour row is enforced by those two checks (`foreign-behaviour`, `behaviour-not-granted`,
+`behaviour-not-accepted`) and at run time by the admin kit, which applies a behaviour only from the
+owner, on the module's own slot field, or from a module in the effective form's `behaviourModules`
+(the deployment's modules and the granted packages, while present), and only on a target that
+accepts `behaviour` (issue #2098).
 
 **Rationale.** This is the ladder's "uninvited" row. The field set's `accepts` list is the owner's
 invitation, and the deployment owns its instance. A core module that changes another core module's
@@ -2911,6 +2919,226 @@ The five amendments to the proposal:
 - *List overrides on fields that no form shows.* A server-enforced override on such a key is on no
   form, and a "fields on no form" section would serve that case alone. The divergence report
   (`form-override`, FR-070) is the complete inventory, and the screen says so.
+
+## R-33: The slot projection (D-300.71 to D-300.80, issue #2080, 2026-12-01)
+
+Issue #2080 was found while writing the WP-G fixture (#2079, T074). `contracts/field-replacement-pattern.md`
+§2 told a deployment to hide an optional core field and have the form send its projection, and
+`contracts/field-slots.md` §3 (D-300.12) says the admin kit never submits a hidden field. A slot-only
+write was therefore accepted and left the core value stale. The owner ruled option A on 2026-11-30
+(D-300.71). This entry gives it its shape. The code cited is on `master` at `7bc85aea5`:
+`packages/platform/src/commands/command-bus.ts` (`execute`, `runBeforeCommitHooks`),
+`packages/platform/src/commands/command.ts`, `packages/platform/src/commands/hooks/types.ts` and
+`registry.ts`, `packages/platform/src/kernel/forms/field-slot-hook.ts`, `field-rule-check.ts`,
+`seal.ts`, `registry.ts` and `types.ts`,
+`packages/modules/organizations/src/backend/forms/organization-field-set.ts`,
+`packages/modules/organizations/src/backend/commands/admin-patch-organization.command.ts`, and
+`backend/src/apps/example/modules/form_extension_fixture/` (`backend.ts`, `hooks/profile.ts`,
+`manifest.ts`) with its test `backend/test/integration/overlay/form-extension-fixture-replacement.test.ts`.
+
+**Measured.**
+- `CommandBus.execute` runs, in order: the admission, `assertExtensionsClaimed`, the
+  buyer-self-service guard, `capture`, `run`, `hookData(result)`, the field-rule check, the module
+  `beforeCommit` hooks, the audit entry, the event and the outbox rows. Both hook phases
+  (`'beforeCommit'`, `'afterCommit'`) run after `run`. No phase can change a Command's input.
+- The field-rule check reads only the hook data, through the writer's `project`, and the hook data
+  is computed from `run`'s result. A value the owner did not write in `run` is invisible to it.
+- The owner computes its audit state inside `run` (`organizationPatchAuditState(baseline, org)`),
+  and the bus records `after` as returned. A value changed after `run` would be missing from
+  `changedFields`.
+- `Command` is a plain object built by a factory (`makeAdminPatchOrganizationCommand`), and its
+  input is captured in a closure. The bus has no generic access to it.
+- `fieldSlotHook` returns plain `CommandHookEntry` objects. It names no field set, and its `on` is
+  hookable refs only.
+- In the fixture, `checkDispatchProjection` refuses with `422 FORM_EXTENSION_FIXTURE_PROJECTION_MISMATCH`
+  and no `details`. It refuses when `changedFields` includes `fulfilmentStrategy` and the policy in
+  force (incoming, else stored) projects to a different value. T074's test asserts only the code.
+- `fulfilmentStrategy` is written by `organization.admin_patch`, `organization.merge.start` and
+  `organization.merge.finalize` (`MERGE_FIELD_SET_WRITES`), but not by `organization.create`
+  (`CREATE_WRITES`). The fixture's slot hook is on `create` and `admin_patch`.
+- No `readPermission` exists on `master`. Issue #2078 (`feat/2078-admin-reads-read-permission`,
+  D-300.69) adds one on a slot module's admin reads.
+
+### R-33.1: Where the projection is declared, and how the key is typed (D-300.72)
+
+**Decision.** On `fieldSlotHook`, as `projects: { fieldSet, mismatchCode, entries }`. `fieldSet` is
+the published declaration object (`ORGANIZATION_FIELD_SET`), so `key: FieldKeyOf<F>` is checked by
+the compiler, and `project`'s result by a new `FieldValueOf<F, K>` in `admin-forms.ts`. The seal
+holds what the types cannot: a live key (`projection-unknown-field`), a `from` in the schema's
+shape (`projection-unknown-slot-key`), at least one writer of `on` writing the key
+(`projection-never-written`), no scoped writer (`projection-scoped-writer`), the owner's opt-in
+(`projection-writer-not-derivable`), and a declared code (`projection-code-undeclared`).
+`project(null)` is asked for a cleared slot. `undefined` means "no projection", which lets the
+fixture keep today's rule that a policy of `null` constrains nothing.
+
+`fieldSlotHook` stamps the declaration on each entry it returns, as an optional `slotProjection`
+member of the `beforeCommit` entry type. `CommandHookRegistry.seal` collects the declarations, one
+per hook id, with the module id, and the form registry's seal reads them. The form registry seals
+after the hook registry, so the order is already right.
+
+**Rejected.**
+- *A manifest declaration (`formOverrides` kind `projection`).* The projection is a function, and a
+  manifest is data. It also splits one fact over two files, the hook's schema and the manifest.
+- *A new `accepts` kind, so the owner invites projection per field.* A derived value is held to
+  everything a sent value is, so a projection writes nothing an API caller could not write. The
+  owner's consent that matters is the writer's (`derivedInput`, R-33.2), because that is where the
+  owner's code changes.
+- *A `target: '<fieldSet>.<key>'` string, as an override's.* The compiler would not check it, and
+  the static divergence walk (#2081) does not need it: the `hidden` override is the recorded
+  divergence, and the hook is already a `command-hook` entry.
+- *A separate `ctx.fieldSlotProjections(…)`.* Two registrations would have to agree on the module,
+  the slice schema and `on`.
+
+### R-33.2: How the input changes before the field-rule check (D-300.73)
+
+**Decision.** A platform **projection step** in `CommandBus.execute`, after the extension claim and
+the buyer-self-service guard and before `capture`. It is not a hook phase. It parses each present
+projecting module's slice, computes the derived values, compares any the caller also sent
+(`fieldInput.sent()`), and hands the rest, once, to `fieldInput.derive(values)`. The owner's Command
+merges them into its input, and its `run`, audit state, hook data, field-rule check and event all
+see them as caller input. The owner opts in per writer with `derivedInput: true`, and the seal
+refuses a projection onto a writer that has not.
+
+After `run`, the **agreement check** runs first in `beforeCommit`, before the field-rule check. On
+an update whose projection says the key changed and whose slice did not carry `from`, it reads
+`current(ctx)` and compares. It runs after `run` because the stored slot value is best read after
+the owner took its row lock, where the host has one (`field-slots.md` §4, *Concurrency*), and
+because comparing the written value from the hook data needs no `sent()`.
+
+The registry attaches the projections as it attaches the field-rule check:
+`CommandHookRegistry.useFieldProjections(source)`, and the `FormRegistry` is the source
+(`projectionStep(action)`, `agreementCheck(action)`). An action with no projection costs one map
+lookup.
+
+A `derive` that refuses a value (the owner parses with its route's schema) is a slot-module defect,
+because `project` produced a value outside core's contract: `500 FIELD_PROJECTION_INVALID`, naming
+the module, the hook and the key, never the value. A present projection reaching a Command without
+`fieldInput` is `500 COMMAND_FIELD_INPUT_MISSING`, as `hookData` is `COMMAND_HOOK_DATA_MISSING`. The
+seal and the owner's writer test (`expectFieldSetWriters`) hold both earlier.
+
+**Rejected.**
+- *A new general hook phase before `run` (`beforeRun`), where any hook may rewrite the input.* It
+  changes 176's contract for every hookable action, it needs ordering between rewriting modules,
+  and every owner would need a mutable input for every field. The projection is a narrow,
+  declarative mapping that the platform applies and the seal can check for conflicts.
+- *The slot's `beforeCommit` hook writes the core field through the owner's command port as a child
+  Command.* The child records its own audit entry, so "one entry naming both" fails. A child
+  `organization.admin_patch` under `organization.admin_patch` is also a hook cycle, which the bus
+  refuses.
+- *Set the column after `run`, through an owner `apply(em, record, values)`, then recompute the
+  hook data.* The owner's audit state was already computed in `run`, so `changedFields` would miss
+  the core key unless the audit were recomputed too. That is a second owner seam, and a worse one.
+- *Do it in the host route, before it builds the Command.* That is not "in the same Command": the
+  ports, imports and every other caller that forwards `extensions` would each have to remember.
+- *Option B (refuse a slot-only write until the core field agrees)* and *option C (document the
+  staleness)*: not chosen by the owner (D-300.71).
+
+### R-33.3: The refusal, its path and precedence (D-300.74)
+
+**Decision.** A disagreeing core value is refused with `422 <mismatchCode>`, the slot module's own
+declared and translated code. The owner asked for "the same code and path as the fixture's
+`checkDispatchProjection`". The code is the fixture's. The fixture has no path, so the platform adds
+one `details` entry, at the core key, the value that disagrees. That is additive, and T074's
+assertion holds. A rule violation on a derived key is reported at the slot's path with
+`projectedOnto`, because the operator cannot see the hidden core field and the kit maps `details` by
+path. Precedence: an invalid slice first (nothing can be derived from it), then the mismatch (the
+input itself is contradictory), then the field-rule check (`403` before `422`, as today).
+
+**Rejected.**
+- *A platform code (`FIELD_PROJECTION_MISMATCH`).* It is not the code the owner named. A module
+  code also lets the sentence name the slot ("change the dispatch policy instead").
+- *The rule violation at the core key's path.* The kit would have no visible field to show it on.
+
+### R-33.4: Which writers (D-300.75)
+
+**Decision.** The writers of the hook's `on`, and only those, because only they receive the slot
+value. On an action whose writer does not write the core key, a slot value with a defined
+projection is refused at the slot's path. Otherwise the side row would hold a policy whose
+projection was never written, which is the staleness D-300.71 forbids. `ruleCheckOnly` writers
+carry no `extensions`. What happens on writers of the core key outside `on` went beyond the ruling,
+so it was the owner's question OQ-2080-1, answered as D-300.80 (R-33.9).
+
+**Rejected.**
+- *Let the projection declare its own `on`, a subset of the hook's.* On the rest, the slot value
+  would be stored without its projection, which is the same staleness.
+- *Split the fixture's hook in two, one per action.* One module has one extension key per action.
+  Two hooks of one module on `admin_patch` would each receive the whole slice, and a strict schema
+  in each would refuse the other's key.
+
+### R-33.5: Two projections onto one key (D-300.76)
+
+**Decision.** Refused at composition, whatever the modules, their `on` and their presence. The seal
+is presence-blind, as it is for `override-conflict`. One core field cannot be the projection of two
+values, and which wins would depend on the order of the modules.
+
+### R-33.6: Audit (D-300.77)
+
+**Decision.** No new audit field. The derived value enters the input before `run`, so the owner's
+audit state names it exactly as a sent value. A derived value equal to the stored one changes
+nothing and is not named.
+
+**Rejected.**
+- *A `projectedFields` list under `stateAfter.extensions.<moduleId>`.* Nothing reads it, and the
+  ruling asks only that `changedFields` names the core key (YAGNI).
+
+### R-33.7: Off, permissions and reads (D-300.78)
+
+**Decision.**
+- **Off.** Presence is asked per Command, as for the hooks. The extension claim already refuses
+  the slice of a module that is off. The core field is written as in bare core, and switching on
+  rewrites nothing, because XVII makes off non-destructive both ways, and the owner's ruling says
+  that the core field is then written as before.
+- **`writePermission`.** The slot hook asks the slot key's code, and the field-rule check asks the
+  core field's, of the same actor, on the derived value: "against the actor", as ruled. The guide
+  advises one code, or codes held by the same roles.
+- **`readPermission` (#2078, open).** The agreement check reads with `current` on the transaction,
+  whatever the actor's read permission. It is a consistency check, as a uniqueness check is, and
+  its refusal carries no value. Its only signal is the disagreement with a projection that, while
+  the module is present, the actor already reads as the core value.
+
+**Rejected.**
+- *Reconcile the core field from every stored slot value when the module is switched back on.*
+  That is a bulk write on activation, which XVII does not allow (off is non-destructive and
+  reversible), and the ruling does not ask for it.
+
+### R-33.8: What the writer test holds of `fieldInput` (D-300.79)
+
+**Decision.** `expectFieldSetWriters` stays synchronous and checks only what needs no `run`: a
+`derivedInput` writer's Command has `fieldInput`, `sent()` answers the case's `derived.sent`, and
+`derive(derived.refuses)` throws. `derive` is called last, because it changes the Command. The
+case's `derived` is required for such a writer, and writers without the flag are unchanged. That a
+derived value reaches the projection's `after` and `changed` needs `run` and an `em`, so the
+owner's Command test proves it (T156): it runs the Command through the bus and projects its hook
+data with the registered writer.
+
+**Rejected.**
+- *(a) Make `expectFieldSetWriters` asynchronous.* Its five callers and a test-kit minor changeset
+  would pay for a check that one writer needs.
+- *(b) Add a separate asynchronous helper.* It would have one caller (Principle IV), and it needs an
+  `em` fixture that the kit does not own.
+
+### R-33.9: The writers of a projected key outside `on` (D-300.80, owner ruling)
+
+**Decision.** The owner chose option (b) of OQ-2080-1. The projection declares
+`unprojected: [{ action, reason }]`, and the form registry seal refuses a projection while any
+registered writer of a projected key outside the hook's `on`, hookable or rule-check-only, is
+missing from it (`projection-unlisted-writer`). It also refuses an `unprojected` entry that is no
+writer of a projected key, is in `on`, or is listed twice (`projection-unprojected-unknown`).
+`fieldSlotHook` refuses an empty `reason` when the module registers, as it refuses a schema that
+refuses `{}`, because the seal's two codes are about which writers are listed, not about the text.
+Nothing is refused at run time. The divergence walk reads `unprojected` from the `fieldSlotHook`
+call as literals and carries it, sorted by action, on the hook's `command-hook` entries, and the
+report shows each writer with its reason. In the example overlay, `organization.merge.start` and
+`organization.merge.finalize` are listed.
+
+**Rejected.**
+- *(a) Leave the writers outside `on` alone, and let the guide name them.* A merge would make the
+  core field disagree with the slot value while the module is on, and nothing in the composition
+  or the divergence report would say so. D-300.71's "never stale" would hold only on the writers a
+  deployment happened to hook.
+- *(c) Run the agreement check on every writer of the core key, the rule-check-only ones
+  included.* It needs `current` on any Command, and it refuses writes core needs: a merge that
+  gives the survivor the loser's value against the survivor's slot value would fail.
 
 ## R-34: Phase 11 rulings (D-300.81, D-300.82; architect rulings, 2026-12-01)
 

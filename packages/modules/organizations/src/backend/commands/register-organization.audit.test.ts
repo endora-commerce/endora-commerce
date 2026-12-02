@@ -117,6 +117,7 @@ describe('organization.register — audit state (176 T005, D-288, O-2)', () => {
     const commandBus = new CommandBus({ em: { fork: () => em } } as unknown as MikroORM, audit, events, buyerSelfService);
     const accounts: CustomerAccountMemberCommandPort = {
       prepareCreate: async (input: CustomerAccountCreatePreparation) => ({
+        customerAccountId: ACCOUNT,
         command: ({ organizationId, organizationRoleId }) => {
           const command: Command<CustomerAccountRecord> = {
             action: 'customer_account.create',
@@ -167,6 +168,7 @@ describe('organization.register — audit state (176 T005, D-288, O-2)', () => {
       ),
     );
 
+    if (result.outcome !== 'organization_registered') throw new Error(`expected a company, got ${result.outcome}`);
     expect(audits.map((entry) => entry['action'])).toEqual(['organization.register']);
     expect(audits[0]).toMatchObject({ objectType: 'organization', objectId: result.organization.id, stateBefore: null });
     expectNoAuditValues(audits, [...Object.values(S), result.organization.id]);

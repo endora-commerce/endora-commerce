@@ -26,9 +26,10 @@ import type { OrganizationTaxIdValidationService } from './services/organization
 import {
   RegistrationService,
   type OrganizationEventBus,
+  type RegistrationJoinRequests,
   type RegistrationRegistryLookup,
 } from './services/registration-service.js';
-import { EmailVerificationService } from './services/email-verification-service.js';
+import { EmailVerificationService, type EmailVerificationJoinRequests } from './services/email-verification-service.js';
 import { InvitationService } from './services/invitation-service.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './services/org-template-email.js';
 import type {
@@ -261,6 +262,17 @@ export interface OrganizationsModuleOptions {
    * lookup reference persists the registry snapshot (research R-13).
    */
   registryLookup?: RegistrationRegistryLookup;
+  /**
+   * `specs/191-membership-join-requests/` WP-3 — the registration-conflict
+   * policy and the join path, and the submit on confirmation. Absent, an
+   * existing tax ID is refused as before and confirming submits nothing.
+   */
+  joinRequests?: {
+    readonly registration: RegistrationJoinRequests;
+    readonly verification: EmailVerificationJoinRequests;
+    /** WP-5 — the members list's `pendingJoinRequestCount` (`storefront-api.md` §3). */
+    readonly pendingCount?: (organizationId: string) => Promise<number>;
+  };
 }
 
 export function organizationsModule(options: OrganizationsModuleOptions) {
@@ -289,12 +301,14 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       ...(options.registryLookup ? { registryLookup: options.registryLookup } : {}),
       // Feature 175 — the buyer's custom-field values (research R-5).
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
+      ...(options.joinRequests ? { joinRequests: options.joinRequests.registration } : {}),
     });
     const verificationService = new EmailVerificationService(
       options.emFactory,
       options.eventBus as OrganizationEventBus,
       accountPorts,
       options.auditLogService,
+      options.joinRequests?.verification,
     );
     const customerAuthService = options.customerAuthService;
     const invitationService = new InvitationService({
@@ -370,6 +384,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       resolveCustomerContext: options.resolveCustomerContext,
       exposeTestProbe: options.exposeTestProbe ?? false,
       latestInvitationToken,
+      ...(options.joinRequests?.pendingCount ? { pendingJoinRequestCount: options.joinRequests.pendingCount } : {}),
     });
     await registerOrganizationRoleRoutes(app, {
       roleService: options.roleService,

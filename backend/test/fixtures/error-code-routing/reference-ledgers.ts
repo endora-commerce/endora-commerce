@@ -277,6 +277,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'while a hook would run. A 500: the owner broke its own published contract. The raiser is ' +
       'the Command Bus.',
   },
+  COMMAND_FIELD_INPUT_MISSING: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 193 issue #2080 (D-300.73) for a slot projection that reached a Command ' +
+      'implementing no fieldInput. A 500: the owner registered no derivedInput seam for a writer a ' +
+      'projection derives into. The raiser is the Command Bus.',
+  },
   RECORD_MERGE_SAME_RECORD: {
     to: '_i18n',
     reason:
@@ -431,6 +438,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 193 WP-B (FR-043) for a write that changed a field whose writePermission the actor ' +
       'lacks, or that a bound API key changed (research R-12) — refused 403 by the field-rule check or by ' +
       'fieldSlotHook, so nothing is written.',
+  },
+  FIELD_PROJECTION_INVALID: {
+    to: '_lifecycle',
+    reason:
+      'Minted by spec 193 issue #2080 (D-300.73) for a value a slot projection derived and the ' +
+      'owner\'s fieldInput.derive refused — 500 from the platform\'s projection step, a slot module ' +
+      'defect, before anything is written.',
   },
   FIELD_SLOT_INPUT_INVALID: {
     to: '_lifecycle',
@@ -2175,6 +2189,43 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`quote_requests`\' own column, and the one raise site is its admin create. ' +
       '`SALES_CHANNEL_NOT_PERMITTED` is not reused: its sentence speaks to a signed-in buyer.',
   },
+  ORGANIZATION_JOIN_REQUEST_LIMIT: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (FR-081, research R-15) for a join request ' +
+      'refused because the Organization asked to be joined already received its daily number of ' +
+      'requests. The request is `organizations`\' own record and the one raise site is its create Command.',
+  },
+  ORGANIZATION_JOIN_REQUEST_OPEN: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (FR-080, research R-14) for a second open join ' +
+      'request of one account, from the create Command\'s pre-check and from the table\'s partial unique ' +
+      'index; the request is `organizations`\' own record.',
+  },
+  ORGANIZATION_JOIN_REQUEST_DECIDED: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (research R-14) for a join-request transition ' +
+      'that finds the request in another state or at another version — a lost race or a stale screen. ' +
+      'Every raise site is one of `organizations`\' join-request Commands.',
+  },
+  ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (data-model §1 *Validation*, research R-28) for ' +
+      'an approval refused because the target or the chosen placement is not active, or the account is ' +
+      'unavailable or no longer in its own personal Organization — named by the `details[0].issue` token. ' +
+      'The raise sites are `organizations`\' approve and create Commands.',
+  },
+  REGISTRATION_CONFLICT_CHANGED: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (research R-10) for a storefront registration on the ' +
+      'join path whose tax ID no longer names the company the pre-check found when the write runs — deleted, ' +
+      're-parented or merged in between. Neither `ORGANIZATION_TAX_ID_EXISTS` nor a join-request code is true ' +
+      'then; the one raise site is `organizations`\' registration-origin create Command.',
+  },
   RFQ_ALREADY_SHARED: {
     to: 'quote_requests',
     reason:
@@ -3667,6 +3718,12 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A Command declared hookable that supplied no hook data. The refusal is the Command Bus\'s, ' +
       'raised for whichever owner declared the action, so no one module owns it.',
+  },
+  COMMAND_FIELD_INPUT_MISSING: {
+    tier: 'T3',
+    reason:
+      'A slot projection that reached a Command with no fieldInput. The refusal is the Command Bus\'s, ' +
+      'raised for whichever owner registered the writer, so no one module owns it.',
   },
   RECORD_MERGE_SAME_RECORD: {
     tier: 'T3',

@@ -109,6 +109,18 @@ vi.mock('../../../lib/api/pwa-server', () => ({
   getPushPreferences: async () => null,
   updatePushPreferences: async () => undefined,
 }));
+// `specs/191-membership-join-requests/` — the members read with its join-request count, through
+// the organization mock's `listMembers`; no request waits and none was decided.
+vi.mock('../../../lib/api/join-requests', () => ({
+  listMembersWithJoinRequestCount: async (...args: unknown[]) => ({
+    members: await (
+      (await import('../../../lib/api/organization')) as unknown as { listMembers: (...a: unknown[]) => Promise<unknown[]> }
+    ).listMembers(...args),
+    pendingJoinRequestCount: 0,
+  }),
+  listCompanyJoinRequests: async () => ({ data: [], meta: { page: 1, pageSize: 1, total: 0 } }),
+  getMyJoinRequest: async () => null,
+}));
 vi.mock('../../../lib/api/organization', () => ({
   listAddresses: async () => [address, { ...address, id: 'a2', kind: 'delivery', isDefault: false }],
   createAddress: async () => undefined,

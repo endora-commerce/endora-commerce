@@ -1,5 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { ORGANIZATION_JOIN_REQUEST_OPEN_STATES } from '@endora-commerce/contracts';
 import { OrganizationInvitation } from '../entities/organization-invitation.entity.js';
+import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 
@@ -60,6 +62,19 @@ export function pendingInvitationsOf(em: EntityManager, loserId: string, limit?:
   );
 }
 
+/**
+ * The loser's open join requests (`specs/191-membership-join-requests/`,
+ * architect verdict A2): awaiting confirmation or pending. A decided one stays
+ * the loser's record.
+ */
+export function openJoinRequestsOf(em: EntityManager, loserId: string, limit?: number): Promise<OrganizationJoinRequest[]> {
+  return em.find(
+    OrganizationJoinRequest,
+    { organizationId: loserId, state: { $in: [...ORGANIZATION_JOIN_REQUEST_OPEN_STATES] } },
+    { orderBy: { id: 'asc' }, ...(limit !== undefined ? { limit } : {}) },
+  );
+}
+
 /** The loser's live children, which move under the survivor one tree move each. */
 export function childrenOf(em: EntityManager, loserId: string, limit?: number): Promise<Organization[]> {
   return em.find(
@@ -95,9 +110,10 @@ export async function structureCounts(
   survivorId: string,
   loserId: string,
 ): Promise<Record<string, number>> {
-  const [roles, invitations, reps, channels, children] = await Promise.all([
+  const [roles, invitations, joinRequests, reps, channels, children] = await Promise.all([
     customRolesToCopy(em, survivorId, loserId),
     pendingInvitationsOf(em, loserId),
+    openJoinRequestsOf(em, loserId),
     salesRepAssignmentsOf(em, loserId),
     channelsToAdd(em, survivorId, loserId),
     childrenOf(em, loserId),
@@ -105,6 +121,7 @@ export async function structureCounts(
   return {
     'OrganizationRole.organizationId': roles.length,
     'OrganizationInvitation.organizationId': invitations.length,
+    'OrganizationJoinRequest.organizationId': joinRequests.length,
     'OrganizationSalesRepAssignment.organizationId': reps,
     'SalesChannelMembership.organization': channels.length,
     'Organization.parentId': children.length,

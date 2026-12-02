@@ -294,6 +294,8 @@ export interface SeamSite {
   readonly commandHook?: {
     readonly phase: 'beforeCommit' | 'afterCommit';
     readonly id: string;
+    /** A `fieldSlotHook`'s `projects.unprojected`, sorted by action (D-300.80). */
+    readonly unprojected?: readonly { readonly action: string; readonly reason: string }[];
   };
   readonly declaredReason?: string;
   /**
@@ -465,6 +467,27 @@ function resolveSubject(
   if (literal !== null) return literal;
   if (ts.isIdentifier(node)) return bindings.get(node.text) ?? null;
   return null;
+}
+
+/** A string literal, or a `+` of string literals: a reason written across lines. Never a computation. */
+function literalText(node: ts.Expression): string | null {
+  if (ts.isParenthesizedExpression(node)) return literalText(node.expression);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = literalText(node.left);
+    const right = literalText(node.right);
+    return left === null || right === null ? null : left + right;
+  }
+  return plainLiteral(node);
+}
+
+/** The `property: value` assignment of `name`, for a finding that names it. */
+function assignmentOf(object: ts.ObjectLiteralExpression, name: string): ts.PropertyAssignment | undefined {
+  return object.properties.find(
+    (property): property is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(property) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      property.name.text === name,
+  );
 }
 
 function propertyOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
@@ -781,6 +804,37 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
                   unreadable(call, 'a `fieldSlotHook` call');
                   return;
                 }
+                // `projects.unprojected` (D-300.80): the writers of a projected
+                // core key the projection does not hold, each with its reason,
+                // shown on every entry of the hook. Read as literals only.
+                const projectsNode = literalSpec === null ? undefined : assignmentOf(literalSpec, 'projects');
+                let unprojected: { readonly action: string; readonly reason: string }[] | undefined;
+                if (projectsNode !== undefined) {
+                  const projects = projectsNode.initializer;
+                  if (!ts.isObjectLiteralExpression(projects) || projects.properties.some((property) => ts.isSpreadAssignment(property))) {
+                    unreadable(projectsNode, 'a `fieldSlotHook` `projects`');
+                    return;
+                  }
+                  const listNode = assignmentOf(projects, 'unprojected');
+                  if (listNode !== undefined) {
+                    const list = listNode.initializer;
+                    const read = ts.isArrayLiteralExpression(list)
+                      ? list.elements.map((element) => {
+                          if (!ts.isObjectLiteralExpression(element)) return null;
+                          const action = resolveSubject(propertyOf(element, 'action'), bindings);
+                          const reasonNode = propertyOf(element, 'reason');
+                          const reason = reasonNode === undefined ? null : literalText(reasonNode);
+                          return action === null || reason === null ? null : { action, reason };
+                        })
+                      : [null];
+                    if (read.some((writer) => writer === null)) {
+                      unreadable(listNode, 'a `fieldSlotHook` `projects.unprojected`');
+                      return;
+                    }
+                    const writers = read as { readonly action: string; readonly reason: string }[];
+                    if (writers.length > 0) unprojected = [...writers].sort((a, b) => (a.action < b.action ? -1 : a.action > b.action ? 1 : 0));
+                  }
+                }
                 for (const ref of on.elements) {
                   const action = hookedActionOf(ref, bindings, imports);
                   if (action === null) {
@@ -792,6 +846,7 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
                     commandHook: {
                       phase: 'beforeCommit',
                       id: on.elements.length === 1 ? idText : `${idText}-${fieldSlotHookSlug(action)}`,
+                      ...(unprojected === undefined ? {} : { unprojected }),
                     },
                   });
                 }
@@ -2086,7 +2141,12 @@ function detailFor(
       return { kind: 'worker' };
     case 'command-hook': {
       const facts = site.commandHook ?? { phase: 'beforeCommit' as const, id: '' };
-      return { kind: 'command-hook', phase: facts.phase, id: facts.id };
+      return {
+        kind: 'command-hook',
+        phase: facts.phase,
+        id: facts.id,
+        ...(facts.unprojected === undefined ? {} : { unprojected: facts.unprojected }),
+      };
     }
     case 'omission':
       return { kind: 'omission' };

@@ -65,8 +65,6 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
 - **Usunięcia danych (erasure).** Zadeklarowanie anonimizacji klienta jako usunięcia danych, tak by
   pola profilu mogły dopuścić walidację, jest otwarte (#2088); zob.
   [Zapisy, których kontrola nie obejmuje](#writes-not-held).
-- **Rzutowanie we wzorcu zastąpienia wykonywane przez platformę** jest rozstrzygnięte, ale
-  niezbudowane (#2080); zob. [Wzorzec zastąpienia](#replacement-pattern).
 
 ## Jak części do siebie pasują {#how-it-fits-together}
 
@@ -83,9 +81,11 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
    `DeclaredFormSection`), który nakłada nadpisania, umieszcza pola slotów, oblicza warunki i przed
    wysłaniem sprawdza zaostrzone reguły.
 5. Jedno żądanie niesie pola rdzenia oraz, dla każdego modułu slotu, `extensions.<moduleId>`.
-6. Wykonuje się polecenie gospodarza. W jego fazie `beforeCommit` najpierw działa **kontrola reguł
-   pól**, na wartościach, które polecenie zapisuje, a potem hook każdego modułu slotu zapisuje jego
-   wartość. Jeden wpis audytu rejestruje zapis i wymienia zmienione pola slotów.
+6. Wykonuje się polecenie gospodarza. Gdy moduł slotu rzutuje na pole rdzenia, platforma najpierw
+   wyprowadza to pole z wartości slotu do danych wejściowych polecenia. W jego fazie `beforeCommit`
+   najpierw działa **kontrola reguł pól**, na wartościach, które polecenie zapisuje, a potem hook
+   każdego modułu slotu zapisuje jego wartość. Jeden wpis audytu rejestruje zapis i wymienia
+   zmienione pola slotów.
 
 ## Przykład roboczy {#the-worked-example}
 
@@ -96,8 +96,8 @@ który używa każdego punktu rozszerzenia na formularzach organizacji, bez żad
 | Plik | Co zawiera |
 | --- | --- |
 | `manifest.ts` | pięć nadpisań (identyfikator podatkowy przemianowany na *NIP*, z maską, `name` ograniczone do 80 znaków, e-maile potwierdzeń zamówień wymagane dla organizacji zwolnionej z VAT, `fulfilmentStrategy` ukryte na stronie organizacji, `vatStatus` zmienialne tylko z uprawnieniem `organizations:change-tax-id`), tabelę poboczną modułu, przełącznik aktywacji |
-| `backend.ts` | hook zapisu pól slotów, kontrolę rzutowania we wzorcu zastąpienia, loader, który podaje wartości slotów formularzowi |
-| `hooks/profile.ts` | schemat slotu, zapis i kontrolę rzutowania |
+| `backend.ts` | hook zapisu pól slotów z rzutowaniem wzorca zastąpienia, loader, który podaje wartości slotów formularzowi |
+| `hooks/profile.ts` | schemat slotu, zapis i odczyt zapisanej polityki, którego używa kontrola zgodności rzutowania |
 | `admin/index.tsx` | dwa pola slotów i jedno zachowanie |
 | `admin/behaviours/tax-id-mask.ts` | maskę wprowadzania identyfikatora podatkowego |
 | `i18n/en.json`, `i18n/pl.json` | etykiety i pomoc, które wskazują jego nadpisania i sloty |
@@ -153,14 +153,15 @@ ciebie funkcją `fieldSlotHook` (`@endora-commerce/platform/kernel`):
 <!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/backend.ts -->
 
 ```ts
-    ...fieldSlotHook({
+    fieldSlotHook({
       id: 'organization-profile',
       on: [ORGANIZATION_HOOKABLE_ACTIONS.create, ORGANIZATION_HOOKABLE_ACTIONS.adminPatch],
       schema: ProfileSliceSchema,
       writePermissions: { customerNumber: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION },
       write: writeProfile,
-    }),
 ```
+
+Wywołanie ciągnie się dalej `projects`, rzutowaniem wzorca zastąpienia, pokazanym [niżej](#replacement-pattern).
 
 Parsuje fragment, który dostał twój moduł, względem `schema` i odrzuca błędny kodem
 `422 FIELD_SLOT_INPUT_INVALID`, z każdą ścieżką w postaci `extensions.<moduleId>.<key>`. Potem
@@ -349,9 +350,12 @@ któreś z pól źródłowych różni się od wczytanej wartości, więc otwarci
 zapisanej wartości. Pole tylko do odczytu, które wyprowadza zachowanie tego samego modułu, jest
 wysyłane z wartością wyprowadzoną.
 
-Wiersz zachowań w tabeli ([Kto może co zrobić](#trust)) nie jest jeszcze sprawdzany żadnym
-narzędziem: admin-kit nakłada zachowanie włączonego modułu na każde pole zestawu, niezależnie od
-`accepts` i pochodzenia modułu. Przestrzegania tabeli pilnuje przegląd kodu.
+Zachowanie musi też trzymać się wiersza zachowań w tabeli ([Kto może co zrobić](#trust)), a jego
+pole docelowe musi akceptować `behaviour`. Własne pole slotu modułu zawsze je akceptuje.
+`check:admin-forms` i `endora generate` odrzucają zachowanie, które łamie którąś z tych reguł:
+`foreign-behaviour`, `behaviour-not-granted` albo `behaviour-not-accepted`. Admin-kit pomija takie
+zachowanie w czasie działania i nigdy go nie wczytuje. W trybie deweloperskim zapisuje też
+ostrzeżenie.
 
 ## Co egzekwuje serwer {#server-enforcement}
 
@@ -463,6 +467,14 @@ Gdy reguła go odrzuci, dokument zostaje bez szansy i nic nie ponawia próby:
 
 Operator tworzy szansę ręcznie, gdy reguła albo dane na to pozwolą.
 
+### Zastąpione pole rdzenia {#replaced-core-field}
+
+Gdy moduł slotu rzutuje na pole rdzenia ([wzorzec zastąpienia](#replacement-pattern)), platforma
+wyprowadza wartość rdzenia z wartości slotu we własnym poleceniu gospodarza, przed `run`. Opisana
+wyżej kontrola reguł pól widzi wyprowadzoną wartość jak wysłaną i sprawdza ją wobec aktora. Odmowa
+dotycząca tej wartości jest zgłaszana pod ścieżką slotu, z `projectedOnto` wskazującym klucz rdzenia.
+Wartość rdzenia niezgodna z wartością slotu jest odrzucana własnym kodem modułu slotu.
+
 ### Zapisy, których kontrola nie obejmuje {#writes-not-held}
 
 Kilka zapisów nie podlega kontroli i żadnego z nich reguła wdrożenia nie może odrzucić — celowo:
@@ -501,9 +513,12 @@ pole wdrożenia, korzystając tylko z opisanych wyżej mechanizmów.
      się tam, gdzie było pole rdzenia;
    - *wymagane* pole rdzenia: `hidden` jest odrzucane. Nadpisz je `readOnly: true`, dodaj zachowanie
      `derive`, które wypełnia je z nowego pola, i zaczep slot `before` niego.
-4. **Rzutowanie** na pole rdzenia, żeby funkcje rdzenia, które je czytają, nadal działały: twój hook
-   `beforeCommit` odrzuca zapis, którego wartość w rdzeniu nie zgadza się z rzutem nowej wartości,
-   przetłumaczonym kodem własnego modułu.
+4. **Rzutowanie** na pole rdzenia, żeby funkcje rdzenia, które je czytają, nadal działały. Zadeklaruj
+   je na hooku z kroku 2 jako `projects: { fieldSet, mismatchCode, entries: [{ key, from, project, current }] }`:
+   `key` to klucz rdzenia, `from` twój klucz slotu, `project` przekłada twoją wartość na wartość
+   rdzenia (albo zwraca `undefined`, gdy rzutu nie ma), a `current` odczytuje twoją zapisaną wartość.
+   Platforma zapisuje wtedy pole rdzenia we własnym poleceniu gospodarza. `mismatchCode` to kod
+   twojego modułu, zadeklarowany w jego `errorCodes` i przetłumaczony.
 5. **Odczyty** nowej wartości idą przez port odczytu gospodarza z `include: ['extensions.<moduleId>']`
    albo przez `?extensions=` w panelu.
 
@@ -526,47 +541,101 @@ organizacji. Jego slot jest zaczepiony za ukrytym polem rdzenia:
     },
 ```
 
-a jego kontrola rzutowania działa na `organization.admin_patch`:
+a jego hook deklaruje rzut polityki na ukryte pole rdzenia:
 
-<!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/hooks/profile.ts -->
+<!-- verbatim-from: backend/src/apps/example/modules/form_extension_fixture/backend.ts -->
 
 ```ts
-export async function checkDispatchProjection(ctx: CommandHookContext<OrganizationUpdateHookData>): Promise<void> {
-  if (!ctx.data.changedFields.includes('fulfilmentStrategy')) return;
-  const parsed = ProfileSliceSchema.safeParse(ctx.extension ?? {});
-  // A malformed slice is the slot hook's refusal, with its paths; not this one's.
-  if (!parsed.success) return;
-  const { organization } = ctx.data;
-  const incoming = parsed.data.dispatchPolicy;
-  const policy =
-    incoming !== undefined ? incoming : ((await storedProfile(ctx.em, organization.id))?.dispatchPolicy ?? null);
-  if (policy === null) return;
-  const expected = DISPATCH_POLICY_PROJECTION[policy as DispatchPolicy];
-  if (organization.fulfilmentStrategy === expected) return;
-  throw new CommandHookRefusal(
-    422,
-    FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH,
-    'The fulfilment strategy must match the dispatch policy: change the dispatch policy instead.',
-  );
-}
+      projects: {
+        fieldSet: ORGANIZATION_FIELD_SET,
+        mismatchCode: FORM_EXTENSION_FIXTURE_ERROR_CODES.PROJECTION_MISMATCH,
+        entries: [
+          {
+            key: 'fulfilmentStrategy',
+            from: 'dispatchPolicy',
+            project: (policy) => (policy === null ? undefined : DISPATCH_POLICY_PROJECTION[policy]),
+            current: storedDispatchPolicy,
+          },
+        ],
+        // The writers of `fulfilmentStrategy` outside `on` (owner ruling
+        // D-300.80): the projection does not hold them, and the seal refuses it
+        // unless each is listed with its reason. The divergence report shows them.
+        unprojected: [
+          {
+            action: 'organization.merge.start',
+            reason:
+              'A merge fixes the survivor’s fulfilment strategy from the operator’s field choices, while this ' +
+              'fixture’s merge participant keeps the survivor’s profile, or takes the loser’s when the survivor ' +
+              'has none, so after a merge the two may disagree until the next edit of either.',
+          },
+          {
+            action: 'organization.merge.finalize',
+            reason:
+              'The merge’s finalisation writes the strategy fixed at its start, in the runner’s system scope, ' +
+              'with no slice: the same gap as the merge start, held by the next edit of either.',
+          },
+        ],
+      },
 ```
 
-**Co działa dziś dla opcjonalnego pola rdzenia.** Formularz panelu nigdy nie wysyła ukrytego pola,
-więc nie może wysłać rzutowanej wartości rdzenia obok slotu. Zapis, który **ustawia** pole rdzenia na
-wartość niezgodną z nowym polem, jest odrzucany, jak wyżej. Zapis samego slotu jest przyjmowany i
-**zostawia wartość rdzenia bez zmian**, więc funkcje rdzenia czytają nieaktualną wartość, dopóki coś
-jej nie zapisze. Właściciel rozstrzygnął, że platforma będzie ustawiać ukryte pole rdzenia z rzutu
-slotu w tym samym poleceniu (#2080); to nie jest jeszcze zbudowane. Do tego czasu, jeśli funkcje
-rdzenia muszą od razu widzieć nową wartość, zapisz rzut w handlerze `afterCommit` przez port poleceń
-właściciela — ze spójnością ostateczną i własnym wpisem audytu — i napisz w uzasadnieniu
-rozbieżności, który sposób wybrałeś.
+**Co platforma z tym robi.** Formularz panelu nigdy nie wysyła ukrytego pola, więc wysyła samą
+wartość slotu. Dlatego Command Bus wykonuje krok rzutowania w poleceniu gospodarza, po sprawdzeniu
+`extensions` i przed `capture` i `run`:
+
+- **Wyprowadza wartość.** Zapis, który niesie wartość slotu, dostaje pole rdzenia ustawione na
+  `project(value)`, tak jakby wysłał je wywołujący. Zapisuje je własny zapis właściciela, więc
+  funkcje rdzenia nigdy nie czytają nieaktualnej wartości, dopóki twój moduł jest włączony.
+- **Poddaje wyprowadzoną wartość regułom pola rdzenia**, wobec aktora, jak każdą zapisywaną
+  wartość: walidacji, warunkowej wymagalności i `writePermission`. Odmowa jest zgłaszana pod ścieżką
+  slotu, `extensions.<moduleId>.<key>`, z `projectedOnto` wskazującym klucz rdzenia, bo operator
+  widzi slot, a nie ukryte pole.
+- **Odrzuca niezgodną wartość rdzenia** twoim `mismatchCode`, pod ścieżką klucza rdzenia. Chodzi o
+  zapis, który wysyła pole rdzenia z wartością inną niż rzut wysłanej razem z nim wartości slotu,
+  albo wysyła samo pole rdzenia i nie zgadza się z twoją zapisaną wartością, odczytaną przez
+  `current`. Zgodna wartość jest przyjmowana. Zapisana wartość, której rzutem jest `undefined`,
+  dopuszcza każdą wartość rdzenia.
+- **Jeden wpis audytu.** Wpis gospodarza wymienia klucz rdzenia w `changedFields`, gdy jego wartość
+  się zmieniła, a twój klucz slotu w `extensions.<moduleId>.changedFields`, jak dotąd.
+- **Tylko zapisujący z `on` twojego hooka.** Na zapisującym z `on`, który nie zapisuje klucza
+  rdzenia, wartość slotu z rzutem jest odrzucana kodem `422 FIELD_SLOT_INPUT_INVALID` pod ścieżką
+  slotu, więc nigdy nie jest zapisana bez swojego rzutu. W przykładzie polityka wysłana przy
+  `organization.create` jest odrzucana, bo tworzenie nie zapisuje `fulfilmentStrategy`.
+- **Po wyłączeniu.** Gdy twój moduł jest wyłączony, nic nie jest wyprowadzane ani sprawdzane: jego
+  `extensions` są odrzucane jako nieprzypisane, a pole rdzenia jest zapisywane jak w samym rdzeniu.
+  Ponowne włączenie niczego nie przepisuje. Następny zapis samego pola rdzenia znów podlega twojej
+  zapisanej wartości.
+
+Zapisujący, na którego rzutujesz, musi zarejestrować `derivedInput: true` i zaimplementować
+`fieldInput` w swoim poleceniu. `organization.admin_patch` to robi; o każdego innego zapisującego
+poproś jego właściciela. Kompozycja odrzuca rzut na klucz, którego zestaw pól nie deklaruje, z
+klucza, którego twój schemat nie deklaruje, na zapisującego, który tego nie dopuścił albo zapisuje
+per zakres, z niezadeklarowanym `mismatchCode`, a także dwa rzuty na jeden klucz rdzenia,
+niezależnie od tego, które moduły są włączone. Ręcznie pisana kontrola rzutowania w `beforeCommit`
+nie jest już potrzebna.
+
+**Zapisujący spoza twojego `on`.** Każdy inny zapisujący klucz rdzenia, z hookami albo tylko do
+kontroli reguł, musi być wymieniony w `unprojected`, z powodem, który mówi, dlaczego może rozminąć
+pole rdzenia z twoją wartością slotu. Kompozycja odrzuca rzut, który któregoś pomija
+(`projection-unlisted-writer`), oraz wpis, który nie jest takim zapisującym, jest w twoim `on` albo
+występuje dwa razy (`projection-unprojected-unknown`). Powód nie może być pusty. W czasie działania
+nic nie jest odrzucane: ci zapisujący zapisują pole rdzenia jak w samym rdzeniu. Raport rozbieżności
+pokazuje każdego z nich z powodem przy wpisach twojego hooka, więc luka jest zadeklarowana, a nie
+przemilczana. W przykładzie obie połowy scalania organizacji zapisują `fulfilmentStrategy` i są
+wymienione.
+
+**Uprawnienia.** Zapis slotu, którego rzut zmienia wartość rdzenia, wymaga kodu twojego klucza slotu
+z `writePermissions` **oraz** efektywnego `writePermission` pola rdzenia. Chroń slot kodem pola
+rdzenia albo kodem, który mają te same role, żeby stan tylko do odczytu slotu i serwer się zgadzały.
 
 **Z czego rezygnujesz.** Funkcje rdzenia widzą tylko rzut. Import albo integracja, która zapisuje
-pole rdzenia bezpośrednio, omija twoje pole, chyba że wysyła też `extensions`; mówi jej o tym
-kontrola rzutowania. Migracje, eksport i wyszukiwanie nowego pola są twoje.
+pole rdzenia przez zapisującego z twojego `on`, podlega twojej zapisanej wartości, a taka, która
+wysyła twoją wartość slotu, dostaje wyprowadzone pole rdzenia. Zapisujący pole rdzenia **spoza**
+twojego `on`, na przykład scalanie organizacji, nie podlega rzutowaniu: wymieniasz go w
+`unprojected` ze swoim powodem, a po jego zapisie pole rdzenia może nie zgadzać się z twoją
+wartością slotu aż do następnego zapisu jednego z nich. Migracje, eksport i wyszukiwanie nowego pola
+są twoje.
 
-**Po wyłączeniu** pole rdzenia wraca, slotu i kontroli rzutowania nie ma, a zapisane wartości
-zostają. **Gdy szerszego typu potrzebuje więcej niż jedno wdrożenie** albo rzut gubi informacje
+**Po wyłączeniu** pole rdzenia wraca, slotu i rzutowania nie ma, a zapisane wartości zostają. **Gdy szerszego typu potrzebuje więcej niż jedno wdrożenie** albo rzut gubi informacje
 potrzebne rdzeniowi, odpowiedzią jest zmiana rdzenia według zasad powierzchni kontraktu, a nie ten
 wzorzec.
 
@@ -596,9 +665,12 @@ formOverrideGrants: {
 ```
 
 Zgoda jest uprawnieniem tylko dla tego zestawu pól, dopasowanym po identyfikatorze modułu **i**
-nazwie zainstalowanego pakietu. Nigdy nie zmienia pochodzenia pakietu i jest odrzucana, gdy wskazuje
-zestaw pól albo moduł, którego nie ma, moduł, który nie jest pakietem, inną nazwę pakietu albo zgodę,
-z której nic nie korzysta (`InvalidFormOverrideGrantError`).
+nazwie zainstalowanego pakietu. Ta sama zgoda dopuszcza zachowania pakietu na tym zestawie pól.
+Nigdy nie zmienia pochodzenia pakietu. Start odrzuca zgodę, która wskazuje zestaw pól albo moduł,
+którego nie ma, moduł, który nie jest pakietem, albo inną nazwę pakietu
+(`InvalidFormOverrideGrantError`). `check:admin-forms` i `endora generate` odrzucają zgodę, z której
+nie korzysta żadne nadpisanie ani żadne zachowanie pakietu (`unused-grant`). Start nie widzi
+zachowań, więc nie odrzuca już nieużywanej zgody.
 
 ## Uprawnienia {#permissions}
 
@@ -720,7 +792,8 @@ warstwy operatora (`specs/193-admin-form-extensions/` D-300.68).
 Każde nadpisanie zadeklarowane przez twoje wdrożenie to wpis `form-override` w raporcie rozbieżności,
 na stopniu 2 [drabiny dostosowań](./customisation-ladder.md#declared-form-extensions), a każda zgoda —
 wpis `form-override-grant`; oba potrzebują swojego zdania w `divergence.ts`. Pola slotów to własna
-powierzchnia twojego modułu i nie są rejestrowane; hooki za nimi to wpisy `command-hook`.
+powierzchnia twojego modułu i nie są rejestrowane; hooki za nimi to wpisy `command-hook`,
+a zapisujący z `unprojected` rzutu są przy nich pokazani, każdy ze swoim powodem.
 `check:admin-forms` (w tym repozytorium) i `pnpm run generate` (w instancji) sprawdzają część panelu:
 punkt zaczepienia na kluczu albo sekcji, których nie ma, slot w formularzu, którego jego zestaw pól nie
 ma, moduł niezależny od właściciela zestawu pól, kontrolkę bez komponentu oraz formularz, który
@@ -743,4 +816,6 @@ każdego pola i jego granice w rdzeniu, jego `accepts` oraz kontrolki platformy 
 przemianowany przez właściciela jest nadal przyjmowany jako wycofywany alias przez jedno wydanie, a
 punkty zaczepienia i nadpisania, które go wskazują, dostają w tym wydaniu ostrzeżenie. `accepts` może
 się rozszerzyć w każdej chwili. Formaty pól i kody naruszeń reguł pól są **tylko-addytywne**.
+`projects` w `fieldSlotHook`, `fieldInput` polecenia i `derivedInput` zapisującego są **stabilne**:
+uzgadniają je moduł slotu, właściciel i platforma.
 [Powierzchnia kontraktu](./contract-surface.md) mówi, co każdy poziom oznacza dla twojego modułu.

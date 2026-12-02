@@ -8,6 +8,12 @@
 
 import { hookableAction } from './command-hooks.js';
 import type { OrganizationRecord, OrganizationStatus, VatStatus } from './organizations.js';
+import type {
+  OrganizationJoinRequestOperatorReason,
+  OrganizationJoinRequestOrigin,
+  OrganizationJoinRequestRouting,
+  OrganizationJoinRequestState,
+} from './organization-join-requests.js';
 
 /**
  * `organization.create` — an operator creates an Organization. `organization`
@@ -137,9 +143,46 @@ export type OrganizationMergeStartOutbox = {
 };
 
 /**
+ * The six join-request actions (`specs/191-membership-join-requests/`
+ * `contracts/join-requests.md` §1). Ids and codes only — never the note, the
+ * typed company name or a rejection reason. `organizationId` is the **target**;
+ * on `approve` the person may be placed in one of its branches,
+ * `placementOrganizationId`.
+ */
+export interface OrganizationJoinRequestHookData {
+  readonly requestId: string;
+  /** The target. */
+  readonly organizationId: string;
+  readonly customerAccountId: string;
+  readonly state: OrganizationJoinRequestState;
+  readonly origin: OrganizationJoinRequestOrigin;
+  readonly routing: OrganizationJoinRequestRouting | null;
+  readonly operatorReason: OrganizationJoinRequestOperatorReason | null;
+  readonly salesChannelId: string | null;
+  /** `approve` only. */
+  readonly grantedOrganizationRoleId: string | null;
+  /** `approve` only: where the person goes — the target or one of its branches. */
+  readonly placementOrganizationId: string | null;
+  /** `approve` only: `placementOrganizationId === organizationId`. */
+  readonly placementIsTarget: boolean | null;
+}
+/** `afterCommit` data. `organizationId` stays the target, which the drain pins the handler to. */
+export type OrganizationJoinRequestOutbox = {
+  readonly requestId: string;
+  readonly organizationId: string;
+  readonly customerAccountId: string;
+  readonly state: string;
+  readonly routing: string | null;
+  readonly operatorReason: string | null;
+  /** `approve` only. */
+  readonly placementOrganizationId: string | null;
+};
+
+/**
  * The refs a hook author registers against (`ctx.commandHooks([{ on: ORG.create, … }])`)
- * and the `organizations` manifest lists. All six offer both phases; the
- * `afterCommit` delivery is the transactional outbox (P3).
+ * and the `organizations` manifest lists. The Organization writes offer both
+ * phases; of the join-request actions only `create` and `approve` may be
+ * vetoed. The `afterCommit` delivery is the transactional outbox (P3).
  */
 export const ORGANIZATION_HOOKABLE_ACTIONS = {
   create: hookableAction<OrganizationCreateHookData, OrganizationCreateOutbox>(
@@ -176,5 +219,35 @@ export const ORGANIZATION_HOOKABLE_ACTIONS = {
     'organization.merge.start',
     'organization',
     ['beforeCommit', 'afterCommit'],
+  ),
+  joinRequestCreate: hookableAction<OrganizationJoinRequestHookData, OrganizationJoinRequestOutbox>(
+    'organization.join_request.create',
+    'organization_join_request',
+    ['beforeCommit', 'afterCommit'],
+  ),
+  joinRequestSubmit: hookableAction<OrganizationJoinRequestHookData, OrganizationJoinRequestOutbox>(
+    'organization.join_request.submit',
+    'organization_join_request',
+    ['afterCommit'],
+  ),
+  joinRequestApprove: hookableAction<OrganizationJoinRequestHookData, OrganizationJoinRequestOutbox>(
+    'organization.join_request.approve',
+    'organization_join_request',
+    ['beforeCommit', 'afterCommit'],
+  ),
+  joinRequestReject: hookableAction<OrganizationJoinRequestHookData, OrganizationJoinRequestOutbox>(
+    'organization.join_request.reject',
+    'organization_join_request',
+    ['afterCommit'],
+  ),
+  joinRequestWithdraw: hookableAction<OrganizationJoinRequestHookData, OrganizationJoinRequestOutbox>(
+    'organization.join_request.withdraw',
+    'organization_join_request',
+    ['afterCommit'],
+  ),
+  joinRequestExpire: hookableAction<OrganizationJoinRequestHookData, OrganizationJoinRequestOutbox>(
+    'organization.join_request.expire',
+    'organization_join_request',
+    ['afterCommit'],
   ),
 } as const;

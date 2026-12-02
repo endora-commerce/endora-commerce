@@ -23,6 +23,7 @@ vi.mock(
 
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { generatedListForms } from '../../helpers/generated-list-forms.js';
+import { generatedListCommandHooks } from '../../helpers/generated-list-command-hooks.js';
 import { generatedListPolicies } from '../../helpers/generated-list-policies.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registerModule as registerCatalog } from '../../../../packages/modules/catalog/src/backend/index.js';
@@ -182,8 +183,12 @@ function compose(
   // `specs/193-admin-form-extensions/` WP-E1, WP-P1 — `organizations` and `catalog` register their field sets' writers,
   // which a root with no form registry refuses; sealed against the composed module's declarations.
   const forms = generatedListForms([moduleId]);
-  // `specs/188-policy-points/` WP-B — `organizations` binds `organizations.moderation`.
+  // `specs/188-policy-points/` — `organizations` binds its two policy points: `organizations.moderation` (WP-B) and
+  // `organizations.registrationConflict` (`specs/191-membership-join-requests/`).
   const policies = generatedListPolicies([moduleId]);
+  // `specs/191-membership-join-requests/` WP-4 — `organizations` registers the
+  // join requests' notices as `afterCommit` hooks on its own actions.
+  const hooks = generatedListCommandHooks();
   const composed = composeModules(
     [{ id: moduleId, version: '1.0.0', registerModule: registerModule as never }],
     {
@@ -194,6 +199,8 @@ function compose(
       forms: forms.data,
       policyRegistry: policies.registry,
       policies: policies.data,
+      commandHookRegistry: hooks.registry,
+      commandHooks: hooks.data,
     },
   );
   return { runBootHooks: () => composed.runBootHooks(), contributed: () => contributed };
@@ -255,13 +262,16 @@ const COMPOSERS: Readonly<
       emailDefaultsPort: { register: () => {} },
     }),
   // `organizations` offers the Organization record type to `admin_search`'s
-  // registry. Its three other boot hooks push into registries of modules it
-  // declares in `dependencies` (or is the tenancy root for).
+  // registry. Its four other boot hooks push into registries of modules it
+  // declares in `dependencies` (or is the tenancy root for) — since
+  // `specs/191-membership-join-requests/` (A1), `settings`' validator registry
+  // (`organizations.join_requests.time_zone`).
   organizations: (withOwner, ownerNames) =>
     compose('organizations', registerOrganizations, ownerNames, withOwner, {
       salesChannelBridgeRegistry: { register: () => {} },
       emailDefaultsPort: { register: () => {} },
       countryReferenceRegistry: { register: () => {} },
+      settingWriteValidatorRegistry: { register: () => {} },
       // Feature 170 — the role cache's cross-process drop listens on the
       // composition's subscriber connection, which every instance has.
       redisSubscriber: { subscribe: async () => 1, on: () => undefined },

@@ -43,7 +43,14 @@ import {
 } from '../rules/block-renderers.js';
 import { checkBundlePairing, type ModuleUnderCheck } from '../rules/bundle-pairing.js';
 import { checkExtensibleTables, publishedBindings } from '../rules/extensible-tables.js';
-import { ENTITY_HINT, checkMergeParticipation, persistedEntitiesFromSource } from '../rules/merge-participation.js';
+import {
+  ENTITY_HINT,
+  checkMergeParticipation,
+  persistedEntitiesFromSource,
+  polymorphicCandidatesFromSource,
+  polymorphicReferenceAdvisories,
+  type PolymorphicCandidate,
+} from '../rules/merge-participation.js';
 import {
   analyzeSource as commandCoverageAnalyse,
   collectScannedFiles,
@@ -1988,9 +1995,11 @@ const mergeParticipation: PackageRuleHost = (layout) => {
   const files = walkEverything(layout.sourceRoot).filter(
     (file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && !file.endsWith('.d.ts'),
   );
+  const candidates: (PolymorphicCandidate & { moduleId: string })[] = [];
   const population = files.flatMap((file) => {
     const text = readFileSync(file, 'utf8');
     if (!ENTITY_HINT.test(text)) return [];
+    for (const candidate of polymorphicCandidatesFromSource(text, file)) candidates.push({ moduleId: layout.moduleId, ...candidate });
     return persistedEntitiesFromSource(text, file).map((entity) => ({ moduleId: layout.moduleId, ...entity }));
   });
   if (population.length === 0) {
@@ -2005,10 +2014,8 @@ const mergeParticipation: PackageRuleHost = (layout) => {
       null,
     );
   }
-  const result = checkMergeParticipation({
-    population,
-    declarations: declared.map((participation) => ({ moduleId: layout.moduleId, ...participation })),
-  });
+  const declarations = declared.map((participation) => ({ moduleId: layout.moduleId, ...participation }));
+  const result = checkMergeParticipation({ population, declarations });
   const readSize: ReadSizeInput = {
     prefix: '[merge-participation]',
     files: files.length,
@@ -2021,7 +2028,15 @@ const mergeParticipation: PackageRuleHost = (layout) => {
     location: `${finding.entity}.${finding.property}`,
     message: finding.message,
   }));
-  return ran(id, readSize, findings);
+  // Issue #2070: a reference behind a discriminator is advised, never a finding.
+  const advisories: Finding[] = polymorphicReferenceAdvisories({ candidates, declarations }).map((advisory) => ({
+    rule: id,
+    key: `${advisory.kind}:${advisory.entity}.${advisory.property}`,
+    location: `${advisory.entity}.${advisory.property}`,
+    message: advisory.message,
+  }));
+  const outcome = ran(id, readSize, findings);
+  return advisories.length > 0 ? { ...outcome, advisories } : outcome;
 };
 
 export const PACKAGE_HOSTS: ReadonlyMap<string, PackageRuleHost> = new Map<

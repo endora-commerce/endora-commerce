@@ -28,7 +28,7 @@ import type {
   CustomerAccountAdminSearchPort,
   CustomFieldListFilterPort,
   CustomerAccountCommandPort,
-  CustomerAccountLifecycleWritePort,
+  MembershipPort,
   CustomerAccountPreferencePort,
   CustomerAccountReadPort,
   CustomerAuthPort,
@@ -126,11 +126,11 @@ export interface CustomersModuleOptions {
    * Since `specs/186-aggregate-ports/` (issue #1822) the writes are
    * `customerAccountCommandPort`'s — block, unblock, delete, restore, the
    * group, the custom-field patch, the standalone registration and the
-   * retention scrub — and the lifecycle port is left with the two
-   * Organization moves `specs/191-membership-join-requests/` replaces.
+   * retention scrub. The two Organization moves are `membershipPort`'s
+   * (`specs/191-membership-join-requests/` T027).
    */
   customerAccountCommandPort: CustomerAccountCommandPort;
-  customerAccountLifecycleWritePort: Pick<CustomerAccountLifecycleWritePort, 'setOrganization' | 'detachToPersonalOrganization'>;
+  membershipPort: Pick<MembershipPort, 'changeOrganization' | 'detachToPersonal'>;
   customerAccountAdminSearchPort: CustomerAccountAdminSearchPort;
   customerGroupReadPort: CustomerGroupReadPort;
   /**
@@ -325,10 +325,9 @@ export function customersModule(options: CustomersModuleOptions): {
   });
   const orgAssignmentService = new CustomerOrgAssignmentService(
     options.customerAccountReadPort,
-    options.customerAccountLifecycleWritePort,
+    options.membershipPort,
     options.organizationDetailsPort,
     authorityService,
-    options.personalOrganizationPort,
     options.organizationRoleReadPort,
     options.customerAccountCommandPort,
   );
