@@ -1312,7 +1312,10 @@ buyer's own actor, and as `integration` / `order.place` from a worker or any
 other caller with no buyer acting.
 
 More origins may be added. A hook must not assume this list is complete: treat
-an origin you do not know as you treat the one closest to it, or let it pass.
+an origin you do not know as `integration` — platform code placing the order. The
+type is marked `@extensible unknown values: treat it as integration.`, so a new
+origin is an addition, not a breaking change (`specs/conventions/contract-surface.md`,
+ruling D-302).
 
 **`beforeCommit` runs inside the placement's transaction, last.** By then the
 order and its lines, the stock allocation, the credit reservation, the
