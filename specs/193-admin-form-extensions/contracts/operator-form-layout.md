@@ -155,7 +155,7 @@ slots: z.array(z.object({
     judged only while the form is present: `owner-absent` wins, and no source of an absent owner is
     asked;
   - a member row whose anchor is not live carries `position-fallback`.
-- **How the detail gets the live members.** `FormLayoutRegistry.liveFamilyMembers(formId)` returns
+- **How the detail gets the live members.** `FormLayoutRegistry.liveFamilyMembers(formId, rows)` (optional; it reads only `rows` on `formId`) returns
   `ReadonlyMap<familyKey, ReadonlySet<memberKey>>`, or `undefined` when the form has no member row
   or no source. It calls each source once per request, with no cache. A source that throws is
   logged and treated as absent (fail-open: the notice is presentation). `custom_fields`'

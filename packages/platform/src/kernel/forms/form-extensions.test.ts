@@ -203,3 +203,72 @@ describe('FormRegistry.formExtensions (193 T070, form-extensions-screen.md §1)'
     expect(after.forms[1]!.fields.find((field) => field.key === 'code')!.overrides.find((entry) => entry.module === 'acme')!.moduleEnabled).toBe(false);
   });
 });
+
+describe('computeFormExtensions lists member overrides under their family (193 T065b, D-300.83)', () => {
+  const ITEM = defineFieldSet({
+    id: 'item',
+    ownerModuleId: 'items',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label'] },
+      { key: 'attributeValues.*', type: 'string', required: false, accepts: ['label', 'help', 'position'] },
+    ],
+  });
+  const ITEM_EDIT = defineAdminForm({
+    id: 'item.edit',
+    fieldSet: 'item',
+    mode: 'edit',
+    sections: [
+      { key: 'main', keys: ['name'] },
+      { key: 'attributes', keys: ['attributeValues.*'] },
+    ],
+  });
+  const ITEM_QUICK = defineAdminForm({ id: 'item.quick', fieldSet: 'item', mode: 'edit', sections: [{ key: 'main', keys: ['name'] }] });
+  const body = (isPresent: (id: string) => boolean = all) =>
+    computeFormExtensions(
+      sealForms({
+        fieldSets: [{ moduleId: 'items', set: ITEM }],
+        adminForms: [
+          { moduleId: 'items', form: ITEM_EDIT },
+          { moduleId: 'items', form: ITEM_QUICK },
+        ],
+        formOverrides: [
+          override('zeta', { target: 'item.attributeValues.size', helpKey: 'zeta.size.help' }),
+          override('acme', { target: 'item.attributeValues.size', labelKey: 'acme.size.label', forms: ['item.edit'] }),
+          override('acme', { target: 'item.attributeValues.color', position: { after: 'attributeValues.size' } }),
+          override('acme', { target: 'item.attributeValues.*', labelKey: 'acme.attributes.label' }),
+        ],
+        inputControls: [],
+        hookableActions: [],
+        moduleDependencies: { items: [], zeta: ['items'], acme: ['items'] },
+        permissionCodes: [],
+        origins: { items: 'core', zeta: 'deployment', acme: 'deployment' },
+        installedPackageNames: {},
+        writers: [],
+        formats: [],
+      }),
+      isPresent,
+    );
+
+  it('lists each overridden member on the family’s entry, by key, grouped per module, whatever its presence', () => {
+    const response = body((id) => id !== 'zeta');
+    expect(FormExtensionsResponseSchema.safeParse(response).success).toBe(true);
+    const family = fieldOf(response, 'item.edit', 'attributeValues.*');
+    expect(family.overrides).toEqual([{ module: 'acme', origin: 'deployment', kinds: ['label'], moduleEnabled: true }]);
+    expect(family.members).toEqual([
+      { key: 'attributeValues.color', overrides: [{ module: 'acme', origin: 'deployment', kinds: ['position'], moduleEnabled: true }] },
+      {
+        key: 'attributeValues.size',
+        overrides: [
+          { module: 'acme', origin: 'deployment', kinds: ['label'], moduleEnabled: true },
+          { module: 'zeta', origin: 'deployment', kinds: ['help'], moduleEnabled: false },
+        ],
+      },
+    ]);
+  });
+
+  it('has no members on a key that is not a family, nor on a form that does not show the family', () => {
+    const response = body();
+    expect(fieldOf(response, 'item.edit', 'name')).not.toHaveProperty('members');
+    expect(formOf(response, 'item.quick').fields.every((field) => !('members' in field))).toBe(true);
+  });
+});

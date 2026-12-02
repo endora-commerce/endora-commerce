@@ -255,3 +255,47 @@ describe('rekeyAtBoot (FR-099)', () => {
     expect(warnings[0]).toMatchObject({ formId: 'widget.create' });
   });
 });
+
+describe('detail passes the live family members to layoutForm (193 T065c, D-300.86)', () => {
+  it('asks the registry for the live members of the form’s rows, and hands them to layoutForm', async () => {
+    const stored = {
+      id: 'row-1',
+      formId: 'product.edit',
+      fieldKey: 'attributeValues.color',
+      labels: { en: 'Shade', pl: 'Odcień' },
+      helps: null,
+      placeholders: null,
+      section: null,
+      before: null,
+      after: null,
+      hidden: false,
+      readOnly: false,
+      version: 1,
+      updatedAt: new Date('2026-12-02T00:00:00Z'),
+    };
+    const live = new Map([['attributeValues.*', new Set(['attributeValues.color'])]]);
+    const calls: unknown[][] = [];
+    const stub = {
+      validateLayout: () => [],
+      layoutForms: () => ({ forms: [] }),
+      layoutForm: (...args: unknown[]) => {
+        calls.push(['layoutForm', ...args]);
+        return undefined;
+      },
+      layoutRekeys: () => [],
+      bumpLayoutGeneration: () => undefined,
+      liveFamilyMembers: async (...args: unknown[]) => {
+        calls.push(['liveFamilyMembers', ...args]);
+        return live;
+      },
+    };
+    const em = { find: async () => [stored] } as unknown as EntityManager;
+    const service = new FormLayoutService({ emFactory: () => em, commandBus: {} as CommandBus, cache: new FormLayoutOverrideCache(async () => []), registry: () => stub });
+    await service.detail('product.edit');
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual(['liveFamilyMembers', 'product.edit', [expect.objectContaining({ fieldKey: 'attributeValues.color' })]]);
+    expect(calls[1]![0]).toBe('layoutForm');
+    expect(calls[1]![1]).toBe('product.edit');
+    expect(calls[1]![3]).toBe(live);
+  });
+});

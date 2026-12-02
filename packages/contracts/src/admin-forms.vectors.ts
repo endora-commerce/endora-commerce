@@ -237,6 +237,14 @@ export interface FormLayoutVector {
   readonly visibleWhen?: Readonly<Record<string, FieldCondition>>;
   readonly slots?: readonly FormLayoutVectorSlot[];
   readonly values?: Readonly<Record<string, unknown>>;
+  /**
+   * D-300.85: the one section holds the live members of this family, in the
+   * host's base order, and the moves are the served member positions. Members
+   * are data, so the server never lays them out: such a vector is run through
+   * `applyFieldMoves` and the admin kit's `declaredFamilyMembers`, not through
+   * the effective forms, whose composition would refuse its absent anchor.
+   */
+  readonly family?: string;
   readonly expected: readonly { readonly section: string; readonly items: readonly string[] }[];
 }
 
@@ -365,5 +373,19 @@ export const FORM_LAYOUT_VECTORS: readonly FormLayoutVector[] = [
       { moduleId: 'acme', key: 'stray', anchor: { section: 'billing', position: 'start' }, weight: 0 },
     ],
     expected: [{ section: 'identity', items: ['name', 'taxId', 'parentId'] }],
+  },
+  {
+    // D-300.85 (`field-slots.md` §5): a family's live members as one section, the served member
+    // positions as moves. Two `after` moves on one anchor chain in (module id, key) order; a move
+    // whose anchor is no live member is ignored, and the member keeps its base place.
+    name: 'family members: two moves after one sibling chain by (module id, key); an absent anchor is ignored',
+    family: 'attributeValues.*',
+    sections: [{ key: 'attributes', keys: ['attributeValues.color', 'attributeValues.size', 'attributeValues.weight', 'attributeValues.finish'] }],
+    moves: [
+      { moduleId: 'custom_fields', key: 'attributeValues.weight', after: 'attributeValues.color' },
+      { moduleId: 'acme', key: 'attributeValues.finish', after: 'attributeValues.color' },
+      { moduleId: 'acme', key: 'attributeValues.size', before: 'attributeValues.gone' },
+    ],
+    expected: [{ section: 'attributes', items: ['attributeValues.color', 'attributeValues.finish', 'attributeValues.weight', 'attributeValues.size'] }],
   },
 ];
