@@ -629,6 +629,12 @@ alternatives are in R-31.
   `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
   recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
   configured, before it opens, so nothing can be recorded later and "none" is true there.
+- **D-300.70** *(architect ruling, raised by WP-P5)*: A hidden product field renders no
+  `product.editor.field.after` mount. The mount is the `note` of the field's `EditorField` (R-23),
+  so the field takes it along when hidden, as `description` has done since WP-P2 and `categories`
+  does from WP-P5. FR-122 binds where a mount sits in the source, its props and the per-file counts,
+  not whether it is present at runtime. A PIM protection toggle on a hidden field guards nothing,
+  and comes back when the field is shown again.
 
 ### Phase 10 architect ruling *(D-300.68, 2026-12-01, raised by WP-F)*
 
@@ -1278,6 +1284,7 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-122**: Every existing `product.editor.field.after` mount MUST stay, at its current place,
   with its current props (`productId`, `fieldPath`, `scope`, `languageCodes`, `saveSession`). The
   per-file mount counts that the module-owned-surface test holds MUST stay unchanged.
+  A hidden field renders no mount at runtime (D-300.70).
 - **FR-123**: A family member (`attributeValues.<code>`) MAY be the target of an override or an
   anchor. Composition validates only the family. The operator screen and the editor check the member
   against the live attribute definitions, and ignore a member that no longer exists, with a notice.
