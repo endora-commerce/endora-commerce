@@ -9,6 +9,7 @@
  * `organization.register` is a writer too — it is proven here like the others,
  * and the field-rule check skips it for a buyer (D-300.3, D-300.10).
  */
+import { makeCreateJoinRequestCommand, makeRegistrationJoinRequestCommand } from '../commands/join-request-create.command.js';
 import { describe, expect, it } from 'vitest';
 import {
   AdminOrganizationCreateBodySchema,
@@ -281,8 +282,35 @@ describe('the manifest declares the field set, its forms and the buyer write (FR
   });
 
   it('lists organization.register as a buyer self-service action, and its Command says so', () => {
-    expect(manifest.buyerSelfServiceActions).toEqual(['organization.register']);
+    // `specs/191-membership-join-requests/` R-10 — and the join path of the same registration.
+    expect(manifest.buyerSelfServiceActions).toEqual(['organization.register', 'organization.join_request.create']);
     expect(registerCommand().buyerSelfService).toBe(true);
+  });
+
+  it('marks only the registration origin of organization.join_request.create as buyer self-service', () => {
+    const account = { id: ORG_ID, organizationId: ORG_ID, emailVerifiedAt: null, blockedAt: null, deletedAt: null, preferredLanguage: null };
+    const settings = async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' });
+    expect(
+      makeCreateJoinRequestCommand(
+        { settings, decidedBy: async () => 'operator', activeAdministratorCount: async () => 0 },
+        { account, organizationId: ORG_ID },
+      ).buyerSelfService,
+    ).toBeUndefined();
+    expect(
+      makeRegistrationJoinRequestCommand(
+        { events: { emit: () => undefined } as never, settings, provisionCommand: () => ({}) as never },
+        {
+          taxId: 'PL1111111111',
+          expectedOrganizationId: ORG_ID,
+          requestedName: 'Acme',
+          salesChannelId: null,
+          personalStatus: 'active',
+          account: { customerAccountId: ORG_ID, command: () => ({}) as never },
+          person: { email: 'a@example.test', firstName: 'A', lastName: 'B' },
+          language: null,
+        },
+      ).buyerSelfService,
+    ).toBe(true);
   });
 
   it('marks no operator write as buyer self-service', () => {

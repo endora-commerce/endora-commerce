@@ -122,6 +122,8 @@ const SUBJECTS: readonly Subject[] = [
       'merge-organizations',
       'new-organization',
       'open-moderation-queue',
+      // `specs/191-membership-join-requests/` WP-6 — the operator's join-request queue.
+      'open-organization-join-requests',
       'open-organizations',
       'open-record-merges',
       'open-registration-registry-lookup-settings',

@@ -145,6 +145,8 @@ describe('acknowledgedPortEdgesFrom — the withheld edges, from the manifests',
       'organizations:customerAccountRoleCommandPort',
       'organizations:customerAuthPort',
       'organizations:customerRolePort',
+      // `specs/191-membership-join-requests/` — the personal-Organization repair and the join-request approval.
+      'organizations:membershipPort',
       'organizations:passwordResetService',
       'organizations:priceListReadPort',
       'quote_requests:cartWritePort',

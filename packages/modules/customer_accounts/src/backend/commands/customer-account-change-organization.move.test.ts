@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   type CustomerAccountRecord,
   type MembershipChangeInput,
+  type MembershipDetachCommandInput,
   type OrganizationRecord,
 } from '@endora-commerce/contracts';
 import type { CommandContext } from '@endora-commerce/platform/commands';
@@ -26,6 +27,8 @@ const TARGET = '00000000-0000-4000-8000-000000140702';
 const ACCOUNT = '00000000-0000-4000-8000-000000140703';
 const FROM_MEMBER = '00000000-0000-4000-8000-000000140704';
 const TARGET_MEMBER = '00000000-0000-4000-8000-000000140705';
+const OWN_PERSONAL = '00000000-0000-4000-8000-000000140706';
+const OWN_PERSONAL_ADMIN = '00000000-0000-4000-8000-000000140707';
 
 function organization(id: string, isPersonal: boolean): OrganizationRecord {
   return { id, name: `Org ${id.slice(-2)}`, isPersonal, deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord;
@@ -65,7 +68,7 @@ function world(options: { refuse?: boolean } = {}) {
         Object.entries(roles[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
     },
     organizations: () => ({ findById: async (id: string) => organization(id, id === TARGET) }),
-    personalOrganizations: () => ({
+    personalMembership: () => ({
       assertMembershipAllowed: async (organizationId: string, customerAccountId: string) => {
         asked.push([organizationId, customerAccountId]);
         if (options.refuse) {
@@ -78,9 +81,19 @@ function world(options: { refuse?: boolean } = {}) {
       },
     }),
     recordMerge: () => ({ getWithin: async () => null }),
+    // 191 WP-1 — the detach's destination: the account's own personal Organization.
+    personalOrganizations: () => ({
+      provisionFor: async () => ({ id: OWN_PERSONAL, administratorRoleId: OWN_PERSONAL_ADMIN }),
+    }),
     toRecord: async (row) => ({ id: row.id, organizationId: row.organizationId }) as unknown as CustomerAccountRecord,
   };
-  const ctx = { em, actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null } } as unknown as CommandContext;
+  const ctx = {
+    em,
+    run: async () => {
+      throw new Error('the fake provisioner runs no child');
+    },
+    actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null },
+  } as unknown as CommandContext;
   return { account, deps, ctx, flushed: () => flushed, locked: () => locked, asked };
 }
 
@@ -120,5 +133,14 @@ describe('customer_account.organization.change — the mode move into a personal
     const w = world();
     await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: FROM })).run(w.ctx));
     expect(w.asked).toEqual([]);
+  });
+
+  it('does not ask for a detach, whose target is the account’s own personal Organization (191 WP-1)', async () => {
+    const w = world({ refuse: true });
+    const detach: MembershipDetachCommandInput = { customerAccountId: ACCOUNT, source: 'operator', mode: 'detach_to_personal' };
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, detach).run(w.ctx));
+    expect(w.asked).toEqual([]);
+    expect(w.account).toMatchObject({ organizationId: OWN_PERSONAL, organizationRoleId: OWN_PERSONAL_ADMIN });
+    expect(outcome.result).toMatchObject({ mode: 'detach_to_personal', changed: true });
   });
 });

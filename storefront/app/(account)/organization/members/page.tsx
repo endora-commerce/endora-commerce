@@ -1,7 +1,13 @@
 import type { ReactNode } from 'react';
 import { getSessionCookie } from '../../../../lib/session';
 import { getMe } from '../../../../lib/api/account';
-import { listMembers, listPendingInvitations, listRoles } from '../../../../lib/api/organization';
+import { listPendingInvitations, listRoles } from '../../../../lib/api/organization';
+import {
+  listCompanyJoinRequests,
+  listMembersWithJoinRequestCount,
+  type CompanyJoinRequestView,
+} from '../../../../lib/api/join-requests';
+import { JOIN_REQUEST_ERRORS, JoinRequestsTab, showsJoinRequestsTab } from '../../../../components/account/JoinRequestsTab';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { getServerContext } from '../../../../lib/server-context';
@@ -13,6 +19,7 @@ import { memberErrorKey, memberStatusKey } from '../../../../lib/account/organiz
 import { RemoveMemberButton } from '../../../../components/account/RemoveMemberButton';
 import { RevokeInvitationButton } from '../../../../components/account/RevokeInvitationButton';
 import { changeRoleAction, inviteAction, removeAction, revokeAction } from './actions';
+import { approveJoinRequestAction, loadJoinRequestPlacementsAction, rejectJoinRequestAction } from './join-request-actions';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -58,7 +65,8 @@ const ROW_DESTRUCTIVE_CLASS = `${ROW_ACTION_CLASS} border-bad text-bad`;
 export default async function MembersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; error?: string }>;
+  /** `tab=join-requests` — `specs/191-membership-join-requests/` §4, the *Join requests* tab. */
+  searchParams: Promise<{ status?: string; error?: string; tab?: string }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
@@ -75,18 +83,93 @@ export default async function MembersPage({
       </>
     );
   }
-  const [members, pendingInvitations, roles] = await Promise.all([
-    listMembers(session, ctx),
+  const [{ members, pendingJoinRequestCount }, pendingInvitations, roles] = await Promise.all([
+    listMembersWithJoinRequestCount(session, ctx),
     listPendingInvitations(session, ctx),
     listRoles(session, ctx),
   ]);
+  const params = await searchParams;
+  // `specs/191-membership-join-requests/` §4 — the tab is shown while a request
+  // waits (the members read counts them) or one was decided in 90 days, which
+  // is asked only when nothing waits. A failed read hides nothing that waits.
+  const decidedCount =
+    pendingJoinRequestCount > 0
+      ? 0
+      : await listCompanyJoinRequests(session, { state: 'decided', pageSize: 1 }, ctx).then(
+          (page) => page.meta.total,
+          () => 0,
+        );
+  const joinRequestsShown = showsJoinRequestsTab({ pendingCount: pendingJoinRequestCount, decidedCount });
+  const onJoinRequests = joinRequestsShown && params.tab === 'join-requests';
+  const tabs = joinRequestsShown ? (
+    <nav aria-label={t('account.members.heading')} className="flex flex-wrap gap-2 mb-[16px]">
+      <LocalizedLink
+        href="/organization/members"
+        className="btn btn--outline btn--sm min-h-11"
+        aria-current={onJoinRequests ? undefined : 'page'}
+      >
+        {t('account.members.tab.members')}
+      </LocalizedLink>
+      <LocalizedLink
+        href="/organization/members?tab=join-requests"
+        className="btn btn--outline btn--sm min-h-11"
+        aria-current={onJoinRequests ? 'page' : undefined}
+      >
+        {pendingJoinRequestCount > 0
+          ? format(t('account.members.tab.joinRequestsCount'), { count: pendingJoinRequestCount.toLocaleString(locale) })
+          : t('account.members.tab.joinRequests')}
+      </LocalizedLink>
+    </nav>
+  ) : null;
+
+  if (onJoinRequests) {
+    const lists = await Promise.all([
+      listCompanyJoinRequests(session, { state: 'pending', pageSize: 100 }, ctx),
+      listCompanyJoinRequests(session, { state: 'decided', pageSize: 100 }, ctx),
+    ]).catch((): null => null);
+    const joinErrorKey = JOIN_REQUEST_ERRORS.errorKey(params.error);
+    const joinStatusKey =
+      params.status === 'approved' || params.status === 'rejected' ? (`account.joinRequests.status.${params.status}` as const) : null;
+    return (
+      <>
+        <h2>{t('account.members.heading')}</h2>
+        {tabs}
+        {joinStatusKey ? (
+          <p className="b2b-auth__success" role="status">
+            {t(joinStatusKey)}
+          </p>
+        ) : null}
+        {joinErrorKey ? (
+          <p className="b2b-auth__error" role="alert">
+            {t(joinErrorKey)}
+          </p>
+        ) : null}
+        {lists ? (
+          <JoinRequestsTab
+            pending={lists[0].data as CompanyJoinRequestView[]}
+            decided={lists[1].data as CompanyJoinRequestView[]}
+            locale={locale}
+            loadPlacements={loadJoinRequestPlacementsAction}
+            approveAction={approveJoinRequestAction}
+            rejectAction={rejectJoinRequestAction}
+          />
+        ) : (
+          <p className="b2b-auth__error" role="alert">
+            {t('account.joinRequests.unavailable')}{' '}
+            <LocalizedLink href="/organization/members?tab=join-requests" className="b2b-account__link">
+              {t('account.joinRequests.retry')}
+            </LocalizedLink>
+          </p>
+        )}
+      </>
+    );
+  }
   const memberRoleId = roles.find((r) => r.kind === 'member')?.id;
   const roleOptions = roles.map((r) => (
     <option key={r.id} value={r.id}>
       {r.name}
     </option>
   ));
-  const params = await searchParams;
   const statusKey = memberStatusKey(params.status);
   const errorKey = memberErrorKey(params.error);
 
@@ -98,6 +181,7 @@ export default async function MembersPage({
           {t('account.members.manageRoles')}
         </LocalizedLink>
       </div>
+      {tabs}
       {statusKey ? <p className="b2b-auth__success">{t(statusKey)}</p> : null}
       {errorKey ? (
         <p className="b2b-auth__error" role="alert">

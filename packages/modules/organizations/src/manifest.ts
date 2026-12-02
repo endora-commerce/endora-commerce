@@ -3,6 +3,7 @@ import {
   ORGANIZATION_FORMS,
   ORGANIZATION_HOOKABLE_ACTIONS,
   ORGANIZATION_POLICY_POINTS,
+  REGISTRATION_CONFLICT_POLICY_POINT,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
@@ -52,7 +53,21 @@ export const ORGANIZATIONS_SETTING_CODES = {
   REGISTRY_LOOKUP_ENABLED: 'organizations.registration.registry_lookup_enabled',
   GUS_CREDENTIALS: 'organizations.registration.gus_credentials',
   REGISTRY_LOOKUP_PL_SOURCES: 'organizations.registration.registry_lookup_pl_sources',
+  // `specs/191-membership-join-requests/` data-model §2 — the join requests'
+  // platform-wide settings. The conflict policy is the default participant of
+  // the policy point `organizations.registrationConflict` (research R-9).
+  REGISTRATION_CONFLICT_POLICY: 'organizations.registration.conflict_policy',
+  JOIN_REQUESTS_DECIDED_BY: 'organizations.join_requests.decided_by',
+  JOIN_REQUESTS_EXPIRY_DAYS: 'organizations.join_requests.expiry_days',
+  JOIN_REQUESTS_DAILY_LIMIT: 'organizations.join_requests.daily_limit_per_organization',
+  // Research R-15, FR-081 — the zone whose midnight starts the daily limit's
+  // day. There is no platform-wide store time zone, so the module holds one,
+  // as `related_payers.time_zone`, `tasks.time_zone` and `returns.time_zone` do.
+  JOIN_REQUESTS_TIME_ZONE: 'organizations.join_requests.time_zone',
 } as const;
+
+/** `organizations.join_requests.time_zone`'s default, and what a zone the runtime does not know reads as. */
+export const ORGANIZATIONS_JOIN_REQUESTS_DEFAULT_TIME_ZONE = 'Europe/Warsaw';
 
 const settings = defineModuleSettingsManifest({
   moduleCode: 'organizations',
@@ -120,6 +135,57 @@ const settings = defineModuleSettingsManifest({
       valueType: 'string',
       enumOptions: ['gus_mf', 'gus', 'mf'],
       defaultValue: 'gus_mf',
+    },
+    // `specs/191-membership-join-requests/` research R-9 — the default of the
+    // policy point `organizations.registrationConflict`; contributed
+    // participants refine it. `refuse` keeps today's registration (SC-001).
+    {
+      code: ORGANIZATIONS_SETTING_CODES.REGISTRATION_CONFLICT_POLICY,
+      name: 'Registration — a tax ID that already exists',
+      description:
+        'What a storefront registration with a tax ID a company already holds does. One of: refuse (the registration is refused, as before) | join_request (the person\'s account is created and the company is asked to accept them). A deployment may refine it per channel through the policy point organizations.registrationConflict.',
+      groupCode: 'organizations',
+      valueType: 'string',
+      enumOptions: ['refuse', 'join_request'],
+      defaultValue: 'refuse',
+    },
+    // `specs/191-membership-join-requests/` data-model §2 (OQ-4 confirmed:
+    // company administrators decide, 14 days, 20 per target per day). A value
+    // outside its range reads as the default.
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DECIDED_BY,
+      name: 'Join requests — who decides',
+      description:
+        'Who decides a request to join a company that already holds the registrant\'s tax ID. One of: organization_administrators (the company\'s administrators; the operator when the company has none or is not active) | operator. The operator may decide any request.',
+      groupCode: 'organizations',
+      valueType: 'string',
+      enumOptions: ['organization_administrators', 'operator'],
+      defaultValue: 'organization_administrators',
+    },
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_EXPIRY_DAYS,
+      name: 'Join requests — days until a request expires',
+      description: 'How many days an undecided request to join a company stays open (1 to 90).',
+      groupCode: 'organizations',
+      valueType: 'number',
+      defaultValue: 14,
+    },
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_DAILY_LIMIT,
+      name: 'Join requests — daily limit per company',
+      description: 'How many requests to join one company may be made per day (1 to 1000). Further requests that day are refused.',
+      groupCode: 'organizations',
+      valueType: 'number',
+      defaultValue: 20,
+    },
+    {
+      code: ORGANIZATIONS_SETTING_CODES.JOIN_REQUESTS_TIME_ZONE,
+      name: 'Join requests — time zone of the daily limit',
+      description:
+        'The time zone, as an IANA name such as Europe/Warsaw, in which the daily limit of requests to join a company counts a day: it starts again at midnight there.',
+      groupCode: 'organizations',
+      valueType: 'string',
+      defaultValue: ORGANIZATIONS_JOIN_REQUESTS_DEFAULT_TIME_ZONE,
     },
   ],
 });
@@ -358,6 +424,16 @@ export const manifest = defineModuleManifest({
         "the column are that module's. Same mutual pair, same trade.",
     },
     {
+      moduleId: 'customer_accounts',
+      port: 'membershipPort',
+      reason:
+        '`specs/191-membership-join-requests/` (#1831, #1832): the repair arm of ' +
+        '`ensureForCustomerAccount` binds an account to its personal Organization through ' +
+        "the membership Command, and approving a join request runs that Command as a child " +
+        "of `organization.join_request.approve`; the Command and the column are that " +
+        "module's. Same mutual pair, same trade.",
+    },
+    {
       moduleId: 'price_lists',
       port: 'priceListReadPort',
       reason:
@@ -446,6 +522,17 @@ export const manifest = defineModuleManifest({
         'either `admin_notification` table — and only the flip-time refusal that made ' +
         '`admin_notifications.enabled` a control an operator could move with nothing ' +
         'happening.',
+    },
+    {
+      moduleId: 'customer_notifications',
+      name: 'customerNotificationRecordPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a registrant gets no entry about their join request\'s decision in the storefront notification centre; the e-mail still goes out',
+      reason:
+        '`specs/191-membership-join-requests/` R-17, FR-053 — the outbox handlers of the approve, reject ' +
+        'and expire Commands write one centre entry for the registrant. They ask `effectiveState.isPresent` ' +
+        'in front of the port and skip the entry without it; nothing in this module fails closed on it.',
     },
     {
       moduleId: 'credit_limits',
@@ -561,6 +648,20 @@ export const manifest = defineModuleManifest({
       label: 'Merge duplicate organizations',
       requires: ['customers:read'],
     },
+    // `specs/191-membership-join-requests/` (`contracts/admin-api.md` §1) — the
+    // operator's queue of requests to join a company: reading it shows the
+    // registrant's name, e-mail and note, so it is its own grant; deciding moves
+    // an account into an Organization.
+    {
+      code: 'organizations:read-join-requests',
+      label: 'View organization join requests',
+      requires: ['customers:read'],
+    },
+    {
+      code: 'organizations:decide-join-requests',
+      label: 'Approve and reject organization join requests',
+      requires: ['organizations:read-join-requests'],
+    },
   ],
   settings,
   /**
@@ -611,6 +712,23 @@ export const manifest = defineModuleManifest({
       keywords: ['moderation', 'pending', 'verification', 'approve', 'queue'],
       keywordsKey: 'actions.openModerationQueue.keywords',
       weight: 215,
+    },
+    // `specs/191-membership-join-requests/` (`contracts/admin-api.md` §3,
+    // Principle XVI) — the operator's join-request queue, under the code its
+    // route and its list enforce.
+    {
+      id: 'open-organization-join-requests',
+      labelKey: 'actions.openOrganizationJoinRequests.label',
+      descriptionKey: 'actions.openOrganizationJoinRequests.description',
+      icon: 'UserPlus',
+      targetRoute: '/organizations/join-requests',
+      // The screen opens on the queue's own list, not on the roster the
+      // `/organizations` prefix would suggest (issue #1088).
+      entryApiRoute: '/api/v1/admin/organization-join-requests',
+      requiredPermission: 'organizations:read-join-requests',
+      keywords: ['join', 'request', 'membership', 'registration', 'company', 'tax'],
+      keywordsKey: 'actions.openOrganizationJoinRequests.keywords',
+      weight: 170,
     },
     // Feature 154 — the deep link to *New organization*, gated on the code its
     // route and its write enforce.
@@ -785,6 +903,59 @@ export const manifest = defineModuleManifest({
         { key: 'reason', label: 'Rejection reason', sampleValue: 'Tax ID could not be verified.' },
       ],
     },
+    // `specs/191-membership-join-requests/` `contracts/join-requests.md` §4 — the
+    // registrant on the join path confirms their address; the route sends it
+    // after the registration commits, because it carries the raw token.
+    {
+      code: 'organization_join_request_email_confirmation',
+      name: 'Join request — confirm your email (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'taxId', label: 'Tax ID', sampleValue: 'PL5260001246' },
+        { key: 'confirmUrl', label: 'Confirmation link', sampleValue: 'https://shop.example/verify?token=…' },
+      ],
+    },
+    // The notices of `contracts/join-requests.md` §4, sent from the outbox rows.
+    {
+      code: 'organization_join_request_received',
+      name: 'Join request received (company administrators)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'taxId', label: 'Tax ID', sampleValue: 'PL5260001246' },
+        { key: 'registrantName', label: 'Registrant name', sampleValue: 'Jan Kowalski' },
+        { key: 'registrantEmail', label: 'Registrant e-mail', sampleValue: 'jan@example.com' },
+        { key: 'reviewUrl', label: 'Review link', sampleValue: 'https://shop.example/organization/members' },
+        { key: 'expiresOn', label: 'Expiry date', sampleValue: '2026-12-15' },
+      ],
+    },
+    {
+      code: 'organization_join_request_approved',
+      name: 'Join request approved (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'organizationName', label: 'Organization joined', sampleValue: 'Acme North Branch' },
+        { key: 'companyName', label: 'Company it is part of (branch only)', sampleValue: 'Acme Sp. z o.o.' },
+      ],
+    },
+    {
+      code: 'organization_join_request_rejected',
+      name: 'Join request rejected (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'reason', label: 'Rejection reason', sampleValue: 'We could not confirm you work here.' },
+      ],
+    },
+    {
+      code: 'organization_join_request_expired',
+      name: 'Join request expired (customer)',
+      group: 'organizations',
+      variables: [
+        { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+      ],
+    },
   ],
   /**
    * What a member's organization role may do with the Organization itself.
@@ -912,6 +1083,17 @@ export const manifest = defineModuleManifest({
     { code: 'ORGANIZATION_HAS_CHILDREN', tokens: ['has_children'] },
     { code: 'ORGANIZATION_SUSPENDED' },
     { code: 'ORGANIZATION_TAX_ID_EXISTS' },
+    // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
+    { code: 'ORGANIZATION_JOIN_REQUEST_LIMIT' },
+    { code: 'ORGANIZATION_JOIN_REQUEST_OPEN' },
+    { code: 'ORGANIZATION_JOIN_REQUEST_DECIDED' },
+    // Every raise carries one of the four tokens.
+    {
+      code: 'ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE',
+      tokens: ['target_not_active', 'placement_not_active', 'account_unavailable', 'account_moved'],
+    },
+    // Research R-10 — the company changed between the registration's pre-check and its write.
+    { code: 'REGISTRATION_CONFLICT_CHANGED' },
     // `specs/177-tax-id-scope/` FR-015 — `{sharedTaxIdCount}` is always filled.
     { code: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES', tokens: ['shared_tax_ids'] },
     // `specs/177-tax-id-scope/` FR-033 — every raise carries one of the three tokens.
@@ -975,6 +1157,13 @@ export const manifest = defineModuleManifest({
     ORGANIZATION_HOOKABLE_ACTIONS.changeTaxId,
     // `specs/192-organization-merge/` FR-061 — a deployment may veto a merge.
     ORGANIZATION_HOOKABLE_ACTIONS.mergeStart,
+    // `specs/191-membership-join-requests/` `contracts/join-requests.md` §1.
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestCreate,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestSubmit,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestApprove,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestReject,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestWithdraw,
+    ORGANIZATION_HOOKABLE_ACTIONS.joinRequestExpire,
   ].map(toHookableActionDeclaration),
   /**
    * `specs/193-admin-form-extensions/` D-300.10 (issue #2027) — the storefront
@@ -984,17 +1173,32 @@ export const manifest = defineModuleManifest({
    * account it creates (D-300.3). The bus refuses the flag on an action no
    * manifest lists here.
    */
-  buyerSelfServiceActions: ['organization.register'],
+  // `specs/191-membership-join-requests/` research R-10 — the join path of the
+  // same storefront registration: `organization.join_request.create` from the
+  // registration origin creates the account and its personal Organization as
+  // children, and sets the flag only there.
+  buyerSelfServiceActions: ['organization.register', 'organization.join_request.create'],
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
   // Commands that write the organization set and are never hookable (D-300.27).
   ruleCheckActions: ['organization.merge.finalize', 'organization.personal.provision', 'organization.update'],
   /**
-   * `specs/188-policy-points/` WP-B (FR-030) — the organization moderation
-   * policy, `commutative`: the moderation setting is the default rule, a
-   * deployment (or a package it grants) contributes rules beside it, any hold
-   * wins and nothing rejects. Bound in `backend/index.ts` with `ctx.policyPoint`.
+   * The module's two policy points, both bound in `backend/index.ts` with
+   * `ctx.policyPoint`:
+   *
+   * - `specs/188-policy-points/` WP-B (FR-030) — the organization moderation
+   *   policy, `commutative`: the moderation setting is the default rule, a
+   *   deployment (or a package it grants) contributes rules beside it, any hold
+   *   wins and nothing rejects.
+   * - `specs/191-membership-join-requests/` research R-9
+   *   (`contracts/registration-conflict-policy.md`) — what a registration on a
+   *   tax ID that already exists does, `chain`: the setting
+   *   `organizations.registration.conflict_policy` is the default, a deployment
+   *   refines it.
    */
-  policyPoints: [toPolicyPointDeclaration(ORGANIZATION_POLICY_POINTS.moderation)],
+  policyPoints: [
+    toPolicyPointDeclaration(ORGANIZATION_POLICY_POINTS.moderation),
+    toPolicyPointDeclaration(REGISTRATION_CONFLICT_POLICY_POINT),
+  ],
   /**
    * `specs/193-admin-form-extensions/` WP-E1 (FR-001, FR-080) — the first
    * adopter. The organization field set, whose writers the backend registers
@@ -1028,6 +1232,11 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationRole', property: 'organizationId', disposition: 'union' },
           { entity: 'OrganizationInvitation', property: 'organizationId', disposition: 're_point' },
           { entity: 'OrganizationSalesRepAssignment', property: 'organizationId', disposition: 'union' },
+          // `specs/191-membership-join-requests/` (architect verdict A2): an open
+          // join request follows the survivor, re-routed against the merged
+          // company; a decided one stays the record of the loser it was
+          // addressed to (the structure step moves the open ones only).
+          { entity: 'OrganizationJoinRequest', property: 'organizationId', disposition: 're_point' },
         ],
       },
       {
@@ -1042,6 +1251,8 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationModerationEvaluation', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
+          // `specs/191-membership-join-requests/` — an approval keeps where it placed the person.
+          { entity: 'OrganizationJoinRequest', property: 'placementOrganizationId', disposition: 'kept' },
         ],
       },
     ],

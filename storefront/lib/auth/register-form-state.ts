@@ -25,6 +25,8 @@ export interface RegisterFormValues {
   firstName: string;
   lastName: string;
   email: string;
+  /** `specs/191-membership-join-requests/` FR-044 — the note to the company; offered only on the join path. */
+  joinRequestNote?: string;
   // never: password
 }
 
@@ -95,6 +97,7 @@ export const EMPTY_REGISTER_VALUES: RegisterFormValues = {
   firstName: '',
   lastName: '',
   email: '',
+  joinRequestNote: '',
 };
 
 export const INITIAL_REGISTER_FORM_STATE: RegisterFormState = {
@@ -124,6 +127,7 @@ export function valuesFromFormData(formData: FormData): RegisterFormValues {
     firstName: text(formData, 'firstName'),
     lastName: text(formData, 'lastName'),
     email: text(formData, 'email'),
+    joinRequestNote: text(formData, 'joinRequestNote'),
   };
 }
 

@@ -2192,6 +2192,43 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`quote_requests`\' own column, and the one raise site is its admin create. ' +
       '`SALES_CHANNEL_NOT_PERMITTED` is not reused: its sentence speaks to a signed-in buyer.',
   },
+  ORGANIZATION_JOIN_REQUEST_LIMIT: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (FR-081, research R-15) for a join request ' +
+      'refused because the Organization asked to be joined already received its daily number of ' +
+      'requests. The request is `organizations`\' own record and the one raise site is its create Command.',
+  },
+  ORGANIZATION_JOIN_REQUEST_OPEN: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (FR-080, research R-14) for a second open join ' +
+      'request of one account, from the create Command\'s pre-check and from the table\'s partial unique ' +
+      'index; the request is `organizations`\' own record.',
+  },
+  ORGANIZATION_JOIN_REQUEST_DECIDED: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (research R-14) for a join-request transition ' +
+      'that finds the request in another state or at another version — a lost race or a stale screen. ' +
+      'Every raise site is one of `organizations`\' join-request Commands.',
+  },
+  ORGANIZATION_JOIN_REQUEST_NOT_APPROVABLE: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (data-model §1 *Validation*, research R-28) for ' +
+      'an approval refused because the target or the chosen placement is not active, or the account is ' +
+      'unavailable or no longer in its own personal Organization — named by the `details[0].issue` token. ' +
+      'The raise sites are `organizations`\' approve and create Commands.',
+  },
+  REGISTRATION_CONFLICT_CHANGED: {
+    to: 'organizations',
+    reason:
+      'Minted by `specs/191-membership-join-requests/` (research R-10) for a storefront registration on the ' +
+      'join path whose tax ID no longer names the company the pre-check found when the write runs — deleted, ' +
+      're-parented or merged in between. Neither `ORGANIZATION_TAX_ID_EXISTS` nor a join-request code is true ' +
+      'then; the one raise site is `organizations`\' registration-origin create Command.',
+  },
   RFQ_ALREADY_SHARED: {
     to: 'quote_requests',
     reason:

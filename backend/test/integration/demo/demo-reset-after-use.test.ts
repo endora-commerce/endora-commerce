@@ -1079,6 +1079,51 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
   }
 
   /**
+   * Join requests across the demo boundary (`specs/191-membership-join-requests/`).
+   *
+   * The real customer's buyer asked to join the demo organisation, and an
+   * earlier request of theirs was approved into it: one names the demo
+   * organisation as the target, the other as the target and the placement, and
+   * both foreign keys are `on delete restrict`. A request is the target's record
+   * (R-13), so both are the demo's and go with it; the real customer's own
+   * approved request, into its own organisation, stays.
+   */
+  async function useJoinRequests(demo: Tenant, real: Tenant): Promise<void> {
+    const memberRoleOf = async (organizationId: string): Promise<string> =>
+      (
+        await query<{ id: string }>(
+          `select id from organization_roles where organization_id = $1 and kind = 'member'`,
+          [organizationId],
+        )
+      )[0]!.id;
+    const approvedInto = async (owner: 'demo' | 'real', organizationId: string): Promise<void> => {
+      await insert(owner, 'organization_join_requests', {
+        organization_id: organizationId,
+        customer_account_id: real.customerAccountId,
+        state: 'approved',
+        origin: 'registration',
+        routing: 'operator',
+        operator_reason: 'setting',
+        decided_at: new Date(),
+        decided_by_kind: 'operator',
+        placement_organization_id: organizationId,
+        granted_organization_role_id: await memberRoleOf(organizationId),
+        submitted_at: new Date(),
+      });
+    };
+    await insert('demo', 'organization_join_requests', {
+      organization_id: demo.organizationId,
+      customer_account_id: real.customerAccountId,
+      state: 'pending',
+      origin: 'registration',
+      routing: 'organization_administrators',
+      submitted_at: new Date(),
+    });
+    await approvedInto('demo', demo.organizationId);
+    await approvedInto('real', real.organizationId);
+  }
+
+  /**
    * The real customer's own records whose text names the demo's documents
    * (issue #466): an Opportunity's description and a note, and a Project's
    * description, each with `[[order:…]]` and `[[quote_request:…]]` tokens for
@@ -1415,6 +1460,7 @@ let demoDefaultChannelCode: string;
     await useEverythingElse('real', real);
     await useWithoutAnOrganization(real);
     await useProjects(demoIs, real);
+    await useJoinRequests(demoIs, real);
     crossReferences = await useReferencesToTheDemo(demoIs, real);
     const [channel] = await query<{ id: string }>(
       `select id from sales_channels where system_default limit 1`,

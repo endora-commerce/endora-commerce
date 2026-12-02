@@ -35,6 +35,7 @@ export class CrmOpportunityLink {
   @Index()
   opportunityId!: string;
 
+  // merge-participation: no-host-reference — names an order or a quote request (`CrmDocumentKind`), never an Organization or a Project
   @Property({ type: 'string', length: 16 })
   documentKind!: CrmDocumentKind;
 

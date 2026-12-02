@@ -71,7 +71,7 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
     },
     organizations: () => ({ findById: async (id: string) => organization(id) }),
     // Issue #1407 — company Organizations only here, so the rule never refuses.
-    personalOrganizations: () => ({ assertMembershipAllowed: async () => undefined }),
+    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
     recordMerge: () => ({
       getWithin: async () =>
         ({
@@ -81,6 +81,11 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
           loserId: LOSER,
           state: options.mergeState ?? 'running',
         }) as RecordMergeRecord,
+    }),
+    personalOrganizations: () => ({
+      provisionFor: async () => {
+        throw new Error('a merge provisions nothing');
+      },
     }),
     toRecord: async (row) => ({ id: row.id, organizationId: row.organizationId }) as unknown as CustomerAccountRecord,
   };

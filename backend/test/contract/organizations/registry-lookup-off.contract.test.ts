@@ -101,7 +101,7 @@ describe('registry lookup — the operator controls it (feature 173, US3)', () =
       expect(registryFakes(h).totalCalls()).toBe(0);
 
       const options = await h.app.inject({ method: 'GET', url: OPTIONS_URL });
-      expect(options.json()).toEqual({ data: { registryLookup: { enabled: false, countries: [] } } });
+      expect(options.json()).toEqual({ data: { registryLookup: { enabled: false, countries: [] }, joinRequestsOffered: false } });
 
       const ignored = await h.app.inject({
         method: 'POST',

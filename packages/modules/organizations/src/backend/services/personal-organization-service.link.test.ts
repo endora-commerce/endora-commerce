@@ -4,6 +4,8 @@ import type {
   CustomerAccountMemberWritePort,
   CustomerAccountReadPort,
   CustomerAccountRecord,
+  MembershipDetachInput,
+  MembershipPort,
 } from '@endora-commerce/contracts';
 import { PersonalOrganizationService } from './personal-organization-service.js';
 import { provisionOnEm } from './personal-organization-provision.testing.js';
@@ -41,7 +43,14 @@ function memoryEm() {
 
 const ACCOUNT = '79963f23-3e38-43bd-84e1-44a8fcdd37f8';
 
-function build(options: { em?: EntityManager; account?: Partial<CustomerAccountRecord> } = {}) {
+function build(
+  options: {
+    em?: EntityManager;
+    account?: Partial<CustomerAccountRecord>;
+    membership?: Pick<MembershipPort, 'detachToPersonal'>;
+    write?: CustomerAccountMemberWritePort;
+  } = {},
+) {
   const read = {
     findById: vi.fn(async (id: string) => ({
       id,
@@ -57,7 +66,11 @@ function build(options: { em?: EntityManager; account?: Partial<CustomerAccountR
       if (!options.em) throw new Error('no EntityManager for this case');
       return options.em;
     },
-    { read, write: {} as CustomerAccountMemberWritePort },
+    {
+      read,
+      write: options.write ?? ({} as CustomerAccountMemberWritePort),
+      ...(options.membership ? { membership: options.membership } : {}),
+    },
     undefined,
     {
       bindToDefaultIfEmpty: vi.fn(async () => ({ changed: true })),
@@ -112,5 +125,29 @@ describe('PersonalOrganizationService — provisioning by the account link [unit
     const destination = await service.provisionPersonalOrganizationFor(ACCOUNT);
     expect(destination).toBe(own);
     expect(memory.rows).toHaveLength(1);
+  });
+
+  it('repairs an account whose Organization row is missing through membershipPort.detachToPersonal, never attachToOrganization (191 T022a)', async () => {
+    const memory = memoryEm();
+    const own = await provisionOnEm(build(), memory.em, { customerAccountId: ACCOUNT, email: 'solo@example.test' });
+    const detaches: MembershipDetachInput[] = [];
+    const attachToOrganization = vi.fn();
+    const service = build({
+      em: memory.em,
+      account: { organizationId: '00000000-0000-4000-8000-0000000000d1' },
+      write: { attachToOrganization } as unknown as CustomerAccountMemberWritePort,
+      membership: {
+        detachToPersonal: async (input) => {
+          detaches.push(input);
+          return { toOrganizationId: own.id } as never;
+        },
+      },
+    });
+
+    const repaired = await service.ensureForCustomerAccountId(ACCOUNT);
+
+    expect(repaired).toBe(own);
+    expect(detaches).toEqual([{ customerAccountId: ACCOUNT, source: 'personal_organization_repair' }]);
+    expect(attachToOrganization).not.toHaveBeenCalled();
   });
 });

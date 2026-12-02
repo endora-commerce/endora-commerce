@@ -135,6 +135,12 @@ export interface SealedFieldSet {
   readonly rules: ReadonlyMap<string, readonly RuleContribution[]>;
   /** Field key → the owner's own `writePermission`. */
   readonly ownerWritePermissions: ReadonlyMap<string, string>;
+  /**
+   * The non-owner modules admitted to contribute `fieldBehaviours` to this set
+   * (R-13, `field-rules.md` §4): every `deployment` module and every package
+   * the deployment grants the set, in code-point order, before presence.
+   */
+  readonly behaviourModules: readonly string[];
   /** Resolve a key — live, alias or family member — to its declaration. */
   field(key: string): FieldDeclaration | undefined;
 }
@@ -694,12 +700,10 @@ export function sealForms(input: FormSealInput): SealedForms {
           `the grant names '${grant.packageName}', and the installed package is '${installed ?? '(unknown)'}'`,
         );
       }
-      const used = input.formOverrides.some(
-        ({ moduleId, override }) => moduleId === grant.moduleId && override.target.startsWith(`${setId}.`),
-      );
-      if (!used) {
-        throw new InvalidFormOverrideGrantError('unused', grant.moduleId, setId, `no override of '${grant.moduleId}' targets '${setId}'`);
-      }
+      // A grant no override uses is not refused here: a `fieldBehaviours`
+      // entry may use it, and only the admin half reads those. `check:admin-forms`
+      // and `endora generate` refuse an unused grant (`unused-grant`, owner
+      // ruling of 2026-12-01, #2098).
       const granted = grantedTo.get(setId) ?? new Set<string>();
       granted.add(grant.moduleId);
       grantedTo.set(setId, granted);
@@ -1098,6 +1102,9 @@ export function sealForms(input: FormSealInput): SealedForms {
       overrides,
       rules,
       ownerWritePermissions,
+      behaviourModules: Object.keys(input.origins)
+        .filter((moduleId) => moduleId !== owner && (originOf(moduleId) === 'deployment' || (grantedTo.get(set.id)?.has(moduleId) ?? false)))
+        .sort(byCodePoint),
       field: (key) => resolve(key)?.field,
     });
   }

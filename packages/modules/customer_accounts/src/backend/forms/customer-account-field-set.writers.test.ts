@@ -51,18 +51,14 @@ const PORTS = resolve(BACKEND, '../ports');
 /**
  * The owner's named audited-write helpers, whose first argument is an action.
  *
- * `#writeOrganization(action, …)` (`customer-account-lifecycle-ports.ts`) is the
- * one in `customer_accounts`: the lifecycle port's two Organization moves, which
- * write and hand-audit off the bus through `auditLog.record` (deprecated in
- * favour of the membership Command, `specs/191-membership-join-requests/`). It
- * is listed so the walk collects the actions it records, rather than relying on
- * `auditLog.record` carrying no `run`; both write only `organizationId` and
- * `organizationRoleId`, no field of the set (list 3). The other off-bus audit
- * calls — `recordAuditFromContext` for the password change, the reset and
- * `attach_organization` — write credentials or the membership, likewise no field
- * of the set, and are excluded as R-27.8 excludes them.
+ * `customer_accounts` has none since `specs/191-membership-join-requests/`
+ * T026 deleted `#writeOrganization`: the lifecycle port's two Organization
+ * moves now run the membership Command `customer_account.organization.change`
+ * (list 3). The off-bus audit calls left — `recordAuditFromContext` for the
+ * password change, the reset and `attach_organization` — write credentials or
+ * the membership, no field of the set, and are excluded as R-27.8 excludes them.
  */
-const AUDITED_WRITE_HELPERS: readonly string[] = ['#writeOrganization'];
+const AUDITED_WRITE_HELPERS: readonly string[] = [];
 
 /**
  * List 2 — unregistered writers of the set: the keys each writes, and why no rule may bind it.
@@ -98,10 +94,6 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.promote_organization_admin': 'writes organizationRoleId',
   'customer_account.remove_member': 'soft-deletes the membership (deletedAt)',
   'customer_account.organization.change': 'writes organizationId and organizationRoleId (the membership move)',
-  'customer_account.organization_assigned':
-    'off the bus, through `#writeOrganization`: writes organizationId and organizationRoleId',
-  'customer_account.organization_unassigned':
-    'off the bus, through `#writeOrganization` (detach to the personal organisation): writes organizationId and organizationRoleId',
   'customer_group.upsert': 'a customer group, not an account',
   'customer_group.delete': 'a customer group, not an account',
 };

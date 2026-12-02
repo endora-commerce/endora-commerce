@@ -29,9 +29,14 @@ export interface RegistrationOptions {
   enabled: boolean;
   /** Picker form (`GR`, not `EL`). */
   countries: string[];
+  /**
+   * `specs/191-membership-join-requests/` FR-091 — the store lets a registrant
+   * on an existing tax ID ask to join that company: the form offers the note.
+   */
+  joinRequestsOffered: boolean;
 }
 
-const DISABLED: RegistrationOptions = { enabled: false, countries: [] };
+const DISABLED: RegistrationOptions = { enabled: false, countries: [], joinRequestsOffered: false };
 
 export async function getRegistrationOptions(ctx: RequestContext = {}): Promise<RegistrationOptions> {
   try {
@@ -42,7 +47,8 @@ export async function getRegistrationOptions(ctx: RequestContext = {}): Promise<
     const parsed = registrationOptionsResponseSchema.safeParse(response);
     if (!parsed.success) return DISABLED;
     const { enabled, countries } = parsed.data.data.registryLookup;
-    return enabled ? { enabled, countries } : DISABLED;
+    const joinRequestsOffered = parsed.data.data.joinRequestsOffered;
+    return enabled ? { enabled, countries, joinRequestsOffered } : { ...DISABLED, joinRequestsOffered };
   } catch {
     return DISABLED;
   }
