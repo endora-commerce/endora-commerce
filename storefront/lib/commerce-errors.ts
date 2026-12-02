@@ -69,6 +69,17 @@ const COMMERCE_API_ERROR_KEYS = {
   SALES_CHANNEL_SIGN_IN_REQUIRED: 'access.signInRequired',
 } as const satisfies Record<string, MessageKey>;
 
+/**
+ * Feature 194 — the sentence for an API error code read from a 200 body rather than a URL: the
+ * code a quick-order build reports a `refused` line with. `null` for a code the table does not
+ * name, so the caller says its own generic sentence instead of printing the code.
+ */
+export function commerceApiErrorKey(code: string): MessageKey | null {
+  return Object.prototype.hasOwnProperty.call(COMMERCE_API_ERROR_KEYS, code)
+    ? COMMERCE_API_ERROR_KEYS[code as keyof typeof COMMERCE_API_ERROR_KEYS]
+    : null;
+}
+
 /** `/cart?error=<code>` — the cart's actions and the product page's redirecting ones. */
 export const CART_ERRORS = defineUrlErrors({
   api: COMMERCE_API_ERROR_KEYS,

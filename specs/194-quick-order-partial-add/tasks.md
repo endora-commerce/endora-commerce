@@ -183,7 +183,7 @@ No `carts` diff. The F1 tests are rewritten, not deleted.
 **Goal**: the buyer sees what was added and what was not, and can correct and rebuild only the lines
 that were not added.
 
-- [ ] T016 [P] [US1] **Test first.** Create `storefront/test/account/quick-order-partial-add.test.tsx`
+- [x] T016 [P] [US1] **Test first.** Create `storefront/test/account/quick-order-partial-add.test.tsx`
   for `previewAfterBuild`. Export it from a small module if `page.tsx` cannot be imported in tests,
   for example `storefront/lib/quick-order/preview-after-build.ts`; follow how
   `quick-order-build-limit.test.tsx` reaches `overBuildLimit`. Check that:
@@ -195,25 +195,25 @@ that were not added.
   - (d) `below_minimum` stays as today;
   - (e) added lines are dropped (FR-016);
   - (f) an empty report gives an empty preview.
-- [ ] T017 [P] [US1] **Test first.** Extend `storefront/test/account/batch-below-minimum.test.tsx`,
+- [x] T017 [P] [US1] **Test first.** Extend `storefront/test/account/batch-below-minimum.test.tsx`,
   or add to the new file, for `quickOrderBuildRejectionText` per reason, in `en` and `pl`:
   - `product_not_found` reads exactly `quickOrder.reason.product_not_found` (the import's text) and
     shows the typed SKU;
   - `refused` with `CART_PRODUCT_QUOTE_ONLY` reads the commerce error sentence;
   - an unknown code reads `quickOrder.build.refused`.
-- [ ] T018 [US1] Implement:
+- [x] T018 [US1] Implement:
   - `previewAfterBuild` (it replaces `linesNotTaken`);
   - the `confirmAction` changes (typed `rejected`, `rejected` count = all reported lines);
   - the report section listing kept recognised rows with `notAdded`, then kept rejected rows.
 
   Files: `storefront/app/(account)/quick-order/page.tsx`, the helper module from T016, and
   `storefront/lib/batchReport.ts` (per-reason text). T016 and T017 should now pass.
-- [ ] T019 [US1] Add the `quickOrder.build.refused` key in `en-US` and `pl-PL` to
+- [x] T019 [US1] Add the `quickOrder.build.refused` key in `en-US` and `pl-PL` to
   `storefront/lib/i18n/messages/core.ts`. `defineMessages` makes a missing Polish key a `tsc`
   error.
-- [ ] T020 [US1] Replace the local `QuickOrderBuildResponse` and `QuickOrderBuildRejectedLine` in
+- [x] T020 [US1] Replace the local `QuickOrderBuildResponse` and `QuickOrderBuildRejectedLine` in
   `storefront/lib/api/quick-order.ts` with the contracts types, or align them field for field.
-- [ ] T021 [US2] **Test first.** Add a page-level test (render with a mocked preview and searchParams,
+- [x] T021 [US2] **Test first.** Add a page-level test (render with a mocked preview and searchParams,
   as `quick-order-keeps-input.test.tsx` does) for these cases:
   - `built=cart&sent=2&rejected=2` with one recognised `refused` row and one rejected
     `product_not_found` row. The page shows `quickOrder.build.noneAdded`, both lines, no basket
@@ -223,7 +223,10 @@ that were not added.
     `storefront/test/url-errors/no-free-text-in-url.test.ts` if it enumerates the page's
     redirects.
 
-  Then make the page pass.
+  Then make the page pass. (Built in `storefront/test/url-errors/quick-order-and-quote.test.tsx`,
+  which already mocks the page's APIs and the backend-held preview; it also covers US1 #8, the
+  rebuild that sends only the kept lines. `no-free-text-in-url.test.ts` needed no change: the
+  page's redirects are unchanged.)
 
 **Verification**: `pnpm --filter storefront exec vitest run test/account/quick-order-partial-add.test.tsx test/account/batch-below-minimum.test.tsx test/account/quick-order-keeps-input.test.tsx test/account/quick-order-build-limit.test.tsx test/url-errors`;
 `pnpm --filter storefront run typecheck && pnpm --filter storefront run lint`.
