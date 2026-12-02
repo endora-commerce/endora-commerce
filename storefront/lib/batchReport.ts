@@ -1,7 +1,9 @@
 import { tForLocale, type MessageKey } from './i18n/messages';
 import { formatCount } from './orderMinimum';
 import { belowMinimumText } from './cartMinimum';
-import type { QuickOrderBuildRejectedLine, RejectedQuickOrderItem } from './api/quick-order';
+import type { QuickOrderBuildReportLine, RejectedQuickOrderItem } from './api/quick-order';
+
+type BelowMinimumReportLine = Extract<QuickOrderBuildReportLine, { reason: 'below_minimum' }>;
 import type { ConversionSkip } from './api/shopping-lists';
 
 /**
@@ -35,7 +37,7 @@ export function quickOrderRejectionLabel(
  * cut by {@link cutReportName} when the cookie is written, beside the SKU the buyer imported.
  */
 export function quickOrderBuildRejectionText(
-  line: { sku: string } & Pick<QuickOrderBuildRejectedLine, 'productName' | 'quantity' | 'kind' | 'minimum' | 'packagingUnitName'>,
+  line: { sku: string } & Pick<BelowMinimumReportLine, 'productName' | 'quantity' | 'kind' | 'minimum' | 'packagingUnitName'>,
   locale: string,
 ): string {
   const reason =

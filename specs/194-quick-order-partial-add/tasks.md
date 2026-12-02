@@ -19,17 +19,17 @@ ones ran.
 
 ## Phase 0: Preparation
 
-- [ ] T001 Run `pnpm run build:packages` in the worktree. Then run the drift command from
+- [x] T001 Run `pnpm run build:packages` in the worktree. Then run the drift command from
   `plan.md`'s header. If anything newer than `3225518d4` touches the listed paths, read it before
   you continue.
-- [ ] T002 Re-read `research.md` R-2 and R-9 and `contracts/quick-order-build-api.md` §3. Confirm
+- [x] T002 Re-read `research.md` R-2 and R-9 and `contracts/quick-order-build-api.md` §3. Confirm
   that OQ-1 to OQ-4 are answered. If one is still open, build to its recommended answer and say so
   in the pull request.
-- [ ] T003 [P] Confirm the admin's existing translations for `CART_PRODUCT_QUOTE_ONLY`,
+- [x] T003 [P] Confirm the admin's existing translations for `CART_PRODUCT_QUOTE_ONLY`,
   `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` and `LINE_QUANTITY_EXCEEDED` (`errors.<CODE>`
   in `packages/modules/carts/i18n/*.json` and `packages/modules/_i18n/i18n/*.json`). Decide
   whether the on-behalf page can reach them through its translator or needs its own keys (T032).
-- [ ] T004 [P] Run `git grep -n "quick-order/build" -- backend/test storefront/test admin/test` and
+- [x] T004 [P] Run `git grep -n "quick-order/build" -- backend/test storefront/test admin/test` and
   list every assertion that expects a basket build to answer `404` or a write-step `422`. Known so
   far: `backend/test/contract/quick_order/build.test.ts:303-325` (old US4 #16),
   `backend/test/contract/catalog/scoped-availability-all-consumers.test.ts:368-382` (row 13),
@@ -37,6 +37,14 @@ ones ran.
   `quick-order-build-service.test.ts:153-…` ("lets a resolution failure propagate"). Also check
   `backend/test/fixtures/organization-roles/pre-upgrade-outcomes.ts:558-561`. Add any other
   finding to T013.
+  **Done (2026-12-02).** One more finding: `backend/test/contract/quick_order/cart-language.contract.test.ts`
+  (issue #1293) pinned a cart build `404` in two cases; they are rewritten in T011. Every other
+  hit is a `quote_request` build, a permission refusal, an `onBehalfOf` tenancy guard
+  (`customer-scoped-allowed-set-predicate.test.ts`, refused before any line) or a `200`, and
+  `pre-upgrade-outcomes.ts` records `200` for the cart build. T003: `carts`' bundle has
+  `errors.CART_PRODUCT_QUOTE_ONLY`, `…UNPRICED` and `…LINE_CAP_EXCEEDED`, and `_i18n`'s `core`
+  bundle has `errors.LINE_QUANTITY_EXCEEDED`; the on-behalf page's translator is scoped to
+  `quick_order`, so T032 adds the module's own keys.
 
 ---
 
@@ -45,7 +53,7 @@ ones ran.
 **Goal**: the response and preview shapes exist and are tested. The service returns `index` in the
 same push, so nothing goes red.
 
-- [ ] T005 [US1] **Test first.** Create `packages/contracts/src/quick-order.test.ts`. It must:
+- [x] T005 [US1] **Test first.** Create `packages/contracts/src/quick-order.test.ts`. It must:
   - parse one example of each `quickOrderBuildReportLineSchema` variant;
   - **reject** a `product_not_found` entry that carries `productName` (`.strict()`, FR-003);
   - reject `refused` without `code`, and reject a negative `index`;
@@ -56,7 +64,7 @@ same push, so nothing goes red.
     and rejects a `code` of 65 characters or one that is lower-case.
 
   Run it and see it fail (the schemas are missing).
-- [ ] T006 [US1] In `packages/contracts/src/quick-order.ts`:
+- [x] T006 [US1] In `packages/contracts/src/quick-order.ts`:
   - add `quickOrderBuildReportLineSchema` and `QuickOrderBuildReportLine`;
   - widen `quickOrderBuildResponseSchema.rejected`, and add `addedCount`;
   - widen `quickOrderPreviewNotAddedSchema` to the `below_minimum | refused` union, with the
@@ -64,7 +72,7 @@ same push, so nothing goes red.
 
   Use the text in `contracts/quick-order-build-api.md` §3 and `data-model.md` §2. Make sure the
   barrel exports the new names. T005 should now pass.
-- [ ] T007 [US1] Run `pnpm --filter @endora-commerce/contracts run build` and fix the type errors
+- [x] T007 [US1] Run `pnpm --filter @endora-commerce/contracts run build` and fix the type errors
   this exposes in consumers. Expected:
   - `quick-order-build-service.ts` `rejectionsOf` needs `index`. Add `index: outcome.index` only;
     the behaviour change is T011.
@@ -84,7 +92,7 @@ same push, so nothing goes red.
 
 ### Unit: the mapping (co-located)
 
-- [ ] T008 [US1] **Test first.** In
+- [x] T008 [US1] **Test first.** In
   `packages/modules/quick_order/src/backend/services/quick-order-build-service.test.ts`:
   - change the "one addItems batch with onLineError throw" expectation (`:84-99`) to `'report'`;
   - replace "lets a resolution failure propagate" (`:153-…`) with cases that:
@@ -103,7 +111,7 @@ same push, so nothing goes red.
       and that `createForCustomer` is called as before (FR-010).
 
   Run the tests and see (a), (b), (d) and (e) fail.
-- [ ] T009 [US1] In `quick-order-build-service.ts`:
+- [x] T009 [US1] In `quick-order-build-service.ts`:
   - switch `buildCart` to `onLineError: 'report'`;
   - replace `rejectionsOf` with `reportOf(items, outcomes)` as `plan.md` §Design describes, and
     return `addedCount`;

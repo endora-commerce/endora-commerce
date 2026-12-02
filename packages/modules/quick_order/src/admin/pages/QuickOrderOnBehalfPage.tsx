@@ -7,7 +7,7 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   adminQuickOrderBuild,
   adminQuickOrderImport,
-  type QuickOrderBuildRejectedLine,
+  type QuickOrderBuildReportLine,
   type QuickOrderBuildResponse,
   type QuickOrderImportResponse,
   type QuickOrderTarget,
@@ -29,7 +29,8 @@ export function rejectionReasonLabel(row: RejectedQuickOrderItem, t: Translate):
 }
 
 /** Feature 155 (FR-011 (b)) — one line a cart build left out, with product and minimum. */
-export function buildRejectionLabel(line: QuickOrderBuildRejectedLine, t: Translate): string {
+export function buildRejectionLabel(line: QuickOrderBuildReportLine, t: Translate): string {
+  if (line.reason !== 'below_minimum') return t('onBehalf.reason.product_not_found');
   const key =
     line.kind === 'pieces'
       ? 'onBehalf.build.rejectedPieces'

@@ -4,6 +4,7 @@ import {
   type CartBatchLineOutcome,
   type CartWritePort,
   type OrganizationPermissionPort,
+  type QuickOrderBuildReportLine,
   type QuickOrderBuildResponse,
   type QuickOrderTarget,
   type RfqCustomerPort,
@@ -53,8 +54,6 @@ export interface QuickOrderBuildOptions {
   languageTag?: string | undefined;
 }
 
-type QuickOrderBuildRejection = NonNullable<QuickOrderBuildResponse['rejected']>[number];
-
 /**
  * QuickOrderBuildService (feature 039, US1). Turns a confirmed set of
  * recognized lines into either a Cart (via {@link CartWritePort}) or a Quote
@@ -62,6 +61,11 @@ type QuickOrderBuildRejection = NonNullable<QuickOrderBuildResponse['rejected']>
  * rather than a parallel ordering path (FR-031). Pricing is owned by those
  * modules (the buyer's / organization's current price list), never the import
  * file (FR-007).
+ *
+ * A build to the basket adds every line it can and reports the others by their
+ * request `index` (feature 194): a line the buyer may not have reads exactly as
+ * an unknown id (`product_not_found`), and nothing about it is disclosed. A
+ * module that is off still refuses the whole request.
  */
 export class QuickOrderBuildService {
   constructor(
@@ -122,11 +126,22 @@ export class QuickOrderBuildService {
   }
 
   /**
-   * Feature 155 (FR-011 (b), R8, R12.2) — one batch: every line is resolved
-   * first (a line the buyer may not have answers the unknown id's 404 and
-   * nothing is added — threat F1), the batch is judged with the cart, and the
-   * lines that would leave their product below a minimum are not added and
-   * come back in `rejected[]`.
+   * Feature 155 (FR-011 (b), R8, R12.2), feature 194 (research R-1, R-2) — one
+   * batch in `'report'` mode: every line is resolved and judged with the cart,
+   * every line that passes is added, and every other line comes back in
+   * `rejected[]` by its request `index`:
+   *
+   * - `below_minimum` — adding it would leave its product below a minimum;
+   * - `product_not_found` — any 404 the basket gave: unknown, not visible to the
+   *   buyer, not in the channel's assortment, outside its publication window or
+   *   off in the request's language, all one answer (threat F1, Constitution XII);
+   * - `refused` — the line resolved and the basket would not write it, with the
+   *   API error code (quote-only, unpriced, the line cap, the line bound).
+   *
+   * A build that adds nothing still answers, with `addedCount: 0` (OQ-1 = A). No
+   * `catch` here: a `ModuleDisabledError` (`carts`, `catalog` or pricing off) and
+   * any non-API failure are thrown by `carts` itself and refuse the whole request
+   * (FR-008; research R-8).
    */
   private async buildCart(
     ctx: QuickOrderBuildContext,
@@ -146,7 +161,7 @@ export class QuickOrderBuildService {
         quantity: item.quantity,
       })),
       {
-        onLineError: 'throw',
+        onLineError: 'report',
         ...(options.language ? { language: options.language } : {}),
         // Issue #1293 — the lines are judged in the request's scope language,
         // as `POST /cart/items` judges them.
@@ -154,11 +169,13 @@ export class QuickOrderBuildService {
       },
     );
     const cartId = result.cart.id;
+    const rejected = reportOf(items, result.outcomes);
     return {
       target: 'cart',
       cartId,
       checkoutUrl: `/checkout?cartId=${cartId}`,
-      rejected: rejectionsOf(items, result.outcomes),
+      addedCount: items.length - rejected.length,
+      rejected,
     };
   }
 
@@ -204,26 +221,43 @@ export class QuickOrderBuildService {
   }
 }
 
-/** The `below_minimum` outcomes, mapped back to the request lines they came from. */
-function rejectionsOf(
+/**
+ * Feature 194 (research R-2) — every outcome that is not `added`, mapped back to
+ * the request line it came from, in request order. Each entry is built from the
+ * request line, never by spreading the outcome: a `failed` outcome's `message`
+ * and `details` are not copied, so a `product_not_found` entry carries the
+ * caller's own input and nothing else (FR-003), and a `refused` entry only adds
+ * the code.
+ */
+function reportOf(
   items: readonly QuickOrderBuildLineInput[],
   outcomes: readonly CartBatchLineOutcome[],
-): QuickOrderBuildRejection[] {
-  const rejected: QuickOrderBuildRejection[] = [];
+): QuickOrderBuildReportLine[] {
+  const report: QuickOrderBuildReportLine[] = [];
   for (const outcome of outcomes) {
-    if (outcome.status !== 'below_minimum') continue;
+    if (outcome.status === 'added') continue;
     const item = items[outcome.index];
     if (item === undefined) continue;
-    rejected.push({
+    const base = {
+      index: outcome.index,
       productId: item.productId,
       variantId: item.variantId ?? null,
       quantity: item.quantity,
-      productName: outcome.productName,
-      reason: 'below_minimum',
-      kind: outcome.kind,
-      minimum: outcome.minimum,
-      ...(outcome.packagingUnitName !== undefined ? { packagingUnitName: outcome.packagingUnitName } : {}),
-    });
+    };
+    if (outcome.status === 'below_minimum') {
+      report.push({
+        ...base,
+        productName: outcome.productName,
+        reason: 'below_minimum',
+        kind: outcome.kind,
+        minimum: outcome.minimum,
+        ...(outcome.packagingUnitName !== undefined ? { packagingUnitName: outcome.packagingUnitName } : {}),
+      });
+    } else if (outcome.error.status === 404) {
+      report.push({ ...base, reason: 'product_not_found' });
+    } else {
+      report.push({ ...base, reason: 'refused', code: outcome.error.code });
+    }
   }
-  return rejected;
+  return report.sort((a, b) => a.index - b.index);
 }
