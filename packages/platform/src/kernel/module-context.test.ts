@@ -24,6 +24,7 @@ import {
   DuplicateRegistrationError,
   ForeignDecorationError,
   ForeignRegistrationError,
+  GuardSeamDecorationError,
   type ModuleContext,
   type ModuleRegistrationSink,
 } from './module-context.js';
@@ -272,44 +273,64 @@ describe('ModuleContext — decoration is owner-scoped (issue #203)', () => {
     expect(container.resolve<string>('pricingService')).toBe('acme:core');
   });
 
-  it("lets a deployment's overlay module decorate a name no module owns", () => {
+  it("refuses a deployment's overlay module a guard seam, and lets it decorate any other name no module owns", () => {
     // The half of the exemption nothing asserted, and the load-bearing one
     // (D-156.4). The case above proves an overlay may wrap a *core module's*
     // registration, which is the act `ForeignDecorationError`'s doc argues
     // for. But `overlay` is a per-module boolean and the check is
     // name-unscoped, so the exemption also covers the root-registered set no
-    // module claimed — `commandBus`, `auditLogService`, `eventBus`,
-    // `emFactory` — which the same doc calls the highest-value targets in the
-    // platform. The doc said one thing and the code did another; D-156.11
-    // records the code as correct.
+    // module claimed. D-156.11 recorded that as correct, and it still is for
+    // every root-supplied name but four.
     //
-    // Pinned rather than left merely true. A deployment owns its instance and
-    // is not the stranger this guard defends against, so the exemption stays —
-    // and a later reader narrowing the condition to match the older prose
-    // should meet a red test carrying the reason, not a silent behaviour
-    // change. It is also the measurement behind D-156.4: because the flag
-    // reaches this set, it can never be the vehicle for granting an installed
-    // *package* decoration.
+    // 189 (D-296, narrowing D-156.4): the four guard seams — `commandBus`,
+    // `auditLogService`, `eventBus`, `emFactory` — are the exception. Their wrap
+    // was deprecated in 0.113.0 and is refused with `GuardSeamDecorationError`
+    // since 0.114.0, before anything is recorded, so the container keeps the
+    // root's own registration. Command middleware and command hooks are the
+    // declared replacements (`guardSeamReplacementFor`).
     //
-    // 189 (D-296, narrowing D-156.4): for the four guard seams this exemption is
-    // deprecated in 0.113.0 — it still composes and is warned, see the T070 block
-    // below — and refused from 0.114.0, when P3 flips this case. Every other
-    // root-supplied name keeps it.
+    // `redis` holds the other side: a deployment owns its instance and is not
+    // the stranger this guard defends against, so its overlay may still wrap a
+    // root-supplied name outside the four. A later reader widening the refusal
+    // to every unowned name should meet a red test carrying the reason. It is
+    // also the measurement behind D-156.4: because the flag reaches this set,
+    // it can never be the vehicle for granting an installed *package*
+    // decoration.
     const container = createRootContainer();
     const ownership = createRegistrationOwnership();
-    registerValues(container, { commandBus: { run: (): string => 'audited' } });
+    registerValues(container, {
+      commandBus: { run: (): string => 'audited' },
+      redis: { get: (): string => 'cached' },
+    });
 
-    // The discrimination: an ordinary module is refused the same name, so this
-    // asserts the exemption rather than the guard being absent.
+    // The discrimination: an ordinary module is refused both names with the
+    // foreign-owner error, so the overlay cases assert the exemption and its
+    // narrowing rather than the guard being absent.
     const core = contextsSharing(container, ownership, 'promotions').ctx;
     expect(() => core.di.decorate('commandBus', (inner) => inner)).toThrow(ForeignDecorationError);
+    expect(() => core.di.decorate('redis', (inner) => inner)).toThrow(ForeignDecorationError);
 
     const client = contextsSharing(container, ownership, 'acme_audit', { overlay: true }).ctx;
-    client.di.decorate<{ run: () => string }>('commandBus', (inner) => ({
-      run: () => `acme:${inner.run()}`,
-    }));
+    let thrown: unknown;
+    try {
+      client.di.decorate<{ run: () => string }>('commandBus', (inner) => ({
+        run: () => `acme:${inner.run()}`,
+      }));
+    } catch (err) {
+      thrown = err;
+    }
 
-    expect(container.resolve<{ run: () => string }>('commandBus').run()).toBe('acme:audited');
+    expect(thrown).toBeInstanceOf(GuardSeamDecorationError);
+    expect((thrown as GuardSeamDecorationError).registrationName).toBe('commandBus');
+    expect((thrown as GuardSeamDecorationError).moduleId).toBe('acme_audit');
+    expect((thrown as Error).message).toContain(guardSeamReplacementFor('commandBus'));
+    // Left unwrapped: the refusal comes before the inner resolver is parked.
+    expect(container.resolve<{ run: () => string }>('commandBus').run()).toBe('audited');
+
+    client.di.decorate<{ get: () => string }>('redis', (inner) => ({
+      get: () => `acme:${inner.get()}`,
+    }));
+    expect(container.resolve<{ get: () => string }>('redis').get()).toBe('acme:cached');
   });
 });
 
@@ -677,13 +698,15 @@ describe('ModuleContext.commandMiddleware (189 T015, FR-002)', () => {
 });
 
 /**
- * 189 T070 (FR-050, FR-053) — the deprecation at the context, where `decorate` applies at once.
+ * 189 T070, flipped by T080 (FR-052, FR-053) — the refusal at the context, where `decorate`
+ * applies at once.
  *
- * D-296 narrows D-156.4 for the four guard seams only: an overlay's wrap of one still applies in
- * 0.113.0 and is warned once per (module, name) with the `guardSeamReplacementFor` text; a wrap of
- * any other root-supplied name, or of a module's registration, is unchanged and silent.
+ * D-296 narrows D-156.4 for the four guard seams only: since 0.114.0 an overlay's wrap of one is
+ * refused with `GuardSeamDecorationError` before anything is recorded, naming the
+ * `guardSeamReplacementFor` text, and the container keeps the root's registration. A wrap of any
+ * other root-supplied name, or of a module's registration, is unchanged and silent.
  */
-describe('ModuleContext — guard-seam decoration is deprecated (189 T070)', () => {
+describe('ModuleContext — an overlay may not decorate a guard seam (189 T080)', () => {
   function overlayContext(options: {
     container: ReturnType<typeof createRootContainer>;
     ownership: ReturnType<typeof createRegistrationOwnership>;
@@ -724,28 +747,40 @@ describe('ModuleContext — guard-seam decoration is deprecated (189 T070)', () 
     return { container, ownership: createRegistrationOwnership(), decorations: createDecorationLedger() };
   }
 
-  it.each(GUARD_SEAM_REGISTRATIONS)('keeps an overlay wrap of %s and warns once, naming the replacement', (name) => {
-    const shared = fixture();
-    const warn = vi.fn();
-    const client = overlayContext({ ...shared, moduleId: 'acme_audit', overlay: true, warn });
+  it.each(GUARD_SEAM_REGISTRATIONS)(
+    'refuses an overlay wrap of %s, naming the replacement and leaving the container unwrapped',
+    (name) => {
+      const shared = fixture();
+      const warn = vi.fn();
+      const client = overlayContext({ ...shared, moduleId: 'acme_audit', overlay: true, warn });
 
-    client.di.decorate<string>(name, (inner) => `acme:${inner}`);
-    client.di.decorate<string>(name, (inner) => `again:${inner}`);
+      let thrown: unknown;
+      try {
+        client.di.decorate<string>(name, (inner) => `acme:${inner}`);
+      } catch (err) {
+        thrown = err;
+      }
 
-    expect(shared.container.resolve<string>(name)).toMatch(/^again:acme:/);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      {
-        overlay: 'acme_audit',
-        registration: name,
-        replacement: guardSeamReplacementFor(name),
-        refusedFrom: '0.114.0',
-        ruling: 'D-296',
-      },
-      'kernel.decoration.deprecated',
-    );
-    expect(shared.decorations.entries.map((entry) => entry.deprecated)).toEqual([true, true]);
-  });
+      expect(thrown).toBeInstanceOf(GuardSeamDecorationError);
+      expect(thrown).toMatchObject({ registrationName: name, moduleId: 'acme_audit' });
+      const message = (thrown as Error).message;
+      expect(message).toContain("overlay module 'acme_audit' cannot decorate");
+      expect(message).toContain(`'${name}'`);
+      expect(message).toContain('D-296');
+      expect(message).toContain(guardSeamReplacementFor(name));
+      expect(message).toContain('docs/docs/architecture/customisation-ladder.md');
+      // Thrown before anything is recorded or registered: no ledger entry, no
+      // parked inner resolver, the root's own value, and no deprecation warning.
+      expect(shared.decorations.entries).toEqual([]);
+      expect(shared.container.resolve<string>(name)).toBe(
+        { commandBus: 'bus', auditLogService: 'audit', eventBus: 'events', emFactory: 'em' }[name],
+      );
+      expect(Object.keys(shared.container.registrations).some((key) => key.includes('$undecorated$'))).toBe(
+        false,
+      );
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps an overlay wrap of `redis` silent and unflagged', () => {
     const shared = fixture();
