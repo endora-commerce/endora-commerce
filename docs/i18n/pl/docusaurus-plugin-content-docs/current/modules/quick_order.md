@@ -98,8 +98,8 @@ innym, dla obu celów, tak samo dla kupującego i operatora.
   pusty koszyk. Przed wersją 0.114.0 niedostępna pozycja odrzucała całe budowanie z kodem
   `404 PRODUCT_NOT_FOUND`, a pozycja sprzedawana na zapytanie lub bez ceny odpowiadała swoim `422`
   dopiero po dodaniu wcześniejszych pozycji. Gdy wyłączony jest moduł, od którego zależy budowanie
-  (`carts`, `catalog`, wyceny), całe żądanie nadal jest odrzucane, a żadna pozycja nie jest
-  zgłaszana ani dodawana. Przyczyny są tokenami maszynowymi: sklep i panel administracyjny
+  (`carts`, `catalog`, wyceny), całe żądanie nadal jest odrzucane z kodem `503 MODULE_DISABLED` i
+  żadna pozycja nie jest zgłaszana. Przyczyny są tokenami maszynowymi: sklep i panel administracyjny
   opisują je słowami.
 - Cel `quote_request` to jedno zapytanie ofertowe, nie partia: budowanie kupującego jest odrzucane
   poniżej minimum jak każde zapytanie ofertowe klienta, a budowanie operatora jest zapisywane z

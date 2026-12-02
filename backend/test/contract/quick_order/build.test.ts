@@ -493,12 +493,10 @@ describe('Quick-order Excel import + build', () => {
      * request, never per line. `carts` declares itself `nonDeactivatable`, so the platform axis is
      * the one driven; `withModuleOff` asserts the flip took and restores it.
      *
-     * The operator's build reaches the seam (it is judged by operator permissions only), so it
-     * pins the `503 MODULE_DISABLED`. The buyer's build is judged by `carts.create` first, and with
-     * `carts` off that permission is not grantable: measured 2026-12-02, it answers
-     * `403 ORGANIZATION_PERMISSION_REQUIRED` before any line is looked at. That order predates
-     * feature 194; this case holds only what FR-008 requires of it — refused whole, no report,
-     * nothing added — and the status is reported to the owner rather than pinned here.
+     * Both builds answer `503 MODULE_DISABLED` (Constitution XVII). The buyer's is judged by
+     * `carts.create`, a permission that does not exist while `carts` is off, so the target
+     * module's presence is decided first — before the permission — or a switched-off module would
+     * read as a missing permission (`403`).
      */
     it('US4 #2 — carts unavailable: the whole request is refused, no report, the basket unchanged', async () => {
       const items = [
@@ -523,7 +521,9 @@ describe('Quick-order Excel import + build', () => {
         expect(operator.body).not.toContain('product_not_found');
 
         const buyer = await build(items);
-        expect(buyer.statusCode, buyer.body).toBeGreaterThanOrEqual(400);
+        expect(buyer.statusCode, buyer.body).toBe(503);
+        expect((buyer.json() as ErrorBody).error.code).toBe(ERROR_CODES.MODULE_DISABLED);
+        expect((buyer.json() as ErrorBody).error.details).toMatchObject({ module: 'carts' });
         expect(buyer.body).not.toContain('rejected');
         expect(buyer.body).not.toContain('product_not_found');
       });
@@ -532,6 +532,30 @@ describe('Quick-order Excel import + build', () => {
       const on = await build(items);
       expect(on.statusCode, on.body).toBe(200);
       expect((on.json() as BuildBody).data.addedCount).toBe(1);
+    });
+
+    /**
+     * Feature 194 FR-008, the quote target — `quote_requests` switched off by the operator: the
+     * buyer's build to a quote request answers `503 MODULE_DISABLED` naming the module, not the
+     * `403` a missing `quote_requests.create` permission would give.
+     */
+    it('FR-008 — quote_requests deactivated: the buyer build to a quote request answers 503 MODULE_DISABLED', async () => {
+      const quoteBuild = () =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/quick-order/build',
+          cookies: COOKIE,
+          payload: { target: 'quote_request', items: [{ productId: D.id, quantity: 1 }] },
+        });
+      await withModuleOff('quote_requests', 'deactivated', async () => {
+        const res = await quoteBuild();
+        expect(res.statusCode, res.body).toBe(503);
+        expect((res.json() as ErrorBody).error.code).toBe(ERROR_CODES.MODULE_DISABLED);
+        expect((res.json() as ErrorBody).error.details).toMatchObject({ module: 'quote_requests' });
+      });
+      // Positive control: the module back on, the same request builds.
+      const on = await quoteBuild();
+      expect(on.statusCode, on.body).toBe(200);
     });
 
     it('US4 #17 — 201 items refused 422 too_many_items, nothing added', async () => {

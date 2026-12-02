@@ -223,8 +223,8 @@ read *Could not be added*.
 1. **Given** `quick_order` is off, **Then** both build routes answer as they do today: not
    registered, as in `backend/test/integration/quick_order/off-state.test.ts`.
 2. **Given** `carts`, `catalog` or the pricing engine is off, **When** a basket build runs, **Then**
-   the whole request answers `503 MODULE_DISABLED`, as it does today. No line is reported, and no
-   line is added.
+   the whole request answers `503 MODULE_DISABLED`, on the buyer's route and the operator's alike.
+   No line is reported, and no line is added.
 
 ### Edge Cases
 
@@ -278,7 +278,10 @@ read *Could not be added*.
   minimum.
 - **FR-008**: A module that is off or unavailable (`carts`, `catalog`, pricing) MUST still refuse
   the whole request with `503 MODULE_DISABLED`. It MUST NOT be reported per line, and no line may be
-  added (Principle XVII; module-composition item 7).
+  added (Principle XVII; module-composition item 7). The target's owning module (`carts` for a
+  basket build, `quote_requests` for a quote request) is decided first, before the buyer's create
+  permission: that permission belongs to the owning module and does not exist while it is off, so
+  judging it first would answer a switched-off module as `403 ORGANIZATION_PERMISSION_REQUIRED`.
 - **FR-009**: The checks that run before any line (permission, the 200-item limit, an empty list)
   MUST answer as they do today.
 - **FR-010**: Only basket builds change. A build to `quote_request` MUST behave as today: one

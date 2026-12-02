@@ -110,8 +110,8 @@ before anything else, for both targets and for buyer and operator alike.
   0.114.0 an unavailable line refused the whole build with
   `404 PRODUCT_NOT_FOUND`, and a quote-only or unpriced line answered its `422`
   after the earlier lines had been added. A module the build depends on being
-  switched off (`carts`, `catalog`, pricing) still refuses the whole request,
-  and no line is reported or added. The reasons are machine
+  switched off (`carts`, `catalog`, pricing) still refuses the whole request
+  with `503 MODULE_DISABLED`, and no line is reported. The reasons are machine
   tokens: the storefront and the Admin UI word them.
 - Target `quote_request` is one quote request, not a batch: a buyer's build is
   refused below a minimum like any customer quote request, an operator's build

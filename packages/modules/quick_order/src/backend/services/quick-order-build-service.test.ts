@@ -54,7 +54,11 @@ function permissionsHolding(held: readonly string[]): OrganizationPermissionPort
 
 const HOLDS_BOTH = ['carts.create', 'quote_requests.create'];
 
-function doubles(outcomes: CartBatchLineOutcome[] = [], permissions = permissionsHolding(HOLDS_BOTH)) {
+function doubles(
+  outcomes: CartBatchLineOutcome[] = [],
+  permissions = permissionsHolding(HOLDS_BOTH),
+  absent: readonly string[] = [],
+) {
   const addItems = vi.fn(async () => ({
     cart: { id: 'cart-1' },
     items: [],
@@ -67,7 +71,8 @@ function doubles(outcomes: CartBatchLineOutcome[] = [], permissions = permission
   const createForCustomer = vi.fn(async () => ({ id: 'rfq-1', businessId: 'RFQ-1' }));
   const cart = { addItems, addItem, getOrCreateForCustomer } as unknown as CartWritePort;
   const rfq = { createForCustomer } as unknown as RfqCustomerPort;
-  return { service: new QuickOrderBuildService(cart, rfq, permissions), permissions, addItems, addItem, getOrCreateForCustomer, createForCustomer };
+  return { service: new QuickOrderBuildService(cart, rfq, permissions, (id) => !absent.includes(id)),
+    permissions, addItems, addItem, getOrCreateForCustomer, createForCustomer };
 }
 
 const ITEMS: QuickOrderBuildLineInput[] = [
@@ -433,4 +438,40 @@ describe('QuickOrderBuildService — organization permissions', () => {
       expect(addItems.mock.calls.length + createForCustomer.mock.calls.length).toBe(1);
     },
   );
+});
+
+describe('QuickOrderBuildService — the target module switched off (feature 194, FR-008)', () => {
+  it.each([
+    ['cart', 'carts', undefined],
+    ['quote_request', 'quote_requests', undefined],
+    ['cart', 'carts', 'operator'],
+    ['quote_request', 'quote_requests', 'operator'],
+  ] as const)(
+    'answers a build of %s with %s off 503 MODULE_DISABLED, before the permission and any port call (actor %s)',
+    async (target, owner, actor) => {
+      const { service, permissions, addItems, createForCustomer } = doubles([], permissionsHolding([]), [owner]);
+      const error = await service
+        .build(BUYER, { target, items: ITEMS }, actor ? { actor } : {})
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ModuleDisabledError);
+      expect(error).toMatchObject({
+        statusCode: 503,
+        code: ERROR_CODES.MODULE_DISABLED,
+        details: { module: owner },
+      });
+      expect(permissions.assert).not.toHaveBeenCalled();
+      expect(addItems).not.toHaveBeenCalled();
+      expect(createForCustomer).not.toHaveBeenCalled();
+    },
+  );
+
+  it('asks only about the target’s owner: quote_requests off does not refuse a build to the cart', async () => {
+    const { service, addItems } = doubles(
+      [{ index: 0, status: 'added' }, { index: 1, status: 'added' }],
+      permissionsHolding(HOLDS_BOTH),
+      ['quote_requests'],
+    );
+    await expect(service.build(BUYER, { target: 'cart', items: ITEMS })).resolves.toMatchObject({ addedCount: 2 });
+    expect(addItems).toHaveBeenCalledTimes(1);
+  });
 });

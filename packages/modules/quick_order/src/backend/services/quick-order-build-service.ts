@@ -10,6 +10,16 @@ import {
   type RfqCustomerPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { ModuleDisabledError, effectiveState } from '@endora-commerce/platform/kernel';
+
+/**
+ * The module that owns each build target. Its presence is decided before
+ * anything else about the request (FR-008, Constitution XVII).
+ */
+const TARGET_OWNER: Record<QuickOrderTarget, string> = {
+  cart: 'carts',
+  quote_request: 'quote_requests',
+};
 
 /**
  * Context for a quick-order build. `organizationId` may be null for a no-org
@@ -65,7 +75,7 @@ export interface QuickOrderBuildOptions {
  * A build to the basket adds every line it can and reports the others by their
  * request `index` (feature 194): a line the buyer may not have reads exactly as
  * an unknown id (`product_not_found`), and nothing about it is disclosed. A
- * module that is off still refuses the whole request.
+ * module that is off refuses the whole request with `503 MODULE_DISABLED`.
  */
 export class QuickOrderBuildService {
   constructor(
@@ -76,6 +86,12 @@ export class QuickOrderBuildService {
      * port, resolved lazily by the composition and never captured.
      */
     private readonly permissions: OrganizationPermissionPort,
+    /**
+     * Feature 194 (FR-008) — the target module's effective presence. The
+     * platform's own answer by default; a seam only so a unit test can say it.
+     */
+    private readonly isPresent: (moduleId: string) => boolean = (moduleId) =>
+      effectiveState.isPresent(moduleId),
   ) {}
 
   async build(
@@ -83,10 +99,20 @@ export class QuickOrderBuildService {
     input: { target: QuickOrderTarget; items: QuickOrderBuildLineInput[] },
     options: QuickOrderBuildOptions = {},
   ): Promise<QuickOrderBuildResponse> {
+    // Feature 194 (FR-008, Constitution XVII) — the target module's presence is
+    // decided first, for the buyer and the operator alike. The buyer's create
+    // permission below belongs to that module and does not exist while it is
+    // off, so asking it first would answer a switched-off module as a missing
+    // permission (`403`). This is the same question, and the same error, the
+    // target's port gate answers when it is resolved; asking it here only moves
+    // it ahead of the permission.
+    const owner = TARGET_OWNER[input.target];
+    if (!this.isPresent(owner)) throw new ModuleDisabledError(owner);
+
     // `specs/170-organization-roles/` (FR-030, FR-040; `contracts/storefront-api.md`
     // §5) — a buyer's build needs the target's create permission. The target
     // is in the body, so no route guard can name the code; it is judged here,
-    // first, before the request is looked at any further. The operator's
+    // right after presence, before the request is looked at any further. The operator's
     // on-behalf build is gated by operator permissions only (research R-26):
     // what it produces is judged when the member acts on it.
     if (options.actor !== 'operator') {

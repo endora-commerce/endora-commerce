@@ -174,15 +174,15 @@ was built once from the pre-T009 service: 13 of the 27 cases in `build.test.ts`,
 `cart-language.contract.test.ts` and `admin-build.test.ts` failed on the old `404`, the old
 `422` and the missing `index`/`addedCount`, then passed on the new build.
 
-**Finding from T012 (reported to the owner, not changed here).** With `carts` off on the platform
-axis (it is `nonDeactivatable`), the **buyer's** build answers `403 ORGANIZATION_PERMISSION_REQUIRED`,
-not `503 MODULE_DISABLED`: `QuickOrderBuildService.build` judges `carts.create` before anything else,
-and with `carts` off that code is not grantable. This order predates feature 194, so the spec's
-"`503`, as it does today" (US4 #2, FR-008) does not describe the buyer route. The **operator's**
-build, judged by operator permissions only, reaches the seam and answers `503`. The contract case pins
-the `503` on the operator route and, on the buyer route, only what FR-008 requires: refused whole,
-no report, nothing added. Whether a buyer should read `503` here is an owner question about the
-permission port's fail-closed answer for a module that is off.
+**Finding from T012, fixed in review (PR #2148).** With `carts` off on the platform axis (it is
+`nonDeactivatable`), the **buyer's** build answered `403 ORGANIZATION_PERMISSION_REQUIRED`, not
+`503 MODULE_DISABLED`: `QuickOrderBuildService.build` judged `carts.create` before anything else, and
+with `carts` off that code is not grantable. The service now decides the target's owning module
+(`carts` or `quote_requests`) first, through the platform's `effectiveState` and
+`ModuleDisabledError`, for the buyer and the operator alike (FR-008). `build.test.ts` pins `503`
+on both routes with `carts` off, and on the buyer's quote build with `quote_requests` deactivated;
+both cases failed on `403` before the change. The service's unit tests cover the order (presence
+before the permission and before any port call).
 
 **Review checkpoint A (backend).** The contract shape matches `contracts/quick-order-build-api.md`.
 No `carts` diff. The F1 tests are rewritten, not deleted.
