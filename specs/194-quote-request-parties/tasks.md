@@ -1,0 +1,522 @@
+# Tasks: Quote request parties — payer, branch and contact, and the document currency
+
+**Input**: `specs/194-quote-request-parties/`:
+- `spec.md`
+- `plan.md`
+- `research.md` (R-n)
+- `data-model.md`
+- `contracts/payer-candidates.md`
+- `contracts/admin-api.md`
+
+**Measured against**: `origin/master` `033367d36a`.
+
+**Tests are required** (Constitution III, NN). Every phase lists its failing tests first and
+ends with a **Verification** line naming them.
+
+**Test budget** (`specs/conventions/backend-test-suite.md`):
+- run only the files named in each Verification line;
+- `pnpm run build:packages` once after a package edit;
+- contract and integration files run locally against `pnpm run dev:infra:test` (D-198: pull
+  requests do not run them), one path at a time, and the builder reports which ran.
+
+**Gate**: spike T003 must be done before Phase 7.
+
+## Format: `[ID] [P?] [Stream] Description`
+
+- **[P]**: can run in parallel (different files, no dependency on an unfinished task).
+- **Stream**: `PA` backend, `PB` admin UI, `PC` storefront.
+
+## Path conventions
+
+| Shorthand | Path |
+|---|---|
+| `QR/` | `packages/modules/quote_requests/` |
+| `RP/` | `packages/modules/related_payers/` |
+| `ORG/` | `packages/modules/organizations/` |
+| `ORD/` | `packages/modules/orders/` |
+| `CT/` | `packages/contracts/src/` |
+| `BT/` | `backend/test/` |
+| `SF/` | `storefront/` |
+| `CORE_I18N` | `packages/modules/_i18n/i18n/{en,pl}.json` (history labels the quote screens read) |
+
+## Streams and file ownership
+
+| Stream | Owns | Starts |
+|---|---|---|
+| **PA** backend | `CT/**`, `QR/src/backend/**`, `QR/src/migrations/**`, `QR/src/manifest.ts`, `RP/src/**`, `ORG/src/**`, `ORD/src/**`, `BT/**`, `QR/docs/**`, `docs/docs/upgrading-an-instance/**`, `specs/192-quote-request-draft-share/spec.md` (one line), `.changeset/**` | now |
+| **PB** admin UI | `QR/src/admin/**`, `admin/test/modules/quote_requests/**` | when Phase 2 (contracts) is committed |
+| **PC** storefront | `SF/**` | when Phase 2 is committed |
+
+**Shared files**: `QR/i18n/{en,pl}.json` and `CORE_I18N`.
+- PA adds the error-code sentences (T007) and history labels (T036).
+- PB adds UI keys only (T048), in its own commits, and rebases onto PA before checkpoint B.
+- 192 kept one stream for this reason. Here the bundles are the only overlap, and the key sets
+  are disjoint.
+
+---
+
+## Phase 1 — Setup and gates (PA)
+
+- [ ] T001 [PA] Worktree. Already done: `~/dev/endora/wt-quote-request-parties`, branch
+  `feat/194-quote-request-parties` off `origin/master` `033367d36a`, number 194 checked free,
+  `scripts/setup-worktree.sh` run.
+  - Left for the builder: run `pnpm run build:packages`.
+  - Re-run the drift command of research R-14 and record the result in research R-14. Rebase if
+    it prints anything.
+- [ ] T002 [P] [PA] Add the dated amendment line under FR-027 in
+  `specs/192-quote-request-draft-share/spec.md` (contracts/admin-api.md §12; spec § *Amendment of
+  192*).
+- [ ] T003 [PA] **Throwaway spike** for FR-009b (P2 = A, fallback B) and FR-009a's roll-up
+  exception. It must not stay in the tree: delete it before the next commit. Answer two
+  questions:
+  1. With `carts` `replaceItemsForCustomer` owner
+     `{ customerAccountId: <root account with roll-up>, organizationId: <branch> }`, is a basket
+     created? Can `orders` place it (`#vouchedQuoteRequestSource`, tenant filter, payment,
+     credit)?
+  2. Can a roll-up root login open a branch quote's detail today (`findVisibleForCustomer` runs
+     its Organization check before `#seesOrganization`)?
+
+  Record both answers, and which FR-009b branch is built, in research R-05.
+
+**Verification**:
+- `pnpm run build:packages` is green;
+- the drift log and the spike answers are in research R-05 and R-14;
+- `git status` shows no spike file.
+
+---
+
+## Phase 2 — Contracts (PA): Zod first
+
+- [ ] T004 [PA] Tests first in `CT/quote-requests.test.ts` and `CT/quote-request-admin-list.test.ts`,
+  then the changes in `CT/quote-requests.ts`:
+  - `payerOrganizationId` on `adminCreateQuoteRequestSchema`;
+  - the `QuoteRequestCommandPort.create` doc for the optional payer and the empty-payer case
+    (contract §3a);
+  - `adminChangeQuoteRequestPartiesSchema` (strict, at least one key);
+  - candidates query and response;
+  - branch-search query and response;
+  - `parties` and `currency` on `quoteRequestSchema`, with `deleted` on Organizations and
+    `status` on the contact;
+  - summary fields `payerOrganizationId`, `payerName`, `contactDisplayName`;
+  - list filters `payerOrganizationId`, `customerAccountId`, `currency`;
+  - `QuoteRequestRecord` fields `payerOrganizationId`, `payerFixedAt`, `currency`;
+  - event and history kinds `parties-changed`, `parties-filled`.
+
+  Old replies must still parse.
+- [ ] T005 [P] [PA] `CT/related-payers.ts`: `LinkedPayer` and `RelatedPayerLinkReadPort`
+  (contracts/payer-candidates.md §1), with a type test.
+- [ ] T006 [P] [PA] `CT/organizations.ts`: `OrganizationDetailsPort.listTree` (contract §11),
+  with a type test.
+- [ ] T007 [PA] Error codes (contract §10) in `CT/errors.ts`:
+  - `RFQ_PAYER_REQUIRED`, `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PARTY_CHANGE_NOT_ALLOWED`,
+    `RFQ_CHANNEL_MISMATCH`, `ORDER_CURRENCY_MISMATCH`;
+  - `RFQ_SHARE_CUSTOMER_UNAVAILABLE` gains token `no_rollup`;
+  - `RFQ_PARTY_CHANGE_NOT_ALLOWED` tokens are `status`, `shared`, `payer_fixed`, `channel`,
+    `head_office_contact`.
+
+  Also: `MINTED_ERROR_CODES` in `BT/fixtures/error-code-routing/reference-ledgers.ts`; the
+  `errorCodes` of the `QR/` and `ORD/` manifests; `errors.<CODE>` sentences in `QR/i18n` and
+  `ORD/i18n` (en, pl).
+- [ ] T008 [PA] Changeset for `@endora-commerce/contracts` (minor, additive). Contracts
+  typecheck and tests.
+
+**Verification**:
+- `pnpm --filter @endora-commerce/contracts exec vitest run src/quote-requests.test.ts src/quote-request-admin-list.test.ts`
+  plus the new type tests;
+- contracts typecheck;
+- the error-code routing tests under `BT/unit/` that read `reference-ledgers.ts`.
+
+---
+
+## Phase 3 — Data (PA)
+
+- [ ] T009 [PA] Migration `QR/src/migrations/<stamp>_quote_requests_quote_request_parties.ts`,
+  scaffolded with `pnpm --filter backend run migration:new` (data-model §3).
+  - It copies `organization_id`'s FK treatment onto `payer_organization_id`, adds the index,
+    backfills `currency`, sets `payer_fixed_at` by the shared-only rule, widens the event check,
+    and has a `down()`.
+  - Test first: `BT/integration/quote_requests/parties-migration.test.ts`. Fixtures:
+    - a quote with lines;
+    - one with no lines on a channel;
+    - one with a null channel;
+    - a shared operator quote;
+    - an **unshared operator draft** (stays open);
+    - a **customer request edited only by the customer** (stays open);
+    - an answered customer request.
+- [ ] T010 [PA] Entities: `QR/src/backend/entities/quote-request.entity.ts` (three properties)
+  and `quote-request-event.entity.ts` (two types). Then `composer:generate`,
+  `manifests:generate` and `pnpm install --lockfile-only`.
+- [ ] T011 [P] [PA] `QR/src/backend/merge/organization-merge-participant.ts` reassigns
+  `payer_organization_id` (FR-015), with a co-located test.
+- [ ] T012 [P] [PA] `QR/src/backend/services/quote-request-read-port.ts`: record fields, with a
+  test.
+
+**Verification**:
+- `pnpm --filter backend exec vitest run test/integration/quote_requests/parties-migration.test.ts`;
+- the co-located merge and read-port tests;
+- `pnpm --filter backend exec vitest run test/unit/db/fk-dependency-drift.test.ts test/unit/db/module-graph.test.ts`.
+
+---
+
+## Phase 4 — Pure rules (PA)
+
+- [ ] T013 [P] [PA] `QR/src/backend/services/payer-candidates.ts` + `.test.ts`, test first.
+  Cases:
+  - no tree, no link → self only (US1-2);
+  - branch under a root → preset root, self as the alternative (US1-1);
+  - one link → preset is the link (US1-3);
+  - two links → no preset (US1-3a);
+  - a root that is also the linked payer → listed once;
+  - the root as buyer → self;
+  - head office → region → branch: the region is never listed (US1-31, PQ-1);
+  - `linked: []`, the related-payers-absent case → root and self (FR-014).
+- [ ] T014 [P] [PA] `QR/src/backend/services/recipient-eligibility.ts` + test. Cases:
+  - a live branch member → eligible;
+  - a root member with roll-up → eligible;
+  - a root member without roll-up → `no_rollup`;
+  - an account that left the root → `not_member` (R3-R2);
+  - deleted or anonymised → `inactive`;
+  - blocked → `blocked`;
+  - another branch → `not_member`;
+  - an intermediate Organization's roll-up account → `not_member` (PQ-1).
+- [ ] T015 [P] [PA] `QR/src/backend/services/party-rules.ts` + test (data-model I-1 – I-6;
+  research R-03, R-06). Cases:
+  - an unshared draft's payer may change only when stale;
+  - an open shared request: any candidate;
+  - fixed: no change;
+  - a null payer: one fill, in any status;
+  - a branch change only while unshared, within the payer and on the channel;
+  - a contact change only in `Pending` / `Created from admin` (US1-24: `Approved` is refused);
+  - draft contact: any FR-004 account; shared contact: eligible only.
+- [ ] T016 [PA] `customerUnavailability` in `QR/src/backend/services/operator-quote-sharing.ts`
+  delegates to `recipientEligibility`. The existing tests stay green, and `no_rollup` is added.
+
+**Verification**: `pnpm --filter @endora-commerce/mod-quote-requests exec vitest run src/backend/services/payer-candidates.test.ts src/backend/services/recipient-eligibility.test.ts src/backend/services/party-rules.test.ts src/backend/services/operator-quote-sharing.test.ts`.
+
+---
+
+## Phase 5 — Ports and wiring (PA)
+
+- [ ] T017 [PA] `RP/src/backend/services/link-read-port.ts` + test: `linkedPayers` on top of
+  `evaluateLinkUsability`, under system scope, without the person permission. Register it in
+  `RP/src/backend/index.ts` and declare it in `RP/src/manifest.ts`. Cases:
+  - revoked, inactive, or outside the window → excluded;
+  - payer blocked or personal → excluded;
+  - no allowed live billing address → excluded;
+  - a one-address scope → exactly that id;
+  - channel disabled → `[]`;
+  - `salesChannelId: null` → judged on the default channel.
+- [ ] T018 [P] [PA] `ORG/src/backend/…`: `listTree` on `organizationDetailsPort`, next to the
+  subtree route's service, with a co-located test. Cases: pre-order, root included, `limit`
+  honoured, deleted Organizations excluded.
+- [ ] T019 [PA] `QR/src/manifest.ts`:
+  - the `nonBindingDependencies` edge `relatedPayerLinkReadPort`, `degrades-without`
+    (contracts/payer-candidates.md §3);
+  - `addresses` in `dependencies`;
+  - `lazyPort` resolution behind `effectiveState.isPresent('related_payers')` in
+    `QR/src/backend/index.ts`.
+- [ ] T020 [PA] `QR/src/backend/services/party-candidates-service.ts` + test, with port doubles.
+  - It composes the root (from path), the linked payers, addresses (FR-006 rule) and contacts of
+    the branch and the root, with eligibility.
+  - Out-of-scope Organizations are read under system scope, and only the contract's fields are
+    returned (PQ-3).
+  - It covers "related_payers absent → root and self" (FR-014).
+- [ ] T021 [PA] Routes in `QR/src/backend/routes.admin.ts`:
+  - `GET …/party-candidates` (contract §2);
+  - `GET …/branch-search` (contract §2a), with `QR/src/backend/services/branch-search.ts`.
+
+  Contract tests in `BT/contract/quote_requests/party-candidates.test.ts` and
+  `BT/contract/quote_requests/branch-search.test.ts`:
+  - a scoped representative sees out-of-scope candidates, but `GET /admin/organizations/:rootId`
+    still answers 403/404 (US1-30);
+  - a search by the head office's tax ID finds only the reachable branches (FR-003);
+  - off-state → 503.
+
+**Verification**:
+- `pnpm --filter @endora-commerce/mod-related-payers exec vitest run src/backend/services/link-read-port.test.ts`;
+- the `ORG/` `listTree` test;
+- `pnpm --filter @endora-commerce/mod-quote-requests exec vitest run src/backend/services/party-candidates-service.test.ts`;
+- `pnpm --filter backend exec vitest run test/contract/quote_requests/party-candidates.test.ts test/contract/quote_requests/branch-search.test.ts`.
+
+---
+
+## Phase 6 — Creation, share, first response (PA): FR-001, FR-004, FR-004b, FR-011, FR-012, FR-016
+
+- [ ] T022 [PA] Test first: `BT/integration/quote_requests/parties-create.test.ts`.
+  - Admin create:
+    - the preset is applied;
+    - a named payer is validated;
+    - several links and no payer → `RFQ_PAYER_REQUIRED`;
+    - a head-office contact is accepted;
+    - an intermediate account or another branch → 404;
+    - the currency is stored.
+  - Customer submit, resubmit (US1-25: preset anew), and both *Clone to quote* routes:
+    contact = submitter or owner; payer = preset, or null with several links (US1-13, US1-14,
+    US1-18).
+  - A tree move after create changes nothing (US1-9).
+
+  Implement in `quote-request-admin-commands.ts` (`makeCreateOnBehalfCommand`) and
+  `rfq-service.ts` (`createForCustomer`). First verify that each route reaches
+  `createForCustomer`.
+- [ ] T023 [PA] `quoteRequestCommandPort.create` (`QR/src/backend/services/quote-request-command-port.ts`),
+  FR-016 / PQ-2: the optional payer is validated; several links with none named → a draft with
+  an empty payer and no refusal; the caller kind is passed through `AggregateCommandOptions`.
+  Test: `BT/integration/quote_requests/command-port-parties.test.ts` (US1-29). It also checks
+  that a share is then refused until the payer is picked.
+- [ ] T024 [PA] Share (`QR/src/backend/commands/share-command.ts`):
+  - the payer is required and must be a candidate (`RFQ_PAYER_REQUIRED` / `RFQ_PAYER_NOT_CANDIDATE`
+    token `stale`);
+  - `recipientEligibility` runs;
+  - the payer is frozen;
+  - *Create and share* keeps the draft and shows the refusal (spec edge case).
+
+  Extend `BT/integration/quote_requests/share*.test.ts` for US1-5a, 5b, 12, and US1-27
+  (related_payers off).
+- [ ] T025 [PA] First response: the first operator `modify` or `approve` on a shared, open row
+  runs the payer check and freezes the payer. A later response does not check again (R3-R4).
+  Test `BT/integration/quote_requests/first-response-payer.test.ts` (US1-13, 16, 18).
+- [ ] T026 [P] [PA] Line currency guard (data-model I-1) in the line writers, with a unit test
+  (US2-2).
+
+**Verification**: the files named in T022 – T025, plus the existing
+`BT/integration/quote_requests/{create-on-behalf,line-currency}.test.ts`, run with
+`pnpm --filter backend exec vitest run <paths>`.
+
+---
+
+## Phase 7 — Changing parties, head-office contact (PA): FR-009, FR-009a, FR-009b, FR-010
+
+Gate: T003 is done.
+
+- [ ] T027 [PA] Audit every reader of `customer_account_id` (research R-06) in `QR/`,
+  `packages/modules/{carts,customers,crm}`. Write the table into research R-06; each reader that
+  needs a change gets a sub-task here.
+- [ ] T028 [PA] `QR/src/backend/commands/party-commands.ts`: `quote_request.change_parties`
+  (contract §3), using `party-rules` and `recipientEligibility`.
+  - A contact change on a shared quote (customer requests before their first response included)
+    records the `prepared` notification for the new contact.
+  - It writes `parties-changed`, or `parties-filled` for a pure fill.
+  - Add the notification-matrix amendment for `prepared` to
+    `specs/194-quote-request-parties/contracts/admin-api.md` §3.
+- [ ] T029 [PA] Route `PATCH /api/v1/admin/quote-requests/:id/parties` (`If-Match`).
+  - Contract test: `BT/contract/quote_requests/change-parties.test.ts`, including off-state.
+  - Integration test: `BT/integration/quote_requests/change-parties.test.ts`, covering US1-10,
+    11, 12, 19, 20, 21, 24 and R3-R3. It asserts, on a shared quote and on a customer request
+    before its first response:
+    - the new contact gets exactly one `prepared` record, the previous contact none;
+    - a draft contact change records none;
+    - a fill records none and writes `parties-filled`.
+- [ ] T030 [PA] Customer visibility and recipients.
+  - `rfq-service.ts` `findVisibleForCustomer`: the requester may read across the Organizations
+    of their subtree (R-05).
+  - `notifications/recipients.ts` uses `recipientEligibility` for the requester.
+  - Tests:
+    - `QR/src/backend/services/notifications/recipients.test.ts`, with a head-office case;
+    - `BT/integration/quote_requests/head-office-contact.test.ts`. A roll-up root contact lists,
+      opens, accepts and rejects a branch quote and gets `prepared`. After a contact change the
+      previous contact gets 404 and no e-mail, unless they are the Organization administrator.
+      The roll-up exception is asserted only as far as T003 found.
+- [ ] T031 [PA] FR-009b conversion owner (US1-22), following T003.
+  - **P2 = A**: `convertToOrder` seeds for `rfq.organizationId`, and placement vouches against
+    the basket's Organization.
+  - **Fallback B**: `RFQ_PARTY_CHANGE_NOT_ALLOWED` / `head_office_contact`.
+  - Test in `head-office-contact.test.ts`.
+- [ ] T032 [P] [PA] Contact `status` and `deleted` Organizations in the DTOs (FR-010, FR-015;
+  US1-28), with a serialisation test.
+
+**Verification**: the files named in T029 – T032 and `recipients.test.ts`.
+
+---
+
+## Phase 8 — Reads: lists, detail, PDF, history (PA): FR-002, FR-005 – FR-007, FR-020 – FR-023
+
+- [ ] T033 [PA] List: filters `payerOrganizationId`, `customerAccountId`, `currency` and the
+  summary fields (`quote-request-list-view-service.ts`, `summarize.ts`, saved views).
+  - The list's visibility is unchanged (PQ-3: the branch decides).
+  - Test `BT/integration/quote_requests/list-parties-filters.test.ts`: US1-6, US1-19, US2-3, no
+    cross-currency total, and a scoped representative sees no extra quotes.
+- [ ] T034 [PA] Detail DTOs: `parties` and `currency`.
+  - The payer is shown to the customer only when frozen (US1-8, US1-17).
+  - Payer address per FR-006 (US1-7a).
+  - Test `BT/contract/quote_requests/detail-parties.test.ts`.
+- [ ] T035 [P] [PA] PDF: `QR/src/backend/document/blocks/parties.ts`, `data-builder.ts`,
+  `sample.ts`, with co-located tests. Cases:
+  - payer, branch and contact (R3-R9, R3-R10);
+  - shown once when payer equals branch (FR-002);
+  - a one-address link (US1-7a);
+  - no address (R3-R7);
+  - no payer on a shared, open request, while a draft preview prints it (US1-23, hole 2).
+- [ ] T036 [P] [PA] History.
+  - `history/history-projection.ts` shows all fields to the admin.
+  - `customer-projection.ts` shows "contact person changed" without names, and never a fill
+    (US1-26).
+  - Labels go in `CORE_I18N` (held by `QR/src/backend/history-bundle-coverage.test.ts`).
+  - Unit tests.
+
+**Verification**: the T033 and T034 files, the co-located block and projection tests, and
+`history-bundle-coverage.test.ts`.
+
+---
+
+## Phase 9 — FR-024: conversion and order currency (PA)
+
+- [ ] T037 [PA] Test first: `BT/integration/quote_requests/cross-channel-conversion.test.ts`, with
+  a PLN channel, an EUR channel and an Organization on both.
+  - An approved EUR quote converted from the PLN channel → the basket is on the EUR channel at
+    the agreed EUR prices, and `checkoutUrl` is the absolute EUR storefront checkout (US2-5).
+  - With no EUR storefront address → `409 RFQ_CHANNEL_MISMATCH`, nothing written (US2-7).
+  - A null-channel legacy quote keeps today's channel.
+
+  Implement in `rfq-service.ts` `convertToOrder` (R-09).
+- [ ] T038 [PA] `ORD/src/backend/services/order-service.ts`: `ORDER_CURRENCY_MISMATCH` for baskets
+  made from a quote, checked before totals are computed (contract §8).
+  - Test `BT/integration/orders/place-order-currency-guard.test.ts`:
+    - an EUR quote basket with a PLN delivery method → refused, nothing written (US2-8);
+    - an EUR basket with an EUR delivery method → an EUR order (SC-003);
+    - an ordinary basket → unchanged.
+- [ ] T039 [P] [PA] File a public issue for the broader defect: an ordinary order takes the
+  delivery method's currency and sums lines whatever their currency (R-09). Link it from
+  research R-09.
+- [ ] T040 [PA] Changesets for `mod-orders` and `mod-quote-requests`. Upgrade-note entry:
+  conversion uses the quote's channel.
+
+**Verification**: `pnpm --filter backend exec vitest run test/integration/quote_requests/cross-channel-conversion.test.ts test/integration/orders/place-order-currency-guard.test.ts test/integration/quote_requests/conversion.test.ts test/integration/orders/place-order-from-quote-request.test.ts`.
+
+---
+
+## Phase 10 — Upgrade fill, docs, hardening (PA): FR-013
+
+- [ ] T041 [PA] `quote_request.fill_parties` (system actor, `parties-filled`, no notification)
+  in `party-commands.ts`, and the CLI `QR/src/backend/cli/parties-fill.ts` (dry run, `--apply`,
+  idempotent), registered in `QR/src/manifest.ts` `cliCommands`.
+  - Test `BT/integration/quote_requests/parties-fill-cli.test.ts` (US1-15, US1-19): the dry run
+    writes nothing; apply sets the preset and leaves several-link rows empty; one history event
+    per row; zero notifications; a second run changes nothing.
+- [ ] T042 [P] [PA] Docs:
+  - `QR/docs/quote_requests.md`: parties, currency, *What the PDF prints*, the CLI;
+  - `RP/docs/related-payers/index.md`: the port;
+  - `docs/docs/upgrading-an-instance/<next>.md` (en + pl): migration, `parties-fill` dry run
+    then apply, conversion on the quote's channel, the order currency guard.
+- [ ] T043 [PA] Re-run the drift command (R-14) and rebase. Then run:
+  - `pnpm -r run typecheck` and `pnpm -r run lint`;
+  - `pnpm run check:naming && pnpm run check:language`;
+  - `check:module-boundary`, `check:custom-field-writes`, the error-code routing tests;
+  - `pnpm --filter backend run test:unit:fast`;
+  - the contract and integration files of Phases 3 – 10.
+
+  Record the commands and their results here.
+
+**Verification**: T041's file and T043's list, all green.
+
+### Review checkpoint A — backend
+
+When PA's Phase 10 is done, whatever the state of PB and PC: `qa-engineer`, `code-reviewer` and
+`security-engineer` review the PA diff (Phases 1 – 10) in parallel, on a model other than the
+author's.
+
+**Security focus**:
+- the PQ-3 disclosure through the candidates and branch-search routes (fields, gate, scope);
+- the requester read across the subtree (T030);
+- the system scope in `linkedPayers` and `listTree`;
+- the conversion owner (T031).
+
+Findings go back to PA. Checkpoint B starts only after A's findings are closed.
+
+---
+
+## Phase 11 — Admin UI (PB): FR-001 – FR-005, FR-009, FR-009a, FR-021, FR-022
+
+- [ ] T044 [PB] Component tests first (`admin/test/modules/quote_requests/`), then
+  `QR/src/admin/pages/RfqCreatePage.tsx`:
+  - a customer search through `branch-search` showing "branch — head office" (FR-003);
+  - a payer select with the preset, which cannot be saved without a payer when there is no preset
+    (R3-R1);
+  - contacts grouped branch / head office, with a `no_rollup` hint;
+  - each channel option shows its currency (FR-021).
+- [ ] T045 [PB] `QR/src/admin/components/PartiesCard.tsx` on `RfqDetail.tsx`:
+  - payer (address, "payer not set", fixed state, deleted), branch, and contact with its status;
+  - shown once when payer equals branch;
+  - currency next to the totals;
+  - `ChangePartiesDialog.tsx` with every refusal's message (contract §3).
+
+  An out-of-scope payer is shown as text, with no link to its card (PQ-3).
+- [ ] T046 [P] [PB] `RfqList.tsx`: payer, branch, contact and currency columns and filters,
+  saved views (R3-R8), no cross-currency totals.
+- [ ] T047 [P] [PB] `RfqHistory.tsx` labels for the two events, and
+  `QR/src/admin/document-blocks/QuoteParties.ts` canvas props.
+- [ ] T048 [PB] UI keys in `QR/i18n/{en,pl}.json` (UI keys only), then `check:language`.
+
+**Verification**: `pnpm --filter admin exec vitest run test/modules/quote_requests`;
+`pnpm --filter admin run typecheck`; lint.
+
+## Phase 12 — Storefront (PC): FR-007, FR-023, FR-024
+
+- [ ] T049 [PC] Tests first. Quote list and detail in `SF/app/(account)/quote-requests/**` and
+  `SF/components/rfq/**`:
+  - payer (when present), branch and contact, shown once when payer equals branch;
+  - currency next to every price;
+  - convert follows an absolute `checkoutUrl` and shows the `RFQ_CHANNEL_MISMATCH` message.
+
+  Semantic colour tokens only.
+- [ ] T050 [PC] Storefront i18n (pl + en) and typecheck.
+
+**Verification**: `pnpm --filter storefront exec vitest run <the quote test files>`;
+`pnpm --filter storefront run typecheck`.
+
+### Review checkpoint B — UI
+
+`endora-commerce-designer`, `qa-engineer` and `code-reviewer` review PB and PC in parallel, on a
+model other than the author's, and walk US1 and US2 on the dev stack.
+
+## Phase 13 — Release (PA)
+
+- [ ] T051 [PA] Remaining changesets (`mod-quote-requests` admin, `mod-related-payers`,
+  `mod-organizations`, storefront).
+  - Push to `fork` and open a fork-internal draft PR as the CI gate. Run the `ci-pg` run for the
+    named contract and integration files.
+  - The upstream PR opens after the owner's manual test. No merge without the owner.
+
+**Verification**: green fork CI on the exact tip, and a green `ci-pg` run.
+
+---
+
+## FR → task → test
+
+| Requirement / scenario | Tasks | Main test |
+|---|---|---|
+| FR-001, US1-1 – 3a, R3-R1, hole 1 | T013, T017, T020, T022, T044 | `payer-candidates.test.ts`, `link-read-port.test.ts`, `parties-create.test.ts` |
+| FR-002 | T035, T045, T049 | PDF block tests, admin and storefront tests |
+| FR-003, US1-4 | T006, T018, T021, T044 | `branch-search.test.ts`, admin create test |
+| FR-004, US1-5, US1-31 | T014, T022 | `recipient-eligibility.test.ts`, `parties-create.test.ts` |
+| FR-004b, US1-5a/5b, R3-R2 | T014, T016, T024, T030 | `share*.test.ts`, `head-office-contact.test.ts` |
+| FR-005, US1-6, US1-30, PQ-3 | T020, T021, T033, T046 | `party-candidates.test.ts`, `list-parties-filters.test.ts` |
+| FR-006, US1-7/7a, US1-23 | T034, T035 | `detail-parties.test.ts`, PDF block tests |
+| FR-007, US1-8, US1-17 | T034, T049 | `detail-parties.test.ts`, storefront tests |
+| FR-008, US1-9 | T009, T022 | `parties-create.test.ts` |
+| FR-009, US1-10, R3-R3 | T015, T028, T029 | `change-parties.test.ts` |
+| FR-009a, US1-11, 20, 21, 24, 26 | T015, T028 – T030, T036 | `change-parties.test.ts`, `head-office-contact.test.ts`, projection tests |
+| FR-009b, US1-22 | T003, T031 | `head-office-contact.test.ts` |
+| FR-010 | T032 | serialisation test |
+| FR-011, US1-13, 14, 16, 18, 25 | T022, T025 | `parties-create.test.ts`, `first-response-payer.test.ts` |
+| FR-012, US1-12 | T024, T025 | `share*.test.ts`, `first-response-payer.test.ts` |
+| FR-013, US1-15, 19 | T009, T041 | `parties-migration.test.ts`, `parties-fill-cli.test.ts` |
+| FR-014, US1-27 | T013, T019, T020, T024 | `payer-candidates.test.ts`, `party-candidates-service.test.ts`, `share*.test.ts` |
+| FR-015, US1-28 | T011, T032 | merge participant test, serialisation test |
+| FR-016, US1-29 | T004, T023 | `command-port-parties.test.ts` |
+| FR-020, FR-025, US2-2, 4 | T009, T022, T026 | `parties-migration.test.ts`, line guard test |
+| FR-021, US2-1, 6 | T022, T044 | `parties-create.test.ts`, admin create test |
+| FR-022, US2-3 | T033, T046 | `list-parties-filters.test.ts` |
+| FR-023 | T034, T049 | storefront tests |
+| FR-024, US2-5, 7, 8, SC-003 | T037, T038, T039 | `cross-channel-conversion.test.ts`, `place-order-currency-guard.test.ts` |
+
+## Dependencies
+
+```text
+Phase 1 (T001, T002, T003) ─▶ Phase 2 ─┬─▶ Phases 3–6 ─▶ (T003 done) Phase 7 ─▶ 8 ─▶ 9 ─▶ 10 ─▶ Checkpoint A
+                                       ├─▶ Phase 11 (PB) ───────────────────────────────────────┐
+                                       └─▶ Phase 12 (PC) ───────────────────────────────────────┴▶ Checkpoint B (after A closed) ─▶ Phase 13
+```
+
+## Commits
+
+Conventional, scoped `(194)` or by module, signed off (`git commit -s`, DCO). No AI trailers.

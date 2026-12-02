@@ -1,0 +1,222 @@
+# Contract: API changes (`quote_requests`, `related_payers`, `organizations`, `orders`)
+
+**Rule**: Zod first, in `packages/contracts/src/quote-requests.ts`, unless a section names
+another file. Every change is additive or widens an input. Nothing is removed.
+
+## 1. Admin create: `POST /api/v1/admin/quote-requests`
+
+`adminCreateQuoteRequestSchema` gains:
+```ts
+payerOrganizationId: uuidSchema.optional(),
+```
+
+**Membership rule**:
+- `customerAccountId` must be an active account of `organizationId`, or of the root of its
+  tree (FR-004).
+- Otherwise: `404 NOT_FOUND`, "Customer does not belong to the organization or its head
+  office". The message is widened; the code is unchanged.
+
+**Payer refusals**:
+- `422 RFQ_PAYER_REQUIRED` when the field is absent and there is no preset (several links).
+- `422 RFQ_PAYER_NOT_CANDIDATE` when the named payer is not a current candidate.
+
+`customFieldWrites` still declares this body. `check:custom-field-writes` is re-run.
+
+## 2. Party candidates: `GET /api/v1/admin/quote-requests/party-candidates`
+
+**Gate**: `requireAdmin('rfqs:handle')`, plus `adminCanSeeOrganization` on `organizationId`.
+
+**Query**:
+```text
+organizationId: uuid
+salesChannelId?: uuid
+quoteRequestId?: uuid
+```
+`quoteRequestId` is for the change dialog. It also reports whether the stored payer is still a
+candidate.
+
+**Response**:
+```ts
+{
+  branch: { organizationId, name, taxId, isRoot },
+  root: { organizationId, name, taxId } | null,           // null when branch is root
+  candidates: Array<{ organizationId, name, taxId, kind: 'linked'|'root'|'self', address: AddressSnapshot | null }>,
+  preset: uuid | null,
+  storedPayerIsCandidate?: boolean,
+  contacts: Array<{ customerAccountId, name, email, organizationId, role: 'branch'|'head_office',
+                    eligibility: 'eligible'|'no_rollup'|'inactive'|'blocked' }>
+}
+```
+
+`contacts` lists the active accounts of the branch and of the root. On a draft any of
+them may be chosen. On a shared quote only `eligible` ones may be chosen (research R-06
+rule 4). A head-office account
+without roll-up is listed, marked `no_rollup`. It may be chosen on a draft, and the share then
+refuses it (FR-004b).
+
+Contacts come from the branch and the root only. Accounts of intermediate Organizations are
+never listed (PQ-1 = A).
+
+**Scope (PQ-3 = A)**: the root, the linked payers and the root's accounts are read under system
+scope, even when another sales representative governs them. Only the fields above are returned.
+No `organizations` or `customer_accounts` route is widened, so the representative still cannot
+open those Organizations' cards (FR-005).
+
+## 2a. Branch search: `GET /api/v1/admin/quote-requests/branch-search`
+
+**Gate**: `requireAdmin('rfqs:handle')`.
+
+**Query**: `q` (string, 2–200 characters), `limit?` (1–50, default 20).
+
+**Behaviour** (FR-003, PQ-3 = A):
+1. Match Organizations by name (`organizationDetailsPort.searchByName`) or by tax ID
+   (`findByTaxId`).
+2. For each match, expand its tree from the root: `organizationDetailsPort.listTree(rootId)`
+   (§11).
+3. Keep only Organizations for which `adminCanSeeOrganization` answers true.
+
+A match on an out-of-scope head office therefore finds the in-scope branches below it.
+
+**Response**:
+```ts
+{ items: Array<{ organizationId, name, taxId, depth, isRoot, root: { organizationId, name, taxId } }> }
+```
+
+Only reachable Organizations are listed, each with its root's name and tax ID.
+
+## 3. Change parties: `PATCH /api/v1/admin/quote-requests/:id/parties`
+
+- `If-Match` is required.
+- Command `quote_request.change_parties`.
+- Schema `adminChangeQuoteRequestPartiesSchema`, a strict object with at least one key:
+  ```ts
+  { customerAccountId?: uuid, organizationId?: uuid, payerOrganizationId?: uuid }
+  ```
+
+**Answer**: the admin detail DTO.
+
+**Refusals**:
+
+| Code | Token | When |
+|---|---|---|
+| `409 RFQ_PARTY_CHANGE_NOT_ALLOWED` | `status` | the status is not `Pending` / `Created from admin` (except an empty-payer fill) |
+| | `shared` | a branch change on a shared quote |
+| | `payer_fixed` | a payer change on a frozen row |
+| | `channel` | the new branch is not assigned to the quote's channel |
+| `422 RFQ_PAYER_NOT_CANDIDATE` | `not_candidate` | the payer is not among the current candidates |
+| | `different_customer` | a branch change where the stored payer is not a candidate of the new branch (FR-009 message) |
+| | `stored_payer_valid` | a draft payer change while the stored payer is still a candidate (FR-009 a) |
+| `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE` | `not_member` / `inactive` / `blocked` / `no_rollup` | the new contact, on a shared quote, or the kept contact after a branch change (R3-R3) |
+| `409 VERSION_CONFLICT` | | stale `If-Match` |
+
+**Effects**:
+- a `parties-changed` event, or `parties-filled` when the write only fills an empty payer
+  (data-model §2);
+- on a shared quote with a contact change, including a customer request before its first
+  response, a `prepared` notification for the new contact and none for the previous one;
+- an audit entry from the bus.
+
+## 3a. Cross-module command port: `quoteRequestCommandPort.create` (FR-016, PQ-2 = B)
+
+The input is `AdminCreateQuoteRequest`, so it gains the same optional `payerOrganizationId`.
+- **Branch, contact and a named payer**: same rules as §1.
+- **Difference from the route**: with several active links and no payer named, the draft is
+  created with `payerOrganizationId: null` (`422 RFQ_PAYER_REQUIRED` is not raised). Sharing it
+  is then refused until a payer is picked (§4).
+- **How the Command knows its caller**: `AggregateCommandOptions` carries it. The port sets it,
+  the route does not. The port's doc comment in `packages/contracts/src/quote-requests.ts` says
+  so.
+
+## 4. Share and first response: refusals added
+
+- **`POST …/:id/share`** (192):
+  - `422 RFQ_PAYER_REQUIRED` when the payer is empty;
+  - `422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`;
+  - `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE`, now with token `no_rollup`, from
+    `recipientEligibility`.
+- **`PATCH …/:id` (modify) and `POST …/:id/approve`** on a shared, open row: the same payer
+  refusals (FR-011, R3-1). A success sets `payer_fixed_at`.
+
+## 5. Admin list: `GET /api/v1/admin/quote-requests`
+
+`adminQuoteRequestListQuerySchema` gains:
+```ts
+payerOrganizationId?: uuid
+customerAccountId?: uuid
+currency?: string /^[A-Z]{3}$/
+```
+
+Saved views store them (`quote-request-list-saved-view`). The summary gains
+`payerOrganizationId`, `payerName` and `contactDisplayName`. There is no cross-currency total.
+
+## 6. Detail DTOs
+
+- `quoteRequestSchema` gains `currency` and `parties` (data-model §4).
+- `parties.payer` is omitted from customer replies until the payer is frozen (I-5).
+- A payer or branch Organization deleted after it was stored stays named. It is served with
+  `deleted: true`, and the UI marks it (FR-015).
+- A contact carries `status: 'active'|'inactive'|'blocked'|'left'` (FR-010).
+
+## 7. Customer conversion: `POST /api/v1/quote-requests/:id/convert-to-order`
+
+- **Channel**: the basket is seeded on `rfq.salesChannelId`. A legacy row with
+  `sales_channel_id = null` keeps today's behaviour: the request's current channel.
+- **Reply**: `checkoutUrl` is absolute when the quote's channel is not the request channel.
+- **Refusal**: `409 RFQ_CHANNEL_MISMATCH` (`{ salesChannelId, salesChannelName }`) when that
+  channel has no storefront address.
+- **Basket owner Organization**: P2 = A: `rfq.organizationId`, so the basket and the order
+  belong to the quote's branch (FR-009b). **Fallback B**, if spike T003 shows that carts or
+  orders cannot serve a roll-up login for a subtree Organization: a head-office contact who is
+  not a member of the branch is refused conversion (`409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, token
+  `head_office_contact`). The branch's user or the operator converts instead.
+
+## 8. Orders: placement guard
+
+In `packages/modules/orders`:
+- `409 ORDER_CURRENCY_MISMATCH` (`{ orderCurrency, lineCurrencies }`) when the basket is
+  quote-sourced (`sourceQuoteRequestId` set) and any line currency differs from the order
+  currency, which is the delivery method's `currency`. Other baskets are unchanged (research
+  R-09).
+- The error code is declared in `orders`' manifest, with i18n in `en` and `pl`.
+
+## 9. CLI: `pnpm run cli quote_requests parties-fill [--apply]`
+
+- **Dry run**: lists the rows with an empty payer, the payer each would get, and the count
+  that stays empty.
+- **`--apply`**: writes through `quote_request.fill_parties` (system actor, `parties-filled`
+  event, no notification).
+- **Idempotent**.
+
+## 10. New error codes (`packages/contracts/src/errors.ts`, module-owned)
+
+- `RFQ_PAYER_REQUIRED`
+- `RFQ_PAYER_NOT_CANDIDATE`
+- `RFQ_PARTY_CHANGE_NOT_ALLOWED`
+- `RFQ_CHANNEL_MISMATCH`
+- `ORDER_CURRENCY_MISMATCH`
+
+Each goes in the ledger `MINTED_ERROR_CODES`, with i18n `errors.<CODE>` in en and pl.
+
+## 11. `organizations`: `OrganizationDetailsPort.listTree` (additive)
+
+In `packages/contracts/src/organizations.ts`:
+
+```ts
+/**
+ * The tree rooted at `rootId`, pre-order, root included: id, parentId, name, taxId, depth.
+ * No reach is checked — the caller filters (quote_requests branch search, research R-12).
+ * Bounded by the tree depth limit (10) and capped at `limit` (default 500).
+ */
+listTree(rootId: string, opts?: { limit?: number }): Promise<readonly OrganizationTreeNode[]>;
+```
+
+It reuses `organizationTreeNodeSchema`. It is implemented in `organizations` beside the subtree
+admin route's service.
+
+## 12. Amendment of `specs/192-quote-request-draft-share/` FR-027
+
+**Text**: "Amended by `194-quote-request-parties`: an account of the root of the quote
+Organization's tree that holds subtree roll-up is a member for this rule. Otherwise the
+refusal gives `no_rollup`."
+
+The amendment is one dated line under FR-027, in the same PR.
