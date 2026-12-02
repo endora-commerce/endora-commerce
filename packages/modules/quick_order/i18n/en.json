@@ -29,7 +29,7 @@
   "onBehalf.column.raw": "Raw",
   "onBehalf.action.buildCart": "Build cart",
   "onBehalf.action.buildQuoteRequest": "Build quote request",
-  "onBehalf.success.cart": "Cart built: {id}",
+  "onBehalf.success.cartAdded": "Cart {id} built. Lines added: {count}.",
   "onBehalf.success.quoteRequest": "Quote request created: {id}",
   "onBehalf.error.import": "Import failed.",
   "onBehalf.error.build": "Build failed.",

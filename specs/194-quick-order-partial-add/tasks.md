@@ -272,6 +272,11 @@ that were not added.
   not reach `carts`' or `core`'s `errors.<CODE>`, so the four per-code keys are the module's own,
   plus `onBehalf.build.rejectedLine` naming the line by its SKU. `onBehalf.build.rejectedTitle`
   drops its "below the minimum" tail, since the alert now lists every reason.)
+- [x] T033 [US3] (Review, PR #2148.) The cart success line showed *Cart built* even when
+  `addedCount` was `0`. It now shows only when a line was added, with the count
+  (`onBehalf.success.cartAdded`, en and pl, replacing `onBehalf.success.cart`); a build that added
+  nothing shows only the list of lines not added. `build-report.test.tsx` covers both, and failed
+  first.
 
 **Verification**: `pnpm --filter admin exec vitest run test/modules/quick_order`;
 `pnpm --filter @endora-commerce/mod-quick-order run typecheck`; `pnpm --filter admin run typecheck`.

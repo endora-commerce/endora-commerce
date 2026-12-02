@@ -172,7 +172,7 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — the build repor
     });
   });
 
-  it('lists every reported line in request order, one item per index, each with its label (US3 #2)', async () => {
+  function renderPage(): void {
     render(
       <TranslationProvider language={language} initialBundle={{ quick_order: ENTRIES[language] }}>
         <StrictMode>
@@ -189,6 +189,9 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — the build repor
         </StrictMode>
       </TranslationProvider>,
     );
+  }
+
+  async function buildCart(): Promise<void> {
     const user = userEvent.setup();
     await user.type(screen.getByLabelText(tr(language, 'onBehalf.customer.account')), CUSTOMER_ID);
     await user.type(screen.getByLabelText(tr(language, 'onBehalf.customer.organization')), ORG_ID);
@@ -196,6 +199,11 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — the build repor
     await user.click(screen.getByRole('button', { name: tr(language, 'onBehalf.import.preview') }));
     await screen.findByText('BOLT-A');
     await user.click(screen.getByRole('button', { name: tr(language, 'onBehalf.action.buildCart') }));
+  }
+
+  it('lists every reported line in request order, one item per index, each with its label (US3 #2)', async () => {
+    renderPage();
+    await buildCart();
 
     const title = await screen.findByText(tr(language, 'onBehalf.build.rejectedTitle'));
     const alert = title.closest('[role="alert"], [role="status"], div') as HTMLElement;
@@ -208,5 +216,29 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — the build repor
       line('GHOST', 1, tr(language, 'onBehalf.reason.product_not_found')),
       line('QUOTE', 2, tr(language, 'onBehalf.build.refused.CART_PRODUCT_QUOTE_ONLY')),
     ]);
+  });
+
+  it('shows no success line when nothing was added (addedCount 0), only the lines not added', async () => {
+    renderPage();
+    await buildCart();
+    await screen.findByText(tr(language, 'onBehalf.build.rejectedTitle'));
+    const id = CART_BUILD.cartId;
+    expect(screen.queryByText(tr(language, 'onBehalf.success.cartAdded', { id, count: 0 }))).toBeNull();
+    expect(screen.queryByText(new RegExp(id))).toBeNull();
+  });
+
+  it('shows the success line with the number of lines added when some were added', async () => {
+    const partial = { ...CART_BUILD, addedCount: 2, rejected: CART_BUILD.rejected.slice(2) };
+    postSpy.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/quick-order/import') return Promise.resolve({ data: IMPORT });
+      if (path === '/api/v1/admin/quick-order/build') return Promise.resolve({ data: partial });
+      return Promise.reject(new Error(`unexpected ${path}`));
+    });
+    renderPage();
+    await buildCart();
+    expect(
+      await screen.findByText(tr(language, 'onBehalf.success.cartAdded', { id: partial.cartId, count: 2 })),
+    ).toBeTruthy();
+    expect(await screen.findByText(tr(language, 'onBehalf.build.rejectedTitle'))).toBeTruthy();
   });
 });

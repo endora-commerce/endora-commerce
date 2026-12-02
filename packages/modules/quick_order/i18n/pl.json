@@ -29,7 +29,7 @@
   "onBehalf.column.raw": "Dane źródłowe",
   "onBehalf.action.buildCart": "Zbuduj koszyk",
   "onBehalf.action.buildQuoteRequest": "Zbuduj zapytanie ofertowe",
-  "onBehalf.success.cart": "Koszyk zbudowany: {id}",
+  "onBehalf.success.cartAdded": "Koszyk {id} zbudowany. Dodane pozycje: {count}.",
   "onBehalf.success.quoteRequest": "Zapytanie ofertowe utworzone: {id}",
   "onBehalf.error.import": "Import nie powiódł się.",
   "onBehalf.error.build": "Budowanie nie powiodło się.",

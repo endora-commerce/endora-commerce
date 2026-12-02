@@ -162,11 +162,13 @@ export function QuickOrderOnBehalfPage(): ReactNode {
         </Alert>
       ) : null}
 
-      {result ? (
+      {/* Feature 194 — a cart build that added nothing is not a success to
+          announce: only the list of lines not added below is shown. */}
+      {result && (result.target !== 'cart' || (result.addedCount ?? 0) > 0) ? (
         <Alert live="polite">
           <AlertDescription>
             {result.target === 'cart'
-              ? t('onBehalf.success.cart', { id: result.cartId ?? '' })
+              ? t('onBehalf.success.cartAdded', { id: result.cartId ?? '', count: result.addedCount ?? 0 })
               : t('onBehalf.success.quoteRequest', { id: result.quoteRequestId ?? '' })}
           </AlertDescription>
         </Alert>
