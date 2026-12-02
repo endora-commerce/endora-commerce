@@ -93,4 +93,24 @@ describe('payerCandidates (research R-02)', () => {
     expect(result.candidates.map((c) => c.kind)).toEqual(['root', 'self']);
     expect(result.preset).toBe(ROOT);
   });
+
+  it('a link whose payer is the branch itself: the branch is listed once, as linked, and preset (QA M4)', () => {
+    expect(payerCandidates({ branchId: BRANCH, rootId: ROOT, linked: [link(BRANCH)] })).toEqual({
+      candidates: [
+        { organizationId: BRANCH, kind: 'linked', billingAddressIds: [], addressScope: 'all' },
+        { organizationId: ROOT, kind: 'root' },
+      ],
+      preset: BRANCH,
+    });
+  });
+
+  it('a single link whose payer is the root: the root is listed once, as linked, and preset (QA M4)', () => {
+    expect(payerCandidates({ branchId: BRANCH, rootId: ROOT, linked: [link(ROOT)] })).toEqual({
+      candidates: [
+        { organizationId: ROOT, kind: 'linked', billingAddressIds: [], addressScope: 'all' },
+        { organizationId: BRANCH, kind: 'self' },
+      ],
+      preset: ROOT,
+    });
+  });
 });

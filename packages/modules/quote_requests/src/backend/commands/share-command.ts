@@ -19,6 +19,8 @@ import {
   unpricedLinesRefusal,
   type ApplyShareDeps,
 } from '../services/operator-quote-sharing.js';
+import type { PartyCandidatesService } from '../services/party-candidates-service.js';
+import { payerFreezeRefusal } from '../services/party-rules.js';
 
 /**
  * `quote_request.share` — an operator shares an unshared quote with its
@@ -35,14 +37,18 @@ import {
  * Not reversible: a share sends e-mail, which no undo can recall.
  *
  * The checks run in the contract's order and each refusal writes nothing:
- * visibility → already shared → status → version → unpriced lines →
- * customer. The row is read `for update`, so concurrent shares serialise and
+ * visibility → already shared → status → version → unpriced lines → payer →
+ * customer. `specs/194-quote-request-parties/` T024: the payer must be picked
+ * and still one of the branch's candidates, and the share fixes it (research
+ * R-03); the customer may be a head-office account holding roll-up (R-05). The row is read `for update`, so concurrent shares serialise and
  * the second reads it shared (FR-024, R-6).
  */
 
 export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
+  /** `specs/194-quote-request-parties/` — the branch's root and payer candidates now. */
+  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
   /** Whether the ambient scope reaches every organisation. Injectable for the unit test only. */
   readonly isPlatformAdmin?: () => boolean;
   /** The share's moment. Injectable for the unit test only. */
@@ -94,12 +100,21 @@ export function makeShareQuoteRequestCommand(
       }
       const unpriced = unpricedLinesRefusal(await loadArrangedQuoteLines(em, quote.id));
       if (unpriced) throw unpriced;
+      const parties = await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
+      const payerRefusal = payerFreezeRefusal(
+        quote.payerOrganizationId ?? null,
+        parties?.candidates.map((candidate) => candidate.organizationId) ?? [],
+      );
+      if (payerRefusal) throw payerRefusal;
       const unavailable = customerUnavailability(
         await deps.customerAccounts.findById(quote.customerAccountId),
         quote.organizationId,
+        parties?.rootId ?? quote.organizationId,
       );
       if (unavailable) throw customerUnavailableError(unavailable);
 
+      const now = (deps.now ?? (() => new Date()))();
+      quote.payerFixedAt = now;
       const before = {
         sharedWithCustomer: false,
         expiresAt: quote.expiresAt?.toISOString() ?? null,
@@ -109,7 +124,7 @@ export function makeShareQuoteRequestCommand(
         em,
         quote,
         { adminUserId: actor.actorAdminUserId, roleLabel: input.roleLabel },
-        (deps.now ?? (() => new Date()))(),
+        now,
         deps,
       );
       await em.flush();

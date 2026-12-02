@@ -64,7 +64,6 @@ import type { RfqNotificationService } from './rfq-notification-service.js';
 import { adminCanSeeOrganization } from './admin-org-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
-import { channelCurrencies, summaryCurrency } from './line-currency.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
 import { makeShareQuoteRequestCommand } from '../commands/share-command.js';
 import {
@@ -235,9 +234,9 @@ export interface RfqAdminServiceDeps {
   assigneeEligibility: AssigneeEligibility;
   /**
    * `specs/194-quote-request-parties/` T020 — the parties a quote may have (payer candidates,
-   * contacts). Absent in a hand-built service, whose party reads then fail loudly.
+   * contacts), read by the create, the share, the first response and the party-candidates route.
    */
-  partyCandidates?: PartyCandidatesService;
+  partyCandidates: PartyCandidatesService;
 }
 
 export class RfqAdminService {
@@ -288,7 +287,7 @@ export class RfqAdminService {
     if (!(await adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, query.organizationId))) {
       throw notFound();
     }
-    const answer = await this.#partyCandidates().describe({
+    const answer = await this.deps.partyCandidates.describe({
       organizationId: query.organizationId,
       salesChannelId,
       ...(storedPayerId !== undefined ? { storedPayerId } : {}),
@@ -310,11 +309,6 @@ export class RfqAdminService {
       },
       query,
     );
-  }
-
-  #partyCandidates(): PartyCandidatesService {
-    if (this.deps.partyCandidates === undefined) throw new Error('RfqAdminService: no party candidates service in this composition.');
-    return this.deps.partyCandidates;
   }
 
   /** The Quote Request custom fields the admin list offers as filters (feature 157). */
@@ -420,12 +414,6 @@ export class RfqAdminService {
     for (const orgId of new Set(rfqs.map((r) => r.organizationId))) {
       taxRateByOrg.set(orgId, await this.deps.rfqService.taxRateForOrganization(orgId));
     }
-    // Issue #303 — a request with no lines speaks its channel's currency.
-    const currencyByChannel = await channelCurrencies(
-      em,
-      rfqs.filter((r) => !itemsByRfq.has(r.id)).map((r) => r.salesChannelId),
-    );
-
     const rows = rfqs.map((rfq): QuoteRequestSummary => {
       const rfqItems = itemsByRfq.get(rfq.id) ?? [];
       const customer = customerById.get(rfq.customerAccountId);
@@ -452,7 +440,8 @@ export class RfqAdminService {
         amount,
         agreement,
         taxRate: taxRateByOrg.get(rfq.organizationId) ?? 0,
-        currency: summaryCurrency(rfq, rfqItems, currencyByChannel),
+        // `specs/194-quote-request-parties/` FR-020 — the stored document currency.
+        currency: rfq.currency,
         submittedAt: rfq.submittedAt?.toISOString() ?? null,
         expiresAt: rfq.expiresAt?.toISOString() ?? null,
         createdAt: rfq.createdAt.toISOString(),
@@ -859,6 +848,7 @@ export class RfqAdminService {
           eventService: this.deps.eventService,
           notificationService: this.deps.notificationService,
           revisionService: this.deps.revisionService,
+          partyCandidates: this.deps.partyCandidates,
         },
       ),
       { notifies: true },

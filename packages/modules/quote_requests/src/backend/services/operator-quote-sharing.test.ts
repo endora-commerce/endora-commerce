@@ -81,18 +81,18 @@ describe('customerUnavailability (research R-9, FR-027)', () => {
     ({ id: 'c', organizationId: ORG, deletedAt: null, anonymizedAt: null, blockedAt: null, ...overrides }) as CustomerAccountRecord;
 
   it('an active member of the quote’s Organization is available', () => {
-    expect(customerUnavailability(account(), ORG)).toBeNull();
+    expect(customerUnavailability(account(), ORG, ORG)).toBeNull();
   });
 
   it('gone, or in another Organization → not_member', () => {
-    expect(customerUnavailability(null, ORG)).toBe('not_member');
-    expect(customerUnavailability(account({ organizationId: '00000000-0000-4000-8000-000000000002' }), ORG)).toBe('not_member');
+    expect(customerUnavailability(null, ORG, ORG)).toBe('not_member');
+    expect(customerUnavailability(account({ organizationId: '00000000-0000-4000-8000-000000000002' }), ORG, ORG)).toBe('not_member');
   });
 
   it('deleted or anonymised → inactive; blocked → blocked', () => {
-    expect(customerUnavailability(account({ deletedAt: new Date() }), ORG)).toBe('inactive');
-    expect(customerUnavailability(account({ anonymizedAt: new Date() }), ORG)).toBe('inactive');
-    expect(customerUnavailability(account({ blockedAt: new Date() }), ORG)).toBe('blocked');
+    expect(customerUnavailability(account({ deletedAt: new Date() }), ORG, ORG)).toBe('inactive');
+    expect(customerUnavailability(account({ anonymizedAt: new Date() }), ORG, ORG)).toBe('inactive');
+    expect(customerUnavailability(account({ blockedAt: new Date() }), ORG, ORG)).toBe('blocked');
   });
 
   // `specs/194-quote-request-parties/` T016 (research R-05, FR-004b) — the same rule as
@@ -106,8 +106,24 @@ describe('customerUnavailability (research R-9, FR-027)', () => {
     );
   });
 
-  it('with no root named, the quote’s Organization is its own root', () => {
-    expect(customerUnavailability(account({ organizationId: ROOT, subtreeRollupEnabled: true }), ORG)).toBe('not_member');
+  it('on a root quote the root is the quote’s Organization: another Organization’s roll-up account is not a member', () => {
+    expect(customerUnavailability(account({ organizationId: ROOT, subtreeRollupEnabled: true }), ORG, ORG)).toBe('not_member');
+  });
+});
+
+describe('the RFQ_SHARE_CUSTOMER_UNAVAILABLE sentences (block 1 review, item 3)', () => {
+  // The code answers the share and a contact or branch change alike (contracts/admin-api.md §3),
+  // so no sentence may say the quote "cannot be shared".
+  it('speak of the contact, never of sharing, in en and pl', async () => {
+    const { readFile } = await import('node:fs/promises');
+    for (const language of ['en', 'pl']) {
+      const bundle = JSON.parse(await readFile(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+      const sentences = Object.entries(bundle).filter(([key]) => key.startsWith('errors.RFQ_SHARE_CUSTOMER_UNAVAILABLE'));
+      expect(sentences.length, language).toBe(5);
+      for (const [key, sentence] of sentences) expect(sentence, `${language} ${key}`).not.toMatch(/share|udostępn/i);
+      // `status` refuses a payer or branch change too, so it names the parties, not the contact.
+      expect(bundle['errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.status'], language).toMatch(/parties|Stron/);
+    }
   });
 });
 

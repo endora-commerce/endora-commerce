@@ -228,6 +228,9 @@ checkpoint B.
 
 Next step: **platform analyze** (`speckit.analyze`), then implement by stream (PA first; PB and
 PC once Phase 2 is committed).
-- **Spike T003** gates Phase 7 and records which branch of FR-009b is built.
+- **Spike T003** gates Phase 7 and records which branch of FR-009b is built. **Answer
+  (T003, commit `d031ebc2c8`): fallback B is built** — the head-office contact accepts or rejects,
+  and a branch user or the operator turns the quote into a basket; owner decision of 2026-12-02
+  confirms it for `prepareCustomerBasket` (T031) and adds P7 = A (see tasks.md T031).
 - **PR gate**: the fork CI gate and a draft PR before the upstream PR. No merge without the
   owner.

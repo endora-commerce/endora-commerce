@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
+  createPayer,
   partyChangeEvent,
   partyChangeRefusal,
+  payerFreezeRefusal,
+  payerFreezes,
   payerRegime,
   type PartyChangeFacts,
   type PartyRow,
@@ -212,5 +215,96 @@ describe('partyChangeEvent (data-model §2)', () => {
 
   it('a body that names only what is stored changes nothing', () => {
     expect(partyChangeEvent(row(), { organizationId: BRANCH, payerOrganizationId: ROOT, customerAccountId: CONTACT })).toBeNull();
+  });
+});
+
+describe('partyChangeRefusal — every contact eligibility (QA M2, FR-009a, R-06 rule 4)', () => {
+  const UNAVAILABLE = (token: string) => ({ status: 409, code: ERROR_CODES.RFQ_SHARE_CUSTOMER_UNAVAILABLE, token });
+  const tokens = ['not_member', 'inactive', 'blocked', 'no_rollup'] as const;
+
+  it('a shared quote takes an eligible contact and refuses every other token', () => {
+    const shared = row({ status: 'Pending', sharedWithCustomer: true });
+    expect(partyChangeRefusal(shared, { customerAccountId: NEW_CONTACT }, facts())).toBeNull();
+    for (const token of tokens) {
+      expect(
+        refusal(partyChangeRefusal(shared, { customerAccountId: NEW_CONTACT }, facts({ contactEligibility: token }))),
+        token,
+      ).toEqual(UNAVAILABLE(token));
+    }
+  });
+
+  it('a draft takes an eligible contact and no_rollup only', () => {
+    expect(partyChangeRefusal(row(), { customerAccountId: NEW_CONTACT }, facts())).toBeNull();
+    expect(partyChangeRefusal(row(), { customerAccountId: NEW_CONTACT }, facts({ contactEligibility: 'no_rollup' }))).toBeNull();
+    for (const token of ['not_member', 'inactive', 'blocked'] as const) {
+      expect(
+        refusal(partyChangeRefusal(row(), { customerAccountId: NEW_CONTACT }, facts({ contactEligibility: token }))),
+        token,
+      ).toEqual(UNAVAILABLE(token));
+    }
+  });
+});
+
+describe('partyChangeRefusal — a branch move with a payer re-pick (QA M3, R-06 rule 2)', () => {
+  it('is refused different_customer when the stored payer is not a candidate of the new branch, whatever payer is named', () => {
+    // Intended: rule 2 judges the branch against the *stored* payer before rule 3 looks at the
+    // named one, so a branch whose candidates leave out the stored payer is a different
+    // customer (FR-008, FR-009) — re-picking the payer in the same body does not get around it.
+    expect(
+      refusal(
+        partyChangeRefusal(
+          row(),
+          { organizationId: OTHER_BRANCH, payerOrganizationId: LINKED },
+          facts({ candidates: [LINKED, OTHER_BRANCH] }),
+        ),
+      ),
+    ).toEqual({ status: 422, code: ERROR_CODES.RFQ_PAYER_NOT_CANDIDATE, token: 'different_customer' });
+  });
+
+  it('is accepted when the stored payer stays a candidate and the stale-only re-pick rule holds', () => {
+    // The stored payer is still a candidate of the new branch, so a draft may not re-pick it.
+    expect(
+      refusal(
+        partyChangeRefusal(row(), { organizationId: OTHER_BRANCH, payerOrganizationId: LINKED }, facts({ candidates: [LINKED, ROOT, OTHER_BRANCH] })),
+      ),
+    ).toEqual(STORED_PAYER_VALID);
+    expect(partyChangeRefusal(row(), { organizationId: OTHER_BRANCH }, facts({ candidates: [ROOT, OTHER_BRANCH] }))).toBeNull();
+  });
+});
+
+describe('createPayer (research R-07; FR-001, FR-012, FR-016)', () => {
+  const resolved = (preset: string | null, ids: string[] = [ROOT, BRANCH]) => ({
+    candidates: ids.map((organizationId) => ({ organizationId })),
+    preset,
+  });
+
+  it('stores a named candidate, and refuses a named non-candidate', () => {
+    expect(createPayer(BRANCH, resolved(ROOT), { allowEmpty: false })).toEqual({ payerOrganizationId: BRANCH });
+    const refused = createPayer(STRANGER, resolved(ROOT), { allowEmpty: true });
+    expect('refusal' in refused && refusal(refused.refusal)).toEqual(NOT_CANDIDATE);
+  });
+
+  it('takes the preset when none is named', () => {
+    expect(createPayer(undefined, resolved(ROOT), { allowEmpty: false })).toEqual({ payerOrganizationId: ROOT });
+  });
+
+  it('several links, none named: the route refuses RFQ_PAYER_REQUIRED, the other paths store none', () => {
+    const refused = createPayer(undefined, resolved(null, [LINKED, STRANGER, ROOT, BRANCH]), { allowEmpty: false });
+    expect('refusal' in refused && refusal(refused.refusal)).toEqual({ status: 422, code: ERROR_CODES.RFQ_PAYER_REQUIRED, token: undefined });
+    expect(createPayer(undefined, resolved(null), { allowEmpty: true })).toEqual({ payerOrganizationId: null });
+  });
+});
+
+describe('payerFreezeRefusal and payerFreezes (research R-03; FR-011, FR-012, R3-R4)', () => {
+  it('refuses an empty payer and a stale one; a candidate may be frozen', () => {
+    expect(refusal(payerFreezeRefusal(null, [ROOT, BRANCH]))).toEqual({ status: 422, code: ERROR_CODES.RFQ_PAYER_REQUIRED, token: undefined });
+    expect(refusal(payerFreezeRefusal(LINKED, [ROOT, BRANCH]))).toEqual({ status: 422, code: ERROR_CODES.RFQ_PAYER_NOT_CANDIDATE, token: 'stale' });
+    expect(payerFreezeRefusal(ROOT, [ROOT, BRANCH])).toBeNull();
+  });
+
+  it('the first response freezes only a shared quote whose payer is not fixed yet', () => {
+    expect(payerFreezes(row({ sharedWithCustomer: true }))).toBe(true);
+    expect(payerFreezes(row({ sharedWithCustomer: true, payerFixedAt: FIXED_AT }))).toBe(false);
+    expect(payerFreezes(row({ sharedWithCustomer: false }))).toBe(false);
   });
 });

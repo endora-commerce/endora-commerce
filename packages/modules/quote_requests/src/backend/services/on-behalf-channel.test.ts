@@ -90,6 +90,8 @@ function service(em: Record<string, unknown>, filterAvailable = vi.fn(async () =
     // The create is a Command (issue #1824): run inline on the same double.
     commandBus: inlineCommandBus(em),
     customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
+    // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
+    partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
     catalogProducts: { findByIds: async () => [record] },
     catalogAvailability: { filterAvailable },
     rfqService: { generateBusinessId },

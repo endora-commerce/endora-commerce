@@ -74,12 +74,17 @@ describe('quote request parties columns (migration)', () => {
     return id;
   }
 
-  async function insertLine(quoteRequestId: string, lineCurrency: string, position: number): Promise<void> {
+  async function insertLine(
+    quoteRequestId: string,
+    lineCurrency: string,
+    position: number,
+    at: { createdAt?: string; id?: string } = {},
+  ): Promise<void> {
     await em.execute(
       `insert into "quote_request_items"
          ("id", "quote_request_id", "product_id", "product_name", "quantity", "line_currency", "position", "created_at", "updated_at")
-       values (?, ?, ?, 'Bolt', 1, ?, ?, now(), now())`,
-      [randomUUID(), quoteRequestId, randomUUID(), lineCurrency, position],
+       values (?, ?, ?, 'Bolt', 1, ?, ?, coalesce(?::timestamptz, now()), now())`,
+      [at.id ?? randomUUID(), quoteRequestId, randomUUID(), lineCurrency, position, at.createdAt ?? null],
     );
   }
 
@@ -125,6 +130,41 @@ describe('quote request parties columns (migration)', () => {
     expect((await row(withLines)).currency).toBe('GBP');
     expect((await row(emptyOnChannel)).currency).toBe('EUR');
     expect((await row(noChannel)).currency).toBe(await systemDefaultCurrency());
+  });
+
+  it('breaks a line-position tie by creation, then id, and upper-cases the copied currency (QA M5)', async () => {
+    await run('down');
+    const byCreation = await insertQuote();
+    await insertLine(byCreation, 'CZK', 0, { createdAt: '2026-01-02T00:00:00Z' });
+    await insertLine(byCreation, 'eur', 0, { createdAt: '2026-01-01T00:00:00Z' });
+    const byId = await insertQuote();
+    await insertLine(byId, 'CZK', 0, { createdAt: '2026-01-01T00:00:00Z', id: 'ffffffff-ffff-4fff-8fff-ffffffffffff' });
+    await insertLine(byId, 'GBP', 0, { createdAt: '2026-01-01T00:00:00Z', id: '00000000-0000-4000-8000-000000000001' });
+    await run('up');
+    expect((await row(byCreation)).currency).toBe('EUR');
+    expect((await row(byId)).currency).toBe('GBP');
+  });
+
+  it('falls back to the legacy line currency on an instance with no channel to read (data-model §3, tier 4)', async () => {
+    await run('down');
+    const noChannel = await insertQuote({ salesChannelId: null });
+    await em.execute(`update "sales_channels" set "system_default" = false where "system_default" = true`);
+    await run('up');
+    expect((await row(noChannel)).currency).toBe('PLN');
+  });
+
+  it('fixes the payer moment of a shared customer request closed unanswered: Canceled, Expired (QA M5)', async () => {
+    await run('down');
+    const canceled = await insertQuote({ status: 'Canceled' });
+    const expired = await insertQuote({ status: 'Expired' });
+    const unsharedCanceled = await insertQuote({ status: 'Canceled', sharedWithCustomer: false });
+    await run('up');
+    // Pinned (data-model §3 step 4): any status but Pending counts as answered, so a request that
+    // closed without an operator's word is fixed too; its payer can no longer change anyway
+    // (R-06 rule 1), and only an empty payer is ever filled (FR-013).
+    expect((await row(canceled)).payer_fixed_at).not.toBeNull();
+    expect((await row(expired)).payer_fixed_at).not.toBeNull();
+    expect((await row(unsharedCanceled)).payer_fixed_at).toBeNull();
   });
 
   it('fixes the payer moment only where an operator already answered a shared quote', async () => {

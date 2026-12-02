@@ -59,6 +59,17 @@ describe('quote_request.merge_reassign — the payer (FR-015)', () => {
     expect(payerUpdate?.params).toEqual([SURVIVOR, LOSER, 1]);
   });
 
+  it('names and counts once a quote whose branch and payer were both the loser (block 1 review, item 10)', async () => {
+    const { em } = fakeEm({
+      'quote_requests.organization_id': ['q-1'],
+      'quote_request_notifications.organization_id': [],
+      'quote_requests.payer_organization_id': ['q-1', 'q-2'],
+    });
+    const outcome = await makeQuoteRequestMergeReassignCommand('records', step(100)).run({ em } as CommandContext);
+    expect(outcome.result).toEqual({ moved: 2, ids: ['q-1', 'q-2'] });
+    expect(outcome.after).toMatchObject({ moved: 2, ids: ['q-1', 'q-2'] });
+  });
+
   it('counts the loser’s payer references in the preview', async () => {
     const { em } = fakeEm({}, {
       'quote_requests.organization_id': 3,

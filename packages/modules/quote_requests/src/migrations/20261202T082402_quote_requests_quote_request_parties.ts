@@ -17,10 +17,14 @@ import { Migration } from '@mikro-orm/migrations';
  *   writes `modified`, and it is not an answer. Unshared drafts stay open
  *   (data-model I-4).
  * - `currency` — the document currency, written once at creation. Backfilled
- *   from the first line's currency (by `position`), else the row's channel's
- *   default currency, else the system-default channel's, else the module's
- *   legacy line currency (`LEGACY_LINE_CURRENCY`); `not null` after.
- *   `sales_channels` is the kernel's table, read only.
+ *   from the first line's currency (by `position`, ties by creation and id),
+ *   upper-cased, else the row's channel's default currency, else the
+ *   system-default channel's (at most one row: the partial unique index
+ *   `sales_channels_one_system_default`), else {@link LEGACY_LINE_CURRENCY}
+ *   (data-model §3, tier 4); `not null` after. `sales_channels` is the kernel's
+ *   table, read only.
+ *
+ * The two backfills are one statement, so the table is rewritten once.
  * - `qre_event_type_check` gains `parties-changed` and `parties-filled`.
  *
  * The payer itself is not filled here: that needs the payer links of the
@@ -31,6 +35,14 @@ import { Migration } from '@mikro-orm/migrations';
  * the sharing migration; it fails while a `parties-*` event row exists — as
  * narrowing any check must.
  */
+/**
+ * The module's legacy line currency (`backend/services/line-currency.ts`
+ * `LEGACY_LINE_CURRENCY`), frozen here as a migration's values must be: what
+ * every line was stored with before issue #303, and the last backfill tier for
+ * a row with no line on an instance with no channel at all.
+ */
+const LEGACY_LINE_CURRENCY = 'PLN';
+
 const BEFORE = `'created','submitted','modified','approved','canceled','expired',
   'completed','customer-accepted-revision','customer-rejected-revision',
   're-submitted','note-added','pdf-sent','custom-field-carry-skipped','shared'`;
@@ -44,25 +56,26 @@ export class Migration20261202T082402QuoteRequestsQuoteRequestParties extends Mi
          add column "currency" char(3) null;`,
     );
     this.addSql(
-      `update "quote_requests" q set "currency" = coalesce(
-         (select i."line_currency" from "quote_request_items" i
-           where i."quote_request_id" = q."id"
-           order by i."position", i."created_at", i."id" limit 1),
-         (select c."default_currency" from "sales_channels" c where c."id" = q."sales_channel_id"),
-         (select c."default_currency" from "sales_channels" c where c."system_default" = true limit 1),
-         'PLN');`,
+      `update "quote_requests" q set
+         "currency" = upper(coalesce(
+           (select i."line_currency" from "quote_request_items" i
+             where i."quote_request_id" = q."id"
+             order by i."position", i."created_at", i."id" limit 1),
+           (select c."default_currency" from "sales_channels" c where c."id" = q."sales_channel_id"),
+           (select c."default_currency" from "sales_channels" c where c."system_default" = true limit 1),
+           '${LEGACY_LINE_CURRENCY}')),
+         "payer_fixed_at" = case
+           when q."shared_with_customer" = true
+             and (q."created_by_admin_user_id" is not null
+               or q."status" <> 'Pending'
+               or exists (select 1 from "quote_request_events" e
+                           where e."quote_request_id" = q."id"
+                             and e."event_type" = 'modified'
+                             and e."actor_admin_user_id" is not null))
+           then now()
+         end;`,
     );
     this.addSql(`alter table "quote_requests" alter column "currency" set not null;`);
-    this.addSql(
-      `update "quote_requests" q set "payer_fixed_at" = now()
-         where q."shared_with_customer" = true
-           and (q."created_by_admin_user_id" is not null
-             or q."status" <> 'Pending'
-             or exists (select 1 from "quote_request_events" e
-                         where e."quote_request_id" = q."id"
-                           and e."event_type" = 'modified'
-                           and e."actor_admin_user_id" is not null));`,
-    );
     this.addSql(
       `create index "quote_requests_payer_organization_id_index" on "quote_requests" ("payer_organization_id");`,
     );

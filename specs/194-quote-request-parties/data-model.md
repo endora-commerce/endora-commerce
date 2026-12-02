@@ -74,7 +74,15 @@ Both are shown in the admin history (`RfqHistory.tsx`).
    - the first line's `line_currency`, by `position`;
    - else the row's channel's default currency;
    - else the default channel's currency. `sales_channels` is a declared dependency, so this
-     read is allowed (R1).
+     read is allowed (R1). At most one channel is the system default (partial unique index
+     `sales_channels_one_system_default`), so `limit 1` picks no arbitrary row;
+   - else the module's legacy line currency `PLN` (`LEGACY_LINE_CURRENCY`, frozen in the
+     migration): a row with no line on an instance with no channel at all. Decision (block 1
+     review, item 2): the tier stays rather than letting `set not null` fail, because such a row
+     can only predate channels, and issue #303 already gave its lines this currency.
+   - A copied `line_currency` is upper-cased; line ties on `position` break by `created_at`, then
+     `id`.
+   - Steps 2 and 4 are one `update`, so the table is rewritten once.
 3. `alter column currency set not null`.
 4. **`payer_fixed_at = now()`** where `shared_with_customer = true` **and** any of these
    holds:

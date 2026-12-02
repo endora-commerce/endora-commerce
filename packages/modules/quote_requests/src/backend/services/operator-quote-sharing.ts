@@ -102,13 +102,14 @@ export type CustomerUnavailability = Exclude<RecipientEligibility, 'eligible'>;
  * anonymised (`inactive`), blocked from signing in (`blocked`), a head-office
  * account without roll-up (`no_rollup`, `specs/194-quote-request-parties/`
  * FR-004b); `null` = available. It is {@link recipientEligibility}, the one
- * rule, read as a refusal. `rootId` is the root of the quote's tree; left out,
- * the quote's Organization is taken as its own root, which is 192's rule.
+ * rule, read as a refusal. `rootId` is the root of the quote's tree (the
+ * quote's Organization itself when it is a root) — required, so a caller that
+ * forgets the head office fails to compile rather than refusing its contact.
  */
 export function customerUnavailability(
   account: RecipientAccount | null,
   organizationId: string,
-  rootId: string = organizationId,
+  rootId: string,
 ): CustomerUnavailability | null {
   const eligibility = recipientEligibility(account, organizationId, rootId);
   return eligibility === 'eligible' ? null : eligibility;

@@ -89,6 +89,8 @@ describe('163 P-3 — a quote request refuses an archived product', () => {
       emFactory: () => ({ create, persist: vi.fn(() => ({ flush: async () => undefined })) }),
       commandBus: inlineCommandBus({ create, persist: vi.fn(() => ({ flush: async () => undefined })) }),
       customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
+      // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
+      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
       catalogProducts: { findByIds },
       rfqService: { generateBusinessId },
     } as never);
@@ -119,6 +121,8 @@ describe('163 P-3 — a quote request refuses an archived product', () => {
       emFactory: () => ({}),
       commandBus: inlineCommandBus({}),
       customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
+      // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
+      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
       catalogProducts: { findByIds: async () => [] },
       rfqService: { generateBusinessId },
     } as never);
@@ -143,6 +147,8 @@ describe('163 P-3 — a quote request refuses an archived product', () => {
       emFactory: () => ({}),
       commandBus: inlineCommandBus({}),
       customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
+      // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
+      partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
       catalogProducts: { findByIds },
       rfqService: { generateBusinessId },
     } as never);

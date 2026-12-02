@@ -138,9 +138,8 @@ export interface QuoteRequestsModuleOptions {
   orders: OrderReadPort;
   /**
    * `specs/194-quote-request-parties/` (FR-006) — the payer's billing address on the quote.
-   * Absent in a hand-built composition, which then has no party reads.
    */
-  addresses?: Pick<AddressReadPort, 'findByIds' | 'findDefault'>;
+  addresses: Pick<AddressReadPort, 'findByIds' | 'findDefault'>;
   /**
    * `specs/194-quote-request-parties/` research R-02 — the branch's usable payer links,
    * `relatedPayerLinkReadPort` asked only while `related_payers` is present; `[]` otherwise
@@ -307,6 +306,17 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     salesRepAssignment,
   });
 
+  // `specs/194-quote-request-parties/` T020, T022 — the parties a quote may have, read by
+  // every create path, the share, the first response and the party-candidates route.
+  const partyCandidates = new PartyCandidatesService({
+    organizations: options.organizations,
+    linkedPayers: options.linkedPayers ?? (async () => []),
+    addresses: options.addresses,
+    customerAccounts: options.customerAccounts,
+    systemScope: withSystemScope,
+    now: () => new Date(),
+  });
+
   const rfqService = new RfqService({
     emFactory: options.emFactory,
     events: options.eventBus as RfqEventBus,
@@ -332,19 +342,8 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     // Issue #1906 — the buyer's create is a Command, hookable.
     commandBus: options.commandBus,
     assigneeEligibility,
+    partyCandidates,
   });
-
-  // `specs/194-quote-request-parties/` T020 — the parties a quote may have.
-  const partyCandidates = options.addresses
-    ? new PartyCandidatesService({
-        organizations: options.organizations,
-        linkedPayers: options.linkedPayers ?? (async () => []),
-        addresses: options.addresses,
-        customerAccounts: options.customerAccounts,
-        systemScope: withSystemScope,
-        now: () => new Date(),
-      })
-    : undefined;
 
   const adminService = new RfqAdminService({
     emFactory: options.emFactory,
@@ -368,7 +367,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,
-    ...(partyCandidates ? { partyCandidates } : {}),
+    partyCandidates,
   });
 
   const expiryWorker = new RfqExpiryWorker({

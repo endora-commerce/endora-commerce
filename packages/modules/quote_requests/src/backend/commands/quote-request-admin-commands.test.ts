@@ -131,6 +131,8 @@ function harness() {
     },
     // What the create and the edit read besides the request itself.
     customerAccounts: { findById: async (id: string) => ({ id, organizationId: ORG }) },
+    // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
+    partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }) },
     channelMembership: { listChannelsForEntity: async () => [{ id: CHANNEL, active: true }] },
     catalogProducts: {
       findByIds: async (ids: string[]) => ids.map((id) => ({ id, name: 'Product', slug: 'product', archivedAt: null })),
@@ -153,6 +155,9 @@ function seedQuote(em: FakeEm, extra: Partial<QuoteRequest> = {}): QuoteRequest 
     customerAccountId: randomUUID(),
     currency: 'PLN',
     salesChannelId: null,
+    // `specs/194-quote-request-parties/` — the preset of a branch that is its own root, not fixed.
+    payerOrganizationId: ORG,
+    payerFixedAt: null,
     status: 'Pending',
     version: 3,
     assignedAdminUserId: OTHER_ADMIN,
@@ -591,5 +596,62 @@ describe('quote_request.modify — validity and the revised notification (192)',
     expect(at).toBeGreaterThanOrEqual(before + 7 * 86_400_000);
     expect(at).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
     expect(h.recorded.map((r) => r['change'])).toEqual(['revised']);
+  });
+});
+
+describe('the first response checks and fixes the payer (specs/194-quote-request-parties/ T025, R3-R4)', () => {
+  const STALE = '00000000-0000-4000-8000-0000000000c9';
+  const approve = (h: ReturnType<typeof harness>, quote: QuoteRequest) =>
+    asAdmin(() =>
+      h.commandBus.run(makeApproveQuoteRequestCommand(h.deps, { quoteRequestId: quote.id, operator: OPERATOR, expectedVersion: null })),
+    );
+  const modify = (h: ReturnType<typeof harness>, quote: QuoteRequest) =>
+    asAdmin(() =>
+      h.commandBus.run(
+        makeModifyQuoteRequestCommand(h.deps, { quoteRequestId: quote.id, operator: OPERATOR, expectedVersion: null, body: { headerNote: 'n' } as never }),
+      ),
+    );
+  const refusal = async (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => error as { code: string; details?: unknown });
+
+  it('approve and modify of a shared request fix a candidate payer', async () => {
+    for (const respond of [approve, modify]) {
+      const h = harness();
+      const quote = seedQuote(h.em, { sharedWithCustomer: true } as Partial<QuoteRequest>);
+      pricedLine(h.em, quote);
+      await respond(h, quote);
+      expect(quote.payerFixedAt).toBeInstanceOf(Date);
+    }
+  });
+
+  it('refuses an empty payer (RFQ_PAYER_REQUIRED) and a stale one (stale), writing nothing', async () => {
+    for (const [payer, expected] of [
+      [null, { code: 'RFQ_PAYER_REQUIRED' }],
+      [STALE, { code: 'RFQ_PAYER_NOT_CANDIDATE', details: { code: 'stale' } }],
+    ] as const) {
+      for (const respond of [approve, modify]) {
+        const h = harness();
+        const quote = seedQuote(h.em, { sharedWithCustomer: true, payerOrganizationId: payer } as Partial<QuoteRequest>);
+        pricedLine(h.em, quote);
+        expect(await refusal(respond(h, quote))).toMatchObject(expected);
+        expect(quote).toMatchObject({ status: 'Pending', version: 3, payerFixedAt: null });
+        expect(h.appended).toEqual([]);
+      }
+    }
+  });
+
+  it('a fixed payer is never checked again, even when no longer a candidate', async () => {
+    const h = harness();
+    const fixedAt = new Date('2026-11-30T10:00:00.000Z');
+    const quote = seedQuote(h.em, { sharedWithCustomer: true, payerOrganizationId: STALE, payerFixedAt: fixedAt } as Partial<QuoteRequest>);
+    pricedLine(h.em, quote);
+    await approve(h, quote);
+    expect(quote).toMatchObject({ status: 'Approved', payerFixedAt: fixedAt });
+  });
+
+  it('an unshared draft is neither checked nor fixed by a modify', async () => {
+    const h = harness();
+    const quote = seedQuote(h.em, { status: 'Created from admin', sharedWithCustomer: false, payerOrganizationId: null } as Partial<QuoteRequest>);
+    await modify(h, quote);
+    expect(quote.payerFixedAt).toBeNull();
   });
 });

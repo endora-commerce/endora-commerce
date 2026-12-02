@@ -1,7 +1,6 @@
 import { lineAmountHalfUp, moneySum, type QuoteRequestSummary } from '@endora-commerce/contracts';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
-import { summaryCurrency } from './line-currency.js';
 
 /** Prices × quantities summed exactly, as a two-place number (issue #417: 3 × 9.05 was 27.150000000000002). */
 export function listTotal(lines: ReadonlyArray<{ price: string; quantity: number }>): number {
@@ -24,8 +23,6 @@ export function summarize(
   extras: {
     requesterDisplayName?: string | null;
     taxRate?: number;
-    /** Issue #303 — the default currency per channel, read for a request with no lines. */
-    currencyByChannel?: ReadonlyMap<string, string>;
   },
 ): QuoteRequestSummary {
   const totalAtCustomerPrice =
@@ -35,7 +32,9 @@ export function summarize(
   const totalAtAgreedPrice = items.every((it) => it.agreedUnitPrice != null)
     ? listTotal(items.map((it) => ({ price: it.agreedUnitPrice ?? '0', quantity: it.quantity })))
     : null;
-  const currency = summaryCurrency(rfq, items, extras.currencyByChannel ?? new Map());
+  // `specs/194-quote-request-parties/` FR-020 — the stored document currency, never one
+  // derived from the lines or the channel.
+  const currency = rfq.currency;
   return {
     id: rfq.id,
     businessId: rfq.businessId,

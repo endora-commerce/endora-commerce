@@ -67,4 +67,9 @@ describe('recipientEligibility (research R-05)', () => {
   it('on a root quote the root member is a branch member, roll-up or not', () => {
     expect(recipientEligibility(account({ organizationId: ROOT }), ROOT, ROOT)).toBe('eligible');
   });
+
+  it('a deleted member of the root without roll-up → inactive, not no_rollup (QA M6)', () => {
+    expect(recipientEligibility(account({ organizationId: ROOT, deletedAt: new Date() }), BRANCH, ROOT)).toBe('inactive');
+    expect(recipientEligibility(account({ organizationId: ROOT, anonymizedAt: new Date() }), BRANCH, ROOT)).toBe('inactive');
+  });
 });

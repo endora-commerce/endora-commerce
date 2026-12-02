@@ -93,12 +93,15 @@ export function makeQuoteRequestMergeReassignCommand(
           budget -= rows.length;
         }
       }
-      const result = { moved: ids.length, ids };
-      if (ids.length === 0) return { result, skipAudit: true };
+      // A quote whose branch and payer were both the loser is one quote, written by two
+      // targets: it is named and counted once (`specs/194-quote-request-parties/`).
+      const unique = [...new Set(ids)];
+      const result = { moved: unique.length, ids: unique };
+      if (unique.length === 0) return { result, skipAudit: true };
       return {
         result,
         before: null,
-        after: { mergeId: input.mergeId, loserId: input.loserId, moved: ids.length, ids },
+        after: { mergeId: input.mergeId, loserId: input.loserId, moved: unique.length, ids: unique },
       };
     },
   };

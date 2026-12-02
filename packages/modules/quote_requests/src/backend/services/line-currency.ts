@@ -7,10 +7,12 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
  *
  * **Decided once, at create.** The customer's create and the operator's
  * `createOnBehalf` stamp the default currency of the channel the request is
- * raised on. Every later line write — the buyer's draft edit, the operator's
- * `modify`, a resubmit — copies the currency the request already has
- * ({@link requestLineCurrency}), so one request never mixes currencies, even if
- * the channel's default currency changes in between.
+ * raised on, as the request's document currency (`quote_requests.currency`,
+ * `specs/194-quote-request-parties/` FR-020). Every later line write — the
+ * buyer's draft edit, the operator's `modify`, a resubmit — copies that stored
+ * currency, never one derived from the lines or the channel, so one request
+ * never mixes currencies, even if the channel's default currency changes in
+ * between or the request has no line ({@link assertLineCurrencies}).
  *
  * **`PLN` is the legacy answer, not a default.** It is what every line was
  * stored with before this rule, and it is left only for a request recorded on
@@ -29,38 +31,20 @@ export async function channelCurrency(
   return channel?.defaultCurrency ?? LEGACY_LINE_CURRENCY;
 }
 
-/** {@link channelCurrency} for many channels at once, keyed by channel id; a missing key is legacy. */
-export async function channelCurrencies(
-  em: EntityManager,
-  salesChannelIds: ReadonlyArray<string | null | undefined>,
-): Promise<ReadonlyMap<string, string>> {
-  const ids = [...new Set(salesChannelIds.filter((id): id is string => !!id))];
-  if (ids.length === 0) return new Map();
-  const channels = await em.find(SalesChannel, { id: { $in: ids } }, { fields: ['id', 'defaultCurrency'] });
-  return new Map(channels.map((channel) => [channel.id, channel.defaultCurrency]));
-}
-
 /**
- * The currency a later line write copies: the one the request's stored lines
- * already carry. A request with no stored line falls back to its channel's.
+ * The guard of `specs/194-quote-request-parties/` data-model I-1: every line a write stores
+ * carries the quote's document currency (`quote_requests.currency`). Every line writer copies
+ * that currency, so this must never fire; it throws a plain `Error` (a `500`, logged in full)
+ * rather than a refusal, because no caller can cause it — only a defect in a writer can.
  */
-export async function requestLineCurrency(
-  em: EntityManager,
-  rfq: { salesChannelId?: string | null },
-  storedLines: ReadonlyArray<{ lineCurrency: string }>,
-): Promise<string> {
-  return storedLines[0]?.lineCurrency ?? (await channelCurrency(em, rfq.salesChannelId));
-}
-
-/** A list summary's currency: its first line's, else its channel's, else legacy. */
-export function summaryCurrency(
-  rfq: { salesChannelId?: string | null },
+export function assertLineCurrencies(
+  documentCurrency: string,
   lines: ReadonlyArray<{ lineCurrency: string }>,
-  currencyByChannel: ReadonlyMap<string, string>,
-): string {
-  return (
-    lines[0]?.lineCurrency ??
-    (rfq.salesChannelId ? currencyByChannel.get(rfq.salesChannelId) : undefined) ??
-    LEGACY_LINE_CURRENCY
-  );
+): void {
+  const stray = lines.find((line) => line.lineCurrency !== documentCurrency);
+  if (stray !== undefined) {
+    throw new Error(
+      `quote_requests: a line in ${stray.lineCurrency} on a quote request in ${documentCurrency} (data-model I-1).`,
+    );
+  }
 }

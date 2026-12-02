@@ -14,6 +14,8 @@ const ORG = '00000000-0000-4000-8000-000000000001';
 const CUSTOMER = '00000000-0000-4000-8000-000000000002';
 const ADMIN = '00000000-0000-4000-8000-0000000000b1';
 const QUOTE = '00000000-0000-4000-8000-000000000003';
+const ROOT = '00000000-0000-4000-8000-0000000000a0';
+const STALE_PAYER = '00000000-0000-4000-8000-0000000000c9';
 const NOW = new Date('2026-11-24T12:00:00.000Z');
 
 function rig(
@@ -36,6 +38,9 @@ function rig(
           status: 'Created from admin',
           sharedWithCustomer: false,
           shareValidityDays: 14,
+          // `specs/194-quote-request-parties/` — the branch's root pays, as the preset made it.
+          payerOrganizationId: ROOT,
+          payerFixedAt: null,
           currentRevisionNumber: 1,
           version: 3,
           ...(options.quote ?? {}),
@@ -68,6 +73,18 @@ function rig(
     eventService: { append: vi.fn(async () => sharedEvent) },
     notificationService: { record: vi.fn(async () => 3) },
     revisionService: { byNumber: vi.fn(async () => ({ id: 'rev-1' })) },
+    // `specs/194-quote-request-parties/` — the quote's Organization is a branch under ROOT.
+    partyCandidates: {
+      resolve: vi.fn(async () => ({
+        branch: { id: ORG } as never,
+        rootId: ROOT,
+        candidates: [
+          { organizationId: ROOT, kind: 'root' as const },
+          { organizationId: ORG, kind: 'self' as const },
+        ],
+        preset: ROOT,
+      })),
+    },
     now: () => NOW,
   };
   const command = makeShareQuoteRequestCommand(
@@ -105,7 +122,7 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
     const expiresAt = '2026-12-08T12:00:00.000Z';
     expect(outcome.before).toEqual({ sharedWithCustomer: false, expiresAt: null, version: 3 });
     expect(outcome.after).toEqual({ sharedWithCustomer: true, expiresAt, version: 4 });
-    expect(quote).toMatchObject({ sharedWithCustomer: true, sharedByAdminUserId: ADMIN });
+    expect(quote).toMatchObject({ sharedWithCustomer: true, sharedByAdminUserId: ADMIN, payerFixedAt: NOW });
     expect(deps.notificationService.record).toHaveBeenCalledTimes(1);
     expect(command.hookData!(outcome.result)).toEqual({
       quoteRequestId: QUOTE,
@@ -133,6 +150,10 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
     ['a stale version', { expectedVersion: 2 }, 409, 'VERSION_CONFLICT'],
     ['an unpriced line', { lines: [{ agreedUnitPrice: null }] }, 409, 'QUOTE_INCOMPLETE'],
     ['a blocked customer', { account: { blockedAt: NOW } }, 409, 'RFQ_SHARE_CUSTOMER_UNAVAILABLE'],
+    // `specs/194-quote-request-parties/` T024 (research R-03, FR-004b).
+    ['an empty payer', { quote: { payerOrganizationId: null } }, 422, 'RFQ_PAYER_REQUIRED'],
+    ['a payer no longer a candidate', { quote: { payerOrganizationId: STALE_PAYER } }, 422, 'RFQ_PAYER_NOT_CANDIDATE'],
+    ['a head-office contact without roll-up', { account: { organizationId: ROOT, subtreeRollupEnabled: false } }, 409, 'RFQ_SHARE_CUSTOMER_UNAVAILABLE'],
   ] as const)('refuses %s and writes nothing', async (_name, options, statusCode, code) => {
     const { command, ctx, em, deps } = rig(options as never);
     expect(await refusal(command.run(ctx))).toMatchObject({ statusCode, code });
@@ -150,5 +171,19 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
     expect(await refusal(unpriced.command.run(unpriced.ctx))).toMatchObject({ code: 'VERSION_CONFLICT' });
     const both = rig({ lines: [{ agreedUnitPrice: null }], account: null });
     expect(await refusal(both.command.run(both.ctx))).toMatchObject({ code: 'QUOTE_INCOMPLETE' });
+    const payerFirst = rig({ quote: { payerOrganizationId: null }, account: null });
+    expect(await refusal(payerFirst.command.run(payerFirst.ctx))).toMatchObject({ code: 'RFQ_PAYER_REQUIRED' });
+  });
+
+  it('a stale payer is refused with token stale, and nothing is frozen (T024)', async () => {
+    const { command, ctx, quote } = rig({ quote: { payerOrganizationId: STALE_PAYER } });
+    expect(await refusal(command.run(ctx))).toMatchObject({ details: { code: 'stale' } });
+    expect(quote!.payerFixedAt).toBeNull();
+  });
+
+  it('shares with a head-office contact holding roll-up, judged against the branch’s root (R-05)', async () => {
+    const { command, ctx, quote } = rig({ account: { organizationId: ROOT, subtreeRollupEnabled: true } });
+    await command.run(ctx);
+    expect(quote).toMatchObject({ sharedWithCustomer: true, payerFixedAt: NOW });
   });
 });

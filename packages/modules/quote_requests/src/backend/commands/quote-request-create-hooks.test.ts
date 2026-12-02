@@ -69,6 +69,7 @@ function input(): QuoteRequestBuyerCreateInput {
   return {
     customer: { customerAccountId: CUSTOMER_ID, organizationId: ORG_ID },
     salesChannelId: CHANNEL_ID,
+    currency: 'PLN',
     headerNote: SENTINEL,
     lines: [
       { productId: PRODUCT_ID, productName: 'Product', productSlug: 'product', quantity: 2, lineCurrency: 'PLN', position: 0 },
@@ -142,6 +143,8 @@ function harness(
   let seq = 0;
   const deps: QuoteRequestBuyerCommandDeps = {
     generateBusinessId: async () => 'QR-1906',
+    // `specs/194-quote-request-parties/` — a branch that is its own root, with no payer links.
+    partyCandidates: { resolve: async () => ({ branch: {} as never, rootId: ORG_ID, candidates: [{ organizationId: ORG_ID, kind: 'self' }], preset: ORG_ID }) },
     revisionService: { record: async () => ({ id: 'revision-1' }) as never },
     eventService: {
       append: async (entry) => {

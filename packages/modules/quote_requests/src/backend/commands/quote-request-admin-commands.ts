@@ -26,7 +26,10 @@ import { assertAssigneeEligible, type AssigneeEligibility } from '../services/as
 import { operatorLineProducts } from '../services/operator-line-products.js';
 import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from '../services/agreed-price.js';
 import { AUTOMATIC_ADMIN_CREATION_NOTE } from '../services/history/constants.js';
-import { channelCurrency, requestLineCurrency } from '../services/line-currency.js';
+import { assertLineCurrencies, channelCurrency } from '../services/line-currency.js';
+import type { PartyCandidatesService } from '../services/party-candidates-service.js';
+import { createPayer, payerFreezeRefusal, payerFreezes } from '../services/party-rules.js';
+import { recipientEligibility } from '../services/recipient-eligibility.js';
 import { pairLines } from '../services/line-carry-over.js';
 import { groupingShape, planLineGrouping, type GroupingShapeEntry, type LineGroupingPlan } from '../services/line-grouping.js';
 import { LINE_STORAGE_ORDER, loadArrangedQuoteLines } from '../services/line-order.js';
@@ -114,8 +117,30 @@ export interface QuoteRequestAdminCommandDeps {
    * `quote_requests.default_validity_days` setting; absent = `0`, no deadline.
    */
   readonly resolveDefaultValidityDays?: (() => Promise<number>) | undefined;
+  /**
+   * `specs/194-quote-request-parties/` (T022 – T025) — the branch's root, payer candidates and
+   * preset: the create's membership and payer, and the payer check of the first response.
+   */
+  readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
   /** Whether the ambient scope reaches every organization. Injectable for the unit test only. */
   readonly isPlatformAdmin?: () => boolean;
+}
+
+/**
+ * `specs/194-quote-request-parties/` T025 (research R-03, R3-R4) — the operator's first
+ * response to a shared request whose payer is not fixed yet (`modify` or `approve`) checks the
+ * payer against the branch's candidates now and fixes it. An unshared draft is left to the
+ * share; a fixed payer is never checked again.
+ */
+async function freezePayerOnFirstResponse(deps: QuoteRequestAdminCommandDeps, rfq: QuoteRequest, now: Date): Promise<void> {
+  if (!payerFreezes(rfq)) return;
+  const parties = await deps.partyCandidates.resolve(rfq.organizationId, rfq.salesChannelId ?? null);
+  const refusal = payerFreezeRefusal(
+    rfq.payerOrganizationId ?? null,
+    parties?.candidates.map((candidate) => candidate.organizationId) ?? [],
+  );
+  if (refusal) throw refusal;
+  rfq.payerFixedAt = now;
 }
 
 const notFound = (): HttpError => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
@@ -210,6 +235,7 @@ export function makeApproveQuoteRequestCommand(
       const lines = await em.find(QuoteRequestItem, { quoteRequestId: rfq.id }, { orderBy: LINE_STORAGE_ORDER });
       if (hasUnpricedLine(lines)) throw quoteIncompleteError();
       await lockUnchangedRow(em, rfq);
+      await freezePayerOnFirstResponse(deps, rfq, new Date());
 
       rfq.status = 'Approved';
       rfq.approvedAt = new Date();
@@ -423,6 +449,7 @@ export function makeModifyQuoteRequestCommand(
       }
       assertVersion(rfq, input.expectedVersion);
       await lockUnchangedRow(em, rfq);
+      await freezePayerOnFirstResponse(deps, rfq, new Date());
 
       // Research R7 — a validity change is recorded on the event, since no
       // revision snapshot carries `expiresAt`.
@@ -498,8 +525,9 @@ export function makeModifyQuoteRequestCommand(
         await em.remove(existing).flush();
         const groupIds = await writeLineGroups(em, rfq.id, storedGroups, plan);
         const items: QuoteRequestItem[] = [];
-        // Issue #303 — every line, a new one too, keeps the request's currency.
-        const lineCurrency = await requestLineCurrency(em, rfq, existing);
+        // Issue #303, `specs/194-quote-request-parties/` FR-020 — every line, a new one
+        // too, takes the request's stored document currency.
+        const lineCurrency = rfq.currency;
         // Feature 163 (FR-017 d, N2) — a line the operator adds is named at the
         // request channel's default language; a stored line keeps its snapshot.
         const lineNames = await deps.rfqService.lineNames([...productById.values()], rfq.salesChannelId ?? null, null);
@@ -544,6 +572,8 @@ export function makeModifyQuoteRequestCommand(
             }),
           );
         }
+        // `specs/194-quote-request-parties/` data-model I-1 — must never fire.
+        assertLineCurrencies(rfq.currency, items);
         await em.persist(items).flush();
       }
 
@@ -651,7 +681,15 @@ export function onBehalfChannelId(body: Pick<AdminCreateQuoteRequest, 'salesChan
  */
 export function makeCreateOnBehalfCommand(
   deps: QuoteRequestAdminCommandDeps,
-  input: Omit<QuoteRequestWriteOptions, 'expectedVersion'> & { body: AdminCreateQuoteRequest },
+  input: Omit<QuoteRequestWriteOptions, 'expectedVersion'> & {
+    body: AdminCreateQuoteRequest;
+    /**
+     * `specs/194-quote-request-parties/` FR-016 (PQ-2 = B) — set by `quoteRequestCommandPort`
+     * only: a branch with several payer links and no payer named gets a draft with an empty
+     * payer instead of `422 RFQ_PAYER_REQUIRED`. The admin route never sets it.
+     */
+    allowEmptyPayer?: boolean;
+  },
 ): Command<QuoteRequest> {
   const { body, operator } = input;
   // The new request's id, drawn here so the Command names its object up front.
@@ -680,13 +718,16 @@ export function makeCreateOnBehalfCommand(
       );
       if (!reach) throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Not authorized for this organization.');
 
-      // The membership half of the old `findOne(CustomerAccount, { id,
-      // organizationId })` is asserted here rather than in the query: the record
-      // carries `organizationId`, so the port does not need a second lookup shape
-      // and the two failures still answer with one message, as they did.
+      // `specs/194-quote-request-parties/` FR-004 (contracts/admin-api.md §1, research R-07) —
+      // the contact is a live account of the branch, or of the root of its tree: one without
+      // roll-up too, which the share refuses later (FR-004b). Anything else — an account of an
+      // Organization between them, of another branch, a deleted or blocked one, an unknown id
+      // or an unknown branch — answers one 404, so the reply tells nothing about which.
+      const parties = await deps.partyCandidates.resolve(body.organizationId, onBehalfChannelId(body));
       const customer = await deps.customerAccounts.findById(body.customerAccountId);
-      if (!customer || customer.organizationId !== body.organizationId) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer does not belong to the organization.');
+      const eligibility = parties === null ? 'not_member' : recipientEligibility(customer, body.organizationId, parties.rootId);
+      if (parties === null || (eligibility !== 'eligible' && eligibility !== 'no_rollup')) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer does not belong to the organization or its head office.');
       }
 
       // Feature 163 (T155 §1.5c, security review M1, owner decision 2026-10-29 "A")
@@ -717,6 +758,12 @@ export function makeCreateOnBehalfCommand(
           "This sales channel is not one of the organization's active sales channels.",
         );
       }
+
+      // `specs/194-quote-request-parties/` FR-001, FR-016 (research R-07) — a named payer must be
+      // a current candidate; none named takes the preset. With several payer links there is no
+      // preset: the route refuses, the command port stores an empty payer (PQ-2 = B).
+      const payer = createPayer(body.payerOrganizationId, parties, { allowEmpty: input.allowEmptyPayer === true });
+      if ('refusal' in payer) throw payer.refusal;
 
       // **Neither scoping axis is applied to these lines, and that is the
       // decision rather than the gap.** `RfqService.createForCustomer` filters by
@@ -768,6 +815,7 @@ export function makeCreateOnBehalfCommand(
         ...(businessId ? { businessId } : {}),
         organizationId: body.organizationId,
         customerAccountId: body.customerAccountId,
+        payerOrganizationId: payer.payerOrganizationId,
         // The channel checked above — the honest answer for "where was this
         // raised", not a channel this module picked.
         salesChannelId: channelId,
@@ -824,6 +872,8 @@ export function makeCreateOnBehalfCommand(
           }),
         );
       }
+      // `specs/194-quote-request-parties/` data-model I-1 — must never fire.
+      assertLineCurrencies(rfq.currency, items);
       await em.persist(items).flush();
 
       // FR-001 — the request, its groups and lines, revision 1 and its history

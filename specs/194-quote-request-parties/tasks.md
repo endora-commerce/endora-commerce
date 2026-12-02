@@ -92,7 +92,7 @@ ends with a **Verification** line naming them.
 
 ## Phase 2 — Contracts (PA): Zod first
 
-- [ ] T004 [PA] Tests first in `CT/quote-requests.test.ts` and `CT/quote-request-admin-list.test.ts`,
+- [x] T004 [PA] Tests first in `CT/quote-requests.test.ts` and `CT/quote-request-admin-list.test.ts`,
   then the changes in `CT/quote-requests.ts`:
   - `payerOrganizationId` on `adminCreateQuoteRequestSchema`;
   - the `QuoteRequestCommandPort.create` doc for the optional payer and the empty-payer case
@@ -108,6 +108,8 @@ ends with a **Verification** line naming them.
   - event and history kinds `parties-changed`, `parties-filled`.
 
   Old replies must still parse.
+  - Done in the Phase 2 commit `8ffde70d3c` (`describe('194 — quote request parties …')` in
+    `CT/quote-requests.test.ts`); ticked in Phase 6 (block 1 review, item 10).
   - In the tree (Phase 2 commit): every item above except the `QuoteRequestRecord` fields. Those
     are required fields with one producer (`quote-request-read-port.ts`), which needs the entity
     columns, so they land with T010/T012 in Phase 3. History entry kinds follow the snake
@@ -293,7 +295,7 @@ ends with a **Verification** line naming them.
 
 ## Phase 6 — Creation, share, first response (PA): FR-001, FR-004, FR-004b, FR-011, FR-012, FR-016
 
-- [ ] T022 [PA] Test first: `BT/integration/quote_requests/parties-create.test.ts`.
+- [x] T022 [PA] Test first: `BT/integration/quote_requests/parties-create.test.ts`.
   - Admin create:
     - the preset is applied;
     - a named payer is validated;
@@ -310,12 +312,26 @@ ends with a **Verification** line naming them.
   Implement in `quote-request-admin-commands.ts` (`makeCreateOnBehalfCommand`) and
   `rfq-service.ts` (`createForCustomer`). First verify that each route reaches
   `createForCustomer`.
-- [ ] T023 [PA] `quoteRequestCommandPort.create` (`QR/src/backend/services/quote-request-command-port.ts`),
+  - Done in Phase 6. Seen red first (7 of 10 failing). Both *Clone to quote* routes reach
+    `createForCustomer` (`OrderCloneToQuoteService.clone`); customer submit, resubmit and clone
+    share `makeBuyerSubmissionCommand`, which reads the preset (`PartyCandidatesService.resolve`).
+  - Decision (create membership): `recipientEligibility` must answer `eligible` or `no_rollup`;
+    anything else, an unknown branch included, is one `404` "Customer does not belong to the
+    organization or its head office" (contract §1). A blocked or deleted account is refused at
+    create too, matching contract §2's "only `eligible` and `no_rollup` may be chosen on a draft".
+  - `PartyCandidatesService` is built unconditionally and required on the admin and buyer command
+    deps; the composition's `addresses` option is now required.
+- [x] T023 [PA] `quoteRequestCommandPort.create` (`QR/src/backend/services/quote-request-command-port.ts`),
   FR-016 / PQ-2: the optional payer is validated; several links with none named → a draft with
   an empty payer and no refusal; the caller kind is passed through `AggregateCommandOptions`.
   Test: `BT/integration/quote_requests/command-port-parties.test.ts` (US1-29). It also checks
   that a share is then refused until the payer is picked.
-- [ ] T024 [PA] Share (`QR/src/backend/commands/share-command.ts`):
+  - Done in Phase 6. **Deviation**: the caller kind is not on the public
+    `AggregateCommandOptions`; `QuoteRequestCommandService.create` sets `allowEmptyPayer: true` on
+    the Command's input (`makeCreateOnBehalfCommand`), which the admin route never sets. Written
+    after the T022 implementation, so not seen red. The payer pick before the share is a column
+    write until `change_parties` lands (T028).
+- [x] T024 [PA] Share (`QR/src/backend/commands/share-command.ts`):
   - the payer is required and must be a candidate (`RFQ_PAYER_REQUIRED` / `RFQ_PAYER_NOT_CANDIDATE`
     token `stale`);
   - `recipientEligibility` runs;
@@ -324,11 +340,66 @@ ends with a **Verification** line naming them.
 
   Extend `BT/integration/quote_requests/share*.test.ts` for US1-5a, 5b, 12, and US1-27
   (related_payers off).
-- [ ] T025 [PA] First response: the first operator `modify` or `approve` on a shared, open row
+  - Done in Phase 6: `share-parties.test.ts` (new) and `share-command.test.ts` (unit). Order of
+    refusals: visibility → already shared → status → version → unpriced → **payer** → customer.
+    `customerUnavailability` now requires `rootId` (block 1 review, item 8).
+  - US1-5a: the share to a roll-up head-office contact goes through, but no `prepared` record is
+    written for them yet: the recipients still read branch members only. That is T030.
+  - *Create and share* keeps the draft: the create commits first and the share is its own
+    Command, so a refused share leaves the draft (unchanged 192 behaviour; no UI work here).
+  - Written after the implementation, so not seen red.
+- [x] T025 [PA] First response: the first operator `modify` or `approve` on a shared, open row
   runs the payer check and freezes the payer. A later response does not check again (R3-R4).
   Test `BT/integration/quote_requests/first-response-payer.test.ts` (US1-13, 16, 18).
-- [ ] T026 [P] [PA] Line currency guard (data-model I-1) in the line writers, with a unit test
+  - Done in Phase 6: `freezePayerOnFirstResponse` in `quote-request-admin-commands.ts`, after the
+    status, version and (for `approve`) unpriced-line refusals and the row lock; rules
+    `payerFreezes` / `payerFreezeRefusal` in `party-rules.ts`. Unit cases for `approve` in
+    `quote-request-admin-commands.test.ts`. Written after the implementation, so not seen red.
+- [x] T026 [P] [PA] Line currency guard (data-model I-1) in the line writers, with a unit test
   (US2-2).
+  - Done in Phase 6: `assertLineCurrencies` (`line-currency.ts`, a plain `Error`, no code minted)
+    at the four writers: buyer create/resubmit command, `patchDraft`, operator `modify` and
+    `create_on_behalf`. Unit test `line-currency.test.ts`.
+  - Block 1 review, item 1: every line writer and both list summaries now read the stored
+    `rfq.currency`; `requestLineCurrency`, `summaryCurrency` and `channelCurrencies` are gone. The
+    buyer command takes `currency` as input (the channel's at create, the source's on resubmit).
+    The PDF (`document/data-builder.ts`) still derives it from the lines: `QuoteDocumentQuote`
+    has no `currency` yet. That is T035 (Phase 8), noted for T033/T035.
+
+**Block 1 review fixes folded into Phase 6**:
+- Item 2 (migration): the `PLN` tier stays, named `LEGACY_LINE_CURRENCY` in the migration and
+  recorded in data-model §3; `upper()` on the copied line currency; the two backfills are one
+  `update`; `system_default` is unique (partial index), so `limit 1` is deterministic. QA M5
+  cases added to `parties-migration.test.ts` (position tie, lowercase, tier 4, shared Canceled
+  and Expired fixed).
+- Item 3 (wording): `RFQ_SHARE_CUSTOMER_UNAVAILABLE` sentences (en, pl) name the contact and no
+  longer say "cannot be shared"; `RFQ_PARTY_CHANGE_NOT_ALLOWED.status` speaks of the parties. Unit
+  test in `operator-quote-sharing.test.ts` reads the bundles.
+- Item 5 (P7): ledgered in the CI-fix commit `e6b66c5d32`; `RFQ_PAYER_REQUIRED` leaves the
+  ledger in the Phase 6 commit, which raises it.
+- Item 9: M2, M3 (branch move with a re-pick answers `different_customer`: intended, R-06 rule 2
+  judges the branch against the stored payer first), M4 and M6 as unit tests; M5 above. M7:
+  `share-parties.test.ts` › US1-27 deactivates `related_payers` (`withModuleOff`) and asserts the
+  party-candidates route (T019/T021) answers root and self only, and the share, through the
+  composition's `effectiveState` guard on `relatedPayerLinkReadPort` (T017), refuses the formerly
+  linked payer `stale`.
+- Item 10: plan.md records fallback B; T004 ticked; changeset
+  `194-quote-request-parties-create-share.md` names the three `QuoteRequestRecord` fields, the
+  migration and the `QuoteRequest.payerOrganizationId` merge reference; the merge reassign names
+  and counts a quote once when branch and payer were both the loser.
+- Items 4 and 6 (`payer.kind` `stored`, customer projection) belong to the commits that publish
+  the detail DTO (T034) and first write a `parties-*` event (T028); not in this commit.
+
+**Item 7 — the [PG] files touched by the currency commit `b3ca8e35e2`, run locally one at a time
+in Phase 6** (with every `BT/integration/quote_requests` and `BT/contract/quote_requests` file):
+`contract/catalog/product-order-rules`, `contract/quote_requests/{admin-detail-organization-tax-id,
+list-views,quote-request-read-port-extensions}`, `integration/admin_search/{providers-off-state,
+quote-requests-provider,visibility-matrix}`, `integration/carts/cart-approval-refusal-codes`,
+`integration/organizations/{customer-subtree-rollup,organization-merge.e2e,roles-upgrade-replay,
+rollup-scope-matrix}`, `integration/quote_requests/{line-groups-schema,notifications-migration,
+organization-merge-participant,packaging-unit-id-schema,parties-migration,pricing-history-schema,
+quote-request-sharing-migration,renumber-resubmitted-placeholders-migration,unshared-visibility}`,
+`integration/sales_channels/delete-attribution-guard`. Results: see the Phase 6 handback.
 
 **Verification**: the files named in T022 – T025, plus the existing
 `BT/integration/quote_requests/{create-on-behalf,line-currency}.test.ts`, run with
@@ -372,6 +443,19 @@ Gate: T003 is done.
   - **P2 = A**: `convertToOrder` seeds for `rfq.organizationId`, and placement vouches against
     the basket's Organization.
   - **Fallback B**: `RFQ_PARTY_CHANGE_NOT_ALLOWED` / `head_office_contact`.
+  - **Owner decision 2026-12-02 (T031)**: fallback B. The admin `prepareCustomerBasket` refuses
+    when the quote's contact is a head-office account that is not a member of the branch, with
+    `head_office_contact` and its own operator sentence (pl, en): the basket needs a branch user,
+    so change the contact to a branch account first, or the branch orders itself. The route is
+    not widened (no "operator names a branch member" option). Test it; record it in
+    `contracts/admin-api.md`.
+  - **Owner decision P7 = A (2026-12-02)**, for T028/T029: on an **Approved** quote whose contact
+    is a head-office account not a branch member, the operator may change the contact to an
+    **eligible branch member**. It writes `parties-changed` (customer projection: a contact change
+    without names), records `prepared` for the new contact, keeps the quote Approved; payer and
+    branch still cannot change. Every other post-decision change stays refused (`status`).
+    Tests: the exception passes; Approved branch→branch refused; Approved head office→another
+    head-office account refused; Canceled/Expired refused. Record in `contracts/admin-api.md`.
   - Test in `head-office-contact.test.ts`.
 - [ ] T032 [P] [PA] Contact `status` and `deleted` Organizations in the DTOs (FR-010, FR-015;
   US1-28), with a serialisation test.

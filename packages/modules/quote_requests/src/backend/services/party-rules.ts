@@ -155,3 +155,58 @@ export function partyChangeEvent(row: PartyRow, change: PartyChange): 'parties-c
   if (effective.fillOnly) return 'parties-filled';
   return effective.branch || effective.payer || effective.contact ? 'parties-changed' : null;
 }
+
+/**
+ * The payer a new quote stores (research R-07; FR-001, FR-012, FR-016): the one named, which
+ * must be a current candidate, else the preset. With several payer links there is no preset:
+ * the operator's route refuses (`RFQ_PAYER_REQUIRED`), while the customer's paths and the
+ * command port (`allowEmpty`) store no payer, which somebody picks before the share or the
+ * first response.
+ */
+export function createPayer(
+  named: string | undefined,
+  resolved: { readonly candidates: readonly { readonly organizationId: string }[]; readonly preset: string | null },
+  options: { readonly allowEmpty: boolean },
+): { readonly payerOrganizationId: string | null } | { readonly refusal: HttpError } {
+  if (named !== undefined) {
+    if (!resolved.candidates.some((candidate) => candidate.organizationId === named)) {
+      return { refusal: notCandidate('not_candidate', 'The payer is not among the current payer candidates.') };
+    }
+    return { payerOrganizationId: named };
+  }
+  if (resolved.preset === null && !options.allowEmpty) return { refusal: payerRequired() };
+  return { payerOrganizationId: resolved.preset };
+}
+
+function payerRequired(): HttpError {
+  return new HttpError(422, ERROR_CODES.RFQ_PAYER_REQUIRED, 'Quote Request has no payer yet: pick one first.');
+}
+
+/**
+ * The payer check that freezes the payer (research R-03; FR-011, FR-012): at the share, and at
+ * the operator's first response to a shared request whose payer is not fixed yet
+ * ({@link payerFreezes}). An empty payer → `422 RFQ_PAYER_REQUIRED`; a payer no longer among
+ * the branch's candidates → `422 RFQ_PAYER_NOT_CANDIDATE` token `stale`; `null` = the payer may
+ * be frozen. A fixed payer is never checked again (R3-R4).
+ */
+export function payerFreezeRefusal(payerOrganizationId: string | null, candidates: readonly string[]): HttpError | null {
+  if (payerOrganizationId === null) return payerRequired();
+  if (!candidates.includes(payerOrganizationId)) {
+    return new HttpError(
+      422,
+      ERROR_CODES.RFQ_PAYER_NOT_CANDIDATE,
+      "The quote request's payer is no longer among the branch's payer candidates.",
+      { code: 'stale' },
+    );
+  }
+  return null;
+}
+
+/**
+ * Whether an operator's `modify` or `approve` is the first response that checks and freezes the
+ * payer (T025, R3-R4): the quote is shared and its payer not fixed yet. An unshared draft is
+ * neither checked nor frozen (the share does it); a fixed payer is never checked again.
+ */
+export function payerFreezes(row: { readonly sharedWithCustomer: boolean; readonly payerFixedAt?: Date | null }): boolean {
+  return row.sharedWithCustomer && (row.payerFixedAt ?? null) === null;
+}

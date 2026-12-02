@@ -57,7 +57,8 @@ import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from './agreed-p
 import { underRowLock } from './transition-lock.js';
 import type { NotificationKick } from './notifications/kick.js';
 import { summarize } from './summarize.js';
-import { channelCurrencies, channelCurrency, requestLineCurrency } from './line-currency.js';
+import { assertLineCurrencies, channelCurrency } from './line-currency.js';
+import type { PartyCandidatesService } from './party-candidates-service.js';
 import {
   assertValidSuppliedReferences,
   referenceColumns,
@@ -232,6 +233,11 @@ export interface RfqServiceDeps {
    * request's assignee (`assignee-eligibility.ts`).
    */
   assigneeEligibility: AssigneeEligibility;
+  /**
+   * `specs/194-quote-request-parties/` T022 — the payer a customer's new request takes (the
+   * preset of its branch on its channel, or none with several payer links).
+   */
+  partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
   /**
    * Feature 155 (threat F6) — where the server-side cause of an `unknown_unit`
    * refusal goes; the buyer's answer never carries it. Absent: not logged.
@@ -528,19 +534,12 @@ export class RfqService {
     // Every RFQ in a customer listing belongs to the same Organization
     // (the caller's), so the VAT rate is resolved once for the page.
     const taxRate = await this.taxRateForOrganization(ctx.organizationId);
-    // Issue #303 — a request with no lines speaks its channel's currency.
-    const currencyByChannel = await channelCurrencies(
-      em,
-      rfqs.filter((rfq) => !itemsByRfq.has(rfq.id)).map((rfq) => rfq.salesChannelId),
-    );
-
     return rfqs.map((rfq) => {
       const rfqItems = itemsByRfq.get(rfq.id) ?? [];
       const requester = requesterById.get(rfq.customerAccountId);
       return summarize(rfq, rfqItems, {
         requesterDisplayName: requester ? customerDisplayName(requester) : null,
         taxRate,
-        currencyByChannel,
       });
     });
   }
@@ -681,6 +680,7 @@ export class RfqService {
         {
           customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
           salesChannelId,
+          currency: lineCurrency,
           headerNote: input.headerNote ?? null,
           lines,
         },
@@ -796,8 +796,9 @@ export class RfqService {
           : referenceColumns(resolved[next++] ?? null, capturedAt),
       );
 
-      // Issue #303 — every line keeps the currency the request already has.
-      const lineCurrency = await requestLineCurrency(em, rfq, existing);
+      // Issue #303, `specs/194-quote-request-parties/` FR-020 — every line takes the
+      // request's stored document currency.
+      const lineCurrency = rfq.currency;
       // Feature 163 — the names the edited lines snapshot (FR-017 d).
       const lineNames = await this.lineNames(
         [...productById.values()],
@@ -866,6 +867,8 @@ export class RfqService {
       if (rewrite) {
         await em.remove(rewrite.existing).flush();
         const items = rewrite.lines.map((line) => em.create(QuoteRequestItem, line));
+        // `specs/194-quote-request-parties/` data-model I-1 — must never fire.
+        assertLineCurrencies(rfq.currency, items);
         await em.persist(items).flush();
       }
 
@@ -997,6 +1000,8 @@ export class RfqService {
       makeBuyerResubmitQuoteRequestCommand(this.#buyerCommandDeps(), {
         customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
         salesChannelId,
+        // `specs/194-quote-request-parties/` FR-020 — the source request's stored currency.
+        currency: sourceRfq.currency,
         headerNote: body.headerNote ?? null,
         sourceQuoteRequestId: sourceRfq.id,
         lines: sourceItems.map((src, index) => ({
@@ -1007,7 +1012,7 @@ export class RfqService {
           quantity: src.quantity,
           desiredUnitPrice: null,
           lineNote: src.lineNote ?? null,
-          lineCurrency: src.lineCurrency,
+          lineCurrency: sourceRfq.currency,
           ...referenceColumns(references[index] ?? null, capturedAt),
           // Feature 159 — the order the buyer was shown, ungrouped (FR-026).
           position: index,
@@ -1027,6 +1032,7 @@ export class RfqService {
       eventService: this.deps.eventService,
       notificationService: this.deps.notificationService,
       assigneeEligibility: this.deps.assigneeEligibility,
+      partyCandidates: this.deps.partyCandidates,
     };
   }
 

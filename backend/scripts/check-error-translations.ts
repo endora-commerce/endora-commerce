@@ -496,10 +496,9 @@ export const UNRAISED_ERROR_CODES: ReadonlySet<string> = new Set([
   'ORDER_CURRENCY_MISMATCH',
   // quote_requests (3)
   'RFQ_ALREADY_CLAIMED', 'RFQ_NOT_ACCEPTED', 'RFQ_NOT_NEW',
-  // quote_requests, spec 194 (2) — declared ahead of their raise sites: the payer refusal
-  // (T022–T024, Phase 6) and the convert channel refusal (T037, Phase 9). Each entry leaves
-  // in the commit that raises its code.
-  'RFQ_CHANNEL_MISMATCH', 'RFQ_PAYER_REQUIRED',
+  // quote_requests, spec 194 (1) — declared ahead of its raise site, the convert channel
+  // refusal (T037, Phase 9). The entry leaves in the commit that raises it.
+  'RFQ_CHANNEL_MISMATCH',
   // sales_channels (3)
   'SALES_CHANNEL_ATTRIBUTION_IMMUTABLE', 'UNKNOWN_CURRENCY_CODE', 'UNKNOWN_LANGUAGE_CODE',
   // settings (2)
