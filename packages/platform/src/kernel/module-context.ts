@@ -1442,8 +1442,9 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
       );
       // Issue #2099 (D-300.80): a `fieldSlotHook`'s `writePermissions`, which
       // the rebuild above drops, go to the form registry — judged at the seal,
-      // served to the admin as `slotPermissions`. Without a form registry no
-      // form is served, so there is nothing to tell.
+      // served to the admin as `slotPermissions`. A slot hook naming none is
+      // forwarded too, as `{}`, so the seal sees every action a key's module
+      // covers. Without a form registry no form is served, so there is nothing to tell.
       for (const entry of entries as readonly CommandHookEntry[]) {
         const writePermissions = slotWritePermissionsOf(entry);
         if (writePermissions !== undefined && formRegistry) {

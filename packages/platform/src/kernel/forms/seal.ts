@@ -425,7 +425,11 @@ function assertWriterOwnedByDependency(
  * `field-slots.md` §4): each `fieldSlotHook`'s `writePermissions`, mapped
  * through the actions it is on to the field sets those writers write. A hook
  * on an action that writes no field set guards no form field and is not
- * served. Refuses a code the module may not name, and one key given two codes.
+ * served. Refuses a code the module may not name, one key given two codes, and
+ * a key guarded on some of the set's hooked actions — the actions the module's
+ * `fieldSlotHook`s cover for that set, a hook without `writePermissions`
+ * included — and not on others: a form is served one code per key, so the
+ * kit would lock the field while the unguarded writer accepts it.
  */
 function sealSlotWritePermissions(
   input: FormSealInput,
@@ -437,8 +441,23 @@ function sealSlotWritePermissions(
     Object.entries(declaredBy).some(([declarer, codes]) => codes.includes(code) && dependsOn(moduleId, declarer));
   // Field set → module → key → code; nested, so no composite key is needed.
   const bySet = new Map<string, Map<string, Map<string, string>>>();
+  // Field set → module → the hooked actions, and key → the actions guarding it.
+  const hookedActions = new Map<string, Map<string, Set<string>>>();
+  const guardedOn = new Map<string, Map<string, Map<string, Set<string>>>>();
   const registrations = [...(input.slotWritePermissions ?? [])].sort(byModule);
   for (const { moduleId, actions, writePermissions } of registrations) {
+    for (const action of actions) {
+      for (const writer of writersByAction.get(action) ?? []) {
+        const modules = hookedActions.get(writer.set.id) ?? new Map<string, Set<string>>();
+        modules.set(moduleId, (modules.get(moduleId) ?? new Set<string>()).add(action));
+        hookedActions.set(writer.set.id, modules);
+        const guardModules = guardedOn.get(writer.set.id) ?? new Map<string, Map<string, Set<string>>>();
+        const guardKeys = guardModules.get(moduleId) ?? new Map<string, Set<string>>();
+        for (const key of Object.keys(writePermissions)) guardKeys.set(key, (guardKeys.get(key) ?? new Set<string>()).add(action));
+        guardModules.set(moduleId, guardKeys);
+        guardedOn.set(writer.set.id, guardModules);
+      }
+    }
     const setIds = [...new Set([...actions].sort(byCodePoint).flatMap((action) => (writersByAction.get(action) ?? []).map((writer) => writer.set.id)))].sort(byCodePoint);
     for (const setId of setIds) {
       for (const [key, code] of Object.entries(writePermissions).sort(([a], [b]) => byCodePoint(a, b))) {
@@ -465,6 +484,21 @@ function sealSlotWritePermissions(
         codes.set(key, code);
         keys.set(moduleId, codes);
         bySet.set(setId, keys);
+      }
+    }
+  }
+  for (const [setId, modules] of [...guardedOn].sort(([a], [b]) => byCodePoint(a, b))) {
+    for (const [moduleId, keys] of [...modules].sort(([a], [b]) => byCodePoint(a, b))) {
+      const hooked = hookedActions.get(setId)?.get(moduleId) ?? new Set<string>();
+      for (const [key, guarded] of [...keys].sort(([a], [b]) => byCodePoint(a, b))) {
+        const unguarded = [...hooked].filter((action) => !guarded.has(action)).sort(byCodePoint);
+        if (unguarded.length === 0) continue;
+        throw new FormCompositionError(
+          'partial-slot-write-permission',
+          { moduleId, fieldSet: setId, field: `${moduleId}.${key}` },
+          `fieldSlotHook writePermissions guards the key on ${[...guarded].sort(byCodePoint).map((action) => `'${action}'`).join(', ')} and not on ${unguarded.map((action) => `'${action}'`).join(', ')}, which the module’s fieldSlotHooks also cover for this field set`,
+          'A form is served one write permission per slot key: give every fieldSlotHook of the module that covers this field set the same writePermissions code for the key, or none.',
+        );
       }
     }
   }

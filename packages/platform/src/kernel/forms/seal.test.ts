@@ -756,7 +756,7 @@ describe('sealForms — slot write permissions (#2099, D-300.80, field-slots.md 
         permissionsByModule: PERMISSIONS,
         slotWritePermissions: [
           slot('acme', ['widget.update'], { erp: 'acme:code', alpha: 'widgets:code' }),
-          slot('acme', ['widget.create'], { erp: 'acme:code' }),
+          slot('acme', ['widget.create'], { erp: 'acme:code', alpha: 'widgets:code' }),
         ],
       }),
     );
@@ -793,6 +793,51 @@ describe('sealForms — slot write permissions (#2099, D-300.80, field-slots.md 
       input({
         permissionsByModule: PERMISSIONS,
         slotWritePermissions: [slot('acme', ['widget.create'], { erp: 'acme:code' }), slot('acme', ['widget.update'], { erp: 'acme:code' })],
+      }),
+    );
+    expect(sealed.slotWritePermissions.get('widget')).toEqual([{ moduleId: 'acme', key: 'erp', writePermission: 'acme:code' }]);
+  });
+
+  it('refuses partial-slot-write-permission when a key is guarded on some of the set’s hooked actions and not on others', () => {
+    // Issue #2125 review: the form would be served the code and lock the field,
+    // while `widget.update` accepts the write without it.
+    const refused = refusal({
+      permissionsByModule: PERMISSIONS,
+      slotWritePermissions: [slot('acme', ['widget.create'], { erp: 'acme:code' }), slot('acme', ['widget.update'], {})],
+    });
+    expect(refused).toMatchObject({ code: 'partial-slot-write-permission', moduleId: 'acme', fieldSet: 'widget', field: 'acme.erp' });
+    expect(refused.message).toContain('widget.update');
+    // Whatever order the hooks registered in.
+    expect(
+      refusal({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.update'], {}), slot('acme', ['widget.create'], { erp: 'acme:code' })],
+      }).code,
+    ).toBe('partial-slot-write-permission');
+  });
+
+  it('admits a key every hooked action of the set guards with the same code', () => {
+    const sealed = sealForms(
+      input({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.create'], { erp: 'acme:code' }), slot('acme', ['widget.update'], { erp: 'acme:code' }), slot('acme', ['widget.update'], {})],
+      }),
+    );
+    expect(sealed.slotWritePermissions.get('widget')).toEqual([{ moduleId: 'acme', key: 'erp', writePermission: 'acme:code' }]);
+  });
+
+  it('admits a key no hook guards, and serves nothing for it', () => {
+    const sealed = sealForms(
+      input({ permissionsByModule: PERMISSIONS, slotWritePermissions: [slot('acme', ['widget.create'], {}), slot('acme', ['widget.update'], {})] }),
+    );
+    expect(sealed.slotWritePermissions.get('widget') ?? []).toEqual([]);
+  });
+
+  it('judges each module’s hooked actions apart: another module’s unguarded hook does not make a key partial', () => {
+    const sealed = sealForms(
+      input({
+        permissionsByModule: PERMISSIONS,
+        slotWritePermissions: [slot('acme', ['widget.create', 'widget.update'], { erp: 'acme:code' }), slot('acme_two', ['widget.update'], {})],
       }),
     );
     expect(sealed.slotWritePermissions.get('widget')).toEqual([{ moduleId: 'acme', key: 'erp', writePermission: 'acme:code' }]);

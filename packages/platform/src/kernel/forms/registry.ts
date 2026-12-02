@@ -137,9 +137,9 @@ export class FormRegistry implements FieldRuleCheckSource, FormLayoutRegistry {
   }
 
   /**
-   * Called by `ctx.commandHooks` for a `fieldSlotHook` that names
-   * `writePermissions` (issue #2099, D-300.80): the codes the hook enforces,
-   * judged at the seal and served as the effective forms' `slotPermissions`.
+   * Called by `ctx.commandHooks` for every `fieldSlotHook` entry (issue #2099,
+   * D-300.80): the codes the hook enforces — `{}` when it names none — judged
+   * at the seal and served as the effective forms' `slotPermissions`.
    */
   registerSlotWritePermissions(moduleId: string, actions: readonly string[], writePermissions: Readonly<Record<string, string>>): void {
     this.#refuseSealed(moduleId, 'a slot write permission');

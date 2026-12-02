@@ -136,13 +136,18 @@ export function fieldSlotHook<S extends z.ZodType>(spec: FieldSlotHookSpec<S>): 
       phase: 'beforeCommit',
       handler,
     };
-    // Issue #2099: what `ctx.commandHooks` forwards to the form registry.
-    if (spec.writePermissions !== undefined) Object.defineProperty(entry, SLOT_WRITE_PERMISSIONS, { value: { ...spec.writePermissions } });
+    // Issue #2099: what `ctx.commandHooks` forwards to the form registry. Set
+    // without `writePermissions` too (as `{}`): the seal needs every action a
+    // module's slot hooks cover to refuse a key guarded on only some of them.
+    Object.defineProperty(entry, SLOT_WRITE_PERMISSIONS, { value: { ...(spec.writePermissions ?? {}) } });
     return entry;
   });
 }
 
-/** An entry's {@link fieldSlotHook} `writePermissions`, or `undefined`. */
+/**
+ * An entry's {@link fieldSlotHook} `writePermissions` — `{}` for a slot hook
+ * that names none — or `undefined` for an entry `fieldSlotHook` did not build.
+ */
 export function slotWritePermissionsOf(entry: CommandHookEntry): Readonly<Record<string, string>> | undefined {
   return (entry as { readonly [SLOT_WRITE_PERMISSIONS]?: Readonly<Record<string, string>> })[SLOT_WRITE_PERMISSIONS];
 }

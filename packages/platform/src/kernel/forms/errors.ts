@@ -62,6 +62,12 @@ export const FORM_COMPOSITION_CODES = [
   'slot-write-permission-conflict',
   /** A `fieldSlotHook` `writePermissions` code that neither the module nor a module it depends on declares. */
   'undeclared-slot-write-permission',
+  /**
+   * A slot key guarded by `writePermissions` on some of the actions its
+   * module's `fieldSlotHook`s cover for a field set and not on others: the form
+   * would lock the field while an unguarded writer accepts it.
+   */
+  'partial-slot-write-permission',
 ] as const;
 export type FormCompositionCode = (typeof FORM_COMPOSITION_CODES)[number];
 
