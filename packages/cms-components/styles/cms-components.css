@@ -7296,6 +7296,16 @@ ul.cmsc-list--none {
 .cmsc-pb-signup__message--error {
   color: #b91c1c;
 }
+/* Feature 194: the information clause under the consents, and the editor's line for a consent it cannot preview. */
+.cmsc-pb-signup__footnote {
+  margin: 0;
+  color: var(--cmsb-fg-muted, #64748b);
+  font-size: 0.8125rem;
+}
+.cmsc-pb-signup__consent--placeholder {
+  opacity: 0.6;
+  font-size: 0.875rem;
+}
 /*
  * R19B (T252): the button inside the field — the input and the button share one
  * box (the field's border, the input borderless inside it), rounded or a pill;

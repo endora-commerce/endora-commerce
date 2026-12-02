@@ -44,6 +44,7 @@ async function appWith(clicks: RecordedClick[], opens: string[] = []): Promise<F
     optIn: {} as NewsletterStorefrontDeps['optIn'],
     tokens,
     tracking,
+    consentCatalog: {} as NewsletterStorefrontDeps['consentCatalog'],
     resolveChannelIdByCode: async () => null,
     resolveDefaultChannelId: async () => null,
     storefrontBaseUrl: STOREFRONT,

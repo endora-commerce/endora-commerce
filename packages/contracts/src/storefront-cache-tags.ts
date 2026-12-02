@@ -72,6 +72,13 @@ export const FORMS_STOREFRONT_CACHE_TAGS = {
   maxLength: 256,
 } as const;
 
+/**
+ * Feature 194 — the storefront's public read of the newsletter consent definitions. `newsletter`
+ * drops it after every committed definition write; the storefront's 60 s revalidation bounds
+ * staleness when the drop is lost.
+ */
+export const NEWSLETTER_STOREFRONT_CACHE_TAGS = { consents: 'newsletter:consents' } as const;
+
 /** The resolved megamenu of a channel and language — it inlines CMS blocks. */
 export const MEGAMENU_STOREFRONT_CACHE_TAG = 'megamenu';
 

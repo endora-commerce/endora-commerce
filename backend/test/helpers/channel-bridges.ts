@@ -62,6 +62,7 @@ export async function declareChannelBridgesForTests(): Promise<void> {
       import('@endora-commerce/mod-promotions/backend'),
       import('@endora-commerce/mod-cms/backend'),
       import('@endora-commerce/mod-price-lists/backend'),
+      import('@endora-commerce/mod-newsletter/backend'),
     ]);
     for (const owner of owners) {
       for (const bridge of owner.salesChannelBridges) channelBridges.register(bridge);

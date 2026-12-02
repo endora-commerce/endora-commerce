@@ -27,6 +27,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 **Endora packages**
 
 - `@endora-commerce/admin-kit` — *optional*
+- `@endora-commerce/cms-components` — *optional*
 - `@endora-commerce/contracts`
 - `@endora-commerce/email-components`
 - `@endora-commerce/page-builder-admin` — *optional*

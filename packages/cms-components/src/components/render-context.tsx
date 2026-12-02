@@ -69,6 +69,8 @@ export interface CmsPageNavigationText {
 export interface CmsNewsletterSignupText {
   /** A required attribute left empty. */
   fields?: string;
+  /** Feature 194 (FR-018): the consents changed since the page was rendered. */
+  consentReload?: string;
 }
 
 /**
