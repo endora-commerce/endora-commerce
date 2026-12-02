@@ -7,6 +7,7 @@ import {
   toScopeChannel,
   type BulkImportReport,
   type BulkImportRowError,
+  type BulkImportRowErrorDetail,
   type CatalogAttributeReadPort,
   type CatalogBulkImportPort,
   type CategoryImportRow,
@@ -210,7 +211,8 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
    * each refused cell a field error under its column, the row's other cells applying. The
    * legacy `status` column writes the Global status, `visibility` the Global audience's visibility.
    * `imported` counts the rows not every cell of which was refused. A row error's `reason` is
-   * `<CODE>: <message>` for a refusal of the whole product, which the admin labels by its code.
+   * `<CODE>: <message>` for a refusal of the whole product, which the admin labels by its code; a
+   * field rule's refusal also carries `code` and the rule's `details[]` (D-300.93, `ruleRefusalOf`).
    * `dryRun` plans every row the same way and writes nothing.
    */
   async importProducts(rows: readonly ProductImportRow[], options: { dryRun?: boolean } = {}): Promise<BulkImportReport> {
@@ -267,7 +269,11 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         if (cells.length - result.refused.length - takenUrlKeys > 0 || extras !== undefined) imported += 1;
       } catch (error) {
         if (!(error instanceof HttpError)) throw error;
-        errors.push({ index, reason: `${error.code}: ${error.message}` });
+        errors.push(
+          error.code === ERROR_CODES.FIELD_RULE_VIOLATION
+            ? ruleRefusalOf(index, error, cells)
+            : { index, reason: `${error.code}: ${error.message}` },
+        );
       }
     }
     if (!options.dryRun && imported > 0) await this.scoped?.requestTableMaintenance?.();
@@ -366,6 +372,33 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
     if (!this.scoped?.importDeps) throw new Error('CatalogBulkImportService: the scoped import is not wired.');
     return { emFactory: this.scoped.emFactory, importDeps: this.scoped.importDeps };
   }
+}
+
+/**
+ * `specs/193-admin-form-extensions/` D-300.93 — the row error of a row a field rule refused: the
+ * rule's `details[]` (path, code, params), each with the file column of the one cell of the row
+ * that maps to its path (the path itself, or the core key a slot was projected onto). Where no cell
+ * or several cells map (one field at two scopes), the column is left out rather than guessed. Not a
+ * field error: the rule discarded the row's whole Command, so nothing of the row applied.
+ */
+function ruleRefusalOf(index: number, error: HttpError, cells: readonly ProductImportCell[]): BulkImportRowError {
+  const entries = Array.isArray(error.details) ? (error.details as unknown[]) : [];
+  const details: BulkImportRowErrorDetail[] = [];
+  for (const entry of entries) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const { path, code, params, projectedOnto } = entry as Record<string, unknown>;
+    if (typeof path !== 'string' || typeof code !== 'string') continue;
+    const columns = new Set(
+      cells.filter((cell) => cell.field === path || (typeof projectedOnto === 'string' && cell.field === projectedOnto)).map(columnOf),
+    );
+    details.push({
+      path,
+      code,
+      ...(typeof params === 'object' && params !== null ? { params: { ...(params as Record<string, unknown>) } } : {}),
+      ...(columns.size === 1 ? { column: [...columns][0]! } : {}),
+    });
+  }
+  return { index, reason: `${error.code}: ${error.message}`, code: ERROR_CODES.FIELD_RULE_VIOLATION, details };
 }
 
 /** A cell's file column: the caller's, else `<field>@<scope>`. */

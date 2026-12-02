@@ -3434,3 +3434,9 @@ keys have no rule here; their write permission is per form (D-300.91).
   on save, as an error naming a field the dialog let them edit. The gap was documented on the
   organizations module page under #2105. Closing it costs one optional response key, computed with
   code that already exists.
+
+## R-37: A field-rule refusal of an import row (D-300.93; architect ruling, 2026-12-02)
+
+**Rejected.** *Listing it in `fieldErrors`*, which says the row's other cells applied, while a rule
+refusal writes nothing for the row; *a follow-up issue*, which would leave SC-002 and US scenario 4
+unmet on the import path.
