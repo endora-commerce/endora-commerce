@@ -44,7 +44,7 @@ import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { makeOrderPaymentStatusTransitionCommand } from '../commands/order-payment-status-transition.command.js';
-import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NoSystemDefaultChannel } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { Order } from '../entities/order.entity.js';
@@ -149,7 +149,7 @@ import {
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
-import { makeOrderPlaceCommand } from '../commands/order-place.command.js';
+import { makeOrderPlaceCommand, orderPlaceOrigin } from '../commands/order-place.command.js';
 import type { InvoicePlacementApplyPort } from '@endora-commerce/mod-invoices/ports';
 import type { PaymentPlacementApplyPort } from '../../ports/index.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
@@ -1965,11 +1965,13 @@ export class OrderService {
       throw new Error('OrderService: an order placement runs on the Command Bus, and none was supplied.');
     }
     const commandBus = this.commandBus;
-    const origin: OrderPlaceOrigin = options?.apiKeyId
-      ? 'api_key'
-      : ctx.impersonatorAdminUserId
-        ? 'on_behalf'
-        : 'storefront';
+    // Who is acting decides the origin, never the entry point: a placement
+    // with no buyer, impersonator or API key acting is `integration`.
+    const origin: OrderPlaceOrigin = orderPlaceOrigin({
+      apiKeyId: options?.apiKeyId,
+      impersonatorAdminUserId: ctx.impersonatorAdminUserId,
+      actor: getTenantContext()?.actor,
+    });
     // Decided before the write: the Command names its entry, its hook data and
     // its outbox row by it, and the write creates the order with it.
     const orderId = randomUUID();
@@ -3127,6 +3129,7 @@ export class OrderService {
 
         // The entry the bus records with the order (R-12, T183; issue #1887).
         // Names and structure only (`specs/conventions/audit-state.md`).
+        // `storefront` and `integration` record the same entry, `order.place`.
         const layoutState = {
           order,
           layout: lineLayout,

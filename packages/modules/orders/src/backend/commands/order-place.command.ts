@@ -7,6 +7,7 @@ import {
   type OrderPlaceOutbox,
 } from '@endora-commerce/contracts';
 import type { AuditState, Command } from '@endora-commerce/platform/commands';
+import type { TenantContext } from '@endora-commerce/platform/tenancy';
 import type { Order } from '../entities/order.entity.js';
 
 /** The hook key every placement runs under, whichever audit action it records. */
@@ -15,13 +16,40 @@ export const ORDER_PLACE_HOOK_ACTION = ORDER_HOOKABLE_ACTIONS.place.action;
 /**
  * The audit action a placement records, by origin (issue #1887). Three
  * actions, one hookable action (`order.place`): the audit log keeps telling a
- * buyer's own order from an administrator's and an integration's.
+ * buyer's own order from an administrator's and an API key's. An
+ * `integration` placement records `order.place`; its entry's actor (`system`,
+ * or the administrator a worker acts for) tells it from a buyer's.
  */
 export const ORDER_PLACE_AUDIT_ACTIONS: Readonly<Record<OrderPlaceOrigin, string>> = Object.freeze({
   storefront: 'order.place',
   on_behalf: 'order.place_on_behalf',
   api_key: 'order.place_via_api_key',
+  integration: 'order.place',
 });
+
+/**
+ * Which origin a placement has (issue #1887) — decided by who is acting,
+ * never by the entry point or a `source` a caller names:
+ *
+ *  1. the API key the placement was made with → `api_key`;
+ *  2. else an administrator impersonating the buyer → `on_behalf`;
+ *  3. else a `customer` actor in the ambient TenantContext → `storefront`;
+ *  4. else → `integration`: a `system` actor, an `admin` actor without an
+ *     impersonation (`withSystemScopeActingFor`), or no ambient actor at all.
+ *
+ * An `admin` actor that creates an order for a customer reaches rule 2: the
+ * admin create hands the administrator on as the impersonator.
+ */
+export function orderPlaceOrigin(input: {
+  readonly apiKeyId?: string | null | undefined;
+  readonly impersonatorAdminUserId?: string | null | undefined;
+  readonly actor: TenantContext['actor'] | undefined;
+}): OrderPlaceOrigin {
+  if (input.apiKeyId) return 'api_key';
+  if (input.impersonatorAdminUserId) return 'on_behalf';
+  if (input.actor?.kind === 'customer') return 'storefront';
+  return 'integration';
+}
 
 /** What the placement's write answers: the order, and the ids its hook data and outbox row carry. */
 export interface OrderPlaceResult {

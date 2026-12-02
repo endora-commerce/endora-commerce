@@ -2,13 +2,14 @@
 // `specs/176-command-hooks-outbox/` (`contracts/command-hooks-api.md` §6) and
 // `Command.hookAction` (`specs/186-aggregate-ports/` research R-24.6).
 //
-// Placing an order is one write reachable three ways — a buyer's own order, an
+// Placing an order is one write reachable four ways — a buyer's own order, an
 // order an administrator placed for a customer (the admin create, or a buyer
-// session the administrator impersonates) and an order an integration placed
-// with an API key — recorded under three audit actions: `order.place`,
-// `order.place_on_behalf` and `order.place_via_api_key`. They share **one**
-// hookable action, `order.place`, and the data says which path it was
-// (`origin`).
+// session the administrator impersonates), an order an integration placed
+// with an API key, and an order platform code placed with no buyer or
+// administrator present — recorded under three audit actions: `order.place`
+// (the buyer's and the last), `order.place_on_behalf` and
+// `order.place_via_api_key`. They share **one** hookable action,
+// `order.place`, and the data says which path it was (`origin`).
 //
 // The action string, the object type, the phases and the data types are a
 // public contract: changing one is a changeset on `@endora-commerce/contracts`.
@@ -27,19 +28,27 @@
 import { hookableAction } from './command-hooks.js';
 
 /**
- * Which path placed the order:
+ * Which path placed the order. Decided by who is acting — the API key the
+ * placement was made with, the impersonating administrator, and the actor of
+ * the ambient tenant context — never by the entry point a caller names:
  *
- *  - `storefront` — the buyer's own order (checkout, one-click, reorder);
+ *  - `storefront` — the buyer's own order, placed under the buyer's own actor
+ *    (checkout, one-click, reorder);
  *  - `on_behalf` — an administrator placed it for a customer: the admin create,
  *    or a buyer session the administrator impersonates;
  *  - `api_key` — an integration placed it with an API key (the external order
- *    intake).
+ *    intake);
+ *  - `integration` — platform code placed it with neither a buyer, an
+ *    impersonating administrator nor an API key acting: a `system` actor (a
+ *    worker, a port call from another module), or an `admin` actor without an
+ *    impersonation (work queued by an administrator, finished for them). Its
+ *    audit action is `order.place`.
  *
  * **More origins may be added** (the type is additive-only). A hook must not
  * assume this list is complete: it treats an origin it does not know as it
  * treats the one closest to it, or lets it pass.
  */
-export type OrderPlaceOrigin = 'storefront' | 'on_behalf' | 'api_key';
+export type OrderPlaceOrigin = 'storefront' | 'on_behalf' | 'api_key' | 'integration';
 
 /** One promotion the placement applied, and the coupon that applied it (`null` for an automatic one). */
 export interface OrderPlaceAppliedPromotion {
