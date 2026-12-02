@@ -31,6 +31,15 @@ import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeConvertToCompanyCommand } from '../commands/convert-to-company.command.js';
+import { makeApproveJoinRequestCommand } from '../commands/join-request-approve.command.js';
+import { makeCreateJoinRequestCommand } from '../commands/join-request-create.command.js';
+import {
+  makeEraseJoinRequestTextsCommand,
+  makeExpireJoinRequestCommand,
+  makeRejectJoinRequestCommand,
+  makeSubmitJoinRequestCommand,
+  makeWithdrawJoinRequestCommand,
+} from '../commands/join-request-transitions.command.js';
 import { makeCreateOrganizationCommand } from '../commands/create-organization.command.js';
 import { makeCreateOrganizationInvitationCommand } from '../commands/organization-invitation-create.command.js';
 import { makeRevokeOrganizationInvitationCommand } from '../commands/organization-invitation-revoke.command.js';
@@ -39,11 +48,13 @@ import { makeCreateOrganizationRoleCommand } from '../commands/organization-role
 import { makeDeleteOrganizationRoleCommand } from '../commands/organization-role-delete.command.js';
 import { makeUpdateOrganizationRoleCommand } from '../commands/organization-role-update.command.js';
 import { Organization } from '../entities/organization.entity.js';
+import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { OrganizationInvitation } from '../entities/organization-invitation.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import { InvitationService } from './invitation-service.js';
 import {
   ORGANIZATION_AUDIT_KEYS,
+  ORGANIZATION_JOIN_REQUEST_AUDIT_KEYS,
   memberAuditState,
   memberCreatedAuditState,
   memberUpdatedAuditState,
@@ -698,5 +709,150 @@ describe('organization_role.create|update|delete — audit state (D-288, O-1)', 
     );
     expectNoAuditValues(h.audits, SENTINELS);
     expect(h.audits[1]).toMatchObject({ stateAfter: { changedFields: ['permissions'] } });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Join requests (`specs/191-membership-join-requests/` T036, research R-22, R-29)
+// ---------------------------------------------------------------------------
+
+describe('organization.join_request.* — audit state (191 T036, R-22, R-29)', () => {
+  const REQUEST = '00000000-0000-4000-8000-0000001910a1';
+  const BRANCH = '00000000-0000-4000-8000-0000001910a2';
+  const PERSONAL = '00000000-0000-4000-8000-0000001910a3';
+  const J = { note: 'S191-NOTE', typedName: 'S191-TYPED-NAME', reason: 'S191-REASON', branchName: 'S191-BRANCH-NAME' } as const;
+  /** The target (`ORG`, the tenant anchor) and the placement's id and name are sentinels too: an entry says `placement: 'branch'`. */
+  const JOIN_SENTINELS: readonly Sentinel[] = [...SENTINELS, ...Object.values(J), BRANCH];
+
+  function sentinelRequest(overrides: Partial<OrganizationJoinRequest> = {}): OrganizationJoinRequest {
+    return Object.assign(new OrganizationJoinRequest(), {
+      id: REQUEST,
+      organizationId: ORG,
+      customerAccountId: ACCOUNT,
+      origin: 'registration',
+      state: 'pending',
+      routing: 'organization_administrators',
+      requestedTaxId: S.taxId,
+      requestedName: J.typedName,
+      note: J.note,
+      language: 'pl',
+      expiresAt: new Date('2026-12-15T00:00:00Z'),
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      updatedAt: new Date('2026-12-01T00:00:00Z'),
+      ...overrides,
+    });
+  }
+
+  const target = () => sentinelOrganization();
+  const branch = () => sentinelOrganization({ id: BRANCH, name: J.branchName, parentId: ORG, path: `/${PARENT}/${ORG}/${BRANCH}/` });
+  const personal = () => sentinelOrganization({ id: PERSONAL, name: `${S.firstName} ${S.lastName}`, isPersonal: true, personalAccountId: ACCOUNT, parentId: null, path: `/${PERSONAL}/` } as Partial<Organization>);
+
+  /** An EntityManager holding one request and the target, the branch and the account's personal Organization. */
+  function joinRequestBus(row: OrganizationJoinRequest | null) {
+    const { audits, audit } = recordingAudit();
+    const organizations = new Map([target(), branch(), personal()].map((org) => [org.id, org]));
+    let created: OrganizationJoinRequest | null = row;
+    const em: Record<string, unknown> = {
+      findOne: async (entity: unknown, where: { id: string }) =>
+        entity === OrganizationJoinRequest ? (created?.id === where.id ? created : null) : (organizations.get(where.id) ?? null),
+      count: async () => 0,
+      create: (_entity: unknown, data: Partial<OrganizationJoinRequest>) => (created = Object.assign(new OrganizationJoinRequest(), data)),
+      persist: () => {},
+      flush: async () => {},
+    };
+    return { audits, bus: busOver(em, audit) };
+  }
+
+  const routing = { decidedBy: async () => 'organization_administrators' as const, activeAdministratorCount: async () => 1 };
+
+  function expectJoinRequestEntries(audits: readonly Entry[]): void {
+    expectNoAuditValues(audits, JOIN_SENTINELS);
+    const own = audits.filter((entry) => entry['objectType'] === 'organization_join_request');
+    expect(own.length).toBeGreaterThan(0);
+    for (const entry of own) {
+      for (const state of [entry['stateBefore'], entry['stateAfter']]) {
+        if (state === null || state === undefined) continue;
+        for (const key of Object.keys(state as object)) expect(ORGANIZATION_JOIN_REQUEST_AUDIT_KEYS.has(key), key).toBe(true);
+      }
+    }
+  }
+
+  it('create: the note’s length and the account id, never the note, the tax id or the target', async () => {
+    const { audits, bus } = joinRequestBus(null);
+    await asSystem(() =>
+      bus.run(
+        makeCreateJoinRequestCommand(
+          { ...routing, settings: async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' }) },
+          {
+            account: { ...sentinelMember({ organizationId: PERSONAL }), preferredLanguage: 'pl' } as never,
+            organizationId: ORG,
+            note: J.note,
+          },
+        ),
+      ),
+    );
+    expectJoinRequestEntries(audits);
+    expect(audits[0]).toMatchObject({ action: 'organization.join_request.create', stateBefore: null, stateAfter: { state: 'pending', noteLength: J.note.length, customerAccountId: ACCOUNT } });
+  });
+
+  it('submit, withdraw, reject and expire: codes, the version and whether a reason was given', async () => {
+    const cases = [
+      [sentinelRequest({ state: 'awaiting_email_confirmation', routing: null }), makeSubmitJoinRequestCommand(routing, { requestId: REQUEST })],
+      [sentinelRequest(), makeWithdrawJoinRequestCommand({ requestId: REQUEST })],
+      [sentinelRequest(), makeRejectJoinRequestCommand({ requestId: REQUEST, reason: J.reason })],
+      [sentinelRequest({ expiresAt: new Date('2026-01-01T00:00:00Z') }), makeExpireJoinRequestCommand({ requestId: REQUEST })],
+    ] as const;
+    const actions: string[] = [];
+    for (const [row, command] of cases) {
+      const { audits, bus } = joinRequestBus(row);
+      await asSystem(() => bus.run(command));
+      expectJoinRequestEntries(audits);
+      actions.push(String(audits[0]!['action']));
+      if (command.action === 'organization.join_request.reject') expect(audits[0]!['stateAfter']).toMatchObject({ state: 'rejected', hasRejectionReason: true });
+    }
+    expect(actions).toEqual([
+      'organization.join_request.submit',
+      'organization.join_request.withdraw',
+      'organization.join_request.reject',
+      'organization.join_request.expire',
+    ]);
+  });
+
+  it('approve into a branch: placement branch and the role id, never the branch’s id or name', async () => {
+    const { audits, bus } = joinRequestBus(sentinelRequest());
+    await asSystem(() =>
+      bus.run(
+        makeApproveJoinRequestCommand(
+          {
+            placements: { assertEligible: async () => branch() },
+            accounts: () => ({ findById: async () => sentinelMember({ organizationId: PERSONAL }) }),
+            membership: () => ({
+              changeCommand: () =>
+                ({
+                  action: 'customer_account.organization.change',
+                  objectType: 'customer_account',
+                  objectId: ACCOUNT,
+                  run: async () => ({ result: { organizationRoleId: MEMBER_ROLE }, before: { mode: 'move' }, after: { mode: 'move' } }),
+                }) as never,
+            }),
+          },
+          { requestId: REQUEST, placementOrganizationId: BRANCH, organizationRoleId: MEMBER_ROLE },
+        ),
+      ),
+    );
+    expectJoinRequestEntries(audits);
+    expect(audits.find((entry) => entry['action'] === 'organization.join_request.approve')).toMatchObject({
+      stateAfter: { state: 'approved', placement: 'branch', organizationRoleId: MEMBER_ROLE },
+    });
+  });
+
+  it('erase_texts: the names of what it erased, never the texts', async () => {
+    const { audits, bus } = joinRequestBus(sentinelRequest({ state: 'rejected', rejectionReason: J.reason }));
+    await asSystem(() => bus.run(makeEraseJoinRequestTextsCommand({ requestId: REQUEST })));
+    expectJoinRequestEntries(audits);
+    expect(audits[0]).toMatchObject({
+      action: 'organization.join_request.erase_texts',
+      stateAfter: { changedFields: ['note', 'rejectionReason', 'requestedName'], noteLength: 0, hasRejectionReason: false },
+    });
   });
 });

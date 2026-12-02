@@ -233,10 +233,11 @@ ctx.entityExtensionLoaders([
   (`read-permission-without-admin-reads`). A host's read ports are not affected.
 - **The code must be your module's own, or declared by a module it depends on.** The platform
   checks this when it composes and refuses any other code with `undeclared-read-permission`.
-- **Give your slot fields the same code.** A slot contribution on the host's admin form takes
-  `readPermission` too. The form leaves that slot out for an administrator who lacks the code, as
-  it does for a slot gated by `requiredPermission`. Without it, the form would render an empty slot
-  whose save could overwrite the stored value.
+- **Your slot fields follow it without a second copy.** On the host's edit form a slot renders only
+  when the read served your module's key, so the form leaves your slots out for an administrator
+  who lacks the code instead of rendering an empty slot whose save could overwrite the stored value.
+  Do not repeat the code on the slot contribution: its `readPermission` is deprecated and ignored
+  ([Permissions](./admin-form-extensions.md#permissions)).
 
 Leave `readPermission` out only when everyone who may read the host may also see your values.
 

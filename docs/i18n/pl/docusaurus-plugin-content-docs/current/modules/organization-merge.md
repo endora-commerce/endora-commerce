@@ -128,7 +128,7 @@ organizacji* na stronie dokumentacji danego obszaru.
 
 | Obszar | Rekordy duplikatu |
 | --- | --- |
-| Organizacje | Organizacje podrzędne przechodzą pod organizację, która zostaje; oczekujące zaproszenia, przedstawiciele handlowi i kanały sprzedaży przechodzą za nimi; role są dopasowywane po nazwie lub kopiowane. Ustawienia płatności, dostaw i magazynów organizacji, która zostaje, pozostają bez zmian. |
+| Organizacje | Organizacje podrzędne przechodzą pod organizację, która zostaje; oczekujące zaproszenia, przedstawiciele handlowi i kanały sprzedaży przechodzą za nimi; role są dopasowywane po nazwie lub kopiowane. Otwarte prośby o dołączenie do firmy również przechodzą, a oczekująca prośba trafia ponownie do tego, kto decyduje w scalonej firmie. Rozpatrzona prośba zostaje przy organizacji, do której była skierowana. Ustawienia płatności, dostaw i magazynów organizacji, która zostaje, pozostają bez zmian. |
 | Konta klientów | Każdy członek przechodzi z rolą dopasowaną po nazwie i pozostaje zalogowany. |
 | Adresy | Przechodzą; domyślne adresy organizacji, która zostaje, pozostają. |
 | Zamówienia | Przechodzą, jako nabywca i jako płatnik, wraz z odwołaniami zewnętrznymi. Trwające składanie zamówienia lub płatność bramką blokuje rozpoczęcie. |

@@ -74,6 +74,18 @@ function record<T>(fn: string, answer: () => T): (...args: unknown[]) => Promise
   };
 }
 
+// `specs/191-membership-join-requests/` — the members read with its join-request count, through
+// the organization mock's `listMembers`; no request waits and none was decided.
+vi.mock('../../lib/api/join-requests', () => ({
+  listMembersWithJoinRequestCount: async (...args: unknown[]) => ({
+    members: await (
+      (await import('../../lib/api/organization')) as unknown as { listMembers: (...a: unknown[]) => Promise<unknown[]> }
+    ).listMembers(...args),
+    pendingJoinRequestCount: 0,
+  }),
+  listCompanyJoinRequests: async () => ({ data: [], meta: { page: 1, pageSize: 1, total: 0 } }),
+  getMyJoinRequest: async () => null,
+}));
 vi.mock('../../lib/api/organization', () => ({
   listRoles: record('listRoles', () => roles),
   getRole: record('getRole', () => roles.find((r) => r.id === currentId) ?? null),

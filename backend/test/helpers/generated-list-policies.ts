@@ -10,8 +10,10 @@ import { DISCOVERED_MANIFESTS } from '../../src/manifest-index.generated.js';
 /**
  * The policy registry and its sealing data for a test root that composes modules of the generated
  * list — what `composeApp` builds for the two real roots (`specs/188-policy-points/` WP-A). A module
- * of that list binds a policy point (`organizations.moderation`, WP-B), and `ctx.policyPoint` refuses
- * a root that mounts no registry, as `generatedListForms` is for `ctx.fieldSets`.
+ * of that list binds policy points (`organizations` binds `organizations.moderation`, WP-B, and
+ * `organizations.registrationConflict`, `specs/191-membership-join-requests/` R-9), and
+ * `ctx.policyPoint` refuses a root that mounts no registry, as `generatedListForms` is for
+ * `ctx.fieldSets`.
  *
  * `composed` names the modules the root composes, and the declarations are theirs alone: a point
  * whose owner the root leaves out is not declared, and a contribution to it is dropped at the seal,

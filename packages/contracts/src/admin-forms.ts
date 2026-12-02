@@ -950,14 +950,24 @@ export const AdminFieldContributionSchema = z.object({
   helpKey: translationKey.optional(),
   /** Render gate. */
   requiredPermission: PermissionRequirementSchema.optional(),
-  /** Enforced by the platform's `fieldSlotHook`. */
+  /**
+   * Ignored (issue #2099). A slot's write permission is the one the server
+   * enforces: the module's `fieldSlotHook({ writePermissions })` map, which the
+   * effective forms serve as `slotPermissions` and from which the admin kit
+   * renders the slot read-only. Still parsed, so a contribution that sets it
+   * keeps loading; `check:admin-forms` warns `deprecated-slot-permission`.
+   *
+   * @deprecated since 0.114.0; no replacement: name the code in the module's `fieldSlotHook({ writePermissions })`, which the platform serves as `slotPermissions`.
+   */
   writePermission: permissionCode.optional(),
   /**
-   * The `readPermission` the module's `adminReads` declaration names on the
-   * host (issue #2078): the platform omits the module's `extensions` key for an
-   * actor who lacks it, so the kit does not render the slot for that operator —
-   * an empty slot a save could overwrite the stored value from. Name the same
-   * code as the backend declaration.
+   * Ignored (issue #2099). In edit mode the admin kit renders a slot only when
+   * the host read served `extensions.<moduleId>`, so a module guarded by its
+   * backend `adminReads` `readPermission` — whose key the platform omits for an
+   * actor who lacks it — is left out without a second copy of the code here.
+   * Still parsed; `check:admin-forms` warns `deprecated-slot-permission`.
+   *
+   * @deprecated since 0.114.0; no replacement: the backend `adminReads` `readPermission` alone decides, through the served `extensions` key.
    */
   readPermission: permissionCode.optional(),
   /** Shown only when true; same vocabulary as overrides. */
@@ -998,7 +1008,7 @@ export interface FieldSlotProps<T = unknown> {
   /** From the host read's `extensions.<moduleId>.<key>`. */
   readonly value: T | undefined;
   readonly onChange: (next: T | undefined) => void;
-  /** Host read-only, or the operator lacks the slot's `writePermission`. */
+  /** Host read-only, or the operator lacks the slot's served write permission (`slotPermissions`). */
   readonly readOnly: boolean;
   /** Mapped from the `extensions.<moduleId>.<key>` error details. */
   readonly error: string | undefined;
@@ -1121,6 +1131,51 @@ export const EffectiveSlotOverrideSchema = z.object({
 export type EffectiveSlotOverride = z.infer<typeof EffectiveSlotOverrideSchema>;
 
 /**
+ * A family member (`attributeValues.color`) that a present code override, or
+ * an operator row in force, sets a kind on for this form (D-300.83,
+ * `field-overrides.md` §2). It has no `section` and no `order`: the member is
+ * rendered wherever its family's item is laid out, and the consumer orders the
+ * live members among themselves (D-300.85) with {@link applyFieldMoves}, one
+ * move per served `position` — the admin kit's `declaredFamilyMembers`. The
+ * server does not know which members exist, so an entry may name a member, or
+ * an anchor, the consumer does not render.
+ */
+export const EffectiveMemberSchema = z.object({
+  /** The member key, `<family>.<code>`. */
+  key: z.string(),
+  /** The family's own key, as the form shows it (`attributeValues.*`). */
+  family: z.string(),
+  label: EffectiveTextSchema.optional(),
+  help: EffectiveTextSchema.optional(),
+  /**
+   * The position in force, before or after a sibling of the same family only:
+   * the operator's (`module: 'custom_fields'`), else the code override's, with
+   * its declaring module, which is what `applyFieldMoves` sorts moves by.
+   */
+  position: z
+    .union([z.strictObject({ module: z.string(), before: z.string() }), z.strictObject({ module: z.string(), after: z.string() })])
+    .optional(),
+  /** The merged conjunction of the member's present tightenings. Served from WP-P7b (D-300.88); absent before it. */
+  validation: EffectiveValidationSchema.optional(),
+  overriddenBy: z.array(z.object({ module: z.string(), origin: z.enum(EFFECTIVE_ORIGINS), kinds: z.array(z.string()) })),
+  /** Kinds the operator layer set on this member. */
+  operatorKinds: z.array(z.string()),
+});
+export type EffectiveMember = z.infer<typeof EffectiveMemberSchema>;
+
+/**
+ * A slot field's write permission as the server enforces it (issue #2099):
+ * the code the slot module's `fieldSlotHook({ writePermissions })` names for
+ * the key. The one source the admin renders a slot read-only from.
+ */
+export const EffectiveSlotPermissionSchema = z.object({
+  /** The wire key, `<moduleId>.<localKey>`. */
+  key: z.string(),
+  writePermission: z.string(),
+});
+export type EffectiveSlotPermission = z.infer<typeof EffectiveSlotPermissionSchema>;
+
+/**
  * The server-enforced kinds on one core key of a field set (issue #2115,
  * D-300.90, `field-overrides.md` §2). The values are exactly the ones
  * `forms[].fields` carries for the same key: the merged conjunction of the
@@ -1159,6 +1214,16 @@ export const EffectiveFormsResponseSchema = z.object({
       fields: z.array(EffectiveFieldSchema),
       /** Absent: no operator row on a slot of this form. */
       slots: z.array(EffectiveSlotOverrideSchema).optional(),
+      /** Absent: no member of a family this form shows has a kind set (D-300.83). In key order. */
+      members: z.array(EffectiveMemberSchema).optional(),
+      /**
+       * Non-owner modules admitted to contribute behaviours to this form's
+       * field set (R-13); absent means none. The admin kit applies a
+       * `fieldBehaviours` entry of any other module only to its own slots.
+       */
+      behaviourModules: z.array(z.string()).optional(),
+      /** Absent: no slot of this form has a write permission. */
+      slotPermissions: z.array(EffectiveSlotPermissionSchema).optional(),
     }),
   ),
   /** Absent: no field set has a server-enforced rule (D-300.90). */
@@ -1204,6 +1269,13 @@ export const FormExtensionsFieldSchema = z.object({
   /** The kinds the owner invites (R-8). */
   accepts: z.array(z.enum(FIELD_OVERRIDE_KINDS)),
   overrides: z.array(FormExtensionsOverrideSchema),
+  /**
+   * D-300.83: on a family key only, the members some module overrides on this
+   * form, by key in code-point order, each grouped as `overrides`. Absent when
+   * none, and always on a key that is not a family. Existence is not judged:
+   * the report is about declarations.
+   */
+  members: z.array(z.object({ key: z.string(), overrides: z.array(FormExtensionsOverrideSchema).min(1) })).optional(),
 });
 export type FormExtensionsField = z.infer<typeof FormExtensionsFieldSchema>;
 

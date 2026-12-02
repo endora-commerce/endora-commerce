@@ -66,6 +66,12 @@ export interface RuleResult {
    * code, included under `--as-platform` (`contracts/package-ledger.md` §4).
    */
   readonly acknowledged: readonly Finding[];
+  /**
+   * Things a rule asks its author to look at and cannot decide itself — printed
+   * on the rule's lines, **never counted** and never part of the exit code, so
+   * a rule with only advisories is `clean`. Absent where a rule has none.
+   */
+  readonly advisories?: readonly Finding[];
   /** `null` only for `not-applicable` and `pending`. */
   readonly readSize: ReadSizeInput | null;
   /**

@@ -68,8 +68,18 @@ export class FormLayoutService {
     return this.#registry().layoutForms(await this.#rows());
   }
 
+  /**
+   * The screen's detail. A row on a family member is also judged against the
+   * members that exist (`specs/193-admin-form-extensions/` D-300.86): the
+   * registry asks the field set owner's source, once and only when the form
+   * has a member row, and the detail then says which member rows name a
+   * removed member (`orphaned`) or anchor on one (`position-fallback`).
+   */
   async detail(formId: string): Promise<FormLayoutDetail | undefined> {
-    return this.#registry().layoutForm(formId, await this.#rows(formId));
+    const registry = this.#registry();
+    const rows = await this.#rows(formId);
+    const live = await registry.liveFamilyMembers?.(formId, rows);
+    return registry.layoutForm(formId, rows, live);
   }
 
   async set(formId: string, fields: readonly FormLayoutFieldInput[]): Promise<FormLayoutWriteResult> {

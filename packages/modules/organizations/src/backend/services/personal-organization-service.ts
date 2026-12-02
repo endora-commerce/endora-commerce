@@ -4,6 +4,8 @@ import {
   type CustomerAccountMemberWritePort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
+  MEMBERSHIP_CHANGE_SOURCES,
+  type MembershipPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
@@ -14,7 +16,6 @@ import {
   type ProvisionPersonalOrganizationInput,
 } from '../commands/provision-personal-organization.command.js';
 import { Organization } from '../entities/organization.entity.js';
-import { predefinedRoleIdOn } from './organization-role-store.js';
 import { anyRowExists } from './scheduled-work-probe.js';
 
 /**
@@ -29,6 +30,14 @@ import { anyRowExists } from './scheduled-work-probe.js';
 export interface PersonalOrganizationAccountPorts {
   read: CustomerAccountReadPort;
   write: CustomerAccountMemberWritePort;
+  /**
+   * `specs/191-membership-join-requests/` T026a — the repair arm of
+   * {@link PersonalOrganizationService.ensureForCustomerAccountId} binds
+   * through the membership Command. Only the published
+   * `personalOrganizationPort` composition runs that arm; a composition that
+   * never repairs may leave it out.
+   */
+  membership?: Pick<MembershipPort, 'detachToPersonal'>;
 }
 
 /**
@@ -246,17 +255,20 @@ export class PersonalOrganizationService {
       const existing = await em.findOne(Organization, { id: account.organizationId });
       if (existing) return existing;
     }
-    const org =
-      (await this.#existingPersonal(account.id)) ??
-      (await this.#bus().run(this.provisionCommand({ ...account, customerAccountId: account.id }, { child: false })));
-    // A personal organisation's member is its Administrator (owner ruling PR-3,
-    // research R-34); the role is written with the Organization, which the
-    // composite foreign key requires.
-    await accounts.write.attachToOrganization(
-      account.id,
-      org.id,
-      await predefinedRoleIdOn(em, org.id, 'administrator'),
-    );
+    // `specs/191-membership-join-requests/` T026a — provision and bind in one
+    // recorded Command, `customer_account.organization.change` in the mode
+    // `detach_to_personal`, as the personal Organization's Administrator
+    // (owner ruling PR-3), instead of a provisioning write plus the unaudited
+    // `attachToOrganization`.
+    if (!accounts.membership) {
+      throw new Error('[organizations] PersonalOrganizationService was composed without membershipPort; the repair binds through it (191 T026a).');
+    }
+    const moved = await accounts.membership.detachToPersonal({
+      customerAccountId: account.id,
+      source: MEMBERSHIP_CHANGE_SOURCES.personalOrganizationRepair,
+    });
+    const org = await em.findOne(Organization, { id: moved.toOrganizationId });
+    if (!org) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Organization ${moved.toOrganizationId} not found.`);
     return org;
   }
 

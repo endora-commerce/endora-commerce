@@ -132,11 +132,22 @@ export const EffectiveFormsResponseSchema = z.object({
     slots: z.array(EffectiveSlotOverrideSchema).optional(),
     /** Absent: no member of a family this form shows has a kind set (D-300.83). Key order. */
     members: z.array(EffectiveMemberSchema).optional(),
+    /** Non-owner modules admitted to contribute behaviours to this form's field set (R-13); absent means none (#2098). */
+    behaviourModules: z.array(z.string()).optional(),
+    /** Issue #2099, D-300.91. Absent: no slot of this form has a write permission. */
+    slotPermissions: z.array(z.object({ key: z.string() /* '<moduleId>.<localKey>' */, writePermission: z.string() })).optional(),
   })),
   /** Absent: no field set has a server-enforced rule (D-300.90). */
   fieldSets: z.array(EffectiveFieldSetRulesSchema).optional(),
 });
 ```
+
+- **Slot write permissions (issue #2099, D-300.91).** `slotPermissions` lists, per slot wire key,
+  the code its module's `fieldSlotHook({ writePermissions })` names (`field-slots.md` §4): the one
+  write permission of a slot field, which the server enforces. The admin renders a slot read-only
+  exactly when this list names a code for its key that the session lacks, and never from the slot
+  contribution's deprecated `writePermission`. It is served under the same presence rule as the
+  rest of the form, so a module that is off contributes no entry.
 
 - **Patterns and formats (issue #2030).** `validation.patterns` and `validation.formats` list every
   present module's pattern and format on the field, and the admin tests each on its own, as the
@@ -148,6 +159,10 @@ export const EffectiveFormsResponseSchema = z.object({
   effectively present; only overrides of **present** declaring modules (FR-052); a `control` of an
   absent module resolves to `null`. A `fieldSets` entry requires only its set's owner to be
   effectively present: no form over the set need be served.
+- `behaviourModules` (issue #2098): every `deployment` module and every package granted the field
+  set (§4), the owner excluded, in code-point order, with presence applied — an off module is
+  absent (R-14). The admin kit applies a `fieldBehaviours` entry of no other module but on that
+  module's own slot field.
 - Computed per process from the sealed `FormRegistry`, `effectiveState` and the operator layer
   (`FormLayoutOverrideSource` port, operator-form-layout.md §4), memoised per (presence snapshot,
   operator-layer generation); the generation is bumped by `b2b:form-layout:changed` (R-18).
@@ -226,7 +241,8 @@ export const EffectiveFormsResponseSchema = z.object({
 ## §3 Composition — `FormRegistry.seal` (platform `forms/`, called from `composeModules`)
 
 Input: `fieldSets`, `adminForms`, `formOverrides`, `inputControls` from every composed manifest;
-`ctx.fieldSets` writer registrations and `ctx.fieldFormats` validators from backends; the origin map
+`ctx.fieldSets` writer registrations, `ctx.fieldFormats` validators and the `fieldSlotHook`
+`writePermissions` `ctx.commandHooks` forwards from backends; each module's own permission codes; the origin map
 (189 §2); `formOverrideGrants` from the deployment's `divergence.ts`; the dependency closure; the
 permission vocabulary; each module's `errorCodes`, and the slot projections that the sealed
 command-hook registry collected from `fieldSlotHook` entries (field-slots.md §4.1, issue #2080).
@@ -246,6 +262,7 @@ Refusals are thrown before the first boot hook, each naming module, field set, f
 | `control-type-mismatch`, `unknown-control`, `format-without-validator` | input-controls.md §2 |
 | `condition-foreign-field` | condition names a field outside field-rules.md §3's scope |
 | `unknown-permission` | `writePermission` outside the vocabulary |
+| `slot-write-permission-conflict`, `undeclared-slot-write-permission`, `partial-slot-write-permission` | a `fieldSlotHook`'s `writePermissions`, forwarded by `ctx.commandHooks`: one key given two codes, a code neither the module nor its dependency closure declares, or a key guarded on some of the actions the module's slot hooks cover for the field set and not on others (field-slots.md §4, issue #2099, D-300.91) |
 | `foreign-override` | origin `core` overriding another module's field set |
 | `override-owner-not-a-dependency` | declaring module does not depend on the field set's owner |
 | `PackageFormOverrideNotGrantedError` | origin `package`, no grant for that field set (D-300.2) |
@@ -276,6 +293,15 @@ formOverrideGrants: z.record(
 Semantics are 189 `contracts/module-origin.md` §5 items 1–6, verbatim: a permission, not an origin;
 no carry-over; matched on module id **and** installed package name; `package` only; visible in the
 report; owned by the deployment.
+
+The same grant admits the package's `fieldBehaviours` on that field set (R-13). **An unused grant
+is refused by the static check, not by the boot** (owner ruling of 2026-12-01, issue #2098): a
+grant is unused when no `formOverrides` entry **and** no `fieldBehaviours` entry of the granted
+package targets the field set, and only the admin half reads behaviours, so the boot cannot tell.
+`check:admin-forms` and `endora generate` refuse it as `unused-grant`, judging each deployment
+against its own `divergence.ts`. `FormRegistry.seal` keeps refusing a grant that names an unknown
+field set or module, a module that is not a package, or a different package name
+(`InvalidFormOverrideGrantError`), and no longer has the `unused` reason.
 
 ## §5 Divergence
 

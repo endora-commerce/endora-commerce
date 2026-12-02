@@ -1844,6 +1844,22 @@ the roles and the sales representatives.
   decides the tax on every order the organization places from then on; orders, invoices and quote
   documents already issued keep theirs. Validating the tax ID does not change the VAT status.
 
+## Join requests {#join-requests}
+
+When the setting `organizations.registration.conflict_policy` is `join_request`, a person who
+registers with the tax ID of an existing company does not get a refusal. Instead, they get an
+account in a personal organization and a **join request** to that company. Depending on
+`organizations.join_requests.decided_by` and the company's state, the company's Administrators
+decide on the storefront or an operator decides in the queue. An approval moves the account
+into the company, or into a branch the decider may choose, through `membershipPort`'s
+`customer_account.organization.change` with `source: 'join_request'`. The request is the
+target company's record (`@OrgScoped` on `organization_id`). An Organization merge moves the
+loser's open requests to the survivor and routes them again.
+
+The settings, both sides of the flow, approving into a branch, the operator's queue, the
+notifications, the policy point, the hooks and the routes are described in the
+[join-request guide](./organization-join-requests.md).
+
 ## Merging duplicate organizations {#merging-duplicate-organizations}
 
 A **merge** declares that two organizations were always one: the duplicate (the *loser*) is
@@ -1924,6 +1940,36 @@ releases it in the same write, and the loser's latest VAT validation result come
   the participation `freeze: 'guarded'` and call `assertMergeWritable(host, ids)` from
   `@endora-commerce/platform/tenancy` before it. `check:merge-participation` finds every such
   site.
+- For module authors: `check:merge-participation` and the completeness check at merge start find
+  a reference by its property name only — `organizationId`, `organizationIds` and
+  `*OrganizationId(s)` (`projectId` and `*ProjectId` for a project). An Organization reference
+  held any other way is **not detected**: the module is reported complete, and a merge leaves
+  its rows pointing at the archived loser. That covers an Organization id kept as **text** (an
+  external identity mapping, a `varchar` key column) and a **polymorphic** column whose meaning
+  depends on a discriminator (`entityType = 'organization'`, `targetType`, `scope`). Such a
+  reference **must** be declared in `merge.participates` with a disposition (`re_point`,
+  `survivor_wins`, `kept`, …), and a polymorphic one with
+  `polymorphic: { discriminator, value }`:
+
+  ```ts
+  references: [
+    // `targetId` holds an Organization id when `targetType` is 'organization'.
+    {
+      entity: 'NoteLink',
+      property: 'targetId',
+      polymorphic: { discriminator: 'targetType', value: 'organization' },
+      disposition: 're_point',
+    },
+    // An external system's key for the Organization, kept as text.
+    { entity: 'ExternalCustomerMapping', property: 'organizationRef', disposition: 'survivor_wins' },
+  ],
+  ```
+
+  The check prints an advisory — never a failure — for a `<p>Type` or `<p>Kind` column beside a
+  `<p>Id`, `<p>Key` or `<p>Ref` column that your manifest does not declare. When the
+  discriminator never names an Organization or a project, say so with a
+  `// merge-participation: no-host-reference — <reason>` comment on either property. A text
+  reference under any other name gets no advisory: declaring it is up to you.
 - `organization.merged.v1` is published once, with `organizationId` (the survivor),
   `mergedOrganizationId`, `mergeId`, `mergedAt` and `source`. It is offered for outbound
   webhooks. `organization.merge.start` is a hookable action, so a deployment can veto a merge

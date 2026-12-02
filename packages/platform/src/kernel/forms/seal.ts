@@ -55,6 +55,13 @@ export interface FormDeclarationsInput {
   readonly moduleDependencies: Readonly<Record<string, readonly string[]>>;
   /** Every permission code a composed manifest declares. */
   readonly permissionCodes: readonly string[];
+  /**
+   * Each composed module's own permission codes (issue #2099): what a slot's
+   * `fieldSlotHook({ writePermissions })` code is judged against, with the
+   * module's dependency closure (`undeclared-slot-write-permission`). Absent:
+   * no module declares any, so every slot write permission is refused.
+   */
+  readonly permissionsByModule?: Readonly<Record<string, readonly string[]>> | undefined;
   /** The deployment's `formOverrideGrants`, from its `divergence.ts`. */
   readonly formOverrideGrants?: Readonly<Record<string, readonly { readonly moduleId: string; readonly packageName: string; readonly reason: string }[]>> | undefined;
   /**
@@ -76,14 +83,38 @@ export interface FormSealInput extends FormDeclarationsInput {
     readonly set: FieldSetDeclaration;
     readonly writers: readonly FieldSetWriter[];
     readonly erasures?: FieldSetRegistration['erasures'];
+    /** D-300.86: the owner's sources of each family's live members; their keys are checked here. */
+    readonly familyMembers?: FieldSetRegistration['familyMembers'];
   }[];
   /** `ctx.fieldFormats` registrations. */
   readonly formats: readonly ({ readonly moduleId: string } & FieldFormatRegistration)[];
+  /**
+   * Each `fieldSlotHook`'s `writePermissions`, forwarded by `ctx.commandHooks`
+   * with the actions the hook is on (issue #2099). Absent: none.
+   */
+  readonly slotWritePermissions?: readonly SlotWritePermissionRegistration[] | undefined;
   /**
    * The slot projections the sealed command-hook registry collected from
    * `fieldSlotHook` (`CommandHookRegistry.slotProjections`, issue #2080). Absent: none.
    */
   readonly projections?: readonly SlotProjectionRecord[] | undefined;
+}
+
+/** One `fieldSlotHook`'s `writePermissions`, as `ctx.commandHooks` forwards it. */
+export interface SlotWritePermissionRegistration {
+  readonly moduleId: string;
+  /** The hookable actions the hook is on. */
+  readonly actions: readonly string[];
+  /** Local key → permission code. */
+  readonly writePermissions: Readonly<Record<string, string>>;
+}
+
+/** One slot key's write permission on one field set, as the effective forms serve it. */
+export interface SealedSlotWritePermission {
+  readonly moduleId: string;
+  /** The module-local key; the wire key is `<moduleId>.<key>`. */
+  readonly key: string;
+  readonly writePermission: string;
 }
 
 /** One override, resolved against its field set. */
@@ -135,6 +166,12 @@ export interface SealedFieldSet {
   readonly rules: ReadonlyMap<string, readonly RuleContribution[]>;
   /** Field key → the owner's own `writePermission`. */
   readonly ownerWritePermissions: ReadonlyMap<string, string>;
+  /**
+   * The non-owner modules admitted to contribute `fieldBehaviours` to this set
+   * (R-13, `field-rules.md` §4): every `deployment` module and every package
+   * the deployment grants the set, in code-point order, before presence.
+   */
+  readonly behaviourModules: readonly string[];
   /** Resolve a key — live, alias or family member — to its declaration. */
   field(key: string): FieldDeclaration | undefined;
 }
@@ -164,6 +201,11 @@ export interface SealedForms {
   /** Every form, in (field set, declaration) order. */
   readonly forms: readonly SealedForm[];
   readonly writersByAction: ReadonlyMap<string, readonly SealedWriter[]>;
+  /**
+   * Field set id → its slot keys' write permissions, in (module id, key)
+   * order (issue #2099, D-300.91). A field set no slot hook guards has no entry.
+   */
+  readonly slotWritePermissions: ReadonlyMap<string, readonly SealedSlotWritePermission[]>;
   /** Action → its slot projections, in (module id, hook id) order (issue #2080). */
   readonly projectionsByAction: ReadonlyMap<string, readonly SealedProjection[]>;
   /** Control id → its declaring module (`null` for a platform control) and declaration. */
@@ -414,6 +456,99 @@ function assertWriterOwnedByDependency(
   );
 }
 
+/**
+ * The slot keys' write permissions, per field set (issue #2099, D-300.91,
+ * `field-slots.md` §4): each `fieldSlotHook`'s `writePermissions`, mapped
+ * through the actions it is on to the field sets those writers write. A hook
+ * on an action that writes no field set guards no form field and is not
+ * served. Refuses a code the module may not name, one key given two codes, and
+ * a key guarded on some of the set's hooked actions — the actions the module's
+ * `fieldSlotHook`s cover for that set, a hook without `writePermissions`
+ * included — and not on others: a form is served one code per key, so the
+ * kit would lock the field while the unguarded writer accepts it.
+ */
+function sealSlotWritePermissions(
+  input: FormSealInput,
+  writersByAction: ReadonlyMap<string, readonly SealedWriter[]>,
+  dependsOn: (moduleId: string, on: string) => boolean,
+): Map<string, SealedSlotWritePermission[]> {
+  const declaredBy = input.permissionsByModule ?? {};
+  const mayName = (moduleId: string, code: string): boolean =>
+    Object.entries(declaredBy).some(([declarer, codes]) => codes.includes(code) && dependsOn(moduleId, declarer));
+  // Field set → module → key → code; nested, so no composite key is needed.
+  const bySet = new Map<string, Map<string, Map<string, string>>>();
+  // Field set → module → the hooked actions, and key → the actions guarding it.
+  const hookedActions = new Map<string, Map<string, Set<string>>>();
+  const guardedOn = new Map<string, Map<string, Map<string, Set<string>>>>();
+  const registrations = [...(input.slotWritePermissions ?? [])].sort(byModule);
+  for (const { moduleId, actions, writePermissions } of registrations) {
+    for (const action of actions) {
+      for (const writer of writersByAction.get(action) ?? []) {
+        const modules = hookedActions.get(writer.set.id) ?? new Map<string, Set<string>>();
+        modules.set(moduleId, (modules.get(moduleId) ?? new Set<string>()).add(action));
+        hookedActions.set(writer.set.id, modules);
+        const guardModules = guardedOn.get(writer.set.id) ?? new Map<string, Map<string, Set<string>>>();
+        const guardKeys = guardModules.get(moduleId) ?? new Map<string, Set<string>>();
+        for (const key of Object.keys(writePermissions)) guardKeys.set(key, (guardKeys.get(key) ?? new Set<string>()).add(action));
+        guardModules.set(moduleId, guardKeys);
+        guardedOn.set(writer.set.id, guardModules);
+      }
+    }
+    const setIds = [...new Set([...actions].sort(byCodePoint).flatMap((action) => (writersByAction.get(action) ?? []).map((writer) => writer.set.id)))].sort(byCodePoint);
+    for (const setId of setIds) {
+      for (const [key, code] of Object.entries(writePermissions).sort(([a], [b]) => byCodePoint(a, b))) {
+        const subject = { moduleId, fieldSet: setId, field: `${moduleId}.${key}` };
+        if (!mayName(moduleId, code)) {
+          throw new FormCompositionError(
+            'undeclared-slot-write-permission',
+            subject,
+            `fieldSlotHook writePermissions names '${code}', which neither '${moduleId}' nor a module it depends on declares`,
+            'Declare the permission in this module’s manifest (permissions), or depend on the module that declares it.',
+          );
+        }
+        const keys = bySet.get(setId) ?? new Map<string, Map<string, string>>();
+        const codes = keys.get(moduleId) ?? new Map<string, string>();
+        const existing = codes.get(key);
+        if (existing !== undefined && existing !== code) {
+          throw new FormCompositionError(
+            'slot-write-permission-conflict',
+            subject,
+            `two fieldSlotHook registrations give the key different writePermissions: '${existing}' and '${code}'`,
+            'A slot key has one write permission: name the same code in every fieldSlotHook of the module that writes it.',
+          );
+        }
+        codes.set(key, code);
+        keys.set(moduleId, codes);
+        bySet.set(setId, keys);
+      }
+    }
+  }
+  for (const [setId, modules] of [...guardedOn].sort(([a], [b]) => byCodePoint(a, b))) {
+    for (const [moduleId, keys] of [...modules].sort(([a], [b]) => byCodePoint(a, b))) {
+      const hooked = hookedActions.get(setId)?.get(moduleId) ?? new Set<string>();
+      for (const [key, guarded] of [...keys].sort(([a], [b]) => byCodePoint(a, b))) {
+        const unguarded = [...hooked].filter((action) => !guarded.has(action)).sort(byCodePoint);
+        if (unguarded.length === 0) continue;
+        throw new FormCompositionError(
+          'partial-slot-write-permission',
+          { moduleId, fieldSet: setId, field: `${moduleId}.${key}` },
+          `fieldSlotHook writePermissions guards the key on ${[...guarded].sort(byCodePoint).map((action) => `'${action}'`).join(', ')} and not on ${unguarded.map((action) => `'${action}'`).join(', ')}, which the module’s fieldSlotHooks also cover for this field set`,
+          'A form is served one write permission per slot key: give every fieldSlotHook of the module that covers this field set the same writePermissions code for the key, or none.',
+        );
+      }
+    }
+  }
+  const sealed = new Map<string, SealedSlotWritePermission[]>();
+  for (const [setId, keys] of [...bySet].sort(([a], [b]) => byCodePoint(a, b))) {
+    const entries: SealedSlotWritePermission[] = [];
+    for (const [moduleId, codes] of [...keys].sort(([a], [b]) => byCodePoint(a, b))) {
+      for (const [key, writePermission] of [...codes].sort(([a], [b]) => byCodePoint(a, b))) entries.push({ moduleId, key, writePermission });
+    }
+    sealed.set(setId, entries);
+  }
+  return sealed;
+}
+
 export function sealForms(input: FormSealInput): SealedForms {
   const warnings: FormCompositionWarning[] = [];
   const dependsOn = (moduleId: string, owner: string): boolean =>
@@ -515,7 +650,7 @@ export function sealForms(input: FormSealInput): SealedForms {
   const declarations = new Map(input.hookableActions.map((declaration) => [declaration.action, declaration]));
   const actionOwner = actionOwnership(input.hookableActions, input.ruleCheckActions ?? []);
   const registered = new Map<string, readonly FieldSetWriter[]>();
-  for (const { moduleId, set, writers, erasures } of input.writers) {
+  for (const { moduleId, set, writers, erasures, familyMembers } of input.writers) {
     const declared = sets.get(set.id);
     if (declared === undefined) {
       throw new FormCompositionError(
@@ -641,6 +776,17 @@ export function sealForms(input: FormSealInput): SealedForms {
         );
       }
     }
+    // D-300.86: a member source names a family the set declares, never a plain key.
+    for (const key of Object.keys(familyMembers ?? {}).sort(byCodePoint)) {
+      if (!key.endsWith('.*') || !declared.set.fields.some((field) => field.key === key)) {
+        throw new FormCompositionError(
+          'unknown-field',
+          { moduleId, fieldSet: set.id, field: key },
+          `ctx.fieldSets registers a familyMembers source for '${key}', which is not a family the field set declares`,
+          'Key familyMembers by a family key of the set (\'<prefix>.*\'); a plain key has one value, not members.',
+        );
+      }
+    }
     registered.set(set.id, writers);
   }
 
@@ -694,12 +840,10 @@ export function sealForms(input: FormSealInput): SealedForms {
           `the grant names '${grant.packageName}', and the installed package is '${installed ?? '(unknown)'}'`,
         );
       }
-      const used = input.formOverrides.some(
-        ({ moduleId, override }) => moduleId === grant.moduleId && override.target.startsWith(`${setId}.`),
-      );
-      if (!used) {
-        throw new InvalidFormOverrideGrantError('unused', grant.moduleId, setId, `no override of '${grant.moduleId}' targets '${setId}'`);
-      }
+      // A grant no override uses is not refused here: a `fieldBehaviours`
+      // entry may use it, and only the admin half reads those. `check:admin-forms`
+      // and `endora generate` refuse an unused grant (`unused-grant`, owner
+      // ruling of 2026-12-01, #2098).
       const granted = grantedTo.get(setId) ?? new Set<string>();
       granted.add(grant.moduleId);
       grantedTo.set(setId, granted);
@@ -798,8 +942,11 @@ export function sealForms(input: FormSealInput): SealedForms {
       );
     }
 
-    // Forms the presentation kinds apply to.
-    const showing = formsOf(setId).filter((form) => formKeys(form).includes(fieldKey));
+    // Forms the presentation kinds apply to. A family member counts as shown
+    // wherever the form shows its family (D-300.84): the form's keys are
+    // compared with the declaration's key, never with the member key.
+    const showing = formsOf(setId).filter((form) => formKeys(form).includes(field.key));
+    const member = field.key !== fieldKey && field.key.endsWith('.*');
     let forms: string[];
     if (override.forms !== undefined) {
       forms = [];
@@ -814,7 +961,30 @@ export function sealForms(input: FormSealInput): SealedForms {
       forms = showing.map((form) => form.id);
     }
 
-    if (override.position !== undefined) {
+    if (override.position !== undefined && member) {
+      // D-300.85: a member's position orders it among the members of its own
+      // family, and does nothing else. Members are data, so existence is never
+      // checked here.
+      const position = override.position;
+      if (position.section !== undefined) {
+        throw new FormCompositionError(
+          'unknown-section',
+          at,
+          `the position of family member '${fieldKey}' names section '${position.section}'`,
+          `A member stays with its family: name another member of '${field.key}' as before or after, and no section.`,
+        );
+      }
+      const anchor = position.before ?? position.after;
+      const anchorResolved = anchor === undefined ? undefined : declared.resolve(anchor);
+      if (anchor === undefined || anchorResolved === undefined || anchorResolved.field !== field || anchorResolved.key === field.key || anchor === fieldKey) {
+        throw new FormCompositionError(
+          'unknown-field',
+          { moduleId, fieldSet: setId, field: anchor ?? fieldKey },
+          `the position of family member '${fieldKey}' anchors on '${anchor ?? '(nothing)'}', which is not another member of '${field.key}'`,
+          `Anchor a member on another member of the same family ('${field.key.slice(0, -1)}<code>'), never on a declared key, on itself or on another family's member.`,
+        );
+      }
+    } else if (override.position !== undefined) {
       const position = override.position;
       for (const formId of forms) {
         const form = formsById.get(formId)!;
@@ -1098,6 +1268,9 @@ export function sealForms(input: FormSealInput): SealedForms {
       overrides,
       rules,
       ownerWritePermissions,
+      behaviourModules: Object.keys(input.origins)
+        .filter((moduleId) => moduleId !== owner && (originOf(moduleId) === 'deployment' || (grantedTo.get(set.id)?.has(moduleId) ?? false)))
+        .sort(byCodePoint),
       field: (key) => resolve(key)?.field,
     });
   }
@@ -1118,6 +1291,7 @@ export function sealForms(input: FormSealInput): SealedForms {
     fieldSets,
     forms: [...fieldSets.values()].flatMap((set) => set.forms),
     writersByAction,
+    slotWritePermissions: sealSlotWritePermissions(input, writersByAction, dependsOn),
     projectionsByAction,
     controls,
     formats,

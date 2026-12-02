@@ -286,6 +286,13 @@ before the release (D-198: it does not run on a pull request).
 | `verify` behaviour change for personal Organizations | Only personal Organizations change (they were `active` already); a test pins company behaviour unchanged |
 | The ledger/derived-artefact trap (AGENTS.md) | WP-7 re-runs `composer:generate`, `manifests:generate`, the FK ledger and the module-removal ledger in the same MR |
 
+## Adaptations during implementation
+
+- **WP-6 (T072)**: the admin Organization detail gains no `pendingJoinRequestCount`; its
+  "Join requests (n)" link reads `meta.total` from the queue
+  (`?organizationId=:id&state=pending&pageSize=1`) under `organizations:read-join-requests` —
+  `contracts/admin-api.md` §2 amended to match.
+
 ## Complexity Tracking
 
 Empty — no constitution violation, no new runtime, dev or workspace dependency (R-24).

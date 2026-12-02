@@ -37,6 +37,10 @@ import type { RegistrationService } from './services/registration-service.js';
 import type { EmailVerificationService } from './services/email-verification-service.js';
 import { readCustomerKnownDevice, rememberCustomerKnownDevice } from './known-device-cookie.js';
 import { buildVerificationEmail } from './email-templates/verification.js';
+import {
+  JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
+  buildJoinRequestConfirmationEmail,
+} from './email-templates/join-request-defaults.js';
 import type { OrgTemplateEmail } from './services/org-template-email.js';
 import { memberSessionRole } from './services/member-role-views.js';
 import { requestAccountLanguage } from './services/request-account-language.js';
@@ -132,6 +136,64 @@ export async function registerOrganizationsPublicRoutes(
         deps.latestTokenByEmail.set(result.customerAccount.email, result.verificationToken);
         deps.latestTokenByEmail.set('__latest__', result.verificationToken);
       }
+      // Feature 167 — under the language prefix of the language the visitor
+      // registered in (the request's), else the channel default. Issue #1011 —
+      // the channel language the whole `Accept-Language` asks for
+      // (`requestScopeLanguage`, as the catalogue resolves it since #397): the tags
+      // in descending `q`, each matched against the channel's languages (exactly,
+      // then by base language), else the default. It used to be the header's first
+      // tag alone. A content language — which storefront page the link opens — so
+      // not `request.responseLanguage()`, the language the e-mail is worded in.
+      const pagePath = (path: string): string => {
+        const channel = currentSalesChannel();
+        return storefrontPagePathFor({
+          path,
+          channel,
+          requestedLanguage: channel ? requestScopeLanguage(channel, request.headers['accept-language']) : undefined,
+        });
+      };
+
+      // `specs/191-membership-join-requests/` R-16, R-17 — the join path: the
+      // registrant's own account and a request awaiting their confirmation. The
+      // reply names no Organization; the confirmation carries the raw token, so
+      // it is sent here, after the commit, and never from an outbox row.
+      if (result.outcome === 'join_request_sent') {
+        let emailConfirmationSent = false;
+        try {
+          const message = buildJoinRequestConfirmationEmail({
+            customerAccountId: result.customerAccount.id,
+            rawToken: result.verificationToken,
+            recipientEmail: result.customerAccount.email,
+            requestedName: body.organization.name,
+            taxId: body.organization.taxId,
+            storefrontBaseUrl: deps.storefrontBaseUrl,
+            pagePath,
+          });
+          const confirmUrl = (message.meta as { confirmUrl?: string } | undefined)?.confirmUrl ?? '';
+          const sentViaTemplate = deps.templateEmail
+            ? await deps.templateEmail.trySend({
+                code: JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
+                to: result.customerAccount.email,
+                messageId: message.messageId,
+                variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl },
+                meta: message.meta,
+              })
+            : false;
+          const outcome = sentViaTemplate ? ({ status: 'sent' } as const) : await deps.mailer.send(message);
+          emailConfirmationSent = outcome.status === 'sent';
+        } catch (err) {
+          request.log.error({ err }, 'Failed to send the join-request confirmation email');
+        }
+        reply.status(202);
+        return {
+          data: {
+            outcome: 'join_request_sent',
+            customerAccount: await accountView(result.customerAccount, await request.responseLanguage()),
+            emailConfirmationSent,
+          },
+        };
+      }
+
       let emailVerificationSent = false;
       try {
         const message = buildVerificationEmail({
@@ -140,24 +202,7 @@ export async function registerOrganizationsPublicRoutes(
           recipientEmail: result.customerAccount.email,
           organizationName: result.organization.name,
           storefrontBaseUrl: deps.storefrontBaseUrl,
-          // Feature 167 — under the language prefix of the language the visitor
-          // registered in (the request's), else the channel default. Issue #1011 —
-          // the channel language the whole `Accept-Language` asks for
-          // (`requestScopeLanguage`, as the catalogue resolves it since #397): the tags
-          // in descending `q`, each matched against the channel's languages (exactly,
-          // then by base language), else the default. It used to be the header's first
-          // tag alone. A content language — which storefront page the link opens — so
-          // not `request.responseLanguage()`, the language the e-mail is worded in.
-          pagePath: (path) => {
-            const channel = currentSalesChannel();
-            return storefrontPagePathFor({
-              path,
-              channel,
-              requestedLanguage: channel
-                ? requestScopeLanguage(channel, request.headers['accept-language'])
-                : undefined,
-            });
-          },
+          pagePath,
         });
         const verifyUrl = (message.meta as { verifyUrl?: string } | undefined)?.verifyUrl ?? '';
         const sentViaTemplate = deps.templateEmail
@@ -181,6 +226,8 @@ export async function registerOrganizationsPublicRoutes(
       reply.status(201);
       return {
         data: {
+          // `specs/191-membership-join-requests/` R-16 — the reply is a union on `outcome`.
+          outcome: 'organization_registered',
           organization: serializeOrganization(result.organization),
           customerAccount: await accountView(result.customerAccount, await request.responseLanguage()),
           emailVerificationSent,

@@ -223,4 +223,17 @@ describe('customer_account.create — one Command (176 T002)', () => {
     expect(h.entries.map((entry) => entry.action)).toEqual(['customer_account.create']);
     expect(h.em.rows[0]).toBeInstanceOf(CustomerAccount);
   });
+
+  it('pre-assigns the account id when prepared, so a caller can name the account before it is written (191 T044, R-10)', async () => {
+    const h = harness();
+    const prepared = await prepareCustomerAccountCreate(INPUT, DEPS);
+    const command = prepared.command({ organizationId: ORG, organizationRoleId: ROLE });
+
+    expect(prepared.customerAccountId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(command.objectId).toBe(prepared.customerAccountId);
+    const record = await asSystem(() => h.commandBus.run(command));
+    expect(record.id).toBe(prepared.customerAccountId);
+    expect(h.entries[0]?.objectId).toBe(prepared.customerAccountId);
+    expect((await prepareCustomerAccountCreate(INPUT, DEPS)).customerAccountId).not.toBe(prepared.customerAccountId);
+  });
 });

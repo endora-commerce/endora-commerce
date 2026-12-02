@@ -632,6 +632,26 @@ alternatives are in R-31.
   `composeTestServer`, which is handed an ORM that is already open, passes it once that ORM
   recorded its declarations and an empty list otherwise: declarations are recorded while an ORM is
   configured, before it opens, so nothing can be recorded later and "none" is true there.
+- **D-300.91** *(owner ruling, 2026-12-01, issue #2099, option (b))*: A slot field has one write
+  permission and one read permission, and both are the server's. The write permission is the code
+  the slot module's `fieldSlotHook({ writePermissions })` names for the key; the platform serves it
+  to the admin as the effective forms' `forms[].slotPermissions`, and the kit renders the slot
+  read-only exactly when that list names a code the session lacks. The read permission is the
+  backend `adminReads` `readPermission` (D-300.69): in edit mode the kit renders a slot only when
+  the host read served its module's `extensions` key, as an object or `null`, and while the read
+  has not answered (`extensions` itself `null`) it renders read-only and unsubmitted; in create
+  mode the write permission alone decides. The seal refuses a key a module's `fieldSlotHook`s guard
+  on some of a field set's hooked actions and not on others (`partial-slot-write-permission`), so
+  the one served code is what every writer of the set enforces. The slot contribution's
+  `writePermission` and its #2078 `readPermission` are deprecated since 0.114.0 and ignored, still
+  parsed until their removal under `specs/conventions/contract-surface.md`, and `check:admin-forms` warns
+  `deprecated-slot-permission` on a contribution that sets either. `duplicate-slot-key` no longer
+  compares `writePermission` (D-300.15). Option (a), a check comparing the contribution's code with
+  the hook's map, was rejected: it would keep two declarations of one fact. Two behaviour changes
+  follow and are in the 0.114.0 upgrade notes: a contribution code the hook does not enforce no
+  longer greys a field out, and in edit mode a slot whose module the host read does not serve is no
+  longer shown. *(Numbered D-300.91 because D-300.80 and D-300.90 are taken by other branches of
+  this feature, #2121 and #2115.)*
 - **D-300.70** *(architect ruling, raised by WP-P5)*: A hidden product field renders no
   `product.editor.field.after` mount. The mount is the `note` of the field's `EditorField` (R-23),
   so the field takes it along when hidden, as `description` has done since WP-P2 and `categories`
@@ -813,7 +833,7 @@ layer.
   - **The operator screen.** The owner of a field set may register a source of the live members of
     each family it declares (`FieldSetRegistration.familyMembers`, beside its writers). `catalog`
     registers one for `attributeValues.*`, which reads the keys of the attribute definitions.
-    `FormLayoutRegistry.liveFamilyMembers(formId)` asks it only when the form has a row on a member,
+    `FormLayoutRegistry.liveFamilyMembers(formId, rows)` (optional; it reads only `rows` on `formId`) asks it only when the form has a row on a member,
     and `layoutForm` takes the answer as an optional third argument.
     - A member row whose member is not live is `orphaned`.
     - A member row anchored on a member that is not live carries `position-fallback`.
@@ -1411,7 +1431,8 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-060**: A field set MAY declare `writePermission` on a core field. A deployment override MAY
   add one where the field accepts `writePermission`. Neither MAY remove one.
 - **FR-061**: The form MUST render a field read-only when the operator lacks its `writePermission`,
-  as a mirror of FR-043.
+  as a mirror of FR-043. For a slot field that is the code the server enforces, served as
+  `slotPermissions`, and never one only the contribution names (D-300.91).
 - **FR-062**: `hidden`, `readOnly` and `visibleWhen` MUST be presentation. No API endpoint may read
   them to accept, refuse, filter or answer anything. Per-field read access control is out of scope.
 

@@ -77,6 +77,14 @@ export const registrationOptionsResponseSchema = z.object({
       /** Countries the lookup serves; `[]` when disabled. Picker form (GR, not EL). */
       countries: z.array(z.string().length(2)),
     }),
+    /**
+     * `specs/191-membership-join-requests/` — whether a registration on an
+     * existing tax ID becomes a join request (the setting
+     * `organizations.registration.conflict_policy` is `join_request`); the
+     * storefront offers the note field only then. A server that predates it
+     * answers nothing, read as `false`.
+     */
+    joinRequestsOffered: z.boolean().default(false),
   }),
 });
 export type RegistrationOptionsResponse = z.infer<typeof registrationOptionsResponseSchema>;

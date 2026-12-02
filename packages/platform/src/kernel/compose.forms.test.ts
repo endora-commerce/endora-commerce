@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { PRESENTATION_OVERRIDES, defineFieldSet, hookableAction, type FieldOverride } from '@endora-commerce/contracts';
 import { CommandHookRegistry } from '../commands/hooks/registry.js';
 import { EventBus } from '../events/index.js';
 import { composeModules, type ModuleEntry } from './compose.js';
 import { createRootContainer } from './container.js';
 import { FormCompositionError } from './forms/errors.js';
+import { fieldSlotHook } from './forms/field-slot-hook.js';
 import { FormRegistry } from './forms/registry.js';
 import type { FormDeclarationsInput } from './forms/seal.js';
 
@@ -110,6 +112,74 @@ describe('composeModules — the form registry (193 T025)', () => {
     expect(commandHookRegistry.fieldRuleCheck('widget.anonymized')).toBeUndefined();
 
     expect(() => compose([erasing([UPDATE]), acme], rule)).toThrow(/erasure-is-writer/);
+  });
+
+  it('serves a fieldSlotHook’s writePermissions as the form’s slotPermissions, through ctx.commandHooks (#2099)', async () => {
+    const slotModule = (writePermissions?: Record<string, string>): ModuleEntry => ({
+      id: 'acme',
+      version: '1.0.0',
+      overlay: true,
+      registerModule: (ctx) =>
+        ctx.commandHooks(
+          fieldSlotHook({
+            id: 'acme-erp',
+            on: [UPDATE],
+            schema: z.object({ erp: z.string().optional(), note: z.string().optional() }),
+            ...(writePermissions === undefined ? {} : { writePermissions }),
+            write: () => Promise.resolve([]),
+          }),
+        ),
+    });
+    const withForm: FormDeclarationsInput = {
+      ...declarations(),
+      adminForms: [{ moduleId: 'widgets', form: { id: 'widget.edit', fieldSet: 'widget', mode: 'edit', sections: [{ key: 'main', keys: ['code'] }] } }],
+      permissionCodes: ['acme:erp'],
+      permissionsByModule: { widgets: [], acme: ['acme:erp'] },
+    };
+
+    const { formRegistry, commandHookRegistry } = compose([owner, slotModule({ erp: 'acme:erp' })], withForm);
+    const [form] = (await formRegistry.effectiveForms()).response.forms;
+    expect(form).toMatchObject({ id: 'widget.edit', slotPermissions: [{ key: 'acme.erp', writePermission: 'acme:erp' }] });
+    // The hook itself reaches the bus's registry unchanged.
+    expect(commandHookRegistry.beforeCommit('widget.update').map((hook) => hook.id)).toEqual(['acme-erp']);
+
+    const bare = compose([owner, slotModule()], withForm).formRegistry;
+    expect((await bare.effectiveForms()).response.forms[0]).not.toHaveProperty('slotPermissions');
+
+    expect(() => compose([owner, slotModule({ erp: 'widgets:nope' })], withForm)).toThrow(/undeclared-slot-write-permission/);
+  });
+
+  it('hands the seal a fieldSlotHook without writePermissions too: a key guarded on create only is refused (#2099 review)', () => {
+    const CREATE = hookableAction<{ code: string }>('widget.create', 'widget', ['beforeCommit']);
+    const project = (data: unknown) => ({ after: data as Record<string, unknown>, changed: ['code'] });
+    const twoWriters: ModuleEntry = {
+      ...owner,
+      registerModule: (ctx) =>
+        ctx.fieldSets([{ set: SET, writers: [{ on: CREATE, mode: 'create', writes: ['code'], project }, { on: UPDATE, mode: 'update', writes: ['code'], project }] }]),
+    };
+    const slotModule = (updatePermissions?: Record<string, string>): ModuleEntry => ({
+      id: 'acme',
+      version: '1.0.0',
+      overlay: true,
+      registerModule: (ctx) => {
+        const schema = z.object({ erp: z.string().optional() });
+        const write = () => Promise.resolve([]);
+        ctx.commandHooks(fieldSlotHook({ id: 'acme-erp-create', on: [CREATE], schema, writePermissions: { erp: 'acme:erp' }, write }));
+        ctx.commandHooks(fieldSlotHook({ id: 'acme-erp-update', on: [UPDATE], schema, ...(updatePermissions === undefined ? {} : { writePermissions: updatePermissions }), write }));
+      },
+    });
+    const forms: FormDeclarationsInput = {
+      ...declarations(),
+      hookableActions: [
+        { moduleId: 'widgets', action: 'widget.create', objectType: 'widget', phases: ['beforeCommit'] },
+        { moduleId: 'widgets', action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] },
+      ],
+      permissionCodes: ['acme:erp'],
+      permissionsByModule: { widgets: [], acme: ['acme:erp'] },
+    };
+
+    expect(() => compose([twoWriters, slotModule()], forms)).toThrow(/partial-slot-write-permission/);
+    expect(compose([twoWriters, slotModule({ erp: 'acme:erp' })], forms).formRegistry.isSealed).toBe(true);
   });
 
   it('a context built after composition refuses a registration', () => {

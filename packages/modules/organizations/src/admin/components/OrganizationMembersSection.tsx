@@ -20,6 +20,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { Badge, Button, EditorSection, EmptyState, FormField, Input, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { JoinRequestsLink } from './JoinRequestsLink.js';
 
 /**
  * Issue #1516 (UX audit 2026-11-17, SALES-14) — the Organization screen's members, as one
@@ -326,7 +327,13 @@ export function OrganizationMembersSection(props: OrganizationMembersSectionProp
       }
       description={isPersonal ? own('members.personal') : undefined}
       // The empty state carries the one Add of an empty list; the header carries it otherwise.
-      action={members.length > 0 ? addButton : null}
+      // `specs/191-membership-join-requests/` — beside it, the pending join requests' link.
+      action={
+        <div className="flex flex-wrap items-center gap-3">
+          <JoinRequestsLink organizationId={organizationId} />
+          {members.length > 0 ? addButton : null}
+        </div>
+      }
     >
       {members.length === 0 ? (
         <EmptyState

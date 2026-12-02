@@ -61,6 +61,17 @@ export const FORM_COMPOSITION_CODES = [
   // Formats.
   'foreign-field-format',
   'duplicate-field-format',
+  // Slot fields (field-slots.md §4, issue #2099, D-300.91).
+  /** Two `fieldSlotHook`s of one module give one slot key of one field set different `writePermissions` codes. */
+  'slot-write-permission-conflict',
+  /** A `fieldSlotHook` `writePermissions` code that neither the module nor a module it depends on declares. */
+  'undeclared-slot-write-permission',
+  /**
+   * A slot key guarded by `writePermissions` on some of the actions its
+   * module's `fieldSlotHook`s cover for a field set and not on others: the form
+   * would lock the field while an unguarded writer accepts it.
+   */
+  'partial-slot-write-permission',
   // Slot projections (issue #2080, D-300.72 to D-300.76, D-300.80).
   /** A projection's key is not a live key of its field set, or the field set is not composed. */
   'projection-unknown-field',
@@ -133,8 +144,12 @@ export class PackageFormOverrideNotGrantedError extends FormCompositionError {
   }
 }
 
-/** Why a `formOverrideGrants` entry is refused (`field-overrides.md` §4, 189 `module-origin.md` §5). */
-export type FormOverrideGrantIssue = 'unknown-field-set' | 'unknown-module' | 'not-a-package' | 'package-name-mismatch' | 'unused';
+/**
+ * Why a `formOverrideGrants` entry is refused (`field-overrides.md` §4, 189
+ * `module-origin.md` §5). An unused grant is not one of them since the owner
+ * ruling of 2026-12-01: `check:admin-forms` refuses it (`unused-grant`, #2098).
+ */
+export type FormOverrideGrantIssue = 'unknown-field-set' | 'unknown-module' | 'not-a-package' | 'package-name-mismatch';
 
 const GRANT_REMEDIES: Readonly<Record<FormOverrideGrantIssue, string>> = {
   'unknown-field-set': 'Name a field set some composed module declares, or remove the grant.',
@@ -142,7 +157,6 @@ const GRANT_REMEDIES: Readonly<Record<FormOverrideGrantIssue, string>> = {
   'not-a-package':
     'A grant is for an installed package only: a deployment module may override within accepts without one, and a core module may not override another module’s field set.',
   'package-name-mismatch': 'Write the name in the installed package’s own package.json; a grant matches on the module id and the package name.',
-  unused: 'Remove the grant: no override of that package targets the field set, and a stale grant would admit the next one silently.',
 };
 
 export class InvalidFormOverrideGrantError extends FormCompositionError {

@@ -19,6 +19,7 @@ export class MfaSocialIdentity {
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
 
+  // merge-participation: no-host-reference — names a customer or an admin account, never an Organization or a Project
   @Property({ type: 'string', length: 16 })
   subjectType!: string;
 

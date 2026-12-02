@@ -123,7 +123,7 @@ its *When organizations are merged* section.
 
 | Area | Records of the duplicate |
 | --- | --- |
-| Organizations | Child organizations move under the organization that stays; pending invitations, sales representatives and sales channels follow; roles are matched by name or copied. Payment, delivery and warehouse settings of the organization that stays are kept. |
+| Organizations | Child organizations move under the organization that stays; pending invitations, sales representatives and sales channels follow; roles are matched by name or copied. Open requests to join the company follow too, and a pending one is sent again to whoever decides for the merged company. A decided request stays with the organization it was addressed to. Payment, delivery and warehouse settings of the organization that stays are kept. |
 | Customer accounts | Every member moves, with the role matched by name, and stays signed in. |
 | Addresses | Move; the defaults of the organization that stays are kept. |
 | Orders | Move, as buyer and as payer, with external references. An order placement or gateway payment in progress blocks the start. |

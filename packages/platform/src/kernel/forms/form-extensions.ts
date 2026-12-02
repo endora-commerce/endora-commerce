@@ -44,6 +44,20 @@ function fieldOverrides(set: SealedFieldSet, form: SealedForm, key: string, enab
     .map(([module, entry]) => ({ module, origin: entry.origin, kinds: [...entry.kinds].sort(byKindOrder), moduleEnabled: enabled(module) }));
 }
 
+/**
+ * D-300.83: the members of `family` some module overrides on `form`, by key in
+ * code-point order, each placed and grouped as a field's overrides are, and,
+ * like them, not filtered by presence. Existence is not judged: this is a
+ * report of declarations.
+ */
+function familyMembers(set: SealedFieldSet, form: SealedForm, family: string, enabled: (moduleId: string) => boolean): NonNullable<FormExtensionsField['members']> {
+  const keys = new Set(set.overrides.filter((sealed) => sealed.field.key === family && sealed.fieldKey !== family).map((sealed) => sealed.fieldKey));
+  return [...keys]
+    .sort(byCodePoint)
+    .map((key) => ({ key, overrides: fieldOverrides(set, form, key, enabled) }))
+    .filter((member) => member.overrides.length > 0);
+}
+
 /** The response for the current presence; `isPresent` is asked once per module. */
 export function computeFormExtensions(sealed: SealedForms, isPresent: (moduleId: string) => boolean): FormExtensionsResponse {
   const states = new Map<string, boolean>();
@@ -61,6 +75,7 @@ export function computeFormExtensions(sealed: SealedForms, isPresent: (moduleId:
       const fields = form.sections.flatMap((section) =>
         section.keys.map((key): FormExtensionsField => {
           const field = set.field(key)!;
+          const members = key.endsWith('.*') ? familyMembers(set, form, key, enabled) : [];
           return {
             key,
             section: section.key,
@@ -68,6 +83,7 @@ export function computeFormExtensions(sealed: SealedForms, isPresent: (moduleId:
             required: field.required,
             accepts: [...field.accepts],
             overrides: fieldOverrides(set, form, key, enabled),
+            ...(members.length === 0 ? {} : { members }),
           };
         }),
       );

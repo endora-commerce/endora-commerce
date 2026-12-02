@@ -491,6 +491,29 @@
   .industria-topbar__switcher select option { @apply bg-white text-[#18181b]; }
   .industria-topbar a { @apply text-inherit opacity-85; }
   .industria-topbar a:hover { @apply opacity-100; }
+  /* The language switcher is a `<nav><ul><li><a>` list (feature 167 US4). This
+     storefront imports no Tailwind preflight and its Industria base resets no
+     lists, so every list owns its own reset; without one this list kept the
+     UA disc markers and 40px indent, and the second marker landed on the first
+     label (issue #2135).
+     The items sit inline like the rest of the strip, split by a hairline drawn
+     in `currentColor`, so it follows whatever ink the strip has rather than
+     adding a colour. The current language does not rely on colour: it gains full
+     opacity, semibold weight and an underline. Each link is at least 24px tall
+     (WCAG 2.2 SC 2.5.8), and the focus outline uses the shared brand-600 pattern
+     at full opacity, because the link's `opacity-85` would fade the outline as well. */
+  .industria-topbar__switcher ul { @apply m-0 flex list-none items-center gap-[8px] p-0; }
+  .industria-topbar__switcher li { @apply flex items-center gap-[8px]; }
+  .industria-topbar__switcher li + li::before {
+    @apply inline-block h-[12px] w-px bg-current opacity-40 content-[''];
+  }
+  .industria-topbar__switcher a { @apply inline-flex min-h-[24px] items-center rounded-sm px-[4px]; }
+  .industria-topbar__switcher a[aria-current="page"] {
+    @apply font-semibold underline decoration-1 underline-offset-[4px] opacity-100;
+  }
+  .industria-topbar__switcher a:focus-visible {
+    @apply opacity-100 outline-2 outline-offset-2 outline-[color:var(--brand-600)];
+  }
 }
 
 /* ------------------------------------------------------------------ */
