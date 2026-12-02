@@ -678,7 +678,8 @@ describe('CustomerDeletionService', () => {
         throw new Error('audit unavailable');
       },
     } as unknown as AuditLogService;
-    const orgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), failingAudit);
+    // Issue #2039 — the scrub is a Command: the bus writes its entry, so the bus is the one that fails.
+    const orgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), failingAudit, undefined, transactionBoundCommandBus(() => em, failingAudit, new EventBus()));
 
     await expect(orgs.anonymizeIfOrphaned(customer.id)).rejects.toThrow('audit unavailable');
 
