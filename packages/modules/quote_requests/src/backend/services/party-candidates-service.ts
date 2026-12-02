@@ -129,6 +129,20 @@ export class PartyCandidatesService {
     });
   }
 
+  /**
+   * The display names of these Organizations (T033, FR-005): a list names a quote's payer even
+   * when another representative governs it, so the read runs under the system scope and answers
+   * the name only. A deleted Organization keeps its name (FR-015); an unknown id is absent.
+   */
+  organizationNames(organizationIds: readonly string[]): Promise<Map<string, string>> {
+    const ids = [...new Set(organizationIds)];
+    if (ids.length === 0) return Promise.resolve(new Map());
+    return this.deps.systemScope(SCOPE_REASON, async () => {
+      const records: readonly OrganizationRecord[] = await this.deps.organizations.findByIds(ids);
+      return new Map(records.map((record) => [record.id, displayName(record)]));
+    });
+  }
+
   /** The party-candidates route's answer; `null` for an unknown or deleted branch. */
   describe(query: PartyCandidatesQuery): Promise<AdminQuoteRequestPartyCandidatesResponse | null> {
     return this.deps.systemScope(SCOPE_REASON, async () => {

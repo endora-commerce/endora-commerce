@@ -271,6 +271,25 @@ describe('PartyCandidatesService.describe (contracts/admin-api.md §2)', () => {
 });
 
 /**
+ * T033 (FR-005, PQ-3 = A) — the admin list names a quote's payer even when another representative
+ * governs it: names only, read under the system scope; an unknown id is absent.
+ */
+describe('PartyCandidatesService.organizationNames', () => {
+  it('answers the display names of known Organizations under the system scope', async () => {
+    const { service, scopes } = harness();
+    const names = await service.organizationNames([PAYER, ROOT, PAYER, '00000000-0000-4000-8000-0000000000ff']);
+    expect(names).toEqual(new Map([[PAYER, 'Payer SA'], [ROOT, 'Head office']]));
+    expect(scopes).toHaveLength(1);
+  });
+
+  it('reads nothing for no ids', async () => {
+    const { service, scopes } = harness();
+    expect(await service.organizationNames([])).toEqual(new Map());
+    expect(scopes).toHaveLength(0);
+  });
+});
+
+/**
  * Fix round, blocker 1 (block 2 security and QA review) — a scoped representative reaches the
  * branch but not its head office, so a contact lookup under their scope reads a head-office
  * account as missing. `contactFacts` reads the account and the branch's root under the system

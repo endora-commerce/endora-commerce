@@ -134,6 +134,13 @@ export interface AdminListFilter {
    * customer cannot see yet, or only those it can; absent = both.
    */
   sharing?: 'unshared' | 'shared';
+  /**
+   * `specs/194-quote-request-parties/` T033 (FR-005, FR-022) — the stored payer (an empty payer
+   * never matches), the contact, the document currency. Each only narrows the list.
+   */
+  payerOrganizationId?: string;
+  customerAccountId?: string;
+  currency?: string;
   /** Issue #317 — default `updatedAt:desc`. */
   sort?: AdminQuoteRequestListSort;
   /** Issue #317 — one-based; default 1. */
@@ -352,6 +359,9 @@ export class RfqAdminService {
       where['status'] = Array.isArray(filter.status) ? { $in: filter.status } : filter.status;
     }
     if (filter.sharing) where['sharedWithCustomer'] = filter.sharing === 'shared';
+    if (filter.payerOrganizationId) where['payerOrganizationId'] = filter.payerOrganizationId;
+    if (filter.customerAccountId) where['customerAccountId'] = filter.customerAccountId;
+    if (filter.currency) where['currency'] = filter.currency;
     // Feature 157 — one condition, a member of `$and`: it narrows the
     // organization and status conditions above and never replaces them.
     const customFieldCondition = await this.customFieldCondition(filter.customFieldFilters);
@@ -414,6 +424,11 @@ export class RfqAdminService {
       rfqs.map((r) => r.customerAccountId),
     );
     const customerById = new Map(customers.map((c) => [c.id, c]));
+    // `specs/194-quote-request-parties/` T033 (FR-005, PQ-3 = A) — the payer is named even when
+    // another representative governs it; only its name leaves here.
+    const payerNames = await this.deps.partyCandidates.organizationNames(
+      rfqs.flatMap((r) => (r.payerOrganizationId ? [r.payerOrganizationId] : [])),
+    );
 
     // Resolve the VAT rate once per distinct Organization (mirrors Orders).
     const taxRateByOrg = new Map<string, number>();
@@ -457,6 +472,10 @@ export class RfqAdminService {
         customerDisplayName: customer ? customerDisplayName(customer) : null,
         // `specs/192-quote-request-draft-share/` (FR-009) — the list's *Not shared* badge.
         sharedWithCustomer: rfq.sharedWithCustomer,
+        // `specs/194-quote-request-parties/` T033 (FR-005) — `null` = payer not set.
+        payerOrganizationId: rfq.payerOrganizationId ?? null,
+        payerName: rfq.payerOrganizationId ? (payerNames.get(rfq.payerOrganizationId) ?? null) : null,
+        contactDisplayName: customer ? customerDisplayName(customer) : null,
       };
     });
     return { rows, total };

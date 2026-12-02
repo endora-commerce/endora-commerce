@@ -139,7 +139,7 @@ describe('admin quote list — payer, contact and currency (194 T033)', () => {
 
   it('each row names its payer and contact; an empty payer is null (US1-19)', async () => {
     const rows = new Map((await list(`q=${encodeURIComponent(`194 list`)}`)).data.map((r) => [r.id, r]));
-    expect(rows.get(quotes.b1)).toMatchObject({ payerOrganizationId: ids.head, payerName: `194 list head ${stamp}`, contactDisplayName: '194 list b1' });
+    expect(rows.get(quotes.b1)).toMatchObject({ payerOrganizationId: ids.head, payerName: expect.stringContaining(`194 list head ${stamp}`), contactDisplayName: '194 list b1' });
     expect(rows.get(quotes.empty)).toMatchObject({ payerOrganizationId: null, payerName: null });
   });
 

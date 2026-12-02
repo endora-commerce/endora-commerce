@@ -547,11 +547,19 @@ Gate: T003 is done.
 
 ## Phase 8 — Reads: lists, detail, PDF, history (PA): FR-002, FR-005 – FR-007, FR-020 – FR-023
 
-- [ ] T033 [PA] List: filters `payerOrganizationId`, `customerAccountId`, `currency` and the
+- [x] T033 [PA] List: filters `payerOrganizationId`, `customerAccountId`, `currency` and the
   summary fields (`quote-request-list-view-service.ts`, `summarize.ts`, saved views).
   - The list's visibility is unchanged (PQ-3: the branch decides).
   - Test `BT/integration/quote_requests/list-parties-filters.test.ts`: US1-6, US1-19, US2-3, no
     cross-currency total, and a scoped representative sees no extra quotes.
+  - Done: the route passes the three filters to `RfqAdminService.listAll`, each a condition of the
+    one statement; rows carry `payerOrganizationId`, `payerName` and `contactDisplayName`. The
+    payer's name comes from `PartyCandidatesService.organizationNames` (system scope, names only,
+    PQ-3 = A). Saved views store free-form `filters`, so nothing changed there; `summarize.ts` is
+    the customer list and gains nothing. Integration test written first: red 5 failed / 1 passed
+    against the old build, green 6/6. Unit: `organizationNames` red first (2 failed);
+    `rfq-admin-list-paging.test.ts` gained two cases. Neighbours `list-views` (12) and
+    `admin-list-paging` (8) green.
 - [ ] T034 [PA] Detail DTOs: `parties` and `currency`.
   - The payer is shown to the customer only when frozen (US1-8, US1-17).
   - Payer address per FR-006 (US1-7a).
