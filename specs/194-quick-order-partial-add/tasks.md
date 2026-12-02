@@ -262,20 +262,20 @@ that were not added.
 
 ## Phase 5: Documentation, release intent, final checks
 
-- [ ] T040 [P] Rewrite the *The build* section of `packages/modules/quick_order/docs/quick_order.md`
+- [x] T040 [P] Rewrite the *The build* section of `packages/modules/quick_order/docs/quick_order.md`
   (`:83-96`). Target `cart` now adds what it can and reports `rejected[]` with `index`, `reason`
   (`below_minimum`, `product_not_found`, `refused` + `code`) and `addedCount`. A build that adds
   nothing answers `200`. Every unavailable cause reads `product_not_found`, which supersedes
   `specs/163-product-data-scopes/contracts/consumers.md` row 13's single not-found for this route.
   A module that is off still refuses the whole request. One-click and `quote_request` are
   unchanged. Update the storefront paragraph about kept lines (`:98-135`) to match R-9.
-- [ ] T041 Update the Polish page
+- [x] T041 Update the Polish page
   `docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/quick_order.md` and its cache entry
   in the same pull request. Then run `pnpm --filter backend run check:docs-translations`.
-- [ ] T042 [P] Add the two changesets from `contracts/release-intent.md`:
+- [x] T042 [P] Add the two changesets from `contracts/release-intent.md`:
   `.changeset/194-contracts-quick-order-build-report.md` and
   `.changeset/194-mod-quick-order-partial-add.md`. Run `pnpm changeset:status`.
-- [ ] T043 Add the upgrade-note text from `contracts/release-intent.md` as a section of the
+- [x] T043 Add the upgrade-note text from `contracts/release-intent.md` as a section of the
   existing 0.114.0 page, `docs/docs/upgrading-an-instance/0.114.0.md`, with an explicit
   `{#after-0-114-0-quick-order-partial-add}` anchor, and the same section in its Polish translation
   under `docs/i18n/pl/docusaurus-plugin-content-docs/current/upgrading-an-instance/0.114.0.md`.
