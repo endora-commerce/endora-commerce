@@ -644,6 +644,25 @@ describe('fieldBehaviours — trust (R-13) and the invitation (field-rules.md §
       const granted = await analyse({ ...fixture, grants: { organization: [grant('vendor_pim')] } });
       expect(granted.findings).toEqual([]);
     });
+
+    it('a derivation the kit ignores — a member of a declared family — does not fill it (#2118 review)', async () => {
+      // The kit renders a family as one item and never applies a behaviour to
+      // it (`behaviourTarget`), so trust and `accepts` passing is not enough.
+      const familySet = {
+        ...ORGANIZATION_SET,
+        fields: [...ORGANIZATION_SET.fields, { key: 'contacts.*', type: 'string', required: true, accepts: ['label', 'behaviour'] }],
+      };
+      const createForm = { ...CREATE_FORM, sections: [...CREATE_FORM.sections, { key: 'contacts', keys: ['contacts.*'] }] };
+      const { findings } = await analyse({
+        manifests: {
+          organizations: { ...ORGANIZATIONS_MANIFEST, fieldSets: [familySet], adminForms: [createForm, EDIT_FORM] },
+          acme_erp: { ...ERP_MANIFEST, formOverrides: [readOnly('organization.contacts.*')] },
+        },
+        layers: { acme_erp: layerSource(ERP_SLOT, '', behaviour('organization.contacts.*')) },
+        origins: { acme_erp: 'deployment' },
+      });
+      expect(kinds(findings, 'required-not-fillable').map((finding) => finding.subject)).toEqual(['organization.contacts.*']);
+    });
   });
 
   it('judges each deployment against its own grants, never the base of deployments once for all', () => {

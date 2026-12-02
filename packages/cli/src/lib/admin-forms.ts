@@ -700,11 +700,13 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
     const admitted: FormsBehaviour[] = [];
     for (const behaviour of [...(layer.behaviours ?? [])].sort((a, b) => compare(a.target, b.target))) {
       const verdict = behaviourVerdict(behaviour.target, layer.moduleId, originOf(layer.moduleId), sets, granted);
-      if (verdict !== null) {
+      if (typeof verdict === 'object') {
         note(verdict.kind, layer.moduleId, behaviour.target, layer.where, verdict.detail);
         continue;
       }
-      admitted.push(behaviour);
+      // Only a behaviour the kit applies counts; one it ignores (no such
+      // field, another module's slot, a family member) clears nothing.
+      if (verdict === 'applied') admitted.push(behaviour);
     }
     admittedBehaviours.set(layer.moduleId, admitted);
   }
@@ -792,9 +794,12 @@ export function adminFormsFindings(input: AdminFormsInput): AdminFormsFinding[] 
 
 /**
  * Why a `fieldBehaviours` entry is refused (R-13, `field-rules.md` §4), or
- * `null` when the admin kit applies it. A target on a field set nobody
- * declares, or on a key the set does not have, is not judged here: the kit
- * never applies it, and nothing it could clear is cleared.
+ * `'applied'` when the admin kit applies it, `'ignored'` when the kit never
+ * applies it whatever trust says: a field set nobody declares, a key the set
+ * does not have, another module's slot, or a member of a family the set
+ * declares (the kit renders a family as one item, `DeclaredForm.tsx`
+ * `behaviourTarget`). An ignored behaviour clears no `required-not-fillable`
+ * (#2118 review), so the check and the kit agree on what fills a field.
  */
 function behaviourVerdict(
   target: string,
@@ -802,16 +807,16 @@ function behaviourVerdict(
   origin: ModuleOrigin,
   sets: ReadonlyMap<string, FormsFieldSet>,
   granted: (setId: string, moduleId: string) => boolean,
-): { readonly kind: AdminFormsFindingKind; readonly detail: string } | null {
+): { readonly kind: AdminFormsFindingKind; readonly detail: string } | 'applied' | 'ignored' {
   const dot = target.indexOf('.');
   const set = dot === -1 ? undefined : sets.get(target.slice(0, dot));
-  if (set === undefined) return null;
+  if (set === undefined) return 'ignored';
   const key = target.slice(dot + 1);
   const inner = key.indexOf('.');
   const head = inner === -1 ? null : key.slice(0, inner);
   const family = head === null ? undefined : set.fields.find((field) => field.key === `${head}.*`);
   // `<fieldSet>.<ownModuleId>.<key>`: a slot of its own, which always accepts it.
-  if (head !== null && family === undefined && head === moduleId) return null;
+  if (head !== null && family === undefined && head === moduleId) return 'applied';
   if (moduleId !== set.ownerModuleId) {
     if (origin === 'core') {
       return { kind: 'foreign-behaviour', detail: `core module '${moduleId}' contributes a behaviour to '${target}', a field of '${set.ownerModuleId}'` };
@@ -830,7 +835,7 @@ function behaviourVerdict(
       detail: `'${moduleId}' contributes a behaviour to '${target}', whose accepts (${field.accepts.join(', ') || 'none'}) does not include 'behaviour'`,
     };
   }
-  return null;
+  return field === undefined || family !== undefined ? 'ignored' : 'applied';
 }
 
 // ---------------------------------------------------------------------------
