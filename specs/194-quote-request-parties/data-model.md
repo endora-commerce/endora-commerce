@@ -94,7 +94,7 @@ Both are shown in the admin history (`RfqHistory.tsx`).
 The migration is scaffolded by the platform's migration generator, so there is no
 hand-numbered file (`specs/conventions/module-migrations.md`).
 
-## 4. Reads (DTOs; shapes in `contracts/platform-api.md`)
+## 4. Reads (DTOs; shapes in `contracts/admin-api.md` §6)
 
 - **Admin detail** `parties`:
   ```text

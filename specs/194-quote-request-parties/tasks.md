@@ -63,9 +63,9 @@ ends with a **Verification** line naming them.
   - Left for the builder: run `pnpm run build:packages`.
   - Re-run the drift command of research R-14 and record the result in research R-14. Rebase if
     it prints anything.
-- [ ] T002 [P] [PA] Add the dated amendment line under FR-027 in
+- [x] T002 [P] [PA] Add the dated amendment line under FR-027 in
   `specs/192-quote-request-draft-share/spec.md` (contracts/admin-api.md §12; spec § *Amendment of
-  192*).
+  192*). Done in `7d6797b364`.
 - [ ] T003 [PA] **Throwaway spike** for FR-009b (P2 = A, fallback B) and FR-009a's roll-up
   exception. It must not stay in the tree: delete it before the next commit. Answer two
   questions:
@@ -248,6 +248,7 @@ ends with a **Verification** line naming them.
     - a named payer is validated;
     - several links and no payer → `RFQ_PAYER_REQUIRED`;
     - a head-office contact is accepted;
+    - a sales channel the branch is not assigned to is refused (US2-6);
     - an intermediate account or another branch → 404;
     - the currency is stored.
   - Customer submit, resubmit (US1-25: preset anew), and both *Clone to quote* routes:
@@ -432,7 +433,10 @@ Findings go back to PA. Checkpoint B starts only after A's findings are closed.
   - a payer select with the preset, which cannot be saved without a payer when there is no preset
     (R3-R1);
   - contacts grouped branch / head office, with a `no_rollup` hint;
-  - each channel option shows its currency (FR-021).
+  - each channel option shows its currency (FR-021), and only the branch's assigned channels are
+    offered: a branch assigned only to the PLN channel gets no EUR option (US2-6).
+  - Builds against contract mocks (the Phase 2 Zod schemas); the dev-stack walk waits for PA's
+    Phases 5 – 7 (candidates, branch search, create, change parties).
 - [ ] T045 [PB] `QR/src/admin/components/PartiesCard.tsx` on `RfqDetail.tsx`:
   - payer (address, "payer not set", fixed state, deleted), branch, and contact with its status;
   - shown once when payer equals branch;
@@ -457,6 +461,10 @@ Findings go back to PA. Checkpoint B starts only after A's findings are closed.
   - currency next to every price;
   - convert follows an absolute `checkoutUrl` and shows the `RFQ_CHANNEL_MISMATCH` message.
 
+  FR-023 covers the storefront only: the module's customer notifications (bell, centre, e-mail
+  via `notifications/channel-adapters.ts`) carry the quote number and no price, so no template
+  needs a currency case.
+
   Semantic colour tokens only.
 - [ ] T050 [PC] Storefront i18n (pl + en) and typecheck.
 
@@ -465,8 +473,19 @@ Findings go back to PA. Checkpoint B starts only after A's findings are closed.
 
 ### Review checkpoint B — UI
 
-`endora-commerce-designer`, `qa-engineer` and `code-reviewer` review PB and PC in parallel, on a
-model other than the author's, and walk US1 and US2 on the dev stack.
+`endora-commerce-designer`, `qa-engineer`, `code-reviewer` and `security-engineer` review PB and
+PC in parallel, on a model other than the author's, and walk US1 and US2 on the dev stack.
+
+**Security focus**:
+- the storefront follows the absolute `checkoutUrl` from the convert response: it must accept
+  only an http(s) URL on a configured storefront origin of the platform (no open redirect);
+- the new admin dialogs (`ChangePartiesDialog`, the create page's branch search): output encoding
+  of foreign Organization names and e-mails, and no client-side bypass of the refusals.
+
+### Product-owner acceptance
+
+After checkpoint B's findings are closed: `product-owner` accepts FR-001 – FR-025 and US1 / US2
+against the dev stack. Phase 13 starts only after acceptance.
 
 ## Phase 13 — Release (PA)
 
@@ -512,9 +531,12 @@ model other than the author's, and walk US1 and US2 on the dev stack.
 ## Dependencies
 
 ```text
-Phase 1 (T001, T002, T003) ─▶ Phase 2 ─┬─▶ Phases 3–6 ─▶ (T003 done) Phase 7 ─▶ 8 ─▶ 9 ─▶ 10 ─▶ Checkpoint A
-                                       ├─▶ Phase 11 (PB) ───────────────────────────────────────┐
-                                       └─▶ Phase 12 (PC) ───────────────────────────────────────┴▶ Checkpoint B (after A closed) ─▶ Phase 13
+T001 ─▶ Phase 2 ─┬─▶ Phases 3–6 ─────────────▶ Phase 7 ─▶ 8 ─▶ 9 ─▶ 10 ─▶ Checkpoint A
+T003 (spike) ─────┼── in parallel with 2–6 ──▶┘ (must be done before Phase 7)
+                  ├─▶ Phase 11 (PB, contract mocks; dev-stack walk after PA Phases 5–7) ─┐
+                  └─▶ Phase 12 (PC) ─────────────────────────────────────────────────────┴▶ Checkpoint B (after A closed)
+                                                                                            ─▶ PO acceptance ─▶ Phase 13
+T002: done (7d6797b364).
 ```
 
 ## Commits

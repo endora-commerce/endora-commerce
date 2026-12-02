@@ -48,8 +48,13 @@ candidate.
 }
 ```
 
-`contacts` lists the active accounts of the branch and of the root. On a draft any of
-them may be chosen. On a shared quote only `eligible` ones may be chosen (research R-06
+`contacts` lists **every customer account that is a member** of the branch or of the root,
+active or not, with its `eligibility`: `eligible`, `no_rollup` (root account without roll-up),
+`inactive` (account deactivated) or `blocked` (account blocked). Deleted accounts and accounts
+that left the Organization are not listed. Only `eligible` and `no_rollup` accounts may be
+chosen on a draft; `inactive` and `blocked` are listed disabled, so the operator sees why a
+known person is not selectable (and the current contact is still shown when it has become
+inactive, FR-010). On a shared quote only `eligible` ones may be chosen (research R-06
 rule 4). A head-office account
 without roll-up is listed, marked `no_rollup`. It may be chosen on a draft, and the share then
 refuses it (FR-004b).
@@ -215,8 +220,9 @@ admin route's service.
 
 ## 12. Amendment of `specs/192-quote-request-draft-share/` FR-027
 
-**Text**: "Amended by `194-quote-request-parties`: an account of the root of the quote
-Organization's tree that holds subtree roll-up is a member for this rule. Otherwise the
-refusal gives `no_rollup`."
+**Text** (landed in `7d6797b364`): "*Amended 2026-12-02 by `specs/194-quote-request-parties/`
+FR-004b*: an active account of the root of the quote Organization's tree that holds subtree
+roll-up counts as a member for this rule; a root account without roll-up is refused for that
+reason." The refusal reason is the token `no_rollup`.
 
-The amendment is one dated line under FR-027, in the same PR.
+The amendment is one dated line under FR-027; it is already in the tree.
