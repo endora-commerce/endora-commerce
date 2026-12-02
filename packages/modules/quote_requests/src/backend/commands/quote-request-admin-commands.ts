@@ -761,8 +761,8 @@ export function makeCreateOnBehalfCommand(
       // Issue #303 — decided here, once: the raised-on channel's currency. It is
       // the quote's document currency (`specs/194-quote-request-parties/`
       // FR-020) and every line's.
-      const lineCurrency = await channelCurrency(em, channelId);
       const businessId = await deps.rfqService.generateBusinessId(em);
+      const lineCurrency = await channelCurrency(em, channelId);
       const rfq = em.create(QuoteRequest, {
         id: quoteRequestId,
         ...(businessId ? { businessId } : {}),

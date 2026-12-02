@@ -185,6 +185,8 @@ describe('163 — the channel an operator raises a quote request on', () => {
     channelState.current = { id: B2C };
     const create = vi.fn((_entity: unknown, data: Record<string, unknown>) => data);
     const em = {
+      // The channel's currency, read for the quote's document currency (194 FR-020).
+      findOne: vi.fn(async () => ({ id: B2C, defaultCurrency: 'PLN' })),
       create,
       persist: vi.fn(() => ({
         flush: async () => {
@@ -220,6 +222,8 @@ describe('163 — the channel an operator raises a quote request on', () => {
     channelState.current = { id: OTHER };
     const create = vi.fn((_entity: unknown, data: Record<string, unknown>) => data);
     const em = {
+      // The channel's currency, read for the quote's document currency (194 FR-020).
+      findOne: vi.fn(async () => ({ id: B2C, defaultCurrency: 'PLN' })),
       create,
       persist: vi.fn(() => ({
         flush: async () => {
