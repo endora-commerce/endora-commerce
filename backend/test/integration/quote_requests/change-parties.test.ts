@@ -324,6 +324,46 @@ describe('Change parties (194 T029)', () => {
       expect(basket.statusCode, basket.body).toBe(200);
     });
 
+    /**
+     * Decision D2 (checkpoint A): the hand-over opens for any stored contact that is not a branch
+     * member — one whose account was deleted, or who moved out of the tree — not only for a
+     * head-office account. The new contact must still be an eligible branch member.
+     */
+    it.each([
+      ['whose account was deleted', 'deleted'],
+      ['who left the tree', 'left'],
+    ] as const)('a contact %s hands over to a branch member, and the basket is then theirs (D2)', async (_why, how) => {
+      const leaving = await account(ids.a, `d2-${how}`);
+      const id = await approvedFor(leaving);
+      if (how === 'deleted') await sql(`update "customer_accounts" set "deleted_at" = now() where "id" = ?`, [leaving]);
+      // Moved to the sibling branch, with one of its roles (the role key is per Organization).
+      else
+        await sql(
+          `update "customer_accounts" set "organization_id" = ?,
+             "organization_role_id" = (select "id" from "organization_roles" where "organization_id" = ? order by "id" limit 1)
+           where "id" = ?`,
+          [ids.b, ids.b, leaving],
+        );
+      const refused = await h.app.inject({ method: 'POST', url: `${QR}/${id}/prepare-customer-basket`, cookies: ADMIN, payload: {} });
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(errorOf(refused)).toMatchObject({ code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED', details: { code: 'head_office_contact_basket' } });
+      const res = await change(id, { customerAccountId: ids.a2 });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await row(id)).toMatchObject({ status: 'Approved', customer_account_id: ids.a2 });
+      const basket = await h.app.inject({ method: 'POST', url: `${QR}/${id}/prepare-customer-basket`, cookies: ADMIN, payload: {} });
+      expect(basket.statusCode, basket.body).toBe(200);
+    });
+
+    it('a contact who left still hands over only to an eligible branch member (D2)', async () => {
+      const leaving = await account(ids.a, 'd2-left-head');
+      const id = await approvedFor(leaving);
+      await sql(`update "customer_accounts" set "deleted_at" = now() where "id" = ?`, [leaving]);
+      const res = await change(id, { customerAccountId: ids.headRollup });
+      expect(res.statusCode, res.body).toBe(409);
+      expect(errorOf(res)).toMatchObject({ code: 'RFQ_PARTY_CHANGE_NOT_ALLOWED', details: { code: 'status' } });
+      expect((await row(id)).customer_account_id).toBe(leaving);
+    });
+
     it.each([
       ['branch member → branch member', 'a1', 'a2', 'Approved'],
       ['head office → another head-office account', 'headRollup', 'headOther', 'Approved'],

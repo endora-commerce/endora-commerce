@@ -2372,7 +2372,7 @@ export class OrderService {
         // placement Command's write, before totals and before the first stock reservation, so the
         // basket survives. Other baskets are unchanged (the broader defect is a public issue of its
         // own).
-        if (cart.sourceQuoteRequestId) assertQuoteBasketCurrency(deliveryMethod.currency, items);
+        if (isQuoteSourcedBasket(cart, items)) assertQuoteBasketCurrency(deliveryMethod.currency, items);
 
         // Reserve stock — feature 010 / US7 strategy-driven multi-warehouse
         // allocation (T079). Replaces the foundation 001 single-bucket
@@ -3418,6 +3418,18 @@ export class OrderService {
     const k = Object.keys(blob)[0];
     return k ? (blob[k] ?? '') : '';
   }
+}
+
+/**
+ * `specs/194-quote-request-parties/` checkpoint A — a basket is made from a quote when it is marked
+ * so, or when any line carries the quote its agreement came from (a mark cleared while such a line
+ * stayed must not let the line past the currency guard).
+ */
+export function isQuoteSourcedBasket(
+  cart: { readonly sourceQuoteRequestId: string | null },
+  items: ReadonlyArray<{ readonly quoteRequestId?: string | null }>,
+): boolean {
+  return cart.sourceQuoteRequestId != null || items.some((item) => item.quoteRequestId != null);
 }
 
 /**

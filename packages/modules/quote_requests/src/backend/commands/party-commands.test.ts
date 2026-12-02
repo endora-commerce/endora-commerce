@@ -22,13 +22,16 @@ const OTHER_MEMBER = '00000000-0000-4000-8000-0000000000c2';
 const HEAD = '00000000-0000-4000-8000-0000000000c3';
 const OTHER_HEAD = '00000000-0000-4000-8000-0000000000c4';
 const OTHER_BRANCH_MEMBER = '00000000-0000-4000-8000-0000000000c5';
+const DELETED_MEMBER = '00000000-0000-4000-8000-0000000000c6';
+const LEFT_TREE = '00000000-0000-4000-8000-0000000000c7';
 
-const ACCOUNTS: Record<string, { organizationId: string; subtreeRollupEnabled?: boolean }> = {
+const ACCOUNTS: Record<string, { organizationId: string; subtreeRollupEnabled?: boolean; deletedAt?: Date }> = {
   [BRANCH_MEMBER]: { organizationId: BRANCH },
   [OTHER_MEMBER]: { organizationId: BRANCH },
   [HEAD]: { organizationId: ROOT, subtreeRollupEnabled: true },
   [OTHER_HEAD]: { organizationId: ROOT, subtreeRollupEnabled: true },
   [OTHER_BRANCH_MEMBER]: { organizationId: OTHER_BRANCH },
+  [DELETED_MEMBER]: { organizationId: BRANCH, deletedAt: new Date('2026-12-01T00:00:00Z') } as never,
 };
 
 function rig(
@@ -85,7 +88,7 @@ function rig(
         const account = known
           ? { id, deletedAt: null, anonymizedAt: null, blockedAt: null, subtreeRollupEnabled: false, ...known }
           : null;
-        const eligibility = recipientEligibility(account, branchId, ROOT);
+        const eligibility = recipientEligibility(account as never, branchId, ROOT);
         return {
           eligibility,
           relation: eligibility === 'not_member' ? 'none' : account!.organizationId === branchId ? 'branch' : 'head_office',
@@ -243,8 +246,21 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
       expect(r.deps.eventService.append).not.toHaveBeenCalled();
     });
 
-    it('refuses a stored contact that cannot be read: it counts as a branch member', async () => {
-      const r = rig({ quote: { ...approved, customerAccountId: '00000000-0000-4000-8000-0000000000ff' }, body: { customerAccountId: BRANCH_MEMBER } });
+    // Decision D2 (checkpoint A): any stored contact that is not a branch member opens it. This
+    // replaces the earlier fail-closed reading, where an account that could not be read counted as
+    // a branch member: an account outside the tree (or unknown) is "left the tree".
+    it.each([
+      ['deleted', DELETED_MEMBER],
+      ['who left the tree', LEFT_TREE],
+    ] as const)('a stored contact %s hands over to an eligible branch member (D2)', async (_why, stored) => {
+      const r = rig({ quote: { status: 'Approved', sharedWithCustomer: true, payerFixedAt: new Date(), customerAccountId: stored }, body: { customerAccountId: BRANCH_MEMBER } });
+      const outcome = await r.command.run(r.ctx);
+      expect(outcome.result.customerAccountId).toBe(BRANCH_MEMBER);
+      expect(r.deps.eventService.append).toHaveBeenCalledTimes(1);
+    });
+
+    it('a deleted stored contact does not hand over to a head-office account (D2)', async () => {
+      const r = rig({ quote: { status: 'Approved', sharedWithCustomer: true, payerFixedAt: new Date(), customerAccountId: DELETED_MEMBER }, body: { customerAccountId: HEAD } });
       expect(await refusal(r.command.run(r.ctx))).toMatchObject({ statusCode: 409, details: { code: 'status' } });
     });
 
@@ -300,7 +316,7 @@ describe('quote_request.fill_parties (T041)', () => {
   it('sets the preset, moves the version and records one system parties-filled entry', async () => {
     const r = fillRig();
     const outcome = await r.command.run(r.ctx);
-    expect(outcome.result).toEqual({ quoteRequestId: QUOTE, payerOrganizationId: ROOT });
+    expect(outcome.result).toEqual({ quoteRequestId: QUOTE, payerOrganizationId: ROOT, skipped: null });
     expect(r.quote.payerOrganizationId).toBe(ROOT);
     expect(r.quote.version).toBe(6);
     expect(r.quote.customerAccountId).toBe(BRANCH_MEMBER);
@@ -321,16 +337,24 @@ describe('quote_request.fill_parties (T041)', () => {
   it('a payer already set writes nothing and reads no candidates (idempotent)', async () => {
     const r = fillRig({ payer: LINKED });
     const outcome = await r.command.run(r.ctx);
-    expect(outcome).toMatchObject({ result: { payerOrganizationId: null }, skipAudit: true });
+    expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'payer_set' }, skipAudit: true });
     expect(r.deps.partyCandidates.resolve).not.toHaveBeenCalled();
     expect(r.deps.eventService.append).not.toHaveBeenCalled();
     expect(r.quote.version).toBe(5);
   });
 
+  it('a branch that no longer exists leaves the payer empty, says so, and writes nothing (checkpoint A)', async () => {
+    const r = fillRig();
+    vi.mocked(r.deps.partyCandidates.resolve).mockResolvedValueOnce(null as never);
+    const outcome = await r.command.run(r.ctx);
+    expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'branch_not_found' }, skipAudit: true });
+    expect(r.deps.eventService.append).not.toHaveBeenCalled();
+  });
+
   it('several payer links (no preset) leave the payer empty and write nothing', async () => {
     const r = fillRig({ preset: null });
     const outcome = await r.command.run(r.ctx);
-    expect(outcome).toMatchObject({ result: { payerOrganizationId: null }, skipAudit: true });
+    expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'several_payer_links' }, skipAudit: true });
     expect(r.quote.payerOrganizationId).toBeNull();
     expect(r.deps.eventService.append).not.toHaveBeenCalled();
     expect(r.em.execute).not.toHaveBeenCalled();

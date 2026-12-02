@@ -24,7 +24,7 @@ const stamp = Date.now().toString().slice(-7);
  */
 describe('A representative scoped to the branch, and a head-office contact (194 fix round)', () => {
   let h: BackendServerHandle;
-  const ids = { head: '', branch: '', hq: '', member: '', rep: '' };
+  const ids = { head: '', branch: '', other: '', hq: '', member: '', rep: '', otherRep: '' };
   const REP = { b2b_session: `stub-194-scoped-rep-${stamp}` };
   const cookies: string[] = [];
 
@@ -80,6 +80,8 @@ describe('A representative scoped to the branch, and a head-office contact (194 
     ids.head = await makeOrganization(h.em(), '194 scoped head');
     ids.branch = await makeOrganization(h.em(), '194 scoped branch');
     await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.branch}/`, ids.branch]);
+    ids.other = await makeOrganization(h.em(), '194 scoped other branch');
+    await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.other}/`, ids.other]);
     ids.hq = await account(ids.head, 'hq', { subtreeRollupEnabled: true });
     ids.member = await account(ids.branch, 'member');
     await withSystemScope('194 scoped rep: a representative of the branch only', async () => {
@@ -98,6 +100,18 @@ describe('A representative scoped to the branch, and a head-office contact (194 
       await em.persist(rep).flush();
       await em.persist(em.create(OrganizationSalesRepAssignment, { organizationId: ids.branch, adminUserId: rep.id })).flush();
       ids.rep = rep.id;
+      // The other branch has its own representative: an Organization with none is open to every
+      // representative (the unassigned-Organization fallback), so this one is out of `rep`'s reach.
+      const otherRep = em.create(AdminUser, {
+        email: `194-scoped-other-rep-${stamp}@scoped-rep.local`,
+        passwordHash: 'x'.repeat(60),
+        adminRoleId: role.id,
+        firstName: '194',
+        lastName: 'other rep',
+      });
+      await em.persist(otherRep).flush();
+      await em.persist(em.create(OrganizationSalesRepAssignment, { organizationId: ids.other, adminUserId: otherRep.id })).flush();
+      ids.otherRep = otherRep.id;
     });
     ADMIN_COOKIES[REP.b2b_session] = { adminUserId: ids.rep };
   }, 180_000);
@@ -105,7 +119,7 @@ describe('A representative scoped to the branch, and a head-office contact (194 
   afterAll(async () => {
     delete ADMIN_COOKIES[REP.b2b_session];
     for (const cookie of cookies) delete CUSTOMER_COOKIES[cookie];
-    await sql(`delete from "organization_sales_rep_assignments" where "admin_user_id" = ?`, [ids.rep]);
+    await sql(`delete from "organization_sales_rep_assignments" where "admin_user_id" in (?, ?)`, [ids.rep, ids.otherRep]);
     await teardownBackendServer(h);
   });
 
@@ -137,4 +151,39 @@ describe('A representative scoped to the branch, and a head-office contact (194 
     expect(basket.statusCode, basket.body).toBe(200);
     expect(await carts(ids.member)).toBe(1);
   });
+
+  /**
+   * Checkpoint A, security warn 1 — the History names a branch only to an operator who reaches
+   * it. A quote moved from a branch this representative does not govern to theirs shows the
+   * previous branch by id, with no name; the current branch and the payer stay named.
+   */
+  it('the History hides the name of a previous branch the representative does not reach', async () => {
+    const ADMIN = { b2b_session: 'stub-admin-session' };
+    const created = await h.app.inject({
+      method: 'POST',
+      url: QR,
+      cookies: ADMIN,
+      payload: { organizationId: ids.other, customerAccountId: await account(ids.other, 'other'), items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }] },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { data: { id: string } }).data.id;
+    const moved = await h.app.inject({ method: 'PATCH', url: `${QR}/${id}/parties`, cookies: ADMIN, payload: { organizationId: ids.branch, customerAccountId: ids.member } });
+    expect(moved.statusCode, moved.body).toBe(200);
+    const history = async (cookies: Record<string, string>) => {
+      const res = await h.app.inject({ method: 'GET', url: `${QR}/${id}/history`, cookies });
+      expect(res.statusCode, res.body).toBe(200);
+      const entries = (res.json() as { data: { entries: Array<{ kind: string; parties?: Array<{ party: string; before: { id: string; name: string | null } | null; after: { id: string; name: string | null } | null }> }> } }).data.entries;
+      return entries.find((e) => e.kind === 'parties_changed')!.parties!;
+    };
+    const asRep = await history(REP);
+    expect(asRep.find((p) => p.party === 'branch')).toEqual({
+      party: 'branch',
+      before: { id: ids.other, name: null },
+      after: { id: ids.branch, name: expect.stringContaining('194 scoped branch') },
+    });
+    // The platform administrator reaches both.
+    const asAdmin = await history(ADMIN);
+    expect(asAdmin.find((p) => p.party === 'branch')!.before).toEqual({ id: ids.other, name: expect.stringContaining('194 scoped other branch') });
+  });
 });
+

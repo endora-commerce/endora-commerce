@@ -81,6 +81,7 @@ import {
 } from './history/history-projection.js';
 import { deliveriesByEvent, type HistoryDeliveryInput } from './history/history-deliveries.js';
 import { prepareBasketAuditState } from './quote-request-audit-state.js';
+import { isBranchMember } from '../commands/party-commands.js';
 
 /**
  * Admin-facing Quote Requests service — feature 008 workflow.
@@ -684,10 +685,23 @@ export class RfqAdminService {
     const adminDirectory = adminActorDirectory(admins);
     const customerDirectory = customerActorDirectory(customers);
     // `specs/194-quote-request-parties/` T036 — the names of the parties the party entries
-    // changed: Organizations under the system scope (PQ-3 = A), contacts whatever became of them.
+    // changed: payers and the quote's current branch under the system scope (PQ-3 = A), contacts
+    // whatever became of them. Checkpoint A, security warn 1: any other branch is named only when
+    // this operator reaches it; one they do not reach keeps its id and shows no name.
     const partyIds = partyIdsOf(events);
+    const otherBranches = partyIds.branches.filter((id) => id !== rfq.organizationId);
+    const reachable = await Promise.all(
+      otherBranches.map((id) => adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, id)),
+    );
+    const namedOrganizations = [
+      ...new Set([
+        ...partyIds.payers,
+        ...partyIds.branches.filter((id) => id === rfq.organizationId),
+        ...otherBranches.filter((_, index) => reachable[index]),
+      ]),
+    ];
     const [partyOrganizations, partyContacts] = await Promise.all([
-      this.deps.partyCandidates.organizationNames(partyIds.organizations),
+      this.deps.partyCandidates.organizationNames(namedOrganizations),
       partyIds.contacts.length > 0 ? this.deps.customerAccounts.findByIds(partyIds.contacts) : [],
     ]);
     const partyNames = new Map(partyOrganizations);
@@ -821,8 +835,8 @@ export class RfqAdminService {
     // contact is read under the system scope, and anything but an account of the branch itself —
     // a head-office account, one that left the tree, an unreadable one — is refused. The operator
     // changes the contact to a branch account first (P7 = A), or the branch orders itself.
-    const { relation } = await this.deps.partyCandidates.contactFacts(rfq.customerAccountId, rfq.organizationId);
-    if (relation !== 'branch') {
+    // D2 (checkpoint A): a deleted branch account is no member either.
+    if (!isBranchMember(await this.deps.partyCandidates.contactFacts(rfq.customerAccountId, rfq.organizationId))) {
       throw new HttpError(
         409,
         ERROR_CODES.RFQ_PARTY_CHANGE_NOT_ALLOWED,

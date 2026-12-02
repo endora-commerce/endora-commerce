@@ -326,10 +326,13 @@ function partyChangesOf(event: HistoryEventInput, directory: HistoryDirectory): 
   return out;
 }
 
-/** The ids the party entries of `events` name (T036), for the caller to read names of. */
-export function partyIdsOf(events: readonly HistoryEventInput[]): { organizations: string[]; contacts: string[] } {
-  const organizations = new Set<string>();
-  const contacts = new Set<string>();
+/**
+ * The ids the party entries of `events` name (T036), for the caller to read names of — split by
+ * party, because a payer is named under the system scope (PQ-3 = A) while a branch is named only
+ * to an operator who reaches it (checkpoint A, security warn 1).
+ */
+export function partyIdsOf(events: readonly HistoryEventInput[]): { payers: string[]; branches: string[]; contacts: string[] } {
+  const ids = { payer: new Set<string>(), branch: new Set<string>(), contact: new Set<string>() };
   for (const event of events) {
     if (event.eventType !== 'parties-changed' && event.eventType !== 'parties-filled') continue;
     const payload = event.payload as Record<string, unknown>;
@@ -339,11 +342,11 @@ export function partyIdsOf(events: readonly HistoryEventInput[]): { organization
       for (const side of ['before', 'after'] as const) {
         const id = (change as Record<string, unknown>)[side];
         if (typeof id !== 'string' || !isUuidShape(id)) continue;
-        (party === 'contact' ? contacts : organizations).add(id);
+        ids[party].add(id);
       }
     }
   }
-  return { organizations: [...organizations], contacts: [...contacts] };
+  return { payers: [...ids.payer], branches: [...ids.branch], contacts: [...ids.contact] };
 }
 
 /**

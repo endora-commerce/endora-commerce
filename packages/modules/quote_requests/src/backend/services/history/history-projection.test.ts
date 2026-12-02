@@ -11,6 +11,7 @@ import { AUTOMATIC_ADMIN_CREATION_NOTE } from './constants.js';
 import {
   adminActorDirectory,
   customerActorDirectory,
+  partyIdsOf,
   predecessorsToRead,
   projectHistory,
   variantLabelDirectory,
@@ -605,5 +606,29 @@ describe('projectHistory — party changes (194 T036)', () => {
     expect(fill!.parties).toEqual([{ party: 'payer', before: null, after: { id: PAYER, name: 'Payer SA' } }]);
     expect(bad!.parties).toEqual([]);
     expect(other).not.toHaveProperty('parties');
+  });
+});
+
+/**
+ * Checkpoint A, security warn 1 — the ids to name are split by party: a payer is named under the
+ * system scope (PQ-3 = A), a branch only when the operator reaches it, so the caller needs the
+ * branch ids apart from the payer ids.
+ */
+describe('partyIdsOf — ids split by party (194 security warn 1)', () => {
+  const BRANCH_X = '20000000-0000-4000-8000-0000000000a1';
+  const BRANCH_Y = '20000000-0000-4000-8000-0000000000a2';
+  const PAYER = '20000000-0000-4000-8000-0000000000f1';
+
+  it('returns payers, branches and contacts apart, de-duplicated, skipping malformed ids', () => {
+    const ids = partyIdsOf([
+      event('parties-changed', { admin: ADMIN }, {
+        contact: { before: A, after: B },
+        branch: { before: BRANCH_X, after: BRANCH_Y },
+        payer: { before: null, after: PAYER },
+      }),
+      event('parties-filled', { admin: ADMIN }, { payer: { before: null, after: PAYER }, branch: { before: 'nonsense', after: BRANCH_Y } }),
+      event('modified', { admin: ADMIN }, { branch: { before: BRANCH_X, after: PAYER } }),
+    ]);
+    expect(ids).toEqual({ payers: [PAYER], branches: [BRANCH_X, BRANCH_Y], contacts: [A, B] });
   });
 });

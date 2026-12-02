@@ -62,6 +62,11 @@ function partyRow(quote: QuoteRequest): PartyRow {
   };
 }
 
+/** A live member of the branch (D2): an account of the branch itself that was not deleted. */
+export function isBranchMember(facts: { readonly relation: 'branch' | 'head_office' | 'none'; readonly eligibility: string }): boolean {
+  return facts.relation === 'branch' && facts.eligibility !== 'inactive';
+}
+
 /** The audit state: ids and the version — structure, never values (`specs/conventions/audit-state.md`). */
 function auditState(row: PartyRow, version: number): Record<string, unknown> {
   return {
@@ -124,8 +129,10 @@ export function makeChangeQuoteRequestPartiesCommand(
             (channel) => channel.id === channelId && channel.active,
           ),
         contactEligibility: contact.eligibility,
-        // P7 = A: only a stored contact known to be a head-office account opens the hand-over.
-        storedContactInBranch: stored.relation !== 'head_office',
+        // P7 = A, widened by decision D2 (checkpoint A): any stored contact that is not a live
+        // member of the branch — a head-office account, one who left the tree, a deleted one —
+        // opens the hand-over. A blocked branch member is still a member.
+        storedContactInBranch: isBranchMember(stored),
         contactInBranch: contact.relation === 'branch',
       };
       const refusal = partyChangeRefusal(row, change, facts);
@@ -190,10 +197,17 @@ export type FillPartiesDeps = Pick<QuoteRequestAdminCommandDeps, 'eventService' 
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
 };
 
-/** What one fill did: the payer it set, or `null` when it set none. */
+/**
+ * Why a fill leaves a quote's payer as it is (checkpoint A review): a payer some other write set
+ * meanwhile, a branch that no longer exists, or several payer links (no preset; the operator picks).
+ */
+export type FillPartiesSkip = 'payer_set' | 'branch_not_found' | 'several_payer_links';
+
+/** What one fill did: the payer it set, or `null` and why it set none. */
 export interface FillPartiesResult {
   readonly quoteRequestId: string;
   readonly payerOrganizationId: string | null;
+  readonly skipped: FillPartiesSkip | null;
 }
 
 /**
@@ -213,7 +227,7 @@ export function makeFillQuoteRequestPartiesCommand(
   deps: FillPartiesDeps,
   input: { readonly quoteRequestId: string },
 ): Command<FillPartiesResult> {
-  const nothing: FillPartiesResult = { quoteRequestId: input.quoteRequestId, payerOrganizationId: null };
+  const nothing = (skipped: FillPartiesSkip): FillPartiesResult => ({ quoteRequestId: input.quoteRequestId, payerOrganizationId: null, skipped });
   return {
     action: 'quote_request.fill_parties',
     objectType: 'quote_request',
@@ -222,9 +236,11 @@ export function makeFillQuoteRequestPartiesCommand(
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
       if (!quote) throw notFound();
-      if ((quote.payerOrganizationId ?? null) !== null) return { result: nothing, skipAudit: true };
-      const preset = (await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null))?.preset ?? null;
-      if (preset === null) return { result: nothing, skipAudit: true };
+      if ((quote.payerOrganizationId ?? null) !== null) return { result: nothing('payer_set'), skipAudit: true };
+      const resolved = await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
+      if (resolved === null) return { result: nothing('branch_not_found'), skipAudit: true };
+      const preset = resolved.preset;
+      if (preset === null) return { result: nothing('several_payer_links'), skipAudit: true };
 
       await lockUnchangedRow(em, quote);
       const before = auditState(partyRow(quote), quote.version);
@@ -243,7 +259,7 @@ export function makeFillQuoteRequestPartiesCommand(
       );
       await em.flush();
       return {
-        result: { quoteRequestId: quote.id, payerOrganizationId: preset },
+        result: { quoteRequestId: quote.id, payerOrganizationId: preset, skipped: null },
         before,
         after: auditState(partyRow(quote), quote.version),
       };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '@endora-commerce/platform/http';
-import { assertQuoteBasketCurrency } from './order-service.js';
+import { assertQuoteBasketCurrency, isQuoteSourcedBasket } from './order-service.js';
 
 /**
  * `specs/194-quote-request-parties/` T038 (contracts/admin-api.md §8) — a quote-sourced basket is
@@ -24,5 +24,18 @@ describe('assertQuoteBasketCurrency (194 T038)', () => {
       code: 'ORDER_CURRENCY_MISMATCH',
       details: { orderCurrency: 'PLN', lineCurrencies: ['EUR', 'PLN'] },
     });
+  });
+});
+
+/**
+ * Checkpoint A review — the guard applies to a basket marked as made from a quote and to one
+ * whose line carries the quote it was agreed on, even when the basket's own mark is gone.
+ */
+describe('isQuoteSourcedBasket (194 checkpoint A)', () => {
+  const QUOTE = '00000000-0000-4000-8000-000000000194';
+  it('is true for a marked basket, or any line naming a quote; false otherwise', () => {
+    expect(isQuoteSourcedBasket({ sourceQuoteRequestId: QUOTE }, [{ quoteRequestId: null }])).toBe(true);
+    expect(isQuoteSourcedBasket({ sourceQuoteRequestId: null }, [{ quoteRequestId: null }, { quoteRequestId: QUOTE }])).toBe(true);
+    expect(isQuoteSourcedBasket({ sourceQuoteRequestId: null }, [{}, { quoteRequestId: null }])).toBe(false);
   });
 });

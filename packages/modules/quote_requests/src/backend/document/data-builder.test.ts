@@ -177,6 +177,26 @@ describe('QuoteDocumentDataBuilder — 194 parties and currency (T035)', () => {
     expect((await build({ sharedWithCustomer: true, payerFixedAt: new Date('2026-10-02T00:00:00.000Z') })).payer).not.toBeNull();
   });
 
+  it('a failing parties read alongside another failing read leaves no unhandled rejection (checkpoint A review)', async () => {
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', record);
+    try {
+      // A plain function: a `vi.fn` spy handles the promise it returns (`mock.settledResults`).
+      const d = deps({ parties: () => new Promise((_, reject) => setTimeout(() => reject(new Error('parties down')), 5)) });
+      d.organizations.findById = vi.fn(async () => {
+        throw new Error('organizations down');
+      });
+      await expect(new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [], language: 'en-US' })).rejects.toThrow(
+        'organizations down',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
   it('an empty payer prints none', async () => {
     const d = deps();
     const parties = vi.mocked(d.parties);

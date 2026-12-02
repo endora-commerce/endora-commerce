@@ -201,17 +201,7 @@ export class QuoteDocumentDataBuilder {
     // `specs/194-quote-request-parties/` FR-006, I-5 — a shared request before its first response
     // carries no payer, whoever it is sent to; an operator draft's preview does.
     const payerPrinted = quote.payerOrganizationId != null && !(quote.sharedWithCustomer && quote.payerFixedAt == null);
-    const partiesRead = payerPrinted
-      ? this.deps.parties({
-          organizationId: quote.organizationId,
-          customerAccountId: quote.customerAccountId,
-          payerOrganizationId: quote.payerOrganizationId ?? null,
-          payerFixedAt: quote.payerFixedAt ?? null,
-          status: quote.status,
-          salesChannelId: quote.salesChannelId ?? null,
-        })
-      : Promise.resolve(null);
-    const [organization, customer, rep, channel, taxRate, products, variants, attributes, definitions] =
+    const [organization, customer, rep, channel, taxRate, products, variants, attributes, definitions, parties] =
       await Promise.all([
         this.deps.organizations.findById(quote.organizationId),
         this.deps.customerAccounts.findById(quote.customerAccountId),
@@ -222,8 +212,17 @@ export class QuoteDocumentDataBuilder {
         variantParents.length > 0 ? this.deps.catalogProducts.listVariantsByProductIds(variantParents) : [],
         this.deps.attributes.listByFlag('isVisibleOnProductPage'),
         this.deps.customFieldDefinitions.listForEntity('quote_request'),
+        payerPrinted
+          ? this.deps.parties({
+              organizationId: quote.organizationId,
+              customerAccountId: quote.customerAccountId,
+              payerOrganizationId: quote.payerOrganizationId ?? null,
+              payerFixedAt: quote.payerFixedAt ?? null,
+              status: quote.status,
+              salesChannelId: quote.salesChannelId ?? null,
+            })
+          : null,
       ]);
-    const parties = await partiesRead;
     const productById = new Map(products.map((product) => [product.id, product]));
     const variantById = new Map(variants.map((variant) => [variant.id, variant]));
     const { names, urls } = await this.catalogueLinks(
