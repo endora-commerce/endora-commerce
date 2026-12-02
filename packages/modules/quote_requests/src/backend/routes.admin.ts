@@ -7,6 +7,10 @@ import {
   adminCreateQuoteRequestSchema,
   adminPatchQuoteRequestSchema,
   adminPrepareCustomerBasketResponseSchema,
+  adminQuoteRequestBranchSearchQuerySchema,
+  adminQuoteRequestBranchSearchResponseSchema,
+  adminQuoteRequestPartyCandidatesQuerySchema,
+  adminQuoteRequestPartyCandidatesResponseSchema,
   adminQuoteRequestCreateDefaultsSchema,
   adminQuoteRequestListQuerySchema,
   adminShareQuoteRequestSchema,
@@ -132,6 +136,21 @@ export async function registerQuoteRequestsAdminRoutes(
   app.get('/api/v1/admin/quote-requests/create-defaults', { preHandler: guard }, async () => ({
     data: adminQuoteRequestCreateDefaultsSchema.parse(await adminService.createDefaults()),
   }));
+
+  // `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2, §2a) — the payer
+  // candidates and contacts of a branch, and the branch search of the create screen. Declared
+  // before `/:id`, so neither segment is read as an id.
+  app.get('/api/v1/admin/quote-requests/party-candidates', { preHandler: guard }, async (request) => {
+    const ctx = await resolveAdminContext(request);
+    const query = adminQuoteRequestPartyCandidatesQuerySchema.parse(request.query ?? {});
+    return { data: adminQuoteRequestPartyCandidatesResponseSchema.parse(await adminService.partyCandidates(ctx, query)) };
+  });
+
+  app.get('/api/v1/admin/quote-requests/branch-search', { preHandler: guard }, async (request) => {
+    const ctx = await resolveAdminContext(request);
+    const query = adminQuoteRequestBranchSearchQuerySchema.parse(request.query ?? {});
+    return { data: adminQuoteRequestBranchSearchResponseSchema.parse(await adminService.branchSearch(ctx, query)) };
+  });
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id',

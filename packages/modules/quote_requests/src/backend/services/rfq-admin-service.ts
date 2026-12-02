@@ -24,13 +24,19 @@ import {
   type RfqCreatedByAdminEventPayload,
   type SalesRepAssignmentPort,
   isUuidShape,
+  type AdminQuoteRequestBranchSearchQuery,
+  type AdminQuoteRequestBranchSearchResponse,
+  type AdminQuoteRequestPartyCandidatesQuery,
+  type AdminQuoteRequestPartyCandidatesResponse,
 } from '@endora-commerce/contracts';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { recordAuditFromContext, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
-import { orgConstraintFor, orgScopeSql, reachesNoOrganization } from '@endora-commerce/platform/tenancy';
+import { orgConstraintFor, orgScopeSql, reachesNoOrganization, withSystemScope } from '@endora-commerce/platform/tenancy';
+import { searchBranches } from './branch-search.js';
+import type { PartyCandidatesService } from './party-candidates-service.js';
 import type {
   QuoteRequestAdminSearchQuery,
   QuoteRequestAdminSearchRow,
@@ -227,6 +233,11 @@ export interface RfqAdminServiceDeps {
    * assignee picker offers.
    */
   assigneeEligibility: AssigneeEligibility;
+  /**
+   * `specs/194-quote-request-parties/` T020 — the parties a quote may have (payer candidates,
+   * contacts). Absent in a hand-built service, whose party reads then fail loudly.
+   */
+  partyCandidates?: PartyCandidatesService;
 }
 
 export class RfqAdminService {
@@ -254,6 +265,57 @@ export class RfqAdminService {
   // -------------------------------------------------------------------------
   // Read paths
   // -------------------------------------------------------------------------
+
+  /**
+   * `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2) — the payer candidates
+   * and contacts of a branch, for the create screen and the change dialog. The operator must
+   * reach the branch (and the quote, when one is named); an unreachable or unknown one answers
+   * `404` as an unknown id does. The root, linked payers and root accounts are answered even
+   * outside the operator's scope, with the contract's fields only (PQ-3 = A).
+   */
+  async partyCandidates(
+    ctx: AdminContext,
+    query: AdminQuoteRequestPartyCandidatesQuery,
+  ): Promise<AdminQuoteRequestPartyCandidatesResponse> {
+    const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+    let salesChannelId = query.salesChannelId ?? null;
+    let storedPayerId: string | null | undefined;
+    if (query.quoteRequestId !== undefined) {
+      const rfq = await this.findVisibleForAdmin(this.deps.emFactory(), ctx, query.quoteRequestId);
+      storedPayerId = rfq.payerOrganizationId ?? null;
+      salesChannelId = query.salesChannelId ?? rfq.salesChannelId ?? null;
+    }
+    if (!(await adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, query.organizationId))) {
+      throw notFound();
+    }
+    const answer = await this.#partyCandidates().describe({
+      organizationId: query.organizationId,
+      salesChannelId,
+      ...(storedPayerId !== undefined ? { storedPayerId } : {}),
+    });
+    if (answer === null) throw notFound();
+    return answer;
+  }
+
+  /**
+   * `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003) — Organizations
+   * matched by name or tax ID, each tree expanded from its root, kept where the operator reaches.
+   */
+  branchSearch(ctx: AdminContext, query: AdminQuoteRequestBranchSearchQuery): Promise<AdminQuoteRequestBranchSearchResponse> {
+    return searchBranches(
+      {
+        organizations: this.deps.organizations,
+        canSee: (organizationId) => adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, organizationId),
+        systemScope: withSystemScope,
+      },
+      query,
+    );
+  }
+
+  #partyCandidates(): PartyCandidatesService {
+    if (this.deps.partyCandidates === undefined) throw new Error('RfqAdminService: no party candidates service in this composition.');
+    return this.deps.partyCandidates;
+  }
 
   /** The Quote Request custom fields the admin list offers as filters (feature 157). */
   async customFieldFilterFields(): Promise<CustomFieldListFilterField[]> {

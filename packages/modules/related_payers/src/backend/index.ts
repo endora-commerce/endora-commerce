@@ -22,6 +22,7 @@ import {
   type TransactionalEmailSender,
   type InvoicePdfPort,
   type PaidOrderReadPort,
+  type RelatedPayerLinkReadPort,
   type RelatedPayerPolicyPort,
   type RelatedPayerWritePort,
   type SettingWriteValidatorRegistryPort,
@@ -59,6 +60,7 @@ import { LinkReadService } from './services/link-service.js';
 import { LinkWriteService } from './services/link-write-service.js';
 import { RelatedPayerWritePortService } from './services/related-payer-write-port.js';
 import { RelatedPayerPolicyService, type CachedLink } from './services/related-payer-policy.js';
+import { RelatedPayerLinkReadService } from './services/link-read-port.js';
 import { registerRelatedPayersCustomerRoutes } from './routes.customer.js';
 import { registerRelatedPayersRequestRoutes } from './routes.requests.js';
 import { RelatedPayerRequestService } from './services/request-service.js';
@@ -323,6 +325,25 @@ export function registerModule(ctx: ModuleContext): void {
             permissions,
             organizations,
             addresses,
+          }),
+      )
+      .singleton(),
+  );
+
+  // `specs/194-quote-request-parties/` T017 — the buyer's usable payer links for a quote's payer
+  // candidates, read by `quote_requests` (`degrades-without`). The same policy instance judges
+  // the link, so "candidate on the quote" and "usable on the order" cannot drift apart.
+  ctx.di.providePort<RelatedPayerLinkReadPort>(
+    'relatedPayerLinkReadPort',
+    ctx
+      .asFunction(
+        () =>
+          new RelatedPayerLinkReadService({
+            policy: lazyPort<RelatedPayerPolicyService>(ctx, 'relatedPayerPolicyPort'),
+            channelEnabled: (salesChannelId) =>
+              settings.get(RELATED_PAYERS_SETTING_CODES.ENABLED, salesChannelId, z.boolean()),
+            defaultChannelId: async () =>
+              (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getSystemDefault()).id,
           }),
       )
       .singleton(),

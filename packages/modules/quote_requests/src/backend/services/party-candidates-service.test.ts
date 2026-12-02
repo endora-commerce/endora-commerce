@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import type { AddressRecord, CustomerAccountRecord, LinkedPayer, OrganizationRecord } from '@endora-commerce/contracts';
+import { PartyCandidatesService, rootIdOf, type PartyCandidatesDeps } from './party-candidates-service.js';
+
+/**
+ * `specs/194-quote-request-parties/` T020 (research R-02, R-05, contracts/admin-api.md §2,
+ * PQ-3 = A) — the parties a quote may have, composed from port doubles: the root (from the
+ * branch's path), the linked payers, each candidate's address (FR-006) and the contacts of the
+ * branch and the root with their eligibility. Out-of-scope Organizations are read under system
+ * scope, and only the contract's fields are answered.
+ */
+const ROOT = '00000000-0000-4000-8000-0000000000a0';
+const REGION = '00000000-0000-4000-8000-0000000000a1';
+const BRANCH = '00000000-0000-4000-8000-0000000000a2';
+const PAYER = '00000000-0000-4000-8000-0000000000b1';
+const CHANNEL = '00000000-0000-4000-8000-0000000000d1';
+const NOW = new Date('2026-12-02T12:00:00.000Z');
+
+function org(id: string, over: Partial<OrganizationRecord> = {}): OrganizationRecord {
+  return {
+    id,
+    name: `Org ${id.slice(-2)}`,
+    legalName: null,
+    taxId: `PL00000000${id.slice(-2)}`,
+    isPersonal: false,
+    parentId: null,
+    path: `/${id}/`,
+    deletedAt: null,
+    ...over,
+  } as OrganizationRecord;
+}
+
+const ORGS: Record<string, OrganizationRecord> = {
+  [ROOT]: org(ROOT, { name: 'Head office' }),
+  [REGION]: org(REGION, { parentId: ROOT, path: `/${ROOT}/${REGION}/` }),
+  [BRANCH]: org(BRANCH, { name: 'Branch', parentId: REGION, path: `/${ROOT}/${REGION}/${BRANCH}/`, taxId: null }),
+  [PAYER]: org(PAYER, { name: 'Payer', legalName: 'Payer SA' }),
+};
+
+function address(id: string, organizationId: string, over: Partial<AddressRecord> = {}): AddressRecord {
+  return {
+    id,
+    organizationId,
+    kind: 'billing',
+    recipientName: `Billing ${id}`,
+    street: 'Street 1',
+    city: 'City',
+    postalCode: '00-001',
+    country: 'PL',
+    phone: null,
+    isDefault: false,
+    deletedAt: null,
+    ...over,
+  } as AddressRecord;
+}
+
+function account(id: string, organizationId: string, over: Partial<CustomerAccountRecord> = {}): CustomerAccountRecord {
+  return {
+    id,
+    organizationId,
+    email: `${id.slice(-2)}@example.test`,
+    firstName: 'Ann',
+    lastName: id.slice(-2),
+    deletedAt: null,
+    anonymizedAt: null,
+    blockedAt: null,
+    subtreeRollupEnabled: false,
+    ...over,
+  } as CustomerAccountRecord;
+}
+
+function harness(options: { linked?: LinkedPayer[]; accounts?: CustomerAccountRecord[] } = {}) {
+  const scopes: string[] = [];
+  const asked: Array<{ buyer: string; salesChannelId: string | null }> = [];
+  let inScope = false;
+  const guard = <T>(value: T): T => {
+    if (!inScope) throw new Error('read outside the system scope');
+    return value;
+  };
+  const accounts = options.accounts ?? [
+    account('00000000-0000-4000-8000-0000000000c1', BRANCH),
+    account('00000000-0000-4000-8000-0000000000c2', ROOT, { subtreeRollupEnabled: true }),
+    account('00000000-0000-4000-8000-0000000000c3', ROOT),
+    account('00000000-0000-4000-8000-0000000000c4', BRANCH, { blockedAt: NOW }),
+    account('00000000-0000-4000-8000-0000000000c5', BRANCH, { deletedAt: NOW }),
+    account('00000000-0000-4000-8000-0000000000c6', REGION, { subtreeRollupEnabled: true }),
+  ];
+  const deps: PartyCandidatesDeps = {
+    organizations: {
+      findById: async (id) => guard(ORGS[id] ?? null) as never,
+      findByIds: async (ids) => guard(ids.map((id) => ORGS[id]).filter((o) => o !== undefined)) as never,
+    },
+    linkedPayers: async (buyer, opts) => {
+      asked.push({ buyer, salesChannelId: opts.salesChannelId });
+      return options.linked ?? [];
+    },
+    addresses: {
+      findByIds: async (organizationId, ids) =>
+        guard([address('one', PAYER), address('two', PAYER)].filter((a) => a.organizationId === organizationId && ids.includes(a.id))),
+      findDefault: async (organizationId) => guard(organizationId === BRANCH ? null : address(`default-${organizationId.slice(-2)}`, organizationId, { isDefault: true })),
+    },
+    customerAccounts: {
+      listByOrganization: async (organizationId) => guard(accounts.filter((a) => a.organizationId === organizationId)),
+    },
+    systemScope: async (reason, fn) => {
+      scopes.push(reason);
+      inScope = true;
+      try {
+        return await fn();
+      } finally {
+        inScope = false;
+      }
+    },
+    now: () => NOW,
+  };
+  return { service: new PartyCandidatesService(deps), scopes, asked };
+}
+
+describe('rootIdOf', () => {
+  it('is the first segment of the path, or the Organization itself', () => {
+    expect(rootIdOf(ORGS[BRANCH]!)).toBe(ROOT);
+    expect(rootIdOf(ORGS[ROOT]!)).toBe(ROOT);
+    expect(rootIdOf({ id: BRANCH, path: '' })).toBe(BRANCH);
+  });
+});
+
+describe('PartyCandidatesService.resolve (research R-02)', () => {
+  it('composes the root from the path and the linked payers on the channel', async () => {
+    const linked: LinkedPayer[] = [{ linkId: 'l1', payerOrganizationId: PAYER, billingAddressIds: ['one'], addressScope: 'one' }];
+    const { service, asked } = harness({ linked });
+    const resolved = await service.resolve(BRANCH, CHANNEL);
+    expect(resolved?.rootId).toBe(ROOT);
+    expect(resolved?.candidates.map((c) => [c.organizationId, c.kind])).toEqual([
+      [PAYER, 'linked'],
+      [ROOT, 'root'],
+      [BRANCH, 'self'],
+    ]);
+    expect(resolved?.preset).toBe(PAYER);
+    expect(asked).toEqual([{ buyer: BRANCH, salesChannelId: CHANNEL }]);
+  });
+
+  it('related_payers absent (no linked payers) → root and self (FR-014)', async () => {
+    const resolved = await harness().service.resolve(BRANCH, null);
+    expect(resolved?.candidates.map((c) => c.kind)).toEqual(['root', 'self']);
+    expect(resolved?.preset).toBe(ROOT);
+  });
+
+  it('an unknown or deleted branch resolves to null', async () => {
+    expect(await harness().service.resolve('00000000-0000-4000-8000-0000000000ff', null)).toBeNull();
+  });
+});
+
+describe('PartyCandidatesService.describe (contracts/admin-api.md §2)', () => {
+  it('answers the branch, the root, the candidates with their addresses, and the preset', async () => {
+    const linked: LinkedPayer[] = [{ linkId: 'l1', payerOrganizationId: PAYER, billingAddressIds: ['two'], addressScope: 'one' }];
+    const { service, scopes } = harness({ linked });
+    const answer = await service.describe({ organizationId: BRANCH, salesChannelId: CHANNEL });
+    expect(answer?.branch).toEqual({ organizationId: BRANCH, name: 'Branch', taxId: null, isRoot: false });
+    expect(answer?.root).toEqual({ organizationId: ROOT, name: 'Head office', taxId: 'PL00000000a0' });
+    expect(answer?.candidates).toEqual([
+      {
+        organizationId: PAYER,
+        name: 'Payer SA',
+        taxId: 'PL00000000b1',
+        kind: 'linked',
+        address: { recipientName: 'Billing two', street: 'Street 1', city: 'City', postalCode: '00-001', country: 'PL', phone: null },
+      },
+      {
+        organizationId: ROOT,
+        name: 'Head office',
+        taxId: 'PL00000000a0',
+        kind: 'root',
+        address: {
+          recipientName: 'Billing default-a0',
+          street: 'Street 1',
+          city: 'City',
+          postalCode: '00-001',
+          country: 'PL',
+          phone: null,
+        },
+      },
+      { organizationId: BRANCH, name: 'Branch', taxId: null, kind: 'self', address: null },
+    ]);
+    expect(answer?.preset).toBe(PAYER);
+    expect(answer).not.toHaveProperty('storedPayerIsCandidate');
+    expect(scopes.length).toBeGreaterThan(0);
+  });
+
+  it('a linked payer whose link allows every address prints its default billing address', async () => {
+    const linked: LinkedPayer[] = [{ linkId: 'l1', payerOrganizationId: PAYER, billingAddressIds: ['one', 'two'], addressScope: 'all' }];
+    const answer = await harness({ linked }).service.describe({ organizationId: BRANCH });
+    expect(answer?.candidates[0]?.address?.recipientName).toBe('Billing default-b1');
+  });
+
+  it('lists the members of the branch and the root with their eligibility, never an intermediate', async () => {
+    const answer = await harness().service.describe({ organizationId: BRANCH });
+    expect(answer?.contacts).toEqual([
+      { customerAccountId: '00000000-0000-4000-8000-0000000000c1', name: 'Ann c1', email: 'c1@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'eligible' },
+      { customerAccountId: '00000000-0000-4000-8000-0000000000c4', name: 'Ann c4', email: 'c4@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'blocked' },
+      { customerAccountId: '00000000-0000-4000-8000-0000000000c2', name: 'Ann c2', email: 'c2@example.test', organizationId: ROOT, role: 'head_office', eligibility: 'eligible' },
+      { customerAccountId: '00000000-0000-4000-8000-0000000000c3', name: 'Ann c3', email: 'c3@example.test', organizationId: ROOT, role: 'head_office', eligibility: 'no_rollup' },
+    ]);
+  });
+
+  it('an anonymised member is listed inactive', async () => {
+    const answer = await harness({
+      accounts: [account('00000000-0000-4000-8000-0000000000c7', BRANCH, { anonymizedAt: NOW, firstName: '', lastName: '' })],
+    }).service.describe({ organizationId: BRANCH });
+    expect(answer?.contacts).toEqual([
+      { customerAccountId: '00000000-0000-4000-8000-0000000000c7', name: null, email: 'c7@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'inactive' },
+    ]);
+  });
+
+  it('a root buyer has no root and its members are branch contacts', async () => {
+    const answer = await harness().service.describe({ organizationId: ROOT });
+    expect(answer?.branch.isRoot).toBe(true);
+    expect(answer?.root).toBeNull();
+    expect(answer?.candidates.map((c) => c.kind)).toEqual(['self']);
+    expect(answer?.contacts.map((c) => [c.role, c.eligibility])).toEqual([
+      ['branch', 'eligible'],
+      ['branch', 'eligible'],
+    ]);
+  });
+
+  it('reports whether the stored payer is still a candidate', async () => {
+    const { service } = harness();
+    expect((await service.describe({ organizationId: BRANCH, storedPayerId: ROOT }))?.storedPayerIsCandidate).toBe(true);
+    expect((await service.describe({ organizationId: BRANCH, storedPayerId: PAYER }))?.storedPayerIsCandidate).toBe(false);
+    expect((await service.describe({ organizationId: BRANCH, storedPayerId: null }))?.storedPayerIsCandidate).toBe(false);
+  });
+
+  it('an unknown branch answers null', async () => {
+    expect(await harness().service.describe({ organizationId: '00000000-0000-4000-8000-0000000000ff' })).toBeNull();
+  });
+});

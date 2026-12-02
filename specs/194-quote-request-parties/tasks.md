@@ -114,15 +114,18 @@ ends with a **Verification** line naming them.
     spelling of the existing kinds: `parties_changed`, `parties_filled`; their two
     `rfq.detail.history.entry.*` labels (en, pl) landed here too, because
     `history-bundle-coverage.test.ts` requires one per kind (T036 keeps the rest).
-- [ ] T005 [P] [PA] `CT/related-payers.ts`: `LinkedPayer` and `RelatedPayerLinkReadPort`
+- [x] T005 [P] [PA] `CT/related-payers.ts`: `LinkedPayer` and `RelatedPayerLinkReadPort`
   (contracts/payer-candidates.md §1), with a type test.
   - In the tree (Phase 2): `LinkedPayer` and its type test. The port interface carries the
     `Container name:` marker, and `check:port-shape` refuses a published port nothing registers
     (`container-name-unregistered`, measured), so it lands with its registration in T017.
-- [ ] T006 [P] [PA] `CT/organizations.ts`: `OrganizationDetailsPort.listTree` (contract §11),
+- [x] T006 [P] [PA] `CT/organizations.ts`: `OrganizationDetailsPort.listTree` (contract §11),
   with a type test.
   - Moved to T018's commit: a new required method breaks `organizations`' implementation and
     four structural stubs (pwa, credit_limits, two backend unit tests) until T018 implements it.
+  - Done with T018: `listTree` answers `OrganizationTreeListNode` (`organizationTreeListNodeSchema`,
+    a tree node plus `taxId`), because `organizationTreeNodeSchema` has no tax ID and §2a needs it.
+    Type test `CT/organizations-tree-list.test.ts`.
 - [x] T007 [PA] Error codes (contract §10) in `CT/errors.ts`:
   - `RFQ_PAYER_REQUIRED`, `RFQ_PAYER_NOT_CANDIDATE`, `RFQ_PARTY_CHANGE_NOT_ALLOWED`,
     `RFQ_CHANNEL_MISMATCH`, `ORDER_CURRENCY_MISMATCH`;
@@ -238,7 +241,7 @@ ends with a **Verification** line naming them.
 
 ## Phase 5 — Ports and wiring (PA)
 
-- [ ] T017 [PA] `RP/src/backend/services/link-read-port.ts` + test: `linkedPayers` on top of
+- [x] T017 [PA] `RP/src/backend/services/link-read-port.ts` + test: `linkedPayers` on top of
   `evaluateLinkUsability`, under system scope, without the person permission. Register it in
   `RP/src/backend/index.ts` and declare it in `RP/src/manifest.ts`. Cases:
   - revoked, inactive, or outside the window → excluded;
@@ -247,22 +250,25 @@ ends with a **Verification** line naming them.
   - a one-address scope → exactly that id;
   - channel disabled → `[]`;
   - `salesChannelId: null` → judged on the default channel.
-- [ ] T018 [P] [PA] `ORG/src/backend/…`: `listTree` on `organizationDetailsPort`, next to the
+  - Done: `RelatedPayerLinkReadService` delegates to a new `RelatedPayerPolicyService.usableLinks`
+    (one evaluation path with placement; `#evaluate` takes the instant). `#readLinks` now orders
+    oldest first. The manifest declares no provided ports, so nothing was added there.
+- [x] T018 [P] [PA] `ORG/src/backend/…`: `listTree` on `organizationDetailsPort`, next to the
   subtree route's service, with a co-located test. Cases: pre-order, root included, `limit`
   honoured, deleted Organizations excluded.
-- [ ] T019 [PA] `QR/src/manifest.ts`:
+- [x] T019 [PA] `QR/src/manifest.ts`:
   - the `nonBindingDependencies` edge `relatedPayerLinkReadPort`, `degrades-without`
     (contracts/payer-candidates.md §3);
   - `addresses` in `dependencies`;
   - `lazyPort` resolution behind `effectiveState.isPresent('related_payers')` in
     `QR/src/backend/index.ts`.
-- [ ] T020 [PA] `QR/src/backend/services/party-candidates-service.ts` + test, with port doubles.
+- [x] T020 [PA] `QR/src/backend/services/party-candidates-service.ts` + test, with port doubles.
   - It composes the root (from path), the linked payers, addresses (FR-006 rule) and contacts of
     the branch and the root, with eligibility.
   - Out-of-scope Organizations are read under system scope, and only the contract's fields are
     returned (PQ-3).
   - It covers "related_payers absent → root and self" (FR-014).
-- [ ] T021 [PA] Routes in `QR/src/backend/routes.admin.ts`:
+- [x] T021 [PA] Routes in `QR/src/backend/routes.admin.ts`:
   - `GET …/party-candidates` (contract §2);
   - `GET …/branch-search` (contract §2a), with `QR/src/backend/services/branch-search.ts`.
 

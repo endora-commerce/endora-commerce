@@ -276,6 +276,10 @@ export const manifest = defineModuleManifest({
     '_i18n',
     'admin_roles',
     'admin_users',
+    // `specs/194-quote-request-parties/` (FR-006) — the payer's billing address on the
+    // quote is read through `addressReadPort`. `addresses` is `nonDeactivatable` and
+    // reaches back to nothing here.
+    'addresses',
     'auth',
     'catalog',
     'custom_fields',
@@ -334,6 +338,18 @@ export const manifest = defineModuleManifest({
   // and nothing read back: with `webhooks` off or absent nothing is delivered
   // and nothing in this module changes, so there is no `whenAbsent` to state.
   nonBindingDependencies: [
+    // `specs/194-quote-request-parties/` research R-02, contracts/payer-candidates.md §3.
+    {
+      moduleId: 'related_payers',
+      name: 'relatedPayerLinkReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself.',
+      reason:
+        'Not `dependencies`: related_payers depends on orders → carts → quote_requests, so the edge would close a ' +
+        'cycle, and the payer module would become a dead switch. Every read asks `effectiveState.isPresent` in ' +
+        'front of the port and uses no linked payers without it.',
+    },
     {
       moduleId: 'admin_search',
       name: 'adminSearchProviderRegistry',

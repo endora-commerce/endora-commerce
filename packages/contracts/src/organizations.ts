@@ -202,6 +202,16 @@ export const organizationTreeNodeSchema = z.object({
 });
 export type OrganizationTreeNode = z.infer<typeof organizationTreeNodeSchema>;
 
+/**
+ * A node of `organizationDetailsPort.listTree` (`specs/194-quote-request-parties/`
+ * contracts/admin-api.md §11): a tree node with the Organization's company tax ID
+ * (`organizationCompanyTaxId`; `null` for a personal Organization or none recorded).
+ */
+export const organizationTreeListNodeSchema = organizationTreeNodeSchema.extend({
+  taxId: z.string().nullable(),
+});
+export type OrganizationTreeListNode = z.infer<typeof organizationTreeListNodeSchema>;
+
 /** `GET /admin/organizations/:id/subtree` — descendants (incl. self), pre-order. */
 export const organizationSubtreeResponseSchema = z.object({
   items: z.array(organizationTreeNodeSchema),
@@ -1436,6 +1446,14 @@ export interface OrganizationDetailsPort {
   resolveMerged(id: string): Promise<string>;
   /** One Organization merge with its steps, or `null`. No reach is checked. */
   getMerge(mergeId: string): Promise<OrganizationMergeRecord | null>;
+  /**
+   * `specs/194-quote-request-parties/` (contracts/admin-api.md §11) — the tree rooted at
+   * `rootId`, pre-order, root included: id, parentId, name, depth, status and the company tax
+   * ID. Deleted Organizations are left out. No reach is checked — the caller filters (the quote
+   * requests branch search, research R-12). Bounded by the tree depth limit and capped at
+   * `limit` (default 500). An unknown `rootId` answers `[]`.
+   */
+  listTree(rootId: string, opts?: { limit?: number }): Promise<readonly OrganizationTreeListNode[]>;
 }
 
 /** What {@link OrganizationCommandPort.create} writes — the admin create's fields, plus the legal name. */

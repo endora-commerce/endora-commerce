@@ -7,8 +7,10 @@ import type {
   OrganizationRecord,
   TaxIdResolution,
   WithEntityExtensions,
+  OrganizationTreeListNode,
 } from '@endora-commerce/contracts';
 import type { OrganizationMergeService } from '../merge/organization-merge-service.js';
+import type { OrganizationTreeService } from './organization-tree-service.js';
 import { normalizeOrganizationName } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { Organization } from '../entities/organization.entity.js';
@@ -53,6 +55,8 @@ export class OrganizationDetailsService implements OrganizationDetailsPort {
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
     /** `specs/192-organization-merge/` — the merge reads; resolved per call. */
     private readonly merges?: () => Pick<OrganizationMergeService, 'preview' | 'resolveMerged' | 'get'>,
+    /** `specs/194-quote-request-parties/` T018 — the tree reads; resolved per call. */
+    private readonly trees?: () => Pick<OrganizationTreeService, 'listTreeNodes'>,
   ) {
     this.#lookups = new TaxIdLookupService(emFactory);
   }
@@ -67,6 +71,11 @@ export class OrganizationDetailsService implements OrganizationDetailsPort {
 
   getMerge(mergeId: string): Promise<OrganizationMergeRecord | null> {
     return this.#merges().get(mergeId);
+  }
+
+  listTree(rootId: string, opts?: { limit?: number }): Promise<readonly OrganizationTreeListNode[]> {
+    if (this.trees === undefined) throw new Error('organizationDetailsPort: no tree service in this composition.');
+    return this.trees().listTreeNodes(rootId, opts);
   }
 
   #merges(): Pick<OrganizationMergeService, 'preview' | 'resolveMerged' | 'get'> {

@@ -30,6 +30,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Module | Binding | What it means |
 | --- | --- | --- |
 | `_i18n` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `addresses` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `admin_roles` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `admin_users` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -50,6 +51,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `document_templates` | no | refuses-without `documentRenderPort` — quote requests cannot be exported to PDF and no PDF template can be chosen |
 | `document_templates` | no | contributes-to `documentTypeRegistry` |
 | `pwa` | no | degrades-without `customerPushPort` — Buyers get no push notification about their quote requests on their devices; each delivery record closes as skipped (module off). |
+| `related_payers` | no | degrades-without `relatedPayerLinkReadPort` — A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself. |
 | `webhooks` | no | contributes-to `webhookEventRegistry` |
 
 ## Permissions

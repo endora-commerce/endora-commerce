@@ -602,6 +602,29 @@ export interface LinkedPayer {
   addressScope: RelatedPayerAddressScopeKind;
 }
 
+/**
+ * Container name: `relatedPayerLinkReadPort`. Owner: `related_payers`.
+ * Consumer: `quote_requests` (`degrades-without`).
+ *
+ * The buyer Organization's payer links that `evaluateLinkUsability` answers
+ * `usable` for on `salesChannelId` at `at` — the order-time test, without any
+ * person's `related_payers.order_with_payer` permission. The read runs under a
+ * system scope on the owner's side: the caller is an operator or a system
+ * actor, not the buyer. `salesChannelId: null` (a quote raised before channel
+ * attribution) is judged on the default channel. Ordered by link creation,
+ * oldest first. The payer's status and billing addresses are read live.
+ *
+ * **Owner off:** resolving throws `ModuleDisabledError`. The consumer asks
+ * `effectiveState.isPresent('related_payers')` first and, when it is absent,
+ * uses no linked payers.
+ */
+export interface RelatedPayerLinkReadPort {
+  linkedPayers(
+    buyerOrganizationId: string,
+    opts: { salesChannelId: string | null; at: Date },
+  ): Promise<readonly LinkedPayer[]>;
+}
+
 /** `RelatedPayerWritePort.addPayer`'s input, validated by the port (FR-030, FR-031). */
 export const addPayerInputSchema = z
   .object({

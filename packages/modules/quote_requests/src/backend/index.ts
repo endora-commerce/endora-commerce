@@ -37,6 +37,8 @@ import type {
   EmailDefaultsRegistryPort,
   OrderReadPort,
   OrganizationDetailsPort,
+  AddressReadPort,
+  RelatedPayerLinkReadPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   PermissionReadPort,
@@ -527,6 +529,15 @@ export function registerModule(ctx: ModuleContext): void {
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          // `specs/194-quote-request-parties/` — the payer's address (`addresses` is a binding
+          // dependency) and the branch's payer links. `related_payers` is switchable and declared
+          // `degrades-without`: its port is asked only while it is present, else no linked payers
+          // (FR-014).
+          addresses: lazyPort<AddressReadPort>(ctx, 'addressReadPort'),
+          linkedPayers: async (buyerOrganizationId, opts) =>
+            effectiveState.isPresent('related_payers')
+              ? lazyPort<RelatedPayerLinkReadPort>(ctx, 'relatedPayerLinkReadPort').linkedPayers(buyerOrganizationId, opts)
+              : [],
           // `specs/170-organization-roles/` — the customer routes' permission
           // guards (FR-040) and the *Administrator*-only Organization-wide
           // visibility (R-30). `organizations` is a binding dependency; the

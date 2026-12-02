@@ -57,6 +57,9 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import type { AddressReadPort, LinkedPayer } from '@endora-commerce/contracts';
+import { PartyCandidatesService } from './services/party-candidates-service.js';
 
 /**
  * Conditions the storefront flag handler has already reported (D-43). Per
@@ -133,6 +136,20 @@ export interface QuoteRequestsModuleOptions {
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
   orders: OrderReadPort;
+  /**
+   * `specs/194-quote-request-parties/` (FR-006) — the payer's billing address on the quote.
+   * Absent in a hand-built composition, which then has no party reads.
+   */
+  addresses?: Pick<AddressReadPort, 'findByIds' | 'findDefault'>;
+  /**
+   * `specs/194-quote-request-parties/` research R-02 — the branch's usable payer links,
+   * `relatedPayerLinkReadPort` asked only while `related_payers` is present; `[]` otherwise
+   * (FR-014). Absent = no linked payers.
+   */
+  linkedPayers?: (
+    buyerOrganizationId: string,
+    opts: { salesChannelId: string | null; at: Date },
+  ) => Promise<readonly LinkedPayer[]>;
   /**
    * How the completion reactor looks again for an order whose commit was still
    * in flight when `order.created.v1` reached it
@@ -317,6 +334,18 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     assigneeEligibility,
   });
 
+  // `specs/194-quote-request-parties/` T020 — the parties a quote may have.
+  const partyCandidates = options.addresses
+    ? new PartyCandidatesService({
+        organizations: options.organizations,
+        linkedPayers: options.linkedPayers ?? (async () => []),
+        addresses: options.addresses,
+        customerAccounts: options.customerAccounts,
+        systemScope: withSystemScope,
+        now: () => new Date(),
+      })
+    : undefined;
+
   const adminService = new RfqAdminService({
     emFactory: options.emFactory,
     ...(options.resolveDefaultValidityDays ? { resolveDefaultValidityDays: options.resolveDefaultValidityDays } : {}),
@@ -339,6 +368,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,
+    ...(partyCandidates ? { partyCandidates } : {}),
   });
 
   const expiryWorker = new RfqExpiryWorker({
