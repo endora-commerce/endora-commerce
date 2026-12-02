@@ -1168,13 +1168,19 @@ ctx.commandHooks([
 
 **Jedna akcja z zaczepami, trzy akcje audytu.** Złożenie zamówienia zapisuje wpis ścieżki, którą
 przyszło, a każda ścieżka działa jako akcja z zaczepami `order.place`; pole `origin` w danych zaczepu
-mówi, która to była ścieżka:
+mówi, która to była ścieżka. O wartości `origin` decyduje **to, kto działa**, nigdy punkt wejścia ani
+`source` podany przez wywołującego — najpierw klucz API, którym złożono zamówienie, potem
+administrator wcielony w kupującego, potem aktor żądania lub zadania:
 
-| Ścieżka | `origin` | Akcja audytu |
+| Kto działa | `origin` | Akcja audytu |
 | --- | --- | --- |
-| Własne zamówienie kupującego — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
-| Zamówienie administratora dla klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
-| Zamówienie integracji — `POST /api/v1/external/orders` z kluczem API | `api_key` | `order.place_via_api_key` |
+| Integracja z kluczem API — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
+| Administrator w imieniu klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
+| Kupujący we własnym imieniu — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
+| Każdy inny — aktor `system` (worker, wywołanie innego modułu przez `orderCommandPort`) albo zadanie kończące pracę zleconą przez administratora, bez wcielania się | `integration` | `order.place` |
+
+Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system albo administrator, dla
+którego działa zadanie, nigdy klient.
 
 Mogą dojść kolejne wartości `origin`. Zaczep nie może zakładać, że ta lista jest pełna: wartość,
 której nie zna, powinien traktować jak najbliższą znaną albo ją przepuścić.
@@ -1189,7 +1195,7 @@ odrzuconym zamówieniu). Dane, trzymane w pamięci i nigdy nie zapisywane:
 
 | Pole | |
 | --- | --- |
-| `origin` | `storefront`, `on_behalf` albo `api_key` |
+| `origin` | `storefront`, `on_behalf`, `api_key` albo `integration` |
 | `orderId` | Identyfikator nowego zamówienia |
 | `organizationId` | Organizacja, dla której złożono zamówienie |
 | `salesChannelId` | Kanał, w którym złożono zamówienie |

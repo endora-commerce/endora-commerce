@@ -15,6 +15,11 @@ the cart's completion, its audit entry and its outbox rows in one transaction.
 - **The manifest declares the hookable action `order.place`** (`ORDER_HOOKABLE_ACTIONS.place`). All
   three audit actions run as it; the hook data's `origin` says which. A `beforeCommit` hook runs after
   the usage rows are written, and its refusal rolls the whole placement back.
+- **The origin is decided by who is acting**, never by the entry point: `api_key` when the order is
+  placed with an API key, else `on_behalf` when an administrator impersonates the buyer (or creates
+  the order), else `storefront` under a `customer` actor, else **`integration`** — a `system` actor,
+  or a job run under `withSystemScopeActingFor` with no impersonation. An `integration` placement
+  records `order.place`.
 - `order.created.v1` and `promotion.used.v1` are still emitted after the commit.
 - **`OrderService.placeOrder` requires the Command Bus** (the `commandBus` its composition passes) and
   an ambient tenant context. Code that builds an `OrderService` by hand and places orders must pass
