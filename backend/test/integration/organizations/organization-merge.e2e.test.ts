@@ -455,8 +455,8 @@ describe('Organization merge — end to end (T072)', () => {
       [`insert into "quote_request_org_policies" ("organization_id","price_proposals_allowed","created_at","updated_at") values (?, true, now(), now())`, [survivorId]],
       [`insert into "quote_request_org_policies" ("organization_id","price_proposals_allowed","created_at","updated_at") values (?, false, now(), now())`, [loserId]],
       [
-        `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","submitted_at","sales_channel_id","created_at","updated_at")
-         values (?, ?, ?, ?, 'Pending', now(), ?, now(), now())`,
+        `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","submitted_at","sales_channel_id","currency","created_at","updated_at")
+         values (?, ?, ?, ?, 'Pending', now(), ?, 'PLN', now(), now())`,
         [quoteRequestId, `QR-E2E-${quoteRequestId.slice(0, 8)}`, loserId, loserAdmin, channelId],
       ],
       [

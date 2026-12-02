@@ -35,8 +35,8 @@ describe('quote request sharing columns (migration)', () => {
     const id = randomUUID();
     await em.execute(
       `insert into "quote_requests"
-         ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id")
-       values (?, ?, ?, ?, now(), now(), ?)`,
+         ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id", "currency")
+       values (?, ?, ?, ?, now(), now(), ?, 'PLN')`,
       [id, randomUUID(), randomUUID(), status, `QR-${randomUUID()}`],
     );
     return id;

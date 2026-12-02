@@ -1403,6 +1403,16 @@ export interface QuoteRequestRecord {
    * read "absent" as "shared".
    */
   sharedWithCustomer: boolean;
+  /**
+   * `specs/194-quote-request-parties/` (data-model §4) — the Organization that
+   * pays; `null` while it is still to be picked. `organizationId` is the branch
+   * that buys, `customerAccountId` the contact.
+   */
+  payerOrganizationId: string | null;
+  /** When the payer was fixed (the share, or the first operator response); `null` = still open. */
+  payerFixedAt: Date | null;
+  /** The document currency (ISO 4217), decided at creation and never changed. */
+  currency: string;
   version: number;
   createdAt: Date;
   updatedAt: Date;

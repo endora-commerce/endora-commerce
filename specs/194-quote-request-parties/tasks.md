@@ -149,7 +149,7 @@ ends with a **Verification** line naming them.
 
 ## Phase 3 — Data (PA)
 
-- [ ] T009 [PA] Migration `QR/src/migrations/<stamp>_quote_requests_quote_request_parties.ts`,
+- [x] T009 [PA] Migration `QR/src/migrations/<stamp>_quote_requests_quote_request_parties.ts`,
   scaffolded with `pnpm --filter backend run migration:new` (data-model §3).
   - It copies `organization_id`'s FK treatment onto `payer_organization_id`, adds the index,
     backfills `currency`, sets `payer_fixed_at` by the shared-only rule, widens the event check,
@@ -162,13 +162,25 @@ ends with a **Verification** line naming them.
     - an **unshared operator draft** (stays open);
     - a **customer request edited only by the customer** (stays open);
     - an answered customer request.
-- [ ] T010 [PA] Entities: `QR/src/backend/entities/quote-request.entity.ts` (three properties)
+  - Done as `Migration20261202T082402QuoteRequestsQuoteRequestParties`. `organization_id` has
+    no FK, so `payer_organization_id` has none either. The NOT NULL `currency` meant adding
+    `currency` to every raw `insert into quote_requests` and `em.create(QuoteRequest, …)` fixture
+    in `backend/test/` and the module's tests.
+- [x] T010 [PA] Entities: `QR/src/backend/entities/quote-request.entity.ts` (three properties)
   and `quote-request-event.entity.ts` (two types). Then `composer:generate`,
   `manifests:generate` and `pnpm install --lockfile-only`.
-- [ ] T011 [P] [PA] `QR/src/backend/merge/organization-merge-participant.ts` reassigns
+- [x] T011 [P] [PA] `QR/src/backend/merge/organization-merge-participant.ts` reassigns
   `payer_organization_id` (FR-015), with a co-located test.
-- [ ] T012 [P] [PA] `QR/src/backend/services/quote-request-read-port.ts`: record fields, with a
+  - The participant is `commands/quote-request-merge-reassign.command.ts` (a third `records`
+    target, sharing the batch budget), plus the manifest's `merge.participates.references` entry.
+    Test: `quote-request-merge-reassign.command.test.ts`; the integration twin
+    `organization-merge-participant.test.ts` now seeds payer = loser.
+- [x] T012 [P] [PA] `QR/src/backend/services/quote-request-read-port.ts`: record fields, with a
   test.
+  - `QuoteRequestRecord` gains the required `payerOrganizationId`, `payerFixedAt`, `currency`
+    (moved here from T005 so the contract and its only producer land together). Pulled forward
+    from T022: both create paths write `currency`. Pulled forward from T036: the history
+    projection's `parties-*` cases (the event union became non-exhaustive).
 
 **Verification**:
 - `pnpm --filter backend exec vitest run test/integration/quote_requests/parties-migration.test.ts`;

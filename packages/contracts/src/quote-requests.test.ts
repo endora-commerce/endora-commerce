@@ -1317,6 +1317,15 @@ describe('194 — quote request parties (contracts/admin-api.md §1–§6, §10)
     expect(quoteRequestHistoryEntryKindSchema.parse('parties_filled')).toBe('parties_filled');
   });
 
+  it('the read-port record carries the payer, when it was fixed, and the currency (required)', () => {
+    const record = {
+      payerOrganizationId: null,
+      payerFixedAt: null,
+      currency: 'PLN',
+    } satisfies Pick<QuoteRequestRecord, 'payerOrganizationId' | 'payerFixedAt' | 'currency'>;
+    expect(record.currency).toBe('PLN');
+  });
+
   it('declares the five minted error codes', () => {
     for (const code of [
       'RFQ_PAYER_REQUIRED',

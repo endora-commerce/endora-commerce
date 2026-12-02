@@ -30,13 +30,15 @@ describe('Organization merge — the quote_requests participants', () => {
   const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>
     h.em().fork().getConnection().execute(statement, params) as Promise<T>;
 
-  async function quoteRequest(organizationId: string): Promise<string> {
+  async function quoteRequest(organizationId: string, payerOrganizationId: string | null = null): Promise<string> {
     const id = randomUUID();
-    const [channel] = await sql<Array<{ id: string }>>(`select "id" from "sales_channels" order by "created_at" limit 1`);
+    const [channel] = await sql<Array<{ id: string; default_currency: string }>>(
+      `select "id", "default_currency" from "sales_channels" order by "created_at" limit 1`,
+    );
     await sql(
-      `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","submitted_at","sales_channel_id","created_at","updated_at")
-       values (?, ?, ?, ?, 'Pending', now(), ?, now(), now())`,
-      [id, `QR-MRG-${id.slice(0, 8)}`, organizationId, randomUUID(), channel!.id],
+      `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","submitted_at","sales_channel_id","currency","payer_organization_id","created_at","updated_at")
+       values (?, ?, ?, ?, 'Pending', now(), ?, ?, ?, now(), now())`,
+      [id, `QR-MRG-${id.slice(0, 8)}`, organizationId, randomUUID(), channel!.id, channel!.default_currency, payerOrganizationId],
     );
     return id;
   }
@@ -82,13 +84,21 @@ describe('Organization merge — the quote_requests participants', () => {
         await quoteRequest(loserId);
         await notification(loserId, a);
         await quoteRequest(survivorId);
+        // `specs/194-quote-request-parties/` (FR-015) — a quote the loser pays for,
+        // bought by the loser or by another Organization.
+        await quoteRequest(loserId, loserId);
+        await quoteRequest(survivorId, loserId);
       },
       snapshot: async ({ survivorId, loserId }) => ({
-        requests: await sql(`select "id","organization_id" from "quote_requests" where "organization_id" in (?, ?) order by "id"`, [survivorId, loserId]),
+        requests: await sql(
+          `select "id","organization_id","payer_organization_id" from "quote_requests" where "organization_id" in (?, ?) or "payer_organization_id" in (?, ?) order by "id"`,
+          [survivorId, loserId, survivorId, loserId],
+        ),
         notifications: await sql(`select "id","organization_id" from "quote_request_notifications" where "organization_id" in (?, ?) order by "id"`, [survivorId, loserId]),
       }),
     });
-    expect(outcome.moved).toBe(3);
+    // Branch: three quotes; notifications: one; payer: two.
+    expect(outcome.moved).toBe(6);
   });
 
   it('bumps the version of each quote request it re-points, so a write with the pre-merge If-Match is refused (#2111)', async () => {

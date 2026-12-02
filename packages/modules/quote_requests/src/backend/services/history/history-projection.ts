@@ -255,6 +255,12 @@ function singleKind(event: HistoryEventInput): QuoteRequestHistoryEntryKind {
       return 'custom_field_carry_skipped';
     case 'shared':
       return 'shared';
+    // `specs/194-quote-request-parties/` — the admin history's entries; what
+    // they show is T036's.
+    case 'parties-changed':
+      return 'parties_changed';
+    case 'parties-filled':
+      return 'parties_filled';
   }
 }
 

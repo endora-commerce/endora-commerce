@@ -835,6 +835,9 @@ export const manifest = defineModuleManifest({
         references: [
           { entity: 'QuoteRequest', property: 'organizationId', disposition: 're_point' },
           { entity: 'QuoteRequestNotification', property: 'organizationId', disposition: 're_point' },
+          // `specs/194-quote-request-parties/` (FR-015) — the payer follows the
+          // survivor as the branch does.
+          { entity: 'QuoteRequest', property: 'payerOrganizationId', disposition: 're_point' },
         ],
       },
     ],

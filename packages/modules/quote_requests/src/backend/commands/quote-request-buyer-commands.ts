@@ -18,6 +18,7 @@ import {
 import type { EventBase } from '@endora-commerce/platform/events';
 import { QuoteRequest, type QuoteRequestStatus } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
+import { channelCurrency } from '../services/line-currency.js';
 import type { QuoteRequestEventType } from '../entities/quote-request-event.entity.js';
 
 /** A history entry's payload, as `RfqEventService.append` takes it. */
@@ -233,6 +234,10 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         organizationId: customer.organizationId,
         customerAccountId: customer.customerAccountId,
         salesChannelId: input.salesChannelId,
+        // `specs/194-quote-request-parties/` (FR-020, data-model I-1) — the
+        // document currency is the lines' own: the raised-on channel's for a
+        // new request, the source request's for a resubmit.
+        currency: input.lines[0]?.lineCurrency ?? (await channelCurrency(em, input.salesChannelId)),
         status: 'Pending' satisfies QuoteRequestStatus,
         headerNote: input.headerNote,
         submittedAt: new Date(),

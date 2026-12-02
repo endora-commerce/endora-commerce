@@ -151,6 +151,7 @@ function seedQuote(em: FakeEm, extra: Partial<QuoteRequest> = {}): QuoteRequest 
     businessId: 'QR-001824',
     organizationId: ORG,
     customerAccountId: randomUUID(),
+    currency: 'PLN',
     salesChannelId: null,
     status: 'Pending',
     version: 3,

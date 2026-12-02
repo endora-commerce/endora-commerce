@@ -758,6 +758,10 @@ export function makeCreateOnBehalfCommand(
       const defaultValidityDays =
         body.expiresInDays === undefined ? ((await deps.resolveDefaultValidityDays?.()) ?? 0) : 0;
 
+      // Issue #303 — decided here, once: the raised-on channel's currency. It is
+      // the quote's document currency (`specs/194-quote-request-parties/`
+      // FR-020) and every line's.
+      const lineCurrency = await channelCurrency(em, channelId);
       const businessId = await deps.rfqService.generateBusinessId(em);
       const rfq = em.create(QuoteRequest, {
         id: quoteRequestId,
@@ -767,6 +771,7 @@ export function makeCreateOnBehalfCommand(
         // The channel checked above — the honest answer for "where was this
         // raised", not a channel this module picked.
         salesChannelId: channelId,
+        currency: lineCurrency,
         createdByAdminUserId: operator.adminUserId,
         assignedAdminUserId: operator.adminUserId,
         status: 'Created from admin' satisfies QuoteRequestStatus,
@@ -797,8 +802,6 @@ export function makeCreateOnBehalfCommand(
       });
       const groupIds = await writeLineGroups(em, rfq.id, [], plan);
       const items: QuoteRequestItem[] = [];
-      // Issue #303 — decided here, once: the raised-on channel's currency.
-      const lineCurrency = await channelCurrency(em, rfq.salesChannelId);
       // Feature 163 (FR-017 d, N2) — an operator's lines are named at the
       // request channel's default language.
       const lineNames = await deps.rfqService.lineNames([...productById.values()], rfq.salesChannelId ?? null, null);
