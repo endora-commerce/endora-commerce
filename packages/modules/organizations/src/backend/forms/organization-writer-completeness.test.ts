@@ -398,6 +398,8 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization.join_request.expire': 'The join request’s state.',
   'organization.join_request.erase_texts': 'The join request’s free texts (191 R-19).',
   'organization.merge.resume': 'The merge record’s state and its failed step; nothing on either Organization changes (192 FR-008).',
+  'organization.moderation.record_evaluation':
+    'A moderation evaluation row, another entity; the approval it may apply is its child `organization.approved`, ledgered above (188).',
   'organization_invitation.create': 'An invitation row, another entity.',
   'organization_invitation.revoke': 'An invitation row, another entity.',
   'organization_role.create': 'An Organization role definition, another entity.',

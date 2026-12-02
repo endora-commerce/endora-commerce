@@ -114,11 +114,14 @@ const SUBJECTS: readonly Subject[] = [
     // correction (`change-organization-tax-id`), targeting the details route.
     // `specs/192-organization-merge/` FR-082 added the merge flow and the
     // merges list (`merge-organizations`, `open-record-merges`).
+    // `specs/188-policy-points/` WP-B added the moderation queue
+    // (`open-moderation-queue`, the static route `/organizations/moderation`).
     actions: [
       'change-organization-tax-id',
       'convert-personal-organization',
       'merge-organizations',
       'new-organization',
+      'open-moderation-queue',
       // `specs/191-membership-join-requests/` WP-6 — the operator's join-request queue.
       'open-organization-join-requests',
       'open-organizations',

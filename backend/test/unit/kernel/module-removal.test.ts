@@ -1024,7 +1024,8 @@ describe('T055 — the remaining module set still composes', () => {
     const surviving = MODULES.filter((entry) => entry.id !== removed);
     // `specs/193-admin-form-extensions/` WP-E1 — `organizations` registers its field set's writers.
     const forms = generatedListForms(surviving.map((entry) => entry.id));
-    // `specs/188-policy-points/` — `organizations` binds its policy points (191: `organizations.registrationConflict`).
+    // `specs/188-policy-points/` — `organizations` binds its two policy points: `organizations.moderation` (WP-B) and
+    // `organizations.registrationConflict` (`specs/191-membership-join-requests/`).
     const policies = generatedListPolicies(surviving.map((entry) => entry.id));
     return composeModules(
       surviving,
@@ -1056,7 +1057,8 @@ describe('T055 — the remaining module set still composes', () => {
     const hooks = generatedListCommandHooks();
     const surviving = MODULES.filter((entry) => entry.id !== SUBJECT);
     const forms = generatedListForms(surviving.map((entry) => entry.id));
-    // `specs/188-policy-points/` — `organizations` binds its policy points (191: `organizations.registrationConflict`).
+    // `specs/188-policy-points/` — `organizations` binds its two policy points: `organizations.moderation` (WP-B) and
+    // `organizations.registrationConflict` (`specs/191-membership-join-requests/`).
     const policies = generatedListPolicies(surviving.map((entry) => entry.id));
     composeModules(
       surviving,

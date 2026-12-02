@@ -17,6 +17,12 @@ import {
   type ModerationStatusChange,
 } from '../services/organization-moderation-service.js';
 import { makeApproveOrganizationCommand } from './approve-organization.command.js';
+import { ORGANIZATION_POLICY_POINTS } from '@endora-commerce/contracts';
+import { evaluatePolicyPointForTest } from '@endora-commerce/test-kit/policies';
+import {
+  moderationDefaultRule,
+  validateModerationDecision,
+} from '../services/organization-moderation-policy.js';
 
 /**
  * `organization.approved` (`specs/186-aggregate-ports/` T021/T026). The
@@ -44,6 +50,9 @@ function organization(status: OrganizationStatus): Organization {
     rejectedAt: null,
     rejectedReason: null,
     deletedAt: null,
+    isPersonal: false,
+    taxId: 'PL5260001246',
+    registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
   } as unknown as Organization;
 }
 
@@ -57,6 +66,7 @@ interface HarnessOptions {
 
 function harness(options: HarnessOptions = {}) {
   const org = organization(options.status ?? 'pending_verification');
+  let flushedStatus = org.status;
   const committed: Array<Record<string, unknown>> = [];
   let pending: Array<Record<string, unknown>> = [];
   const outOfTransaction: Array<Record<string, unknown>> = [];
@@ -65,8 +75,15 @@ function harness(options: HarnessOptions = {}) {
       if (where.organizationId === ORG) return { id: ADMIN_ROLE };
       return where.id === ORG ? org : null;
     },
+    // `organization.moderation.record_evaluation`'s row (188).
+    create: (_entity: unknown, data: Record<string, unknown>) => ({ id: '00000000-0000-4000-8000-000000186104', ...data }),
+    persist: () => undefined,
     async flush() {
       if (options.lockFailure) throw new OptimisticLockError('the row moved');
+      // The version moves only when the Organization row changed, as MikroORM's
+      // does: a flush of the moderation record alone leaves it (188).
+      if (org.status === flushedStatus) return;
+      flushedStatus = org.status;
       org.version += 1;
     },
     async transactional<T>(cb: (em: EntityManager) => Promise<T>): Promise<T> {
@@ -120,7 +137,20 @@ function harness(options: HarnessOptions = {}) {
     bus,
     mailer,
     accounts,
-    async () => 'auto',
+    // `specs/188-policy-points/` — the moderation policy with no contributed
+    // rule: its default rule reads the setting, here `auto`.
+    {
+      policy: () => ({
+        pointId: ORGANIZATION_POLICY_POINTS.moderation.id,
+        evaluate: (input) =>
+          evaluatePolicyPointForTest(
+            ORGANIZATION_POLICY_POINTS.moderation,
+            { default: moderationDefaultRule(async () => 'auto'), validate: validateModerationDecision },
+            input,
+          ),
+      }),
+      registrationChannelIds: async () => [],
+    },
   );
   // The module's notice subscriber (`specs/186-aggregate-ports/` research R-16.4).
   events.on('organization.status_changed.v1', (payload) =>
@@ -255,12 +285,21 @@ describe('organization.approved (186 T026)', () => {
     expect(h.emitted).toEqual([expect.objectContaining({ newStatus: 'active', notifyCustomer: true })]);
   });
 
-  it('approves a newly registered Organization in auto mode as the system, with no ambient scope', async () => {
+  it('approves a newly registered Organization in auto mode as the system, as a child of the moderation record (188)', async () => {
     const h = harness();
-    await h.service.handleNewlyRegistered(ORG);
+    await asSystem(() => h.service.evaluateModeration(ORG, 'registered'));
     expect(h.org.status).toBe('active');
-    expect(h.committed).toEqual([
-      expect.objectContaining({ action: 'organization.approved', actorAdminUserId: null }),
-    ]);
+    expect(h.committed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'organization.approved',
+          actorAdminUserId: null,
+          stateAfter: expect.objectContaining({ source: 'organizations.moderation' }),
+        }),
+        expect.objectContaining({ action: 'organization.moderation.record_evaluation', actorAdminUserId: null }),
+      ]),
+    );
+    expect(h.committed).toHaveLength(2);
+    expect(h.sent).toEqual(['buyer@example.test']);
   });
 });

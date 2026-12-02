@@ -250,6 +250,8 @@ export * from './policy-points.js';
 export * from './entity-extensions.js';
 export * from './organization-hooks.js';
 export * from './organization-join-requests.js';
+// `specs/188-policy-points/` WP-B — the first commutative point, `organizations.moderation`, and its admin reads.
+export * from './organizations.moderation-policy.js';
 export * from './organization-form.js';
 export * from './project-form.js';
 // `specs/186-aggregate-ports/` — the options and the custom-field merge every aggregate write port shares.

@@ -348,7 +348,8 @@ describe('organization.approved|rejected|blocked|unblocked — audit state (D-28
       { run: (command) => withSystemScopeActingFor(ADMIN, 'organizations unit test: moderation', () => bus.run(command)) },
       { send: async () => ({ messageId: 'm' }) } as never,
       { listByOrganization: async () => [] } as never,
-      async () => 'manual',
+      // No moderation policy: this test drives the transitions, not the reactor.
+      undefined,
     );
     return { service, audits };
   }

@@ -2,6 +2,7 @@ import {
   ORGANIZATION_FIELD_SET,
   ORGANIZATION_FORMS,
   ORGANIZATION_HOOKABLE_ACTIONS,
+  ORGANIZATION_POLICY_POINTS,
   REGISTRATION_CONFLICT_POLICY_POINT,
   defineModuleManifest,
   defineModuleSettingsManifest,
@@ -74,9 +75,12 @@ const settings = defineModuleSettingsManifest({
   settings: [
     {
       code: ORGANIZATIONS_SETTING_CODES.MODERATION_MODE,
-      name: 'Moderation mode for new Organizations',
+      name: 'Moderation default rule for new Organizations',
+      // `specs/188-policy-points/` FR-043 — the setting is the default rule of
+      // the `organizations.moderation` policy: contributed rules are evaluated
+      // beside it, and any hold wins, so `manual` never approves (D-295 item 6).
       description:
-        'Whether newly registered Organizations enter pending_verification (manual moderation) or active (auto-activation). One of: manual | auto.',
+        'The default rule of the moderation policy: auto approves a newly registered Organization, manual holds it in pending_verification. Rules a deployment contributes are evaluated beside it, and any hold wins. One of: manual | auto.',
       groupCode: 'organizations',
       valueType: 'string',
       defaultValue: 'manual',
@@ -695,6 +699,20 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openOrganizations.keywords',
       weight: 220,
     },
+    // `specs/188-policy-points/` FR-042 (Principle XVI) — the moderation queue:
+    // the list filtered to pending, which says why each Organization waits,
+    // under the code the list enforces.
+    {
+      id: 'open-moderation-queue',
+      labelKey: 'actions.openModerationQueue.label',
+      descriptionKey: 'actions.openModerationQueue.description',
+      icon: 'Building2',
+      targetRoute: '/organizations/moderation',
+      requiredPermission: 'customers:read',
+      keywords: ['moderation', 'pending', 'verification', 'approve', 'queue'],
+      keywordsKey: 'actions.openModerationQueue.keywords',
+      weight: 215,
+    },
     // `specs/191-membership-join-requests/` (`contracts/admin-api.md` §3,
     // Principle XVI) — the operator's join-request queue, under the code its
     // route and its list enforce.
@@ -1159,17 +1177,27 @@ export const manifest = defineModuleManifest({
   // registration origin creates the account and its personal Organization as
   // children, and sets the flag only there.
   buyerSelfServiceActions: ['organization.register', 'organization.join_request.create'],
-  /**
-   * `specs/191-membership-join-requests/` research R-9
-   * (`contracts/registration-conflict-policy.md`) — what a registration on a tax
-   * ID that already exists does, `chain`: the setting
-   * `organizations.registration.conflict_policy` is the default, a deployment
-   * refines it. Bound in `backend/index.ts` with `ctx.policyPoint`.
-   */
-  policyPoints: [toPolicyPointDeclaration(REGISTRATION_CONFLICT_POLICY_POINT)],
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
   // Commands that write the organization set and are never hookable (D-300.27).
   ruleCheckActions: ['organization.merge.finalize', 'organization.personal.provision', 'organization.update'],
+  /**
+   * The module's two policy points, both bound in `backend/index.ts` with
+   * `ctx.policyPoint`:
+   *
+   * - `specs/188-policy-points/` WP-B (FR-030) — the organization moderation
+   *   policy, `commutative`: the moderation setting is the default rule, a
+   *   deployment (or a package it grants) contributes rules beside it, any hold
+   *   wins and nothing rejects.
+   * - `specs/191-membership-join-requests/` research R-9
+   *   (`contracts/registration-conflict-policy.md`) — what a registration on a
+   *   tax ID that already exists does, `chain`: the setting
+   *   `organizations.registration.conflict_policy` is the default, a deployment
+   *   refines it.
+   */
+  policyPoints: [
+    toPolicyPointDeclaration(ORGANIZATION_POLICY_POINTS.moderation),
+    toPolicyPointDeclaration(REGISTRATION_CONFLICT_POLICY_POINT),
+  ],
   /**
    * `specs/193-admin-form-extensions/` WP-E1 (FR-001, FR-080) — the first
    * adopter. The organization field set, whose writers the backend registers
@@ -1218,6 +1246,8 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationDeliveryMethodLink', property: 'organizationId', disposition: 'survivor_wins' },
           { entity: 'OrganizationWarehouseLink', property: 'organizationId', disposition: 'survivor_wins' },
           { entity: 'OrganizationTaxIdValidation', property: 'organizationId', disposition: 'kept' },
+          // `specs/188-policy-points/` — why the loser was approved or held stays its own history.
+          { entity: 'OrganizationModerationEvaluation', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
           // `specs/191-membership-join-requests/` — an approval keeps where it placed the person.

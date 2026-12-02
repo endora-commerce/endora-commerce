@@ -354,6 +354,7 @@ import { Migration20261110T173752OrganizationsTaxIdWriteLock } from '@endora-com
 import { Migration20261110T183238OrganizationsTaxIdNormalise } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261117T033143OrganizationsCustomerGroupColumn } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261125T082019OrganizationsMergePointer } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261130T221738OrganizationsModerationEvaluations } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T090839OrganizationsJoinRequests } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from '@endora-commerce/mod-organizations/migrations';
 
@@ -822,6 +823,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('organizations', Migration20261110T183238OrganizationsTaxIdNormalise),
   migration('organizations', Migration20261117T033143OrganizationsCustomerGroupColumn),
   migration('organizations', Migration20261125T082019OrganizationsMergePointer),
+  migration('organizations', Migration20261130T221738OrganizationsModerationEvaluations),
   migration('organizations', Migration20261201T090839OrganizationsJoinRequests),
   migration('organizations', Migration20261201T154728OrganizationsJoinRequestDeciderKindLength),
 

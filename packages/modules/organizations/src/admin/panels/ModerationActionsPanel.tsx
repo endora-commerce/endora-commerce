@@ -5,6 +5,7 @@ import { ModalDialog, OrganizationStatusBadge, ImmediateBadge } from '@endora-co
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { TriangleAlert } from 'lucide-react';
 import { showRegistryDivergenceNotice } from './vat-validation-view.js';
+import { ModerationEvaluations } from './ModerationEvaluations.js';
 
 export interface ModerationActionsPanelProps {
   organizationId: string;
@@ -181,6 +182,10 @@ export function ModerationActionsPanel(props: ModerationActionsPanelProps): Reac
           </AlertDescription>
         </Alert>
       ) : null}
+
+      {/* `specs/188-policy-points/` FR-040 — why a pending Organization waits, and what the
+          moderation policy decided before. */}
+      {props.status === 'pending_verification' ? <ModerationEvaluations organizationId={props.organizationId} /> : null}
 
       {props.status === 'blocked' && props.blockedReason ? (
         <p className="text-sm text-muted-foreground">

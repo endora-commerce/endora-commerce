@@ -80,6 +80,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `convert-personal-organization` | `/organizations/convert-to-company` | `organizations:convert-to-company` |
 | `merge-organizations` | `/organizations/merge` | `organizations:merge` |
 | `new-organization` | `/organizations/new` | `customers:manage` |
+| `open-moderation-queue` | `/organizations/moderation` | `customers:read` |
 | `open-organization-join-requests` | `/organizations/join-requests` | `organizations:read-join-requests` |
 | `open-organizations` | `/organizations` | `customers:read` |
 | `open-record-merges` | `/organizations/merges` | `organizations:merge` |
@@ -95,7 +96,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `organizations.join_requests.decided_by` | Join requests — who decides | `string` |
 | `organizations.join_requests.expiry_days` | Join requests — days until a request expires | `number` |
 | `organizations.join_requests.time_zone` | Join requests — time zone of the daily limit | `string` |
-| `organizations.moderation.mode` | Moderation mode for new Organizations | `string` |
+| `organizations.moderation.mode` | Moderation default rule for new Organizations | `string` |
 | `organizations.notifications.new_registration_recipients` | New Organization registration — email recipients | `json` |
 | `organizations.registration.conflict_policy` | Registration — a tax ID that already exists | `string` |
 | `organizations.registration.gus_credentials` | Registration — GUS REGON credentials | `credential_ref` |

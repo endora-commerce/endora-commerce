@@ -5586,6 +5586,15 @@
         }
       }
     },
+    "/api/v1/admin/organizations/{id}/moderation-evaluations": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/{id}/parent": {
       "post": {
         "responses": {

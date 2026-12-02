@@ -9,6 +9,7 @@ import {
 import type { VatValidator, VatValidationResult } from './vat-validator-port.js';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import type { OrganizationEventBus } from './registration-service.js';
 
 /**
  * Owns the tax-ID validation flow (feature 026 US7).
@@ -54,6 +55,13 @@ export interface OrganizationTaxIdValidationServiceDeps {
   mfPl?: VatValidator;
   /** Feature 054 — audits the validation write co-transactionally when provided. */
   auditLog?: AuditPort;
+  /**
+   * `specs/188-policy-points/` FR-036 — where
+   * `organization.tax_id_validation.resolved.v1` goes when a pending
+   * Organization's `deferred` lookup resolves, so the moderation policy is
+   * evaluated again. Absent, nothing is emitted.
+   */
+  events?: Pick<OrganizationEventBus, 'emit'>;
 }
 
 export class OrganizationTaxIdValidationService {
@@ -90,6 +98,9 @@ export class OrganizationTaxIdValidationService {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'This organization has no tax ID.');
     }
 
+    // `specs/188-policy-points/` R-16 — the outcome before this attempt, read
+    // before the summary below overwrites it.
+    const previousOutcome = org.vatValidationOutcome ?? null;
     const providerKind = this.pickProvider(taxId, input.providerHint ?? 'auto');
     const result: VatValidationResult = await this.runProvider(providerKind, taxId);
 
@@ -130,6 +141,23 @@ export class OrganizationTaxIdValidationService {
       });
     }
     await em.flush();
+    // `specs/188-policy-points/` FR-036, research R-16 — a deferred lookup of a
+    // pending Organization resolved: the moderation policy is evaluated again
+    // by this module's subscriber. After the flush, so it never announces an
+    // outcome that was not stored; ids and codes only.
+    if (
+      this.deps.events &&
+      previousOutcome === 'deferred' &&
+      result.outcome !== 'deferred' &&
+      org.status === 'pending_verification'
+    ) {
+      this.deps.events.emit('organization.tax_id_validation.resolved.v1', {
+        eventId: crypto.randomUUID(),
+        occurredAt: new Date().toISOString(),
+        organizationId: org.id,
+        outcome: result.outcome,
+      });
+    }
     if (input.applyAutoFill && result.outcome === 'validated' && result.legalName) {
       appliedOrg = {
         id: org.id,

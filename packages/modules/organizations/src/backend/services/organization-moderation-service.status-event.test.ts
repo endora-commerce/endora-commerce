@@ -59,7 +59,8 @@ function harness(status: OrganizationStatus): {
     { run: (command) => withSystemScope('organizations unit test: status event', () => bus.run(command)) },
     { async send() { return { status: 'sent' }; } } as unknown as EmailMailerPort,
     { async listByOrganization() { return []; } } as unknown as CustomerAccountReadPort,
-    async () => 'manual',
+    // No moderation policy: this test drives the transitions, not the reactor.
+    undefined,
   );
   return { service, emitted };
 }

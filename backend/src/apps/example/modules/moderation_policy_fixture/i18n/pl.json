@@ -1,0 +1,6 @@
+{
+  "organizations.moderation.reason.no_objection": "Przykładowe reguły nie mają zastrzeżeń",
+  "organizations.moderation.reason.registry_validated": "Rejestr firm potwierdził NIP",
+  "organizations.moderation.reason.registry_not_validated": "Rejestr firm nie potwierdził NIP",
+  "organizations.moderation.reason.domain_listed": "Domena e-mail jest na liście do sprawdzenia"
+}

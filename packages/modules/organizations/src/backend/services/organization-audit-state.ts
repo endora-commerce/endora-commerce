@@ -117,6 +117,15 @@ export const ORGANIZATION_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'roleMapSize',
   'taxIdTaken',
   'state',
+  // `specs/188-policy-points/` `data-model.md` §7 — `organization.moderation.record_evaluation`:
+  // the evaluation row's id, the trigger and verdict codes, and the reasons,
+  // failed and skipped participants as `<module>:<participant>[:<code>]`.
+  'evaluationId',
+  'trigger',
+  'verdict',
+  'reasonCodes',
+  'failedParticipants',
+  'skippedParticipants',
 ]);
 
 /**

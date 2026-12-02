@@ -183,7 +183,8 @@ function compose(
   // `specs/193-admin-form-extensions/` WP-E1, WP-P1 — `organizations` and `catalog` register their field sets' writers,
   // which a root with no form registry refuses; sealed against the composed module's declarations.
   const forms = generatedListForms([moduleId]);
-  // `specs/188-policy-points/` — `organizations` binds its policy points (191: `organizations.registrationConflict`).
+  // `specs/188-policy-points/` — `organizations` binds its two policy points: `organizations.moderation` (WP-B) and
+  // `organizations.registrationConflict` (`specs/191-membership-join-requests/`).
   const policies = generatedListPolicies([moduleId]);
   // `specs/191-membership-join-requests/` WP-4 — `organizations` registers the
   // join requests' notices as `afterCommit` hooks on its own actions.

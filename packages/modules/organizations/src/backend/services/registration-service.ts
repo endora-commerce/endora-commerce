@@ -9,6 +9,7 @@ import {
   type CustomFieldValuePort,
   type OrganizationConvertedToCompanyEvent,
   type OrganizationTaxIdChangedEvent,
+  type OrganizationTaxIdValidationResolvedEvent,
   type CustomerAccountMemberCommandPort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
@@ -75,6 +76,11 @@ export interface OrganizationEvents extends Record<string, EventBase> {
    * same-value no-op. Carries no tax ID. No subscriber in core.
    */
   'organization.tax_id_changed.v1': EventBase & OrganizationTaxIdChangedEvent;
+  /**
+   * `specs/188-policy-points/` FR-036 — a pending Organization's `deferred`
+   * registry lookup resolved; the moderation policy is evaluated again.
+   */
+  'organization.tax_id_validation.resolved.v1': EventBase & OrganizationTaxIdValidationResolvedEvent;
   /**
    * A CustomerAccount belonging to an Organization was created (self-service
    * registration, admin direct-create, or invitation accept). Consumed by the
