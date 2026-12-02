@@ -49,6 +49,7 @@ written here would be a second declaration of the same fact, and the two would d
 | Kind | Entries derived from | Tier | Direction |
 | --- | --- | --- | --- |
 | Port container name | the `Container name:` marker in `packages/contracts/src` and on a module's `./ports` subpath — the population `check:port-shape` derives | frozen | identity |
+| Interfaces a container binds | the interfaces whose marker names that container (one registration may implement several: `pricingService` binds six) | additive-only | write |
 | Port method | each method of an interface carrying that marker | stable | call |
 | Port record and input types | the types a port method's signature reaches | covered by the method's `call` comparison | — |
 | Hookable action id | the `HookableActionRef` constants exported from contracts (`action`, `objectType`; `phases`) | frozen (`action`, `objectType`); additive-only (`phases`) | identity / write |
@@ -120,7 +121,9 @@ A deprecated stable entry carries a `@deprecated` tag in exactly one of two form
   every use of a deprecated entry as a warning, which is what makes it visible a release ahead.
 
 Older `@deprecated` tags in `packages/contracts/src` written as *"Since issue #nnn"* predate this
-grammar and are not on a surface entry; leave them until their own removal.
+grammar. One that is **not** on a surface entry may stay until its own removal; one that is — a
+port method, a port, a hookable ref — is refused (`deprecation-unparseable`) and is rewritten in
+the grammar, naming the next release (the first parseable marker is the one that counts).
 
 ## Sanctioned breaks (ruling D-293.7)
 
@@ -141,15 +144,13 @@ fails, an entry matching no break fails, and an entry whose base release has shi
 the **next release pull request** — not by whichever unrelated pull request happens to be first
 after the tag. **There is no other escape** — no flag, no environment variable, no label.
 
-## What enforces it, and what does not yet
+## What enforces it
 
-- **Today**: `check:port-shape` holds the `Container name:` marker and refuses optional methods;
-  the rest of this document is held by review.
-- **Specified, not yet built**: the comparison inside `check:release-intent --since` — the surface at
-  `HEAD` against the previous `v*` release tag, run in the `release-changeset` job, with the
-  deprecation-release rule, the grammar and the sanctioned-break ledger above, and an exit 2 when the
-  base cannot be resolved or a population is empty. Its contract is
-  `specs/186-aggregate-ports/contracts/release-intent-contract-surface.md` (tasks T034–T043). When it
-  lands it gets its row in `check-inventory.md`, and this section shrinks to a pointer to that row.
-  Until then, a deprecation written in the grammar above is still the rule — the check will read the
-  markers the release before it shipped.
+`check:release-intent --since` (its row in `check-inventory.md`): the surface at `HEAD` against
+the highest `v*` release tag reachable from it — run in the `release-changeset` job — with the
+deprecation-release rule, the grammar and the sanctioned-break ledger above, derived for the rows
+`specs/186-aggregate-ports/` owns (ports, their interfaces and methods, hookable action ids, their
+phases, hook and outbox data, the 186 manifest fields, the extensible host table). A sibling
+feature's rows are the rule and not yet an instrument until it adds their derivation to
+`backend/scripts/lib/contract-surface.ts`. `check:port-shape` holds the `Container name:` marker,
+refuses optional methods, and holds every custom-field host to its aggregate port.
