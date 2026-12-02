@@ -3,6 +3,8 @@ import {
   applyFieldMoves,
   type FormLayoutMove,
   type EffectiveField,
+  type EffectiveFieldRule,
+  type EffectiveFieldSetRules,
   type EffectiveFormsResponse,
   type EffectiveMember,
   type EffectiveSlotOverride,
@@ -343,5 +345,48 @@ export function computeEffectiveForms(
       ...(slotPermissions.length === 0 ? {} : { slotPermissions }),
     });
   }
-  return { forms };
+  const fieldSets = fieldSetRules(sealed, isPresent);
+  return { forms, ...(fieldSets.length === 0 ? {} : { fieldSets }) };
+}
+
+/**
+ * The server-enforced kinds per field set (issue #2115, D-300.90,
+ * `field-overrides.md` §2), for a surface that edits a set's core keys without
+ * being a declared form. A set is served while its owner is present — no form
+ * need be — and lists each core key on which a server kind is in force, with
+ * the values `formFields` serves for the same key. The operator layer sets no
+ * server kind (D-300.6), so it is not read; slot keys carry no rule here.
+ * Sets in id order, keys in code-point order; an empty set has no entry.
+ */
+function fieldSetRules(sealed: SealedForms, isPresent: (moduleId: string) => boolean): EffectiveFieldSetRules[] {
+  const out: EffectiveFieldSetRules[] = [];
+  for (const set of [...sealed.fieldSets.values()].sort((a, b) => byCodePoint(a.id, b.id))) {
+    if (!isPresent(set.ownerModuleId)) continue;
+    const keys = [...new Set([...set.rules.keys(), ...set.ownerWritePermissions.keys()])]
+      .filter((key) => set.field(key) !== undefined)
+      .sort(byCodePoint);
+    const present = set.overrides.filter((sealedOverride) => isPresent(sealedOverride.moduleId));
+    const fields: EffectiveFieldRule[] = [];
+    for (const key of keys) {
+      const rule = effectiveValidation(set, key, isPresent);
+      if (rule.validation === undefined && rule.requiredWhen === undefined && rule.writePermission === undefined) continue;
+      const by = new Map<string, { origin: SealedOverride['origin']; kinds: Set<FieldOverrideKind> }>();
+      for (const sealedOverride of present.filter((s) => s.fieldKey === key)) {
+        const kinds = sealedOverride.kinds.filter((kind) => SERVER_KINDS.has(kind));
+        if (kinds.length === 0) continue;
+        const entry = by.get(sealedOverride.moduleId) ?? { origin: sealedOverride.origin, kinds: new Set<FieldOverrideKind>() };
+        for (const kind of kinds) entry.kinds.add(kind);
+        by.set(sealedOverride.moduleId, entry);
+      }
+      fields.push({
+        key,
+        ...rule,
+        overriddenBy: [...by]
+          .sort(([a], [b]) => byCodePoint(a, b))
+          .map(([module, entry]) => ({ module, origin: entry.origin, kinds: [...entry.kinds].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)) })),
+      });
+    }
+    if (fields.length > 0) out.push({ id: set.id, fields });
+  }
+  return out;
 }

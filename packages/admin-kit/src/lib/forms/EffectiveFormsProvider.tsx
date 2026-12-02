@@ -24,7 +24,7 @@
  * projection, which fails closed, and not here.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { EffectiveFormsResponse } from '@endora-commerce/contracts';
+import type { EffectiveFieldRule, EffectiveFormsResponse } from '@endora-commerce/contracts';
 // `../api-client.js` and `../module-presence/…`, not the `./lib` barrel: see
 // the note in `module-presence/api.ts` — a `vi.mock` of the barrel cannot reach
 // a file the barrel itself exports, and this provider's seam is `initial`.
@@ -43,6 +43,11 @@ export interface EffectiveFormsContextValue {
   readonly status: EffectiveFormsStatus;
   /** The effective form, or `undefined` while unknown or when the server does not serve it. */
   formOf(formId: string): EffectiveForm | undefined;
+  /**
+   * A field set's server-enforced rules (issue #2115, D-300.90), or `undefined`
+   * while unknown, when its owner is off, or when no key of it has one.
+   */
+  fieldRulesOf(fieldSetId: string): readonly EffectiveFieldRule[] | undefined;
   /** Ask for the first fetch; a no-op once one was made. A declared form calls it on mount. */
   request(): void;
   /** Fetch again — after an operator-layout write. */
@@ -55,6 +60,7 @@ const EffectiveFormsContext = createContext<EffectiveFormsContextValue | null>(n
 const UNAVAILABLE: EffectiveFormsContextValue = {
   status: 'idle',
   formOf: () => undefined,
+  fieldRulesOf: () => undefined,
   request: () => undefined,
   refresh: () => Promise.resolve(),
 };
@@ -130,7 +136,8 @@ export function EffectiveFormsProvider({ initial, children }: EffectiveFormsProv
 
   const value = useMemo<EffectiveFormsContextValue>(() => {
     const byId = new Map((response?.forms ?? []).map((form) => [form.id, form]));
-    return { status, formOf: (formId) => byId.get(formId), request, refresh };
+    const rulesById = new Map((response?.fieldSets ?? []).map((set) => [set.id, set.fields]));
+    return { status, formOf: (formId) => byId.get(formId), fieldRulesOf: (fieldSetId) => rulesById.get(fieldSetId), request, refresh };
   }, [response, status, request, refresh]);
 
   return <EffectiveFormsContext.Provider value={value}>{children}</EffectiveFormsContext.Provider>;
@@ -149,4 +156,26 @@ export function useEffectiveForm(formId: string): { readonly form: EffectiveForm
     request();
   }, [request]);
   return { form: forms.formOf(formId), status: forms.status };
+}
+
+/**
+ * One field set's server-enforced rules (issue #2115, D-300.90,
+ * `field-overrides.md` §2), asking for the first fetch on mount, as
+ * {@link useEffectiveForm}. For a surface that edits a field set's core keys
+ * without being a declared form: it works out read-only from its own session
+ * permissions and checks `clientFieldViolations` over the keys it holds,
+ * evaluating a `requiredWhen` only when every leaf names one of them. While
+ * `rules` is `undefined` — unknown, owner off, no rule — it behaves as before:
+ * the server enforces every rule whatever the surface showed.
+ */
+export function useEffectiveFieldRules(fieldSetId: string): {
+  readonly rules: readonly EffectiveFieldRule[] | undefined;
+  readonly status: EffectiveFormsStatus;
+} {
+  const forms = useEffectiveForms();
+  const { request } = forms;
+  useEffect(() => {
+    request();
+  }, [request]);
+  return { rules: forms.fieldRulesOf(fieldSetId), status: forms.status };
 }

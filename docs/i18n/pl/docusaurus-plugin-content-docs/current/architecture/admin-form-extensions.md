@@ -72,7 +72,10 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
    startu, podając moduł, pole i sposób naprawy.
 3. `GET /api/v1/admin/effective-forms` zwraca wynik — każdy zadeklarowany formularz z jego
    nadpisaniami, przefiltrowany według tego, które moduły są włączone, z warstwą operatora na wierzchu.
-   Panel pobiera go raz, obok obecności modułów, i nigdy nie dołącza własnej kopii.
+   Obok formularzy zwraca `fieldSets`: dla każdego zestawu pól, którego właściciel jest włączony,
+   walidację, `requiredWhen` i `writePermission` obowiązujące na każdym kluczu rdzenia, z tymi samymi
+   wartościami, które formularz niesie dla tego klucza. Panel pobiera go raz, obok obecności modułów,
+   i nigdy nie dołącza własnej kopii.
 4. Ekran gospodarza renderuje się przez admin-kit (`useDeclaredForm`, `DeclaredFormProvider`,
    `DeclaredFormSection`), który nakłada nadpisania, umieszcza pola slotów, oblicza warunki i przed
    wysłaniem sprawdza zaostrzone reguły.
@@ -82,6 +85,19 @@ Wciąż w toku, więc na tej stronie nie jako działające zachowanie:
    najpierw działa **kontrola reguł pól**, na wartościach, które polecenie zapisuje, a potem hook
    każdego modułu slotu zapisuje jego wartość. Jeden wpis audytu rejestruje zapis i wymienia
    zmienione pola slotów.
+
+Ekran może edytować niektóre klucze rdzenia zestawu pól, nie będąc zadeklarowanym formularzem.
+Takim ekranem jest okno członka organizacji: edytuje `email`, `firstName` i `lastName` zestawu
+`customer_account`. Taki ekran odczytuje reguły zestawu przez `useEffectiveFieldRules(fieldSetId)`
+z admin-kitu, który zwraca `{ rules, status }` z tego samego dostawcy co `useEffectiveForm`. Pole
+staje się tylko do odczytu, gdy jego `writePermission` to uprawnienie, którego zalogowanemu
+operatorowi brakuje, a przed wysłaniem ekran uruchamia `clientFieldViolations` na kluczach, które
+obsługuje. `requiredWhen` jest obliczany tylko wtedy, gdy każde pole czytane przez warunek jest
+jednym z tych kluczy; każdy inny warunek zostaje dla serwera. Do takiego ekranu docierają tylko
+rodzaje egzekwowane przez serwer. Etykiety, pomoc, pozycje, ukrywanie i nadpisania tylko do odczytu
+należą do formularzy. Dopóki `rules` ma wartość `undefined` (właściciel jest wyłączony albo nie
+ustawiono żadnej reguły), ekran działa tak jak wcześniej, a serwer nadal egzekwuje każdą regułę
+(`specs/193-admin-form-extensions/` D-300.90).
 
 ## Przykład roboczy {#the-worked-example}
 
