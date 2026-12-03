@@ -17,6 +17,10 @@ import { formatMoney } from '../../../../lib/i18n/money';
 import { rfqValidity, rfqValidityGate } from '../../../../lib/quote-requests/validity';
 import { RfqValidityMeta } from '../../../../components/rfq/RfqValidityMeta';
 import { RfqDetailActions } from '../../../../components/rfq/RfqDetailActions';
+import { RfqParties } from '../../../../components/rfq/RfqParties';
+import { convertQuoteToOrder } from '../../../../lib/quote-requests/convert-action';
+import { getSalesChannelAccess } from '../../../../lib/api/sales-channel';
+import { redirect } from 'next/navigation';
 import { lineAmountHalfUp } from '@endora-commerce/contracts';
 import { GroupedLineRows, quoteSectionTotals } from '../../../../components/line-groups/GroupedLineRows';
 import { describeRfqDiff } from '../../../../lib/quote-requests/describe-diff';
@@ -108,7 +112,8 @@ export default async function QuoteRequestDetailPage({
     validity,
   });
 
-  const currency = rfq.items[0]?.lineCurrency ?? 'PLN';
+  // `specs/194-quote-request-parties/` (FR-023) — the quote's own currency; an older reply's first line's.
+  const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
   // Quote prices are net; surface VAT + gross. `rfq.taxRate` is the flat rate
   // resolved server-side from the organization's VAT status + tax rules. The
   // section rule, for the whole quote: agreed prices on every line, else desired
@@ -154,7 +159,11 @@ export default async function QuoteRequestDetailPage({
           date that failed to load.
         */}
         <RfqValidityMeta expiresAt={rfq.expiresAt} now={now} locale={locale} />
+        {` · ${format(t('account.quoteRequest.currency'), { currency })}`}
       </p>
+
+      {/* `specs/194-quote-request-parties/` (FR-007) — who the quote is for, before what it holds. */}
+      <RfqParties parties={rfq.parties} locale={locale} />
 
       {sp.error ? (
         <p
@@ -437,14 +446,20 @@ async function convertAction(formData: FormData): Promise<void> {
   const rfqId = formData.get('rfqId') as string;
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
-  let checkoutUrl: string;
-  try {
-    ({ checkoutUrl } = await convertRfqToOrder(session, rfqId));
-  } catch (err) {
-    // Issue #745 — a code travels, never the API's sentence.
-    return await localeRedirect(`/quote-requests/${rfqId}?error=${QUOTE_REQUEST_ERRORS.failureCode(err, 'CONVERT_FAILED')}`);
-  }
-  return await localeRedirect(checkoutUrl);
+  // `specs/194-quote-request-parties/` T049 (FR-024) — an absolute checkout address is followed
+  // only when it is one of the buyer's storefronts' checkouts, rebuilt; see `convertQuoteToOrder`.
+  const { ctx } = await getServerContext();
+  return await convertQuoteToOrder(rfqId, {
+    convert: (id) => convertRfqToOrder(session, id),
+    storefrontAddresses: async () => {
+      const access = await getSalesChannelAccess({ ...ctx, viewerSession: session });
+      return access === null ? null : access.permittedChannels.map((channel) => channel.storefrontUrl);
+    },
+    ownAddresses: [process.env['NEXT_PUBLIC_SITE_URL']],
+    allowHttp: process.env['NODE_ENV'] !== 'production',
+    localeRedirect,
+    redirect: (url) => redirect(url),
+  });
 }
 
 async function resubmitAction(formData: FormData): Promise<void> {

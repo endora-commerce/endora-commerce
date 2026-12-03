@@ -961,6 +961,24 @@ export const account = defineMessages({
     'account.quoteRequest.error.VERSION_CONFLICT':
       'This quote request was changed in the meantime. Refresh the page and try again.',
     'account.quoteRequest.error.FAILED': 'Something went wrong with this quote request. Please try again.',
+    // `specs/194-quote-request-parties/` (FR-024, fallback B) — the convert refusals. The channel's
+    // name cannot travel in `?error=` (issue #745), so both channel sentences leave it out.
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
+      'This quote was prepared for another of our stores, which has no online shop to order it in. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
+      'This quote was prepared for a store that has no online shop to order it in. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
+      'This quote belongs to a branch, so a user of that branch or your sales representative turns it into an order.',
+    'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
+      'Your basket is ready, but we could not open the checkout for it. Open your basket from the store the quote was prepared for, or ask your sales representative.',
+    // `specs/194-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
+    'account.quoteRequest.parties.heading': 'Customer',
+    'account.quoteRequest.parties.payer': 'Payer',
+    'account.quoteRequest.parties.branch': 'Branch',
+    'account.quoteRequest.parties.branchAndPayer': 'Branch and payer',
+    'account.quoteRequest.parties.contact': 'Contact person',
+    'account.quoteRequest.parties.taxId': 'Tax ID {taxId}',
+    'account.quoteRequest.currency': 'Currency: {currency}',
     'account.order.error.ORDER_NOT_CANCELLABLE': 'This order can no longer be cancelled.',
     'account.order.error.ORDER_COMMENTS_CLOSED': 'Comments are closed for completed or cancelled orders.',
     'account.order.error.ORDER_CLONE_NO_LINES': 'This order has no lines to copy into a quote request.',
@@ -1897,6 +1915,21 @@ export const account = defineMessages({
     'account.quoteRequest.error.VERSION_CONFLICT':
       'To zapytanie ofertowe zostało w międzyczasie zmienione. Odśwież stronę i spróbuj ponownie.',
     'account.quoteRequest.error.FAILED': 'Coś poszło nie tak z tym zapytaniem ofertowym. Spróbuj ponownie.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
+      'Ta oferta została przygotowana dla innego z naszych sklepów, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
+      'Ta oferta została przygotowana dla sklepu, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
+      'Ta oferta należy do oddziału, więc zamówienie z niej składa użytkownik tego oddziału albo Twój opiekun handlowy.',
+    'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
+      'Koszyk jest gotowy, ale nie udało się otworzyć dla niego kasy. Otwórz koszyk w sklepie, dla którego przygotowano ofertę, albo poproś opiekuna handlowego.',
+    'account.quoteRequest.parties.heading': 'Klient',
+    'account.quoteRequest.parties.payer': 'Płatnik',
+    'account.quoteRequest.parties.branch': 'Oddział',
+    'account.quoteRequest.parties.branchAndPayer': 'Oddział i płatnik',
+    'account.quoteRequest.parties.contact': 'Osoba kontaktowa',
+    'account.quoteRequest.parties.taxId': 'NIP {taxId}',
+    'account.quoteRequest.currency': 'Waluta: {currency}',
     'account.order.error.ORDER_NOT_CANCELLABLE': 'Tego zamówienia nie można już anulować.',
     'account.order.error.ORDER_COMMENTS_CLOSED': 'Komentowanie jest zamknięte dla zamówień zakończonych lub anulowanych.',
     'account.order.error.ORDER_CLONE_NO_LINES': 'To zamówienie nie ma pozycji, które można skopiować do zapytania ofertowego.',

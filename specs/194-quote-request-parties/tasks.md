@@ -803,7 +803,7 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
 
 ## Phase 12 — Storefront (PC): FR-007, FR-023, FR-024
 
-- [ ] T049 [PC] Tests first. Quote list and detail in `SF/app/(account)/quote-requests/**` and
+- [x] T049 [PC] Tests first. Quote list and detail in `SF/app/(account)/quote-requests/**` and
   `SF/components/rfq/**`:
   - payer (when present), branch and contact, shown once when payer equals branch;
   - currency next to every price;
@@ -814,7 +814,7 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
   needs a currency case.
 
   Semantic colour tokens only.
-- [ ] T050 [PC] Storefront i18n (pl + en) and typecheck.
+- [x] T050 [PC] Storefront i18n (pl + en) and typecheck.
 
 **Verification**: `pnpm --filter storefront exec vitest run <the quote test files>`;
 `pnpm --filter storefront run typecheck`.
