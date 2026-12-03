@@ -122,6 +122,20 @@ Po zatwierdzeniu zmiany roli ogłaszane jest też zdarzenie
 Oba odrzucają adres, który jest już zarejestrowany, kodem **409
 `EMAIL_ALREADY_REGISTERED`** — ze wstępnego sprawdzenia i z unikalnego indeksu.
 
+### Oznaczanie zweryfikowanego adresu z innego modułu
+
+`customer_account.email_verified` jest udostępnione na te same dwa sposoby:
+`customerAccountCommandPort.markEmailVerified(id, { verifiedAt })` uruchamia je
+we własnej transakcji, a
+`customerAccountMemberCommandPort.markEmailVerifiedCommand(id, { verifiedAt })`
+zwraca je, by wywołujący uruchomił je jako polecenie **podrzędne** przez
+`ctx.run`. Korzysta z tego link weryfikacyjny w module `organizations`:
+oznaczenie konta, zużycie tokenu, przekazanie prośby o dołączenie i ich wpisy
+w dzienniku audytu są zatwierdzane razem, a dwa kliknięcia w ten sam link
+oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę
+i nie zapisuje nic w dzienniku; nieznany identyfikator kończy się kodem
+**404 `NOT_FOUND`**.
+
 ### Co zawiera dziennik audytu
 
 Dziennik audytu platformy czyta każdy, kto ma `audit_log:read`, bez względu na
