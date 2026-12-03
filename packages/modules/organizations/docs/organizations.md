@@ -1323,9 +1323,19 @@ An operator adding a member to a personal organization directly
 `422 ORGANIZATION_PERSONAL` (token `add_member`, `details.organizationId`,
 `organizationName`).
 
-Company (B2B) organizations are unaffected — the single-member invariant
-(`assertMembershipAllowed`) only rejects adding a second member to a
-personal org.
+A personal organization is permanently tied to the customer it was created
+for. Moving **any other** customer into it is refused
+`422 ORGANIZATION_PERSONAL` (token `assign_member`, `details.organizationId`,
+`organizationName`) — through the admin customer screen
+(`POST /api/v1/admin/customers/:id/organization`) and through the membership
+move — even after the owner has been deleted or anonymized. The owner can
+always be moved back into their own. A personal organization created before
+the account link existed (no `personalAccountId`) refuses a customer while
+another customer is an active member of it.
+
+Company (B2B) organizations are unaffected — the rule
+(`PersonalOrganizationPort.assertMembershipAllowed`) refuses only a
+personal organization.
 
 ### Converting a personal organization to a company
 

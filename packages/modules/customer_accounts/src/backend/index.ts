@@ -26,6 +26,7 @@ import type {
   MfaLoginPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import type {
   AttemptCounterStore,
@@ -825,6 +826,8 @@ export function registerModule(ctx: ModuleContext): void {
   const membershipDeps = {
     roles: organizationRoles,
     organizations: () => lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    // Issue #1407 — `organizations`' rule on who may join a personal Organization.
+    personalMembership: () => lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
     recordMerge: () => ctx.cradle<{ recordMergeService: RecordMergeService }>().recordMergeService,
     // D-178 — the detach's destination, provisioned on the move's transaction.
     personalOrganizations: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),

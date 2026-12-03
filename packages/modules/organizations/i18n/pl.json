@@ -37,6 +37,7 @@
   "errors.ORG_OWNER_DEPLETION": "To konto jest ostatnim aktywnym administratorem organizacji, więc nie można go usunąć, zablokować ani z niej wypisać. Najpierw nadaj rolę administratora innemu członkowi.",
   "errors.ORGANIZATION_PERSONAL": "Ta organizacja jest osobista (indywidualna), dlatego ta czynność nie jest dla niej dostępna.",
   "errors.ORGANIZATION_PERSONAL.add_member": "Organizacja {organizationName} jest osobista (indywidualna), dlatego nie może mieć dodatkowych członków.",
+  "errors.ORGANIZATION_PERSONAL.assign_member": "Organizacja {organizationName} jest osobista (indywidualna), dlatego nie można przenieść do niej innego klienta.",
   "errors.ORGANIZATION_PERSONAL.invite": "Twoje konto jest osobiste (indywidualne), dlatego nie może zapraszać członków.",
   "errors.ORGANIZATION_PERSONAL.sales_rep": "Organizacja {organizationName} jest osobista (indywidualna), dlatego nie można przypisać do niej przedstawiciela handlowego.",
   "errors.ORGANIZATION_STATUS_INVALID": "Organizacja ma status „{currentStatusLabel}”, a ta czynność wymaga statusu „{requiredStatusLabel}”. Odśwież stronę, aby zobaczyć jej aktualny status.",
