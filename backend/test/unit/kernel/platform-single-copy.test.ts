@@ -449,6 +449,14 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `PolicyEvaluationError`, `PolicyParticipantWriteError` and the eleven
     // composition refusals; the point options, participant entry, context,
     // evaluator, evaluation and trace shapes are types and carry no identity.
+    // **113 -> 114 is the same event, on `./commands`:** declared erasures passing
+    // catch-all admission (`specs/189-command-middleware/` D-296.11) published
+    // `isCommandAdmissionRefusal`, what the retention sweep logs a held erasure by.
+    // **114 -> 115 is the same event, on `./commands`:** erasure grants
+    // (`specs/189-command-middleware/` D-296.12) published
+    // `ErasureGrantCompositionError`, what a module asking for an undeclared or
+    // a foreign erasure's grant meets at boot; `ErasureGrant` is a type and
+    // carries no identity.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -459,7 +467,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(113);
+    expect(total).toBe(115);
   });
 
   /**

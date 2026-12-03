@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ComponentConfig, Data } from '@puckeditor/core';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { defaultPageBuilderConfig } from '@endora-commerce/cms-components';
@@ -136,5 +137,80 @@ describe('newsletter.Signup pickers in the mounted editor (T182)', () => {
     });
     // The picker shows the picked field.
     await waitFor(() => expect((within(panel).getByText('Trade customer', { selector: 'option' }).closest('select') as HTMLSelectElement).value).toBe('vip'));
+  });
+});
+
+/**
+ * `specs/196-newsletter-consents/` T050, FR-014, FR-015, FR-021 — the block's consents are picked from
+ * the newsletter's consent definitions; the settings name the required ones it does not select; a
+ * stored legacy consent label is shown read-only with an action that opens the Consents editor
+ * prefilled with it.
+ */
+describe('newsletter.Signup consents in the admin (feature 196, T050)', () => {
+  it('swaps the consent code for the picker and adds the required-consents notice right after the consents', () => {
+    const fields = adminFields() as unknown as Record<string, Composite & { type: string }>;
+    expect(fields['consents']!.arrayFields!['code']!.type).toBe('custom');
+    const keys = Object.keys(fields);
+    expect(keys.indexOf('consentsNotice')).toBe(keys.indexOf('consents') + 1);
+    expect(fields['consentsNotice']!.type).toBe('custom');
+    expect(fields['legacyConsentLabel']!.type).toBe('custom');
+    expect(adminFields()['consents']!.arrayFields!['code']).toBe(fields['consents']!.arrayFields!['code']);
+  });
+
+  const LEGACY = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'I agree to the old wording' }] }] };
+
+  function legacyPage(): Data {
+    return {
+      root: { props: {} },
+      content: [{ type: 'newsletter.Signup', props: { ...(signup.defaultProps ?? {}), id: 'pb196-signup', consentLabel: LEGACY } }],
+    } as unknown as Data;
+  }
+
+  function stubConsents(): void {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/cms/page-builder/config')) return { data: editorDescriptor() };
+      if (url === '/api/v1/admin/newsletter/consents') {
+        return {
+          data: {
+            items: [{ id: 'c1', code: 'newsletter_marketing', type: 'marketing', required: true, active: true, texts: {}, position: 0 }],
+            defaultLanguage: 'en-US',
+            languages: ['en-US'],
+          },
+        };
+      }
+      return { data: [] };
+    });
+  }
+
+  function ConsentEditorProbe(): React.ReactElement {
+    const location = useLocation();
+    return <p data-testid="probe">{JSON.stringify(location.state)}</p>;
+  }
+
+  it('shows the legacy label read-only and opens the Consents editor prefilled with it', async () => {
+    stubConsents();
+    const editor = await mountPageBuilderEditor(legacyPage(), {
+      wrap: (ui) => (
+        <MemoryRouter initialEntries={['/cms/pages/1']}>
+          <Routes>
+            <Route path="/cms/pages/1" element={ui} />
+            <Route path="/newsletter/consents/new" element={<ConsentEditorProbe />} />
+          </Routes>
+        </MemoryRouter>
+      ),
+    });
+    await selectOutlineItem(0);
+    const panel = fieldsPanel()!;
+    expect(await within(panel).findByText('I agree to the old wording')).toBeTruthy();
+    // The block selects nothing: the required default is named in the notice.
+    expect(await within(panel).findByText(/newsletter_marketing/, { selector: 'p' })).toBeTruthy();
+    const button = within(panel).getByText('Create a consent from this text', { selector: 'button' });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    const probe = await screen.findByTestId('probe');
+    expect(JSON.parse(probe.textContent ?? 'null')).toEqual({ prefillText: LEGACY });
+    // The stored prop is never written.
+    expect((editor.latest()?.content[0]?.props as { consentLabel?: unknown } | undefined)?.consentLabel ?? LEGACY).toEqual(LEGACY);
   });
 });

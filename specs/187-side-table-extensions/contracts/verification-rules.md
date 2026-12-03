@@ -127,8 +127,8 @@ at once.
 
 ```ts
 // packages/platform/src/db/entity-extension-verifier.ts
-/** OR-8: 'warn' in 0.113.0; 'refuse' from the release after. The flip is its own changeset. */
-export const ENTITY_EXTENSION_UNDECLARED_POLICY: 'warn' | 'refuse' = 'warn';
+/** OR-8: 'warn' in 0.113.0; 'refuse' from 0.114.0, the release after. The flip was its own changeset (T060). */
+export const ENTITY_EXTENSION_UNDECLARED_POLICY: 'warn' | 'refuse' = 'refuse';
 ```
 
 A unit test asserts its value, so the flip is a deliberate, reviewed one-line change with a test edit,

@@ -380,3 +380,60 @@ what it means, and a grant meant for one point would leak into the others. (b) *
 package's own manifest.* Self-certified, the same objection as a manifest `origin` field (R-11).
 (c) *A grant table owned by each point with no shared rule.* 188 and a later widening of D-296.3
 would then name packages differently, and the alias defence would be optional.
+
+## R-22 Declared erasures pass catch-all admission
+
+*Added for the owner ruling of 2026-12-03 (D-296.11, issue #2161, FR-063).*
+
+**Decision.** At seal, the command-middleware registry receives the declared erasure actions from
+the sealed form registry (`FormRegistry.erasureActions()`, collected by the form seal from each
+owner's validated `erasures`) as `CommandMiddlewareCompositionInput.erasureActions`. An `admit`
+whose `'*'` or prefix would match one of them, without listing it exactly, gets a guard compiled
+into its matcher; every other matcher is unchanged. A Command under an erasure — a declared erasure
+in its ancestor chain, carried by the bus as an internal lineage flag the way `buyerSelfService`
+is — is matched only by exact entries, because a refused child fails its parent. Only an exact
+listing refuses an erasure. The plan entry names the erasures an entry lists exactly, and each
+`admit` that names one logs `kernel.command-middleware.erasure-admission` at boot (`warn`); the
+retention sweep logs each refused subject as `customers.anonymization.admission_refused`
+(`error`), recognising a refusal with `isCommandAdmissionRefusal`, and its tick still fails and
+retries daily. The composer seals the form registry before the middleware registry so the set is
+data from the seal; a bus with no form registry gets an empty set, and nothing sets it after seal.
+**Rationale.** An erasure is the one write the platform owes the data subject whatever a
+deployment wants: XV's carve-out already holds it to no narrowed field rule (D-300.54), and an
+admission rule is the same kind of deployment policy. A catch-all rule is written about the
+deployment's own traffic, not about legal obligations, so it should not reach an erasure by
+accident; a hold on erasure stays a decision a deployment can make, by naming the action. The set
+comes from the declarations the platform already validates, so a new erasure is covered the day
+its owner declares it.
+**Rejected.** (B) *Refuse at composition an `admit` that would match an erasure without naming
+it.* There is no grammar for "everything except", so every deployment with a `'*'` rule would fail
+to boot with no way to express what it meant; and the check needs the erasure set before the
+middleware seal, which inverts the seal order all the same. *Adding the erasures to
+`ADMISSION_EXEMPT_ACTIONS`.* A hand-kept list that a new erasure silently misses, and it would make
+a legal hold impossible, since that list is exempt even from an `admit` that names its actions.
+*A `Command.admission: 'exempt'` flag.* Already rejected by R-14: any module could exempt its own
+writes. *Running the sweep's scrub off the bus.* Reverses #2088 and #2160, which moved the erasures
+onto the bus so they are audited uniformly (XIII) and composed rather than hand-run (XV).
+
+## R-23 An erasure carries its grant
+
+*Added for the owner ruling D-296.12 (issue #2171, FR-064).*
+
+**Decision.** `ErasureGrantRegistry` (`commands/erasure-grant.ts`) is built once by each root and
+handed to the bus (`erasureGrants`) and to `composeModules` (`erasureGrantRegistry`); the composer
+makes one of its own when a root passes none. `ctx.erasureGrant(action)` asks it with the module id
+the context stamps. During registration the grant is minted at the call and judged at the seal,
+because erasures are declared by `ctx.fieldSets`, which a module may call later in the same
+`registerModule`; after the seal it is judged at the call. The composer seals it after the form
+seal from a list of `{ action, moduleId }` declarations — `FormRegistry.erasureDeclarations()`
+today — and hands `actions()` to the middleware seal as its `erasureActions`. The bus asks it once
+per Command: a grant is bound when it is the very object minted for the Command's action; a Command
+with a grant that is not, or a declared erasure with none, is refused `COMMAND_ERASURE_UNBOUND`.
+**Rationale.** A token held by closure makes "runs from the declaring module" checkable without the
+bus knowing which module built a Command, which nothing in a Command says. Identity defeats a
+copied shape and a grant from another composition, and the declarations list keeps the second
+source (D-296.13) a one-line change.
+**Rejected.** *Checking the action's namespace against the running module.* The bus cannot tell
+which module built a Command. *Delivering the grant through the container.* Any module can resolve
+a registration. *Grants on children.* Every hook and owner child would need one; the issue's second
+question was answered for inheritance.

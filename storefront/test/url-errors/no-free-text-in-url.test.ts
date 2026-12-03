@@ -76,6 +76,14 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   form: { kind: 'id', why: 'a contact-form block id' },
   formsBlock: { kind: 'id', why: 'a form block id' },
   formsAttempt: { kind: 'id', why: 'a form-submission attempt id' },
+  nlBlock: {
+    kind: 'id',
+    why: 'the `newsletter.Signup` block id a consent refusal belongs to (`^[A-Za-z0-9_-]{1,64}$`), compared with the block’s own and never printed (`specs/196-newsletter-consents/`)',
+  },
+  missing: {
+    kind: 'structured',
+    why: 'newsletter consent codes (`^[a-z][a-z0-9_]{0,63}$`, at most 32), comma-separated, re-validated code by code where read and never printed — each marks its own checkbox (`specs/196-newsletter-consents/`)',
+  },
   cartSkips: {
     kind: 'structured',
     why: 'item/product ids, reason codes and minimums — no names — re-validated field by field on read (`lib/batchReport.ts`)',

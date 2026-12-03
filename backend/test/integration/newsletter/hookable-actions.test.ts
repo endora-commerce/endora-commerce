@@ -1,3 +1,7 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { MikroORM } from '@mikro-orm/postgresql';
 import type { z } from 'zod';
@@ -18,12 +22,13 @@ import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { manifest } from '../../../../packages/modules/newsletter/src/manifest.js';
-import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
-import { NewsletterOptInService } from '../../../../packages/modules/newsletter/src/backend/services/opt-in.service.js';
-import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/src/backend/services/subscriber.service.js';
+import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
+import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { NewsletterSubscriber, NewsletterTag } from '../../helpers/package-entities.js';
 
@@ -131,7 +136,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     const service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
       optIn: new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret')),
-      resolveDefaultChannelId: async () => null,
+      ...newsletterConsentDeps(() => db.em()),
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
       links: { confirm: (t) => `http://x/confirm?token=${t}`, unsubscribe: (t) => `http://x/unsubscribe?token=${t}` },
       mailer,
@@ -173,7 +178,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     const tagId = await seedTag(`s1843-${stamp}-news`);
     const address = email();
 
-    expect(await service.subscribe({ email: address, salesChannelId: null, tags: [`s1843-${stamp}-news`] })).toEqual({
+    expect(await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [`s1843-${stamp}-news`] })).toEqual({
       status: 'pending',
     });
     const subscriber = await db.em().findOneOrFail(NewsletterSubscriber, { email: address });
@@ -247,7 +252,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     await seedTag(`s1843-${stamp}-veto`);
     const address = email();
 
-    await expect(service.subscribe({ email: address, salesChannelId: null, tags: [`s1843-${stamp}-veto`] })).rejects.toMatchObject({
+    await expect(service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, tags: [`s1843-${stamp}-veto`] })).rejects.toMatchObject({
       statusCode: 409,
       code: 'ACME_REWARDS_REFUSED',
     });
@@ -271,7 +276,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
   it('leaves a subscriber pending when its confirmation is vetoed', async () => {
     const { service } = compose({ veto: 'confirm' });
     const address = email();
-    await service.subscribe({ email: address, salesChannelId: null });
+    await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
     const subscriber = await db.em().findOneOrFail(NewsletterSubscriber, { email: address });
 
     await expect(service.confirm(subscriber.id)).rejects.toMatchObject({ statusCode: 409, code: 'ACME_REWARDS_REFUSED' });
@@ -288,7 +293,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     const { calls, service } = compose({ present: false, veto: 'subscribe' });
     const address = email();
 
-    expect(await service.subscribe({ email: address, salesChannelId: null })).toEqual({ status: 'pending' });
+    expect(await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).toEqual({ status: 'pending' });
     const subscriber = await db.em().findOneOrFail(NewsletterSubscriber, { email: address });
     expect(await service.confirm(subscriber.id)).toEqual({ ok: true });
 

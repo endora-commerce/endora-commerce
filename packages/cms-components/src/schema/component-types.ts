@@ -217,7 +217,8 @@ export type SocialNetwork =
   | 'website'
   | 'email';
 
-export type SocialLayout = 'icons-only' | 'icons-with-labels' | 'vertical-list' | 'pills';
+/** Feature 195 (R-12): `circles` — icons only, each in a filled circle. */
+export type SocialLayout = 'icons-only' | 'icons-with-labels' | 'vertical-list' | 'pills' | 'circles';
 
 export interface SocialItem {
   network: SocialNetwork;
@@ -235,6 +236,8 @@ export interface SocialProps extends HideOnProps, BoxStyleProps {
   color?: string;
   useBrandColors?: boolean;
   align?: ImageAlign | ResponsiveProp<ImageAlign>;
+  /** Feature 195 (R-12): the fill of the circles in the `circles` layout; unset is a light neutral. */
+  circleColor?: string;
 }
 
 export type ImageObjectFit = 'cover' | 'contain' | 'fill' | 'none';
@@ -645,6 +648,8 @@ export interface CarouselImageProps extends HideOnProps {
    * colour, icon colour and weight (R20E), and the caption's padding per breakpoint (R19B), were removed.
    */
   moreLabelIcon?: string;
+  /** Feature 195 (R-13): the label's accent colour (brand token or hex); unset, the caption's. */
+  moreLabelColor?: string;
 }
 
 /** Feature 163 (contracts/blocks.md `cms.CarouselSplit`): media beside an icon, a title, text and buttons. */
@@ -1436,6 +1441,11 @@ export interface HeroProps extends HideOnProps, BoxStyleProps, ButtonListWidthPr
   /** The entrance reveal of the statement and the body (US10, R-21); unset is none. */
   reveal?: Partial<RevealSetting>;
   /**
+   * Feature 195 (R-08): which texts the reveal applies to; unset is both, as
+   * before. Each is revealed on its own, when it comes into view.
+   */
+  revealTargets?: HeroRevealTargets;
+  /**
    * The order of the elements (T133): listed ones first, in this order; the
    * others follow in the default order. Unset is the default order — eyebrow,
    * title, subheading, statement, body, buttons, social proof. T193: an item
@@ -1896,6 +1906,16 @@ export interface NewsletterSignupMessages {
   unavailable?: string;
   /** Feature 169: a required attribute left empty. Unset: the page language's text, else English. */
   fields?: string;
+  /**
+   * Feature 196 (FR-018): the server named a missing consent this page does not show — the
+   * consents changed after the page was rendered. Unset: English.
+   */
+  consentReload?: string;
+}
+
+/** Feature 196 (FR-014): one selected consent definition, by code; its text is the definition's. */
+export interface NewsletterSignupConsent {
+  code?: string;
 }
 
 /**
@@ -1915,7 +1935,19 @@ export interface NewsletterSignupFormProps extends HideOnProps {
   topicsRequired?: boolean;
   topicsLegend?: string;
   emailLabel?: string;
+  /**
+   * Legacy (feature 196, FR-021): the block's own consent label of before. Kept in storage, never
+   * rendered — the consents are the newsletter's definitions — and shown read-only in the editor
+   * for conversion into a definition.
+   */
   consentLabel?: InlineRichText | string;
+  /**
+   * Feature 196 (FR-014, FR-015): the consent definitions the block shows, by code, in this order;
+   * every required definition not selected follows. Empty or unset: the required set.
+   */
+  consents?: NewsletterSignupConsent[];
+  /** Feature 196 (FR-014): a rich-text information clause shown below the consents. */
+  footnote?: unknown;
   layout?: 'inline' | 'boxed';
   messages?: NewsletterSignupMessages;
   /** Feature 169 (FR-025): 0–10 subscriber attributes, after the e-mail field and before the topics. */
@@ -1933,6 +1965,11 @@ export interface NewsletterSignupFormProps extends HideOnProps {
    * button height, text size and weight and R22I's topic label size were removed (stored values are ignored).
    */
   buttonIcon?: string;
+  /**
+   * Feature 195 (R-11): the button's look — style, fill and size — as `forms.Form`'s;
+   * unset, today's button.
+   */
+  buttonLook?: Partial<Pick<ButtonSpec, 'style' | 'fill' | 'size'>>;
 }
 
 export interface ContactFormEmbedProps extends HideOnProps, BoxStyleProps {
@@ -2034,3 +2071,6 @@ export interface FormBlockProps extends HideOnProps {
   /** Unset: `true`. */
   showDescription?: boolean;
 }
+
+/** Feature 195 (R-08): the hero texts its entrance reveal applies to. */
+export type HeroRevealTargets = 'statement-and-body' | 'statement' | 'body';

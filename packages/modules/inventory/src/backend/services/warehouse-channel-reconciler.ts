@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { WarehouseChannelAssignment } from '../entities/warehouse-channel-assignment.entity.js';
 import { Warehouse, DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
@@ -46,13 +47,23 @@ export class WarehouseChannelReconciler {
         salesChannelId: channel.id,
       });
       if (existing.length === 0) {
-        const row = this.em.create(WarehouseChannelAssignment, {
-          warehouseId: DEFAULT_WAREHOUSE_ID,
-          salesChannelId: channel.id,
-          isDefault: true,
-        });
-        await this.em.persist(row).flush();
-        created += 1;
+        // Issue #2130 — the API and the worker both run this at boot, and on a
+        // fresh database both find the default channel the kernel has just
+        // created unassigned. `on conflict do nothing` makes the insert
+        // idempotent, and `returning` says whether this process made it. It
+        // names no conflict target on purpose: the row meets two unique
+        // indexes, `wca_unique_pair` and `wca_one_default_per_channel`, and
+        // while two identical inserts race, a target naming only one would
+        // still let the other raise.
+        const inserted = (await this.em.execute(
+          `insert into "warehouse_channel_assignments"
+             ("id","warehouse_id","sales_channel_id","is_default","sort_order","created_at")
+           values (?, ?, ?, true, 0, now())
+           on conflict do nothing
+           returning "id"`,
+          [randomUUID(), DEFAULT_WAREHOUSE_ID, channel.id],
+        )) as Array<{ id: string }>;
+        created += inserted.length;
       } else if (!existing.some((a) => a.isDefault)) {
         // Channel has assignments but no default — promote the first one.
         existing[0]!.isDefault = true;

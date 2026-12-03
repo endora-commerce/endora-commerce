@@ -642,6 +642,15 @@ export const ERROR_CODES = {
   NEWSLETTER_TAG_CODE_TAKEN: 'NEWSLETTER_TAG_CODE_TAKEN',
   /** 409 — a campaign or an automation uses the tag, so it cannot be deleted (`details.tagId`, `tagCode`). */
   NEWSLETTER_TAG_IN_USE: 'NEWSLETTER_TAG_IN_USE',
+  // Feature 196 — newsletter consents.
+  /** 422 — a public or self subscribe lacks a required consent (`details.missingConsentCodes`). */
+  NEWSLETTER_CONSENT_REQUIRED: 'NEWSLETTER_CONSENT_REQUIRED',
+  /** 409 — a consent definition with this code already exists (`details.consentCode`). */
+  NEWSLETTER_CONSENT_CODE_TAKEN: 'NEWSLETTER_CONSENT_CODE_TAKEN',
+  /** 409 — a consent that has been granted cannot be deleted; deactivate it (`details.consentCode`). */
+  NEWSLETTER_CONSENT_GRANTED: 'NEWSLETTER_CONSENT_GRANTED',
+  /** 422 — a consent definition has no text in the platform default language (`details.language`). */
+  NEWSLETTER_CONSENT_TEXT_MISSING: 'NEWSLETTER_CONSENT_TEXT_MISSING',
 
   // API keys / webhooks / integrations
   API_KEY_OUT_OF_SCOPE: 'API_KEY_OUT_OF_SCOPE',
@@ -836,6 +845,11 @@ export const ERROR_CODES = {
   // codes name the offending anchor through `details` → `{anchor}`.
   CMS_DUPLICATE_ANCHOR: 'CMS_DUPLICATE_ANCHOR',
   CMS_RESERVED_ANCHOR: 'CMS_RESERVED_ANCHOR',
+  // Feature 195 — a block's custom CSS refused on save
+  // (`specs/195-page-builder-styling-gaps/` research R-05). Raised by every
+  // module that stores page-builder content (cms, blog, catalog); `details`
+  // carries `{blockType}`, `{reason}`, `{construct}`, `{line}` and `{column}`.
+  PAGE_BUILDER_BLOCK_CSS_INVALID: 'PAGE_BUILDER_BLOCK_CSS_INVALID',
   CMS_PAGE_PARENT_CYCLE: 'CMS_PAGE_PARENT_CYCLE',
   // Feature 169 — the contact form on a sales channel with no recipients configured
   // (`specs/169-page-builder-contact-form/` data-model §3.2). HTTP 409.
@@ -953,15 +967,21 @@ export const ERROR_CODES = {
   RECORD_MERGE_NOT_RESUMABLE: 'RECORD_MERGE_NOT_RESUMABLE',
   RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED: 'RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED',
   RECORD_MERGE_RESIDUE: 'RECORD_MERGE_RESIDUE',
-  // Command middleware (`specs/189-command-middleware/` FR-060) — the Command
-  // Bus's answers when an admission rule cannot decide, or a middleware runs a
-  // Command. A contributor's own refusal codes are its module's.
+  // Command middleware (`specs/189-command-middleware/` FR-060, FR-064) — the
+  // Command Bus's answers when an admission rule cannot decide, a middleware
+  // runs a Command, or an erasure runs unbound. A contributor's own refusal
+  // codes are its module's.
   /** An `admit` middleware did not settle within its budget; nothing was written (503). */
   COMMAND_ADMISSION_TIMEOUT: 'COMMAND_ADMISSION_TIMEOUT',
   /** An `admit` middleware threw something other than a refusal; nothing was written (503). */
   COMMAND_ADMISSION_FAILED: 'COMMAND_ADMISSION_FAILED',
   /** A command middleware called `CommandBus.run` (500). */
   COMMAND_MIDDLEWARE_REENTRY: 'COMMAND_MIDDLEWARE_REENTRY',
+  /**
+   * A declared erasure ran without the erasure grant the composition minted
+   * for it, or a Command carried a grant that is not its own (D-296.12, 500).
+   */
+  COMMAND_ERASURE_UNBOUND: 'COMMAND_ERASURE_UNBOUND',
 
   // Side-table extensions (`specs/187-side-table-extensions/` FR-054) — a host
   // read port's answer to an `include` no composed module claims.

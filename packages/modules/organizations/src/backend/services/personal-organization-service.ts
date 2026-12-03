@@ -8,7 +8,7 @@ import {
   type MembershipPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import {
@@ -177,6 +177,13 @@ export class PersonalOrganizationService {
      * system scope.
      */
     private readonly commandBus?: { run<T>(command: Command<T>): Promise<T> },
+    /**
+     * The erasure grant of `organization.anonymized`
+     * (`specs/189-command-middleware/` D-296.12), which this module's
+     * `registerModule` received from `ctx.erasureGrant`. The scrub carries it;
+     * absent, the composed bus refuses the scrub `COMMAND_ERASURE_UNBOUND`.
+     */
+    private readonly anonymization?: ErasureGrant,
   ) {}
 
   /**
@@ -364,7 +371,7 @@ export class PersonalOrganizationService {
     // Issue #2039 (`specs/193-admin-form-extensions/` T134) — the write is the
     // erasure Command `organization.anonymized`, run on the bus under the
     // sweep's system scope: one entry, the null actor, names-only state.
-    return this.#bus().run(makeAnonymizePersonalOrganizationCommand({ organizationId: org.id }));
+    return this.#bus().run(makeAnonymizePersonalOrganizationCommand({ organizationId: org.id, erasure: this.anonymization }));
   }
 
   /**
@@ -410,7 +417,14 @@ export class PersonalOrganizationService {
    *
    * Published as `PersonalOrganizationPort.assertMembershipAllowed`; the
    * operator's assign (`customers`) and the membership move
-   * (`customer_accounts`) call it before they write.
+   * (`customer_accounts`) call it before they write. Issue #2146 — also as
+   * `PersonalOrganizationProvisionApi.assertMembershipAllowedWithin`, on the
+   * caller's transaction: the account creation and the member attach ask it
+   * there. Inside a transaction a legacy organization's row is locked before
+   * its members are counted, so two writes into it at once cannot both find it
+   * empty; the member count, read through `customer_accounts`' port on another
+   * connection, then sees what the lock holder committed. An owned
+   * organization needs no lock: its owner never changes (#1407).
    */
   async assertMembershipAllowed(
     organizationId: string,
@@ -423,6 +437,9 @@ export class PersonalOrganizationService {
     const owner = org.personalAccountId ?? null;
     if (owner === customerAccountId) return;
     if (owner === null) {
+      if (em.isInTransaction()) {
+        await em.execute('select 1 from "organizations" where "id" = ? for update', [organizationId]);
+      }
       const members = await this.#accounts().read.listByOrganization(organizationId, {
         activeOnly: true,
       });
@@ -436,6 +453,29 @@ export class PersonalOrganizationService {
       'A personal (individual) organization belongs to its own customer; another customer cannot be moved into it.',
       { code: 'assign_member', organizationId: org.id, organizationName: org.name },
     );
+  }
+
+  /**
+   * Issue #2147 — whether `organizationId` is the personal organization that
+   * records `customerAccountId` as its owner (`personalAccountId`). A legacy
+   * personal organization with no link has no owner, so it answers `false`
+   * even for its only member: {@link assertMembershipAllowed} lets that
+   * member in, but letting in is not owning.
+   *
+   * Published as `PersonalOrganizationPort.isOwnPersonalOrganization`; the
+   * membership move (`customer_accounts`) asks it before it gives the
+   * owner's *Administrator* by default. Reads only.
+   */
+  async isOwnPersonalOrganization(
+    organizationId: string,
+    customerAccountId: string,
+    em = this.emFactory(),
+  ): Promise<boolean> {
+    if (!isUuidShape(organizationId)) return false;
+    const org = await em.findOne(Organization, { id: organizationId });
+    if (!org?.isPersonal) return false;
+    const owner = org.personalAccountId ?? null;
+    return owner !== null && owner === customerAccountId;
   }
 
   #accounts(): PersonalOrganizationAccountPorts {

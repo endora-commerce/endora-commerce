@@ -92,6 +92,7 @@ import {
   toOrganizationRecord,
 } from './services/organization-details-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
+import { ORGANIZATION_ANONYMIZED_ACTION } from './commands/anonymize-personal-organization.command.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
 import { OrganizationRestrictionService } from './services/organization-restriction-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
@@ -137,6 +138,7 @@ import {
   type ModuleTranslate,
 } from './services/organization-role-service.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
+import { personalOrganizationProvisionApi } from './services/personal-organization-provision-api.js';
 import { ViesClient } from './integrations/vies-client.js';
 import { MinisterstwoFinansowClient } from './integrations/ministerstwo-finansow-client.js';
 import { GusBirClient } from './integrations/gus-bir-client.js';
@@ -1190,6 +1192,11 @@ export function registerModule(ctx: ModuleContext): void {
    * `plugin.ts`; this is the one the module owns, and it takes the account id
    * rather than the entity.
    */
+  // `specs/189-command-middleware/` D-296.12 — the kernel's grant for this
+  // module's declared erasure (`organizationFieldSetRegistration.erasures`),
+  // closed over by the scrub below and never registered in the container: the
+  // bus runs `organization.anonymized` only with it.
+  const anonymization = ctx.erasureGrant(ORGANIZATION_ANONYMIZED_ACTION);
   ctx.di.providePort<PersonalOrganizationPort>(
     'personalOrganizationPort',
     ctx
@@ -1214,6 +1221,8 @@ export function registerModule(ctx: ModuleContext): void {
             // D-300.31 — the repair and the detach run `organization.personal.provision`
             // as a root Command under their caller's actor.
             commandBus,
+            // 189 D-296.12 — the retention sweep's scrub carries it.
+            anonymization,
           );
           return {
             ensureForCustomerAccount: async (customerAccountId) =>
@@ -1238,6 +1247,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #1407 — a personal organization takes no other customer.
             assertMembershipAllowed: (organizationId, customerAccountId) =>
               service.assertMembershipAllowed(organizationId, customerAccountId),
+            // Issue #2147 — only the recorded owner gets the Administrator default.
+            isOwnPersonalOrganization: (organizationId, customerAccountId) =>
+              service.isOwnPersonalOrganization(organizationId, customerAccountId),
           };
         },
       )
@@ -1278,16 +1290,9 @@ export function registerModule(ctx: ModuleContext): void {
             // the provisioning transaction.
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
           );
-          return {
-            // Read on the caller's `em`: the Organization and its roles exist
-            // only inside the caller's still-open transaction (research R-34).
-            // `specs/193-admin-form-extensions/` D-300.31 — as the caller's child
-            // Command, so its lineage and its transaction are the caller's.
-            provisionFor: async ({ em, run }, input) => {
-              const org = await run(service.provisionCommand(input, { child: true }));
-              return { id: org.id, administratorRoleId: await predefinedRoleIdOn(em, org.id, 'administrator') };
-            },
-          };
+          // The provisioning and (issue #2146) the single-owner rule, both on
+          // the caller's `em`.
+          return personalOrganizationProvisionApi(service);
         },
       )
       .singleton(),

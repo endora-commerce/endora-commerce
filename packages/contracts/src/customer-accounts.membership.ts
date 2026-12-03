@@ -35,8 +35,15 @@ export const MEMBERSHIP_CHANGE_SOURCES = {
 } as const;
 
 /**
- * The kind of move. A consumer switching on the mode treats a value it does
- * not know as a `move`.
+ * The kind of move. A release may add a mode: a consumer switching on the mode
+ * keeps a default branch and treats a value it does not know as a `move`. A
+ * consumer reads it (the change result, the command's state, the
+ * `customer_account.organization.changed` event); where a caller supplies it,
+ * a widened set is already compatible, so the marker licenses nothing there
+ * (`specs/conventions/contract-surface.md` § *Closed sets a consumer reads*,
+ * owner ruling D-302).
+ *
+ * @extensible unknown values: treat it as a move.
  */
 export type MembershipChangeMode = 'move' | 'detach_to_personal' | 'merge';
 
@@ -44,8 +51,12 @@ export interface MembershipChangeInput {
   readonly customerAccountId: string;
   readonly organizationId: string;
   /**
-   * Absent: the target's predefined *Member* role. Must be a role of
-   * `organizationId`. Required with `merge`: the role map's value.
+   * Absent: the target's predefined *Member* role, or its *Administrator*
+   * when the account is the recorded owner of the personal Organization it
+   * moves to — provisioning made the owner its Administrator (issue #2147).
+   * Anyone else, a legacy personal Organization with no recorded owner
+   * included, gets *Member*. Must be a role of `organizationId`. Required
+   * with `merge`: the role map's value.
    */
   readonly organizationRoleId?: string;
   readonly source: MembershipChangeSource;

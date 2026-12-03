@@ -2266,8 +2266,9 @@ describe('option parity — R8 tab bar overflow, column distribution and block o
     const block = (await import('./Text.js')).Text as unknown as ComponentConfig;
     const top = Object.keys(await fieldsAt(block, 'top'));
     const nested = await fieldsAt(block, 'nested');
-    // The block's own (resolved) fields are the same in a column; the order is the one addition.
-    expect(Object.keys(nested)).toEqual([...top, 'stackOrder']);
+    // The block's own (resolved) fields are the same in a column; the order is the one addition,
+    // placed before every block's custom CSS, which stays last (feature 195).
+    expect(Object.keys(nested)).toEqual([...top.filter((key) => key !== 'customCss'), 'stackOrder', 'customCss']);
     expect(top).toEqual(expect.arrayContaining(['hideOn', 'text', 'margin', 'padding', 'border']));
     const order = nested['stackOrder'] as { metadata?: unknown } | undefined;
     // R17 (T200, deliberately changed): also marked as the shared field translated once in `core`.
@@ -3157,5 +3158,87 @@ describe('option parity — the carousel\'s transition duration and easing', () 
     const grid = await fieldsAt(block, 'top', { layout: 'grid' });
     expect(Object.keys(grid)).not.toContain('transitionMs');
     expect(Object.keys(grid)).not.toContain('easing');
+  });
+});
+
+// ── newsletter.Signup: consents from the newsletter's definitions (feature 196, T041) ──
+
+/**
+ * `specs/196-newsletter-consents/` FR-020 — `newsletter.Signup`'s fields on `origin/master`
+ * (ba83103c7, 2026-12-02), with the nested fields of its arrays and of `messages`. `hideOn` and
+ * `editorName` come from `withHideOn`.
+ */
+const SIGNUP_FORM_ON_ORIGIN = {
+  heading: null,
+  headingLevel: null,
+  text: null,
+  emailLabel: null,
+  placeholder: null,
+  buttonLabel: null,
+  topicsLegend: null,
+  topics: ['label', 'tagCode'],
+  topicsRequired: null,
+  attributes: ['key', 'type', 'label', 'placeholder', 'required'],
+  consentLabel: null,
+  layout: null,
+  buttonPlacement: null,
+  fieldShape: null,
+  topicsColumns: null,
+  buttonIcon: null,
+  hideEmailLabel: null,
+  messages: ['pending', 'active', 'consent', 'email', 'topics', 'unavailable', 'fields'],
+} as const;
+
+/**
+ * Deliberately moved **out of the block** (FR-020): the consent's wording is now the newsletter's
+ * consent definitions, which the block selects by code (`consents`). A stored value is kept and
+ * shown read-only (`legacyConsentLabel`) for conversion into a definition (FR-021).
+ */
+const SIGNUP_FORM_MOVED_OUT: Readonly<Record<string, string>> = { consentLabel: 'consents' };
+
+/** New with feature 196: the ordered selection of definitions and the information clause below them. */
+const SIGNUP_FORM_ADDED = ['consents', 'footnote'] as const;
+
+describe('option parity — newsletter.Signup, consents from the newsletter’s definitions (feature 196, T041)', () => {
+  // Every conditional field applies: the button inside, topics and attributes set.
+  const APPLY = { buttonPlacement: 'inside', topics: [{ label: 'A', tagCode: 'a' }], attributes: [{ key: 'k', type: 'text' }] };
+
+  async function signupForm(): Promise<ComponentConfig> {
+    return (await import('./NewsletterSignupForm.js')).Signup as unknown as ComponentConfig;
+  }
+
+  it('offers every field of origin/master as itself, at both levels, but the consent label, which moved out', async () => {
+    const block = await signupForm();
+    for (const position of ['top', 'nested'] as const) {
+      const fields = await fieldsAt(block, position, APPLY);
+      for (const [field, nested] of Object.entries(SIGNUP_FORM_ON_ORIGIN)) {
+        if (SIGNUP_FORM_MOVED_OUT[field] !== undefined) {
+          expect(Object.keys(fields), `${field} moved out (${position})`).not.toContain(field);
+          expectCounterpart(fields, SIGNUP_FORM_MOVED_OUT[field]!, `${field} → ${SIGNUP_FORM_MOVED_OUT[field]} (${position})`);
+          continue;
+        }
+        expectCounterpart(fields, field, `${field} (${position})`);
+        for (const key of nested ?? []) expectCounterpart(fields, `${field}.${key}`, `${field}.${key} (${position})`);
+      }
+    }
+  });
+
+  it('adds the consents and the footnote, and the reload message, none in defaultProps', async () => {
+    const block = await signupForm();
+    const fields = await fieldsAt(block, 'top', APPLY);
+    for (const key of SIGNUP_FORM_ADDED) expectCounterpart(fields, key, `added ${key}`);
+    expectCounterpart(fields, 'consents.code', 'consents.code');
+    expectCounterpart(fields, 'messages.consentReload', 'messages.consentReload');
+    const defaults = (block.defaultProps ?? {}) as Record<string, unknown>;
+    for (const key of [...SIGNUP_FORM_ADDED, 'consentLabel']) expect(defaults, key).not.toHaveProperty(key);
+  });
+
+  it('shows a stored consent label read-only, after the consents, and only while one is stored (FR-021)', async () => {
+    const block = await signupForm();
+    const label = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'I agree' }] }] };
+    const withLegacy = Object.keys(await fieldsAt(block, 'top', { ...APPLY, consentLabel: label }));
+    expect(withLegacy.indexOf('legacyConsentLabel')).toBe(withLegacy.indexOf('consents') + 1);
+    expect(withLegacy).not.toContain('consentLabel');
+    expect(Object.keys(await fieldsAt(block, 'top', APPLY))).not.toContain('legacyConsentLabel');
   });
 });

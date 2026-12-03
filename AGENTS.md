@@ -1,6 +1,6 @@
 # Endora Commerce (b2b-platform) — Agent Instructions
 
-Last updated: 2026-11-24
+Last updated: 2026-12-03
 
 **This file is the single source of truth for every AI coding agent working in this
 repository, and since 2026-09-11 it is a *router*.** It holds what an agent needs before its
@@ -286,12 +286,13 @@ never a copy — `.agents/skills/ux-laws/SKILL.md` is one. Update it in place.
 - 143-crm-sales-opportunities: one new runtime dependency: `@dnd-kit/core`, see Complexity Tracking
 - 147-saved-views: `axe-core` added as an `admin` devDependency (test-only)
 - 151-page-builder-translate: one new workspace library package `@endora-commerce/llm-client` (code moved from `prompt_actions`)
+- 195-page-builder-styling-gaps: one new runtime dependency: `postcss` in `@endora-commerce/page-builder-core`, backend-only subpath, see Complexity Tracking
 
 ## Project Structure
 
 See "Repo map" above.
 
 ## Recent Changes
+- 195-page-builder-styling-gaps
+- 196-newsletter-consents
 - 192-quote-request-draft-share
-- feat/182-related-payers
-- 181-guest-complaints

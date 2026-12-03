@@ -14,12 +14,21 @@
  * (`consentAt` and the audit entry), and `source: 'cms-block'` tells this
  * sign-up apart from the others. While the newsletter module is absent the
  * handler answers `404`, as the block is already gone from every page.
+ *
+ * Feature 196 (`specs/196-newsletter-consents/` contracts/storefront-and-block.md §3, FR-017): the
+ * block posts the codes of the consents ticked (`consents`) and its id (`blockId`); the handler
+ * forwards the codes with the page language and checks no consent itself — the newsletter resolves
+ * which consents apply and which are required. Its refusal, `422 NEWSLETTER_CONSENT_REQUIRED`, comes
+ * back as `422 { error: 'consent', missingConsents }`, or without JavaScript as
+ * `?newsletter=error&reason=consent&missing=<codes>&nlBlock=<blockId>`, so the server-rendered page
+ * marks those checkboxes in that block only.
  */
 
 import { SECTION_ANCHOR_RE, newsletterSubscribeRequestSchema } from '@endora-commerce/contracts';
 import { getModulePresence } from '../../../lib/api/module-presence';
-import { subscribeNewsletter } from '../../../lib/api/newsletter';
+import { NewsletterConsentRequiredError, subscribeNewsletter } from '../../../lib/api/newsletter';
 import { SALES_CHANNEL_REQUEST_HEADER } from '../../../lib/channel/channel-header';
+import { getServerContext } from '../../../lib/server-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,8 +47,21 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ATTRIBUTE_TYPES = ['text', 'number', 'boolean', 'date'] as const;
 type AttributeType = (typeof ATTRIBUTE_TYPES)[number];
 
+/** Feature 196: a consent definition's code; anything else is dropped, not refused. */
+const CONSENT_CODE_RE = /^[a-z][a-z0-9_]{0,63}$/;
+/** The most consent codes one sign-up carries, and one refusal names. */
+const MAX_CONSENTS = 32;
+/** A block id as the Page Builder writes it (`storefront/app/forms/submit/route.ts`). */
+const BLOCK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The query keys this handler owns on the page it returns to. */
+const OUTCOME_KEYS = ['newsletter', 'reason', 'missing', 'nlBlock'] as const;
+
 type SignupError = 'consent' | 'email' | 'topics' | 'fields' | 'unavailable';
-type SignupOutcome = { status: 'pending' | 'active' } | { error: SignupError };
+type SignupOutcome =
+  | { status: 'pending' | 'active' }
+  | { error: Exclude<SignupError, 'consent'> }
+  | { error: 'consent'; missingConsents: readonly string[] };
 
 /** The `email` rule the backend applies, so a refusal here is the one the backend would give. */
 const emailRule = newsletterSubscribeRequestSchema.shape.email;
@@ -106,13 +128,24 @@ function coerceAttribute(type: AttributeType, raw: string): string | number | bo
   return value.length <= ATTRIBUTE_TEXT_MAX ? value : undefined;
 }
 
-function redirectTo(returnTo: URL, anchor: string | null, outcome: SignupOutcome): Response {
+/** Valid consent codes, in the order given, de-duplicated, at most 32. */
+function consentCodes(values: readonly unknown[]): string[] {
+  return [...new Set(values.filter((value): value is string => typeof value === 'string' && CONSENT_CODE_RE.test(value)))].slice(
+    0,
+    MAX_CONSENTS,
+  );
+}
+
+function redirectTo(returnTo: URL, anchor: string | null, blockId: string | null, outcome: SignupOutcome): Response {
   const target = new URL(returnTo.href);
-  target.searchParams.delete('newsletter');
-  target.searchParams.delete('reason');
+  for (const key of OUTCOME_KEYS) target.searchParams.delete(key);
   if ('error' in outcome) {
     target.searchParams.set('newsletter', 'error');
     target.searchParams.set('reason', outcome.error);
+    if (outcome.error === 'consent') {
+      target.searchParams.set('missing', outcome.missingConsents.join(','));
+      if (blockId) target.searchParams.set('nlBlock', blockId);
+    }
   } else {
     target.searchParams.set('newsletter', outcome.status);
   }
@@ -125,7 +158,7 @@ function redirectTo(returnTo: URL, anchor: string | null, outcome: SignupOutcome
 
 function json(outcome: SignupOutcome): Response {
   return Response.json(outcome, {
-    status: 'error' in outcome ? 400 : 200,
+    status: 'error' in outcome ? (outcome.error === 'consent' ? 422 : 400) : 200,
     headers: { 'Cache-Control': 'no-store' },
   });
 }
@@ -147,12 +180,15 @@ export async function POST(request: Request): Promise<Response> {
   const returnTo = safeReturnTo(field(form, 'returnTo'));
   const rawAnchor = field(form, 'anchor');
   const anchor = SECTION_ANCHOR_RE.test(rawAnchor) ? rawAnchor : null;
+  const rawBlockId = field(form, 'blockId');
+  const blockId = BLOCK_ID_RE.test(rawBlockId) ? rawBlockId : null;
   const answer = (outcome: SignupOutcome): Response =>
-    wantsJson ? json(outcome) : redirectTo(returnTo, anchor, outcome);
+    wantsJson ? json(outcome) : redirectTo(returnTo, anchor, blockId, outcome);
 
   const email = emailRule.safeParse(field(form, 'email'));
   if (!email.success) return answer({ error: 'email' });
-  if (field(form, 'consent') !== 'on') return answer({ error: 'consent' });
+  // Feature 196: no consent check here — which consents apply, and which are required, is the newsletter's.
+  const consents = consentCodes(form.getAll('consents'));
 
   const topics = [
     ...new Set(
@@ -166,6 +202,7 @@ export async function POST(request: Request): Promise<Response> {
   if (attributes.missing) return answer({ error: 'fields' });
 
   const channelCode = request.headers.get(SALES_CHANNEL_REQUEST_HEADER) || 'default';
+  const { locale } = await getServerContext();
   try {
     const result = await subscribeNewsletter({
       email: email.data,
@@ -173,9 +210,14 @@ export async function POST(request: Request): Promise<Response> {
       ...(topics.length > 0 ? { tags: topics } : {}),
       ...(Object.keys(attributes.values).length > 0 ? { customFields: attributes.values } : {}),
       source: 'cms-block',
+      ...(consents.length > 0 ? { consents } : {}),
+      language: locale,
     });
     return answer({ status: result.status });
-  } catch {
+  } catch (error) {
+    if (error instanceof NewsletterConsentRequiredError) {
+      return answer({ error: 'consent', missingConsents: consentCodes(error.missingConsentCodes) });
+    }
     return answer({ error: 'unavailable' });
   }
 }

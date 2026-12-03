@@ -61,3 +61,50 @@ export function schemaExtensionDeclarationSites(
   visit(file);
   return sites;
 }
+
+/**
+ * The relative specifiers a file evaluates when it runs: every `import … from`
+ * and `export … from` whose specifier starts with `.`, minus the type-only ones,
+ * which the compiler erases (issue #1946). A bare `import './x.js'` counts — it
+ * evaluates the file. A dynamic `import()` does not: what it loads is decided
+ * when it runs, so a declaration behind one is not reached by reading the entry.
+ */
+export function runtimeRelativeSpecifiers(source: string, fileName: string): string[] {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
+  const out: string[] = [];
+  for (const statement of file.statements) {
+    let specifier: ts.Expression | undefined;
+    if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause;
+      if (clause?.isTypeOnly === true) continue;
+      const named = clause?.namedBindings;
+      if (
+        clause !== undefined &&
+        clause.name === undefined &&
+        named !== undefined &&
+        ts.isNamedImports(named) &&
+        named.elements.length > 0 &&
+        named.elements.every((element) => element.isTypeOnly)
+      ) {
+        continue;
+      }
+      specifier = statement.moduleSpecifier;
+    } else if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      const clause = statement.exportClause;
+      if (
+        clause !== undefined &&
+        ts.isNamedExports(clause) &&
+        clause.elements.length > 0 &&
+        clause.elements.every((element) => element.isTypeOnly)
+      ) {
+        continue;
+      }
+      specifier = statement.moduleSpecifier;
+    }
+    if (specifier !== undefined && ts.isStringLiteral(specifier) && specifier.text.startsWith('.')) {
+      out.push(specifier.text);
+    }
+  }
+  return out;
+}

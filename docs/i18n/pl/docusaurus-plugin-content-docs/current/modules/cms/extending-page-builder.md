@@ -723,6 +723,46 @@ tabletu i komputera. Obszar roboczy ma stałą szerokość **600 px** (szerokoś
 **Preview** oferuje podgląd HTML w szerokości **600 px** i **320 px**. Pola kolorów korzystają z
 palety kolorów CMS.
 
+## Własny CSS bloku {#per-block-custom-css}
+
+`withHideOn` daje każdemu blokowi, który owija, pole `customCss`, ostatnie, na
+karcie ustawień **Zaawansowane** (funkcja 195). Blok nie potrzebuje do tego kodu:
+tekst renderuje wrapper, a walidują go ścieżki zapisu modułów cms, blog i
+catalog.
+
+- **Renderowanie.** Blok z własnym CSS renderuje jako pierwsze dziecko wrappera
+  `<style>@scope ([data-pb-css="<hash>"]) { :scope { <tekst> } }</style>`, a
+  wrapper ma `data-pb-css="<hash>"` — skrót FNV-1a tekstu. `@scope` ogranicza
+  każdą regułę do bloku i jego potomków — nawet kombinator rodzeństwa nie
+  wychodzi poza blok — a natywne zagnieżdżanie w `:scope { }` przyjmuje gołe
+  deklaracje, reguły zagnieżdżone i zagnieżdżone `@media` / `@supports` /
+  `@container`. Tekst nie nazywa żadnego bloku, więc wklejona kopia działa w
+  innym bloku. Blok bez własnego CSS renderuje taki sam kod jak dotąd.
+  `scopeBlockCss` (główny barrel, bez zależności) przy renderowaniu ponownie
+  sprawdza zapisany tekst leksykalnie; tekst, który nie przechodzi, nie renderuje
+  niczego.
+- **Zapis.** `findBlockCssRefusalInTrees` z dostępnej tylko na backendzie ścieżki
+  `@endora-commerce/page-builder-core/block-css` parsuje `customCss` każdego
+  bloku przez postcss; każdy moduł zamienia pierwszą odmowę na
+  `422 PAGE_BUILDER_BLOCK_CSS_INVALID` (`details`: `blockType`, `reason`,
+  `construct`, `line`, `column`). Odrzucane są: tekst, który się nie parsuje,
+  `}` wychodzący poza regułę bloku, reguły @ inne niż cztery wymienione wyżej,
+  `url()`, `image()`, `image-set()`, `src()`, `element()`, `-moz-element()`,
+  `expression()`, `behavior`, `-moz-binding`, `position: fixed` (`reason:
+  overlay`), `<`, `\`, wszystko, co odrzuciłoby sprawdzenie leksykalne przy
+  renderowaniu, i więcej niż 4000 znaków. Własny moduł, który zapisuje treść page
+  buildera, wywołuje tę samą funkcję przed zapisem.
+- **`hideOn` wygrywa.** Reguły ukrywania mają `!important`, więc własne
+  `display` bloku nie pokaże go tam, gdzie jest ukryty.
+
+**Wspierane punkty zaczepienia.** Nazwy klas w blokach są wewnętrzne. Te
+własności CSS są kontraktem, zmienianym tylko przez wycofanie (deprecation):
+
+| Własność | Blok | Działanie |
+| --- | --- | --- |
+| `--cmsc-hero-media-max-h` | `cms.Hero` | Ogranicza wysokość obrazu albo wideo nad tekstem; zachowuje szerokość i jest przycinany wokół punktu ostrości. Domyślnie `none`. |
+| `--cmsc-social-icon-c` | `cms.Social` | Kolor ikon; ustaw go w `& a:hover` albo `& a:focus-visible`, żeby zmienić je tam. |
+
 ## Zagnieżdżanie (sloty)
 
 Komponenty układu (`Row`, `Columns`) korzystają z pól Puck typu **slot** — zagnieżdżona treść jest
@@ -934,7 +974,10 @@ zasad, a autor bloku zmieniający dowolny blok powinien je stosować:
   (`IconPickerField`). Nie udostępniaj pełnego katalogu Lucide.
 - **`Social`** — ikony serwisów przez `react-icons/fa6` (Facebook, X, Instagram, LinkedIn, YouTube,
   TikTok, …). Elementy tablicy korzystają z `getItemSummary`, aby na liście Links pojawiała się
-  wybrana **nazwa serwisu**. Układy: `icons-only` | `icons-with-labels` | `vertical-list` | `pills`.
+  wybrana **nazwa serwisu**. Układy: `icons-only` | `icons-with-labels` | `vertical-list` | `pills` | `circles`
+  (funkcja 195: wypełnione koło dla każdej ikony, `circleColor`, kolor
+  podstawowy marki przy najechaniu i fokusie). Kolor ikony jest własnością CSS
+  na linku, nigdy wpisaną w SVG.
 
 ## Dodatkowe komponenty stron docelowych
 

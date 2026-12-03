@@ -17,7 +17,7 @@ import {
   type CustomerAccountStandaloneCreateInput,
   type CustomFieldMerge,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -82,7 +82,11 @@ export interface CustomerAccountCommandServiceDeps {
   readonly roles: OrganizationRoleLookup;
   /** `organizations`' answer to "is this a personal Organization?" — the depletion guard's exemption. */
   readonly isPersonal: PersonalOrganizationCheck;
-  /** D-178 — `organizations`' co-transactional provisioning seam, for `createStandalone`. */
+  /**
+   * D-178 — `organizations`' co-transactional seam: the provisioning for
+   * `createStandalone`, and (issue #2146) the single-owner rule of a personal
+   * Organization that `customer_account.create` asks on its own transaction.
+   */
   readonly personalOrganizations: PersonalOrganizationProvisionApi;
   /** `auth`'s session store: a block and a deletion end the account's sessions. */
   readonly sessions: Pick<AuthSessionPort, 'destroyAllForCustomer'>;
@@ -95,6 +99,13 @@ export interface CustomerAccountCommandServiceDeps {
    * Absent, nothing is announced.
    */
   readonly announceAnonymized?: (payload: CustomerAccountAnonymizedEventV1) => Promise<void>;
+  /**
+   * The erasure grant of `customer_account.anonymized`
+   * (`specs/189-command-middleware/` D-296.12), which this module's
+   * `registerModule` received from `ctx.erasureGrant`. The scrub carries it;
+   * absent, the composed bus refuses the scrub `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly anonymization?: ErasureGrant;
   /** The hasher; the platform's argon2 unless a test supplies one. */
   readonly hash?: (password: string) => Promise<string>;
 }
@@ -139,6 +150,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
     // A brand-new account holds no second factor: the record says so without asking `mfa`.
     const prepared = await prepareCustomerAccountCreate(rest, {
       toRecord: (account) => toCustomerAccountRecord(account, false),
+      // Issue #2146 — the Command asks the single-owner rule of a personal
+      // Organization on its own transaction.
+      personalMembership: () => this.deps.personalOrganizations,
       ...(this.deps.hash ? { hash: this.deps.hash } : {}),
     });
     return this.deps.commandBus.run(withCallerOptions(prepared.command({ organizationId, organizationRoleId }), caller));
@@ -318,7 +332,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
 
   async anonymize(id: string, options: AggregateCommandOptions = {}): Promise<CustomerAccountRecord> {
     const caller = callerOf(options);
-    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({ customerAccountId: id }), caller);
+    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({ customerAccountId: id, erasure: this.deps.anonymization }),
+      caller,
+    );
     // Committed by now. Ids only — never the e-mail or a name the scrub removed.
     if (transitioned) {
       await this.deps.announceAnonymized?.({

@@ -1750,6 +1750,19 @@ export interface PersonalOrganizationPort {
    * Command, before the write.
    */
   assertMembershipAllowed(organizationId: string, customerAccountId: string): Promise<void>;
+
+  /**
+   * Issue #2147 — is this the personal organisation that records this account
+   * as its owner (`personalAccountId`)? `true` only then. `false` for a company,
+   * an unknown id, any other account, and a legacy personal organisation that
+   * records no owner — which therefore has no owner, even for its only member.
+   *
+   * Being let in by {@link assertMembershipAllowed} is not being the owner. The
+   * membership move gives the owner, and only the owner, the personal
+   * organisation's *Administrator* when the caller names no role. Reads only;
+   * writes nothing.
+   */
+  isOwnPersonalOrganization(organizationId: string, customerAccountId: string): Promise<boolean>;
 }
 
 /** One sales-rep ↔ organisation assignment row. */
@@ -2006,6 +2019,14 @@ const organizationSalesChannelIdsSchema = z
  */
 export const OrganizationSalesChannelOptionSchema = SalesChannelOptionSchema.extend({
   systemDefault: z.boolean(),
+  /**
+   * Issue #2001 — the channel's default currency: what a quote request raised
+   * on it is priced in (its lines are stamped with it at create), so *Create
+   * quote request* can say its running total as money before anything is
+   * saved. Optional only so a producer that predates the field stays valid;
+   * the server always sends it.
+   */
+  defaultCurrency: z.string().optional(),
 });
 export type OrganizationSalesChannelOption = z.infer<typeof OrganizationSalesChannelOptionSchema>;
 

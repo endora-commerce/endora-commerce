@@ -134,6 +134,8 @@ export type {
 export {
   CommandRefusedError,
   type CommandRefusalStatus,
+  /** D-296.11 — what the retention sweep logs a refused erasure by. */
+  isCommandAdmissionRefusal,
   UndeclaredCommandMiddlewareError,
   UnregisteredCommandMiddlewareError,
   CommandMiddlewarePhaseMismatchError,
@@ -144,3 +146,11 @@ export {
   StaleCommandMiddlewareOrderError,
 } from './middleware/errors.js';
 export { currentCommandMiddlewareOrigin } from './middleware/origin.js';
+/**
+ * Erasure grants (`specs/189-command-middleware/` D-296.12, FR-064): the token
+ * an erasure Command carries as `Command.erasure`, which its module receives
+ * from `ctx.erasureGrant(action)`, and the composition refusal of a grant asked
+ * for an undeclared or a foreign erasure. The registry is `./composition`'s: a
+ * root builds it, a module never does.
+ */
+export { type ErasureGrant, ErasureGrantCompositionError } from './erasure-grant.js';

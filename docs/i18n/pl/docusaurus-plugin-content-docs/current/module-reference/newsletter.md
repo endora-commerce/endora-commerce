@@ -31,7 +31,6 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | --- | --- | --- |
 | `audit_logs` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
-| `cms` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `credentials` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `customers` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `email` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
@@ -54,6 +53,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `open-newsletter-automations` | `/newsletter/automations` | `newsletter:read` |
 | `open-newsletter-blocks` | `/newsletter/blocks` | `newsletter:read` |
 | `open-newsletter-campaigns` | `/newsletter/campaigns` | `newsletter:read` |
+| `open-newsletter-consents` | `/newsletter/consents` | `newsletter:read` |
 | `open-newsletter-provider` | `/newsletter/provider` | `newsletter:write` |
 | `open-newsletter-tags` | `/newsletter/tags` | `newsletter:read` |
 

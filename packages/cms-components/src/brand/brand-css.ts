@@ -397,6 +397,7 @@ export function brandTokensToCss(tokens: CmsBrandTokens, options: BrandCssOption
     ...(fluid && !fluid.empty
       ? [`@media (min-width: ${smallDesktopUntil + 1}px) and (max-width: ${fluidUntil! - 1}.98px){:root{${fluid.toString()}}}`]
       : []),
+    ...(buttons?.hoverStyle === 'invert' ? INVERT_HOVER_RULES : []),
   ]
     .join('\n')
     // Belt and braces: nothing above can produce `<`, and nothing may.
@@ -417,6 +418,23 @@ export function brandTokensToCss(tokens: CmsBrandTokens, options: BrandCssOption
 
   return { css, fontLinks };
 }
+
+/**
+ * Feature 195 (FR-027 – FR-029, research R-10): the `invert` hover of a primary
+ * or secondary solid button — the scheme's background as fill, the button's
+ * (hover) colour for the label and border. Light and dark buttons keep the
+ * shade: inverted, their label would sit on a background of its own tone. A
+ * button whose fill changes per breakpoint carries `cmsc-btn--md-*` /
+ * `cmsc-btn--lg-*` classes, so each tier's rule reads the class that applies
+ * there; a disabled or busy button never reacts.
+ */
+const INVERT_HOVER_DECLARATIONS = '--cmsc-btn-bg:var(--cmsb-bg,#ffffff);--cmsc-btn-fg:var(--cmsc-btn-c);--cmsc-btn-border:var(--cmsc-btn-c);';
+const ENABLED_HOVER = ':hover:not(:disabled):not([aria-busy="true"])';
+const INVERT_HOVER_RULES: readonly string[] = [
+  `.cmsc-btn:is(.cmsc-btn--primary-solid,.cmsc-btn--secondary-solid):not([class*="cmsc-btn--md-"]):not([class*="cmsc-btn--lg-"])${ENABLED_HOVER}{${INVERT_HOVER_DECLARATIONS}}`,
+  `@media (min-width: 768px){.cmsc-btn:is(.cmsc-btn--md-primary-solid,.cmsc-btn--md-secondary-solid):not([class*="cmsc-btn--lg-"])${ENABLED_HOVER}{${INVERT_HOVER_DECLARATIONS}}}`,
+  `@media (min-width: 1024px){.cmsc-btn:is(.cmsc-btn--lg-primary-solid,.cmsc-btn--lg-secondary-solid)${ENABLED_HOVER}{${INVERT_HOVER_DECLARATIONS}}}`,
+];
 
 /** The token lists this module reads, for the test that holds them equal to the contracts'. */
 export const BRAND_CSS_TOKEN_LISTS = { TYPE_TOKENS, SPACE_TOKENS, SCHEMES } as const;

@@ -1,17 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { COMMAND_OBSERVE_MAX_IN_FLIGHT, type CommandMiddlewareDeclaration, type ModuleOrigin } from '@endora-commerce/contracts';
+import {
+  COMMAND_OBSERVE_MAX_IN_FLIGHT,
+  type CommandMiddlewareDeclaration,
+  type ErrorCode,
+  type ModuleOrigin,
+} from '@endora-commerce/contracts';
+import type { PlatformLogger } from '../../kernel/logging.js';
 import {
   CommandMiddlewareOrderContradictionError,
   CommandMiddlewareOriginError,
   CommandMiddlewarePhaseMismatchError,
+  CommandRefusedError,
   DuplicateCommandMiddlewareError,
   StaleCommandMiddlewareOrderError,
   UndeclaredCommandMiddlewareError,
   UnorderedCommandMiddlewareError,
   UnregisteredCommandMiddlewareError,
+  admissionFailed,
+  admissionTimeout,
+  isCommandAdmissionRefusal,
+  middlewareReentry,
 } from './errors.js';
 import { CommandMiddlewareRegistry, type CommandMiddlewareCompositionInput } from './registry.js';
-import type { CommandMiddlewareEntry, CommandRunOutcome } from './types.js';
+import type { CommandAdmissionMeta, CommandMiddlewareEntry, CommandRunOutcome } from './types.js';
 
 /**
  * `specs/189-command-middleware/` T010 (FR-002, FR-004, FR-031): registering
@@ -54,8 +65,8 @@ describe('CommandMiddlewareRegistry — register and seal (189 T010)', () => {
     );
     expect(registry.isSealed).toBe(true);
     expect(registry.plan()).toEqual([
-      { moduleId: 'acme_hold', id: 'hold', phase: 'admit', origin: 'core', position: 1, actions: ['organization.'] },
-      { moduleId: 'acme_hold', id: 'timing', phase: 'observe', origin: 'core', position: null, actions: '*' },
+      { moduleId: 'acme_hold', id: 'hold', phase: 'admit', origin: 'core', position: 1, actions: ['organization.'], erasures: [] },
+      { moduleId: 'acme_hold', id: 'timing', phase: 'observe', origin: 'core', position: null, actions: '*', erasures: [] },
     ]);
   });
 
@@ -222,6 +233,134 @@ describe('CommandMiddlewareRegistry — admit order (189 T010, FR-030, FR-031)',
       ]),
     );
     expect(registry.plan().map((entry) => `${entry.moduleId}#${entry.id}`)).toEqual(['acme_y#two', 'acme_y#one', 'acme_z#one']);
+  });
+});
+
+describe('CommandMiddlewareRegistry — declared erasures (189 D-296.11, FR-063; issue #2161)', () => {
+  const ERASURES: ReadonlySet<string> = new Set(['customer_account.anonymized', 'organization.anonymized']);
+  const REFUSE = 'ACME_HOLD_REFUSED' as ErrorCode;
+
+  function refusingAll(
+    actions: CommandMiddlewareDeclaration['actions'],
+    log?: PlatformLogger,
+  ): CommandMiddlewareRegistry {
+    const registry = new CommandMiddlewareRegistry(log ? { log } : {});
+    registry.register('acme_hold', [
+      {
+        id: 'hold',
+        phase: 'admit',
+        admit: () => {
+          throw new CommandRefusedError(REFUSE);
+        },
+      },
+    ]);
+    registry.seal({
+      ...input([{ moduleId: 'acme_hold', id: 'hold', phase: 'admit', actions }], { origins: { acme_hold: 'deployment' } }),
+      erasureActions: ERASURES,
+    });
+    return registry;
+  }
+
+  const meta = (action: string): CommandAdmissionMeta =>
+    Object.freeze({
+      action,
+      objectType: action.split('.')[0]!,
+      objectId: 'x-1',
+      actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null } as const,
+      organizationId: null,
+      requestMeta: { requestId: null },
+      lineage: { ancestors: [], depth: 0, viaHook: false },
+    });
+
+  const refusedBy = (registry: CommandMiddlewareRegistry, action: string, underErasure = false): string | null => {
+    const answer = registry.admit(meta(action), underErasure);
+    if (answer instanceof Promise) throw new Error('expected a synchronous answer');
+    return answer?.error.code ?? null;
+  };
+
+  it("lets both erasures through a catch-all '*' admit, and still refuses everything else", () => {
+    const registry = refusingAll('*');
+    expect(refusedBy(registry, 'customer_account.anonymized')).toBeNull();
+    expect(refusedBy(registry, 'organization.anonymized')).toBeNull();
+    expect(refusedBy(registry, 'customer_account.update')).toBe(REFUSE);
+    expect(refusedBy(registry, 'module.anything')).toBe(REFUSE);
+  });
+
+  it('lets both erasures through a prefix admit, and still refuses the rest of the prefix', () => {
+    const registry = refusingAll(['customer_account.', 'organization.']);
+    expect(refusedBy(registry, 'customer_account.anonymized')).toBeNull();
+    expect(refusedBy(registry, 'organization.anonymized')).toBeNull();
+    expect(refusedBy(registry, 'customer_account.update')).toBe(REFUSE);
+    expect(refusedBy(registry, 'organization.admin_patch')).toBe(REFUSE);
+  });
+
+  it('refuses an erasure an admit names exactly — a legal hold — and only that one', () => {
+    const registry = refusingAll(['customer_account.', 'customer_account.anonymized']);
+    expect(refusedBy(registry, 'customer_account.anonymized')).toBe(REFUSE);
+    expect(refusedBy(registry, 'organization.anonymized')).toBeNull();
+  });
+
+  it('applies only exact listings to a Command running under an erasure', () => {
+    const registry = refusingAll(['customer_account.', 'address.', 'organization.anonymized']);
+    expect(refusedBy(registry, 'address.anonymized', true)).toBeNull();
+    expect(refusedBy(registry, 'customer_account.update', true)).toBeNull();
+    expect(refusedBy(registry, 'organization.anonymized', true)).toBe(REFUSE);
+    expect(refusedBy(registry, 'address.anonymized', false)).toBe(REFUSE);
+    expect(refusedBy(refusingAll('*'), 'address.anonymized', true)).toBeNull();
+  });
+
+  it('answers which actions are declared erasures', () => {
+    const registry = refusingAll('*');
+    expect(registry.isErasure('customer_account.anonymized')).toBe(true);
+    expect(registry.isErasure('customer_account.update')).toBe(false);
+  });
+
+  it('lists in the plan the erasures each entry names exactly, and nothing for a catch-all or a prefix', () => {
+    expect(refusingAll('*').plan()[0]!.erasures).toEqual([]);
+    expect(refusingAll(['customer_account.', 'organization.']).plan()[0]!.erasures).toEqual([]);
+    expect(
+      refusingAll(['organization.anonymized', 'customer_account.', 'customer_account.anonymized']).plan()[0]!.erasures,
+    ).toEqual(['customer_account.anonymized', 'organization.anonymized']);
+  });
+
+  it('logs one boot warn line, ids only, per admit that names an erasure exactly', () => {
+    const lines: Array<{ level: string; obj: Record<string, unknown>; msg: string }> = [];
+    const log: PlatformLogger = {
+      info: (obj, msg) => void lines.push({ level: 'info', obj: obj as Record<string, unknown>, msg }),
+      warn: (obj, msg) => void lines.push({ level: 'warn', obj: obj as Record<string, unknown>, msg }),
+      error: (obj, msg) => void lines.push({ level: 'error', obj: obj as Record<string, unknown>, msg }),
+    };
+    refusingAll(['customer_account.anonymized'], log);
+    expect(lines).toEqual([
+      {
+        level: 'warn',
+        obj: { middleware: 'acme_hold#hold', erasures: ['customer_account.anonymized'] },
+        msg: 'kernel.command-middleware.erasure-admission',
+      },
+    ]);
+    lines.length = 0;
+    refusingAll('*', log);
+    refusingAll(['customer_account.'], log);
+    expect(lines).toEqual([]);
+  });
+
+  it('tells an admission refusal from any other failure (isCommandAdmissionRefusal)', () => {
+    expect(isCommandAdmissionRefusal(new CommandRefusedError(REFUSE))).toBe(true);
+    expect(isCommandAdmissionRefusal(admissionFailed('acme_hold#hold', 'x.y'))).toBe(true);
+    expect(isCommandAdmissionRefusal(admissionTimeout('acme_hold#hold', 'x.y'))).toBe(true);
+    expect(isCommandAdmissionRefusal(middlewareReentry('acme_hold#hold', 'x.y'))).toBe(false);
+    expect(isCommandAdmissionRefusal(new Error('boom'))).toBe(false);
+    expect(isCommandAdmissionRefusal(undefined)).toBe(false);
+  });
+
+  it('treats no erasure specially when the composition supplies none', () => {
+    const registry = new CommandMiddlewareRegistry();
+    registry.register('acme_hold', [
+      { id: 'hold', phase: 'admit', admit: () => { throw new CommandRefusedError(REFUSE); } },
+    ]);
+    registry.seal(input([{ moduleId: 'acme_hold', id: 'hold', phase: 'admit', actions: '*' }]));
+    expect(refusedBy(registry, 'customer_account.anonymized')).toBe(REFUSE);
+    expect(registry.isErasure('customer_account.anonymized')).toBe(false);
   });
 });
 

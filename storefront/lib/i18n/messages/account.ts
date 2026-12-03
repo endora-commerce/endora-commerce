@@ -535,6 +535,13 @@ export const account = defineMessages({
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
     'account.newsletter.subscribe': 'Subscribe',
+    /** Feature 196: at a required consent the subscription was refused without. */
+    'account.newsletter.consentMissing': 'Please accept this consent to subscribe.',
+    /** Feature 196: the refusal named a consent this page does not show. */
+    'account.newsletter.consentReload': 'The consents have changed. Please reload the page and try again.',
+    /** Feature 196 (US6-2): registration created the account; partial consents meant no subscription. */
+    'account.newsletter.notSubscribedAfterRegistration':
+      'Your account has been created, but the newsletter subscription was not made because not every required consent was given. You can subscribe on the Newsletter page.',
 
     // Orders (`/orders`, `/orders/[id]`, `components/orders/`).
     'account.orders.heading': 'Orders',
@@ -847,6 +854,11 @@ export const account = defineMessages({
     'account.quoteRequest.event.resubmitted': 'Submitted again',
     'account.quoteRequest.event.noteAdded': 'Note added',
     'account.quoteRequest.event.shared': 'Quote prepared for you',
+    'account.quoteRequest.role.platformAdministrator': 'Platform administrator',
+    'account.quoteRequest.role.salesRepresentative': 'Sales representative',
+    'account.quoteRequest.role.customer': 'Customer',
+    'account.quoteRequest.role.system': 'System',
+    'account.quoteRequest.role.administrator': 'Administrator',
     'account.quoteRequest.acceptFailed': 'Could not accept the changes.',
     'account.quoteRequest.rejectFailed': 'Could not reject the changes.',
     'account.quoteRequest.resubmitFailed': 'Could not submit the request again.',
@@ -1466,6 +1478,10 @@ export const account = defineMessages({
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',
     'account.newsletter.subscribe': 'Zapisz się',
+    'account.newsletter.consentMissing': 'Zaznacz tę zgodę, aby się zapisać.',
+    'account.newsletter.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
+    'account.newsletter.notSubscribedAfterRegistration':
+      'Konto zostało założone, ale nie zapisaliśmy Cię do newslettera, bo nie zaznaczono wszystkich wymaganych zgód. Możesz zapisać się na stronie Newsletter.',
 
     'account.orders.heading': 'Zamówienia',
     'account.orders.col.placed': 'Data złożenia',
@@ -1775,6 +1791,11 @@ export const account = defineMessages({
     'account.quoteRequest.event.resubmitted': 'Złożono ponownie',
     'account.quoteRequest.event.noteAdded': 'Dodano notatkę',
     'account.quoteRequest.event.shared': 'Przygotowano dla Ciebie ofertę',
+    'account.quoteRequest.role.platformAdministrator': 'Administrator platformy',
+    'account.quoteRequest.role.salesRepresentative': 'Przedstawiciel handlowy',
+    'account.quoteRequest.role.customer': 'Klient',
+    'account.quoteRequest.role.system': 'System',
+    'account.quoteRequest.role.administrator': 'Administrator',
     'account.quoteRequest.acceptFailed': 'Nie udało się zaakceptować zmian.',
     'account.quoteRequest.rejectFailed': 'Nie udało się odrzucić zmian.',
     'account.quoteRequest.resubmitFailed': 'Nie udało się ponownie złożyć zapytania.',

@@ -90,6 +90,19 @@ describe('CustomerOrgAssignmentService runs membershipPort (191 T027)', () => {
     expect(h.calls[0]?.input).toMatchObject({ organizationRoleId: OTHER_MEMBER });
   });
 
+  /**
+   * Issue #2147 — an assign into a personal Organization names no role and
+   * grants none: the membership Command's default decides, Administrator for
+   * its recorded owner and Member for anyone else (review of PR #2186).
+   */
+  it('assign into a personal Organization names no role, leaving the owner-only default to the Command', async () => {
+    const h = harness({ roleId: 'company-member' });
+    await h.service.assign(ACCOUNT, PERSONAL, ADMIN);
+    expect(h.calls).toEqual([
+      { method: 'changeOrganization', input: { customerAccountId: ACCOUNT, organizationId: PERSONAL, source: 'operator' } },
+    ]);
+  });
+
   it('unassign runs detachToPersonal, source operator, and answers the moved account', async () => {
     const h = harness();
     const moved = await h.service.unassign(ACCOUNT, ADMIN);

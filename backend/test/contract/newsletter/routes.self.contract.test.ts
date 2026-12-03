@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { selfNewsletterStatusSchema } from '@endora-commerce/contracts';
+import {
+  newsletterConsentDefinitionListResponseSchema,
+  newsletterConsentDefinitionSchema,
+  selfNewsletterStatusSchema,
+  type InlineRichText,
+} from '@endora-commerce/contracts';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -7,6 +13,7 @@ import {
 } from '../../helpers/test-server.js';
 
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
+const ADMIN = { b2b_session: 'stub-admin-session' };
 
 /**
  * HTTP-level contract for the authenticated customer newsletter routes
@@ -37,9 +44,9 @@ describe('Newsletter self-service routes (feature 048)', () => {
       method: 'POST',
       url: '/api/v1/me/newsletter/subscribe',
       cookies: CUSTOMER,
-      payload: {},
+      payload: { consents: ['newsletter_marketing'] },
     });
-    expect(sub.statusCode).toBe(200);
+    expect(sub.statusCode, sub.body).toBe(200);
 
     // Double opt-in (the channel default) creates a pending subscriber, so the
     // customer is now on the list even though `subscribed` (active-only) is false.
@@ -53,5 +60,119 @@ describe('Newsletter self-service routes (feature 048)', () => {
       payload: { reason: 'contract test' },
     });
     expect(unsub.statusCode).toBe(200);
+  });
+
+  // `specs/196-newsletter-consents/` T073 (US6-4, FR-008) — the account page's
+  // subscribe is held to the required consents of the request's resolved channel
+  // (no header: the system default) and records them with source `account`.
+  describe('consents (feature 196)', () => {
+    const stamp = Date.now();
+    const channelCode = `s196s-${stamp}`.slice(0, 32);
+    const here = `s196s_here_${stamp}`;
+    const elsewhere = `s196s_elsewhere_${stamp}`;
+    let otherChannelId: string;
+
+    const doc = (words: string): InlineRichText => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }],
+    });
+
+    beforeAll(async () => {
+      const list = newsletterConsentDefinitionListResponseSchema.parse(
+        (await h.app.inject({ method: 'GET', url: '/api/v1/admin/newsletter/consents', cookies: ADMIN })).json().data,
+      );
+      const em = h.em();
+      const systemDefault = await em.findOneOrFail(SalesChannel, { systemDefault: true });
+      const other = em.create(SalesChannel, {
+        code: channelCode,
+        name: { en: 'S196 self' },
+        defaultLanguage: 'en',
+        defaultCurrency: 'EUR',
+        languages: ['en'],
+        currencies: ['EUR'],
+        active: true,
+        systemDefault: false,
+        version: 1,
+      });
+      await em.persist(other).flush();
+      otherChannelId = other.id;
+      for (const [code, channelId] of [
+        [here, systemDefault.id],
+        [elsewhere, otherChannelId],
+      ] as const) {
+        const created = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/newsletter/consents',
+          cookies: ADMIN,
+          payload: {
+            code,
+            type: 'terms',
+            required: true,
+            texts: { [list.defaultLanguage]: doc(`Terms ${code}`) },
+            salesChannelIds: [channelId],
+          },
+        });
+        expect(created.statusCode, created.body).toBe(201);
+        newsletterConsentDefinitionSchema.parse(created.json().data);
+      }
+    });
+
+    afterAll(async () => {
+      const connection = h.em().getConnection();
+      await connection.execute(`delete from newsletter_subscriber_consents where code in (?, ?)`, [here, elsewhere]);
+      await connection.execute(`delete from newsletter_consent_definitions where code in (?, ?)`, [here, elsewhere]);
+      await connection.execute(`delete from sales_channels where id = ?`, [otherChannelId]);
+    });
+
+    async function unsubscribe(): Promise<void> {
+      const res = await h.app.inject({ method: 'POST', url: '/api/v1/me/newsletter/unsubscribe', cookies: CUSTOMER, payload: {} });
+      expect(res.statusCode).toBe(200);
+    }
+
+    it('refuses a subscribe without the required consents 422, naming those of the resolved channel only, and writes nothing', async () => {
+      await unsubscribe();
+      const before = await h.app.inject({ method: 'GET', url: '/api/v1/me/newsletter', cookies: CUSTOMER });
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/me/newsletter/subscribe',
+        cookies: CUSTOMER,
+        payload: { consents: [], text: 'I agree' },
+      });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json().error.code).toBe('NEWSLETTER_CONSENT_REQUIRED');
+      const missing = res.json().error.details.missingConsentCodes as string[];
+      expect(missing).toEqual(expect.arrayContaining(['newsletter_marketing', here]));
+      expect(missing).not.toContain(elsewhere);
+      const after = await h.app.inject({ method: 'GET', url: '/api/v1/me/newsletter', cookies: CUSTOMER });
+      expect(after.json().data).toEqual(before.json().data);
+    });
+
+    it('records the given applicable consents with source `account` and the page language', async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/me/newsletter/subscribe',
+        cookies: CUSTOMER,
+        payload: { consents: ['newsletter_marketing', here, elsewhere], language: 'pl-PL' },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const rows = (await h.em().getConnection().execute(
+        `select c.code, c.language, c.source from newsletter_subscriber_consents c
+          where c.withdrawn_at is null
+            and c.subscriber_id = (select subscriber_id from newsletter_subscriber_consents where code = ? limit 1)
+          order by c.code`,
+        [here],
+      )) as Array<{ code: string; language: string; source: string }>;
+      expect(rows.map((row) => row.code).sort()).toEqual([here, 'newsletter_marketing'].sort());
+      expect(rows.every((row) => row.source === 'account')).toBe(true);
+      // The seeded default has Polish text; the new one falls back to the default language.
+      expect(rows.find((row) => row.code === 'newsletter_marketing')?.language).toBe('pl-PL');
+      expect(rows.find((row) => row.code === here)?.language).not.toBe('pl-PL');
+      await unsubscribe();
+      const withdrawn = (await h.em().getConnection().execute(
+        `select count(*)::int as n from newsletter_subscriber_consents where code = ? and withdrawn_at is not null`,
+        [here],
+      )) as Array<{ n: number }>;
+      expect(withdrawn[0]!.n).toBe(1);
+    });
   });
 });

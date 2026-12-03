@@ -165,6 +165,8 @@ function harness() {
   const noEnrolments = async () => new Set<string>();
   const provision = {
     provisionFor: async () => ({ id: ORG, administratorRoleId: ROLE }),
+    // Issue #2146 — company targets only here, so the personal-membership rule allows every write.
+    assertMembershipAllowedWithin: async () => undefined,
   } as unknown as PersonalOrganizationProvisionApi;
   // Since `specs/186-aggregate-ports/` (#1822) the lifecycle and member writes
   // are the aggregate port's Commands.
@@ -194,7 +196,8 @@ function harness() {
         ({ id, name: S.organizationName, isPersonal: true, deletedAt: null, mergedIntoOrganizationId: null }) as unknown as OrganizationRecord,
     }),
     // Issue #1407 — NEW_ORG takes this account, so the personal-membership rule allows it.
-    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
+    personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }),
+    personalOwnership: () => ({ isOwnPersonalOrganization: async () => false }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({ provisionFor: async () => ({ id: DETACHED_ORG, administratorRoleId: DETACHED_ROLE }) }),
     toRecord: async (row) => ({ id: row.id }) as never,
@@ -203,7 +206,7 @@ function harness() {
   const lifecycle = new CustomerAccountLifecycleWriteService({ membership });
   // The attach keeps its hand-written entry on the narrow port; it is
   // deprecated in favour of `membershipPort.detachToPersonal`.
-  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, audit as never);
+  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, provision, audit as never);
   return { em, entries, commandBus, commands, lifecycle, members };
 }
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
@@ -55,6 +56,8 @@ vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client
     deleteTag: (id: string) => deleteTag(id),
     deleteCustomField: (id: string) => deleteCustomField(id),
     subscribersExportUrl: () => '/export.csv',
+    // Feature 196 — the subscriber list's "Missing consent" filter options.
+    listConsents: async () => ({ items: [], defaultLanguage: 'en-US', languages: ['en-US'] }),
   },
 }));
 
@@ -122,7 +125,16 @@ describe('newsletter deletes ask first (#1464)', () => {
 
   it('subscriber: names the address and says it stays unmailable', async () => {
     // Under the real session provider: the list remembers the admin's page size (#1749).
-    renderWithI18n(withSession(<SubscribersPage />, { session: adminSession({ permissions: ['*'] }) }), bundle('en'));
+    // Inside a router: each row links to the subscriber's detail (feature 196).
+    renderWithI18n(
+      withSession(
+        <MemoryRouter>
+          <SubscribersPage />
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }) },
+      ),
+      bundle('en'),
+    );
     const dialog = await clickDelete('ann@example.test');
 
     expect(dialog).toHaveTextContent('ann@example.test');

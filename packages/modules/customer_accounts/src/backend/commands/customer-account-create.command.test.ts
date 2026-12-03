@@ -21,6 +21,7 @@ import {
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
@@ -102,8 +103,16 @@ function harness() {
 const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
   withSystemScope('customer_accounts unit test: customer_account.create', fn);
 
-/** A brand-new account holds no second factor. */
-const DEPS = { toRecord: (account: CustomerAccount) => toCustomerAccountRecord(account, false) };
+/**
+ * A brand-new account holds no second factor. Issue #2146 — `organizations`'
+ * single-owner rule of a personal Organization, asked on the Command's own
+ * `em`; it allows every target here unless a test says otherwise.
+ */
+const ALLOW = { assertMembershipAllowedWithin: async () => undefined };
+const DEPS = {
+  toRecord: (account: CustomerAccount) => toCustomerAccountRecord(account, false),
+  personalMembership: () => ALLOW,
+};
 
 const INPUT = {
   email: S.email,
@@ -212,7 +221,7 @@ describe('customer_account.create — one Command (176 T002)', () => {
 
   it('is what the published port prepares', async () => {
     const h = harness();
-    const port = createCustomerAccountMemberCommandPort();
+    const port = createCustomerAccountMemberCommandPort({ personalMembership: () => ALLOW });
     const prepared = await port.prepareCreate(INPUT);
 
     const record = await asSystem(() =>
@@ -235,5 +244,68 @@ describe('customer_account.create — one Command (176 T002)', () => {
     expect(record.id).toBe(prepared.customerAccountId);
     expect(h.entries[0]?.objectId).toBe(prepared.customerAccountId);
     expect((await prepareCustomerAccountCreate(INPUT, DEPS)).customerAccountId).not.toBe(prepared.customerAccountId);
+  });
+});
+
+/**
+ * Issue #2146 — a personal Organization belongs to the customer it was made
+ * for (#1407). The rule is `organizations`'
+ * (`PersonalOrganizationProvisionApi.assertMembershipAllowedWithin`) and the
+ * Command asks it first, on its own `em` — the caller's transaction when it runs
+ * as a child — so `prepareCreate(...).command(...)` cannot be run past it,
+ * top-level or nested, and an Organization written earlier in the same
+ * transaction is seen.
+ */
+describe('customer_account.create — a personal Organization takes no other customer (#2146)', () => {
+  it('asks the seam with its own em, the target and the prepared id, before it reads or writes anything', async () => {
+    const h = harness();
+    const steps: string[] = [];
+    const findOne = h.em.findOne.bind(h.em);
+    h.em.findOne = async (entity, where) => {
+      steps.push('findOne');
+      return findOne(entity, where);
+    };
+    const asked: Array<[unknown, string, string]> = [];
+    const prepared = await prepareCustomerAccountCreate(INPUT, {
+      ...DEPS,
+      personalMembership: () => ({
+        assertMembershipAllowedWithin: async (em: unknown, organizationId: string, customerAccountId: string) => {
+          steps.push('asked');
+          asked.push([em, organizationId, customerAccountId]);
+        },
+      }),
+    });
+
+    await asSystem(() => h.commandBus.run(prepared.command({ organizationId: ORG, organizationRoleId: ROLE })));
+
+    expect(asked).toEqual([[h.em, ORG, prepared.customerAccountId]]);
+    expect(steps[0]).toBe('asked');
+    expect(steps).toContain('findOne');
+  });
+
+  it('writes nothing and records nothing when the seam refuses', async () => {
+    const h = harness();
+    const prepared = await prepareCustomerAccountCreate(INPUT, {
+      ...DEPS,
+      personalMembership: () => ({
+        assertMembershipAllowedWithin: async (_em: unknown, organizationId: string) => {
+          throw new HttpError(422, ERROR_CODES.ORGANIZATION_PERSONAL, 'refused', {
+            code: 'assign_member',
+            organizationId,
+            organizationName: 'Ada Lovelace',
+          });
+        },
+      }),
+    });
+
+    await expect(
+      asSystem(() => h.commandBus.run(prepared.command({ organizationId: ORG, organizationRoleId: ROLE }))),
+    ).rejects.toMatchObject({
+      statusCode: 422,
+      code: ERROR_CODES.ORGANIZATION_PERSONAL,
+      details: { code: 'assign_member', organizationId: ORG },
+    });
+    expect(h.em.rows).toEqual([]);
+    expect(h.entries).toEqual([]);
   });
 });

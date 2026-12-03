@@ -14,6 +14,7 @@ import {
 import { getUnreadNotificationCount } from '../../../lib/api/customer-notifications';
 import { getMyJoinRequest, type RegistrantJoinRequestView } from '../../../lib/api/join-requests';
 import { JoinRequestNotice } from '../../../components/account/JoinRequestNotice';
+import { NewsletterNotSubscribedNotice } from '../../../components/account/NewsletterNotSubscribedNotice';
 import { JOIN_REQUEST_NOTICE_ERRORS } from '../../../lib/account/join-request-errors';
 import { withdrawJoinRequestAction } from './join-request-actions';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
@@ -61,6 +62,8 @@ export default async function AccountProfilePage({
     /** `specs/191-membership-join-requests/` — the withdraw action's answer. */
     joinRequest?: string;
     joinRequestError?: string;
+    /** `specs/196-newsletter-consents/` — registration created the account but not the subscription. */
+    newsletter?: string;
   }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
@@ -116,6 +119,7 @@ export default async function AccountProfilePage({
         </p>
       ) : null}
       <JoinRequestNotice request={joinRequest} locale={locale} withdrawAction={withdrawJoinRequestAction} />
+      {sp.newsletter === 'not-subscribed' ? <NewsletterNotSubscribedNotice locale={locale} /> : null}
       {unread > 0 ? (
         <p className="mb-[16px]">
           <LocalizedLink href="/account/notifications" className="b2b-account__link b2b-account__link--standalone">

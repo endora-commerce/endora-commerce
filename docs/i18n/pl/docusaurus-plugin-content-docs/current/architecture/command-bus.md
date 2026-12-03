@@ -353,6 +353,51 @@ middleware, więc jego polecenia nie uruchamiają ani `admit`, ani `observe`, an
 audytowane. `admit` to biznesowa bramka reguł dla ścieżek aplikacji: nie polegaj na nim, aby
 zatrzymać polecenie serwisowe uruchomione przez kogoś z dostępem do powłoki i bazy danych.
 
+**`admit` obejmujące wszystko nigdy nie odrzuca usunięcia danych** (od 0.114.0). Zadeklarowane
+usunięcie danych (erasure) — polecenie, które właściciel wymienia w `erasures` swojego zestawu pól,
+dziś `customer_account.anonymized` i `organization.anonymized` — to zapis, który platforma jest
+winna osobie, której dane dotyczą, niezależnie od reguł wdrożenia. `admit` zadeklarowane z `'*'`
+albo z prefiksem, np. `'customer_account.'`, nie pasuje do niego ani do żadnego polecenia
+uruchomionego pod nim, więc przełącznik prac serwisowych ani limit częstotliwości nie zatrzyma
+przeglądu retencyjnego. `observe` nadal je widzi. Odrzucić usunięcie danych może tylko `admit`,
+które wymienia jego akcję dokładnie — tak wdrożenie utrzymuje wstrzymanie, np. blokadę prawną. Taka
+reguła jest wymieniona w `erasures` swojego wpisu w linii startowej `kernel.command-middleware`, a
+przy starcie pojawia się dla niej ostrzeżenie `kernel.command-middleware.erasure-admission`. Przegląd
+retencyjny zapisuje każdy odrzucony podmiot jako `customers.anonymization.admission_refused` na
+poziomie `error`, z identyfikatorem konta i kodem odmowy; podmiot pozostaje do przetworzenia, a
+codzienny przebieg ponawia próbę. To co innego niż polecenie aktywacji, którego żadne `admit` nie
+może odrzucić, nawet wymieniając je dokładnie.
+
+**Usunięcie danych niesie swoje uprawnienie** (od 0.114.0). Szyna poleceń nie uznaje polecenia za
+usunięcie danych na podstawie samej nazwy akcji. Podczas kompozycji jądro wydaje jedno zamrożone
+**uprawnienie do usunięcia danych** (erasure grant) na każde zadeklarowane usunięcie, dla modułu,
+który je zadeklarował. Moduł pobiera je podczas rejestracji przez `ctx.erasureGrant(action)`, a jego
+polecenie usunięcia danych niesie je w `Command.erasure`. Uprawnienie nigdy nie trafia do kontenera.
+Kompozycja kończy się błędem `ErasureGrantCompositionError`, gdy moduł prosi o uprawnienie dla akcji,
+która nie jest zadeklarowanym usunięciem danych, albo dla usunięcia zadeklarowanego przez inny moduł.
+Szyna odrzuca z `500 COMMAND_ERASURE_UNBOUND` polecenie, którego akcja jest zadeklarowanym usunięciem
+danych, a które nie niesie uprawnienia, oraz polecenie niosące uprawnienie inne niż wydane dla jego
+własnej akcji: uprawnienie innego modułu, uprawnienie na poleceniu, które nie jest usunięciem danych,
+albo kopię o tym samym kształcie. Polecenie główne jest odrzucane przed dopuszczeniem i przed
+otwarciem transakcji, a polecenie podrzędne przed własnym dopuszczeniem, niezależnie od tego, czy
+skomponowano jakiekolwiek middleware.
+
+```ts
+// W registerModule modułu-właściciela:
+const anonymization = ctx.erasureGrant('customer_account.anonymized');
+// …i w fabryce polecenia usunięcia danych:
+return { action: 'customer_account.anonymized', objectType: 'customer_account', objectId: id,
+  erasure: anonymization, run: async ({ em }) => { /* czyszczenie danych */ } };
+```
+
+Przez `admit` obejmujące wszystko lub prefiksowe przechodzi tylko usunięcie danych z ważnym
+uprawnieniem. Polecenia, które uruchamia jako **podrzędne**, dziedziczą to przez swoje pochodzenie i
+nie potrzebują własnego uprawnienia. Dotyczy to także poleceń podrzędnych uruchamianych pod nim przez
+hook `beforeCommit`. Polecenie podrzędne, którego własna akcja jest zadeklarowanym usunięciem danych,
+nadal potrzebuje własnego uprawnienia. Polecenie uruchomione poza usunięciem danych, np. przez
+subskrybenta zdarzenia po zatwierdzeniu, jest nowym poleceniem głównym i jest dopuszczane jak każde
+inne.
+
 ## Cofanie zmian
 
 Polecenie może zapisać stan przed zmianą i po niej dla każdego rekordu, aby operator mógł je

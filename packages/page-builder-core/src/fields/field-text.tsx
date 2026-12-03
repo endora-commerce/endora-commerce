@@ -49,6 +49,11 @@ export const PAGE_BUILDER_FIELD_TEXT = {
   // R17: the editor's name of a block.
   'editorName.placeholder': 'Optional',
   'editorName.hint': 'Optional label shown in the page outline only. Does not appear on the storefront.',
+  // Feature 195: a block's custom CSS (Advanced tab).
+  'customCss.placeholder': '--cmsc-hero-media-max-h: 60svh;\n& h2 { letter-spacing: 0.02em; }',
+  'customCss.hint': 'Applies to this block only. Copy it into another block for the same look.',
+  'customCss.counter': '{count} / {max} characters',
+  'customCss.notApplied': 'This CSS will not be applied — saving will say why.',
   // Colour field.
   'color.palette': 'Palette',
   'color.paletteFor': 'Palette — {label}',

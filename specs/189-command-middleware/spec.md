@@ -5,6 +5,8 @@
 **Status**: Draft, ruling **D-296** recorded below. The owner settled scope on 2026-11-23 and
 answered the three open questions the same day (D-296.8 to D-296.10, and D-296.5/D-296.6 as
 amended). This document does not reopen those decisions, and no owner question is open.
+Amended by the owner ruling of 2026-12-03, **D-296.11** (declared erasures pass catch-all admission,
+issue #2161, FR-063), and by **D-296.12** (an erasure carries its grant, issue #2171, FR-064).
 **Input**: issues #1840 (declared command middleware: `admit` and `observe` phases on the Command
 Bus) and #1841 (narrow D-156.4: stop overlays decorating `commandBus`, `auditLogService`,
 `eventBus` and `emFactory`). #1842 (documentation) was absorbed by #1857, which
@@ -152,6 +154,52 @@ The owner answered this specification's three questions and one cross-specificat
   `packages/platform/src/lifecycle/services/module-origin.ts`) is not the trust tier: both types
   survive, and `moduleOriginOf` maps discovery to tier one way (`contracts/module-origin.md` §6). An
   overlay module is `deployment` whatever it ships, schema included.
+- **D-296.11: declared erasures pass catch-all admission** *(owner ruling of 2026-12-03, issue
+  #2161; research R-22)*. A declared erasure (`specs/193-admin-form-extensions/` D-300.54,
+  constitution 4.7.0 XV) runs on the Command Bus, so before this ruling an `admit` declared with
+  `'*'` reached it: since 0.113.0, a deployment's catch-all rule (a maintenance mode, a rate limit)
+  made the retention sweep fail on every tick for as long as the rule was in force, and the
+  retention guarantee lapsed silently. The owner ruled:
+  - **(a)** A catch-all `'*'` or a prefix `admit` no longer matches a declared erasure, nor any
+    Command running under one. Only an `admit` whose `actions` list holds the erasure's action
+    exactly can refuse it — a deliberate hold, such as a legal hold. `observe` still runs.
+    `ADMISSION_EXEMPT_ACTIONS` is unchanged and separate: its actions stay exempt even from an
+    `admit` that names them.
+  - **(b)** A held erasure is surfaced through logs only: the boot line
+    `kernel.command-middleware.erasure-admission` (`warn`) per `admit` that names an erasure, and
+    the sweep's `customers.anonymization.admission_refused` (`error`) per refused subject. No
+    audit entry, no metric, no admin notice.
+
+  The erasure set is the sealed form registry's, never a hand-kept list, so the composer seals the
+  form registry before this one (`contracts/command-middleware-api.md` §4 step 1a, FR-063). Ships in
+  0.114.0 as the fix of a released defect.
+- **D-296.12: an erasure carries its grant** *(owner ruling of 2026-12-03, issue #2171; research R-23)*. D-296.11
+  decided "this is an erasure" from `command.action` alone, so code in any installed module could
+  name a Command after a declared erasure and run any write, with its children, past a
+  deployment's `'*'` admit. The owner ruled for the issue's option 1:
+  - **(a)** The kernel mints one frozen `ErasureGrant` per declared erasure, for the module that
+    declared it, from the declared-erasure set the composer collects — today the sealed form
+    registry's `erasures`; a second source (a manifest `erasureActions`, D-296.13) joins the same
+    list later. The module receives it from `ctx.erasureGrant(action)` while it registers, by
+    closure, never through the container; asking for an undeclared action or another module's
+    erasure refuses the composition.
+  - **(b)** `Command.erasure` carries it. The bus refuses `500 COMMAND_ERASURE_UNBOUND` a declared
+    erasure without its grant and any grant that is not the one minted for the Command's own action
+    — the root before admission and before its transaction, a child before its admission, with or
+    without middleware composed. Binding is by identity, not shape.
+  - **(c)** Only a bound erasure sets the "under an erasure" lineage. Children keep inheriting it
+    (option 2 of the issue's second question): a child of a bound erasure, a hook's child under it
+    included, passes catch-all admission without a grant of its own; a child whose action is itself
+    a declared erasure needs its own grant.
+
+  `forms.entries.erase_for_account` and `return_case.erase_personal_data` are not declared through a
+  field set and stay ordinary Commands until D-296.13. Ships in 0.114.0.
+
+  The ruling as recorded: "D-296.12 (owner, 2026-12-03): a declared erasure is bound to the module
+  that declared it through an ErasureGrant the kernel mints at composition and delivers only by
+  `ctx.erasureGrant(action)`. The Command Bus refuses a declared erasure without its grant, or with
+  any other grant, `500 COMMAND_ERASURE_UNBOUND`, before admission. Only a bound erasure, and the
+  Commands it runs as children, pass a catch-all or prefix `admit` (D-296.11). Ships in 0.114.0."
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -506,6 +554,22 @@ roots pass the same registry wiring.
   example are delivered by `specs/190-overlay-full-modules/` (#1857). This feature MUST hand 190 the
   contract text it documents (`contracts/command-middleware-api.md`,
   `contracts/guard-seam-narrowing.md`).
+- **FR-063** *(0.114.0, D-296.11)*: An `admit` whose filter is `'*'` or a prefix MUST NOT match a
+  declared erasure (the sealed form registry's `erasureActions()`) or any Command running under
+  one; an `admit` that lists the action exactly MUST still be asked, and `observe` MUST still run.
+  The guard MUST be compiled at seal, adding nothing to a composition with no such `admit`. Each
+  `kernel.command-middleware` plan entry MUST list the erasures it names exactly, and each `admit`
+  naming one MUST log `kernel.command-middleware.erasure-admission` (`warn`, ids only) at boot. The
+  retention sweep MUST log each admission refusal of a subject as
+  `customers.anonymization.admission_refused` (`error`, `{ customerAccountId, code }`) and still
+  fail its tick.
+- **FR-064** *(0.114.0, D-296.12)*: The composer MUST mint one frozen erasure grant per declared
+  erasure for its declaring module and deliver it only through `ctx.erasureGrant(action)`, refusing
+  at composition an undeclared or a foreign action. The bus MUST refuse
+  `500 COMMAND_ERASURE_UNBOUND` a declared erasure without its grant and a grant that is not the one
+  minted for the Command's own action, before root admission and before a child's admission, with
+  or without middleware composed; only a bound erasure MAY start the lineage under which children
+  pass catch-all admission. The code MUST be declared and translated in pl and en.
 
 ### Key Entities
 

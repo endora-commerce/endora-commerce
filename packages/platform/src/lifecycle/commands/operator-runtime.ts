@@ -22,6 +22,45 @@ export interface MigrationCatalogue {
 }
 
 /**
+ * The {@link MigrationCatalogue} a host hands `module:status`, from the order
+ * its ORM configuration was built from and the instance-resolved manifest set:
+ * the order unchanged, its ownership answer extended to cover **every overlay
+ * module in the set**.
+ *
+ * An overlay module the discovery did not see — no deployment root was
+ * supplied, or the module ships no migration — is still a module this build
+ * ships, so it is covered and owns none (`[]`), never *"cannot answer"*
+ * (`null`). Both runtimes build their catalogue here (issue #1940): the
+ * instance's entry point and this repository's `module:status` script used to
+ * disagree, and the same migration-less overlay module read "(no migrations)"
+ * in one and "not known to this platform's migration order" in the other.
+ */
+export function migrationCatalogueFor(
+  configured: MigrationCatalogue,
+  entries: readonly RegisteredManifestEntry[],
+): MigrationCatalogue {
+  return { registered: configured.registered, ownership: withOverlayCoverage(configured.ownership, entries) };
+}
+
+/** {@link migrationCatalogueFor}'s ownership half. */
+function withOverlayCoverage(
+  discovered: MigrationOwnership,
+  entries: readonly RegisteredManifestEntry[],
+): MigrationOwnership {
+  const overlayIds = new Set(
+    entries.filter((entry) => entry.origin === 'overlay').map((entry) => entry.manifest.id),
+  );
+  return {
+    coveredModuleIds: new Set([...discovered.coveredModuleIds, ...overlayIds]),
+    migrationNamesFor(moduleId: string): readonly string[] | null {
+      const names = discovered.migrationNamesFor(moduleId);
+      if (names !== null) return names;
+      return overlayIds.has(moduleId) ? [] : null;
+    },
+  };
+}
+
+/**
  * The three things only the tree that installs the platform can build
  * (`specs/115-lifecycle-container-move/`, D115-6;
  * `contracts/operator-half.md` §2, R2.6).

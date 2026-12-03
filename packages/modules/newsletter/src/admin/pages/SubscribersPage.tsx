@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Users } from 'lucide-react';
-import type { ScopeNoticeCode, SubscriberSummary } from '@endora-commerce/contracts';
+import type { NewsletterConsentDefinition, ScopeNoticeCode, SubscriberSummary } from '@endora-commerce/contracts';
 import {
   ListPage,
   ListToolbar,
@@ -14,7 +15,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Button, EmptyState, Input } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, EmptyState, Input, Select } from '@endora-commerce/admin-kit/ui';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { describeDeleteError } from '../describe-delete-error.js';
 import { subscriberStatusLabels } from '../lib/labels.js';
@@ -27,6 +28,12 @@ const MAX_PAGE_SIZE = 200;
  * search and the tag filter are the toolbar row and run as the operator types
  * (one request per pause), the subscriber count is the list's count, and the
  * pager pages the whole list — the screen used to show the first 50 and stop.
+ *
+ * Feature 196 — each row opens the subscriber's detail, where the consent
+ * evidence is (FR-022), and the "Missing consent" filter lists the subscribers
+ * with no current record of a definition (FR-024): a definition made required
+ * applies to new signups only, and this is how an operator finds the rest. The
+ * export carries the same filter.
  */
 export function SubscribersPage(): React.ReactElement {
   const { hasPermission } = useAuth();
@@ -48,17 +55,42 @@ export function SubscribersPage(): React.ReactElement {
   const [reloadKey, setReloadKey] = useState(0);
   const [q, setQ] = useState('');
   const [tag, setTag] = useState('');
+  const [missingConsent, setMissingConsent] = useState('');
+  const [definitions, setDefinitions] = useState<NewsletterConsentDefinition[]>([]);
   const query = useDebouncedValue(q.trim());
   const tagQuery = useDebouncedValue(tag.trim());
   const searchRef = useRef<HTMLInputElement>(null);
   // "Nothing matches" is decided from what the rows were asked for, not from what is still being typed.
-  const filtered = query !== '' || tagQuery !== '';
+  const filtered = query !== '' || tagQuery !== '' || missingConsent !== '';
+
+  // The filter's options: every definition, inactive ones too — a subscriber
+  // can lack a consent whatever the definition's state now.
+  useEffect(() => {
+    let alive = true;
+    newsletterClient
+      .listConsents()
+      .then((res) => {
+        if (alive) setDefinitions(res.items);
+      })
+      .catch(() => {
+        // The filter is an aid; without the definitions it offers "any" only.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
     setLoad((prev) => (prev.kind === 'ready' ? prev : { kind: 'loading' }));
     newsletterClient
-      .listSubscribers({ page, pageSize, ...(query ? { q: query } : {}), ...(tagQuery ? { tag: tagQuery } : {}) })
+      .listSubscribers({
+        page,
+        pageSize,
+        ...(query ? { q: query } : {}),
+        ...(tagQuery ? { tag: tagQuery } : {}),
+        ...(missingConsent ? { missingConsent } : {}),
+      })
       .then((res) => {
         if (!alive) return;
         setItems(res.items);
@@ -73,7 +105,7 @@ export function SubscribersPage(): React.ReactElement {
     return () => {
       alive = false;
     };
-  }, [page, pageSize, query, tagQuery, reloadKey, syncTotal]);
+  }, [page, pageSize, query, tagQuery, missingConsent, reloadKey, syncTotal]);
 
   const reload = useCallback((): void => setReloadKey((key) => key + 1), []);
 
@@ -85,11 +117,16 @@ export function SubscribersPage(): React.ReactElement {
     );
   }
 
-  const exportHref = newsletterClient.subscribersExportUrl({ ...(query ? { q: query } : {}), ...(tagQuery ? { tag: tagQuery } : {}) });
+  const exportHref = newsletterClient.subscribersExportUrl({
+    ...(query ? { q: query } : {}),
+    ...(tagQuery ? { tag: tagQuery } : {}),
+    ...(missingConsent ? { missingConsent } : {}),
+  });
 
   const clearFilters = (): void => {
     setQ('');
     setTag('');
+    setMissingConsent('');
     resetPage();
   };
 
@@ -140,23 +177,43 @@ export function SubscribersPage(): React.ReactElement {
               />
             }
             filters={
-              <Input
-                aria-label={t('subscribers.tagFilter')}
-                placeholder={t('subscribers.tagFilter')}
-                className="w-40"
-                value={tag}
-                onChange={(e): void => {
-                  setTag(e.target.value);
-                  resetPage();
-                }}
-              />
+              <>
+                <Input
+                  aria-label={t('subscribers.tagFilter')}
+                  placeholder={t('subscribers.tagFilter')}
+                  className="w-40"
+                  value={tag}
+                  onChange={(e): void => {
+                    setTag(e.target.value);
+                    resetPage();
+                  }}
+                />
+                <Select
+                  aria-label={t('subscribers.missingConsentFilter')}
+                  className="w-56"
+                  value={missingConsent}
+                  onChange={(e): void => {
+                    setMissingConsent(e.target.value);
+                    resetPage();
+                  }}
+                >
+                  <option value="">{t('subscribers.missingConsentFilter.any')}</option>
+                  {definitions.map((definition) => (
+                    <option key={definition.id} value={definition.code}>
+                      {definition.active
+                        ? definition.code
+                        : t('subscribers.missingConsentFilter.inactive', { code: definition.code })}
+                    </option>
+                  ))}
+                </Select>
+              </>
             }
             actions={
               <Button asChild variant="outline">
                 <a href={exportHref}>{t('subscribers.export')}</a>
               </Button>
             }
-            filtersActive={q.trim() !== '' || tag.trim() !== ''}
+            filtersActive={q.trim() !== '' || tag.trim() !== '' || missingConsent !== ''}
             onClearFilters={clearFilters}
           />
         }
@@ -190,7 +247,16 @@ export function SubscribersPage(): React.ReactElement {
             )
           }
           columns={[
-            { id: 'email', header: t('subscribers.column.email'), primary: true, render: (s) => <span className="font-medium">{s.email}</span> },
+            {
+              id: 'email',
+              header: t('subscribers.column.email'),
+              primary: true,
+              render: (s) => (
+                <Link to={`/newsletter/subscribers/${s.id}`} className="font-medium hover:underline">
+                  {s.email}
+                </Link>
+              ),
+            },
             { id: 'status', header: t('common.column.status'), render: (s) => subscriberStatusLabels.label(t, s.status) },
             { id: 'tags', header: t('subscribers.column.tags'), render: (s) => <span className="text-xs">{s.tags.join(', ') || '—'}</span> },
             { id: 'source', header: t('subscribers.column.source'), hideOnMobile: true, render: (s) => <span className="text-xs">{s.source ?? '—'}</span> },

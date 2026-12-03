@@ -86,6 +86,7 @@ describe('bidirectional membership: every bridge (T043)', () => {
     promotion: async () => insertPromotion(),
     'cms-page': async () => insertCmsPage(),
     'price-list': async () => insertPriceBook(),
+    'newsletter-consent-definition': async () => insertNewsletterConsentDefinition(),
   };
 
   async function rawExec(sql: string, params: unknown[] = []): Promise<void> {
@@ -208,6 +209,21 @@ describe('bidirectional membership: every bridge (T043)', () => {
     return id;
   }
 
+  async function insertNewsletterConsentDefinition(): Promise<string> {
+    const id = randomUUID();
+    await rawExec(
+      `insert into "newsletter_consent_definitions"
+         ("id","code","type","texts","required","active","position","version","created_at","updated_at")
+       values (?, ?, 'privacy', ?::jsonb, false, true, 99, 1, now(), now())`,
+      [
+        id,
+        `t043_nl_${id.slice(0, 8)}`,
+        '{"en-US":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"C"}]}]}}',
+      ],
+    );
+    return id;
+  }
+
   const ENTITY_TYPES: ChannelMemberEntityType[] = [
     'product',
     'category',
@@ -219,6 +235,7 @@ describe('bidirectional membership: every bridge (T043)', () => {
     'promotion',
     'cms-page',
     'price-list',
+    'newsletter-consent-definition',
   ];
 
   it.each(ENTITY_TYPES)(

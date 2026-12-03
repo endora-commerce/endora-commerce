@@ -9,6 +9,7 @@ import {
 } from '@endora-commerce/contracts';
 import { ADMISSION_EXEMPT_ACTIONS, CommandBus } from './command-bus.js';
 import type { Command } from './command.js';
+import { ErasureGrantRegistry, type ErasureGrant } from './erasure-grant.js';
 import { CommandHookRegistry } from './hooks/registry.js';
 import { CommandRefusedError } from './middleware/errors.js';
 import { CommandMiddlewareRegistry } from './middleware/registry.js';
@@ -63,7 +64,15 @@ interface Contribution {
 
 function makeHarness(
   contributions: readonly Contribution[],
-  options: { present?: (moduleId: string) => boolean; hooks?: CommandHookRegistry; calls?: string[] } = {},
+  options: {
+    present?: (moduleId: string) => boolean;
+    hooks?: CommandHookRegistry;
+    calls?: string[];
+    /** Declared erasures, each owned by the module its namespace names (D-296.12). */
+    erasures?: readonly { readonly action: string; readonly moduleId: string }[];
+    /** Build the bus with no middleware registry at all. */
+    noMiddleware?: boolean;
+  } = {},
 ) {
   const calls: string[] = options.calls ?? [];
   const committedRows: Row[] = [];
@@ -109,20 +118,34 @@ function makeHarness(
     }
   }
   const moduleIds = [...new Set(contributions.map((c) => c.moduleId))].sort();
+  // D-296.12 — the composer's order: the grants are sealed first, and the
+  // middleware registry reads the declared erasures from them.
+  const grants = new ErasureGrantRegistry();
+  const owned = new Map((options.erasures ?? []).map(({ action, moduleId }) => [action, grants.grant(moduleId, action)]));
+  grants.seal(options.erasures ?? []);
   middleware.seal({
     declarations,
     moduleDependencies: {},
     origins,
+    erasureActions: grants.actions(),
     ...(moduleIds.filter((id) => contributions.some((c) => c.moduleId === id && c.entries.some((e) => e.phase === 'admit'))).length > 1
       ? { commandMiddlewareOrder: moduleIds.filter((id) => contributions.some((c) => c.moduleId === id && c.entries.some((e) => e.phase === 'admit'))) }
       : {}),
   });
   const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), {
-    middleware,
+    ...(options.noMiddleware ? {} : { middleware }),
+    erasureGrants: grants,
     getRequestMeta: () => ({ requestId: 'req-1', ipAddress: '203.0.113.7', userAgent: 'agent/1' }),
     ...(options.hooks ? { hooks: options.hooks } : {}),
   });
-  return { bus, middleware, calls, committedRows, committedAudit, log };
+  /** The grant minted for `action`, as its owner's `ctx.erasureGrant` would answer. */
+  const grantOf = (action: string): ErasureGrant => owned.get(action) ?? grants.grant('?', action);
+  return { bus, middleware, grants, grantOf, calls, committedRows, committedAudit, log };
+}
+
+/** `command`, carrying `grant` as its owner's factory would (D-296.12). */
+function granted<T>(command: Command<T>, grant: ErasureGrant): Command<T> {
+  return { ...command, erasure: grant };
 }
 
 const adminCtx: TenantContext = { mode: 'all', actor: { kind: 'admin', id: 'admin-1' } };
@@ -368,6 +391,265 @@ describe('CommandBus — admit (189 T012)', () => {
   });
 });
 
+
+describe('CommandBus — declared erasures pass catch-all admission (189 D-296.11, FR-063; issue #2161)', () => {
+  const ERASURES = [
+    { action: 'customer_account.anonymized', moduleId: 'customer_accounts' },
+    { action: 'organization.anonymized', moduleId: 'organizations' },
+  ] as const;
+
+  function refuseEverything(seen: CommandRunOutcome[] = [], actions: CommandMiddlewareDeclaration['actions'] = '*') {
+    return makeHarness(
+      [
+        { moduleId: 'acme_hold', actions, entries: [{ id: 'hold', phase: 'admit', admit: admitWhen(() => true) }] },
+        {
+          moduleId: 'acme_metrics',
+          entries: [{ id: 'timing', phase: 'observe', observe: (outcome) => void seen.push(outcome) }],
+        },
+      ],
+      { erasures: ERASURES },
+    );
+  }
+
+  /** The erasure `action`, bound: carrying the grant its owner was handed (D-296.12). */
+  const erasure = (h: ReturnType<typeof makeHarness>, action: string, id: string, children: Command<unknown>[] = []) =>
+    granted(write(action, id, [], children), h.grantOf(action));
+
+  it.each(['customer_account.anonymized', 'organization.anonymized'])(
+    "commits %s under a '*' admit that refuses everything, with exactly one audit entry, observed as admitted",
+    async (action) => {
+      const seen: CommandRunOutcome[] = [];
+      const h = refuseEverything(seen);
+      await expect(asAdmin(() => h.bus.run(erasure(h, action, 'x-1')))).resolves.toBe('x-1');
+      expect(h.committedAudit.map((entry) => entry.action)).toEqual([action]);
+      await h.middleware.settled();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({
+        committed: true,
+        refusal: null,
+        commands: [{ action, refused: false, audited: true }],
+      });
+    },
+  );
+
+  it('still refuses a Command that is not an erasure', async () => {
+    const h = refuseEverything();
+    await expect(asAdmin(() => h.bus.run(write('customer_account.update', 'x-1', [])))).rejects.toMatchObject({ code: REFUSED });
+    expect(h.committedAudit).toEqual([]);
+  });
+
+  it('lets every Command under an erasure through — children and grandchildren — since a refused child fails its parent', async () => {
+    const seen: CommandRunOutcome[] = [];
+    const h = refuseEverything(seen);
+    const grandchild = write('address.anonymized', 'a-1', []);
+    const child = erasure(h, 'organization.anonymized', 'org-1', [grandchild]);
+    const sibling = write('cart.anonymized', 'c-1', []);
+    await asAdmin(() => h.bus.run(erasure(h, 'customer_account.anonymized', 'x-1', [child, sibling])));
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual([
+      'address.anonymized',
+      'organization.anonymized',
+      'cart.anonymized',
+      'customer_account.anonymized',
+    ]);
+    await h.middleware.settled();
+    expect(seen[0]!.commands.map((entry) => [entry.action, entry.refused, entry.audited])).toEqual([
+      ['customer_account.anonymized', false, true],
+      ['organization.anonymized', false, true],
+      ['address.anonymized', false, true],
+      ['cart.anonymized', false, true],
+    ]);
+  });
+
+  it('lets an erasure and its child through a prefix admit that refuses everything else under the prefix, and observes both', async () => {
+    const seen: CommandRunOutcome[] = [];
+    const h = refuseEverything(seen, ['customer_account.', 'organization.']);
+    const child = erasure(h, 'organization.anonymized', 'org-1', [write('organization.address_blanked', 'org-1', [])]);
+    await asAdmin(() => h.bus.run(erasure(h, 'customer_account.anonymized', 'x-1', [child])));
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual([
+      'organization.address_blanked',
+      'organization.anonymized',
+      'customer_account.anonymized',
+    ]);
+    await h.middleware.settled();
+    expect(seen[0]).toMatchObject({ committed: true, refusal: null });
+    expect(seen[0]!.commands.map((entry) => [entry.action, entry.refused, entry.audited])).toEqual([
+      ['customer_account.anonymized', false, true],
+      ['organization.anonymized', false, true],
+      ['organization.address_blanked', false, true],
+    ]);
+    // The same child action run outside an erasure is still the prefix's to refuse.
+    await expect(asAdmin(() => h.bus.run(write('organization.address_blanked', 'org-1', [])))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+  });
+
+  it('refuses an erasure an admit names exactly — a legal hold — writing nothing, and observes the refusal', async () => {
+    const seen: CommandRunOutcome[] = [];
+    const h = refuseEverything(seen, ['customer_account.anonymized']);
+    await expect(asAdmin(() => h.bus.run(erasure(h, 'customer_account.anonymized', 'x-1')))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+    expect(h.committedAudit).toEqual([]);
+    await h.middleware.settled();
+    expect(seen[0]).toMatchObject({
+      committed: false,
+      refusal: { middleware: 'acme_hold#hold', code: REFUSED },
+      commands: [{ action: 'customer_account.anonymized', refused: true, audited: false }],
+    });
+  });
+
+  it('refuses an erasure an admit names exactly — a legal hold — writing no row', async () => {
+    const h = refuseEverything([], ['customer_account.anonymized']);
+    await expect(asAdmin(() => h.bus.run(erasure(h, 'customer_account.anonymized', 'x-1')))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+    expect(h.committedAudit).toEqual([]);
+    expect(h.committedRows).toEqual([]);
+  });
+
+  it('refuses the same action on a bus whose composition declares no erasure, as before', async () => {
+    const h = makeHarness([{ moduleId: 'acme_hold', entries: [{ id: 'hold', phase: 'admit', admit: admitWhen(() => true) }] }]);
+    await expect(asAdmin(() => h.bus.run(write('customer_account.anonymized', 'x-1', [])))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+  });
+});
+
+describe('CommandBus — an erasure is bound to its grant (189 D-296.12, FR-064; issue #2171)', () => {
+  const ERASURES = [
+    { action: 'customer_account.anonymized', moduleId: 'customer_accounts' },
+    { action: 'organization.anonymized', moduleId: 'organizations' },
+  ] as const;
+  const UNBOUND = ERROR_CODES.COMMAND_ERASURE_UNBOUND;
+
+  /** A deployment's catch-all freeze, an observer, and the declared erasures. */
+  function frozen(seen: CommandRunOutcome[] = [], calls: string[] = []) {
+    return makeHarness(
+      [
+        { moduleId: 'acme_hold', entries: [{ id: 'hold', phase: 'admit', admit: admitWhen(() => true, undefined, calls) }] },
+        { moduleId: 'acme_metrics', entries: [{ id: 'timing', phase: 'observe', observe: (outcome) => void seen.push(outcome) }] },
+      ],
+      { erasures: ERASURES, calls },
+    );
+  }
+  /** The same erasures on a bus with no `admit` composed: the binding holds all the same. */
+  const bare = (noMiddleware: boolean) => makeHarness([], { erasures: ERASURES, noMiddleware });
+
+  it('refuses a forged erasure — the action without the grant — before admission and before the transaction', async () => {
+    const seen: CommandRunOutcome[] = [];
+    const calls: string[] = [];
+    const h = frozen(seen, calls);
+    await expect(asAdmin(() => h.bus.run(write('customer_account.anonymized', 'x-1', calls)))).rejects.toMatchObject({
+      statusCode: 500,
+      code: UNBOUND,
+    });
+    expect(calls).toEqual([]);
+    expect(h.committedAudit).toEqual([]);
+    expect(h.committedRows).toEqual([]);
+  });
+
+  it('refuses a grant of the right shape that the composition did not mint', async () => {
+    const h = frozen();
+    const forged = Object.freeze({ action: 'customer_account.anonymized', moduleId: 'customer_accounts' }) as unknown as ErasureGrant;
+    await expect(asAdmin(() => h.bus.run(granted(write('customer_account.anonymized', 'x-1', []), forged)))).rejects.toMatchObject({
+      code: UNBOUND,
+    });
+    expect(h.committedRows).toEqual([]);
+  });
+
+  it.each([false, true])('refuses a forged erasure on a bus with no admit composed (no middleware registry: %s)', async (noMiddleware) => {
+    const h = bare(noMiddleware);
+    await expect(asAdmin(() => h.bus.run(write('organization.anonymized', 'org-1', [])))).rejects.toMatchObject({ code: UNBOUND });
+    expect(h.committedRows).toEqual([]);
+    expect(h.committedAudit).toEqual([]);
+  });
+
+  it.each([false, true])("refuses module A's grant on module B's erasure (no middleware registry: %s)", async (noMiddleware) => {
+    for (const h of [frozen(), bare(noMiddleware)]) {
+      const customers = h.grantOf('customer_account.anonymized');
+      await expect(asAdmin(() => h.bus.run(granted(write('organization.anonymized', 'org-1', []), customers)))).rejects.toMatchObject({
+        code: UNBOUND,
+      });
+      expect(h.committedRows).toEqual([]);
+    }
+  });
+
+  it('refuses a grant on a Command that is not an erasure', async () => {
+    for (const h of [frozen(), bare(false), bare(true)]) {
+      const grant = h.grantOf('customer_account.anonymized');
+      await expect(asAdmin(() => h.bus.run(granted(write('customer_account.update', 'x-1', []), grant)))).rejects.toMatchObject({
+        code: UNBOUND,
+      });
+      expect(h.committedRows).toEqual([]);
+    }
+  });
+
+  it('refuses a forged erasure run as a child of a bound one, and rolls the parent back', async () => {
+    const h = frozen();
+    const child = write('organization.anonymized', 'org-1', []);
+    const parent = granted(write('customer_account.anonymized', 'x-1', [], [child]), h.grantOf('customer_account.anonymized'));
+    await expect(asAdmin(() => h.bus.run(parent))).rejects.toMatchObject({ code: UNBOUND });
+    expect(h.committedRows).toEqual([]);
+    expect(h.committedAudit).toEqual([]);
+  });
+
+  it('refuses a forged erasure run as a child on a bus with no middleware', async () => {
+    const h = bare(true);
+    const parent = write('customer_account.update', 'x-1', [], [write('organization.anonymized', 'org-1', [])]);
+    await expect(asAdmin(() => h.bus.run(parent))).rejects.toMatchObject({ code: UNBOUND });
+    expect(h.committedRows).toEqual([]);
+  });
+
+  it('runs a bound erasure and its children on a bus with no middleware', async () => {
+    const h = bare(true);
+    const parent = granted(
+      write('customer_account.anonymized', 'x-1', [], [write('cart.anonymized', 'c-1', [])]),
+      h.grantOf('customer_account.anonymized'),
+    );
+    await expect(asAdmin(() => h.bus.run(parent))).resolves.toBe('x-1');
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual(['cart.anonymized', 'customer_account.anonymized']);
+  });
+
+  it("lets a bound erasure's children, and a hook's children under it, through a catch-all admit without grants of their own", async () => {
+    const seen: CommandRunOutcome[] = [];
+    const hooks = new CommandHookRegistry();
+    hooks.register('acme_erp', [
+      {
+        id: 'sync',
+        on: hookableAction('cart.anonymized', 'cart', ['beforeCommit']),
+        phase: 'beforeCommit',
+        handler: async ({ run }) => {
+          await run(write('note.create', 'n-1', []));
+        },
+      },
+    ]);
+    hooks.seal({
+      hookableActions: [{ moduleId: 'carts', action: 'cart.anonymized', objectType: 'cart', phases: ['beforeCommit'] }],
+      moduleDependencies: { acme_erp: ['carts'] },
+    });
+    const h = makeHarness(
+      [
+        { moduleId: 'acme_hold', entries: [{ id: 'hold', phase: 'admit', admit: admitWhen(() => true) }] },
+        { moduleId: 'acme_metrics', entries: [{ id: 'timing', phase: 'observe', observe: (outcome) => void seen.push(outcome) }] },
+      ],
+      { erasures: ERASURES, hooks },
+    );
+    const cart: Command<string> = { ...write('cart.anonymized', 'c-1', []), hookData: () => ({}) };
+    const parent = granted(write('customer_account.anonymized', 'x-1', [], [cart]), h.grantOf('customer_account.anonymized'));
+    await expect(asAdmin(() => h.bus.run(parent))).resolves.toBe('x-1');
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual(['note.create', 'cart.anonymized', 'customer_account.anonymized']);
+    await h.middleware.settled();
+    expect(seen[0]!.commands.map((entry) => [entry.action, entry.viaHook, entry.refused])).toEqual([
+      ['customer_account.anonymized', false, false],
+      ['cart.anonymized', false, false],
+      ['note.create', true, false],
+    ]);
+    // The same child outside the erasure is still the catch-all's to refuse.
+    await expect(asAdmin(() => h.bus.run({ ...write('cart.anonymized', 'c-2', []), hookData: () => ({}) }))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+  });
+});
 
 describe('CommandBus — observe (189 T020)', () => {
   function recorder(seen: CommandRunOutcome[]) {

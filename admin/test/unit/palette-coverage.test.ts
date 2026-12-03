@@ -74,6 +74,7 @@ const PALETTE_EXEMPTIONS: PaletteLedger = {
   },
   newsletter: {
     '/newsletter/automations/new': 'Create form opened from the automation list header.',
+    '/newsletter/consents/new': 'Create form opened from the consent list header (feature 196); the palette carries the list.',
   },
   product_feeds: {
     '/product-feeds/templates/new': 'Create form opened from the feed-template list header.',

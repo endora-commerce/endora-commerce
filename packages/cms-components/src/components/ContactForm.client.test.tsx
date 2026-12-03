@@ -127,6 +127,24 @@ describe('cms.ContactForm with JavaScript (T108)', () => {
     expect(input<HTMLTextAreaElement>(host, 'message').value).toBe('');
   });
 
+  it('says the visitor was not subscribed when the handler answers sent with the newsletter notice', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'sent', newsletter: 'consent' }), { status: 200 }));
+    const host = mount({ messages: { success: 'Thank you.' } });
+    fillValid(host);
+    await submit(host);
+    const status = host.querySelector('[role="status"]')!;
+    expect(status.textContent).toContain('Thank you.');
+    expect(status.querySelector('.cmsc-pb-contact-form__notice')!.textContent).toBe(
+      'You have not been subscribed to the newsletter: tick every required newsletter consent to subscribe.',
+    );
+
+    // A later plain success clears it.
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: 'sent' }), { status: 200 }));
+    fillValid(host);
+    await submit(host);
+    expect(host.querySelector('.cmsc-pb-contact-form__notice')).toBeNull();
+  });
+
   it('keeps every typed value and shows the error when the handler refuses', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'unavailable' }), { status: 400 }));
     const host = mount({ messages: { unavailable: 'Not now.' } });

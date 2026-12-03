@@ -86,6 +86,131 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   the reason. A development or test instance writes the e-mails to the server
   log (the console sink) instead.
 
+## Consents
+
+The **Consents** screen (*Newsletter → Consents*, also in the command palette)
+lists what every newsletter signup form asks a person to agree to, in the order
+the forms show it. Opening it needs `newsletter:read`; adding, changing,
+reordering and deleting need `newsletter:write`. A consent has:
+
+- **Code** — unique; lowercase letters, digits and underscores, starting with a
+  letter. It is fixed once the consent is created, because signup blocks and
+  consent records refer to it.
+- **Type** — *Marketing*, *Privacy* or *Terms*, the same kinds as the consents
+  of the Forms module.
+- **Text** — one paragraph per storefront language, with bold, italic and
+  links. Text in the platform's default language is required; another language
+  without text shows the default language's text on the storefront. On saving,
+  the text is cleaned: icons and highlight styles are removed, and a link to
+  anything other than `https://…`, `http://…`, `mailto:…` or a page of the shop
+  (such as `/privacy-policy`) keeps its words and loses the link.
+- **Required** or optional — whether a person must tick it to subscribe.
+- **Active** — an inactive consent is shown nowhere.
+- **Sales channels** — none chosen means every channel; otherwise the consent
+  is shown on the chosen channels only.
+
+Two badges in the list say what needs attention:
+
+- **Not yet reviewed** — the platform creates one consent on installation and on
+  upgrade: `newsletter_marketing`, required, marketing, every channel, with the
+  platform's wording in English and Polish and a link to `/privacy-policy`. It
+  keeps this badge until an operator saves it, unchanged or not. An existing
+  consent with that code is never overwritten.
+- **Untranslated: `<languages>`** — the active storefront languages the consent
+  has no text in.
+
+The arrows beside each row change the order. A consent nobody has given yet can
+be deleted. Once somebody has given it, it cannot be deleted and its code is
+never used again: the row offers **Deactivate** instead, which hides it from
+every form and keeps it for the evidence.
+
+The storefront reads the consents for its sales channel and page language from
+`GET /api/v1/newsletter/consents?language=<code>`: each active consent's code,
+type, whether it is required, its position, its text in the requested language
+(or the default language when there is none) and the language the text is in.
+A change on the Consents screen asks the storefront to drop its cached copy, so
+it shows on every page without republishing anything.
+
+### What a signup records {#what-a-signup-records}
+
+The newsletter itself decides which consents a signup needs, never the form.
+`POST /api/v1/newsletter/subscribe` and the customer's own
+`POST /api/v1/me/newsletter/subscribe` take the ticked codes as `consents` and
+the page language as `language`, and work out the consents that apply to the
+request's sales channel (the channel named, else the shop's default channel).
+A signup that leaves out a **required** one is refused with
+`422 NEWSLETTER_CONSENT_REQUIRED`, naming every missing code in
+`details.missingConsentCodes` in the *Consents* screen's order, and nothing is
+written: no subscriber, no consent record, no e-mail, no audit entry. A code
+that is unknown, inactive or not offered on the channel is ignored, and so is
+any consent text a client sends — the text recorded is always the consent's own.
+
+An accepted signup records one **consent record** per ticked consent that
+applies: the code and type, the text exactly as it was shown (in the page
+language, or in the default language when the consent has no text in it, and
+that language), the time of the signup and where it came from — *Page signup
+block*, *Storefront*, *Registration*, *Customer account*, *Admin* or *API*. A
+signup again adds new records and keeps the earlier ones. The subscriber's
+*Latest consent* (`consentAt`) is the time of the latest signup that recorded a
+consent; a signup that recorded none leaves it as it was, and is empty for a
+subscriber who never gave one. Under double opt-in the records are written at
+the signup, while the subscriber waits to confirm; confirming changes neither
+them nor *Latest consent*.
+
+A subscriber an operator adds (the admin screen or
+`POST /api/v1/admin/newsletter/subscribers`) is not held to the required
+consents: the operator vouches for a consent obtained elsewhere. The codes sent
+in `consents` are recorded with source *Admin* (when `source` is `admin`) or
+*API*, in the platform's default language.
+
+Making a consent required applies to new signups only: subscribers who never
+gave it stay subscribed and keep receiving campaigns. To find them, filter the
+subscriber list by **Missing consent**.
+
+### Evidence: the subscriber detail and the export {#consent-evidence}
+
+Each subscriber in *Newsletter → Subscribers* opens a detail page with every
+consent record of the subscriber, newest first: the code and type, the text as
+it was shown (links included), the language, when and through which surface it
+was given, and when it was withdrawn. A subscriber who subscribed before
+consents were recorded one by one shows the date of that consent and the note
+that it was recorded without an itemised text; nothing is made up for them.
+
+The **Missing consent** filter lists the subscribers with no record of the
+chosen consent that is still in force (never given, or withdrawn). The CSV
+export applies the same filter and, after its eight columns of before, adds a
+`consents` column: a JSON list of the subscriber's records, newest first, each
+with `code`, `type`, `language`, `grantedAt` and `withdrawnAt` — without the
+text, which is on the detail page.
+
+A sales representative sees a subscriber's records only through a subscriber
+of an Organization they serve, like the subscriber itself.
+
+### Withdrawal and erasure {#withdrawal-and-erasure}
+
+Unsubscribing — by the link in an e-mail, on the customer account or by an
+operator — marks every record of the subscriber that is still in force as
+withdrawn, at the time of the unsubscribe. The records stay, as the history of
+what was given and when it was taken back. Unsubscribing again changes nothing.
+A bounce, a complaint and a deactivation are not unsubscribes and withdraw
+nothing.
+
+Deleting a subscriber deletes its consent records with it; the address stays on
+the suppression list, so it is not e-mailed again. When a customer account is
+anonymised, the subscribers it owns are deleted the same way, with their
+records, and their addresses stay suppressed. A subscriber who signed up
+without an account is not touched, even with the same address.
+
+The newsletter hears an anonymisation as it happens. One that happens while the
+newsletter is switched off is caught by a daily check, which also deletes the
+subscribers of accounts that no longer exist. **The first daily check after
+upgrading to this version also deletes the subscribers of accounts anonymised
+before it** — they kept their addresses until now. That cannot be undone, and is
+what the GDPR asks for.
+
+When organizations are merged, a subscriber that moves keeps its consent
+records unchanged: a record belongs to its subscriber, not to an organization.
+
 ## Delivery
 
 Dispatch is queue-backed on Redis/BullMQ:
@@ -149,9 +274,10 @@ an open that may not be one.
 
 ## Permissions
 
-- `newsletter:read` — view subscribers, campaigns, automations, stats.
-- `newsletter:write` — manage subscribers, campaigns, automations, blocks, and
-  the sending provider.
+- `newsletter:read` — view subscribers, campaigns, automations, stats and
+  consents.
+- `newsletter:write` — manage subscribers, campaigns, automations, blocks,
+  consents and the sending provider.
 
 ## Refusals
 
@@ -170,6 +296,16 @@ sentence names travel in `details`:
 | `NEWSLETTER_EMAIL_BLOCK_SYSTEM` | 422 | Deleting a system email block | `blockId`, `blockCode` |
 | `NEWSLETTER_TAG_CODE_TAKEN` | 409 | Creating a tag whose code exists | `tagCode` |
 | `NEWSLETTER_TAG_IN_USE` | 409 | Deleting a tag a campaign targets or an automation is triggered by | `tagId`, `tagCode` |
+| `NEWSLETTER_CONSENT_CODE_TAKEN` | 409 | Creating a consent whose code exists | `consentCode` |
+| `NEWSLETTER_CONSENT_GRANTED` | 409 | Deleting a consent somebody has given; deactivate it instead | `consentCode` |
+| `NEWSLETTER_CONSENT_TEXT_MISSING` | 422 | Saving a consent without text in the platform's default language | `language` |
+
+The public and the customer's signup refuse a signup that leaves out a required
+consent the same way, in the visitor's language:
+
+| Code | Status | When | `details` |
+| --- | --- | --- | --- |
+| `NEWSLETTER_CONSENT_REQUIRED` | 422 | `POST /api/v1/newsletter/subscribe` or `POST /api/v1/me/newsletter/subscribe` without a required consent's code (see *What a signup records*) | `missingConsentCodes` |
 
 Until issue #626 each of these was `VALIDATION_FAILED` with an English
 sentence, and the sending-provider and tag-in-use refusals carried the
@@ -185,6 +321,34 @@ A reusable signup component (server action, tag-attachable), a double-opt-in
 confirmation landing, an unsubscribe page (optional reason), and an account
 panel showing subscription status + tags with subscribe/unsubscribe actions.
 
+**Consents on every signup.** Every first-party signup shows the consents of
+the *Consents* screen that apply to the page's sales channel, with their text in
+the page language (the platform's default language where a consent has no text
+in it), one checkbox each, and sends the codes of the ticked ones with the page
+language:
+
+- **Registration** shows them under the form. Registration never waits on the
+  newsletter: with no newsletter box ticked the account is created without a
+  subscription. With some ticked, the browser asks for every required one too;
+  if the form is sent anyway and the newsletter refuses the subscription, the
+  account is still created and its home page says that no subscription was made.
+- **The account's Newsletter page** shows them above *Subscribe*, the required
+  ones required. A refusal comes back to the page with an error at each consent
+  that was missing.
+- **The reusable signup form** shows them under the e-mail field, the required
+  ones required.
+- **The contact form's newsletter opt-in** (`cms.ContactForm`) shows them in
+  place of its own marketing label while the newsletter is on — none of them
+  required, because the message is sent either way — and subscribes with the
+  ticked codes. While the newsletter is off it keeps its own label and
+  subscribes nobody.
+
+The registration consent is no longer the `newsletter_consent` CMS block, and
+the module no longer depends on the CMS: with the CMS switched off, the
+newsletter stays on and registration and the account page still show its
+consents. A `newsletter_consent` block an earlier version created stays in the
+CMS, unused.
+
 ### Sign-up block in the Page Builder
 
 The module declares the Page Builder block `newsletter.Signup` (palette section
@@ -197,12 +361,21 @@ any CMS page:
 | E-mail label, placeholder, button label | The form's own texts. |
 | Topics | Up to 12 checkboxes, each a label and a newsletter **tag**; the ticked ones are added to the subscriber as tags. In the admin the tag is chosen from the list of existing newsletter tags by name, and the block stores its code. A stored code the list does not hold stays selected; without the list (no `newsletter:read` permission, the module off) the code is typed as text. **Topics required** asks for at least one. A topic whose tag code is not a valid code is not offered. |
 | Subscriber attributes | Up to 10 of the newsletter's **custom fields**, shown after the e-mail field and before the topics. In the admin each is chosen from the existing custom fields, which also records its type and label. A yes/no field is a checkbox; a text, number or date field is the matching input (a text takes at most 500 characters). Each has an optional **label** (else the field's own label), a **placeholder** (not for a yes/no field) and a **Required** switch: a required checkbox must be ticked, any other required field filled in. |
-| Consent label | The text of the consent checkbox, which is always shown and always required. It is inline rich text, so it can link to the privacy policy. |
+| Consents | The consents the block shows, chosen from the *Consents* screen (with their type, and marked when inactive), in the order given. Every **required** consent that applies to the page and is not chosen is shown too, after the chosen ones, in the *Consents* screen's order — the settings say which. A block with none chosen shows the required ones. A chosen consent that is inactive or does not apply to the page's channel is not shown. Without `newsletter:read` the code is typed as text. |
+| Footnote | Optional rich text under the consents, for example the controller's information notice. |
 | Layout | Inline (field and button on one line) or boxed. |
 | Button placement, field shape | **Beside the field** (default) or **Inside the field**: the e-mail field and the button share one box, **Rounded** (default) or a **Pill**. |
+| Button | **Style**, **Fill** and **Size**, as in the form block. Left unset, the button keeps its own look. With a look chosen it follows the brand's buttons, their hover included, in both placements. |
 | Topic columns | The topics as a grid of 1–4 columns; left empty, they flow in one wrapping row. |
 | Hide the email label | Hides the e-mail field's label visually; it stays the field's label, so screen readers still read it. Use a placeholder so sighted visitors know what to type. |
-| Messages | The texts shown after a sign-up: pending confirmation, subscribed, and the refusals (consent missing, invalid e-mail, no topic chosen, service unavailable, and — with subscriber attributes — a required field missing, which reads the shop's own translated text when left empty). |
+| Messages | The texts shown after a sign-up: pending confirmation, subscribed, and the refusals (consent missing — shown at each consent concerned —, invalid e-mail, no topic chosen, service unavailable, *consents changed* — asking to reload when the newsletter names a consent the page does not show — and, with subscriber attributes, a required field missing). Left empty, *required field missing* and *consents changed* read the shop's own translated text. |
+
+**Consents of a block saved before.** A block saved before consents existed
+chose none, so it shows the required consents — after installation or upgrade,
+the platform's `newsletter_marketing` consent (see *Not yet reviewed* above).
+Its own former **consent label** is kept but no longer shown; its settings show
+it read-only with **Create a consent from this text**, which opens a new consent
+on the *Consents* screen with that text, for the operator to review and save.
 
 Every text is translatable with the Page Builder's **Translate** action. At
 the top level of a page the block also carries the section settings (anchor,
@@ -214,10 +387,12 @@ storefront's own handler, `POST /newsletter/subscribe`
 JavaScript. The handler:
 
 - answers `404` while the newsletter module is not present;
-- checks the e-mail with the same rule as the backend, requires `consent=on`,
-  keeps at most 12 topic codes matching `^[a-z0-9_-]{1,64}$` and drops the
-  rest, and accepts only a same-origin path as `returnTo` (anything else
-  returns to `/`);
+- checks the e-mail with the same rule as the backend, keeps at most 12 topic
+  codes matching `^[a-z0-9_-]{1,64}$` and drops the rest, keeps at most 32
+  consent codes matching `^[a-z][a-z0-9_]{0,63}$`, and accepts only a
+  same-origin path as `returnTo` (anything else returns to `/`). It checks no
+  consent itself: which consents apply and which are required is the
+  newsletter's;
 - reads the subscriber attributes the block describes (at most 10), turns each
   value into its type — a ticked box is `true`, an unticked one `false`, a
   number when it is one, a date when it is `YYYY-MM-DD`, a text trimmed to at
@@ -225,17 +400,25 @@ JavaScript. The handler:
   required one is missing;
 - subscribes through the existing `POST /api/v1/newsletter/subscribe` in the
   request's sales channel, with the ticked topics as `tags`, the attributes as
-  `customFields` and `source: 'cms-block'`;
+  `customFields`, the ticked consents as `consents`, the page language as
+  `language` and `source: 'cms-block'`;
 - without JavaScript, redirects (`303`) back to the page with
   `?newsletter=pending|active|error&reason=consent|email|topics|fields|unavailable`
   and the section's anchor as the fragment, where the block shows the
-  matching message;
-- with JavaScript, the block posts with `Accept: application/json` and gets
-  `{status: 'pending' | 'active'}` (200) or `{error: …}` (400); the message
-  appears in place and the typed address is kept.
+  matching message. A refusal for missing consents also carries
+  `missing=<codes>` and `nlBlock=<the block's id>`, so only that block marks
+  the checkboxes of those consents (another sign-up block on the page shows
+  nothing);
+- with JavaScript, the block checks the e-mail and that every required consent
+  is ticked before sending — an unticked one gets the *consent missing* message
+  at its checkbox and the focus, and the typed values stay. It posts with
+  `Accept: application/json` and gets `{status: 'pending' | 'active'}` (200),
+  `{error: 'consent', missingConsents: […]}` (422) or `{error: …}` (400); the
+  message appears in place and the typed address is kept.
 
 Whether the answer is `pending` or `active` follows the channel's opt-in mode.
-The subscription is recorded as any other: `consentAt` is set, the
+The subscription is recorded as any other — the ticked consents with source
+*Page signup block* (see *What a signup records*) — and the
 `newsletter_subscriber.subscribe` audit entry carries `source: 'cms-block'`, so these
 sign-ups can be told apart from the others, and a topic code that matches no
 existing tag is ignored — no tag is created from the storefront. The module
@@ -263,7 +446,14 @@ suppression, deactivating and deleting a subscriber are each an entry in the pla
 audit log. That log is read by everybody holding `audit_log:read` whatever they
 may see, so an entry names the subscriber by id and holds no e-mail address and
 no free text: the status, the source, a suppression's reason code, and whether an
-unsubscribe gave a reason (`hasReason`). The address is on the subscriber, the
+unsubscribe gave a reason (`hasReason`). For consents it holds codes and counts
+only: a subscribe or resubscribe adds the consent source and the granted codes
+(`consentSource`, `consentCodes`), an unsubscribe the number of records it
+withdrew (`withdrawnConsentCount`), a delete the number of records deleted with
+the subscriber (`consentRecordCount`) — never a consent's text or language.
+Deleting the subscribers of an anonymised customer account is one entry,
+`newsletter_subscriber.erase_for_account`, filed under the account with the
+numbers of subscribers and records deleted. The address is on the subscriber, the
 reason on the subscriber and its suppression. Entries recorded before this change
 keep what they were written with.
 
@@ -285,6 +475,13 @@ must ask for both.
 A bounce or a complaint is recorded as `newsletter_suppression.*` whether the
 entry names the address's subscriber or, for an address with no subscriber, its
 suppression row.
+
+Adding, changing, moving and deleting a consent are recorded as
+`newsletter_consent_definition.create`, `.update`, `.move` and `.delete`. The
+entry holds the code, the type, the required and active flags, the sales channel
+ids, the position, the languages that have text and, for a change, the names of
+the changed fields — `texts.pl-PL` when the Polish text changed. It never holds
+the text itself.
 
 ## Hookable actions
 
@@ -339,6 +536,11 @@ Migration `20260629T200954_newsletter_init.ts` creates `newsletter_subscribers`,
 `newsletter_automation_runs`. The sender, the send rate and the opt-in mode
 live in the **Settings** module, and the SMTP connection in the **Credentials**
 module (no bespoke credential table).
+
+Migration `20261202T143450_newsletter_consents.ts` creates
+`newsletter_consent_definitions`, its sales-channel bridge
+`sales_channel_newsletter_consent_definitions` and
+`newsletter_subscriber_consents`, and adds the `newsletter_marketing` consent.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

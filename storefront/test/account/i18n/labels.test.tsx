@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { codeLabel, pluralKey, quoteRequestEventLabel, quoteRequestStatusLabel, richText } from '../../../lib/account/labels';
+import {
+  codeLabel,
+  pluralKey,
+  quoteRequestActorRoleLabel,
+  quoteRequestEventLabel,
+  quoteRequestStatusLabel,
+  richText,
+} from '../../../lib/account/labels';
 import { tForLocale } from '../../../lib/i18n/messages';
 
 /** Issue #85 — the account area's catalogue helpers. */
@@ -42,6 +49,18 @@ describe('quote-request labels', () => {
     expect(quoteRequestStatusLabel(pl, 'Archived')).toBe('Archived');
     expect(quoteRequestEventLabel(pl, 're-submitted')).toBe('Złożono ponownie');
     expect(quoteRequestEventLabel(pl, 'merged')).toBe('merged');
+  });
+
+  it('labels the actor roles the platform records, and passes an operator-named role through (issue #2000)', () => {
+    const pl = tForLocale('pl-PL');
+    const en = tForLocale('en-US');
+    expect(quoteRequestActorRoleLabel(pl, 'Platform administrator')).toBe('Administrator platformy');
+    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Przedstawiciel handlowy');
+    expect(quoteRequestActorRoleLabel(pl, 'Customer')).toBe('Klient');
+    expect(quoteRequestActorRoleLabel(pl, 'System')).toBe('System');
+    expect(quoteRequestActorRoleLabel(pl, 'Administrator')).toBe('Administrator');
+    expect(quoteRequestActorRoleLabel(en, 'Sales representative')).toBe('Sales representative');
+    expect(quoteRequestActorRoleLabel(pl, 'Key account lead')).toBe('Key account lead');
   });
 
   it('labels the share of a quote an operator prepared — the first entry of its history (specs/192, FR-012)', () => {

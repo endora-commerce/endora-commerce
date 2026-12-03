@@ -110,12 +110,17 @@ describe('the committed platform’s transitive tenancy chains', () => {
     // review): `FormEntryNote` -> `FormEntry`, an employee's note on a form
     // entry, one hop to a parent owned by the same module — and the first chain
     // here whose terminus is `customer`-scoped rather than `org`-scoped.
+    // **One more since `specs/196-newsletter-consents/`** (research R-3):
+    // `NewsletterSubscriberConsent` -> `NewsletterSubscriber`, the consents a
+    // subscriber gave, one hop to a `customer`-scoped parent owned by the same
+    // module, so an Organization merge that re-points the subscriber moves them.
     expect(transitive.map((meta) => meta.className).sort()).toEqual(
       [
         ...CRM_OPPORTUNITY_CHILDREN,
         'FormEntryNote',
         'Invoice',
         'InvoiceExternalAttachment',
+        'NewsletterSubscriberConsent',
         'OrderItemGroup',
         'QuoteRequestAccountPolicy',
         'QuoteRequestItemGroup',
@@ -133,6 +138,12 @@ describe('the committed platform’s transitive tenancy chains', () => {
         key: 'organizationId',
       });
     }
+    const subscriberConsent = transitive.find((meta) => meta.className === 'NewsletterSubscriberConsent');
+    expect(subscriberConsent).toMatchObject({ parentClassName: 'NewsletterSubscriber', fk: 'subscriberId' });
+    expect(resolveTransitiveParent(subscriberConsent!)).toMatchObject({
+      className: 'NewsletterSubscriber',
+      scope: 'customer',
+    });
     const formEntryNote = transitive.find((meta) => meta.className === 'FormEntryNote');
     expect(formEntryNote).toMatchObject({ parentClassName: 'FormEntry', fk: 'entryId' });
     expect(resolveTransitiveParent(formEntryNote!)).toMatchObject({ className: 'FormEntry', scope: 'customer' });

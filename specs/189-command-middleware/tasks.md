@@ -340,6 +340,35 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
   `#after-0-114-0-guard-seams` section of the 0.114.0 upgrade page, EN and PL, re-pinned. The
   `breaking change` label is the pull request's. Verification in the merge-request report.*
 
+## Phase 11: declared erasures pass catch-all admission (issue #2161, D-296.11, 0.114.0)
+
+- [x] T090 RED: registry, bus, form-seal and composer tests for FR-063 — `'*'` and prefix `admit`s
+  let both erasures and their children through, an exact listing refuses, `observe` still runs, the
+  plan lists the erasures named, the boot `warn` line, the seal order — and the customers worker
+  test for the sweep's `error` line. Backend integration
+  `backend/test/integration/customers/anonymization-sweep-admission.test.ts` on the `example`
+  deployment's `command_middleware_fixture`. [FR-063]
+- [x] T091 GREEN: `erasureActions` collected by the form seal and served by
+  `FormRegistry.erasureActions()`; the composer seals the form registry before the middleware
+  registry and hands it the set; guarded matchers compiled at seal; the bus's `underErasure`
+  lineage flag; `isCommandAdmissionRefusal` on `./commands`; `AnonymizationSweepError` and the
+  tick's `customers.anonymization.admission_refused` line. [FR-063]
+- [x] T092 Contract §4 step 1a, R-22, `specs/conventions/overlay-modules.md`, the published
+  command-bus, ladder and form-extension pages and the 0.114.0 upgrade section, EN and PL;
+  changesets for `platform` (minor) and `mod-customers` (patch). [FR-063]
+
+## Phase 12: an erasure carries its grant (issue #2171, D-296.12, 0.114.0)
+
+- [x] T093 RED then GREEN, with the docs: `ErasureGrantRegistry` and `ErasureGrant`
+  (`commands/erasure-grant.ts`), `ctx.erasureGrant`, `Command.erasure`, the bus's
+  `COMMAND_ERASURE_UNBOUND` before root and child admission, `underErasure` from a bound erasure
+  only, the composer's grant seal between the form and middleware seals, both roots and
+  `composeModuleForTest`, `sealedErasureGrants` in the test kit; `customer_accounts` and
+  `organizations` carry their grants. Contract §4 step 1b, R-23, the command-bus and form-extension
+  pages and the 0.114.0 upgrade section, EN and PL; changesets. [FR-064]
+  *Status: platform, test-kit and module tests green; the sweep-admission integration test was not
+  run in the implementing environment (no PostgreSQL).*
+
 ---
 
 ## Dependencies and execution order

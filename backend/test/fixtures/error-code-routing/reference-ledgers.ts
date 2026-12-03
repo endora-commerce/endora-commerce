@@ -391,6 +391,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'admission rule would loop and an observer would write outside its contract. A 500. The raiser ' +
       'is the Command Bus.',
   },
+  // `specs/189-command-middleware/` D-296.12 — the Command Bus's answer to an
+  // erasure it cannot bind to its grant.
+  COMMAND_ERASURE_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.12 (FR-064) for a declared erasure run without the grant the composition ' +
+      'minted for it, or a grant carried by any other Command: the Command is refused before admission and ' +
+      'writes nothing. A 500. The raiser is the Command Bus.',
+  },
   // `specs/187-side-table-extensions/` B1 — a host read port's answer to an
   // `include` no composed loader claims.
   ENTITY_EXTENSION_UNCLAIMED: {
@@ -421,6 +430,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'configuration list whose body is not the current list: a row left out or named twice. A ' +
       '409; the client reloads. Raised by `crm` (`PUT /crm/statuses/order`) and `tasks` ' +
       '(`PUT /tasks/statuses/order`, `PUT /tasks/priorities/order`), so it sits in the platform block.',
+  },
+  PAGE_BUILDER_BLOCK_CSS_INVALID: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/195-page-builder-styling-gaps/` (research R-05) for a block\'s custom CSS ' +
+      'refused on save: it does not parse, leaves the block\'s rule, loads a resource or exceeds ' +
+      'the cap. A 422 naming the block type, the reason and the position. Raised by `cms` (pages, ' +
+      'templates, blocks), `blog` (posts, categories) and `catalog` (product and category content), ' +
+      'so it sits in the platform block.',
   },
   // `specs/193-admin-form-extensions/` WP-B — the platform's field-rule check
   // and `fieldSlotHook`, declared by `_lifecycle` beside the sentences each
@@ -2751,6 +2769,31 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'with an English literal the envelope never replaces: ' +
       'deleting a tag a campaign or an automation references. Its `tag_in_use` token was dropped: the code says it.',
   },
+  NEWSLETTER_CONSENT_REQUIRED: {
+    to: 'newsletter',
+    reason:
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for a public or self subscribe that ' +
+      'left out a required consent (422); every missing code travels as `details.missingConsentCodes`. ' +
+      'The consent definitions and the subscribe path are `newsletter`\'s own.',
+  },
+  NEWSLETTER_CONSENT_CODE_TAKEN: {
+    to: 'newsletter',
+    reason:
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for creating a consent definition ' +
+      'whose code exists (409), carried as `consentCode` because `details.code` is the token slot.',
+  },
+  NEWSLETTER_CONSENT_GRANTED: {
+    to: 'newsletter',
+    reason:
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for deleting a consent definition ' +
+      'somebody has given (409, FR-002); the operator deactivates it instead.',
+  },
+  NEWSLETTER_CONSENT_TEXT_MISSING: {
+    to: 'newsletter',
+    reason:
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for saving a consent definition ' +
+      'without text in the platform default language (422), named as `details.language`.',
+  },
   PREFERRED_LANGUAGE_NOT_OFFERED: {
     to: 'customers',
     reason:
@@ -3815,6 +3858,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A command middleware that ran a Command. The refusal is the Command Bus\'s, raised for whichever ' +
       'module contributed the middleware, so no one module owns it.',
   },
+  COMMAND_ERASURE_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'An erasure the Command Bus could not bind to its grant. The noun is the bus\'s erasure binding, ' +
+      'which judges every module\'s erasure Commands and every Command carrying a grant, so no one ' +
+      'module owns it.',
+  },
   // `specs/187-side-table-extensions/` B1 — the include is answered by the
   // platform for every extensible host, so no one module owns it.
   ENTITY_EXTENSION_UNCLAIMED: {
@@ -3844,6 +3894,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A batch reorder whose list is not the current one (issue #1560). The noun is an ordered ' +
       'configuration list, which `crm` (Opportunity statuses) and `tasks` (Task statuses and ' +
       'priorities) each own — two claimants, so by D-122 neither owns the code.',
+  },
+  PAGE_BUILDER_BLOCK_CSS_INVALID: {
+    tier: 'T3',
+    reason:
+      'A block\'s custom CSS refused on save (`specs/195-page-builder-styling-gaps/` R-05). The noun ' +
+      'is page-builder content, which `cms`, `blog` and `catalog` each store — three claimants, so ' +
+      'by D-122 none of them owns the code.',
   },
   UNAUTHORIZED: {
     tier: 'T3',

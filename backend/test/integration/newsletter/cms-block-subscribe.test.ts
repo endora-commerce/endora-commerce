@@ -50,7 +50,7 @@ describe('newsletter subscribe from the cms block (T077)', () => {
       method: 'POST',
       url: '/api/v1/newsletter/subscribe',
       headers: { 'x-sales-channel': 'default' },
-      payload: { email, channelCode: 'default', tags: [...known, unknown], source: 'cms-block' },
+      payload: { email, channelCode: 'default', tags: [...known, unknown], source: 'cms-block', consents: ['newsletter_marketing'] },
     });
     expect(res.statusCode, res.body).toBe(200);
     expect(['pending', 'active']).toContain((res.json() as { data: { status: string } }).data.status);
@@ -74,7 +74,11 @@ describe('newsletter subscribe from the cms block (T077)', () => {
     )) as Array<{ action: string; state_after: { source?: string; email?: string } }>;
     expect(audit.map((row) => row.action)).toContain('newsletter_subscriber.subscribe');
     const entry = audit.find((row) => row.action === 'newsletter_subscriber.subscribe');
-    expect(entry?.state_after).toMatchObject({ source: 'cms-block' });
+    expect(entry?.state_after).toMatchObject({
+      source: 'cms-block',
+      consentSource: 'cms-block',
+      consentCodes: ['newsletter_marketing'],
+    });
     // The subscriber by id, never the address (#470, D-288).
     expect(JSON.stringify(entry?.state_after)).not.toContain(email);
   });

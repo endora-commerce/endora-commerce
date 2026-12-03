@@ -38,9 +38,14 @@
 // the next boot. The durable way to retire a seeded entry is to leave it
 // inactive, which is where every catalogue language starts.
 //
-// All inserts are gated by an existence check that runs in the same
-// EntityManager — there is no race condition because the reconciler is
-// expected to run during plugin registration, before HTTP traffic.
+// Every insert is gated by an existence check, which keeps a settled boot to a
+// handful of reads — and is also idempotent on its own, with `on conflict do
+// nothing`, because the check alone is not enough (issue #2130): the API and
+// the worker build the same server and both run this reconciler at boot, so
+// on a fresh database both find the same rows missing and both insert them.
+// Each table's missing rows go in one statement, in key order, so two
+// concurrent statements wait on each other's keys in the same order rather
+// than deadlocking; `returning` counts what this process inserted.
 
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
@@ -113,36 +118,56 @@ export async function runDictionarySeedReconciler(
   const present = await loadPresentCodes(conn, ports);
 
   // 2) Countries — insert missing rows.
-  for (const c of COUNTRY_SEED) {
-    if (present.countries.has(c.code)) continue;
-    // Defensive: only set defaultCurrencyCode if the currency exists.
-    const defaultCurrency =
-      c.defaultCurrencyCode && present.currencies.has(c.defaultCurrencyCode)
-        ? c.defaultCurrencyCode
-        : null;
-    await conn.execute(
+  const missingCountries = COUNTRY_SEED.filter((c) => !present.countries.has(c.code))
+    .map((c) => ({
+      code: c.code,
+      alpha3Code: c.alpha3Code,
+      numericCode: c.numericCode,
+      label: c.label,
+      region: c.region,
+      subregion: c.subregion ?? null,
+      dialCode: c.dialCode ?? null,
+      isEuMember: c.isEuMember ?? false,
+      // Defensive: only set defaultCurrencyCode if the currency exists.
+      defaultCurrencyCode:
+        c.defaultCurrencyCode && present.currencies.has(c.defaultCurrencyCode)
+          ? c.defaultCurrencyCode
+          : null,
+      isActive: c.isActive ?? true,
+      isDefault: c.isDefault ?? false,
+      sortOrder: c.sortOrder ?? 0,
+    }))
+    .sort((a, b) => compareKeys(a.code, b.code));
+  if (missingCountries.length > 0) {
+    // `on conflict do nothing` names no target on purpose: a country meets
+    // four unique indexes (the code, `alpha3_code`, `numeric_code` and, for
+    // the seeded default, `uniq_countries_one_default`), and while two
+    // identical inserts race, a target naming only the code would still let
+    // one of the others raise. A seeded country one of whose other keys an
+    // operator has given to another row is skipped rather than failing the
+    // boot, as `language_countries` below skips a link that would be a second
+    // primary.
+    const inserted = (await conn.execute(
       `insert into "countries"
          ("code","alpha3_code","numeric_code","label","region","subregion",
           "dial_code","is_eu_member","default_currency_code",
           "is_active","is_default","sort_order","created_at","updated_at")
-       values (?,?,?,?,?,?,?,?,?,?,?,?,now(),now())`,
-      [
-        c.code,
-        c.alpha3Code,
-        c.numericCode,
-        c.label,
-        c.region,
-        c.subregion ?? null,
-        c.dialCode ?? null,
-        c.isEuMember ?? false,
-        defaultCurrency,
-        c.isActive ?? true,
-        c.isDefault ?? false,
-        c.sortOrder ?? 0,
-      ],
-    );
-    present.countries.add(c.code);
-    summary.countriesInserted += 1;
+       select t."code", t."alpha3Code", t."numericCode", t."label", t."region", t."subregion",
+              t."dialCode", t."isEuMember", t."defaultCurrencyCode",
+              t."isActive", t."isDefault", t."sortOrder", now(), now()
+         from jsonb_to_recordset(?::jsonb)
+           as t("code" text, "alpha3Code" text, "numericCode" text, "label" text,
+                "region" text, "subregion" text, "dialCode" text, "isEuMember" boolean,
+                "defaultCurrencyCode" text, "isActive" boolean, "isDefault" boolean,
+                "sortOrder" int)
+       on conflict do nothing
+       returning "code"`,
+      [JSON.stringify(missingCountries)],
+    )) as Array<{ code: string }>;
+    summary.countriesInserted = inserted.length;
+    // What is there now — this process's rows and the other's — is what the
+    // translations and the language links below may hang off.
+    present.countries = await loadCountryCodes(conn);
   }
 
   // 3b) Languages — backfill `native_label` ONLY when still the empty
@@ -157,6 +182,13 @@ export async function runDictionarySeedReconciler(
   // then insert only what's missing.
   const presentRels = await loadPresentTranslations(conn);
 
+  const missingTranslations: Array<{
+    key: string;
+    entryType: string;
+    entryCode: string;
+    languageCode: string;
+    label: string;
+  }> = [];
   for (const t of POLISH_TRANSLATION_SEED) {
     const parentSet =
       t.entryType === 'country'
@@ -168,14 +200,37 @@ export async function runDictionarySeedReconciler(
     if (!present.languages.has(t.languageCode)) continue;
     const key = `${t.entryType}|${t.entryCode}|${t.languageCode}`;
     if (presentRels.translations.has(key)) continue;
-    await conn.execute(
+    presentRels.translations.add(key);
+    missingTranslations.push({
+      key,
+      entryType: t.entryType,
+      entryCode: t.entryCode,
+      languageCode: t.languageCode,
+      label: t.label,
+    });
+  }
+  if (missingTranslations.length > 0) {
+    missingTranslations.sort((a, b) => compareKeys(a.key, b.key));
+    const inserted = (await conn.execute(
       `insert into "dictionary_translations"
          ("entry_type","entry_code","language_code","label","created_at","updated_at")
-       values (?,?,?,?,now(),now())`,
-      [t.entryType, t.entryCode, t.languageCode, t.label],
-    );
-    presentRels.translations.add(key);
-    summary.translationsInserted += 1;
+       select t."entryType", t."entryCode", t."languageCode", t."label", now(), now()
+         from jsonb_to_recordset(?::jsonb)
+           as t("entryType" text, "entryCode" text, "languageCode" text, "label" text)
+       on conflict ("entry_type","entry_code","language_code") do nothing
+       returning "entry_code"`,
+      [
+        JSON.stringify(
+          missingTranslations.map((row) => ({
+            entryType: row.entryType,
+            entryCode: row.entryCode,
+            languageCode: row.languageCode,
+            label: row.label,
+          })),
+        ),
+      ],
+    )) as Array<{ entry_code: string }>;
+    summary.translationsInserted = inserted.length;
   }
 
   // The shipped primaries first: a pair is inserted once, so where the two
@@ -228,15 +283,25 @@ async function loadPresentCodes(
   ports: SeedReconcilerPorts,
 ): Promise<PresentCodes> {
   const [countries, currencies, languages] = await Promise.all([
-    conn.execute(`select "code" from "countries"`) as Promise<Array<{ code: string }>>,
+    loadCountryCodes(conn),
     ports.currencyRead.list(),
     ports.languageRead.list(),
   ]);
   return {
-    countries: new Set(countries.map((r) => r.code)),
+    countries,
     currencies: new Set(currencies.map((r) => r.code)),
     languages: new Set(languages.map((r) => r.code)),
   };
+}
+
+async function loadCountryCodes(conn: ConnectionLike): Promise<Set<string>> {
+  const rows = (await conn.execute(`select "code" from "countries"`)) as Array<{ code: string }>;
+  return new Set(rows.map((r) => r.code));
+}
+
+/** A code-point order both processes agree on, whatever their locale. */
+function compareKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 async function loadPresentTranslations(conn: ConnectionLike): Promise<PresentTranslations> {

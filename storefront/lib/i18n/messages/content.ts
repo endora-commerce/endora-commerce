@@ -51,6 +51,8 @@ export const content = defineMessages({
     'content.newsletter.subscribed.active': 'You are subscribed. Thank you!',
     'content.newsletter.subscribed.error': 'We could not complete your subscription. Please try again.',
     'content.newsletter.subscribed.pending': 'Almost there — please check your inbox and confirm your subscription.',
+    /** Feature 196: a sign-up refused because a required consent was not ticked. */
+    'content.newsletter.subscribed.consent': 'Please accept the required consents to subscribe.',
     'content.newsletter.unsubscribe.heading': 'Unsubscribe',
     'content.newsletter.unsubscribe.intro':
       'Confirm you want to stop receiving our newsletter. You may optionally tell us why.',
@@ -62,15 +64,8 @@ export const content = defineMessages({
     'content.newsletter.signup.emailLabel': 'Email',
     'content.newsletter.signup.emailPlaceholder': 'you@example.com',
     'content.newsletter.signup.submit': 'Subscribe',
-    /**
-     * The registration form's built-in consent, shown when the
-     * `newsletter_consent` CMS block does not resolve. `{link}` is replaced by a
-     * link whose text is `content.newsletter.consent.privacyPolicy`.
-     */
-    'content.newsletter.consent.text':
-      'Yes, I would like to receive the newsletter and marketing emails. See our {link}.',
-    /** The link text inside `content.newsletter.consent.text` — inflected to fit that sentence. */
-    'content.newsletter.consent.privacyPolicy': 'Privacy Policy',
+    'content.newsletter.signup.consentMissing': 'Please accept this consent to subscribe.',
+    'content.newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
   },
   'pl-PL': {
     'content.notFound.title': 'Nie znaleziono',
@@ -106,6 +101,7 @@ export const content = defineMessages({
     'content.newsletter.subscribed.active': 'Zapisano Cię do newslettera. Dziękujemy!',
     'content.newsletter.subscribed.error': 'Nie udało się dokończyć zapisu. Spróbuj ponownie.',
     'content.newsletter.subscribed.pending': 'Jeszcze jeden krok — sprawdź skrzynkę odbiorczą i potwierdź subskrypcję.',
+    'content.newsletter.subscribed.consent': 'Zaznacz wymagane zgody, aby się zapisać.',
     'content.newsletter.unsubscribe.heading': 'Rezygnacja z newslettera',
     'content.newsletter.unsubscribe.intro':
       'Potwierdź, że nie chcesz już otrzymywać naszego newslettera. Jeśli chcesz, napisz nam, dlaczego.',
@@ -117,8 +113,7 @@ export const content = defineMessages({
     'content.newsletter.signup.emailLabel': 'Adres e-mail',
     'content.newsletter.signup.emailPlaceholder': 'adres@firma.pl',
     'content.newsletter.signup.submit': 'Zapisz się',
-    'content.newsletter.consent.text':
-      'Tak, chcę otrzymywać newsletter i e-maile marketingowe. Szczegóły znajdziesz w naszej {link}.',
-    'content.newsletter.consent.privacyPolicy': 'Polityce prywatności',
+    'content.newsletter.signup.consentMissing': 'Zaznacz tę zgodę, aby się zapisać.',
+    'content.newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
   },
 });

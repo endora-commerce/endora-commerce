@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   attachEscapeHatchAuditWriter,
   attachOperatorDiagnostics,
+  migrationCatalogueFor,
   runStatusCommand,
   type OperatorResources,
   type OperatorRuntime,
@@ -12,7 +13,8 @@ import { initOrm, closeOrm } from '../../db/index.js';
 // deployment's overlay modules, with origins — so a module's row lists the
 // migrations it owns and whether this database has applied them
 // (`specs/190-overlay-full-modules/` FR-045). Discovery, not composition: it is
-// the same value `mikro-orm.config.ts` builds the ORM from (D-157.2).
+// the same value `mikro-orm.config.ts` builds the ORM from (D-157.2). Read only
+// for an output that shows it — one module by id, or `--json` (#1939).
 import { configuredMigrations } from '../../db/configured-migrations.js';
 import { resolvedManifestEntries } from '../registered-manifests.js';
 import { enterSystemScope } from '../../kernel/scope.js';
@@ -43,7 +45,7 @@ const escapeHatchAudit = attachEscapeHatchAuditWriter({ em: () => auditEm?.() })
 attachOperatorDiagnostics((line) => void process.stderr.write(line));
 
 async function main(): Promise<number> {
-  let entries;
+  let entries: Awaited<ReturnType<typeof resolvedManifestEntries>>;
   try {
     // D-157.6(a) — the **instance-resolved** set: core, this deployment's
     // overlay modules and every installed Endora module package. It used to be
@@ -77,7 +79,10 @@ async function main(): Promise<number> {
       return opened;
     },
     entries,
-    migrations: () => configuredMigrations(),
+    // Every overlay module in `entries` is covered, as the instance's catalogue
+    // covers them, so one that ships no migration reads "(no migrations)" in
+    // both runtimes (#1940).
+    migrations: async () => migrationCatalogueFor(await configuredMigrations(), entries),
     out: (line) => void process.stdout.write(line),
     err: (line) => void process.stderr.write(line),
   };
