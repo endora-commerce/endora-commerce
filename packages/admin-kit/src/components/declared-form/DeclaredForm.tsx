@@ -80,7 +80,11 @@ import { formatDate, formatDateTime } from '../../lib/format.js';
 import { useEffectiveForm } from '../../lib/forms/EffectiveFormsProvider.js';
 import { mapDeclaredFormError } from '../../lib/forms/errors.js';
 import { declaredFormLayout, effectiveTextOf } from '../../lib/forms/layout.js';
-import { clientFieldViolations, fieldValueChanged, isEffectivelyRequired } from '../../lib/forms/rules.js';
+import {
+  clientFieldViolations,
+  fieldValueChanged,
+  isEffectivelyRequired,
+} from '../../lib/forms/rules.js';
 import { declaredFormSubmission, type DeclaredFormSubmission } from '../../lib/forms/submission.js';
 import { useOptionalModulePresence } from '../../lib/module-presence/ModulePresenceProvider.js';
 import { isSurfaceVisible, type GatedSurface } from '../../lib/surface-visibility.js';
@@ -174,7 +178,9 @@ export type DeclaredFieldRenderers<F> = { readonly [K in FieldKeyOf<F>]: Declare
  * as changed.
  */
 export type UseDeclaredFormOptions<F extends AdminFormDeclaration> = UseDeclaredFormBaseOptions<F> &
-  (F['mode'] extends 'create' ? { readonly initialValues?: Readonly<Record<string, unknown>> } : { readonly initialValues: Readonly<Record<string, unknown>> });
+  (F['mode'] extends 'create'
+    ? { readonly initialValues?: Readonly<Record<string, unknown>> }
+    : { readonly initialValues: Readonly<Record<string, unknown>> });
 
 export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
   readonly form: F;
@@ -184,7 +190,9 @@ export interface UseDeclaredFormBaseOptions<F extends AdminFormDeclaration> {
    * (R-13); a set passed without it admits only the modules the effective form
    * names and each module's own slots.
    */
-  readonly fieldSet: Pick<FieldSetDeclaration, 'id' | 'fields'> & { readonly ownerModuleId?: string };
+  readonly fieldSet: Pick<FieldSetDeclaration, 'id' | 'fields'> & {
+    readonly ownerModuleId?: string;
+  };
   /** `null` on create. */
   readonly recordId?: string | null;
   /** The host's current core values. */
@@ -289,7 +297,10 @@ function lazyComponentOf(load: AdminComponentFactory): AnyComponent {
 /** A behaviour module's default export (`field-rules.md` §4). */
 interface FieldBehaviourModule {
   readonly mask?: (raw: string) => string;
-  readonly derive?: { readonly from: readonly string[]; readonly compute: (values: Readonly<Record<string, unknown>>) => unknown };
+  readonly derive?: {
+    readonly from: readonly string[];
+    readonly compute: (values: Readonly<Record<string, unknown>>) => unknown;
+  };
 }
 
 const loadedBehaviours = new WeakMap<AdminComponentFactory, FieldBehaviourModule>();
@@ -349,7 +360,10 @@ const wireOf = (slot: OwnedFieldContribution): string => `${slot.module}.${slot.
  * against live data; until then such a behaviour is ignored, and its chunk is
  * never loaded.
  */
-function behaviourTarget(behaviour: OwnedFieldBehaviour, fieldSet: Pick<FieldSetDeclaration, 'id' | 'fields'>): string | null {
+function behaviourTarget(
+  behaviour: OwnedFieldBehaviour,
+  fieldSet: Pick<FieldSetDeclaration, 'id' | 'fields'>,
+): string | null {
   const prefix = `${fieldSet.id}.`;
   if (!behaviour.target.startsWith(prefix)) return null;
   const key = behaviour.target.slice(prefix.length);
@@ -386,12 +400,16 @@ function behaviourVerdict(
   }
   const field = fieldSet.fields.find((candidate) => candidate.key === target);
   if (field === undefined || !(field.accepts as readonly string[]).includes('behaviour')) {
-    return { refused: `'${fieldSet.id}.${target}' does not accept 'behaviour' (field-rules.md §4)` };
+    return {
+      refused: `'${fieldSet.id}.${target}' does not accept 'behaviour' (field-rules.md §4)`,
+    };
   }
   return { target };
 }
 
-export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDeclaredFormOptions<F>): DeclaredFormController {
+export function useDeclaredForm<F extends AdminFormDeclaration>(
+  options: UseDeclaredFormOptions<F>,
+): DeclaredFormController {
   const { form, fieldSet } = options;
   const mode = form.mode;
   const { form: effective, status: effectiveStatus } = useEffectiveForm(form.id);
@@ -403,7 +421,8 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   const presence = useOptionalModulePresence();
   const isPresent = presence?.isPresent ?? NO_MODULE_PRESENT;
   const refreshPresence = presence?.refresh ?? NOTHING_TO_REFRESH;
-  const isVisible = (surface: GatedSurface): boolean => isSurfaceVisible(surface, { hasPermission, isModulePresent: isPresent });
+  const isVisible = (surface: GatedSurface): boolean =>
+    isSurfaceVisible(surface, { hasPermission, isModulePresent: isPresent });
   const { t, language } = useTranslationContext();
 
   const firstValues = useRef(options.values);
@@ -430,7 +449,8 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
 
   // --- slots -----------------------------------------------------------------
   const formSlots = contributions.fields.filter(
-    (slot) => slot.fieldSet === fieldSet.id && (slot.forms === undefined || slot.forms.includes(form.id)),
+    (slot) =>
+      slot.fieldSet === fieldSet.id && (slot.forms === undefined || slot.forms.includes(form.id)),
   );
   // Presence and permission decided before any chunk is loaded (as `useAdminZone`).
   // These are the slots the host reads with `?extensions=`.
@@ -438,7 +458,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     (slot) =>
       discarded.has(wireOf(slot)) ||
       (!dropped.has(slot.module) &&
-        isVisible({ module: slot.module, ...(slot.requiredPermission === undefined ? {} : { requiredPermission: slot.requiredPermission }) })),
+        isVisible({
+          module: slot.module,
+          ...(slot.requiredPermission === undefined
+            ? {}
+            : { requiredPermission: slot.requiredPermission }),
+        })),
   );
   const extensionModules = [...new Set(requested.map((slot) => slot.module))].sort();
   // Issue #2099 — on an edit form a slot renders only when the host read served
@@ -453,7 +478,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // stored one. The inline mode shows it loading. The contribution's own
   // `readPermission` is deprecated and not read.
   const served = (moduleId: string): boolean =>
-    mode === 'create' || options.extensions == null || Object.prototype.hasOwnProperty.call(options.extensions, moduleId);
+    mode === 'create' ||
+    options.extensions == null ||
+    Object.prototype.hasOwnProperty.call(options.extensions, moduleId);
   const slots = requested.filter((slot) => discarded.has(wireOf(slot)) || served(slot.module));
   const slotByWire = new Map(slots.map((slot) => [wireOf(slot), slot]));
 
@@ -463,27 +490,44 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // and own-slot behaviours apply — fail closed.
   const admittedModules = effective?.behaviourModules ?? [];
   const judged = contributions.fieldBehaviours
-    .filter((behaviour) => isPresent(behaviour.module) && (behaviour.forms === undefined || behaviour.forms.includes(form.id)))
-    .map((behaviour) => ({ behaviour, verdict: behaviourVerdict(behaviour, fieldSet, admittedModules) }));
-  const behaviours = judged.flatMap(({ behaviour, verdict }) => (verdict !== null && 'target' in verdict ? [{ ...behaviour, key: verdict.target }] : []));
+    .filter(
+      (behaviour) =>
+        isPresent(behaviour.module) &&
+        (behaviour.forms === undefined || behaviour.forms.includes(form.id)),
+    )
+    .map((behaviour) => ({
+      behaviour,
+      verdict: behaviourVerdict(behaviour, fieldSet, admittedModules),
+    }));
+  const behaviours = judged.flatMap(({ behaviour, verdict }) =>
+    verdict !== null && 'target' in verdict ? [{ ...behaviour, key: verdict.target }] : [],
+  );
   const refusedBehaviours = judged.flatMap(({ behaviour, verdict }) =>
-    verdict !== null && 'refused' in verdict ? [{ id: `${behaviour.module}:${behaviour.target}`, reason: verdict.refused }] : [],
+    verdict !== null && 'refused' in verdict
+      ? [{ id: `${behaviour.module}:${behaviour.target}`, reason: verdict.refused }]
+      : [],
   );
   const warnedBehaviours = useRef(new Set<string>());
   // Warned once the effective forms have answered: until then a module the
   // server will admit reads as refused, and the warning would be a false alarm.
   const effectiveSettled = effectiveStatus === 'ready' || effectiveStatus === 'error';
-  const refusedBehaviourKey = effectiveSettled ? refusedBehaviours.map((refusal) => refusal.id).join('|') : '';
+  const refusedBehaviourKey = effectiveSettled
+    ? refusedBehaviours.map((refusal) => refusal.id).join('|')
+    : '';
   useEffect(() => {
     if (!import.meta.env.DEV || !effectiveSettled) return;
     for (const refusal of refusedBehaviours) {
       if (warnedBehaviours.current.has(refusal.id)) continue;
       warnedBehaviours.current.add(refusal.id);
-      console.warn(`[declared-form] ignored the behaviour '${refusal.id}' on '${form.id}': ${refusal.reason}.`);
+      console.warn(
+        `[declared-form] ignored the behaviour '${refusal.id}' on '${form.id}': ${refusal.reason}.`,
+      );
     }
   }, [refusedBehaviourKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [, setBehaviourTick] = useState(0);
-  const behaviourKey = behaviours.map((behaviour) => `${behaviour.module}:${behaviour.target}`).join('|');
+  const behaviourKey = behaviours
+    .map((behaviour) => `${behaviour.module}:${behaviour.target}`)
+    .join('|');
   useEffect(() => {
     let cancelled = false;
     for (const behaviour of behaviours) {
@@ -493,7 +537,11 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
           if (!cancelled) setBehaviourTick((n) => n + 1);
         },
         (err: unknown) => {
-          if (import.meta.env.DEV) console.warn(`[declared-form] '${behaviour.module}' behaviour for '${behaviour.target}' failed to load`, err);
+          if (import.meta.env.DEV)
+            console.warn(
+              `[declared-form] '${behaviour.module}' behaviour for '${behaviour.target}' failed to load`,
+              err,
+            );
         },
       );
     }
@@ -507,50 +555,78 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     if (loaded === undefined) continue;
     behavioursOf.set(behaviour.key, [...(behavioursOf.get(behaviour.key) ?? []), loaded]);
   }
-  const derivedKeys = new Set([...behavioursOf].filter(([, modules]) => modules.some((m) => m.derive !== undefined)).map(([key]) => key));
+  const derivedKeys = new Set(
+    [...behavioursOf]
+      .filter(([, modules]) => modules.some((m) => m.derive !== undefined))
+      .map(([key]) => key),
+  );
 
   // --- layout -------------------------------------------------------------------
-  const conditionValues = useMemo(() => ({ ...options.values, ...slotValues }), [options.values, slotValues]);
-  const initialConditionValues = useMemo(() => ({ ...initialValues, ...loadedSlots }), [initialValues, loadedSlots]);
-  const layoutSlots = slots.map(
-    (slot): FormLayoutSlot => ({
-      moduleId: slot.module,
-      key: slot.key,
-      anchor: slot.anchor,
-      weight: slot.weight,
-      ...(slot.visibleWhen === undefined ? {} : { visibleWhen: slot.visibleWhen }),
-    }),
+  const conditionValues = useMemo(
+    () => ({ ...options.values, ...slotValues }),
+    [options.values, slotValues],
   );
-  const sections = declaredFormLayout({ form, effective, slots: layoutSlots, values: conditionValues });
+  const initialConditionValues = useMemo(
+    () => ({ ...initialValues, ...loadedSlots }),
+    [initialValues, loadedSlots],
+  );
+  const layoutSlots = slots.map((slot): FormLayoutSlot => ({
+    moduleId: slot.module,
+    key: slot.key,
+    anchor: slot.anchor,
+    weight: slot.weight,
+    ...(slot.visibleWhen === undefined ? {} : { visibleWhen: slot.visibleWhen }),
+  }));
+  const sections = declaredFormLayout({
+    form,
+    effective,
+    slots: layoutSlots,
+    values: conditionValues,
+  });
   const rendered = new Set(sections.flatMap((section) => section.items.map((item) => item.key)));
   const coreKeys = form.sections.flatMap((section) => [...section.keys] as string[]);
 
   const effectiveOf = new Map((effective?.fields ?? []).map((field) => [field.key, field]));
-  const declOf = new Map(fieldSet.fields.map((field) => [field.key as string, field as FieldDeclaration]));
-  const writePermissionOf = (key: string): string | undefined => effectiveOf.get(key)?.writePermission ?? declOf.get(key)?.writePermission;
+  const declOf = new Map(
+    fieldSet.fields.map((field) => [field.key as string, field as FieldDeclaration]),
+  );
+  const writePermissionOf = (key: string): string | undefined =>
+    effectiveOf.get(key)?.writePermission ?? declOf.get(key)?.writePermission;
   const coreReadOnly = (key: string): boolean => {
     const permission = writePermissionOf(key);
-    return options.readOnly === true || effectiveOf.get(key)?.readOnly === true || (permission !== undefined && !hasPermission(permission));
+    return (
+      options.readOnly === true ||
+      effectiveOf.get(key)?.readOnly === true ||
+      (permission !== undefined && !hasPermission(permission))
+    );
   };
   // Issue #2099 — a slot's write permission is the one the server enforces: its
   // module's `fieldSlotHook({ writePermissions })` code, served as
   // `slotPermissions`. Never the contribution's deprecated `writePermission`,
   // which nothing enforces: a field greyed out by it would be form-only access
   // control, refused here while the API accepts the write.
-  const slotWritePermissionOf = new Map((effective?.slotPermissions ?? []).map((entry) => [entry.key, entry.writePermission]));
+  const slotWritePermissionOf = new Map(
+    (effective?.slotPermissions ?? []).map((entry) => [entry.key, entry.writePermission]),
+  );
   // An edit form whose read has not answered (`extensions` null) holds its slots
   // too: their values are not known yet (#2125 review).
   const slotsUnread = mode === 'edit' && options.extensions == null;
   const slotReadOnly = (slot: OwnedFieldContribution): boolean => {
     const permission = slotWritePermissionOf.get(wireOf(slot));
-    return options.readOnly === true || options.slotsReadOnly === true || slotsUnread || (permission !== undefined && !hasPermission(permission));
+    return (
+      options.readOnly === true ||
+      options.slotsReadOnly === true ||
+      slotsUnread ||
+      (permission !== undefined && !hasPermission(permission))
+    );
   };
 
   // --- writes ---------------------------------------------------------------------
   const masked = (key: string, next: unknown): unknown => {
     if (typeof next !== 'string') return next;
     let value = next;
-    for (const behaviour of behavioursOf.get(key) ?? []) if (behaviour.mask !== undefined) value = behaviour.mask(value);
+    for (const behaviour of behavioursOf.get(key) ?? [])
+      if (behaviour.mask !== undefined) value = behaviour.mask(value);
     return value;
   };
   const clearError = (key: string): void => {
@@ -570,7 +646,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   const refuseOperatorWrite = (key: string): void => {
     if (!import.meta.env.DEV || refusedOnce.current.has(key)) return;
     refusedOnce.current.add(key);
-    console.warn(`[declared-form] dropped an operator change to read-only '${key}' on '${form.id}'; its input should honour readOnly.`);
+    console.warn(
+      `[declared-form] dropped an operator change to read-only '${key}' on '${form.id}'; its input should honour readOnly.`,
+    );
   };
   const setCore = (key: string, next: unknown, by: 'operator' | 'form'): void => {
     if (by === 'operator') {
@@ -604,7 +682,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
         const isSlot = slotByWire.has(target);
         if (!isSlot && !declOf.has(target)) continue;
         const current = isSlot ? own(slotValues, target) : own(options.values, target);
-        const sourceChanged = behaviour.derive.from.some((key) => fieldValueChanged(own(initialConditionValues, key), own(conditionValues, key)));
+        const sourceChanged = behaviour.derive.from.some((key) =>
+          fieldValueChanged(own(initialConditionValues, key), own(conditionValues, key)),
+        );
         let next: unknown;
         if (mode === 'edit' && !sourceChanged) {
           next = own(initialConditionValues, target);
@@ -623,34 +703,49 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   useEffect(() => {
     if (mode !== 'create') return;
     for (const field of effective?.fields ?? []) {
-      if (field.default === undefined || defaulted.current.has(field.key) || touched.current.has(field.key)) continue;
+      if (
+        field.default === undefined ||
+        defaulted.current.has(field.key) ||
+        touched.current.has(field.key)
+      )
+        continue;
       defaulted.current.add(field.key);
-      if (isEmptyFieldValue(own(options.values, field.key))) setCore(field.key, field.default, 'form');
+      if (isEmptyFieldValue(own(options.values, field.key)))
+        setCore(field.key, field.default, 'form');
     }
   }, [effective]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- text -------------------------------------------------------------------------
   // Never another language's text (FR-092): without the reader's, the host's own.
-  const textOf = (text: EffectiveText | undefined): string | undefined => effectiveTextOf(text, t, language);
+  const textOf = (text: EffectiveText | undefined): string | undefined =>
+    effectiveTextOf(text, t, language);
   // D-300.17: an operator row on a slot key replaces its label and help in the
   // reader's language; without it, the contribution's own from its bundle.
-  const slotOverrideOf = (slot: OwnedFieldContribution) => effective?.slots?.find((row) => row.key === wireOf(slot));
-  const slotLabel = (slot: OwnedFieldContribution): string => textOf(slotOverrideOf(slot)?.label) ?? t(slot.module, slot.labelKey);
+  const slotOverrideOf = (slot: OwnedFieldContribution) =>
+    effective?.slots?.find((row) => row.key === wireOf(slot));
+  const slotLabel = (slot: OwnedFieldContribution): string =>
+    textOf(slotOverrideOf(slot)?.label) ?? t(slot.module, slot.labelKey);
   const slotHelp = (slot: OwnedFieldContribution): string | undefined =>
-    textOf(slotOverrideOf(slot)?.help) ?? (slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey));
+    textOf(slotOverrideOf(slot)?.help) ??
+    (slot.helpKey === undefined ? undefined : t(slot.module, slot.helpKey));
 
   // --- the submission, the rules, the errors ------------------------------------
   const submission = (): DeclaredFormSubmission =>
     declaredFormSubmission({
       mode,
       keys: coreKeys,
-      state: (key) => ({ hidden: !rendered.has(key), readOnly: coreReadOnly(key), derived: derivedKeys.has(key) }),
+      state: (key) => ({
+        hidden: !rendered.has(key),
+        readOnly: coreReadOnly(key),
+        derived: derivedKeys.has(key),
+      }),
       values: options.values,
       initialValues,
       slots: formSlots.map((slot) => ({
         moduleId: slot.module,
         key: slot.key,
-        submittable: slotByWire.has(wireOf(slot)) && rendered.has(wireOf(slot)) && !slotReadOnly(slot),
+        submittable:
+          slotByWire.has(wireOf(slot)) && rendered.has(wireOf(slot)) && !slotReadOnly(slot),
       })),
       slotValues,
       initialSlotValues: loadedSlots,
@@ -658,7 +753,11 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
 
   const submittedKeys = (): string[] => {
     const core = submission().core;
-    return coreKeys.filter((key) => Object.prototype.hasOwnProperty.call(core, key) || (rendered.has(key) && !coreReadOnly(key)));
+    return coreKeys.filter(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(core, key) ||
+        (rendered.has(key) && !coreReadOnly(key)),
+    );
   };
 
   const check = (): Readonly<Record<string, string>> => {
@@ -672,7 +771,12 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     });
     const next: Record<string, string> = {};
     for (const violation of violations) {
-      const params = violation.params?.limit !== undefined ? { limit: violation.params.limit } : violation.params?.format !== undefined ? { format: violation.params.format } : undefined;
+      const params =
+        violation.params?.limit !== undefined
+          ? { limit: violation.params.limit }
+          : violation.params?.format !== undefined
+            ? { format: violation.params.format }
+            : undefined;
       next[violation.path] ??=
         violation.messageKey !== undefined && violation.messageModule !== undefined
           ? t(violation.messageModule, violation.messageKey, params)
@@ -697,11 +801,18 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
   // A slot whose module left — switched off, or refused as unclaimed — with a
   // value the operator staged: its change is discarded, and the form says so
   // with the save session's own sentence.
-  const moduleOffNotice = (slot: OwnedFieldContribution): string => t('core', 'saveSession.notice.moduleOff', { label: slotLabel(slot) });
+  const moduleOffNotice = (slot: OwnedFieldContribution): string =>
+    t('core', 'saveSession.notice.moduleOff', { label: slotLabel(slot) });
   const notices = [
     ...formSlots
-      .filter((slot) => (dropped.has(slot.module) || !isPresent(slot.module)) && Object.prototype.hasOwnProperty.call(staged, wireOf(slot)))
-      .filter((slot) => fieldValueChanged(own(loadedSlots, wireOf(slot)), own(staged, wireOf(slot)))),
+      .filter(
+        (slot) =>
+          (dropped.has(slot.module) || !isPresent(slot.module)) &&
+          Object.prototype.hasOwnProperty.call(staged, wireOf(slot)),
+      )
+      .filter((slot) =>
+        fieldValueChanged(own(loadedSlots, wireOf(slot)), own(staged, wireOf(slot))),
+      ),
     // An inline save that found its module gone: its change was discarded too.
     ...formSlots.filter((slot) => discarded.has(wireOf(slot))),
   ].map(moduleOffNotice);
@@ -714,41 +825,76 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
    * saved; otherwise the rejection itself (a host's 409 sentence). A save that
    * finds its module gone leaves the module-off notice in the field's place.
    */
-  const inlineSave = (slot: OwnedFieldContribution) => async (next: unknown): Promise<void> => {
-    try {
-      await options.slotSave!.save(slot.module, slot.key, next);
-    } catch (failure) {
-      const envelope = failure instanceof ApiError ? (failure.envelope.error as { code?: string; details?: unknown }) : null;
-      if (envelope?.code === 'COMMAND_EXTENSION_UNCLAIMED') {
-        setDiscarded((current) => new Set([...current, wireOf(slot)]));
-        setDropped((current) => new Set([...current, slot.module]));
-        void refreshPresence();
+  const inlineSave =
+    (slot: OwnedFieldContribution) =>
+    async (next: unknown): Promise<void> => {
+      try {
+        await options.slotSave!.save(slot.module, slot.key, next);
+      } catch (failure) {
+        const envelope =
+          failure instanceof ApiError
+            ? (failure.envelope.error as { code?: string; details?: unknown })
+            : null;
+        if (envelope?.code === 'COMMAND_EXTENSION_UNCLAIMED') {
+          setDiscarded((current) => new Set([...current, wireOf(slot)]));
+          setDropped((current) => new Set([...current, slot.module]));
+          void refreshPresence();
+          throw failure;
+        }
+        const details = Array.isArray(envelope?.details)
+          ? (envelope.details as Array<Record<string, unknown>>)
+          : [];
+        if (envelope?.code === 'FIELD_WRITE_FORBIDDEN') {
+          const reason = details.find((entry) => typeof entry['reason'] === 'string')?.['reason'];
+          throw new Error(
+            t(
+              '_lifecycle',
+              reason === 'api-key-scopes-unresolved'
+                ? 'fieldRules.writeForbidden.apiKeyScopesUnresolved'
+                : 'fieldRules.writeForbidden.missingPermission',
+            ),
+          );
+        }
+        const prefix = `extensions.${slot.module}`;
+        const sentences = details
+          .filter(
+            (entry) =>
+              typeof entry['path'] === 'string' &&
+              (entry['path'] === prefix || (entry['path'] as string).startsWith(`${prefix}.`)),
+          )
+          .map((entry) =>
+            typeof entry['message'] === 'string'
+              ? entry['message']
+              : typeof entry['issue'] === 'string'
+                ? entry['issue']
+                : null,
+          )
+          .filter((sentence): sentence is string => sentence !== null && sentence !== '');
+        if (sentences.length > 0) throw new Error(sentences.join(' '));
         throw failure;
       }
-      const details = Array.isArray(envelope?.details) ? (envelope.details as Array<Record<string, unknown>>) : [];
-      if (envelope?.code === 'FIELD_WRITE_FORBIDDEN') {
-        const reason = details.find((entry) => typeof entry['reason'] === 'string')?.['reason'];
-        throw new Error(t('_lifecycle', reason === 'api-key-scopes-unresolved' ? 'fieldRules.writeForbidden.apiKeyScopesUnresolved' : 'fieldRules.writeForbidden.missingPermission'));
-      }
-      const prefix = `extensions.${slot.module}`;
-      const sentences = details
-        .filter((entry) => typeof entry['path'] === 'string' && (entry['path'] === prefix || (entry['path'] as string).startsWith(`${prefix}.`)))
-        .map((entry) => (typeof entry['message'] === 'string' ? entry['message'] : typeof entry['issue'] === 'string' ? entry['issue'] : null))
-        .filter((sentence): sentence is string => sentence !== null && sentence !== '');
-      if (sentences.length > 0) throw new Error(sentences.join(' '));
-      throw failure;
-    }
-  };
+    };
 
   // --- rendering ------------------------------------------------------------------
-  const controlFor = (field: EffectiveField | undefined): { readonly id: string; readonly component: AnyComponent | ComponentType<DeclaredControlProps>; readonly module: string | null } | null => {
+  const controlFor = (
+    field: EffectiveField | undefined,
+  ): {
+    readonly id: string;
+    readonly component: AnyComponent | ComponentType<DeclaredControlProps>;
+    readonly module: string | null;
+  } | null => {
     const id = field?.control ?? null;
     if (id === null) return null;
-    if (isPlatformControlId(id)) return { id, component: PLATFORM_CONTROL_COMPONENTS[id], module: null };
+    if (isPlatformControlId(id))
+      return { id, component: PLATFORM_CONTROL_COMPONENTS[id], module: null };
     // A module's control renders only while its module is present; otherwise
     // the field falls back to the host's own input (`input-controls.md` §3).
-    const owned: OwnedInputControlContribution | undefined = contributions.controls.find((control) => control.id === id && isPresent(control.module));
-    return owned === undefined ? null : { id, component: lazyComponentOf(owned.component), module: owned.module };
+    const owned: OwnedInputControlContribution | undefined = contributions.controls.find(
+      (control) => control.id === id && isPresent(control.module),
+    );
+    return owned === undefined
+      ? null
+      : { id, component: lazyComponentOf(owned.component), module: owned.module };
   };
 
   const renderItem = (kind: 'field' | 'slot', key: string): ReactNode => {
@@ -783,17 +929,20 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
         />
       );
     }
-    const renderer = (options.render as Readonly<Record<string, DeclaredFieldRenderer | undefined>>)[key];
+    const renderer = (
+      options.render as Readonly<Record<string, DeclaredFieldRenderer | undefined>>
+    )[key];
     if (renderer === undefined) {
-      if (import.meta.env.DEV) console.warn(`[declared-form] no renderer for '${key}' on '${form.id}'`);
+      if (import.meta.env.DEV)
+        console.warn(`[declared-form] no renderer for '${key}' on '${form.id}'`);
       return null;
     }
     const field = effectiveOf.get(key);
     const decl = declOf.get(key);
     const narrowed = field?.validation?.options;
-    const fieldOptions = (renderer.options ?? (decl?.options ?? []).map((value) => ({ value, label: value }))).filter(
-      (option) => narrowed === undefined || narrowed.includes(option.value),
-    );
+    const fieldOptions = (
+      renderer.options ?? (decl?.options ?? []).map((value) => ({ value, label: value }))
+    ).filter((option) => narrowed === undefined || narrowed.includes(option.value));
     return (
       <DeclaredCoreField
         fieldKey={key}
@@ -829,7 +978,9 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
       setStaged({});
       const wires = new Set(formSlots.map(wireOf));
       for (const wire of wires) touched.current.delete(wire);
-      setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !wires.has(key))));
+      setErrors((current) =>
+        Object.fromEntries(Object.entries(current).filter(([key]) => !wires.has(key))),
+      );
     },
     sections,
     renderItem,
@@ -852,7 +1003,11 @@ interface DeclaredCoreFieldProps {
   readonly value: unknown;
   readonly formValues: Readonly<Record<string, unknown>>;
   readonly options: readonly { readonly value: string; readonly label: string }[];
-  readonly control: { readonly id: string; readonly component: ComponentType<DeclaredControlProps> | AnyComponent; readonly module: string | null } | null;
+  readonly control: {
+    readonly id: string;
+    readonly component: ComponentType<DeclaredControlProps> | AnyComponent;
+    readonly module: string | null;
+  } | null;
   readonly onChange: (next: unknown) => void;
 }
 
@@ -862,7 +1017,9 @@ function DeclaredCoreField(props: DeclaredCoreFieldProps): ReactNode {
   const { renderer } = props;
   // Text for a control that wants a string; the controls that need a name of
   // their own take `labelledBy`, which also holds for a label that is not text.
-  const accessibleName = props.labelOverride ?? ('label' in renderer && typeof renderer.label === 'string' ? renderer.label : props.fieldKey);
+  const accessibleName =
+    props.labelOverride ??
+    ('label' in renderer && typeof renderer.label === 'string' ? renderer.label : props.fieldKey);
 
   const overrideControl = (control: FormFieldControlProps): ReactNode => {
     if (props.control === null) return null;
@@ -904,7 +1061,11 @@ function DeclaredCoreField(props: DeclaredCoreFieldProps): ReactNode {
 
   if ('field' in renderer) return renderer.field(inputProps({ id: `${bareId}-control` }));
 
-  const group = renderer.group === true || (props.control !== null && isPlatformControlId(props.control.id) && PLATFORM_GROUP_CONTROLS.has(props.control.id));
+  const group =
+    renderer.group === true ||
+    (props.control !== null &&
+      isPlatformControlId(props.control.id) &&
+      PLATFORM_GROUP_CONTROLS.has(props.control.id));
   return (
     <FormField
       label={<span id={labelTextId}>{props.labelOverride ?? renderer.label}</span>}
@@ -948,7 +1109,12 @@ interface DeclaredSlotFieldProps {
  * `type`; `null` for an empty one, which the field says as "not set". A
  * composite without a `display` component is said as `key: value` pairs.
  */
-function slotDisplayText(type: string, value: unknown, language: string, yesNo: (value: boolean) => string): string | null {
+function slotDisplayText(
+  type: string,
+  value: unknown,
+  language: string,
+  yesNo: (value: boolean) => string,
+): string | null {
   if (isEmptyFieldValue(value)) return null;
   if (Array.isArray(value)) {
     return value
@@ -960,7 +1126,9 @@ function slotDisplayText(type: string, value: unknown, language: string, yesNo: 
     case 'integer':
     case 'decimal': {
       const number = typeof value === 'number' ? value : Number(value);
-      return Number.isFinite(number) ? new Intl.NumberFormat(language).format(number) : String(value);
+      return Number.isFinite(number)
+        ? new Intl.NumberFormat(language).format(number)
+        : String(value);
     }
     case 'boolean':
       return yesNo(value === true);
@@ -972,7 +1140,10 @@ function slotDisplayText(type: string, value: unknown, language: string, yesNo: 
       if (value !== null && typeof value === 'object') {
         return Object.entries(value as Record<string, unknown>)
           .filter(([, entry]) => !isEmptyFieldValue(entry))
-          .map(([key, entry]) => `${key}: ${slotDisplayText(typeof entry === 'number' ? 'decimal' : typeof entry === 'boolean' ? 'boolean' : 'string', entry, language, yesNo) ?? ''}`)
+          .map(
+            ([key, entry]) =>
+              `${key}: ${slotDisplayText(typeof entry === 'number' ? 'decimal' : typeof entry === 'boolean' ? 'boolean' : 'string', entry, language, yesNo) ?? ''}`,
+          )
           .join(', ');
       }
       return String(value);
@@ -1006,7 +1177,11 @@ function DiscardedSlotNotice(props: { readonly text: string }): ReactNode {
     ref.current?.focus();
   }, []);
   return (
-    <div ref={ref} tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <Alert variant="warning" live="off">
         <AlertDescription>{props.text}</AlertDescription>
       </Alert>
@@ -1016,14 +1191,19 @@ function DiscardedSlotNotice(props: { readonly text: string }): ReactNode {
 
 /** A slot field: the kit renders the label, help and error; the module's component the input only. */
 function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
-  const Component = lazyComponentOf(props.slot.component) as unknown as ComponentType<FieldSlotProps>;
+  const Component = lazyComponentOf(
+    props.slot.component,
+  ) as unknown as ComponentType<FieldSlotProps>;
   const { t } = useTranslationContext();
   if (props.inline !== undefined) {
     const { inline } = props;
     const type = props.slot.type;
     // A composite or a list is drawn as a group: its label names it.
     const group = type === 'composite' || type.endsWith('[]');
-    const Display = props.slot.display === undefined ? null : (lazyComponentOf(props.slot.display) as unknown as ComponentType<{ value: unknown }>);
+    const Display =
+      props.slot.display === undefined
+        ? null
+        : (lazyComponentOf(props.slot.display) as unknown as ComponentType<{ value: unknown }>);
     const boundary = (child: ReactNode): ReactNode => (
       <ZoneErrorBoundary module={props.slot.module} zone={`field:${props.formId}`}>
         <Suspense fallback={null}>{child}</Suspense>
@@ -1033,7 +1213,9 @@ function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
       return (
         <div>
           <p className="text-xs text-muted-foreground">{props.label}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{t('core', 'common.inlineEdit.loadFailed')}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {t('core', 'common.inlineEdit.loadFailed')}
+          </p>
         </div>
       );
     }
@@ -1041,17 +1223,32 @@ function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
       return (
         <div aria-busy="true">
           <p className="text-xs text-muted-foreground">{props.label}</p>
-          <span aria-hidden="true" className="mt-1 block h-4 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <span
+            aria-hidden="true"
+            className="mt-1 block h-4 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none"
+          />
           <span className="sr-only">{t('core', 'common.state.loading')}</span>
         </div>
       );
     }
-    if (import.meta.env.DEV && type === 'composite' && Display === null && !warnedComposites.has(props.slot.component)) {
+    if (
+      import.meta.env.DEV &&
+      type === 'composite' &&
+      Display === null &&
+      !warnedComposites.has(props.slot.component)
+    ) {
       // The `key: value` fallback says a composite, but its own `display` says it well. Once per contribution.
       warnedComposites.add(props.slot.component);
-      console.warn(`[declared-form] composite slot '${props.slot.module}.${props.slot.key}' has no display component; it should supply one.`);
+      console.warn(
+        `[declared-form] composite slot '${props.slot.module}.${props.slot.key}' has no display component; it should supply one.`,
+      );
     }
-    const text = Display === null ? slotDisplayText(type, props.value, inline.language, (yes) => t('core', yes ? 'customFields.value.yes' : 'customFields.value.no')) : null;
+    const text =
+      Display === null
+        ? slotDisplayText(type, props.value, inline.language, (yes) =>
+            t('core', yes ? 'customFields.value.yes' : 'customFields.value.no'),
+          )
+        : null;
     return (
       <InlineEdit<unknown>
         label={props.label}
@@ -1060,7 +1257,13 @@ function DeclaredSlotField(props: DeclaredSlotFieldProps): ReactNode {
         {...(props.help === undefined ? {} : { help: props.help })}
         // Display is text, as a fact's is — never a disabled control (§3.1).
         display={
-          Display !== null ? boundary(<Display value={props.value} />) : text === null ? <NotSet text={t('core', 'common.inlineEdit.notSet')} /> : text
+          Display !== null ? (
+            boundary(<Display value={props.value} />)
+          ) : text === null ? (
+            <NotSet text={t('core', 'common.inlineEdit.notSet')} />
+          ) : (
+            text
+          )
         }
         initial={(): unknown => props.value}
         unchanged={(draft): boolean => !fieldValueChanged(props.value, draft)}
@@ -1135,7 +1338,11 @@ export interface DeclaredFormProviderProps {
   readonly children: ReactNode;
 }
 
-export function DeclaredFormProvider({ declared, form, children }: DeclaredFormProviderProps): ReactNode {
+export function DeclaredFormProvider({
+  declared,
+  form,
+  children,
+}: DeclaredFormProviderProps): ReactNode {
   if (form.id !== declared.formId) {
     const mismatch = new Error(
       `[declared-form] <DeclaredFormProvider form={…}> names '${form.id}', and its controller was built for '${declared.formId}'. ` +
@@ -1154,7 +1361,9 @@ export function DeclaredFormProvider({ declared, form, children }: DeclaredFormP
 function useDeclaredFormContext(): DeclaredFormController {
   const declared = useContext(DeclaredFormContext);
   if (declared === null) {
-    throw new Error('[declared-form] DeclaredFormSection was rendered outside <DeclaredFormProvider form={…} declared={useDeclaredForm(…)}>.');
+    throw new Error(
+      '[declared-form] DeclaredFormSection was rendered outside <DeclaredFormProvider form={…} declared={useDeclaredForm(…)}>.',
+    );
   }
   return declared;
 }
@@ -1176,14 +1385,20 @@ export interface DeclaredFormSectionProps {
 }
 
 /** One section of the declared form, laid out (`field-slots.md` §5). */
-export function DeclaredFormSection({ section, frame, className }: DeclaredFormSectionProps): ReactNode {
+export function DeclaredFormSection({
+  section,
+  frame,
+  className,
+}: DeclaredFormSectionProps): ReactNode {
   const declared = useDeclaredFormContext();
   const laid = declared.sections.find((candidate) => candidate.key === section);
   if (laid === undefined) return null;
   const content = (
     <div className={cn('space-y-4', className)} data-declared-section={section}>
       {laid.items.map((item) => (
-        <Fragment key={`${item.kind}:${item.key}`}>{declared.renderItem(item.kind, item.key)}</Fragment>
+        <Fragment key={`${item.kind}:${item.key}`}>
+          {declared.renderItem(item.kind, item.key)}
+        </Fragment>
       ))}
     </div>
   );

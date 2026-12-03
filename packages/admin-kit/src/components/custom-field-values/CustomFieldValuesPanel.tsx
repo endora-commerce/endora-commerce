@@ -13,7 +13,11 @@ import type {
 import { ApiError, apiClient } from '../../lib/index.js';
 import { Alert, AlertDescription } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
-import { EditorSection, type EditorSectionChrome, type EditorSectionHeading } from '../../ui/editor-section.js';
+import {
+  EditorSection,
+  type EditorSectionChrome,
+  type EditorSectionHeading,
+} from '../../ui/editor-section.js';
 import { Label } from '../../ui/label.js';
 import { Select } from '../../ui/select.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
@@ -204,7 +208,10 @@ export function CustomFieldValuesPanel({
   const { language: adminLanguage } = useTranslationContext();
   const language = languageProp ?? adminLanguage;
   const [fetchedDefs, setDefs] = useState<CustomFieldDefinitionDto[]>([]);
-  const defs = useMemo(() => (definitions ? [...definitions] : fetchedDefs), [definitions, fetchedDefs]);
+  const defs = useMemo(
+    () => (definitions ? [...definitions] : fetchedDefs),
+    [definitions, fetchedDefs],
+  );
   const given = definitions !== undefined;
   const [draft, setDraft] = useState<Record<string, unknown>>(values);
   // What the standalone panel compares its draft against (issue #1007): the bag it loaded, then
@@ -247,7 +254,8 @@ export function CustomFieldValuesPanel({
   const loaded = useMemo(() => values, [valuesKey]);
   const handlers = useMemo<SaveParticipantHandlers<Bag>>(
     () => ({
-      changeCount: (next, baseline) => [...editKeys].filter((key) => !sameValue(next[key], baseline[key])).length,
+      changeCount: (next, baseline) =>
+        [...editKeys].filter((key) => !sameValue(next[key], baseline[key])).length,
       validate: async () => ({ fields: {} }),
       save: async (next, _ctx, from) => {
         if (save) await save(project(next, from));
@@ -397,7 +405,10 @@ export function CustomFieldValuesPanel({
             {fieldError ? (
               // Not a live region (issue #2061): the host's refusal region, or the panel's own
               // save error, announces the refusal; this is what the field is described by.
-              <p id={errorId} className="flex items-start gap-1 text-xs font-medium text-destructive">
+              <p
+                id={errorId}
+                className="flex items-start gap-1 text-xs font-medium text-destructive"
+              >
                 <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
                 <span>{fieldError}</span>
               </p>
@@ -449,7 +460,9 @@ export function formatReadValue(
   if (value === undefined || value === null || value === '') return '—';
   const optionLabel = (v: unknown): string => {
     const option = def.options.find((o) => o.value === v);
-    return option ? resolveCustomFieldLabel(option.label, option.labelDefault, language) : String(v);
+    return option
+      ? resolveCustomFieldLabel(option.label, option.labelDefault, language)
+      : String(v);
   };
   switch (def.valueType) {
     case 'boolean':
@@ -491,7 +504,7 @@ function renderInput(
         <input
           id={`${prefix}-${def.key}`}
           {...invalid}
-type="checkbox"
+          type="checkbox"
           checked={value === true}
           onChange={(e) => onChange(e.target.checked)}
         />
@@ -501,7 +514,7 @@ type="checkbox"
         <input
           id={`${prefix}-${def.key}`}
           {...invalid}
-type="number"
+          type="number"
           className={inputClass}
           value={value === undefined || value === null ? '' : String(value)}
           onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
@@ -512,7 +525,7 @@ type="number"
         <input
           id={`${prefix}-${def.key}`}
           {...invalid}
-type="date"
+          type="date"
           className={inputClass}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value || null)}
@@ -523,7 +536,7 @@ type="date"
         <Select
           id={`${prefix}-${def.key}`}
           {...invalid}
-value={typeof value === 'string' ? value : ''}
+          value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value || null)}
         >
           <option value="">—</option>
@@ -569,7 +582,7 @@ value={typeof value === 'string' ? value : ''}
         <input
           id={`${prefix}-${def.key}`}
           {...invalid}
-className={inputClass}
+          className={inputClass}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value)}
         />

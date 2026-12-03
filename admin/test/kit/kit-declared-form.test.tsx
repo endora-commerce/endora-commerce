@@ -56,34 +56,81 @@ import { adminSession, modulePresence } from '../helpers/render-with-session';
 // Fixture: a field set, two forms, the server's effective forms
 // ---------------------------------------------------------------------------
 
-const ALL = ['label', 'help', 'placeholder', 'position', 'default', 'readOnly', 'hidden', 'control', 'behaviour', 'visibleWhen', 'validation', 'requiredWhen', 'writePermission'] as const;
+const ALL = [
+  'label',
+  'help',
+  'placeholder',
+  'position',
+  'default',
+  'readOnly',
+  'hidden',
+  'control',
+  'behaviour',
+  'visibleWhen',
+  'validation',
+  'requiredWhen',
+  'writePermission',
+] as const;
 
 const FIELD_SET = defineFieldSet({
   id: 'organization',
   ownerModuleId: 'organizations',
   fields: [
-    { key: 'name', type: 'string', required: true, bounds: { maxLength: 255 }, accepts: ['label', 'writePermission', 'validation'] },
+    {
+      key: 'name',
+      type: 'string',
+      required: true,
+      bounds: { maxLength: 255 },
+      accepts: ['label', 'writePermission', 'validation'],
+    },
     { key: 'taxId', type: 'string', required: true, accepts: ['label', 'control', 'behaviour'] },
     { key: 'phone', type: 'string', required: false, accepts: [...ALL] },
-    { key: 'status', type: 'enum', options: ['active', 'blocked'], required: true, accepts: ['label'] },
+    {
+      key: 'status',
+      type: 'enum',
+      options: ['active', 'blocked'],
+      required: true,
+      accepts: ['label'],
+    },
     { key: 'reason', type: 'string', required: false, accepts: [...ALL] },
     { key: 'website', type: 'string', required: false, accepts: [...ALL] },
     { key: 'displayName', type: 'string', required: false, accepts: [...ALL] },
-    { key: 'parentId', type: 'reference', references: 'organization', required: false, accepts: [...ALL] },
+    {
+      key: 'parentId',
+      type: 'reference',
+      references: 'organization',
+      required: false,
+      accepts: [...ALL],
+    },
   ],
 });
 
 const SECTIONS = [
-  { key: 'identity', keys: ['name', 'taxId', 'phone', 'status', 'reason', 'website', 'displayName'] },
+  {
+    key: 'identity',
+    keys: ['name', 'taxId', 'phone', 'status', 'reason', 'website', 'displayName'],
+  },
   { key: 'extra', keys: ['parentId'] },
 ] as const;
 
 const FORMS = {
-  create: defineAdminForm({ id: 'organization.create', fieldSet: 'organization', mode: 'create', sections: SECTIONS }),
-  edit: defineAdminForm({ id: 'organization.edit', fieldSet: 'organization', mode: 'edit', sections: SECTIONS }),
+  create: defineAdminForm({
+    id: 'organization.create',
+    fieldSet: 'organization',
+    mode: 'create',
+    sections: SECTIONS,
+  }),
+  edit: defineAdminForm({
+    id: 'organization.edit',
+    fieldSet: 'organization',
+    mode: 'edit',
+    sections: SECTIONS,
+  }),
 } as const;
 
-function effectiveFields(overrides: Partial<Record<string, Partial<EffectiveField>>> = {}): EffectiveField[] {
+function effectiveFields(
+  overrides: Partial<Record<string, Partial<EffectiveField>>> = {},
+): EffectiveField[] {
   let order = 0;
   return SECTIONS.flatMap((section) =>
     section.keys.map((key): EffectiveField => ({
@@ -103,7 +150,9 @@ function effectiveFields(overrides: Partial<Record<string, Partial<EffectiveFiel
 const BLOCKED = { field: 'status', op: 'equals', value: 'blocked' } as const;
 
 /** What `GET /api/v1/admin/effective-forms` answers for the fixture deployment. */
-function effectiveForms(overrides: Partial<Record<string, Partial<EffectiveField>>> = {}): EffectiveFormsResponse {
+function effectiveForms(
+  overrides: Partial<Record<string, Partial<EffectiveField>>> = {},
+): EffectiveFormsResponse {
   const base: Partial<Record<string, Partial<EffectiveField>>> = {
     name: { writePermission: 'customers:rename' },
     taxId: { label: { source: 'code', module: 'acme_overlay', key: 'labels.nip' } },
@@ -131,7 +180,10 @@ function effectiveForms(overrides: Partial<Record<string, Partial<EffectiveField
 }
 
 /** The response with the server's `fieldSlotHook` write permissions on every form (#2099). */
-function withSlotPermissions(forms: EffectiveFormsResponse, slotPermissions: NonNullable<EffectiveFormsResponse['forms'][number]['slotPermissions']>): EffectiveFormsResponse {
+function withSlotPermissions(
+  forms: EffectiveFormsResponse,
+  slotPermissions: NonNullable<EffectiveFormsResponse['forms'][number]['slotPermissions']>,
+): EffectiveFormsResponse {
   return { forms: forms.forms.map((form) => ({ ...form, slotPermissions })) };
 }
 
@@ -162,7 +214,10 @@ function NipControl(props: DeclaredControlProps): ReactNode {
   );
 }
 
-const slot = (contribution: Omit<AdminFieldContribution, 'component' | 'weight' | 'type' | 'fieldSet'> & Partial<AdminFieldContribution>): AdminFieldContribution => ({
+const slot = (
+  contribution: Omit<AdminFieldContribution, 'component' | 'weight' | 'type' | 'fieldSet'> &
+    Partial<AdminFieldContribution>,
+): AdminFieldContribution => ({
   fieldSet: 'organization',
   type: 'string',
   weight: 0,
@@ -174,13 +229,20 @@ const DISPLAY_NAME_DERIVATION: AdminFieldBehaviour = {
   target: 'organization.displayName',
   behaviour: () =>
     Promise.resolve({
-      default: { derive: { from: ['name'], compute: (values: Readonly<Record<string, unknown>>) => String(values.name ?? '').toUpperCase() } },
+      default: {
+        derive: {
+          from: ['name'],
+          compute: (values: Readonly<Record<string, unknown>>) =>
+            String(values.name ?? '').toUpperCase(),
+        },
+      },
     }),
 };
 
 const PHONE_MASK: AdminFieldBehaviour = {
   target: 'organization.phone',
-  behaviour: () => Promise.resolve({ default: { mask: (raw: string) => raw.replace(/[^0-9+ ]/gu, '') } }),
+  behaviour: () =>
+    Promise.resolve({ default: { mask: (raw: string) => raw.replace(/[^0-9+ ]/gu, '') } }),
 };
 
 const NIP_CONTROL: AdminInputControlContribution = {
@@ -192,26 +254,54 @@ const CONTRIBUTIONS = [
   {
     moduleId: 'acme_erp',
     contributions: {
-      fields: [slot({ key: 'code', labelKey: 'slot.code', helpKey: 'slot.codeHelp', anchor: { field: 'taxId', position: 'after' } })],
+      fields: [
+        slot({
+          key: 'code',
+          labelKey: 'slot.code',
+          helpKey: 'slot.codeHelp',
+          anchor: { field: 'taxId', position: 'after' },
+        }),
+      ],
     },
   },
   {
     moduleId: 'acme_off',
-    contributions: { fields: [slot({ key: 'flag', labelKey: 'slot.flag', anchor: { field: 'name', position: 'after' } })] },
+    contributions: {
+      fields: [
+        slot({ key: 'flag', labelKey: 'slot.flag', anchor: { field: 'name', position: 'after' } }),
+      ],
+    },
   },
   {
     moduleId: 'acme_perm',
     contributions: {
-      fields: [slot({ key: 'secret', labelKey: 'slot.secret', anchor: { field: 'name', position: 'after' }, requiredPermission: 'secrets:read' })],
+      fields: [
+        slot({
+          key: 'secret',
+          labelKey: 'slot.secret',
+          anchor: { field: 'name', position: 'after' },
+          requiredPermission: 'secrets:read',
+        }),
+      ],
     },
   },
   {
     moduleId: 'acme_edit_only',
     contributions: {
-      fields: [slot({ key: 'note', labelKey: 'slot.note', forms: ['organization.edit'], anchor: { section: 'extra', position: 'end' } })],
+      fields: [
+        slot({
+          key: 'note',
+          labelKey: 'slot.note',
+          forms: ['organization.edit'],
+          anchor: { section: 'extra', position: 'end' },
+        }),
+      ],
     },
   },
-  { moduleId: 'acme_overlay', contributions: { fieldBehaviours: [DISPLAY_NAME_DERIVATION, PHONE_MASK] } },
+  {
+    moduleId: 'acme_overlay',
+    contributions: { fieldBehaviours: [DISPLAY_NAME_DERIVATION, PHONE_MASK] },
+  },
   { moduleId: 'acme_controls', contributions: { controls: [NIP_CONTROL] } },
 ];
 
@@ -227,7 +317,10 @@ function bundleFor(language: 'en' | 'pl'): Bundle {
     core: read(`../packages/modules/_i18n/i18n/${language}.json`),
     _lifecycle: read(`../packages/platform/src/lifecycle/i18n/${language}.json`),
     acme_overlay: { 'labels.nip': language === 'en' ? 'NIP' : 'NIP (PL)' },
-    acme_erp: { 'slot.code': language === 'en' ? 'ERP code' : 'Kod ERP', 'slot.codeHelp': 'From the ERP.' },
+    acme_erp: {
+      'slot.code': language === 'en' ? 'ERP code' : 'Kod ERP',
+      'slot.codeHelp': 'From the ERP.',
+    },
     acme_off: { 'slot.flag': 'Flag' },
     acme_perm: { 'slot.secret': 'Secret' },
     acme_edit_only: { 'slot.note': 'Edit note' },
@@ -261,7 +354,12 @@ function renderers(): DeclaredFieldRenderers<typeof FORMS.create> {
     status: {
       label: 'Status',
       input: (p) => (
-        <select {...p.control} value={String(p.value ?? '')} disabled={p.readOnly} onChange={(event): void => p.onChange(event.target.value)}>
+        <select
+          {...p.control}
+          value={String(p.value ?? '')}
+          disabled={p.readOnly}
+          onChange={(event): void => p.onChange(event.target.value)}
+        >
           <option value="active">active</option>
           <option value="blocked">blocked</option>
         </select>
@@ -306,9 +404,7 @@ function Host({
       </section>
       <DeclaredFormSection
         section="extra"
-        frame={(content) => (
-          <section aria-label="extra">{content}</section>
-        )}
+        frame={(content) => <section aria-label="extra">{content}</section>}
       />
     </DeclaredFormProvider>
   );
@@ -327,16 +423,31 @@ function mount(
   const language = options.language ?? 'en';
   const bundle = bundleFor(language);
   return render(
-    <TranslationProvider language={language} initialBundle={bundle} initialFallbackBundle={bundleFor('en')}>
-      <AuthProvider initial={adminSession({ permissions: options.permissions ?? ['customers:rename'] })}>
+    <TranslationProvider
+      language={language}
+      initialBundle={bundle}
+      initialFallbackBundle={bundleFor('en')}
+    >
+      <AuthProvider
+        initial={adminSession({ permissions: options.permissions ?? ['customers:rename'] })}
+      >
         <ModulePresenceProvider
           initial={modulePresence({
-            present: options.present ?? ['organizations', 'acme_erp', 'acme_perm', 'acme_overlay', 'acme_controls', 'acme_edit_only'],
+            present: options.present ?? [
+              'organizations',
+              'acme_erp',
+              'acme_perm',
+              'acme_overlay',
+              'acme_controls',
+              'acme_edit_only',
+            ],
             absent: options.absent ?? ['acme_off'],
           })}
         >
           <AdminContributionsProvider entries={CONTRIBUTIONS}>
-            <EffectiveFormsProvider initial={options.forms ?? effectiveForms()}>{ui}</EffectiveFormsProvider>
+            <EffectiveFormsProvider initial={options.forms ?? effectiveForms()}>
+              {ui}
+            </EffectiveFormsProvider>
           </AdminContributionsProvider>
         </ModulePresenceProvider>
       </AuthProvider>
@@ -344,7 +455,16 @@ function mount(
   );
 }
 
-const CREATE_VALUES: Values = { name: 'Acme', taxId: '5250001009', phone: '+48 600 100 200', status: 'active', reason: '', website: 'https://acme.test', displayName: '', parentId: 'p-1' };
+const CREATE_VALUES: Values = {
+  name: 'Acme',
+  taxId: '5250001009',
+  phone: '+48 600 100 200',
+  status: 'active',
+  reason: '',
+  website: 'https://acme.test',
+  displayName: '',
+  parentId: 'p-1',
+};
 
 /** The labels of the rendered fields of a section, in order. */
 function labelsIn(section: string): string[] {
@@ -404,9 +524,16 @@ describe('overrides from the effective forms', () => {
   });
 
   it('renders a module’s control while its module is present, and the host’s input when it is off', async () => {
-    const forms = effectiveForms({ taxId: { label: { source: 'code', module: 'acme_overlay', key: 'labels.nip' }, control: 'acme_controls.nip' } });
+    const forms = effectiveForms({
+      taxId: {
+        label: { source: 'code', module: 'acme_overlay', key: 'labels.nip' },
+        control: 'acme_controls.nip',
+      },
+    });
     const first = mount(<Host mode="create" initial={CREATE_VALUES} />, { forms });
-    await waitFor(() => expect(screen.getByLabelText(/^NIP/u)).toHaveAttribute('data-control', 'acme_controls.nip'));
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^NIP/u)).toHaveAttribute('data-control', 'acme_controls.nip'),
+    );
     first.unmount();
 
     mount(<Host mode="create" initial={CREATE_VALUES} />, {
@@ -436,7 +563,14 @@ describe('slot fields', () => {
   it('renders a present module’s slot at its anchor, with its label from the module’s bundle', async () => {
     mount(<Host mode="create" initial={CREATE_VALUES} />);
     expect(await screen.findByRole('textbox', { name: 'ERP code' })).toBeInTheDocument();
-    expect(labelsIn('identity')).toEqual(['Name', 'NIP', 'ERP code', 'Mobile', 'Status', 'Display name']);
+    expect(labelsIn('identity')).toEqual([
+      'Name',
+      'NIP',
+      'ERP code',
+      'Mobile',
+      'Status',
+      'Display name',
+    ]);
   });
 
   it('renders no slot of a switched-off module and none the operator may not see', async () => {
@@ -447,7 +581,9 @@ describe('slot fields', () => {
   });
 
   it('renders a slot the operator may see once it holds the permission', async () => {
-    mount(<Host mode="create" initial={CREATE_VALUES} />, { permissions: ['customers:rename', 'secrets:read'] });
+    mount(<Host mode="create" initial={CREATE_VALUES} />, {
+      permissions: ['customers:rename', 'secrets:read'],
+    });
     expect(await screen.findByLabelText('Secret')).toBeInTheDocument();
   });
 
@@ -456,7 +592,13 @@ describe('slot fields', () => {
     await screen.findByRole('textbox', { name: 'ERP code' });
     expect(screen.queryByLabelText('Edit note')).toBeNull();
     first.unmount();
-    mount(<Host mode="edit" initial={CREATE_VALUES} extensions={{ acme_edit_only: { note: 'kept' } }} />);
+    mount(
+      <Host
+        mode="edit"
+        initial={CREATE_VALUES}
+        extensions={{ acme_edit_only: { note: 'kept' } }}
+      />,
+    );
     expect(await screen.findByLabelText('Edit note')).toHaveValue('kept');
     expect(labelsIn('extra')).toEqual(['Parent organization', 'Edit note']);
   });
@@ -486,7 +628,9 @@ describe('client rules', () => {
       ok = declaredController().validate();
     });
     expect(ok).toBe(false);
-    expect(screen.getByLabelText(/^Mobile/u)).toHaveAccessibleDescription('This field is required.');
+    expect(screen.getByLabelText(/^Mobile/u)).toHaveAccessibleDescription(
+      'This field is required.',
+    );
   });
 
   it('refuses a value outside the tightened format and bounds', async () => {
@@ -495,7 +639,9 @@ describe('client rules', () => {
     act(() => {
       declaredController().validate();
     });
-    expect(screen.getByLabelText(/^Mobile/u)).toHaveAccessibleDescription('The value is not in the required format.');
+    expect(screen.getByLabelText(/^Mobile/u)).toHaveAccessibleDescription(
+      'The value is not in the required format.',
+    );
   });
 
   it('holds requiredWhen when the field its condition reads is set to make it required', async () => {
@@ -504,7 +650,9 @@ describe('client rules', () => {
     act(() => {
       declaredController().validate();
     });
-    expect(screen.getByLabelText(/^Reason/u)).toHaveAccessibleDescription('This field is required.');
+    expect(screen.getByLabelText(/^Reason/u)).toHaveAccessibleDescription(
+      'This field is required.',
+    );
   });
 
   it('on an edit form does not hold an unchanged field to a rule added after it was stored (D-300.11)', async () => {
@@ -528,7 +676,9 @@ describe('client rules', () => {
       ok = declaredController().validate();
     });
     expect(ok).toBe(false);
-    expect(screen.getByLabelText(/^Reason/u)).toHaveAccessibleDescription('This field is required.');
+    expect(screen.getByLabelText(/^Reason/u)).toHaveAccessibleDescription(
+      'This field is required.',
+    );
   });
 
   it('answers each condition vector as the server does', () => {
@@ -541,11 +691,26 @@ describe('client rules', () => {
       const violations = clientFieldViolations({
         mode: 'create',
         fieldSet: set,
-        fields: [{ key: 'target', section: 's', order: 0, readOnly: false, hidden: false, control: null, requiredWhen: vector.condition, overriddenBy: [], operatorKinds: [] }],
+        fields: [
+          {
+            key: 'target',
+            section: 's',
+            order: 0,
+            readOnly: false,
+            hidden: false,
+            control: null,
+            requiredWhen: vector.condition,
+            overriddenBy: [],
+            operatorKinds: [],
+          },
+        ],
         keys: ['target'],
         values: vector.values,
       });
-      expect(violations.some((violation) => violation.code === 'required'), vector.name).toBe(vector.expected);
+      expect(
+        violations.some((violation) => violation.code === 'required'),
+        vector.name,
+      ).toBe(vector.expected);
     }
   });
 
@@ -559,14 +724,29 @@ describe('client rules', () => {
       clientFieldViolations({
         mode: 'create',
         fieldSet: set,
-        fields: [{ key: 'target', section: 's', order: 0, readOnly: false, hidden: false, control: null, ...(validation === undefined ? {} : { validation }), overriddenBy: [], operatorKinds: [] }],
+        fields: [
+          {
+            key: 'target',
+            section: 's',
+            order: 0,
+            readOnly: false,
+            hidden: false,
+            control: null,
+            ...(validation === undefined ? {} : { validation }),
+            overriddenBy: [],
+            operatorKinds: [],
+          },
+        ],
         keys: ['target'],
         values: { target: value },
       }).map((violation) => violation.code);
 
     it('answers each shared pattern vector, testing each pattern on its own as the server does', () => {
       for (const vector of FIELD_PATTERN_VECTORS) {
-        expect(codes({ patterns: vector.patterns }, vector.value).includes('pattern'), vector.name).toBe(!vector.expected);
+        expect(
+          codes({ patterns: vector.patterns }, vector.value).includes('pattern'),
+          vector.name,
+        ).toBe(!vector.expected);
       }
     });
 
@@ -580,7 +760,19 @@ describe('client rules', () => {
       const [violation] = clientFieldViolations({
         mode: 'create',
         fieldSet: set,
-        fields: [{ key: 'target', section: 's', order: 0, readOnly: false, hidden: false, control: null, validation: { formats: ['email', 'url'] }, overriddenBy: [], operatorKinds: [] }],
+        fields: [
+          {
+            key: 'target',
+            section: 's',
+            order: 0,
+            readOnly: false,
+            hidden: false,
+            control: null,
+            validation: { formats: ['email', 'url'] },
+            overriddenBy: [],
+            operatorKinds: [],
+          },
+        ],
         keys: ['target'],
         values: { target: 'anna@example.com' },
       });
@@ -595,8 +787,10 @@ describe('client rules', () => {
 
   it('answers each platform format vector as the server’s validators do', () => {
     for (const [format, { accept, refuse }] of Object.entries(FIELD_FORMAT_VECTORS)) {
-      for (const value of accept) expect(checkPlatformFieldFormat(format, value), `${format} accepts ${value}`).toBe(true);
-      for (const value of refuse) expect(checkPlatformFieldFormat(format, value), `${format} refuses ${value}`).toBe(false);
+      for (const value of accept)
+        expect(checkPlatformFieldFormat(format, value), `${format} accepts ${value}`).toBe(true);
+      for (const value of refuse)
+        expect(checkPlatformFieldFormat(format, value), `${format} refuses ${value}`).toBe(false);
     }
     expect(checkPlatformFieldFormat('acme.nip', '123')).toBeNull();
   });
@@ -606,8 +800,14 @@ describe('client rules', () => {
 // Server errors
 // ---------------------------------------------------------------------------
 
-const ruleViolation = (details: readonly Record<string, unknown>[], code = 'FIELD_RULE_VIOLATION', status = 422): ApiError =>
-  new ApiError(status, { error: { code: code as 'INTERNAL', message: 'refused', details: details as never } });
+const ruleViolation = (
+  details: readonly Record<string, unknown>[],
+  code = 'FIELD_RULE_VIOLATION',
+  status = 422,
+): ApiError =>
+  new ApiError(status, {
+    error: { code: code as 'INTERNAL', message: 'refused', details: details as never },
+  });
 
 describe('server details mapped by path', () => {
   it('puts a core key’s detail on the field and an extensions.<moduleId>.<key> detail on the slot', async () => {
@@ -617,19 +817,35 @@ describe('server details mapped by path', () => {
     act(() => {
       handled = declaredController().applyError(
         ruleViolation([
-          { path: 'phone', code: 'too_long', params: { limit: 20 }, message: 'Wpisz co najwyżej 20 znaków.' },
+          {
+            path: 'phone',
+            code: 'too_long',
+            params: { limit: 20 },
+            message: 'Wpisz co najwyżej 20 znaków.',
+          },
           { path: 'extensions.acme_erp.code', issue: 'Expected a string of 8 digits' },
         ]),
       );
     });
     expect(handled).toBe(true);
-    expect(screen.getByLabelText(/^Mobile/u)).toHaveAccessibleDescription('Wpisz co najwyżej 20 znaków.');
-    expect(screen.getByRole('textbox', { name: 'ERP code' })).toHaveAccessibleDescription(/Expected a string of 8 digits/u);
+    expect(screen.getByLabelText(/^Mobile/u)).toHaveAccessibleDescription(
+      'Wpisz co najwyżej 20 znaków.',
+    );
+    expect(screen.getByRole('textbox', { name: 'ERP code' })).toHaveAccessibleDescription(
+      /Expected a string of 8 digits/u,
+    );
   });
 
   it('maps a nested path onto the field it is inside, and leaves an error with no field to the host', () => {
     const mapped = mapDeclaredFormError(
-      ruleViolation([{ path: 'registeredAddress.city', issue: 'Required' }, { path: 'extensions.acme_erp.code.0', issue: 'Bad' }], 'VALIDATION_FAILED', 400),
+      ruleViolation(
+        [
+          { path: 'registeredAddress.city', issue: 'Required' },
+          { path: 'extensions.acme_erp.code.0', issue: 'Bad' },
+        ],
+        'VALIDATION_FAILED',
+        400,
+      ),
       ['registeredAddress', 'acme_erp.code'],
     );
     expect(mapped?.fields).toEqual({ registeredAddress: 'Required', 'acme_erp.code': 'Bad' });
@@ -641,10 +857,23 @@ describe('server details mapped by path', () => {
     await screen.findByLabelText(/^NIP/u);
     act(() => {
       declaredController().applyError(
-        ruleViolation([{ path: 'name', permission: 'customers:rename', reason: 'missing-permission', message: 'You do not have permission to change this field.' }], 'FIELD_WRITE_FORBIDDEN', 403),
+        ruleViolation(
+          [
+            {
+              path: 'name',
+              permission: 'customers:rename',
+              reason: 'missing-permission',
+              message: 'You do not have permission to change this field.',
+            },
+          ],
+          'FIELD_WRITE_FORBIDDEN',
+          403,
+        ),
       );
     });
-    expect(screen.getByLabelText(/^Name/u)).toHaveAccessibleDescription('You do not have permission to change this field.');
+    expect(screen.getByLabelText(/^Name/u)).toHaveAccessibleDescription(
+      'You do not have permission to change this field.',
+    );
   });
 });
 
@@ -675,7 +904,13 @@ describe('submission', () => {
   });
 
   it('on an edit form submits only the slot values the operator changed, and no extensions when none changed', async () => {
-    mount(<Host mode="edit" initial={{ ...CREATE_VALUES, displayName: 'ACME' }} extensions={{ acme_erp: { code: 'E-1' }, acme_edit_only: { note: 'kept' } }} />);
+    mount(
+      <Host
+        mode="edit"
+        initial={{ ...CREATE_VALUES, displayName: 'ACME' }}
+        extensions={{ acme_erp: { code: 'E-1' }, acme_edit_only: { note: 'kept' } }}
+      />,
+    );
     await screen.findByRole('textbox', { name: 'ERP code' });
     const before = declaredController().submission();
     expect(before.extensions).toBeUndefined();
@@ -683,7 +918,9 @@ describe('submission', () => {
     expect(before.core).not.toHaveProperty('displayName');
     const note = screen.getByLabelText('Edit note');
     fireEvent.change(note, { target: { value: 'changed' } });
-    expect(declaredController().submission().extensions).toEqual({ acme_edit_only: { note: 'changed' } });
+    expect(declaredController().submission().extensions).toEqual({
+      acme_edit_only: { note: 'changed' },
+    });
   });
 
   it('drops an operator change to a field it renders read-only, and still applies a derivation to one (D-300.18)', async () => {
@@ -702,13 +939,34 @@ describe('submission', () => {
   });
 
   it('drops an operator change to a slot the operator may not write (D-300.18)', async () => {
-    const forms = withSlotPermissions(effectiveForms(), [{ key: 'acme_locked.code', writePermission: 'erp:write' }]);
+    const forms = withSlotPermissions(effectiveForms(), [
+      { key: 'acme_locked.code', writePermission: 'erp:write' },
+    ]);
     render(
-      <TranslationProvider language="en" initialBundle={bundleFor('en')} initialFallbackBundle={bundleFor('en')}>
+      <TranslationProvider
+        language="en"
+        initialBundle={bundleFor('en')}
+        initialFallbackBundle={bundleFor('en')}
+      >
         <AuthProvider initial={adminSession({ permissions: ['customers:rename'] })}>
-          <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_locked'] })}>
+          <ModulePresenceProvider
+            initial={modulePresence({ present: ['organizations', 'acme_locked'] })}
+          >
             <AdminContributionsProvider
-              entries={[{ moduleId: 'acme_locked', contributions: { fields: [slot({ key: 'code', labelKey: 'slot.code', anchor: { field: 'taxId', position: 'after' } })] } }]}
+              entries={[
+                {
+                  moduleId: 'acme_locked',
+                  contributions: {
+                    fields: [
+                      slot({
+                        key: 'code',
+                        labelKey: 'slot.code',
+                        anchor: { field: 'taxId', position: 'after' },
+                      }),
+                    ],
+                  },
+                },
+              ]}
             >
               <EffectiveFormsProvider initial={forms}>
                 <Host mode="create" initial={CREATE_VALUES} />
@@ -780,12 +1038,22 @@ describe('a slot’s write and read permissions are the server’s (#2099)', () 
     entries?: typeof GUARDED;
   }) {
     return render(
-      <TranslationProvider language="en" initialBundle={bundleFor('en')} initialFallbackBundle={bundleFor('en')}>
+      <TranslationProvider
+        language="en"
+        initialBundle={bundleFor('en')}
+        initialFallbackBundle={bundleFor('en')}
+      >
         <AuthProvider initial={adminSession({ permissions: options.permissions })}>
-          <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_locked', 'acme_erp'] })}>
+          <ModulePresenceProvider
+            initial={modulePresence({ present: ['organizations', 'acme_locked', 'acme_erp'] })}
+          >
             <AdminContributionsProvider entries={options.entries ?? GUARDED}>
               <EffectiveFormsProvider initial={options.forms ?? effectiveForms()}>
-                <Host mode={options.mode} initial={CREATE_VALUES} {...(options.extensions === undefined ? {} : { extensions: options.extensions })} />
+                <Host
+                  mode={options.mode}
+                  initial={CREATE_VALUES}
+                  {...(options.extensions === undefined ? {} : { extensions: options.extensions })}
+                />
               </EffectiveFormsProvider>
             </AdminContributionsProvider>
           </ModulePresenceProvider>
@@ -794,13 +1062,35 @@ describe('a slot’s write and read permissions are the server’s (#2099)', () 
     );
   }
 
-  const SERVED = withSlotPermissions(effectiveForms(), [{ key: 'acme_locked.code', writePermission: 'erp:write' }]);
-  const OTHER_SLOT_GUARDED = withSlotPermissions(effectiveForms(), [{ key: 'acme_erp.code', writePermission: 'erp:other' }]);
+  const SERVED = withSlotPermissions(effectiveForms(), [
+    { key: 'acme_locked.code', writePermission: 'erp:write' },
+  ]);
+  const OTHER_SLOT_GUARDED = withSlotPermissions(effectiveForms(), [
+    { key: 'acme_erp.code', writePermission: 'erp:other' },
+  ]);
 
   describe('write: the served slotPermissions alone', () => {
     it('renders the slot read-only when the server names a code the session lacks, though the contribution names none', async () => {
-      const bare = [{ moduleId: 'acme_locked', contributions: { fields: [slot({ key: 'code', labelKey: 'slot.code', anchor: { field: 'taxId', position: 'after' } })] } }];
-      mountGuarded({ mode: 'create', permissions: ['customers:rename'], forms: SERVED, entries: bare });
+      const bare = [
+        {
+          moduleId: 'acme_locked',
+          contributions: {
+            fields: [
+              slot({
+                key: 'code',
+                labelKey: 'slot.code',
+                anchor: { field: 'taxId', position: 'after' },
+              }),
+            ],
+          },
+        },
+      ];
+      mountGuarded({
+        mode: 'create',
+        permissions: ['customers:rename'],
+        forms: SERVED,
+        entries: bare,
+      });
       const code = await screen.findByRole('textbox', { name: 'Locked code' });
       expect(code).toHaveAttribute('readonly');
       fireEvent.change(code, { target: { value: 'K-9' } });
@@ -808,42 +1098,68 @@ describe('a slot’s write and read permissions are the server’s (#2099)', () 
     });
 
     it('renders the slot editable when only the contribution names a code — a code the server does not enforce greys nothing out', async () => {
-      mountGuarded({ mode: 'create', permissions: ['customers:rename'], forms: OTHER_SLOT_GUARDED });
+      mountGuarded({
+        mode: 'create',
+        permissions: ['customers:rename'],
+        forms: OTHER_SLOT_GUARDED,
+      });
       const code = await screen.findByRole('textbox', { name: 'Locked code' });
       expect(code).not.toHaveAttribute('readonly');
       fireEvent.change(code, { target: { value: 'K-9' } });
-      expect(declaredController().submission().extensions).toEqual({ acme_locked: { code: 'K-9' } });
+      expect(declaredController().submission().extensions).toEqual({
+        acme_locked: { code: 'K-9' },
+      });
     });
 
     it('renders the slot editable for a session that holds the served code', async () => {
-      mountGuarded({ mode: 'create', permissions: ['customers:rename', 'erp:write'], forms: SERVED });
+      mountGuarded({
+        mode: 'create',
+        permissions: ['customers:rename', 'erp:write'],
+        forms: SERVED,
+      });
       const code = await screen.findByRole('textbox', { name: 'Locked code' });
       expect(code).not.toHaveAttribute('readonly');
       fireEvent.change(code, { target: { value: 'K-9' } });
-      expect(declaredController().submission().extensions).toEqual({ acme_locked: { code: 'K-9' } });
+      expect(declaredController().submission().extensions).toEqual({
+        acme_locked: { code: 'K-9' },
+      });
     });
   });
 
   describe('read: in edit mode, the host read’s served extensions key', () => {
     it('leaves the slot out when the read did not serve its module, and still names it for the host’s ?extensions= read', async () => {
       // The platform omitted the key: off, not opted in, or its adminReads readPermission withheld.
-      mountGuarded({ mode: 'edit', permissions: ['customers:rename', 'erp_keys:read'], extensions: { acme_erp: { code: 'E-1' } } });
+      mountGuarded({
+        mode: 'edit',
+        permissions: ['customers:rename', 'erp_keys:read'],
+        extensions: { acme_erp: { code: 'E-1' } },
+      });
       expect(await screen.findByRole('textbox', { name: 'ERP code' })).toHaveValue('E-1');
       // The label, which the kit draws before the slot's chunk loads.
       expect(screen.queryByText('Locked code')).toBeNull();
       expect(declaredController().extensionModules).toEqual(['acme_erp', 'acme_locked']);
       // Nothing the form submits can reach the unserved module's slice.
-      fireEvent.change(screen.getByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-2' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'ERP code' }), {
+        target: { value: 'E-2' },
+      });
       expect(declaredController().submission().extensions).toEqual({ acme_erp: { code: 'E-2' } });
     });
 
     it('renders the slot when the read served its module with no value (null), whatever the contribution’s readPermission', async () => {
-      mountGuarded({ mode: 'edit', permissions: ['customers:rename'], extensions: { acme_locked: null, acme_erp: { code: 'E-1' } } });
+      mountGuarded({
+        mode: 'edit',
+        permissions: ['customers:rename'],
+        extensions: { acme_locked: null, acme_erp: { code: 'E-1' } },
+      });
       expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveValue('');
     });
 
     it('renders the slot with its stored value when the read served it as an object', async () => {
-      mountGuarded({ mode: 'edit', permissions: ['customers:rename'], extensions: { acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } } });
+      mountGuarded({
+        mode: 'edit',
+        permissions: ['customers:rename'],
+        extensions: { acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } },
+      });
       expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveValue('K-1');
     });
 
@@ -859,15 +1175,31 @@ describe('a slot’s write and read permissions are the server’s (#2099)', () 
     });
 
     it('makes the slot editable once the read arrives with its module’s key', async () => {
-      const view = mountGuarded({ mode: 'edit', permissions: ['customers:rename', 'erp:write'], forms: SERVED });
-      expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveAttribute('readonly');
+      const view = mountGuarded({
+        mode: 'edit',
+        permissions: ['customers:rename', 'erp:write'],
+        forms: SERVED,
+      });
+      expect(await screen.findByRole('textbox', { name: 'Locked code' })).toHaveAttribute(
+        'readonly',
+      );
       view.rerender(
-        <TranslationProvider language="en" initialBundle={bundleFor('en')} initialFallbackBundle={bundleFor('en')}>
+        <TranslationProvider
+          language="en"
+          initialBundle={bundleFor('en')}
+          initialFallbackBundle={bundleFor('en')}
+        >
           <AuthProvider initial={adminSession({ permissions: ['customers:rename', 'erp:write'] })}>
-            <ModulePresenceProvider initial={modulePresence({ present: ['organizations', 'acme_locked', 'acme_erp'] })}>
+            <ModulePresenceProvider
+              initial={modulePresence({ present: ['organizations', 'acme_locked', 'acme_erp'] })}
+            >
               <AdminContributionsProvider entries={GUARDED}>
                 <EffectiveFormsProvider initial={SERVED}>
-                  <Host mode="edit" initial={CREATE_VALUES} extensions={{ acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } }} />
+                  <Host
+                    mode="edit"
+                    initial={CREATE_VALUES}
+                    extensions={{ acme_locked: { code: 'K-1' }, acme_erp: { code: 'E-1' } }}
+                  />
                 </EffectiveFormsProvider>
               </AdminContributionsProvider>
             </ModulePresenceProvider>
@@ -878,12 +1210,16 @@ describe('a slot’s write and read permissions are the server’s (#2099)', () 
       await waitFor(() => expect(code).toHaveValue('K-1'));
       expect(code).not.toHaveAttribute('readonly');
       fireEvent.change(code, { target: { value: 'K-9' } });
-      expect(declaredController().submission().extensions).toEqual({ acme_locked: { code: 'K-9' } });
+      expect(declaredController().submission().extensions).toEqual({
+        acme_locked: { code: 'K-9' },
+      });
     });
 
     it('in create mode renders the slot whatever extensions holds: write permission alone decides', async () => {
       mountGuarded({ mode: 'create', permissions: ['customers:rename'], extensions: {} });
-      expect(await screen.findByRole('textbox', { name: 'Locked code' })).not.toHaveAttribute('readonly');
+      expect(await screen.findByRole('textbox', { name: 'Locked code' })).not.toHaveAttribute(
+        'readonly',
+      );
     });
   });
 });
@@ -898,11 +1234,29 @@ describe('a slot module switched off while the form is open', () => {
     const requested: string[] = [];
     const original = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost');
+      const url = new URL(
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+        'http://localhost',
+      );
       requested.push(url.pathname);
-      const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      const json = (body: unknown): Response =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       if (url.pathname === '/api/v1/admin/module-presence') {
-        return json(modulePresence({ present: ['organizations', 'acme_perm', 'acme_overlay', 'acme_controls', 'acme_edit_only'], absent: ['acme_off', 'acme_erp'] }));
+        return json(
+          modulePresence({
+            present: [
+              'organizations',
+              'acme_perm',
+              'acme_overlay',
+              'acme_controls',
+              'acme_edit_only',
+            ],
+            absent: ['acme_off', 'acme_erp'],
+          }),
+        );
       }
       if (url.pathname === '/api/v1/admin/effective-forms') return json(effectiveForms());
       return original(input);
@@ -916,32 +1270,64 @@ describe('a slot module switched off while the form is open', () => {
     let handled = false;
     act(() => {
       handled = declaredController().applyError(
-        ruleViolation([{ path: 'extensions.acme_erp', issue: "no present module hooks 'organization.create' under this key" }], 'COMMAND_EXTENSION_UNCLAIMED'),
+        ruleViolation(
+          [
+            {
+              path: 'extensions.acme_erp',
+              issue: "no present module hooks 'organization.create' under this key",
+            },
+          ],
+          'COMMAND_EXTENSION_UNCLAIMED',
+        ),
       );
     });
     expect(handled).toBe(true);
     expect(screen.queryByRole('textbox', { name: 'ERP code' })).toBeNull();
     expect(
-      screen.getByText('ERP code: unsaved changes were discarded because the module was switched off.'),
+      screen.getByText(
+        'ERP code: unsaved changes were discarded because the module was switched off.',
+      ),
     ).toBeInTheDocument();
     const submission = declaredController().submission();
     expect(submission.extensions).toBeUndefined();
     expect(submission.core).toMatchObject({ name: 'Acme', phone: '+48 600 100 200' });
-    await waitFor(() => expect(requested).toEqual(['/api/v1/admin/module-presence', '/api/v1/admin/effective-forms']));
+    await waitFor(() =>
+      expect(requested).toEqual(['/api/v1/admin/module-presence', '/api/v1/admin/effective-forms']),
+    );
     // After the refresh the module is off: the field stays gone, and the notice stays.
     expect(screen.queryByRole('textbox', { name: 'ERP code' })).toBeNull();
     expect(
-      screen.getByText('ERP code: unsaved changes were discarded because the module was switched off.'),
+      screen.getByText(
+        'ERP code: unsaved changes were discarded because the module was switched off.',
+      ),
     ).toBeInTheDocument();
   });
 
   it('announces the notice in a live region mounted, empty, before it (issue #2060, WCAG 4.1.3)', async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost');
-      const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      const url = new URL(
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+        'http://localhost',
+      );
+      const json = (body: unknown): Response =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       if (url.pathname === '/api/v1/admin/module-presence') {
-        return json(modulePresence({ present: ['organizations', 'acme_perm', 'acme_overlay', 'acme_controls', 'acme_edit_only'], absent: ['acme_off', 'acme_erp'] }));
+        return json(
+          modulePresence({
+            present: [
+              'organizations',
+              'acme_perm',
+              'acme_overlay',
+              'acme_controls',
+              'acme_edit_only',
+            ],
+            absent: ['acme_off', 'acme_erp'],
+          }),
+        );
       }
       if (url.pathname === '/api/v1/admin/effective-forms') return json(effectiveForms());
       return original(input);
@@ -960,18 +1346,29 @@ describe('a slot module switched off while the form is open', () => {
     fireEvent.change(code, { target: { value: 'E-42' } });
     act(() => {
       declaredController().applyError(
-        ruleViolation([{ path: 'extensions.acme_erp', issue: "no present module hooks 'organization.create' under this key" }], 'COMMAND_EXTENSION_UNCLAIMED'),
+        ruleViolation(
+          [
+            {
+              path: 'extensions.acme_erp',
+              issue: "no present module hooks 'organization.create' under this key",
+            },
+          ],
+          'COMMAND_EXTENSION_UNCLAIMED',
+        ),
       );
     });
 
     // The notice lands in the node that was already there, not in a fresh one.
-    const sentence = 'ERP code: unsaved changes were discarded because the module was switched off.';
+    const sentence =
+      'ERP code: unsaved changes were discarded because the module was switched off.';
     expect(screen.getByRole('status')).toBe(region);
     expect(region).toBeInTheDocument();
     expect(within(region).getByText(sentence)).toBeInTheDocument();
     // Announced once: no second live region carries the same sentence.
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText(sentence).closest('[aria-live], [role="status"], [role="alert"]')).toBe(region);
+    expect(screen.getByText(sentence).closest('[aria-live], [role="status"], [role="alert"]')).toBe(
+      region,
+    );
   });
 });
 
@@ -999,16 +1396,23 @@ describe('the form’s own writes and the operator’s', () => {
     const parent = await screen.findByLabelText('Parent organization');
     fireEvent.change(parent, { target: { value: 'p-2' } });
     fireEvent.change(parent, { target: { value: 'p-3' } });
-    const dropped = warn.mock.calls.filter(([message]) => String(message).includes("read-only 'parentId'"));
+    const dropped = warn.mock.calls.filter(([message]) =>
+      String(message).includes("read-only 'parentId'"),
+    );
     expect(dropped).toHaveLength(1);
   });
 
   it('fills an empty field from a default override on a create form, read-only included, and does not submit a plain read-only one', async () => {
     const forms = effectiveForms({
-      phone: { default: '+48 600 000 000', label: { source: 'operator', text: { en: 'Mobile', pl: 'Komórka' } } },
+      phone: {
+        default: '+48 600 000 000',
+        label: { source: 'operator', text: { en: 'Mobile', pl: 'Komórka' } },
+      },
       parentId: { readOnly: true, default: 'p-default' },
     });
-    mount(<Host mode="create" initial={{ ...CREATE_VALUES, phone: '', parentId: '' }} />, { forms });
+    mount(<Host mode="create" initial={{ ...CREATE_VALUES, phone: '', parentId: '' }} />, {
+      forms,
+    });
     await waitFor(() => expect(screen.getByLabelText(/^Mobile/u)).toHaveValue('+48 600 000 000'));
     expect(screen.getByLabelText('Parent organization')).toHaveValue('p-default');
     const core = declaredController().submission().core;
@@ -1029,8 +1433,20 @@ describe('an edit form’s baseline', () => {
     // Type-level only: never called.
     function ShouldNotCompile(): ReactNode {
       // @ts-expect-error — an edit form must say what was loaded.
-      useDeclaredForm({ form: FORMS.edit, fieldSet: FIELD_SET, values: {}, onChange: () => undefined, render: renderers() });
-      useDeclaredForm({ form: FORMS.create, fieldSet: FIELD_SET, values: {}, onChange: () => undefined, render: renderers() });
+      useDeclaredForm({
+        form: FORMS.edit,
+        fieldSet: FIELD_SET,
+        values: {},
+        onChange: () => undefined,
+        render: renderers(),
+      });
+      useDeclaredForm({
+        form: FORMS.create,
+        fieldSet: FIELD_SET,
+        values: {},
+        onChange: () => undefined,
+        render: renderers(),
+      });
       return null;
     }
     expect(ShouldNotCompile).toBeTypeOf('function');
@@ -1047,9 +1463,16 @@ describe('field-family behaviours', () => {
         { key: 'attributeValues.*', type: 'composite', required: false, accepts: ['behaviour'] },
       ],
     });
-    const form = defineAdminForm({ id: 'probe.create', fieldSet: 'probe', mode: 'create', sections: [{ key: 'main', keys: ['name', 'attributeValues.*'] }] });
+    const form = defineAdminForm({
+      id: 'probe.create',
+      fieldSet: 'probe',
+      mode: 'create',
+      sections: [{ key: 'main', keys: ['name', 'attributeValues.*'] }],
+    });
     const family = vi.fn(() => Promise.resolve({ default: { mask: (raw: string) => raw } }));
-    const named = vi.fn(() => Promise.resolve({ default: { mask: (raw: string) => raw.toUpperCase() } }));
+    const named = vi.fn(() =>
+      Promise.resolve({ default: { mask: (raw: string) => raw.toUpperCase() } }),
+    );
     function Probe(): ReactNode {
       const [values, setValues] = useState<Values>({ name: '' });
       const declared = useDeclaredForm({
@@ -1058,7 +1481,16 @@ describe('field-family behaviours', () => {
         values,
         onChange: (key, value) => setValues((current) => ({ ...current, [key]: value })),
         render: {
-          name: { label: 'Name', input: (p) => <Input {...p.control} value={String(p.value ?? '')} onChange={(event): void => p.onChange(event.target.value)} /> },
+          name: {
+            label: 'Name',
+            input: (p) => (
+              <Input
+                {...p.control}
+                value={String(p.value ?? '')}
+                onChange={(event): void => p.onChange(event.target.value)}
+              />
+            ),
+          },
           'attributeValues.*': { field: () => <p>attributes</p> },
         },
       });
@@ -1074,7 +1506,17 @@ describe('field-family behaviours', () => {
           <ModulePresenceProvider initial={modulePresence({ present: ['probe'] })}>
             <AdminContributionsProvider
               // The owner's own behaviours: admitted with no effective form (R-13, #2098).
-              entries={[{ moduleId: 'probe', contributions: { fieldBehaviours: [{ target: 'probe.attributeValues.color', behaviour: family }, { target: 'probe.name', behaviour: named }] } }]}
+              entries={[
+                {
+                  moduleId: 'probe',
+                  contributions: {
+                    fieldBehaviours: [
+                      { target: 'probe.attributeValues.color', behaviour: family },
+                      { target: 'probe.name', behaviour: named },
+                    ],
+                  },
+                },
+              ]}
             >
               <EffectiveFormsProvider initial={{ forms: [] }}>
                 <Probe />
@@ -1094,15 +1536,40 @@ describe('platform controls keep FormField’s wiring', () => {
     const set = defineFieldSet({
       id: 'probe',
       ownerModuleId: 'probe',
-      fields: [{ key: 'tags', type: 'enum[]', options: ['b2b', 'vip'], required: false, accepts: ['control', 'validation'] }],
+      fields: [
+        {
+          key: 'tags',
+          type: 'enum[]',
+          options: ['b2b', 'vip'],
+          required: false,
+          accepts: ['control', 'validation'],
+        },
+      ],
     });
-    const form = defineAdminForm({ id: 'probe.create', fieldSet: 'probe', mode: 'create', sections: [{ key: 'main', keys: ['tags'] }] });
+    const form = defineAdminForm({
+      id: 'probe.create',
+      fieldSet: 'probe',
+      mode: 'create',
+      sections: [{ key: 'main', keys: ['tags'] }],
+    });
     const forms: EffectiveFormsResponse = {
       forms: [
         {
           id: form.id,
           fieldSet: 'probe',
-          fields: [{ key: 'tags', section: 'main', order: 0, readOnly: false, hidden: false, control: 'platform.multiselect', validation: { required: true }, overriddenBy: [], operatorKinds: [] }],
+          fields: [
+            {
+              key: 'tags',
+              section: 'main',
+              order: 0,
+              readOnly: false,
+              hidden: false,
+              control: 'platform.multiselect',
+              validation: { required: true },
+              overriddenBy: [],
+              operatorKinds: [],
+            },
+          ],
         },
       ],
     };
@@ -1204,7 +1671,9 @@ describe('DeclaredFormProvider’s form (193 WP-E1, check:admin-forms)', () => {
   it('refuses a form that is not the controller’s', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     onTestFinished(() => error.mockRestore());
-    expect(() => mount(<Named form={FORMS.edit} />, { forms: { forms: [] } })).toThrow(/organization\.edit.*organization\.create/u);
+    expect(() => mount(<Named form={FORMS.edit} />, { forms: { forms: [] } })).toThrow(
+      /organization\.edit.*organization\.create/u,
+    );
   });
 
   it('logs a form that is not the controller’s in a production build, naming both, and renders on the controller’s form (D-300.41)', async () => {
@@ -1218,7 +1687,9 @@ describe('DeclaredFormProvider’s form (193 WP-E1, check:admin-forms)', () => {
     expect(() => mount(<Named form={FORMS.edit} />, { forms: { forms: [] } })).not.toThrow();
     // The controller's form, `organization.create`, is what renders.
     expect(await screen.findByLabelText(/^Tax ID/u)).toBeInTheDocument();
-    const logged = error.mock.calls.map(([first]) => (first instanceof Error ? first.message : String(first)));
+    const logged = error.mock.calls.map(([first]) =>
+      first instanceof Error ? first.message : String(first),
+    );
     const mismatch = logged.filter((message) => message.includes('[declared-form]'));
     expect(mismatch.length).toBeGreaterThan(0);
     expect(mismatch[0]).toMatch(/'organization\.edit'.*'organization\.create'/u);

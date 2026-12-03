@@ -110,7 +110,11 @@ describe('CustomFieldValuesPanel — the request it builds', () => {
     getSpy.mockResolvedValue({ data: [definition()] });
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -124,13 +128,21 @@ describe('CustomFieldValuesPanel — the request it builds', () => {
     getSpy.mockResolvedValue({ data: [definition({ entityType: 'order' })] });
 
     const { rerender } = renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
     await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
 
     rerender(
-      <CustomFieldValuesPanel entityType="order" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="order"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
     );
     await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
     expect(getSpy.mock.calls[1]?.[0]).toBe(
@@ -139,7 +151,7 @@ describe('CustomFieldValuesPanel — the request it builds', () => {
   });
 });
 
-describe('CustomFieldValuesPanel — it renders the host\'s bag and hands it back', () => {
+describe("CustomFieldValuesPanel — it renders the host's bag and hands it back", () => {
   it('renders the definition-driven form out of the `core` bundle', async () => {
     getSpy.mockResolvedValue({ data: [definition()] });
 
@@ -157,7 +169,7 @@ describe('CustomFieldValuesPanel — it renders the host\'s bag and hands it bac
     expect(screen.getByLabelText('Loyalty tier')).toHaveValue('gold');
   });
 
-  it('hands the edited bag to the host\'s own `save`', async () => {
+  it("hands the edited bag to the host's own `save`", async () => {
     getSpy.mockResolvedValue({ data: [definition()] });
     const save = vi.fn().mockResolvedValue(undefined);
 
@@ -203,7 +215,11 @@ describe('CustomFieldValuesPanel — it renders the host\'s bag and hands it bac
     });
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -212,7 +228,7 @@ describe('CustomFieldValuesPanel — it renders the host\'s bag and hands it bac
     expect(screen.getByRole('option', { name: 'SMB' })).toBeTruthy();
   });
 
-  it('shows the message when the host\'s own write fails', async () => {
+  it("shows the message when the host's own write fails", async () => {
     getSpy.mockResolvedValue({ data: [definition()] });
     const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
       '@endora-commerce/admin-kit/lib',
@@ -278,12 +294,24 @@ describe('CustomFieldValuesPanel — a cleared field is reported as `null`, neve
     // — since feature 175 (FR-038) — does not send it: the server's merge keeps it.
     it(`hands \`save\` a null for a cleared ${valueType}, and no key it did not render as editable`, async () => {
       getSpy.mockResolvedValue({
-        data: [definition({ key: 'field', label: { en: 'Field' }, labelDefault: 'Field', valueType, options: [option] })],
+        data: [
+          definition({
+            key: 'field',
+            label: { en: 'Field' },
+            labelDefault: 'Field',
+            valueType,
+            options: [option],
+          }),
+        ],
       });
       const save = vi.fn().mockResolvedValue(undefined);
 
       renderWithI18n(
-        <CustomFieldValuesPanel entityType="customer" values={{ field: stored, other: 'kept' }} save={save} />,
+        <CustomFieldValuesPanel
+          entityType="customer"
+          values={{ field: stored, other: 'kept' }}
+          save={save}
+        />,
         bundle,
       );
 
@@ -298,12 +326,24 @@ describe('CustomFieldValuesPanel — a cleared field is reported as `null`, neve
 
     it(`tells an embedding host a null for a cleared ${valueType}`, async () => {
       getSpy.mockResolvedValue({
-        data: [definition({ key: 'field', label: { en: 'Field' }, labelDefault: 'Field', valueType, options: [option] })],
+        data: [
+          definition({
+            key: 'field',
+            label: { en: 'Field' },
+            labelDefault: 'Field',
+            valueType,
+            options: [option],
+          }),
+        ],
       });
       const onChange = vi.fn();
 
       renderWithI18n(
-        <CustomFieldValuesPanel entityType="customer" values={{ field: stored }} onChange={onChange} />,
+        <CustomFieldValuesPanel
+          entityType="customer"
+          values={{ field: stored }}
+          onChange={onChange}
+        />,
         bundle,
       );
 
@@ -334,7 +374,11 @@ describe('CustomFieldValuesPanel — an empty entity type and a failed load are 
     getSpy.mockResolvedValue({ data: [] });
 
     const { container } = renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -342,7 +386,7 @@ describe('CustomFieldValuesPanel — an empty entity type and a failed load are 
     expect(container.textContent).toBe('');
   });
 
-  it('shows the server\'s own sentence when the definitions load fails', async () => {
+  it("shows the server's own sentence when the definitions load fails", async () => {
     const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
       '@endora-commerce/admin-kit/lib',
     );
@@ -357,7 +401,11 @@ describe('CustomFieldValuesPanel — an empty entity type and a failed load are 
     );
 
     const { container } = renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -377,7 +425,11 @@ describe('CustomFieldValuesPanel — an empty entity type and a failed load are 
     getSpy.mockRejectedValue(new Error('network'));
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -387,27 +439,35 @@ describe('CustomFieldValuesPanel — an empty entity type and a failed load are 
     expect(alert.textContent).toContain(CORE_EN['customFields.loadFailed']);
   });
 
-  it('clears a previous entity type\'s failure when the next read succeeds', async () => {
+  it("clears a previous entity type's failure when the next read succeeds", async () => {
     // The empty branch is now decided by `error`, so a failure that outlived the
     // read which succeeded would render an alert over a screen that is fine.
     getSpy.mockRejectedValueOnce(new Error('network'));
 
     const { rerender } = renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
     await screen.findByRole('alert');
 
     getSpy.mockResolvedValue({ data: [] });
     rerender(
-      <CustomFieldValuesPanel entityType="order" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="order"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
     );
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });
 
-describe('CustomFieldValuesPanel — embedded in a form of the host\'s own (feature 143)', () => {
+describe("CustomFieldValuesPanel — embedded in a form of the host's own (feature 143)", () => {
   it('renders the fields and no button, and tells the host the editable bag on every change', async () => {
     getSpy.mockResolvedValue({ data: [definition()] });
     const onChange = vi.fn();
@@ -455,7 +515,10 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
    */
   const REFUSAL = 'Field "loyalty_tier" is required.';
 
-  const ofType = (valueType: string, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  const ofType = (
+    valueType: string,
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> =>
     definition({
       valueType,
       options:
@@ -522,14 +585,25 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
 
     const group = await screen.findByRole('group', { name: 'Loyalty tier' });
     expect(group).toHaveAccessibleDescription(REFUSAL);
-    for (const option of [screen.getByRole('checkbox', { name: 'Gold' }), screen.getByRole('checkbox', { name: 'Silver' })]) {
+    for (const option of [
+      screen.getByRole('checkbox', { name: 'Gold' }),
+      screen.getByRole('checkbox', { name: 'Silver' }),
+    ]) {
       expect(option).toHaveAttribute('aria-invalid', 'true');
     }
   });
 
   it('leaves a field the host did not refuse valid and undescribed', async () => {
     getSpy.mockResolvedValue({
-      data: [ofType('text'), ofType('text', { id: '00000000-0000-4000-8000-00000000d009', key: 'segment', label: { en: 'Segment' }, labelDefault: 'Segment' })],
+      data: [
+        ofType('text'),
+        ofType('text', {
+          id: '00000000-0000-4000-8000-00000000d009',
+          key: 'segment',
+          label: { en: 'Segment' },
+          labelDefault: 'Segment',
+        }),
+      ],
     });
 
     renderWithI18n(
@@ -616,7 +690,9 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
     renderWithI18n(<Host />, bundle);
 
     await userEvent.click(await screen.findByRole('button', { name: COPY.save }));
-    await waitFor(() => expect(screen.getByLabelText('Loyalty tier')).toHaveAttribute('aria-invalid', 'true'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Loyalty tier')).toHaveAttribute('aria-invalid', 'true'),
+    );
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent('Custom field validation failed.');
   });
@@ -625,7 +701,12 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
     getSpy.mockResolvedValue({
       data: [
         ofType('text'),
-        ofType('multiselect', { id: '00000000-0000-4000-8000-00000000d00a', key: 'tags', label: { en: 'Tags' }, labelDefault: 'Tags' }),
+        ofType('multiselect', {
+          id: '00000000-0000-4000-8000-00000000d00a',
+          key: 'tags',
+          label: { en: 'Tags' },
+          labelDefault: 'Tags',
+        }),
         // `hidden`, not `read`: a `read` field's value line carries `aria-readonly` on a `<p>`,
         // which axe refuses (`aria-allowed-attr`) whether or not anything was refused — a
         // separate defect, outside issue #2061.
@@ -680,7 +761,12 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
     });
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} onChange={(): void => {}} language="pl" />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        onChange={(): void => {}}
+        language="pl"
+      />,
       bundle,
     );
 
@@ -731,7 +817,11 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
     getSpy.mockResolvedValue({ data: [editable, readOnly, hidden] });
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={stored} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={stored}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -760,7 +850,10 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
     getSpy.mockResolvedValue({ data: [editable, readOnly, hidden] });
     const save = vi.fn().mockResolvedValue(undefined);
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} save={save} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} save={save} />,
+      bundle,
+    );
 
     const input = await screen.findByLabelText('Loyalty tier');
     await userEvent.clear(input);
@@ -775,7 +868,10 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
     getSpy.mockResolvedValue({ data: [editable, readOnly, hidden] });
     const onChange = vi.fn();
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} onChange={onChange} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} onChange={onChange} />,
+      bundle,
+    );
 
     await userEvent.type(await screen.findByLabelText('Loyalty tier'), '!');
     expect(onChange.mock.lastCall?.[0]).toStrictEqual({ loyalty_tier: 'gold!' });
@@ -802,7 +898,7 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
     expect(refusal).toHaveTextContent('Custom fields screen');
   });
 
-  it('names a refusal of a non-`edit` field the host\'s own `save` answered with', async () => {
+  it("names a refusal of a non-`edit` field the host's own `save` answered with", async () => {
     getSpy.mockResolvedValue({ data: [editable, readOnly] });
     const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
       '@endora-commerce/admin-kit/lib',
@@ -819,7 +915,10 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
       } as never),
     );
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} save={save} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} save={save} />,
+      bundle,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: COPY.save }));
     await waitFor(() => expect(screen.getByText(/Not a valid code\./)).toBeTruthy());
@@ -833,7 +932,11 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
     getSpy.mockResolvedValue({ data: [hidden] });
 
     const { container } = renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={stored} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={stored}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -864,7 +967,10 @@ describe('CustomFieldValuesPanel — only the keys the operator changed leave th
     getSpy.mockResolvedValue({ data: [tier, region] });
     const save = vi.fn().mockResolvedValue(undefined);
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} save={save} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} save={save} />,
+      bundle,
+    );
 
     const input = await screen.findByLabelText('Loyalty tier');
     await userEvent.clear(input);
@@ -879,7 +985,10 @@ describe('CustomFieldValuesPanel — only the keys the operator changed leave th
     getSpy.mockResolvedValue({ data: [tier, region] });
     const save = vi.fn().mockResolvedValue(undefined);
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} save={save} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} save={save} />,
+      bundle,
+    );
 
     const input = await screen.findByLabelText('Loyalty tier');
     await userEvent.type(input, 'x');
@@ -895,7 +1004,10 @@ describe('CustomFieldValuesPanel — only the keys the operator changed leave th
     getSpy.mockResolvedValue({ data: [tier, region] });
     const save = vi.fn().mockResolvedValue(undefined);
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} save={save} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} save={save} />,
+      bundle,
+    );
 
     const input = await screen.findByLabelText('Loyalty tier');
     await userEvent.type(input, '+');
@@ -914,7 +1026,10 @@ describe('CustomFieldValuesPanel — only the keys the operator changed leave th
     getSpy.mockResolvedValue({ data: [tier, region] });
     const save = vi.fn().mockRejectedValueOnce(new Error('refused')).mockResolvedValue(undefined);
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} save={save} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} save={save} />,
+      bundle,
+    );
 
     await userEvent.type(await screen.findByLabelText('Loyalty tier'), '+');
     await userEvent.click(screen.getByRole('button', { name: COPY.save }));
@@ -929,7 +1044,10 @@ describe('CustomFieldValuesPanel — only the keys the operator changed leave th
     getSpy.mockResolvedValue({ data: [tier, region] });
     const onChange = vi.fn();
 
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={stored} onChange={onChange} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} onChange={onChange} />,
+      bundle,
+    );
 
     await userEvent.type(await screen.findByLabelText('Region'), '!');
     expect(onChange.mock.lastCall?.[0]).toStrictEqual({ region: 'north!' });
@@ -939,7 +1057,10 @@ describe('CustomFieldValuesPanel — only the keys the operator changed leave th
 describe('CustomFieldValuesPanel — a section, not a card (issue #1437, DS-03)', () => {
   it('renders as a section of the host card by default: an h2 region, no card of its own', async () => {
     getSpy.mockResolvedValue({ data: [definition()] });
-    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={{}} onChange={(): void => {}} />, bundle);
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={{}} onChange={(): void => {}} />,
+      bundle,
+    );
 
     const heading = await screen.findByRole('heading', { level: 2, name: COPY.title });
     expect(heading.closest('[data-slot=card]')).toBeNull();
@@ -949,7 +1070,12 @@ describe('CustomFieldValuesPanel — a section, not a card (issue #1437, DS-03)'
   it('draws its own card with `chrome="card"`, for a panel standing alone on a page', async () => {
     getSpy.mockResolvedValue({ data: [definition()] });
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} onChange={(): void => {}} chrome="card" />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        onChange={(): void => {}}
+        chrome="card"
+      />,
       bundle,
     );
 
@@ -960,7 +1086,12 @@ describe('CustomFieldValuesPanel — a section, not a card (issue #1437, DS-03)'
   it('takes the heading level a host card needs through `titleAs`', async () => {
     getSpy.mockResolvedValue({ data: [definition()] });
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} onChange={(): void => {}} titleAs="h3" />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        onChange={(): void => {}}
+        titleAs="h3"
+      />,
       bundle,
     );
 
@@ -988,7 +1119,11 @@ describe('CustomFieldValuesPanel — the labels follow the admin language (issue
     getSpy.mockResolvedValue({ data: [sourceField()] });
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="order" values={{ zrodlo_pozyskania: 'Targi' }} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="order"
+        values={{ zrodlo_pozyskania: 'Targi' }}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
       { language: 'pl' },
     );
@@ -1003,7 +1138,11 @@ describe('CustomFieldValuesPanel — the labels follow the admin language (issue
     });
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
     );
 
@@ -1016,7 +1155,12 @@ describe('CustomFieldValuesPanel — the labels follow the admin language (issue
     });
 
     renderWithI18n(
-      <CustomFieldValuesPanel entityType="customer" language="en" values={{}} save={async (): Promise<void> => {}} />,
+      <CustomFieldValuesPanel
+        entityType="customer"
+        language="en"
+        values={{}}
+        save={async (): Promise<void> => {}}
+      />,
       bundle,
       { language: 'pl' },
     );
