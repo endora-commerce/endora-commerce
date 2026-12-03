@@ -6,7 +6,7 @@
 decision (*Clarifications*, carried decisions); platform clarify round 1 (2026-12-02) raised
 PQ-1 – PQ-3, answered by the owner in round 2 (2026-12-02); round 3 found nothing further.
 Product-owner acceptance on 2026-12-03: accepted with conditions (*Clarifications*, session
-2026-12-03 acceptance); one question open for the owner (A-1, *Open Questions*)
+2026-12-03 acceptance); A-1 closed by the owner on 2026-12-03 (*Open Questions*)
 **Input**: A B2B customer is often three parties at once: the Organization that **pays** and is
 invoiced, the Organization that **buys** (a branch of a head office, or the head office itself),
 and the **person** at the customer the operator deals with. A quote today names one Organization
@@ -350,6 +350,9 @@ with what was run, is in `tasks.md` § *Product-owner acceptance*. **Accepted wi
   address FR-006 requires. When they differ, the payer block prints the FR-006 address. Either
   FR-006 is amended (the buyer block keeps the registered address, also when the buyer pays) or
   the PDF is changed; not decided here.
+  - Owner 2026-12-03: PDF prints the default billing address (FR-006 as written). The buyer
+    block prints the buyer's default billing address, as the quote card and the storefront do,
+    whether or not the buyer is the payer; the registered address is no longer printed.
 - Scope notes, no requirement changed:
   - FR-007 is met on the opened quote. The customer's quote **list** shows the currency and no
     parties; the list is not in FR-007.
@@ -865,3 +868,4 @@ PQ-1 – PQ-3 were answered by the owner on 2026-12-02 (*Clarifications*, round 
 - **A-1** (raised at acceptance, 2026-12-03; owner): which address does the PDF print for the
   buyer, and for a payer that is the buyer — the registered address, as built, or the default
   billing address of FR-006? (FR-002, FR-006; *Clarifications*, session 2026-12-03 acceptance.)
+  **Closed.** Owner 2026-12-03: PDF prints the default billing address (FR-006 as written).

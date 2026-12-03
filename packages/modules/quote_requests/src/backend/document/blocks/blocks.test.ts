@@ -91,6 +91,10 @@ describe('QuoteParties', () => {
     const same = render(quotePartiesBlock, {}, { data: { ...data, payer: { ...data.payer!, sameAsBuyer: true } } });
     expect(textsOf(same)).not.toContain('Payer');
     expect(same['columns']).toHaveLength(3);
+    // A-1 (owner 2026-12-03): the one block prints the buyer's address — its default billing
+    // address, which the data builder puts there — not the payer's.
+    expect(textsOf(same).slice(0, 7)).toEqual(['Buyer', 'Example Industries', 'Example Industries Ltd.', 'Tax ID: PL1234567890', '12 Sample Street', '00-001 Warsaw', 'PL']);
+    expect(textsOf(same)).not.toContain('1 Head Office Square');
     const bare = render(quotePartiesBlock, { showSalesRep: false, showCustomer: false }, { data: { ...data, payer: { ...data.payer!, address: null } } });
     expect(textsOf(bare).slice(0, 3)).toEqual(['Payer', 'Example Holding S.A.', 'Tax ID: PL9876543210']);
     expect(textsOf(render(quotePartiesBlock, {}, { language: 'pl-PL', data: sampleQuoteRequestData('pl-PL') }))[0]).toBe('Płatnik');

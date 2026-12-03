@@ -212,16 +212,16 @@ export class QuoteDocumentDataBuilder {
         variantParents.length > 0 ? this.deps.catalogProducts.listVariantsByProductIds(variantParents) : [],
         this.deps.attributes.listByFlag('isVisibleOnProductPage'),
         this.deps.customFieldDefinitions.listForEntity('quote_request'),
-        payerPrinted
-          ? this.deps.parties({
-              organizationId: quote.organizationId,
-              customerAccountId: quote.customerAccountId,
-              payerOrganizationId: quote.payerOrganizationId ?? null,
-              payerFixedAt: quote.payerFixedAt ?? null,
-              status: quote.status,
-              salesChannelId: quote.salesChannelId ?? null,
-            })
-          : null,
+        // A-1 (owner 2026-12-03): read also when no payer prints — the buyer block's address is
+        // the branch's default billing address the parties carry.
+        this.deps.parties({
+          organizationId: quote.organizationId,
+          customerAccountId: quote.customerAccountId,
+          payerOrganizationId: quote.payerOrganizationId ?? null,
+          payerFixedAt: quote.payerFixedAt ?? null,
+          status: quote.status,
+          salesChannelId: quote.salesChannelId ?? null,
+        }),
       ]);
     const productById = new Map(products.map((product) => [product.id, product]));
     const variantById = new Map(variants.map((variant) => [variant.id, variant]));
@@ -256,10 +256,13 @@ export class QuoteDocumentDataBuilder {
 
     // A personal (B2C) Organization is not a company (#767): the person is the
     // buyer, so its placeholder tax id and its placeholder head office stay off
-    // the document.
+    // the document. `specs/194-quote-request-parties/` A-1 (owner 2026-12-03,
+    // FR-006): the buyer's address is its default billing address, as the quote
+    // card and the storefront show it — also when the buyer is the payer and
+    // prints once — never the registered head office.
     const company = organization && !organization.isPersonal ? organization : null;
-    const address = company?.registeredAddress;
-    const payer = parties?.payer ?? null;
+    const address = parties.branch.address;
+    const payer = payerPrinted ? (parties.payer ?? null) : null;
     return {
       generatedAt: this.now().toISOString(),
       quote: {
