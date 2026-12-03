@@ -378,8 +378,8 @@ describe('product.update on a real bus (FR-112, FR-114)', () => {
 describe('product.update hook data names the category set when the write named one', () => {
   it('the stored set, deduplicated; absent when the write left the categories alone', () => {
     const row = product(P1);
-    expect(productUpdateHookData(row, ['categoryIds'], [CATEGORY, CATEGORY]).categoryIds).toEqual([CATEGORY]);
-    expect(productUpdateHookData(row, ['name'], undefined)).not.toHaveProperty('categoryIds');
+    expect(productUpdateHookData(row, ['categoryIds'], [CATEGORY, CATEGORY], []).categoryIds).toEqual([CATEGORY]);
+    expect(productUpdateHookData(row, ['name'], undefined, [])).not.toHaveProperty('categoryIds');
   });
 });
 
@@ -427,7 +427,7 @@ describe('a bulk edit writes product.bulk_update.item, which no hook can attach 
     expect(item!.objectType).toBe('product');
     expect(item!.outboxData).toBeUndefined();
     const data = item!.hookData!(h.rows.get(P1)!) as ProductUpdateHookData;
-    expect(data).toEqual(productUpdateHookData(h.rows.get(P1)!, ['visibility'], undefined));
+    expect(data).toEqual(productUpdateHookData(h.rows.get(P1)!, ['visibility'], undefined, []));
     expect(announced).toEqual([
       { productId: P1, changedFields: ['visibility'] },
       { productId: P2, changedFields: ['visibility'] },

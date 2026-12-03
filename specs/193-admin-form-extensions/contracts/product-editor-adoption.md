@@ -25,10 +25,11 @@ kinds only in WP-P1. A field widens in the section work package that adopts it, 
 registration of its remaining writers (D-300.35). The family's member type is its attribute
 definition's, which is data. The declaration states the text member's type and cap. On a member,
 length bounds and `pattern` bind string values (each language's value of a language-scoped member,
-once WP-P7 projects the map as an array), `options` binds string and number values, and `min`/`max`
-are not admitted, because the declared type is `string`. The family accepts `label`, `help` and
-`position` only: a member may be required by its attribute definition, so it is never hidden or
-made read-only (D-300.38). `product.create` and `product.duplicate` write `urlKey`, the slug they
+which every projection returns as one flat array of its non-empty values), `options` binds string
+and number values, and `min`/`max` are not admitted, because the declared type is `string`. The
+family accepts `label`, `help`, `position` and, from WP-P7b, `validation` on a member only: a
+member may be required by its attribute definition, so it is never hidden or made read-only
+(D-300.38), and `validation` on the family's own key is refused (D-300.89). `product.create` and `product.duplicate` write `urlKey`, the slug they
 derive (D-300.35).
 
 ## §2 Invariants each catalog merge request must keep

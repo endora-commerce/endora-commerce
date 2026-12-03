@@ -173,6 +173,7 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
+  changedAttributeKeysOf,
   duplicateHookScopes,
   productCreateHookData,
   productDuplicateHookData,
@@ -766,6 +767,7 @@ export class CatalogAdminService {
     action: 'product.update' | typeof PRODUCT_BULK_UPDATE_ITEM_ACTION = 'product.update',
   ): Command<Product> {
     let changedFields: string[] = [];
+    let changedAttributeKeys: string[] = [];
     return {
       action,
       objectType: 'product',
@@ -773,6 +775,7 @@ export class CatalogAdminService {
       run: async ({ em }) => {
         const r = await this.#applyProductUpdate(em, id, req, gate, merge);
         changedFields = r.changedFields;
+        changedAttributeKeys = r.changedAttributeKeys;
         // Issue #241 — a write that changed nothing records no entry and announces
         // nothing. The editor's version bump still commits, as on a no-op scope write.
         if (changedFields.length === 0) return { result: r.product, skipAudit: true };
@@ -795,8 +798,9 @@ export class CatalogAdminService {
               },
             },
       // `specs/193-admin-form-extensions/` FR-112 — `PRODUCT_HOOKABLE_ACTIONS.update`. The
-      // categories are the set this write stored, when it named one (`categoryIds` is canonical).
-      hookData: (product) => productUpdateHookData(product, changedFields, req.categoryIds),
+      // categories are the set this write stored, when it named one (`categoryIds` is canonical);
+      // the attribute codes are the members it changed (WP-P7b, D-300.35).
+      hookData: (product) => productUpdateHookData(product, changedFields, req.categoryIds, changedAttributeKeys),
       ...(action === 'product.update' ? { outboxData: (product: Product) => productOutbox(product.id, changedFields) } : {}),
     };
   }
@@ -816,6 +820,8 @@ export class CatalogAdminService {
     stateBefore: Record<string, unknown>;
     stateAfter: Record<string, unknown>;
     changedFields: string[];
+    /** The attribute codes whose value this write set, changed or removed (WP-P7b). */
+    changedAttributeKeys: string[];
   }> {
     refusePriceFields(req.attributeValues as Record<string, unknown> | undefined, 'attributeValues.');
     if (!isUuidShape(id)) {
@@ -1098,7 +1104,10 @@ export class CatalogAdminService {
       publishFrom: product.publishFrom?.toISOString() ?? null,
       publishUntil: product.publishUntil?.toISOString() ?? null,
     };
-    return { product, stateBefore, stateAfter, changedFields };
+    const changedAttributeKeys = changedFields.includes('attributeValues')
+      ? changedAttributeKeysOf(stateBefore['attributeValues'] as Record<string, unknown>, product.attributeValues ?? {})
+      : [];
+    return { product, stateBefore, stateAfter, changedFields, changedAttributeKeys };
   }
 
   /**

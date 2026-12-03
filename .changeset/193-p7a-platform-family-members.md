@@ -1,0 +1,11 @@
+---
+'@endora-commerce/platform': minor
+---
+
+**Family-member overrides reach the forms** (`specs/193-admin-form-extensions/` WP-P7a, D-300.83 to D-300.86). Additive for every composition with no member override: its effective forms and their `ETag` are unchanged.
+
+- **Seal.** A member override with no `forms` applies to every form that shows its family (`attributeValues.*`); before, it applied to no form. A member's `position` must be `before` or `after` another member of the same family: one naming a section is `unknown-section`, one naming a declared key, another family's member or the member itself is `unknown-field`. A declared key placed next to a member is still `unknown-field`. Two modules setting one presentation kind on one member of one form are now `override-conflict`, which they could not be before because the override applied to no form.
+- **`FieldSetRegistration.familyMembers`** (optional): per family key the owner declares, a source of the live members, as full keys. A key that is not a family of the set is refused at the seal (`unknown-field`).
+- **Effective forms.** A form serves `members` (`EffectiveMember`) beside `fields`: label, help and position, operator over code, and `overriddenBy` and `operatorKinds` as for a field. A stored operator position that is not a sibling anchor is dropped and the code override's applies. A member row holding `hidden` or `readOnly` is not in force. `fields` never carries a member key.
+- **Form extensions.** A family's field entry lists `members` with their overrides, not filtered by presence.
+- **Operator layer.** `validateOperatorLayout` applies the member position rules, and admits a slot row anchored on a member of a family the form shows; `honouredPosition` takes the sealed field set as its first argument. `FormLayoutRegistry.layoutForm` takes an optional third argument, the live members, and the detail then lists a member row whose member is not live as `orphaned` and one anchored on a member that is not live with `position-fallback`. The new optional `FormLayoutRegistry.liveFamilyMembers(formId, rows)` asks each owner's source once, only for a form with a member row whose owner is present, and logs and leaves out a source that throws.

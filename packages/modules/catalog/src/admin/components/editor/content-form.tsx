@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { DeclaredFormController } from '@endora-commerce/admin-kit/components';
+import type { EffectiveMember } from '@endora-commerce/contracts';
+import type { AttributeMemberNotice } from '../../lib/product-form-members.js';
 import type { KeptOnTab } from '../../lib/product-form-tabs.js';
 
 /**
@@ -14,8 +16,21 @@ import type { KeptOnTab } from '../../lib/product-form-tabs.js';
  * Its layout keeps each field within its tab (D-300.82), and says what it kept in `keptOnTab`.
  */
 
+/**
+ * WP-P7a (D-300.85 to D-300.87) — the attribute family's members as the effective form serves
+ * them: the live members' order, each one's served entry, and what the Attributes tab's notice
+ * says of the members and anchors it ignored. Held by the editor, so a lookup is made once per
+ * editor session, whichever tab is shown.
+ */
+export interface ProductAttributeMembers {
+  /** The live members (`attributeValues.<code>`), after the served positions. */
+  readonly keys: readonly string[];
+  readonly entries: ReadonlyMap<string, EffectiveMember>;
+  readonly notice: AttributeMemberNotice;
+}
+
 /** The declared form `product.edit`, its layout held within the editor's tabs (D-300.82). */
-export type ProductDeclaredForm = DeclaredFormController & { readonly keptOnTab: KeptOnTab };
+export type ProductDeclaredForm = DeclaredFormController & { readonly keptOnTab: KeptOnTab; readonly attributeMembers: ProductAttributeMembers };
 
 /** Where the slot values' read stands: no slot rendered, reading, failed, or read. */
 export type ProductSlotRead = 'none' | 'loading' | 'failed' | 'loaded';

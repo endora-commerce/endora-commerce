@@ -77,6 +77,13 @@ export function setUpEditorApi(options: EditorApiOptions = {}): void {
         },
       };
     }
+    // The product read with `?extensions=`: every named module served, with no
+    // value (`null`), as the platform answers a module opted into admin reads.
+    // An edit form renders a slot only for a served key (issue #2099).
+    if (path.startsWith(`${BASE}?extensions=`)) {
+      const modules = (new URLSearchParams(path.split('?')[1]).get('extensions') ?? '').split(',').filter((id) => id !== '');
+      return { data: { extensions: Object.fromEntries(modules.map((id) => [id, null])) } };
+    }
     if (path === '/api/v1/admin/catalog/attribute-sets') return { data: [] };
     if (path.startsWith('/api/v1/admin/catalog/attribute-sets/')) return { data: { attributes: [] } };
     return { data: [] };
