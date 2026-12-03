@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { CartWritePort, CatalogProductReadPort, OrderPlacementPort } from '@endora-commerce/contracts';
+import type { CartWritePort, CatalogProductReadPort, OrderCommandPort } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -62,7 +62,7 @@ describe('155 — placement stamps returnable_at_purchase on every path [integra
 
   const cradle = () =>
     h.container.cradle as unknown as {
-      orderPlacementPort: OrderPlacementPort;
+      orderCommandPort: OrderCommandPort;
       cartWritePort: CartWritePort;
       catalogProductReadPort: CatalogProductReadPort;
       quickOrderOneClickService: object;
@@ -166,7 +166,7 @@ describe('155 — placement stamps returnable_at_purchase on every path [integra
     const oneClick = new OneClickService(
       preferences,
       cradle().cartWritePort,
-      cradle().orderPlacementPort,
+      cradle().orderCommandPort,
       async () => true,
       cradle().catalogProductReadPort,
       // `specs/170-organization-roles/` (FR-050) — the buyer's role is judged too.
