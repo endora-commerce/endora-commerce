@@ -127,7 +127,7 @@ której kategoria `Default` powstała przed wprowadzeniem tego identyfikatora, z
 
 - `DEFAULT_BLOG_CATEGORY_ID` = `00000000-0000-4000-8000-0000000b1016`
 
-Stała jest eksportowana z `packages/modules/blog/src/backend/entities/blog-category.entity.ts`.
+Moduł bloga eksportuje ją jako `DEFAULT_BLOG_CATEGORY_ID`.
 
 ## Ochrona odwołań
 

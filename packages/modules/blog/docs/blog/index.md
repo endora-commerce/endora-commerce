@@ -130,7 +130,7 @@ two. An installation whose `Default` predates the fixed id keeps its own row.
 
 - `DEFAULT_BLOG_CATEGORY_ID` = `00000000-0000-4000-8000-0000000b1016`
 
-It is exported from `packages/modules/blog/src/backend/entities/blog-category.entity.ts`.
+The blog module exports it as `DEFAULT_BLOG_CATEGORY_ID`.
 
 ## Reference protection
 
