@@ -107,7 +107,7 @@ Dwie plakietki na liście mówią, co wymaga uwagi:
   `newsletter_marketing`, wymaganą, marketingową, dla wszystkich kanałów, z brzmieniem platformy po
   angielsku i po polsku oraz linkiem do `/privacy-policy`. Plakietka znika, gdy operator ją zapisze,
   ze zmianami lub bez. Istniejąca zgoda o tym kodzie nigdy nie jest nadpisywana.
-- **Bez tłumaczenia: <języki>** — aktywne języki sklepu, w których zgoda nie ma treści.
+- **Bez tłumaczenia: `<języki>`** — aktywne języki sklepu, w których zgoda nie ma treści.
 
 Strzałki przy każdym wierszu zmieniają kolejność. Zgodę, której nikt jeszcze nie wyraził, można
 usunąć. Gdy ktoś ją wyraził, nie można jej usunąć, a jej kod nie zostanie użyty ponownie: wiersz

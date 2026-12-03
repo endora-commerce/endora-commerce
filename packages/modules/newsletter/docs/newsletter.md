@@ -116,7 +116,7 @@ Two badges in the list say what needs attention:
   platform's wording in English and Polish and a link to `/privacy-policy`. It
   keeps this badge until an operator saves it, unchanged or not. An existing
   consent with that code is never overwritten.
-- **Untranslated: <languages>** — the active storefront languages the consent
+- **Untranslated: `<languages>`** — the active storefront languages the consent
   has no text in.
 
 The arrows beside each row change the order. A consent nobody has given yet can

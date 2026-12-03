@@ -7,7 +7,8 @@ import {
 } from '../../lib/api/newsletter';
 import { localeRedirect } from '../../lib/i18n/navigation';
 import { tForLocale } from '../../lib/i18n/messages';
-import { NewsletterConsentList, newsletterConsentCodes } from './NewsletterConsentList';
+import { NewsletterConsentList } from './NewsletterConsentList';
+import { newsletterConsentCodes } from './consent-codes';
 
 /**
  * Reusable newsletter signup form (feature 048, US1). Server-action form that
