@@ -91,7 +91,7 @@ function harness(options: Options = {}) {
           };
     },
   } as unknown as Pick<CommandBus, 'run'>;
-  const commands: CustomerAccountMemberCommandPort = {
+  const commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async (input) => {
       steps.push('hash');
       validated.push(`account values: ${JSON.stringify(input.customFieldValues ?? {})}`);

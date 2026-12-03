@@ -14,16 +14,19 @@ import type { Command } from '@endora-commerce/platform/commands';
  *    survivor has none; otherwise it stays on the archived loser and is not
  *    counted (R-3), so a re-run is a no-op;
  *  - `records` (`records` phase): quote requests and their notification rows
- *    are re-pointed; the update is the loser-side consume.
+ *    are re-pointed; the update is the loser-side consume. A quote request's
+ *    `version` is bumped as it moves, as on every row mutation, so a write
+ *    carrying the pre-merge `If-Match` is refused (issue #2111).
  *
  * Irreversible, no event (R-13). Audit: `objectType` = `organization`,
  * `objectId` = the survivor, `stateAfter = { mergeId, loserId, moved, ids }`.
  */
 export type QuoteRequestMergePart = 'policy' | 'records';
 
+/** `bump`: what else the re-point sets on a table whose rows carry optimistic concurrency. */
 const RECORD_TARGETS = [
-  { reference: 'QuoteRequest.organizationId', table: 'quote_requests' },
-  { reference: 'QuoteRequestNotification.organizationId', table: 'quote_request_notifications' },
+  { reference: 'QuoteRequest.organizationId', table: 'quote_requests', bump: `, "version" = "version" + 1, "updated_at" = now()` },
+  { reference: 'QuoteRequestNotification.organizationId', table: 'quote_request_notifications', bump: '' },
 ] as const;
 
 /** Remaining references of the loser this part will move, per `Entity.property`. */
@@ -80,7 +83,7 @@ export function makeQuoteRequestMergeReassignCommand(
         for (const target of RECORD_TARGETS) {
           if (budget <= 0) break;
           const rows = await em.execute<Array<{ id: string }>>(
-            `update "${target.table}" set "organization_id" = ? where "id" = any(array(` +
+            `update "${target.table}" set "organization_id" = ?${target.bump} where "id" = any(array(` +
               `select "id" from "${target.table}" where "organization_id" = ? order by "id" limit ? for update)) returning "id"`,
             [input.survivorId, input.loserId, budget],
           );

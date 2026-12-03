@@ -136,6 +136,19 @@ export function initialFieldChoices(preview: OrganizationMergePreview): Record<s
   return Object.fromEntries(preview.fields.map((field) => [field.code, isLockedField(field) ? 'survivor' : field.default]));
 }
 
+/**
+ * The combined order-confirmation e-mails the administrator may not change,
+ * said before the start (issue #2169): only when the preview judged them not
+ * writable. The union is never a choice, so nothing on the screen avoids it;
+ * the row names who can start the merge. Not the control: Next and Merge stay
+ * enabled, and the start's `403` is what refuses.
+ */
+export function emailUnionNotice(preview: OrganizationMergePreview): { readonly permission: string | null } | null {
+  const union = preview.orderConfirmationEmails;
+  if (union === undefined || union.writable) return null;
+  return { permission: union.permission ?? null };
+}
+
 /** The modules the start waits for (`RECORD_MERGE_PARTICIPATION_INCOMPLETE`), from the preview. */
 export function incompleteModules(preview: OrganizationMergePreview): readonly string[] {
   if (preview.incomplete.length > 0) return preview.incomplete;

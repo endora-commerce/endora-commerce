@@ -1,5 +1,7 @@
 import { testChannelBridges } from './channel-bridges.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import type {
   AddressReadPort,
   CartWritePort,
@@ -237,3 +239,24 @@ export function priceListChannelBridge(): {
     },
   };
 }
+
+/**
+ * The composed Command Bus, for a suite that builds its own `OrderService`
+ * (issue #1887). A placement is the `order.place` Command since then, and
+ * `CommandBus.run` refuses without an ambient TenantContext — fail-closed,
+ * Principle XI. Production places from a request, which has one; these suites
+ * place from a bare test body, so such a call runs as the system, under a named
+ * reason, while a call that already has a context keeps its own actor.
+ */
+export function orderPlacementCommandBus(h: {
+  readonly container: { resolve<T>(name: string): T };
+}): Pick<CommandBus, 'run'> {
+  const bus = h.container.resolve<CommandBus>('commandBus');
+  return {
+    run: (command) =>
+      getTenantContext()
+        ? bus.run(command)
+        : withSystemScope('test: an orders suite placing through its own OrderService', () => bus.run(command)),
+  };
+}
+

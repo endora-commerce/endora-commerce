@@ -24,7 +24,7 @@ import { builtInPaymentAdapters } from '../../../../packages/modules/payments/sr
 
 import { promotionServiceFor } from '../../helpers/promotion-service.js';
 
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 
 
 /**
@@ -74,6 +74,7 @@ describe('placeOrder — coupon discount stamped on the order (feature 036)', ()
       undefined,
       undefined,
       {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em),
         // Issue #124 — a rig states its own tax authority. `OrderService` has no
         // fallback rate, so an order it cannot price is refused rather than taxed
