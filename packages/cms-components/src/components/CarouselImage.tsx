@@ -193,12 +193,14 @@ function CarouselImageBody({
 
   const captionCss = captionStyleCss(props.captionStyle);
   // R19B (T249): a second line over the image, in a corner of its own (e.g. "Read more"), in the caption's
-  // colour. R23 (T445): its own size, colour, icon colour and weight, and the caption's padding per
-  // breakpoint, were removed — the label keeps the stylesheet's 14 px / 600, 12 px from the corner.
+  // colour. R23 (T445): its own size, icon colour and weight, and the caption's padding per breakpoint,
+  // were removed — the label keeps the stylesheet's 14 px / 600, 12 px from the corner. Feature 195
+  // (R-13): its own colour is back as an accent, like the hero's eyebrow (R23 T436: "accents stay");
+  // the icon follows it.
   const moreText = props.moreLabel?.trim() ?? '';
   const moreCorner = MORE_CORNERS.has(props.moreLabelPlacement ?? '') ? (props.moreLabelPlacement as CarouselMoreLabelPlacement) : 'bottom-right';
   const MoreIcon = moreText ? resolveCmsIcon(props.moreLabelIcon) : null;
-  const moreColor = resolveColorValue(props.captionStyle?.color);
+  const moreColor = resolveColorValue(props.moreLabelColor) ?? resolveColorValue(props.captionStyle?.color);
   const moreStyle: CSSProperties = moreColor ? { color: moreColor } : {};
   const moreLabel = moreText ? (
     <span
@@ -347,12 +349,14 @@ const CAROUSEL_IMAGE_FIELDS = {
   moreLabel: { type: 'text' as const, label: 'Read-more label' },
   moreLabelPlacement: { type: 'select' as const, label: 'Read-more label placement', options: MORE_LABEL_OPTIONS },
   moreLabelIcon: createIconPickerField('Read-more label icon'),
+  // Feature 195 (R-13): an accent colour of its own; unset, the caption's.
+  moreLabelColor: createColorField({ label: 'Read-more label color' }),
   hoverZoom: hoverZoomField(),
   tags: ITEM_TAGS_FIELD,
 };
 
 /** R19B (T249): the read-more label's look, once it has text. */
-const MORE_LOOK_KEYS = new Set(['moreLabelPlacement', 'moreLabelIcon']);
+const MORE_LOOK_KEYS = new Set(['moreLabelPlacement', 'moreLabelIcon', 'moreLabelColor']);
 
 /** The caption's look (R17, T219): offered once the item has a caption. */
 const CAPTION_LOOK_KEYS = new Set([

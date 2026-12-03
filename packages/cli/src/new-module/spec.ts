@@ -112,9 +112,13 @@ export interface ModuleScaffoldSpec {
  */
 export { BASELINE_THROUGH, formatStamp };
 
-/** The stamp a migration scaffolded now takes: never at or below the watermark. */
-export function migrationStampFor(now: Date): string {
-  return nextFreeStamp(now, new Set(), BASELINE_THROUGH);
+/**
+ * The stamp a migration scaffolded now takes: never at or below the watermark, and
+ * never one of `taken` — the stamps the module's neighbours already use (an overlay
+ * module's: every overlay migration of its deployment, issue #1944).
+ */
+export function migrationStampFor(now: Date, taken: ReadonlySet<string> = new Set()): string {
+  return nextFreeStamp(now, taken, BASELINE_THROUGH);
 }
 
 /** `_lifecycle` → `lifecycle`; the segment every derived name is built from. */
@@ -238,6 +242,8 @@ export interface ScaffoldInput {
   readonly activationSetting?: string | undefined;
   readonly nonDeactivatable?: string | undefined;
   readonly now?: Date | undefined;
+  /** Stamps the first migration must not take; see {@link migrationStampFor}. */
+  readonly takenMigrationStamps?: ReadonlySet<string> | undefined;
 }
 
 const DEFAULT_ICON: KnownIconName = 'Boxes';
@@ -351,7 +357,7 @@ export function buildScaffoldSpec(input: ScaffoldInput): ModuleScaffoldSpec {
     },
     tenantScope,
     activation,
-    migrationStamp: migrationStampFor(input.now ?? new Date()),
+    migrationStamp: migrationStampFor(input.now ?? new Date(), input.takenMigrationStamps),
   };
 
   // The last refusal, and the one that costs nothing to keep honest: build the

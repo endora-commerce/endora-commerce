@@ -422,6 +422,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '409; the client reloads. Raised by `crm` (`PUT /crm/statuses/order`) and `tasks` ' +
       '(`PUT /tasks/statuses/order`, `PUT /tasks/priorities/order`), so it sits in the platform block.',
   },
+  PAGE_BUILDER_BLOCK_CSS_INVALID: {
+    to: '_i18n',
+    reason:
+      'Minted by `specs/195-page-builder-styling-gaps/` (research R-05) for a block\'s custom CSS ' +
+      'refused on save: it does not parse, leaves the block\'s rule, loads a resource or exceeds ' +
+      'the cap. A 422 naming the block type, the reason and the position. Raised by `cms` (pages, ' +
+      'templates, blocks), `blog` (posts, categories) and `catalog` (product and category content), ' +
+      'so it sits in the platform block.',
+  },
   // `specs/193-admin-form-extensions/` WP-B — the platform's field-rule check
   // and `fieldSlotHook`, declared by `_lifecycle` beside the sentences each
   // `details[]` entry is worded from (`fieldRules.*`).
@@ -3869,6 +3878,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A batch reorder whose list is not the current one (issue #1560). The noun is an ordered ' +
       'configuration list, which `crm` (Opportunity statuses) and `tasks` (Task statuses and ' +
       'priorities) each own — two claimants, so by D-122 neither owns the code.',
+  },
+  PAGE_BUILDER_BLOCK_CSS_INVALID: {
+    tier: 'T3',
+    reason:
+      'A block\'s custom CSS refused on save (`specs/195-page-builder-styling-gaps/` R-05). The noun ' +
+      'is page-builder content, which `cms`, `blog` and `catalog` each store — three claimants, so ' +
+      'by D-122 none of them owns the code.',
   },
   UNAUTHORIZED: {
     tier: 'T3',

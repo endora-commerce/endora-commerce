@@ -2266,8 +2266,9 @@ describe('option parity — R8 tab bar overflow, column distribution and block o
     const block = (await import('./Text.js')).Text as unknown as ComponentConfig;
     const top = Object.keys(await fieldsAt(block, 'top'));
     const nested = await fieldsAt(block, 'nested');
-    // The block's own (resolved) fields are the same in a column; the order is the one addition.
-    expect(Object.keys(nested)).toEqual([...top, 'stackOrder']);
+    // The block's own (resolved) fields are the same in a column; the order is the one addition,
+    // placed before every block's custom CSS, which stays last (feature 195).
+    expect(Object.keys(nested)).toEqual([...top.filter((key) => key !== 'customCss'), 'stackOrder', 'customCss']);
     expect(top).toEqual(expect.arrayContaining(['hideOn', 'text', 'margin', 'padding', 'border']));
     const order = nested['stackOrder'] as { metadata?: unknown } | undefined;
     // R17 (T200, deliberately changed): also marked as the shared field translated once in `core`.

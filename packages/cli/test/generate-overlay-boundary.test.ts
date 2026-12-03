@@ -55,6 +55,23 @@ describe('endora generate — the overlay boundary (FR-071)', () => {
     expect(generateFindingsRefusal(result)).toBeNull();
   });
 
+  // Issue #1953: the manifest's list written `as const`, with `satisfies` or in
+  // parentheses declares the sibling exactly as a bare literal does.
+  it.each([
+    ['`as const`', "['acme_loyalty'] as const"],
+    ['`satisfies`', "['acme_loyalty'] satisfies readonly string[]"],
+    ['parentheses', "(['acme_loyalty'])"],
+  ])('the sanctioned import is clean when `dependencies` is written with %s', async (_form, list) => {
+    const root = instance();
+    twoOverlays(root, {
+      imports: "import type { LoyaltyReadPort } from '../acme_loyalty/ports.js';",
+      dependencies: list,
+    });
+    const result = await runGenerate({ cwd: root, dryRun: true });
+    expect(result.overlayBoundary).toEqual([]);
+    expect(generateFindingsRefusal(result)).toBeNull();
+  });
+
   it('any other import is a finding with its clauses, and the run is refused after writing', async () => {
     const root = instance();
     twoOverlays(root, {

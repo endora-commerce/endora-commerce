@@ -716,6 +716,45 @@ Tablet / Desktop viewports. The authoring canvas is fixed at **600px** (mail
 width). A **Preview** modal offers **600px** / **320px** HTML frames. Color
 fields reuse the CMS color palette.
 
+## Per-block custom CSS {#per-block-custom-css}
+
+`withHideOn` gives every block it wraps a `customCss` field, last, on the
+**Advanced** settings tab (feature 195). A block needs no code for it: the
+wrapper renders the text, and the save paths of cms, blog and catalog validate
+it.
+
+- **Render.** A block with custom CSS renders, as the wrapper's first child,
+  `<style>@scope ([data-pb-css="<hash>"]) { :scope { <text> } }</style>`, and
+  the wrapper carries `data-pb-css="<hash>"`, an FNV-1a hash of the text. `@scope`
+  confines every rule to the block and its descendants — not even a sibling
+  combinator reaches out — and native nesting inside `:scope { }` takes bare
+  declarations, nested rules and nested `@media` / `@supports` / `@container`.
+  The text names no block, so a pasted copy works in another block. A block
+  without custom CSS renders the markup it always did. `scopeBlockCss` (main
+  barrel, no dependency) re-checks stored text lexically at render; text that
+  fails renders nothing.
+- **Save.** `findBlockCssRefusalInTrees` from the backend-only subpath
+  `@endora-commerce/page-builder-core/block-css` parses every block's
+  `customCss` with postcss; each module turns the first refusal into
+  `422 PAGE_BUILDER_BLOCK_CSS_INVALID` (`details`: `blockType`, `reason`,
+  `construct`, `line`, `column`). Refused: text that does not parse, a `}` that
+  leaves the block's rule, at-rules other than the four above, `url()`,
+  `image()`, `image-set()`, `src()`, `element()`, `-moz-element()`,
+  `expression()`, `behavior`, `-moz-binding`, `position: fixed` (`reason:
+  overlay`), `<`, `\`, anything the render's lexical check would drop, and more
+  than 4,000 characters. A module of your own that stores
+  page-builder content calls the same function before its write.
+- **`hideOn` wins.** The hiding rules are `!important`, so a block's own
+  `display` cannot reveal it where it is hidden.
+
+**Supported targets.** Class names inside blocks are internal. These custom
+properties are a contract, changed only through deprecation:
+
+| Property | Block | Effect |
+| --- | --- | --- |
+| `--cmsc-hero-media-max-h` | `cms.Hero` | Caps the height of the image or video above the text; it keeps its width and is cropped around its focal point. Default `none`. |
+| `--cmsc-social-icon-c` | `cms.Social` | The icons' colour; set it in `& a:hover` or `& a:focus-visible` to restyle them there. |
+
 ## Nesting (slots)
 
 Layout components (`Row`, `Columns`) use Puck **slot** fields — nested
@@ -920,7 +959,10 @@ rules, and a block author changing any block should apply them too:
 - **`Social`** — brand icons via `react-icons/fa6` (Facebook, X, Instagram,
   LinkedIn, YouTube, TikTok, …). Array items use `getItemSummary` so the
   selected **network name** appears in the Links list. Layouts:
-  `icons-only` | `icons-with-labels` | `vertical-list` | `pills`.
+  `icons-only` | `icons-with-labels` | `vertical-list` | `pills` | `circles`
+  (feature 195: a filled circle per icon, `circleColor`, the brand's primary on
+  hover and focus). The icon colour is a custom property on the link, never
+  inline on the SVG.
 
 ## Additional landing components
 

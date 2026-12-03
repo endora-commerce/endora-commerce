@@ -22,7 +22,7 @@ import {
   sizeFieldWithDefault,
   sizePxField,
 } from '../fields/section-block-fields.js';
-import { useReveal } from '../hooks/use-reveal.js';
+import { revealElementAttrs, useReveal } from '../hooks/use-reveal.js';
 import { countInlineRichWords } from './InlineRich.js';
 import { Picture } from './Picture.js';
 import { BlockHeading, blockHeadingStyle, blockHeadingStyleFields, hasImage, RichBody, usesCustom } from './section-parts.js';
@@ -77,7 +77,8 @@ function StatementBody({ props, tier }: { props: StatementProps; tier: Breakpoin
   useReveal(rootRef, props.reveal, { disabled: tier !== null });
   const effect = props.reveal?.effect;
   const target = effect === 'fade-up' ? ' cmsc-reveal-target' : '';
-  const words = effect === 'words';
+  // Feature 195 (R-09): `words-rise` splits the text exactly as `words` does.
+  const words = effect === 'words' || effect === 'words-rise';
   // T134: the heading and the body held to the chosen measure (centred with a centred statement).
   const measure = textMaxWidthAttrs(props, tier);
   // R19A (T231): over an image, the minimum height per breakpoint, written only when chosen.
@@ -106,6 +107,7 @@ function StatementBody({ props, tier }: { props: StatementProps; tier: Breakpoin
       className={['cmsc-pb-statement', bleed ? 'cmsc-pb-statement--bleed' : ''].filter(Boolean).join(' ')}
       data-align={align}
       {...alignTiers}
+      {...revealElementAttrs(props.reveal, tier === null)}
       {...(bleed ? { 'data-text-position': props.background?.textPosition === 'center' ? 'center' : 'bottom' } : {})}
       {...(Object.keys(minHeight).length > 0 ? { style: minHeight as CSSProperties } : {})}
     >

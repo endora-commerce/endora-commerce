@@ -27,7 +27,7 @@ import { runNewModule, type NewModuleOptions } from '../src/new-module/index.js'
 import { ScaffoldInputError } from '../src/new-module/spec.js';
 import { classNameFromFile, MIGRATION_FILE_RE } from '../src/lib/migration-naming.js';
 import { runNewMigration } from '../src/new-migration/index.js';
-import { cleanInstances, instance, SCOPE } from './support/overlay-instance.js';
+import { cleanInstances, instance, SCOPE, write } from './support/overlay-instance.js';
 
 afterEach(cleanInstances);
 
@@ -262,6 +262,33 @@ describe('--entities: the module owns a table (FR-055, T103)', () => {
     await runNewModule({ ...NOTICE, entities: true, now: NOW, cwd: root });
     const next = await runNewMigration({ id: 'store_notice', name: 'init', cwd: root, now: NOW });
     expect(next.filename).toBe('20261126T101501_store_notice_init.ts');
+  });
+
+  // Issue #1944 item 3: the init migration takes the next stamp the deployment's
+  // overlay migrations leave free, as `endora new migration` does. Ordering is per
+  // module, so this is tidiness — one deployment, no two files on one stamp.
+  it('the init migration skips a stamp another overlay module of the deployment already uses', async () => {
+    const root = instance();
+    const other = join(root, 'apps', 'acme', 'modules', 'store_other');
+    write(join(other, 'manifest.ts'), "export const manifest = { id: 'store_other' };\n");
+    write(join(other, 'migrations', `${STAMP}_store_other_init.ts`), 'export {};\n');
+    write(join(other, 'migrations', '20261126T101501_store_other_more.ts'), 'export {};\n');
+    const result = await runNewModule({ ...NOTICE, entities: true, now: NOW, cwd: root });
+    expect(readdirSync(join(result.packageDir, 'migrations'))).toEqual([
+      '20261126T101502_store_notice_init.ts',
+    ]);
+    expect(result.spec.migrationStamp).toBe('20261126T101502');
+  });
+
+  it('another deployment’s stamps are not this one’s', async () => {
+    const root = instance({ deployments: ['acme', 'beta'] });
+    const other = join(root, 'apps', 'beta', 'modules', 'beta_other');
+    write(join(other, 'manifest.ts'), "export const manifest = { id: 'beta_other' };\n");
+    write(join(other, 'migrations', `${STAMP}_beta_other_init.ts`), 'export {};\n');
+    const result = await runNewModule({ ...NOTICE, entities: true, now: NOW, cwd: root });
+    expect(readdirSync(join(result.packageDir, 'migrations'))).toEqual([
+      `${STAMP}_store_notice_init.ts`,
+    ]);
   });
 
   it('the next steps build the entity and migrate before the route', async () => {

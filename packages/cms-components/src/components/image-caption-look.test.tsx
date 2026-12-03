@@ -121,8 +121,9 @@ describe('cms.CarouselImage caption padding per breakpoint (T250) — removed by
     expect(plain).not.toContain('captionPaddingPx');
     expect(plain).not.toContain('moreLabelPlacement');
     const labelled = await fieldKeys('cms.CarouselImage', { caption: doc('A'), moreLabel: 'More' });
-    expect(labelled).toEqual(expect.arrayContaining(['moreLabelPlacement', 'moreLabelIcon']));
-    for (const key of ['moreLabelSizePx', 'moreLabelColor', 'moreLabelIconColor', 'moreLabelWeight']) expect(labelled).not.toContain(key);
+    // Feature 195 (R-13, deliberately changed): the label's colour is offered again, as an accent.
+    expect(labelled).toEqual(expect.arrayContaining(['moreLabelPlacement', 'moreLabelIcon', 'moreLabelColor']));
+    for (const key of ['moreLabelSizePx', 'moreLabelIconColor', 'moreLabelWeight']) expect(labelled).not.toContain(key);
   });
 });
 

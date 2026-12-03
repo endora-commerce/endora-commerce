@@ -34,6 +34,8 @@ import {
 } from './render-context.js';
 import { BlockHeading, plainTextToDoc, RichBody } from './section-parts.js';
 import { createIconPickerField } from './IconPickerField.js';
+import { BUTTON_SPEC_OBJECT_FIELDS } from './Button.js';
+import { buttonLookClasses } from './ButtonView.js';
 import { resolveCmsIcon } from './icon-catalog.js';
 
 /**
@@ -413,7 +415,13 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
   const submitButton = (
     <button
       type="submit"
-      className={['cmsc-pb-signup__button', ...(ButtonIcon ? ['cmsc-pb-signup__button--icon'] : [])].join(' ')}
+      className={[
+        // Feature 195 (R-11): a chosen look reads as every other page-builder button; unset, today's.
+        ...(props.buttonLook ? buttonLookClasses(props.buttonLook) : []),
+        'cmsc-pb-signup__button',
+        ...(props.buttonLook ? ['cmsc-pb-signup__button--look'] : []),
+        ...(ButtonIcon ? ['cmsc-pb-signup__button--icon'] : []),
+      ].join(' ')}
       disabled={busy}
       aria-busy={busy || undefined}
     >
@@ -761,6 +769,16 @@ const SIGNUP_FIELDS = {
   topicsColumns: { type: 'number' as const, label: 'Topic columns', min: 1, max: 4 },
   // R22I (T380): an icon from the catalog after the button's label; none keeps today's text-only button.
   buttonIcon: createIconPickerField('Button icon'),
+  // Feature 195 (R-11): the button's look, the same three controls as `forms.Form`'s.
+  buttonLook: {
+    type: 'object' as const,
+    label: 'Button',
+    objectFields: {
+      style: BUTTON_SPEC_OBJECT_FIELDS.style,
+      fill: BUTTON_SPEC_OBJECT_FIELDS.fill,
+      size: BUTTON_SPEC_OBJECT_FIELDS.size,
+    },
+  },
   hideEmailLabel: createToggleField({ label: 'Hide the email label (screen readers still read it)' }),
   messages: {
     type: 'object' as const,
