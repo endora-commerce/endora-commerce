@@ -840,8 +840,11 @@ export function registerModule(ctx: ModuleContext): void {
   const membershipDeps = {
     roles: organizationRoles,
     organizations: () => lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-    // Issue #1407 — `organizations`' rule on who may join a personal Organization.
-    personalMembership: () => lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
+    // Issue #1407 — `organizations`' rule on who may join a personal
+    // Organization, asked on the move's own transaction (#2188).
+    personalMembership: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
+    // Issue #2147 — the recorded owner alone takes the Administrator default.
+    personalOwnership: () => lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
     recordMerge: () => ctx.cradle<{ recordMergeService: RecordMergeService }>().recordMergeService,
     // D-178 — the detach's destination, provisioned on the move's transaction.
     personalOrganizations: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),

@@ -41,9 +41,10 @@ import {
  *    **company** may not leave it (`409 ORG_OWNER_DEPLETION`), under the
  *    holder lock of `refuseLosingLastAdministrator`; and no account may move
  *    into a personal Organization that is not its own (issue #1407,
- *    `422 ORGANIZATION_PERSONAL`, `organizations`' rule asked through
- *    `PersonalOrganizationPort.assertMembershipAllowed`), whatever the
- *    move's `source`;
+ *    `422 ORGANIZATION_PERSONAL`, `organizations`' rule asked on this
+ *    Command's own transaction through
+ *    `PersonalOrganizationProvisionApi.assertMembershipAllowedWithin`, #2188),
+ *    whatever the move's `source`;
  *  - `detach_to_personal` (191 WP-1, #1831): the D-178 detach — to the
  *    account's **own** personal Organization, provisioned on this Command's
  *    transaction if it has never existed (`organization.personal.provision`
@@ -71,11 +72,17 @@ export interface ChangeOrganizationCommandDeps {
   readonly organizations: () => Pick<OrganizationDetailsPort, 'findById'>;
   /**
    * Issue #1407 — `organizations`' rule on who may join a personal
-   * Organization: only the person it was made for. Asked in the mode `move`.
-   * Issue #2147 — and whether the account is the one a personal Organization
+   * Organization: only the person it was made for. Asked in the mode `move`,
+   * on this Command's own transaction (#2188): a legacy personal Organization
+   * with no recorded owner is row-locked before its members are counted, so
+   * two concurrent moves into it are serialised and the second is refused.
+   */
+  readonly personalMembership: () => Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>;
+  /**
+   * Issue #2147 — whether the account is the one a personal Organization
    * records as its owner, which alone takes its *Administrator* by default.
    */
-  readonly personalMembership: () => Pick<PersonalOrganizationPort, 'assertMembershipAllowed' | 'isOwnPersonalOrganization'>;
+  readonly personalOwnership: () => Pick<PersonalOrganizationPort, 'isOwnPersonalOrganization'>;
   readonly recordMerge: () => Pick<RecordMergeService, 'getWithin'>;
   /** D-178 — the detach's destination, provisioned on this Command's transaction. */
   readonly personalOrganizations: () => Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
@@ -193,7 +200,7 @@ export function makeChangeOrganizationCommand(
         const ownerReturning =
           move.organizationRoleId === undefined &&
           target.isPersonal &&
-          (await deps.personalMembership().isOwnPersonalOrganization(move.organizationId, account.id));
+          (await deps.personalOwnership().isOwnPersonalOrganization(move.organizationId, account.id));
         roleId =
           move.organizationRoleId ??
           (await deps.roles.predefinedRoleId(move.organizationId, ownerReturning ? 'administrator' : 'member'));
@@ -222,11 +229,13 @@ export function makeChangeOrganizationCommand(
 
       // 6. A personal Organization belongs to the person it was made for
       //    (issue #1407): `organizations` refuses anyone else, before the
-      //    holder lock and the write. A detach goes to the account's own
+      //    holder lock and the write, on this Command's transaction (#2188),
+      //    so a concurrent move into the same legacy one waits on its row
+      //    lock and then counts this move's member. A detach goes to the account's own
       //    personal Organization, and a merge never targets one — the merge's
       //    own rules refuse a personal Organization first.
       if (mode === 'move' && fromOrganizationId !== toOrganizationId) {
-        await deps.personalMembership().assertMembershipAllowed(toOrganizationId, account.id);
+        await deps.personalMembership().assertMembershipAllowedWithin(em, toOrganizationId, account.id);
       }
 
       // 7. The last administrator of a company stays — except in a merge, whose source is archived.

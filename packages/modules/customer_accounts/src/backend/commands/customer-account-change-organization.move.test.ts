@@ -16,9 +16,11 @@ import { makeChangeOrganizationCommand, type ChangeOrganizationCommandDeps } fro
  * Issue #1407 — `customer_account.organization.change` in the mode `move` asks
  * `organizations` whether the account may join the target before it writes:
  * a personal Organization belongs to the person it was made for (owner
- * decision), and the rule is that module's (`PersonalOrganizationPort
- * .assertMembershipAllowed`). The refusal comes inside the Command, before the
- * holder lock and the flush. Over an in-memory account; the rule itself is
+ * decision), and the rule is that module's. Since #2188 it is asked on the
+ * Command's own transaction (`PersonalOrganizationProvisionApi
+ * .assertMembershipAllowedWithin(em, …)`), so a legacy personal Organization's
+ * row lock serialises two moves into it. The refusal comes inside the Command,
+ * before the holder lock and the flush. Over an in-memory account; the rule itself is
  * `backend/test/integration/personal_organizations/personal-organization-service.test.ts`.
  */
 
@@ -55,6 +57,7 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
   let flushed = 0;
   let locked = 0;
   const asked: Array<[string, string]> = [];
+  const askedOn: unknown[] = [];
   const em = {
     findOne: async () => account,
     flush: async () => {
@@ -80,9 +83,11 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
         Object.entries(roles[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
     },
     organizations: () => ({ findById: async (id: string) => organization(id, id === TARGET) }),
+    // #2188 — the single-owner rule on the Command's own transaction.
     personalMembership: () => ({
-      assertMembershipAllowed: async (organizationId: string, customerAccountId: string) => {
+      assertMembershipAllowedWithin: async (onEm: unknown, organizationId: string, customerAccountId: string) => {
         asked.push([organizationId, customerAccountId]);
+        askedOn.push(onEm);
         if (options.refuse) {
           throw new HttpError(422, ERROR_CODES.ORGANIZATION_PERSONAL, 'refused', {
             code: 'assign_member',
@@ -91,6 +96,8 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
           });
         }
       },
+    }),
+    personalOwnership: () => ({
       isOwnPersonalOrganization: async (organizationId: string, customerAccountId: string) =>
         organizationId === TARGET && owner !== null && owner === customerAccountId,
     }),
@@ -108,7 +115,7 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
     },
     actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null },
   } as unknown as CommandContext;
-  return { account, deps, ctx, flushed: () => flushed, locked: () => locked, asked };
+  return { account, deps, ctx, em, flushed: () => flushed, locked: () => locked, asked, askedOn };
 }
 
 const moveInput = (overrides: Partial<MembershipChangeInput> = {}): MembershipChangeInput => ({
@@ -129,6 +136,8 @@ describe('customer_account.organization.change — the mode move into a personal
       details: { code: 'assign_member', organizationId: TARGET },
     });
     expect(w.asked).toEqual([[TARGET, ACCOUNT]]);
+    // #2188 — asked on the Command's own transaction, not a fresh one.
+    expect(w.askedOn).toEqual([w.em]);
     expect(w.flushed()).toBe(0);
     expect(w.locked()).toBe(0);
     expect(w.account.organizationId).toBe(FROM);

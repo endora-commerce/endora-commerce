@@ -387,7 +387,9 @@ which Organization an account belongs to. Each call runs the Command
   company answers `409 ORG_OWNER_DEPLETION`. A personal source Organization is never refused.
   Moving the account into another customer's personal Organization answers
   `422 ORGANIZATION_PERSONAL`, token `assign_member`, whatever the `source`; the owner can
-  always be moved back into their own.
+  always be moved back into their own. The rule is read on the Command's own transaction, so of
+  two concurrent moves into an older personal Organization that records no owner, exactly one
+  succeeds and the other is refused.
   A move to where the account already is changes nothing, writes no entry and emits no event.
 - `detachToPersonal({ customerAccountId, source })` moves the account back into its own personal
   Organization, and provisions that Organization when it does not exist.
