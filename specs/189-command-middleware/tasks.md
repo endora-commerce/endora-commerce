@@ -357,6 +357,18 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
   command-bus, ladder and form-extension pages and the 0.114.0 upgrade section, EN and PL;
   changesets for `platform` (minor) and `mod-customers` (patch). [FR-063]
 
+## Phase 12: an erasure carries its grant (issue #2171, D-296.12, 0.114.0)
+
+- [x] T093 RED then GREEN, with the docs: `ErasureGrantRegistry` and `ErasureGrant`
+  (`commands/erasure-grant.ts`), `ctx.erasureGrant`, `Command.erasure`, the bus's
+  `COMMAND_ERASURE_UNBOUND` before root and child admission, `underErasure` from a bound erasure
+  only, the composer's grant seal between the form and middleware seals, both roots and
+  `composeModuleForTest`, `sealedErasureGrants` in the test kit; `customer_accounts` and
+  `organizations` carry their grants. Contract §4 step 1b, R-23, the command-bus and form-extension
+  pages and the 0.114.0 upgrade section, EN and PL; changesets. [FR-064]
+  *Status: platform, test-kit and module tests green; the sweep-admission integration test was not
+  run in the implementing environment (no PostgreSQL).*
+
 ---
 
 ## Dependencies and execution order
