@@ -6,7 +6,7 @@
  * and absolute — on that channel's own storefront — when it is not. An absolute address is a
  * redirect target the API chose, so it is followed only when every part of it is one this
  * storefront would have built itself: an allowed storefront origin (never taken from the reply),
- * the checkout path, and exactly the two ids. The target is then **rebuilt** from those parts, so
+ * the checkout path, and exactly the two ids, `fromRfq` naming the quote converted. The target is then **rebuilt** from those parts, so
  * nothing else the reply carried survives into the navigation. Anything else is refused and the
  * buyer is told; nothing is followed half-checked.
  *
@@ -28,6 +28,7 @@ export type CheckoutRefusal =
   | 'origin'
   | 'path'
   | 'query'
+  | 'quote'
   | 'fragment';
 
 /** `/` then anything but a second `/` or a `\` — a path of this site, never `//host` or `/\host`. */
@@ -44,6 +45,8 @@ export interface CheckoutUrlPolicy {
   allowedOrigins: readonly string[];
   /** `http:` accepted besides `https:` — development only. */
   allowHttp: boolean;
+  /** The quote being converted: when given, `fromRfq` must name it (checkpoint B QA nit). */
+  quoteRequestId?: string;
 }
 
 export function checkoutTarget(raw: unknown, policy: CheckoutUrlPolicy): CheckoutTarget {
@@ -75,6 +78,9 @@ export function checkoutTarget(raw: unknown, policy: CheckoutUrlPolicy): Checkou
   const cartId = url.searchParams.get('cartId') ?? '';
   const fromRfq = url.searchParams.get('fromRfq') ?? '';
   if (!UUID.test(cartId) || !UUID.test(fromRfq)) return { kind: 'refused', reason: 'query' };
+  if (policy.quoteRequestId !== undefined && fromRfq.toLowerCase() !== policy.quoteRequestId.toLowerCase()) {
+    return { kind: 'refused', reason: 'quote' };
+  }
 
   const rebuilt = new URL(url.pathname, url.origin);
   rebuilt.searchParams.set('cartId', cartId);

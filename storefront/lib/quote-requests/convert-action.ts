@@ -45,7 +45,7 @@ export async function convertQuoteToOrder(rfqId: string, deps: ConvertDeps): Pro
   }
   // Fails closed: with no list, no absolute address is followed.
   const allowedOrigins = storefrontOrigins([...(channelAddresses ?? []), ...deps.ownAddresses], deps.allowHttp);
-  const target = checkoutTarget(checkoutUrl, { allowedOrigins, allowHttp: deps.allowHttp });
+  const target = checkoutTarget(checkoutUrl, { allowedOrigins, allowHttp: deps.allowHttp, quoteRequestId: rfqId });
   if (target.kind === 'absolute') return deps.redirect(target.url);
   if (target.kind === 'relative') return await deps.localeRedirect(target.path);
 

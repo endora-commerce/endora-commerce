@@ -77,6 +77,7 @@ describe('convertQuoteToOrder — where the buyer goes', () => {
   it.each([
     ['another origin', `https://evil.example/checkout?cartId=${CART}&fromRfq=${RFQ}`],
     ['an extra parameter', `${SHOP}/checkout?cartId=${CART}&fromRfq=${RFQ}&next=https://evil.example`],
+    ['another quote (checkpoint B QA nit)', `${SHOP}/checkout?cartId=${CART}&fromRfq=bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee`],
     ['a non-string', 42],
   ])('ends on the quote with a code for %s, never at the raw value, and logs why', async (_label, raw) => {
     const d = deps({ checkoutUrl: raw });

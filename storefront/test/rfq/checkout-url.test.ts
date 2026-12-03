@@ -133,6 +133,24 @@ describe('checkoutTarget — absolute', () => {
     expect(checkoutTarget('checkout', PROD)).toEqual({ kind: 'refused', reason: 'unparsable' });
     expect(checkoutTarget('', PROD)).toEqual({ kind: 'refused', reason: 'unparsable' });
   });
+
+  // Checkpoint B security nit: pinned. `new URL` trims surrounding spaces and lower-cases the
+  // scheme; the address is rebuilt from its parts either way, so both are followed as the clean one.
+  it('follows an address with surrounding spaces, rebuilt without them', () => {
+    expect(checkoutTarget(`  ${good()} `, PROD)).toEqual({ kind: 'absolute', url: good() });
+  });
+
+  it('follows an upper-case HTTPS scheme, rebuilt in lower case', () => {
+    expect(checkoutTarget(good().replace('https://', 'HTTPS://'), PROD)).toEqual({ kind: 'absolute', url: good() });
+  });
+
+  // Checkpoint B QA nit: the address names the quote being converted, not another one.
+  it('refuses a fromRfq other than the quote converted, when the caller names it', () => {
+    const OTHER = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    expect(checkoutTarget(good(), { ...PROD, quoteRequestId: RFQ })).toEqual({ kind: 'absolute', url: good() });
+    expect(checkoutTarget(good(), { ...PROD, quoteRequestId: RFQ.toUpperCase() })).toEqual({ kind: 'absolute', url: good() });
+    expect(checkoutTarget(good(), { ...PROD, quoteRequestId: OTHER })).toEqual({ kind: 'refused', reason: 'quote' });
+  });
 });
 
 describe('storefrontOrigins', () => {
