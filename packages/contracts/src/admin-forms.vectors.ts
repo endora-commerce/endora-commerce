@@ -216,6 +216,94 @@ export const FIELD_PATTERN_VECTORS: readonly FieldPatternVector[] = [
 ];
 
 // ---------------------------------------------------------------------------
+// requiredWhen per contribution (issue #2129, D-300.94, `field-rules.md` §5 – §6)
+// ---------------------------------------------------------------------------
+
+/**
+ * One edit of a stored record against the `requiredWhen` contributions of the
+ * present modules on one field. Each contribution is held on its own (D-300.11,
+ * FR-045): when the edit touched the field, or changed a field **that
+ * contribution's** condition reads. The field is required when any held
+ * contribution is true. The server's check and the admin kit both run this
+ * table, and the effective forms serve each contribution as `requiredWhenConditions`.
+ *
+ * Every field the conditions read is a `string` key of the record; a key whose
+ * value in `after` differs from `before` (by JSON) is the edit's change.
+ */
+export interface RequiredWhenContributionsVector {
+  readonly name: string;
+  /** The field the conditions require. */
+  readonly target: string;
+  /** Each present module's `requiredWhen` on `target`, in module order, one per contribution. */
+  readonly contributions: readonly { readonly moduleId: string; readonly requiredWhen: FieldCondition }[];
+  readonly before: Readonly<Record<string, unknown>>;
+  readonly after: Readonly<Record<string, unknown>>;
+  /** Whether the edit is refused with `required` on `target`. */
+  readonly required: boolean;
+  /**
+   * Whether the deprecated combined `requiredWhen` is served beside the list:
+   * `false` when `{ any: [...] }` over the contributions breaks the condition
+   * caps, which wrapping adds a level to and sums the leaves of.
+   */
+  readonly combinedServed: boolean;
+}
+
+const firstNameIsZed = { field: 'firstName', op: 'equals', value: 'Zed' } as const;
+const emailIsNotEmpty = { field: 'email', op: 'isNotEmpty' } as const;
+const storedContact = { firstName: 'Anna', lastName: '', email: 'anna@example.com' } as const;
+const renamed = { ...storedContact, firstName: 'Anne' } as const;
+
+export const REQUIRED_WHEN_CONTRIBUTION_VECTORS: readonly RequiredWhenContributionsVector[] = [
+  {
+    // Issue #2129: the second module's condition is true, but nothing it reads changed.
+    name: 'two modules: only the first one’s field changed, and only the second one’s condition is true',
+    target: 'lastName',
+    contributions: [
+      { moduleId: 'acme', requiredWhen: firstNameIsZed },
+      { moduleId: 'acme_two', requiredWhen: emailIsNotEmpty },
+    ],
+    before: storedContact,
+    after: renamed,
+    required: false,
+    combinedServed: true,
+  },
+  {
+    // One module's own top-level `any` is one condition, held whole.
+    name: 'one module’s top-level any: one branch’s field changed, and the other branch is true',
+    target: 'lastName',
+    contributions: [{ moduleId: 'acme', requiredWhen: { any: [firstNameIsZed, emailIsNotEmpty] } }],
+    before: storedContact,
+    after: renamed,
+    required: true,
+    combinedServed: true,
+  },
+  {
+    name: 'two depth-4 contributions: served on their own, the combined condition left out',
+    target: 'lastName',
+    contributions: [
+      { moduleId: 'acme', requiredWhen: { not: { all: [{ any: [firstNameIsZed] }] } } },
+      { moduleId: 'acme_two', requiredWhen: { not: { all: [{ any: [{ field: 'email', op: 'isEmpty' }] }] } } },
+    ],
+    before: storedContact,
+    after: renamed,
+    required: true,
+    combinedServed: false,
+  },
+  {
+    name: 'two contributions of 9 and 8 leaves: served on their own, the combined condition left out',
+    target: 'lastName',
+    contributions: [
+      { moduleId: 'acme', requiredWhen: { any: Array.from({ length: 9 }, () => firstNameIsZed) } },
+      { moduleId: 'acme_two', requiredWhen: { all: Array.from({ length: 8 }, () => emailIsNotEmpty) } },
+    ],
+    before: storedContact,
+    after: renamed,
+    required: false,
+    combinedServed: false,
+  },
+];
+
+// ---------------------------------------------------------------------------
 // Layout (`field-slots.md` §5, SC-005)
 // ---------------------------------------------------------------------------
 

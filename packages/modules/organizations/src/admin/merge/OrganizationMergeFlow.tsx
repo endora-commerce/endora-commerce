@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, ArrowRight } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowRight, Lock } from 'lucide-react';
 import type {
   OrganizationMergeFieldCode,
   OrganizationMergePreview,
@@ -11,7 +11,7 @@ import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, EditorSection, Label, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { organizationMergesApi } from './merge-api.js';
-import { canStart, fieldValueText, incompleteModules, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
+import { canStart, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
 
 export interface OrganizationMergeFlowProps {
   /** The organization that stays. */
@@ -43,7 +43,9 @@ type PreviewState =
  *   them — the flow goes no further, since the start would be refused.
  * - Each differing value is a choice between the two organizations, with the
  *   preview's default chosen (Choice Overload); what nobody chooses keeps the
- *   default.
+ *   default. A field the preview says the operator may not change is locked
+ *   to the survivor's value, with why (`specs/193-admin-form-extensions/` T107),
+ *   so the start is not refused for a choice the screen could have prevented.
  * - The start is the one primary action, enabled only once the operator ticks
  *   that a merge cannot be undone (FR-012); it shows that it is working
  *   (Doherty) and says why it failed in the server's words.
@@ -72,7 +74,7 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
     setPreview({ kind: 'loading' });
     try {
       const answer = await organizationMergesApi.preview(props.survivorId, id);
-      setFieldChoices(Object.fromEntries(answer.fields.map((f) => [f.code, f.default])));
+      setFieldChoices(initialFieldChoices(answer));
       setCustomFieldChoices(Object.fromEntries(answer.customFields.map((f) => [f.key, f.default])));
       setPreview({ kind: 'ready', preview: answer });
     } catch (err) {
@@ -393,6 +395,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
             {preview.fields.map((field) => (
               <ValueChoice
                 key={field.code}
+                locked={isLockedField(field) ? own('merge.flow.fieldRefused.forbidden') : undefined}
                 name={`merge-field-${field.code}`}
                 label={own(`merge.field.${field.code}`)}
                 survivor={fieldValueText(field.code, field.survivor, own)}
@@ -439,21 +442,31 @@ function ValueChoice(props: {
   onChange: (choice: RecordMergeChoice) => void;
   /** The start's refusal of this row's chosen value (D-300.28). */
   error?: string | undefined;
+  /**
+   * Why the duplicate's value cannot be taken (T107): the row keeps the
+   * survivor's value and its other option is disabled.
+   */
+  locked?: string | undefined;
 }): ReactNode {
   const own = useTranslation('organizations');
   const labelId = useId();
   const errorId = `${labelId}-error`;
+  const lockedId = `${labelId}-locked`;
+  const locked = props.locked !== undefined;
   // *Keep the survivor's value* removes itself; focus goes to the value it chose.
   const survivorRef = useRef<HTMLInputElement>(null);
   const option = (choice: RecordMergeChoice, from: string, text: string | null): ReactNode => (
-    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary">
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
       <input
         type="radio"
         ref={choice === 'survivor' ? survivorRef : undefined}
         className="mt-1 accent-primary"
         name={props.name}
-        checked={props.value === choice}
-        onChange={(): void => props.onChange(choice)}
+        checked={locked ? choice === 'survivor' : props.value === choice}
+        disabled={locked && choice === 'loser'}
+        onChange={(): void => {
+          if (!locked) props.onChange(choice);
+        }}
         {...(props.error !== undefined && props.value === choice ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
       />
       <span className="grid gap-0.5">
@@ -467,10 +480,21 @@ function ValueChoice(props: {
       <p id={labelId} className="text-sm font-medium">
         {props.label}
       </p>
-      <div role="radiogroup" aria-labelledby={labelId} className="grid gap-2 sm:grid-cols-2">
+      <div
+        role="radiogroup"
+        aria-labelledby={labelId}
+        {...(locked ? { 'aria-describedby': lockedId } : {})}
+        className="grid gap-2 sm:grid-cols-2"
+      >
         {option('survivor', own('merge.value.from', { name: props.survivorName }), props.survivor)}
         {option('loser', own('merge.value.from', { name: props.loserName }), props.loser)}
       </div>
+      {locked ? (
+        <p id={lockedId} className="flex items-start gap-1 text-xs text-muted-foreground">
+          <Lock aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+          <span>{props.locked}</span>
+        </p>
+      ) : null}
       {/* Mounted with the row, so a message that changes while the row is shown is
           announced (WCAG 2.2 SC 4.1.3); a refusal the step mounts with is read
           from its summary, which takes focus. */}

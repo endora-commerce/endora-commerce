@@ -4,6 +4,8 @@ import {
   canStart,
   fieldValueText,
   incompleteModules,
+  initialFieldChoices,
+  isLockedField,
   isCancellable,
   mergeFieldRefusals,
   noticeMessage,
@@ -259,5 +261,21 @@ describe('permissionLabel (193 #2037 review)', () => {
   it('says the label the owning module gives the permission, and the code when none does', () => {
     expect(permissionLabel(t, 'acme:recipients')).toBe('Change order recipients');
     expect(permissionLabel(t, 'beta:other')).toBe('beta:other');
+  });
+});
+
+describe('the locked fields (193 T107)', () => {
+  const fields: OrganizationMergePreview['fields'] = [
+    { code: 'vatStatus', survivor: 'vat_payer', loser: 'reverse_charge', default: 'loser', writable: false },
+    { code: 'taxId', survivor: null, loser: 'PL1', default: 'loser', writable: true },
+    { code: 'name', survivor: 'A', loser: 'B', default: 'survivor' },
+  ];
+
+  it('locks only a field the preview said the admin may not change', () => {
+    expect(fields.map(isLockedField)).toEqual([true, false, false]);
+  });
+
+  it('opens a locked field on the survivor’s value whatever its default, every other on its default', () => {
+    expect(initialFieldChoices(preview({ fields }))).toEqual({ vatStatus: 'survivor', taxId: 'loser', name: 'survivor' });
   });
 });

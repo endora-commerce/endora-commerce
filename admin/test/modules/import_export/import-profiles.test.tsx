@@ -444,6 +444,52 @@ describe('Products import: required profile, dry run, then Apply', () => {
     expect(card.getByText('products.truncated')).toBeTruthy();
   });
 
+  // `specs/193-admin-form-extensions/` D-300.93, D-300.95 (issue #2156) — the Check file step runs
+  // field rules: a refused row names each refused column with the rule's sentence, by its code.
+  it('names the column and the rule of a field-rule refusal, by code, and says what the check covers', async () => {
+    api.post.mockImplementation(async (url: string) => ({
+      data: {
+        imported: 0,
+        ...(url.includes('dryRun=true') ? { dryRun: true } : {}),
+        errors: [
+          {
+            rowNumber: 2,
+            // The code is read from `code`, never parsed out of the sentence.
+            reason: 'The row broke a rule.',
+            code: 'FIELD_RULE_VIOLATION',
+            details: [
+              { path: 'name', code: 'too_long', params: { limit: 120 }, column: 'name@pl_retail/pl-PL' },
+              { path: 'extensions.erp.code', code: 'format', params: { format: 'ean13' } },
+              { path: 'description', code: 'some_future_rule', column: 'description' },
+            ],
+          },
+        ],
+      },
+    }));
+    const bundle = keyBundle();
+    renderWithSession(<ImportExportPage />, {
+      session: adminSession({ permissions: ['catalog:write'] }),
+      bundle: {
+        ...bundle,
+        _lifecycle: { 'fieldRules.too_long': 'too_long {limit}', 'fieldRules.format': 'format {format}' },
+      },
+    });
+    const card = within(await productsCard());
+    fireEvent.change(card.getByLabelText('products.profile'), { target: { value: profile.id } });
+    fireEvent.change(card.getByLabelText('products.checkFile'), { target: { files: [csvFile()] } });
+
+    expect(await card.findByText('rowError.FIELD_RULE_VIOLATION')).toBeTruthy();
+    expect(card.queryByText('rowError.refused')).toBeNull();
+    const details = card.getByRole('list', { name: 'rowError.fieldRuleDetails' });
+    const items = within(details).getAllByRole('listitem').map((item) => item.textContent);
+    expect(items).toEqual(['name@pl_retail/pl-PL: too_long 120', 'extensions.erp.code: format ean13', 'description: some_future_rule']);
+    expect(card.getByText('products.checkScope')).toBeTruthy();
+    // The note belongs to the check's result, not to the import's.
+    fireEvent.click(card.getByRole('button', { name: 'products.apply' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(card.queryByText('products.checkScope')).toBeNull());
+  });
+
   it('discards the dry run on Cancel without writing', async () => {
     renderPage(['catalog:write']);
     const card = within(await productsCard());

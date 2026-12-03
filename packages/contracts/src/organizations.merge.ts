@@ -13,7 +13,6 @@ import {
   recordMergePreviewSchema,
   recordMergeRecordSchema,
   type RecordMergeChoice,
-  type RecordMergePreview,
   type RecordMergeRecord,
 } from './record-merge.js';
 
@@ -92,7 +91,32 @@ export const organizationMergeListQuerySchema = z
   .strict();
 export type OrganizationMergeListQuery = z.infer<typeof organizationMergeListQuerySchema>;
 
-export const organizationMergePreviewResponseSchema = z.object({ data: recordMergePreviewSchema });
+/**
+ * One offered field of an Organization merge preview. `writable`
+ * (`specs/193-admin-form-extensions/` T107, issue #2094): whether the
+ * administrator who asked for the preview may change the field — `false` when
+ * taking the duplicate's value would change an organization field-set key whose
+ * effective `writePermission` they lack, so the start would refuse that choice
+ * `403 FIELD_WRITE_FORBIDDEN`. The merge screen then keeps the survivor's value.
+ * Absent: not judged (`organizationDetailsPort.previewMerge`, which has no
+ * administrator to ask about). Validation rules are not judged here: they
+ * depend on the chosen value, which the start alone sees.
+ */
+export const organizationMergePreviewFieldSchema = z.object({
+  code: z.string(),
+  survivor: z.unknown(),
+  loser: z.unknown(),
+  default: choiceSchema,
+  writable: z.boolean().optional(),
+});
+export type OrganizationMergePreviewField = z.infer<typeof organizationMergePreviewFieldSchema>;
+
+/** The record-merge preview, its offered fields carrying `writable`. */
+export const organizationMergePreviewSchema = recordMergePreviewSchema.extend({
+  fields: z.array(organizationMergePreviewFieldSchema),
+});
+
+export const organizationMergePreviewResponseSchema = z.object({ data: organizationMergePreviewSchema });
 export type OrganizationMergePreviewResponse = z.infer<typeof organizationMergePreviewResponseSchema>;
 
 /**
@@ -115,7 +139,7 @@ export type OrganizationMergeRecordResponse = z.infer<typeof organizationMergeRe
 export const organizationMergeListResponseSchema = z.object({ data: z.array(organizationMergeViewSchema) });
 export type OrganizationMergeListResponse = z.infer<typeof organizationMergeListResponseSchema>;
 
-export type OrganizationMergePreview = RecordMergePreview;
+export type OrganizationMergePreview = z.infer<typeof organizationMergePreviewSchema>;
 export type OrganizationMergeRecord = RecordMergeRecord;
 
 /**
