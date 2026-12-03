@@ -182,6 +182,7 @@ quality:
     # 12269, exit 134). Bracketed in this job's image as it then was,
     # `node:22.17-slim`,
     # in a 3 GB container, running `tsc -p backend/tsconfig.json --noEmit`
+    # (that program is `backend/tsconfig.core.json` since D-303, #2198)
     # directly: 2048 is not a margin, it is the **cliff** — three of four runs
     # died with V8's named `Reached heap limit`, the fourth passed — and 2080
     # passed twice, as did 2112, 2176, 2240, 2304 and 2560. So the requirement
@@ -276,7 +277,8 @@ quality:
     # before the next raise rather than after it: `backend` type-checks two
     # programs, both named by `-p` in its `typecheck` script —
     # `backend/tsconfig.json` (`src`, `scripts`, `test/unit` and the shared test
-    # helpers) and `backend/test/tsconfig.json` (`test/contract`,
+    # helpers; `backend/tsconfig.core.json` since D-303, #2198, when
+    # `tsconfig.json` became the runtime config `tsx` applies) and `backend/test/tsconfig.json` (`test/contract`,
     # `test/integration`, `test/perf`). Their roots are the old program's 2123
     # plus the four `vitest*.ts` configurations, which no program read before,
     # and `test/unit/harness/workspace-resolution.test.ts` holds every `.ts`
@@ -300,7 +302,8 @@ quality:
     # usually passed: the larger program had grown onto the cap. Both programs
     # re-bracketed under Node 22.20, serially, on a shared host, each run
     # `tsc -p <config> --noEmit --extendedDiagnostics`:
-    # `backend/tsconfig.json` dies at 1792 and 1920 and passes at 2048 and
+    # `backend/tsconfig.json` (now `tsconfig.core.json`, the same file set,
+    # D-303) dies at 1792 and 1920 and passes at 2048 and
     # 2304 (5692 files, 2.79M instantiations, `Memory used` 2.12 GB at 2048,
     # 2.39 GB uncapped); `backend/test/tsconfig.json` dies at 2304 and 2432
     # and passes at 2560 three runs out of three, and at 2688, 2816 and 3072
