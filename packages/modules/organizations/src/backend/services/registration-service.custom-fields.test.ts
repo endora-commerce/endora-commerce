@@ -115,7 +115,7 @@ function harness(values?: RegistrationCustomFieldValues, steps: string[] = []) {
   // `specs/176-command-hooks-outbox/` — registration is a Command on the bus;
   // the first account is the child the account port prepares.
   const commandBus = new CommandBus({ em: { fork: () => em } } as unknown as MikroORM, auditLog, new EventBus(), buyerSelfService);
-  const commands: CustomerAccountMemberCommandPort = {
+  const commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async (input) => ({
       customerAccountId: ACCOUNT_ID,
       command: (target) => {

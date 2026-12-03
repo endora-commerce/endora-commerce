@@ -906,28 +906,69 @@ export interface PreparedCustomerAccountCreate {
   command(target: { organizationId: string; organizationRoleId: string }): CustomerAccountCreateCommand;
 }
 
+/** What {@link CustomerAccountEmailVerifiedCommand} answers. */
+export interface CustomerAccountEmailVerifiedResult {
+  readonly customerAccountId: string;
+  /** The account's stamp: the first verification's, which a repeat keeps. */
+  readonly emailVerifiedAt: Date;
+}
+
+/**
+ * `customer_account.email_verified` as the platform's Command Bus runs it,
+ * named structurally for the reason {@link CustomerAccountRoleChangeCommand}
+ * is: a caller hands it, as a child, to `ctx.run` unchanged. Its `run` belongs
+ * to the bus.
+ */
+export interface CustomerAccountEmailVerifiedCommand {
+  readonly action: string;
+  readonly objectType: string;
+  readonly objectId: string;
+  run(ctx: never): Promise<{ readonly result: CustomerAccountEmailVerifiedResult }>;
+}
+
 /**
  * Container name: `customerAccountMemberCommandPort`. Owner: `customer_accounts`.
  *
- * The account creation as a **Command factory** (`specs/176-command-hooks-outbox/`
- * FR-002, FR-005, `contracts/registration-command.md`): `organizations` creates
- * a registration's first account as a **child** of `organization.register`
- * through `ctx.run`, so the Organization and its administrator commit together
- * or not at all, each with its own audit entry. No `EntityManager` crosses.
+ * The account's writes another module's Command runs as its **child**, as
+ * **Command factories** — the capability `module-composition.md` item 2a.9
+ * allows beside {@link CustomerAccountCommandPort}, whose every call is a
+ * transaction of its own. No `EntityManager` crosses.
  *
- * `prepareCreate` hashes the password **now**, outside any transaction — the
- * hash's cost is deliberate and must never run while a transaction holds the
- * caller's rows — and the Command it later builds only writes. The Command
- * refuses `409 EMAIL_ALREADY_REGISTERED` from its pre-check and from the unique
- * index, inside its run.
+ * - The account creation (`specs/176-command-hooks-outbox/` FR-002, FR-005,
+ *   `contracts/registration-command.md`): `organizations` creates a
+ *   registration's first account as a child of `organization.register`
+ *   through `ctx.run`, so the Organization and its administrator commit
+ *   together or not at all, each with its own audit entry.
  *
- * {@link CustomerAccountCommandPort.create} runs this same Command,
- * top-level, so the creation has one implementation (FR-004).
+ *   `prepareCreate` hashes the password **now**, outside any transaction — the
+ *   hash's cost is deliberate and must never run while a transaction holds the
+ *   caller's rows — and the Command it later builds only writes. The Command
+ *   refuses `409 EMAIL_ALREADY_REGISTERED` from its pre-check and from the
+ *   unique index, inside its run. {@link CustomerAccountCommandPort.create}
+ *   runs this same Command, top-level, so the creation has one implementation
+ *   (FR-004).
+ * - The e-mail verification stamp (issue #2128): `organizations`' verification
+ *   link runs it as a child of `organization.email_verified`, so the stamp, the
+ *   token's consumption and both entries commit together.
+ *   {@link CustomerAccountCommandPort.markEmailVerified} runs this same
+ *   Command, top-level.
  *
  * **Owner off:** the seam fails closed, as {@link CustomerAccountRoleCommandPort} does.
  */
 export interface CustomerAccountMemberCommandPort {
   prepareCreate(input: CustomerAccountCreatePreparation): Promise<PreparedCustomerAccountCreate>;
+  /**
+   * `customer_account.email_verified` for `customerAccountId`, for the caller
+   * to run as a child through `ctx.run`. It stamps `verifiedAt` and records one
+   * entry (`{ emailVerifiedAt: null }` → the stamp); an account already
+   * verified keeps its first stamp and records nothing. Refuses `404
+   * NOT_FOUND` for an id no account has, inside its run, which fails the
+   * caller's Command.
+   */
+  markEmailVerifiedCommand(
+    customerAccountId: string,
+    input: { readonly verifiedAt: Date },
+  ): CustomerAccountEmailVerifiedCommand;
 }
 
 // --- the lifecycle surface `customers` runs ----------------------------------

@@ -269,7 +269,7 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
     const caller = callerOf(options);
     const { verifiedAt } = parseOrRefuse(verifiedInputSchema, input);
     return this.#record(
-      await this.#run(makeMarkCustomerAccountEmailVerifiedCommand({ customerAccountId: id, verifiedAt }), caller),
+      await this.#run(makeMarkCustomerAccountEmailVerifiedCommand({ customerAccountId: id, verifiedAt }, (account) => account), caller),
     );
   }
 
