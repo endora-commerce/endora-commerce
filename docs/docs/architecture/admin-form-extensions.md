@@ -570,7 +570,11 @@ new values.
 
 Since 0.114.0 a declared erasure is not refused by a catch-all or prefix `admit` command middleware
 either; only an `admit` that names its action exactly can hold it
-([Command middleware](./command-bus.md#command-middleware)).
+([Command middleware](./command-bus.md#command-middleware)). That holds only for the erasure Command
+the declaring module runs: declaring `erasures` also earns the module one **erasure grant** per
+action, which it asks for with `ctx.erasureGrant(action)` and sets as `Command.erasure`. The Command
+Bus refuses a declared erasure without its grant, and a grant on any other Command,
+`COMMAND_ERASURE_UNBOUND`. The Commands the erasure runs as children need no grant of their own.
 
 ## The replacement pattern {#replacement-pattern}
 

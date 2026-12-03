@@ -9,6 +9,7 @@ import type { EventBus } from '../events/bus.js';
 import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
 import { resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
+import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
 import {
   InvalidHookActionError,
   UndeclaredBuyerSelfServiceActionError,
@@ -87,6 +88,14 @@ import type { OutboxWakePort } from './outbox/wake.js';
  * under one, is admitted only by an `admit` that lists its action exactly —
  * never by `'*'` or a prefix (D-296.11, FR-063); `observe` still sees it.
  *
+ * **Erasure grants** (D-296.12, FR-064, issue #2171). An erasure is one only
+ * when it carries the grant the composition minted for its action
+ * (`Command.erasure`): a declared erasure without it, and a grant on any other
+ * Command, is refused `COMMAND_ERASURE_UNBOUND` — the root before admission
+ * and before the transaction, a child before its admission — whether or not
+ * middleware is composed. Only a bound erasure starts the lineage its children
+ * pass catch-all admission under; they need no grant of their own.
+ *
  * **Hook key and audit action** (issue #1887). Everything hook-facing above —
  * the hooks, the projection step, the field-rule check, `extensions` claims,
  * outbox rows and the hook-cycle bound — is keyed on the Command's hook key,
@@ -153,6 +162,14 @@ export interface CommandBusOptions {
    * existed.
    */
   middleware?: CommandMiddlewareRegistry;
+  /**
+   * The composed erasure-grant registry (189 D-296.12). Both composition roots
+   * pass the one they hand `composeModules`, which seals it from the declared
+   * erasures. A bus without one binds no grant: a Command carrying one is
+   * refused, and no action is a declared erasure beyond the middleware
+   * registry's.
+   */
+  erasureGrants?: ErasureGrantRegistry;
 }
 
 /**
@@ -214,10 +231,11 @@ interface Lineage {
    */
   readonly buyerSelfService: boolean;
   /**
-   * A Command at or above this point is a declared erasure
-   * (`specs/189-command-middleware/` D-296.11): only an `admit` that lists a
-   * child's action exactly may refuse it, since a refused child fails the
-   * erasure. Internal, like `hookKeys`: never handed to middleware.
+   * A Command at or above this point is a bound erasure
+   * (`specs/189-command-middleware/` D-296.11, D-296.12): only an `admit` that
+   * lists a child's action exactly may refuse it, since a refused child fails
+   * the erasure. Set only by a Command whose grant the bus bound. Internal,
+   * like `hookKeys`: never handed to middleware.
    */
   readonly underErasure: boolean;
 }
@@ -271,6 +289,9 @@ export class CommandBus {
     refuseWriteInPolicyParticipant('CommandBus.run');
     // Fail-closed: no ambient TenantContext ⇒ throws before any write (Principle XI).
     const actor = resolveCommandActor();
+    // D-296.12 — an unbound erasure is refused before root admission and before
+    // the transaction, with or without middleware composed.
+    this.boundErasure(command);
     // 189 FR-035 — with no middleware composed this is the whole difference
     // from the bus before middleware existed: one check, no allocation.
     const middleware = this.options.middleware;
@@ -324,6 +345,25 @@ export class CommandBus {
       projection: hooks.projectionSource(key)?.derive({ action: key, extensions: undefined, fieldInput: undefined }),
       fieldRuleCheck: hooks.fieldRuleCheck(key),
     });
+  }
+
+  /**
+   * Whether `command` is a bound erasure (`specs/189-command-middleware/`
+   * D-296.12, FR-064); refuses `COMMAND_ERASURE_UNBOUND` when it is not bound
+   * and claims to be one — it carries a grant that is not the one minted for
+   * its action, or its action is a declared erasure and it carries none. Fail
+   * closed: a bus without a grant registry binds nothing. Allocates nothing.
+   */
+  private boundErasure(command: Pick<Command<unknown>, 'action' | 'erasure'>): boolean {
+    const grants = this.options.erasureGrants;
+    if (command.erasure !== undefined) {
+      if (grants?.isBound(command) === true) return true;
+      throw erasureUnbound(command.action, 'forged');
+    }
+    if (grants?.isErasure(command.action) === true || this.options.middleware?.isErasure(command.action) === true) {
+      throw erasureUnbound(command.action, 'missing');
+    }
+    return false;
   }
 
   /**
@@ -483,6 +523,9 @@ export class CommandBus {
     // Issue #1887 — before the key is used for anything, so a refused
     // hookAction is not admitted, captured or run.
     assertHookAction(command, hooks);
+    // D-296.12 — before admission, so an unbound erasure is never admitted,
+    // captured or run; the root was checked in `run` already.
+    const erasure = this.boundErasure(command);
     const key = hookKey(command);
     if (lineage.viaHook && (lineage.hookKeys.includes(key) || lineage.ancestors.length >= COMMAND_HOOK_MAX_DEPTH)) {
       throw hookCycle(key, lineage.hookKeys);
@@ -514,8 +557,8 @@ export class CommandBus {
       hookKeys: [...lineage.hookKeys, key],
       viaHook: lineage.viaHook,
       buyerSelfService: lineage.buyerSelfService || command.buyerSelfService === true,
-      // D-296.11 — asked only on a run with middleware composed.
-      underErasure: lineage.underErasure || (state.middleware?.isErasure(command.action) ?? false),
+      // D-296.11, D-296.12 — a bound erasure only; its children inherit it.
+      underErasure: lineage.underErasure || erasure,
     };
     const ctx: CommandContext = {
       em,

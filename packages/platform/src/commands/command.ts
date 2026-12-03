@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { OutboxData } from '@endora-commerce/contracts';
 import type { EventBase } from '../events/bus.js';
+import type { ErasureGrant } from './erasure-grant.js';
 
 /**
  * Command Bus core types (feature 054 — Uniform Write Auditing & Undo,
@@ -189,6 +190,18 @@ export interface Command<TResult = unknown> {
    * Command without it with `500 COMMAND_FIELD_INPUT_MISSING`.
    */
   readonly fieldInput?: CommandFieldInput;
+
+  /**
+   * The erasure grant this Command runs under (`specs/189-command-middleware/`
+   * D-296.12, issue #2171): set only by the factory of a declared erasure, to
+   * the grant its module received from `ctx.erasureGrant(action)` while it
+   * registered. A declared erasure without it, and a grant on any other
+   * Command — another action, another module's erasure, a copy — is refused
+   * `500 COMMAND_ERASURE_UNBOUND` before admission. Only a bound erasure passes
+   * a catch-all or prefix `admit` (D-296.11), and so do the Commands it runs as
+   * children, which need no grant of their own.
+   */
+  readonly erasure?: ErasureGrant;
 }
 
 /**

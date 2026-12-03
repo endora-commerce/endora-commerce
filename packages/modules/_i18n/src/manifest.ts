@@ -261,6 +261,9 @@ export const manifest = defineModuleManifest({
     { code: 'COMMAND_ADMISSION_TIMEOUT' },
     { code: 'COMMAND_ADMISSION_FAILED' },
     { code: 'COMMAND_MIDDLEWARE_REENTRY' },
+    // `specs/189-command-middleware/` FR-064 (D-296.12) — the same noun: a
+    // declared erasure run without its grant, or a grant on another Command (500).
+    { code: 'COMMAND_ERASURE_UNBOUND' },
     // T3 by noun (1) — `specs/187-side-table-extensions/` FR-054. The noun is
     // the side-table extension include on a host read port, which the
     // platform's `entityExtensionReads` answers for every extensible host: an

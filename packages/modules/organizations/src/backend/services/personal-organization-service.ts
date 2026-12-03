@@ -8,7 +8,7 @@ import {
   type MembershipPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import {
@@ -177,6 +177,13 @@ export class PersonalOrganizationService {
      * system scope.
      */
     private readonly commandBus?: { run<T>(command: Command<T>): Promise<T> },
+    /**
+     * The erasure grant of `organization.anonymized`
+     * (`specs/189-command-middleware/` D-296.12), which this module's
+     * `registerModule` received from `ctx.erasureGrant`. The scrub carries it;
+     * absent, the composed bus refuses the scrub `COMMAND_ERASURE_UNBOUND`.
+     */
+    private readonly anonymization?: ErasureGrant,
   ) {}
 
   /**
@@ -364,7 +371,7 @@ export class PersonalOrganizationService {
     // Issue #2039 (`specs/193-admin-form-extensions/` T134) — the write is the
     // erasure Command `organization.anonymized`, run on the bus under the
     // sweep's system scope: one entry, the null actor, names-only state.
-    return this.#bus().run(makeAnonymizePersonalOrganizationCommand({ organizationId: org.id }));
+    return this.#bus().run(makeAnonymizePersonalOrganizationCommand({ organizationId: org.id, erasure: this.anonymization }));
   }
 
   /**

@@ -575,6 +575,12 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
   ],
   /** The running middleware, for the re-entry guard's readers. */
   'middleware/origin.js': ['currentCommandMiddlewareOrigin'],
+  /**
+   * `specs/189-command-middleware/` D-296.12 (issue #2171) — the token an
+   * erasure Command carries, and the composition refusal of a grant asked for
+   * an undeclared or a foreign erasure.
+   */
+  'erasure-grant.js': ['ErasureGrant', 'ErasureGrantCompositionError'],
 };
 
 /** `src/http/index.ts` — the `./http` subpath, as MR !880 built it. */
@@ -904,6 +910,11 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // the hook registry for its reason; the test kit's `composeTestServer` and
   // its `command-middleware` helpers are the consumers.
   'commands/middleware/registry.ts': ['CommandMiddlewareRegistry'],
+  // `specs/189-command-middleware/` D-296.12 — the erasure-grant registry,
+  // beside the middleware registry for its reason; the test kit's
+  // `composeTestServer`, `composeModuleForTest` and `command-middleware`
+  // helpers are the consumers.
+  'commands/erasure-grant.ts': ['ErasureGrantRegistry'],
   // `specs/187-side-table-extensions/` B1 — the side-table loader registry and
   // the reads service a root registers over it, beside the middleware registry
   // for its reason; the test kit's `composeTestServer` is the consumer.

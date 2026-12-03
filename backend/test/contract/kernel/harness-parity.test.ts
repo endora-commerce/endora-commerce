@@ -639,6 +639,19 @@ describe('T075 — a converted module costs no test-helper edit', () => {
     }
   });
 
+  it('both compositions wire the erasure-grant registry identically (189 D-296.12)', () => {
+    // The bus binds an erasure Command's grant against the registry the
+    // composer sealed and the modules asked. A harness whose bus held another
+    // registry, or none, would refuse every erasure in every contributor's
+    // suite, or bind none of them.
+    for (const [root, source] of COMPOSITION_SOURCES) {
+      const code = codeOnly(source);
+      expect([...code.matchAll(/\bnew ErasureGrantRegistry\s*\(/g)].length, `${root} builds the registry once`).toBe(1);
+      expect(code, `${root} hands the registry to the bus`).toMatch(/erasureGrants: erasureGrantRegistry,/);
+      expect(code, `${root} hands the registry to composeModules`).toMatch(/\berasureGrantRegistry,\s*entityExtensionLoaderRegistry,/);
+    }
+  });
+
   it('both compositions wire the form registry identically (193 WP-B)', () => {
     // One registry per composition, with the live effective state, registered
     // for `_lifecycle`'s route and handed to `composeModules` — which seals it
