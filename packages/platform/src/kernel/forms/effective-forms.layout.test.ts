@@ -10,6 +10,8 @@ import { sealForms } from './seal.js';
  * implementation in contracts. On every shared layout vector, slots left out —
  * the response carries core keys only — each field's `section` and `order` are
  * `applyFieldMoves`', and the keys a form renders, in order, are `formLayout`'s.
+ * A family-member vector is not run here: members are data, which the server
+ * never lays out (D-300.85); the admin kit's `declaredFamilyMembers` runs it.
  */
 
 const OWNER = 'widgets';
@@ -61,7 +63,7 @@ function effectiveFor(vector: (typeof FORM_LAYOUT_VECTORS)[number]) {
 }
 
 describe('effective forms lay out with contracts’ formLayout (193 D-300.14)', () => {
-  for (const vector of FORM_LAYOUT_VECTORS) {
+  for (const vector of FORM_LAYOUT_VECTORS.filter((candidate) => candidate.family === undefined)) {
     it(vector.name, () => {
       const fields = effectiveFor(vector);
       const byOrder = [...fields].sort((a, b) => a.order - b.order);

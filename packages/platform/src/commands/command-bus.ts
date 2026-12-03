@@ -6,10 +6,16 @@ import { forkScopedEm } from '../tenancy/scoped-em.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { EventBus } from '../events/bus.js';
-import { COMMAND_HOOK_MAX_DEPTH, outboxDataViolations } from '@endora-commerce/contracts';
+import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
 import { resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
-import { UndeclaredBuyerSelfServiceActionError, extensionUnclaimed, hookCycle, hookDataMissing } from './hooks/errors.js';
+import {
+  InvalidHookActionError,
+  UndeclaredBuyerSelfServiceActionError,
+  extensionUnclaimed,
+  hookCycle,
+  hookDataMissing,
+} from './hooks/errors.js';
 import { runWithFieldPermissionChecker } from './hooks/field-permission.js';
 import { runWithCommandHookOrigin } from './hooks/origin.js';
 import type { CommandHookRegistry } from './hooks/registry.js';
@@ -199,6 +205,26 @@ function hookKey(command: Pick<Command<unknown>, 'action' | 'hookAction'>): stri
   return command.hookAction ?? command.action;
 }
 
+/**
+ * Refuse a `hookAction` that cannot be what its owner meant (issue #1887):
+ * not hookable-action syntax, outside its audit action's namespace (the
+ * leading segment — the Command names no owner module, and nothing declares
+ * an audit action, so the namespace is the one owner both strings share), or,
+ * on a bus with a registry, declared hookable by no composed module, which a
+ * typo would otherwise turn into a Command that silently runs no hooks.
+ */
+function assertHookAction(command: Pick<Command<unknown>, 'action' | 'hookAction'>, hooks: CommandHookRegistry | undefined): void {
+  const hookAction = command.hookAction;
+  if (hookAction === undefined) return;
+  if (!hookableActionRe.test(hookAction)) throw new InvalidHookActionError(command.action, hookAction, 'syntax');
+  if (hookAction.split('.')[0] !== command.action.split('.')[0]) {
+    throw new InvalidHookActionError(command.action, hookAction, 'namespace');
+  }
+  if (hooks !== undefined && hooks.declaration(hookAction) === undefined) {
+    throw new InvalidHookActionError(command.action, hookAction, 'undeclared');
+  }
+}
+
 /** A noted change is a field name: list 1 of `audit-state.md`, never a value. */
 const NOTED_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
@@ -263,6 +289,8 @@ export class CommandBus {
     // again without end, and an observer running one is a writer.
     const origin = currentCommandMiddlewareOrigin();
     if (origin !== undefined) throw middlewareReentry(middlewareLabel(origin.moduleId, origin.id), command.action);
+    // Issue #1887 — the root is admitted before `execute`, so it is checked first here.
+    assertHookAction(command, this.options.hooks);
     const meta = (this.options.getRequestMeta ?? currentRequestMeta)() ?? {};
     const record: RunRecord | undefined = middleware.hasObserve ? { entries: [], refusal: null } : undefined;
     const state: RunState = { outboxRows: 0, middleware, ...(record ? { record } : {}) };
@@ -338,6 +366,9 @@ export class CommandBus {
     isRoot = false,
   ): Promise<TResult> {
     const hooks = this.options.hooks;
+    // Issue #1887 — before the key is used for anything, so a refused
+    // hookAction is not admitted, captured or run.
+    assertHookAction(command, hooks);
     const key = hookKey(command);
     if (lineage.viaHook && (lineage.hookKeys.includes(key) || lineage.ancestors.length >= COMMAND_HOOK_MAX_DEPTH)) {
       throw hookCycle(key, lineage.hookKeys);

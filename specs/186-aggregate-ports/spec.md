@@ -60,6 +60,23 @@ decision list of the same day and are cited, not re-decided.
    — the port contract surface, the deprecation-release rule and item 7's ledger are added to it — and
    builds no new one.
 
+## Rulings D-301 and on #1887 (owner, 2026-12-02)
+
+- **D-301** — the six `customFieldDefinition*` return widenings of #2067 (`CustomFieldInputSurface`
+  gained `'organization.account'`, merged before the comparison existed) are a sanctioned break
+  against `v0.113.0` under D-293.7: six entries in `backend/scripts/ledgers/contract-surface-breaks.ts`
+  and the `{#after-0-114-0-custom-field-input-surface}` section of the 0.114.0 upgrade notes (EN, PL).
+  The rule is to be amended in its own change: a value added to a closed set in a read position is
+  additive **only** for a type documented as extensible with a documented handling of an unknown value;
+  every other type keeps the strict rule (research R-24.3).
+- **D-302** — that amendment: a closed set gains a member in a read position only when the base
+  release marked it `@extensible unknown values: <handling>.`; the handling is frozen while the marker
+  stays (`specs/conventions/contract-surface.md` § *Closed sets a consumer reads*, research R-24.7).
+- **Placement (#1887)** — one hookable action `order.place`, whose hook data carries an `origin`
+  (`storefront` / `on_behalf` / `api_key`), and three audit actions as today (`order.place`,
+  `order.place_on_behalf`, `order.place_via_api_key`). #1887 lands first; US11 adds `place` over it
+  (research R-18.3, R-24.4).
+
 ## Context
 
 Server-side code outside a module — an overlay, an installed package, an integration worker — can
@@ -527,7 +544,7 @@ None. Both questions of the first draft are closed by the owner's answers of 202
 ## Assumptions
 
 - 0.112.0 ships before this feature's first merge; 0.113.0 carries the deprecations, 0.114.0 the
-  removals. "The previous release" is the highest `v*` tag reachable from the branch.
+  removals. "The previous release" is the nearest `v*` tag reachable from the branch (`git describe`).
 - No schema change and no migration: every operation writes columns its owner already has.
 - No HTTP API change and no admin UI change; no new permission, palette action or setting.
 - The paid modules in the separate repository use eight of the superseded ports; they migrate during

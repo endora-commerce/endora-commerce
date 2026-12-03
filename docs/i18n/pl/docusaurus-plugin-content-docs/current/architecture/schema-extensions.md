@@ -232,10 +232,11 @@ ctx.entityExtensionLoaders([
   (`read-permission-without-admin-reads`). Porty odczytu gospodarza się nie zmieniają.
 - **Kod musi należeć do twojego modułu albo do modułu, od którego twój moduł zależy.** Platforma
   sprawdza to przy składaniu i odrzuca każdy inny kod błędem `undeclared-read-permission`.
-- **Nadaj ten sam kod swoim polom w slotach.** Wkład pola w slocie formularza gospodarza w panelu
-  administracyjnym też przyjmuje `readPermission`. Formularz pomija taki slot u administratora bez
-  tego kodu, tak jak slot chroniony przez `requiredPermission`. Bez tego formularz pokazałby pusty
-  slot, którego zapis mógłby nadpisać zapisaną wartość.
+- **Twoje pola w slotach stosują się do niego bez drugiej kopii.** W formularzu edycji gospodarza
+  slot jest renderowany tylko wtedy, gdy odczyt zwrócił klucz twojego modułu, więc formularz pomija
+  twoje sloty u administratora bez tego kodu, zamiast pokazać pusty slot, którego zapis mógłby
+  nadpisać zapisaną wartość. Nie powtarzaj kodu we wkładzie slotu: jego `readPermission` jest
+  przestarzałe i ignorowane ([Uprawnienia](./admin-form-extensions.md#permissions)).
 
 Pomiń `readPermission` tylko wtedy, gdy każdy, kto może odczytać gospodarza, może też widzieć twoje
 wartości.

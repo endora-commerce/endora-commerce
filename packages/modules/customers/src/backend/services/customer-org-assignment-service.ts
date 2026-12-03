@@ -34,7 +34,9 @@ import type { ModerationActor } from './customer-moderation-service.js';
  * `membershipPort`'s one audited Command, `customer_account.organization.change`
  * with `source: 'operator'`, which also refuses moving a company's last
  * administrator (`409 ORG_OWNER_DEPLETION`, research R-5) — for *assign* too,
- * which never checked it. The authority checks and the role rule stay here,
+ * which never checked it — and refuses assigning anyone to another customer's
+ * personal Organization (issue #1407, `422 ORGANIZATION_PERSONAL`). The
+ * authority checks and the role rule stay here,
  * because they are this module's policy.
  */
 export class CustomerOrgAssignmentService {

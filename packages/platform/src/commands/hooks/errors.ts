@@ -245,3 +245,36 @@ export class UndeclaredBuyerSelfServiceActionError extends Error {
     this.name = 'UndeclaredBuyerSelfServiceActionError';
   }
 }
+
+/** Why a Command's `hookAction` was refused (issue #1887). */
+export type InvalidHookActionReason = 'syntax' | 'namespace' | 'undeclared';
+
+/**
+ * A Command set a `hookAction` the bus cannot accept (issue #1887): not
+ * hookable-action syntax, in another namespace than its audit `action`, or —
+ * on a bus with a hook registry — declared hookable by no composed module.
+ * The Command carries no owner module and nothing declares an audit action,
+ * so the namespace (the leading segment, `order` in `order.place_on_behalf`)
+ * is what ties hook identity to admission identity; the declaration catches
+ * a typo that would otherwise run no hooks at all. Thrown before the Command
+ * runs, so nothing is written. A defect, not a client error, so it answers 500.
+ */
+export class InvalidHookActionError extends Error {
+  constructor(
+    readonly action: string,
+    readonly hookAction: string,
+    readonly reason: InvalidHookActionReason,
+  ) {
+    const why = {
+      syntax: 'which is not a hookable action (lower-case, dot-separated, at least two segments)',
+      namespace: `which is not in the namespace '${action.split('.')[0]}' of its audit action`,
+      undeclared: "which no composed module lists in its manifest's hookableActions",
+    }[reason];
+    super(
+      `[command-hooks] the Command '${action}' sets hookAction '${hookAction}', ${why}. A hookAction names ` +
+        'the hookable action its owner declares, in the same namespace as the audit action; omit it when ' +
+        'the two are the same.',
+    );
+    this.name = 'InvalidHookActionError';
+  }
+}

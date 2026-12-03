@@ -130,16 +130,51 @@ export function productCreateHookData(product: Product, categoryIds: readonly st
   return { product: toCatalogProductRecord(product), categoryIds: [...categoryIds] };
 }
 
+/**
+ * `changedAttributeKeys` — the attribute codes the write set, changed or removed
+ * (`specs/193-admin-form-extensions/` WP-P7b, D-300.35), from
+ * {@link changedAttributeKeysOf}; the projection holds those members only.
+ */
 export function productUpdateHookData(
   product: Product,
   changedFields: readonly string[],
   categoryIds: readonly string[] | undefined,
+  changedAttributeKeys: readonly string[],
 ): ProductUpdateHookData {
   return {
     product: toCatalogProductRecord(product),
     changedFields: [...changedFields],
+    changedAttributeKeys: [...changedAttributeKeys],
     ...(categoryIds !== undefined ? { categoryIds: [...new Set(categoryIds)] } : {}),
   };
+}
+
+/** A JSON form with object keys sorted recursively, so equal values compare equal whatever their key order. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * The attribute codes whose stored value differs between `before` and `after` — set, changed or
+ * removed — in code-point order. Values compare canonically, object keys sorted, so a language
+ * map or a multiselect re-sent unchanged, in any key order, is no change.
+ */
+export function changedAttributeKeysOf(
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): string[] {
+  const own = (values: Readonly<Record<string, unknown>>, key: string): unknown =>
+    Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined;
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => canonical(own(before, key)) !== canonical(own(after, key)))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export function productOutbox(productId: string, changedFields: readonly string[]): ProductOutbox {

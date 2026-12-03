@@ -1,7 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2, Pencil, Plus, Trash2, Users } from 'lucide-react';
-import type { AdminOrganizationMember, OrganizationRoleRef } from '@endora-commerce/contracts';
-import { ApiError, apiClient, formatDateTime, mapDeclaredFormError } from '@endora-commerce/admin-kit/lib';
+import type { AdminOrganizationMember, EffectiveFieldRule, FieldCondition, OrganizationRoleRef } from '@endora-commerce/contracts';
+import {
+  ApiError,
+  apiClient,
+  clientFieldViolations,
+  formatDateTime,
+  mapDeclaredFormError,
+  useAuth,
+  useEffectiveFieldRules,
+  type ClientFieldRule,
+} from '@endora-commerce/admin-kit/lib';
 import {
   CustomFieldValuesPanel,
   ImmediateBadge,
@@ -123,7 +132,11 @@ function messageOf(err: unknown, fallback: string): string {
 /** The `customer_account` profile fields the dialogs edit, plus the create way's password. */
 type MemberFieldKey = 'email' | 'firstName' | 'lastName' | 'password';
 
-/** A server refusal's sentence per field, already in words — not a message key. */
+/**
+ * A server refusal's sentence per field, already in words — not a message key. Since issue
+ * #2115 it also carries the client check's field-rule sentences, which say the same refusal
+ * before the round trip.
+ */
 export type MemberServerErrors = Partial<Record<MemberFieldKey, string>>;
 
 /**
@@ -143,6 +156,100 @@ function withoutError(errors: MemberServerErrors, key: MemberFieldKey): MemberSe
   const { [key]: _dropped, ...rest } = errors;
   return rest;
 }
+
+/** The `customer_account` keys the dialogs edit: the only ones their client check holds. */
+const PROFILE_KEYS = ['email', 'firstName', 'lastName'] as const;
+type ProfileKey = (typeof PROFILE_KEYS)[number];
+
+function conditionLeaves(condition: FieldCondition): string[] {
+  if ('all' in condition) return condition.all.flatMap(conditionLeaves);
+  if ('any' in condition) return condition.any.flatMap(conditionLeaves);
+  if ('not' in condition) return conditionLeaves(condition.not);
+  return [condition.field];
+}
+
+/**
+ * Issue #2115 (D-300.90) — the served `customer_account` rules on the keys the dialogs hold.
+ * A `requiredWhen` that reads any other key is dropped: the dialog cannot see that value, so
+ * the condition is the server's to judge.
+ */
+export function memberFieldRules(rules: readonly EffectiveFieldRule[] | undefined): ClientFieldRule[] {
+  const keys: readonly string[] = PROFILE_KEYS;
+  return (rules ?? [])
+    .filter((rule) => keys.includes(rule.key))
+    .map((rule) => {
+      if (rule.requiredWhen === undefined || conditionLeaves(rule.requiredWhen).every((leaf) => keys.includes(leaf))) return rule;
+      const { requiredWhen: _outside, ...rest } = rule;
+      return rest;
+    });
+}
+
+/**
+ * Issue #2115 (`specs/193-admin-form-extensions/` D-300.90, `contracts/field-rules.md` §6) — the
+ * server-enforced rules on the profile keys, for dialogs that are not a declared form. A key is
+ * read-only when its effective `writePermission` is one the session lacks, as a declared form
+ * decides it. `violations` is the declared form's client check over the dialogs' keys, in the
+ * same `fieldRules.<code>` sentences the server's details use. With no rule served — the owner
+ * off, or no rule on the set — nothing is read-only and nothing is checked: the server still
+ * enforces every rule.
+ */
+function useMemberFieldRules(): {
+  readOnly: (key: ProfileKey) => boolean;
+  violations: (
+    mode: 'create' | 'edit',
+    values: Readonly<Record<ProfileKey, string>>,
+    initialValues?: Readonly<Record<ProfileKey, string>>,
+  ) => MemberServerErrors;
+  /** What a create's read-only required field says: the server's refusal, before it is asked. */
+  forbidden: string;
+} {
+  const { rules: served } = useEffectiveFieldRules('customer_account');
+  const { hasPermission } = useAuth();
+  const { t } = useTranslationContext();
+  const rules = useMemo(() => memberFieldRules(served), [served]);
+  const readOnly = (key: ProfileKey): boolean => {
+    const permission = rules.find((rule) => rule.key === key)?.writePermission;
+    return permission !== undefined && !hasPermission(permission);
+  };
+  const violations = (
+    mode: 'create' | 'edit',
+    values: Readonly<Record<ProfileKey, string>>,
+    initialValues?: Readonly<Record<ProfileKey, string>>,
+  ): MemberServerErrors => {
+    const sentences: MemberServerErrors = {};
+    if (rules.length === 0) return sentences;
+    const found = clientFieldViolations({
+      mode,
+      fieldSet: { fields: [] },
+      fields: rules,
+      keys: PROFILE_KEYS,
+      values,
+      ...(initialValues === undefined ? {} : { initialValues }),
+    });
+    for (const violation of found) {
+      const key = violation.path as ProfileKey;
+      if (sentences[key] !== undefined) continue;
+      const params =
+        violation.params?.limit !== undefined
+          ? { limit: violation.params.limit }
+          : violation.params?.format !== undefined
+            ? { format: violation.params.format }
+            : undefined;
+      sentences[key] =
+        violation.messageKey !== undefined && violation.messageModule !== undefined
+          ? t(violation.messageModule, violation.messageKey, params)
+          : t('_lifecycle', `fieldRules.${violation.code}`, params);
+    }
+    return sentences;
+  };
+  return { readOnly, violations, forbidden: t('_lifecycle', 'errors.FIELD_WRITE_FORBIDDEN') };
+}
+
+const profileOf = (source: { email: string; firstName: string; lastName: string }): Record<ProfileKey, string> => ({
+  email: source.email.trim(),
+  firstName: source.firstName.trim(),
+  lastName: source.lastName.trim(),
+});
 
 export function OrganizationMembersSection(props: OrganizationMembersSectionProps): ReactNode {
   const { language } = useTranslationContext();
@@ -387,13 +494,30 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
     );
   };
   const creating = draft.way === 'create';
+  // Issue #2115 — only the create way writes the account; an invitation writes none, so the
+  // `customer_account` rules bind the create way alone.
+  const memberRules = useMemberFieldRules();
+  const readOnly = (key: ProfileKey): boolean => creating && memberRules.readOnly(key);
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     const found = addMemberErrors(draft);
+    // Field-rule sentences, already in words, said where the server's would be.
+    let ruled: MemberServerErrors = {};
+    if (creating) {
+      ruled = memberRules.violations('create', profileOf(draft));
+      // A create counts every field it writes as changed (field-rules.md §5 step 5), so a
+      // required field the operator may not write refuses the whole create: say it there.
+      for (const key of PROFILE_KEYS) {
+        if (!memberRules.readOnly(key)) continue;
+        delete found[key];
+        ruled[key] = memberRules.forbidden;
+      }
+    }
     setErrors(found);
+    setServerErrors(ruled);
     setError(null);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0 || Object.keys(ruled).length > 0) return;
     setBusy(true);
     setValueErrors({});
     setServerErrors({});
@@ -468,6 +592,10 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
                   onChange={(): void => {
                     change({ way });
                     setErrors({});
+                    // A field's refusal belongs to the way that drew it (issue #2116 review): the
+                    // names and the password are the create way's, and the rule sentences on the
+                    // e-mail bind the create way alone (#2115). Each way is judged afresh.
+                    setServerErrors({});
                   }}
                   className="mt-0.5 size-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 />
@@ -492,7 +620,8 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
               placeholder={t('organizations.detail.emailPlaceholder')}
               autoComplete="off"
               disabled={busy}
-              onChange={(e): void => change({ email: e.target.value })}
+              readOnly={readOnly('email')}
+              onChange={readOnly('email') ? undefined : (e): void => change({ email: e.target.value })}
             />
           </FormField>
           <FormField label={t('organizations.detail.role')}>
@@ -507,10 +636,20 @@ function AddMemberDialog(props: AddMemberDialogProps): ReactNode {
           {creating ? (
             <>
               <FormField label={t('organizations.detail.firstName')} error={fieldError('firstName')} required>
-                <Input value={draft.firstName} disabled={busy} onChange={(e): void => change({ firstName: e.target.value })} />
+                <Input
+                  value={draft.firstName}
+                  disabled={busy}
+                  readOnly={readOnly('firstName')}
+                  onChange={readOnly('firstName') ? undefined : (e): void => change({ firstName: e.target.value })}
+                />
               </FormField>
               <FormField label={t('organizations.detail.lastName')} error={fieldError('lastName')} required>
-                <Input value={draft.lastName} disabled={busy} onChange={(e): void => change({ lastName: e.target.value })} />
+                <Input
+                  value={draft.lastName}
+                  disabled={busy}
+                  readOnly={readOnly('lastName')}
+                  onChange={readOnly('lastName') ? undefined : (e): void => change({ lastName: e.target.value })}
+                />
               </FormField>
               <div className="md:col-span-2">
                 <FormField label={t('organizations.detail.tempPassword')} error={fieldError('password')} required>
@@ -591,9 +730,23 @@ function EditMemberDialog(props: EditMemberDialogProps): ReactNode {
     );
   };
 
+  // Issue #2115 — a profile key the operator may not write is shown, not offered.
+  const memberRules = useMemberFieldRules();
+
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (!dirty) return;
+    // Held as the server holds an edit: a key the operator changed, or whose condition reads one.
+    const ruled = memberRules.violations('edit', profileOf(draft), {
+      email: member.email,
+      firstName: member.firstName,
+      lastName: member.lastName,
+    });
+    if (Object.keys(ruled).length > 0) {
+      setServerErrors(ruled);
+      setError(null);
+      return;
+    }
     setBusy(true);
     setError(null);
     setServerErrors({});
@@ -661,15 +814,26 @@ function EditMemberDialog(props: EditMemberDialogProps): ReactNode {
             value={draft.email}
             autoComplete="off"
             disabled={busy}
-            onChange={(e): void => change({ email: e.target.value })}
+            readOnly={memberRules.readOnly('email')}
+            onChange={memberRules.readOnly('email') ? undefined : (e): void => change({ email: e.target.value })}
           />
         </FormField>
         <div className="grid gap-4 md:grid-cols-2">
           <FormField label={t('organizations.detail.firstName')} error={serverErrors.firstName}>
-            <Input value={draft.firstName} disabled={busy} onChange={(e): void => change({ firstName: e.target.value })} />
+            <Input
+              value={draft.firstName}
+              disabled={busy}
+              readOnly={memberRules.readOnly('firstName')}
+              onChange={memberRules.readOnly('firstName') ? undefined : (e): void => change({ firstName: e.target.value })}
+            />
           </FormField>
           <FormField label={t('organizations.detail.lastName')} error={serverErrors.lastName}>
-            <Input value={draft.lastName} disabled={busy} onChange={(e): void => change({ lastName: e.target.value })} />
+            <Input
+              value={draft.lastName}
+              disabled={busy}
+              readOnly={memberRules.readOnly('lastName')}
+              onChange={memberRules.readOnly('lastName') ? undefined : (e): void => change({ lastName: e.target.value })}
+            />
           </FormField>
         </div>
         <FormField label={t('organizations.detail.role')} hint={lastAdmin ? own('members.lastAdministrator') : undefined}>

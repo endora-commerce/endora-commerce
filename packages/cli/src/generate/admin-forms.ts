@@ -133,7 +133,8 @@ export function adminFormsLines(judgements: readonly AdminFormsJudgement[]): rea
 
 /**
  * Why the admin-forms half of this run is not a success, or `null`. Warnings
- * (`ambiguous-slot-order`, `deprecated-anchor`) are printed and refuse nothing.
+ * (`ambiguous-slot-order`, `deprecated-anchor`, `deprecated-slot-permission`)
+ * are printed and refuse nothing.
  */
 export function adminFormsSection(judgements: readonly AdminFormsJudgement[]): string[] | null {
   const refusals = judgements.flatMap((judgement) => judgement.findings.filter((finding) => finding.severity === 'refusal'));
