@@ -178,6 +178,8 @@ export function ContactSelect(props: {
   ariaDescribedBy?: string | undefined;
   invalid?: boolean;
   disabled?: boolean;
+  /** The operator left the field (a screen marks it invalid only once touched). */
+  onBlur?: () => void;
 }): ReactNode {
   const t = useTranslation('quote_requests');
   const options = contactOptionsFor(props.candidates.contacts, props.mode);
@@ -196,6 +198,7 @@ export function ContactSelect(props: {
       id={props.id}
       value={props.value}
       onChange={(e): void => props.onChange(e.target.value)}
+      onBlur={props.onBlur}
       aria-describedby={props.ariaDescribedBy}
       aria-invalid={props.invalid || undefined}
       aria-required

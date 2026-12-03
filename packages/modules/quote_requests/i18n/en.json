@@ -334,6 +334,7 @@
   "parties.payer.reset": "The payer was reset: the chosen channel does not offer it.",
   "parties.contact.placeholder": "Choose the contact",
   "parties.contact.none": "This branch has no account to send the quote to",
+  "parties.contact.noneHelp": "This branch has no account that can receive the quote. Add a customer account to it first.",
   "parties.contact.required": "Choose the contact who receives the quote.",
   "parties.contact.reset": "The contact was reset: the chosen channel does not offer it.",
   "parties.contact.group.branch": "Branch: {name}",

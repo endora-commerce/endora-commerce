@@ -70,6 +70,8 @@ const SEARCH = {
 
 let preset: string | null = null;
 let candidatesFail = false;
+/** Every account the branch lists is inactive or blocked (D-3). */
+let noEligibleContacts = false;
 /** When set, the candidates answer depends on the channel read (CR-2): see `channelCandidates`. */
 let byChannel: ((salesChannelId: string) => { candidates: unknown[]; preset: string | null }) | null = null;
 /** Holds the next candidates answer for this channel until released (D-5: a re-read in flight). */
@@ -92,6 +94,19 @@ function candidates(salesChannelId = ''): unknown {
 }
 
 function base(): unknown {
+  if (noEligibleContacts) {
+    return {
+      ...(baseAnswer() as object),
+      contacts: [
+        { customerAccountId: BRANCH_USER, name: 'Piotr Lis', email: 'piotr@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'inactive' },
+        { customerAccountId: HQ_USER, name: 'Jan HQ', email: 'jan@hq.test', organizationId: ROOT, role: 'head_office', eligibility: 'blocked' },
+      ],
+    };
+  }
+  return baseAnswer();
+}
+
+function baseAnswer(): unknown {
   return {
     branch: { organizationId: BRANCH, name: 'Branch North', taxId: '1111111111', isRoot: false },
     root: { organizationId: ROOT, name: 'Head Office SA', taxId: '2222222222' },
@@ -124,6 +139,7 @@ const PRODUCT = { id: 'prod-1', sku: 'SKU-1', slug: 'p1', status: 'active', type
 beforeEach(() => {
   preset = null;
   candidatesFail = false;
+  noEligibleContacts = false;
   byChannel = null;
   holdChannel = null;
   getSpy.mockReset();
@@ -282,6 +298,35 @@ describe('RfqCreatePage — the customer branch first (194 T044)', () => {
     const branch = screen.getByRole('combobox', { name: q('parties.branch') }) as HTMLInputElement;
     await waitFor(() => expect(branch.value).toBe(q('parties.branch.option', { name: 'Branch North', root: 'Head Office SA' })));
     expect((screen.getByLabelText(q('parties.payer')) as HTMLSelectElement).value).toBe(BRANCH);
+  });
+});
+
+// Checkpoint B D-3: a branch with no account that may receive the quote cannot be complied with
+// by "choose the contact": the hint and the gate beside Save say there is none, and how to get one.
+describe('RfqCreatePage — a branch with no eligible contact (D-3)', () => {
+  it('says there is none, with a way out, at the field and beside Save', async () => {
+    noEligibleContacts = true;
+    renderPage();
+    await chooseBranch();
+    const contact = await screen.findByLabelText(q('parties.contact'));
+    const describedBy = contact.getAttribute('aria-describedby');
+    expect(describedBy ? document.getElementById(describedBy)?.textContent : null).toBe(q('parties.contact.noneHelp'));
+    await addLine();
+    expect(screen.getAllByText(q('parties.contact.noneHelp')).length).toBe(2);
+    expect(screen.queryByText(q('parties.contact.required'))).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it('marks the contact invalid only once the operator has left it unchosen', async () => {
+    renderPage();
+    await chooseBranch();
+    const contact = await screen.findByLabelText(q('parties.contact'));
+    expect(contact.getAttribute('aria-invalid')).toBeNull();
+    await userEvent.click(contact);
+    await userEvent.tab();
+    await waitFor(() => expect(contact.getAttribute('aria-invalid')).toBe('true'));
+    await userEvent.selectOptions(contact, BRANCH_USER);
+    expect(contact.getAttribute('aria-invalid')).toBeNull();
   });
 });
 

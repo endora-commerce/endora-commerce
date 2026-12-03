@@ -352,6 +352,8 @@ export function RfqCreatePage(): ReactNode {
     contactPickedRef.current = true;
     setContactId(next);
   };
+  /** Checkpoint B D-3: the contact is marked invalid only once the operator left it unchosen. */
+  const [contactTouched, setContactTouched] = useState(false);
   const pickPayer = (next: string): void => {
     payerPickedRef.current = true;
     setPayerId(next);
@@ -361,7 +363,10 @@ export function RfqCreatePage(): ReactNode {
     const current = partiesRef.current;
     const notices: Array<'parties.contact.reset' | 'parties.payer.reset'> = [];
     if (!ready.contacts.some((c) => c.customerAccountId === current.contactId && contactChoosable(c.eligibility, false))) {
-      if (contactPickedRef.current && current.contactId !== '') notices.push('parties.contact.reset');
+      if (contactPickedRef.current && current.contactId !== '') {
+        notices.push('parties.contact.reset');
+        setContactTouched(true);
+      }
       contactPickedRef.current = false;
       setContactId('');
     }
@@ -387,6 +392,10 @@ export function RfqCreatePage(): ReactNode {
   const chosenPayer = ready?.candidates.find((c) => c.organizationId === payerId) ?? null;
   /** What the fields show: the fresh answer, or the last one while the next is read. */
   const shownContact = shown?.contacts.find((c) => c.customerAccountId === contactId) ?? null;
+  // D-3: no account of the branch may receive the quote, so "choose the contact" cannot be done:
+  // the field and the gate say there is none, and how to get one.
+  const noContactChoosable = shown !== null && !shown.contacts.some((c) => contactChoosable(c.eligibility, false));
+  const contactMissingText = noContactChoosable ? 'parties.contact.noneHelp' : 'parties.contact.required';
   const shownPayer = shown?.candidates.find((c) => c.organizationId === payerId) ?? null;
   /** The buyer the prices and the share question are for: the branch and its chosen contact. */
   const customer = useMemo(
@@ -409,6 +418,7 @@ export function RfqCreatePage(): ReactNode {
     contactPickedRef.current = false;
     payerPickedRef.current = false;
     setPartiesNotices([]);
+    setContactTouched(false);
   };
 
   // After a create the answer warned about: the request exists, the operator reads the warning.
@@ -877,16 +887,18 @@ export function RfqCreatePage(): ReactNode {
                   candidates={shown}
                   value={contactId}
                   onChange={pickContact}
+                  onBlur={(): void => setContactTouched(true)}
                   mode="create"
                   shared={false}
                   ariaDescribedBy={`${partiesId}-contact-hint`}
+                  invalid={contactTouched && contactId === ''}
                   disabled={busy !== null || created !== null}
                 />
                 <p id={`${partiesId}-contact-hint`} className="text-xs text-muted-foreground">
                   {shownContact?.eligibility === 'no_rollup'
                     ? tGroups('parties.contact.noRollupHint')
                     : contactId === ''
-                      ? tGroups('parties.contact.required')
+                      ? tGroups(contactMissingText)
                       : null}
                 </p>
               </div>
@@ -1255,7 +1267,7 @@ export function RfqCreatePage(): ReactNode {
                 candidates.status === 'failed'
                 ? tGroups('parties.candidates.error')
                 : ready !== null && chosenContact === null
-                  ? tGroups('parties.contact.required')
+                  ? tGroups(contactMissingText)
                   : ready !== null && chosenPayer === null
                     ? tGroups('parties.payer.required')
                     : canSave && !allPriced
