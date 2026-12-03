@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   FeedFieldSourceKind,
@@ -271,23 +272,52 @@ export async function reconcilePredefinedTemplates(em: EntityManager): Promise<n
     const existing = await em.findOne(FeedTemplate, { systemCode: definition.systemCode });
     if (existing) continue;
 
-    const template = em.create(FeedTemplate, {
-      name: definition.name,
-      description: definition.description,
-      providerCode: definition.providerCode,
-      outputFormat: definition.outputFormat,
-      itemGranularity: definition.itemGranularity,
-      isSystem: true,
-      systemCode: definition.systemCode,
-    });
-    // The template row must exist before its fields: the field table's foreign
-    // key is checked per statement, and MikroORM batches inserts by entity type
-    // in an order it chooses, not in persist order.
-    await em.persist(template).flush();
+    // Issue #2130 — the API and the worker both run this at boot, so on a
+    // fresh database both read the template as missing and both insert it.
+    // `on conflict do nothing` makes the insert idempotent, and only the
+    // process whose statement inserted the row writes its fields, so the
+    // template carries them once. It names no conflict target on purpose: the
+    // row meets two unique indexes, `system_code` and the live-name index, and
+    // while two identical inserts race, a target naming only one would still
+    // let the other raise.
+    //
+    // The template row is committed before its fields are written, as it was
+    // when this was a `persist(...).flush()`: the field table's foreign key is
+    // checked per statement, and MikroORM batches inserts by entity type in an
+    // order it chooses, not in persist order.
+    const templateId = randomUUID();
+    const inserted = (await em.execute(
+      `insert into "product_feed_templates"
+         ("id","name","description","provider_code","output_format","item_granularity",
+          "is_system","system_code","version","created_at","updated_at")
+       values (?, ?, ?, ?, ?, ?, true, ?, 1, now(), now())
+       on conflict do nothing
+       returning "id"`,
+      [
+        templateId,
+        definition.name,
+        definition.description,
+        definition.providerCode,
+        definition.outputFormat,
+        definition.itemGranularity,
+        definition.systemCode,
+      ],
+    )) as Array<{ id: string }>;
+    if (inserted.length === 0) {
+      // Installed by the process booting beside this one: nothing left to do.
+      if (await em.findOne(FeedTemplate, { systemCode: definition.systemCode })) continue;
+      // Otherwise the conflict was on the name: an operator's own template
+      // holds it. That failed this reconcile before the conflict clause too,
+      // and the caller logs it.
+      throw new Error(
+        `predefined feed template "${definition.systemCode}" was not installed: ` +
+          `the name "${definition.name}" is taken by another template`,
+      );
+    }
     definition.fields.forEach((field, index) => {
       em.persist(
         em.create(FeedTemplateField, {
-          feedTemplateId: template.id,
+          feedTemplateId: templateId,
           outputName: field.outputName,
           sourceKind: field.sourceKind,
           sourceKey: field.sourceKey ?? null,
