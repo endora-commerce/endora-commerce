@@ -1,4 +1,10 @@
-import { ERROR_CODES, type BulkImportReport, type ImportExportEntity, type ImportProfile } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  type BulkImportReport,
+  type BulkImportRowErrorDetail,
+  type ImportExportEntity,
+  type ImportProfile,
+} from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { parseCsv, rowsToRecords, serializeCsv } from './csv-codec.js';
@@ -33,7 +39,11 @@ import { ordersAdapter } from './adapters/orders.adapter.js';
 
 export interface ImportReport {
   imported: number;
-  errors: Array<{ rowNumber: number; reason: string }>;
+  /**
+   * `code` and `details` are the owner's, when it gave them: a field rule's refusal of a products
+   * row (`specs/193-admin-form-extensions/` D-300.93), on the dry run as on the import (D-300.95).
+   */
+  errors: Array<{ rowNumber: number; reason: string; code?: string; details?: BulkImportRowErrorDetail[] }>;
   /** Feature 174 (`import-profiles-and-csv.md` §2.3) — products imports only. */
   dryRun?: boolean;
   cellCounts?: BulkImportReport['cellCounts'];
@@ -245,6 +255,8 @@ export class ImportExportService {
       errors: report.errors.map((error) => ({
         rowNumber: error.index + 2,
         reason: error.reason,
+        ...(error.code !== undefined ? { code: error.code } : {}),
+        ...(error.details !== undefined ? { details: error.details } : {}),
       })),
     };
   }

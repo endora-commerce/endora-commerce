@@ -7,6 +7,7 @@ import {
   clientFieldViolations,
   formatDateTime,
   mapDeclaredFormError,
+  requiredWhenConditionsOf,
   useAuth,
   useEffectiveFieldRules,
   type ClientFieldRule,
@@ -170,17 +171,18 @@ function conditionLeaves(condition: FieldCondition): string[] {
 
 /**
  * Issue #2115 (D-300.90) — the served `customer_account` rules on the keys the dialogs hold.
- * A `requiredWhen` that reads any other key is dropped: the dialog cannot see that value, so
- * the condition is the server's to judge.
+ * Each served `requiredWhen` contribution is judged on its own (issue #2129, D-300.94): one that
+ * reads any other key is dropped, since the dialog cannot see that value and the condition is the
+ * server's to judge; the others stay.
  */
 export function memberFieldRules(rules: readonly EffectiveFieldRule[] | undefined): ClientFieldRule[] {
   const keys: readonly string[] = PROFILE_KEYS;
   return (rules ?? [])
     .filter((rule) => keys.includes(rule.key))
     .map((rule) => {
-      if (rule.requiredWhen === undefined || conditionLeaves(rule.requiredWhen).every((leaf) => keys.includes(leaf))) return rule;
-      const { requiredWhen: _outside, ...rest } = rule;
-      return rest;
+      const { requiredWhen: _combined, requiredWhenConditions: _served, ...rest } = rule;
+      const held = requiredWhenConditionsOf(rule).filter((condition) => conditionLeaves(condition).every((leaf) => keys.includes(leaf)));
+      return held.length === 0 ? rest : { ...rest, requiredWhenConditions: held };
     });
 }
 

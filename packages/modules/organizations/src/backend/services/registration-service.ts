@@ -161,7 +161,7 @@ export interface RegistrationAccountPorts {
    * Organization whose administrator could not be created is not a
    * registration, and the module is in any case non-deactivatable.
    */
-  commands: CustomerAccountMemberCommandPort;
+  commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'>;
 }
 
 /**

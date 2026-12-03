@@ -125,6 +125,19 @@ once it is committed.
 Both refuse an address already registered with **409
 `EMAIL_ALREADY_REGISTERED`**, from the pre-check and from the unique index.
 
+### Stamping a verified address from another module
+
+`customer_account.email_verified` is published the same two ways:
+`customerAccountCommandPort.markEmailVerified(id, { verifiedAt })` runs it in a
+transaction of its own, and
+`customerAccountMemberCommandPort.markEmailVerifiedCommand(id, { verifiedAt })`
+returns it for a caller to run as a **child** through `ctx.run`. The
+verification link in `organizations` uses the child: the stamp, the token's
+consumption, the registrant's join-request submit and their entries commit
+together, and two clicks on one link stamp the account once. An account
+already verified keeps its first stamp and records nothing; an unknown id is
+**404 `NOT_FOUND`**.
+
 ### What the audit log holds
 
 The platform audit log is read by everybody holding `audit_log:read`, whichever

@@ -268,6 +268,59 @@ describe('form_extension_fixture — 4-path parity on product (193 T072, SC-002)
     });
   });
 
+  /**
+   * D-300.95 (issue #2156, research R-39) — the products import's *Check file* step is the same
+   * call with `dryRun`: it asks the field-rule check the row's Command would ask, through
+   * `CommandBus.checkFieldRules`, and writes nothing. A row of a 130-character name is reported
+   * with the row error the import reports; the same row with the fixture off is not refused.
+   */
+  describe('the import’s dry run (Check file) holds the rule the import does', () => {
+    const NAME_130 = 'N'.repeat(CAP + 10);
+    const checkName = async (id: string, scope: ScopeRef, name: string): Promise<BulkImportReport> => {
+      const cell: ProductImportCell = { scope, field: 'name', op: { op: 'set', value: name }, column: 'name' };
+      return asImport(async () => imports.importProducts([{ sku: await skuOf(id), cells: [cell] }], { dryRun: true }));
+    };
+
+    it.each([
+      ['at Global', () => GLOBAL],
+      ['at Channel × language', atLocale],
+    ])('reports the row error the import reports, column included, writing nothing (%s)', async (_label, scopeOf) => {
+      const id = await fx.product({ channels: [channel], name: 'Dry-run target' });
+      const before = await stateAt(id, scopeOf());
+
+      const checked = await checkName(id, scopeOf(), NAME_130);
+      expectRowRefused(checked);
+      expect(checked.errors[0]!.details![0]!.column).toBe('name');
+      expect(await stateAt(id, scopeOf())).toEqual(before);
+
+      const imported = await importName(id, scopeOf(), NAME_130);
+      expect(checked.errors).toEqual(imported.errors);
+    });
+
+    it('does not refuse an unchanged re-import of a name stored before the rule (D-300.11, FR-114)', async () => {
+      const id = await fx.product({ channels: [channel], name: 'Before the rule' });
+      await setActive(h, FIXTURE, false);
+      try {
+        expect(await importName(id, GLOBAL, NAME_130)).toMatchObject({ imported: 1, errors: [] });
+      } finally {
+        await setActive(h, FIXTURE, true);
+      }
+      const checked = await checkName(id, GLOBAL, NAME_130);
+      expect(checked.errors).toEqual([]);
+    });
+
+    it('refuses nothing while the fixture is off', async () => {
+      const id = await fx.product({ channels: [channel], name: 'Dry-run fixture off' });
+      await setActive(h, FIXTURE, false);
+      try {
+        const checked = await checkName(id, GLOBAL, NAME_130);
+        expect(checked).toMatchObject({ imported: 1, errors: [] });
+      } finally {
+        await setActive(h, FIXTURE, true);
+      }
+    });
+  });
+
   it('holds the rule on neither action while the fixture is off', async () => {
     const id = await fx.product({ channels: [channel] });
     await setActive(h, FIXTURE, false);

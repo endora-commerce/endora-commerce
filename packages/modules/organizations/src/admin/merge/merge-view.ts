@@ -2,6 +2,7 @@ import {
   ORGANIZATION_MERGE_PHASES,
   RECORD_MERGE_HOST_STRUCTURE_KEY,
   type OrganizationMergePreview,
+  type RecordMergeChoice,
   type RecordMergeStep,
   type RecordMergeRecord,
 } from '@endora-commerce/contracts';
@@ -115,6 +116,24 @@ export function participantLabel(t: Translate, moduleId: string, key: string): s
 /** May the operator start? Only a preview with no refusal. */
 export function canStart(preview: OrganizationMergePreview | null): boolean {
   return preview !== null && preview.refusals.length === 0;
+}
+
+/**
+ * Is an offered field locked to the survivor's value? Only when the preview
+ * said the administrator may not change it (`specs/193-admin-form-extensions/`
+ * T107): a field it did not judge stays a choice, and the start answers.
+ */
+export function isLockedField(field: OrganizationMergePreview['fields'][number]): boolean {
+  return field.writable === false;
+}
+
+/**
+ * The choices the review step opens with: each field's default, except a
+ * locked field, which keeps the survivor's value whatever its default — so a
+ * start never takes a value the admin may not write (T107).
+ */
+export function initialFieldChoices(preview: OrganizationMergePreview): Record<string, RecordMergeChoice> {
+  return Object.fromEntries(preview.fields.map((field) => [field.code, isLockedField(field) ? 'survivor' : field.default]));
 }
 
 /** The modules the start waits for (`RECORD_MERGE_PARTICIPATION_INCOMPLETE`), from the preview. */
