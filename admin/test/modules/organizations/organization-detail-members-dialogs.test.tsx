@@ -683,6 +683,37 @@ describe('OrganizationDetail — one Members section (SALES-14)', () => {
       expect(patchSpy.mock.calls[0]?.[1]).toMatchObject({ firstName: '' });
     });
 
+    it('judges each served requiredWhen contribution on its own: keeps one over its keys, skips one reading any other (#2129)', async () => {
+      // `phone` is no field of this dialog, and `phone isEmpty` would hold: only that contribution is the server's.
+      const outside = { field: 'phone', op: 'isEmpty' } as const;
+      const kept: EffectiveFieldRule = {
+        key: 'firstName',
+        requiredWhenConditions: [outside, { field: 'lastName', op: 'isNotEmpty' }],
+        requiredWhen: { any: [outside, { field: 'lastName', op: 'isNotEmpty' }] },
+        overriddenBy: [],
+      };
+      const view = renderDetail(MANAGE, org(), [kept]);
+      let dialog = await openEdit('bea@acme.test');
+      fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: '' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+      await waitFor(() => expect(field(dialog, 'organizations.detail.firstName')).toHaveAccessibleDescription(lifecycle('fieldRules.required')));
+      expect(patchSpy).not.toHaveBeenCalled();
+      view.unmount();
+
+      const skipped: EffectiveFieldRule = {
+        key: 'firstName',
+        requiredWhenConditions: [outside, { field: 'lastName', op: 'isEmpty' }],
+        requiredWhen: { any: [outside, { field: 'lastName', op: 'isEmpty' }] },
+        overriddenBy: [],
+      };
+      renderDetail(MANAGE, org(), [skipped]);
+      dialog = await openEdit('bea@acme.test');
+      fireEvent.change(field(dialog, 'organizations.detail.firstName'), { target: { value: '' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: core('organizations.detail.save') }));
+      await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+      expect(patchSpy.mock.calls[0]?.[1]).toMatchObject({ firstName: '' });
+    });
+
     it('behaves as before when the server serves no rule for the set', async () => {
       renderDetail(MANAGE, org(), []);
       const dialog = await openEdit('bea@acme.test');

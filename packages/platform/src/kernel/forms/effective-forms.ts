@@ -1,4 +1,5 @@
 import {
+  FieldConditionSchema,
   SLOT_OPERATOR_KINDS,
   applyFieldMoves,
   type FormLayoutMove,
@@ -69,6 +70,7 @@ function rowInForce(
 
 function effectiveValidation(set: SealedFieldSet, key: string, isPresent: (moduleId: string) => boolean): {
   validation?: EffectiveValidation;
+  requiredWhenConditions?: readonly FieldCondition[];
   requiredWhen?: FieldCondition;
   writePermission?: string;
 } {
@@ -96,13 +98,30 @@ function effectiveValidation(set: SealedFieldSet, key: string, isPresent: (modul
   // One contributor's message key is that contributor's sentence for its own rule.
   const keys = new Set(contributions.flatMap((c) => (c.validation?.messageKey === undefined ? [] : [c.validation.messageKey])));
   if (keys.size === 1 && contributions.filter((c) => c.validation !== undefined).length === 1) validation.messageKey = [...keys][0]!;
+  // Every present contribution's `requiredWhen`, each as declared and in
+  // module order (issue #2129, D-300.94): the check holds each on its own
+  // changed fields, and so must the client.
   const conditions = contributions.flatMap((c) => (c.requiredWhen === undefined ? [] : [c.requiredWhen]));
   const writePermission = set.ownerWritePermissions.get(key) ?? contributions.find((c) => c.writePermission !== undefined)?.writePermission;
+  const combined = combinedRequiredWhen(conditions);
   return {
     ...(Object.keys(validation).length > 0 ? { validation } : {}),
-    ...(conditions.length === 0 ? {} : { requiredWhen: conditions.length === 1 ? conditions[0]! : { any: conditions } }),
+    ...(conditions.length === 0 ? {} : { requiredWhenConditions: conditions }),
+    ...(combined === undefined ? {} : { requiredWhen: combined }),
     ...(writePermission === undefined ? {} : { writePermission }),
   };
+}
+
+/**
+ * The deprecated combined `requiredWhen`: one contribution as declared,
+ * several as `{ any: [...] }` — left out when wrapping them, which adds a level
+ * and sums their leaves, would break the condition caps the response holds it to.
+ */
+function combinedRequiredWhen(conditions: readonly FieldCondition[]): FieldCondition | undefined {
+  if (conditions.length === 0) return undefined;
+  if (conditions.length === 1) return conditions[0]!;
+  const combined: FieldCondition = { any: conditions };
+  return FieldConditionSchema.safeParse(combined).success ? combined : undefined;
 }
 
 function text(sealed: SealedOverride | undefined, property: 'labelKey' | 'helpKey' | 'placeholderKey'): EffectiveText | undefined {
@@ -369,7 +388,7 @@ function fieldSetRules(sealed: SealedForms, isPresent: (moduleId: string) => boo
     const fields: EffectiveFieldRule[] = [];
     for (const key of keys) {
       const rule = effectiveValidation(set, key, isPresent);
-      if (rule.validation === undefined && rule.requiredWhen === undefined && rule.writePermission === undefined) continue;
+      if (rule.validation === undefined && rule.requiredWhenConditions === undefined && rule.writePermission === undefined) continue;
       const by = new Map<string, { origin: SealedOverride['origin']; kinds: Set<FieldOverrideKind> }>();
       for (const sealedOverride of present.filter((s) => s.fieldKey === key)) {
         const kinds = sealedOverride.kinds.filter((kind) => SERVER_KINDS.has(kind));

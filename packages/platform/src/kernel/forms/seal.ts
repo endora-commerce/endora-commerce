@@ -1,5 +1,4 @@
 import {
-  FieldConditionSchema,
   PLATFORM_INPUT_CONTROLS,
   SERVER_ENFORCED_OVERRIDES,
   fieldOverrideKinds,
@@ -1213,21 +1212,10 @@ export function sealForms(input: FormSealInput): SealedForms {
       if (merged.length > 0) validations.set(sealed.fieldKey, merged);
     }
 
-    // Several modules' `requiredWhen` on one field are served as one
-    // `{ any: [...] }` (the field is required when any holds), and the
-    // response holds a condition to the caps — so a combination over them is
-    // refused here rather than failing every admin's effective forms.
-    for (const [fieldKey, contributions] of rules) {
-      const conditions = contributions.flatMap((c) => (c.requiredWhen === undefined ? [] : [c.requiredWhen]));
-      if (conditions.length > 1 && !FieldConditionSchema.safeParse({ any: conditions }).success) {
-        throw new FormCompositionError(
-          'override-conflict',
-          { moduleId: contributions.map((c) => c.moduleId).join(', '), fieldSet: set.id, field: fieldKey },
-          'the modules\u2019 requiredWhen conditions together exceed the condition caps (depth 4, 16 leaves)',
-          'Simplify the conditions, or let one module state the requirement.',
-        );
-      }
-    }
+    // Several modules' `requiredWhen` on one field are served one per
+    // contribution (`requiredWhenConditions`, D-300.94), each within the caps
+    // on its own; the deprecated combined key is left out when it would not
+    // fit, so contributions that only fit apart are not refused here.
 
     for (const [fieldKey, contributions] of validations) {
       const field = resolve(fieldKey)!.field;

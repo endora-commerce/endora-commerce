@@ -521,11 +521,9 @@ describe('sealForms — overrides (193 T019, field-overrides.md §3)', () => {
     );
   });
 
-  it('override-conflict: two modules\u2019 requiredWhen that together exceed the condition caps', () => {
+  it('admits two modules\u2019 requiredWhen that only fit the condition caps apart (#2129, D-300.94)', () => {
     const deep = { not: { all: [{ any: [{ field: 'kind', op: 'isEmpty' as const }] }] } };
-    expect(refuse(override('acme', { target: 'widget.code', requiredWhen: deep }), override('acme_two', { target: 'widget.code', requiredWhen: deep })).code).toBe(
-      'override-conflict',
-    );
+    expect(() => sealForms(input({ formOverrides: [override('acme', { target: 'widget.code', requiredWhen: deep }), override('acme_two', { target: 'widget.code', requiredWhen: deep })] }))).not.toThrow();
     expect(() =>
       sealForms(
         input({
