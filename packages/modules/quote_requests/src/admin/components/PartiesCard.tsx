@@ -30,6 +30,10 @@ export interface PartiesCardQuote {
   parties: QuoteRequestParties;
   /** The branch's VAT status line, when the detail resolved the Organization. */
   vatLine?: ReactNode;
+  /** The branch's legal name, shown when it differs from its name (checkpoint B CR-3). */
+  legalName?: string | null | undefined;
+  /** The branch is a personal Organization: said as "individual customer" (checkpoint B CR-3). */
+  isPersonal?: boolean | undefined;
 }
 
 function Lines({ children }: { children: ReactNode }): ReactNode {
@@ -44,6 +48,7 @@ export function PartiesCard(props: {
   onSavedMessage?: (message: string) => void;
 }): ReactNode {
   const t = useTranslation('quote_requests');
+  const tCore = useTranslation('core');
   const { quote } = props;
   const { branch, payer, contact } = quote.parties;
   const [open, setOpen] = useState(false);
@@ -93,6 +98,8 @@ export function PartiesCard(props: {
                 </Badge>
               ) : null}
             </p>
+            {quote.legalName && quote.legalName !== branch.name ? <p className="text-muted-foreground">{quote.legalName}</p> : null}
+            {quote.isPersonal ? <p className="text-muted-foreground">{tCore('rfq.detail.org.individualCustomer')}</p> : null}
             {branch.taxId ? <p className="text-muted-foreground">{t('parties.taxIdValue', { taxId: branch.taxId })}</p> : null}
             {branchAddress !== null ? <p className="text-muted-foreground">{branchAddress}</p> : null}
             {quote.vatLine ?? null}

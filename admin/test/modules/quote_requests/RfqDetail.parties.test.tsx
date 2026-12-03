@@ -141,6 +141,49 @@ describe('the parties on the detail', () => {
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['mailto:anna@example.test']);
   });
 
+  // Checkpoint B CR-3: the card keeps what the Organization block showed before it.
+  it('shows the branch legal name when it differs, and says a personal Organization is an individual customer', () => {
+    renderWithI18n(
+      <PartiesCard
+        quote={{
+          id: RFQ_ID,
+          version: 4,
+          status: 'Created from admin' as never,
+          salesChannelId: ID(90),
+          sharedWithCustomer: false,
+          parties: parties(),
+          legalName: 'Branch North Sp. z o.o.',
+          isPersonal: true,
+        }}
+        onChanged={async () => undefined}
+      />,
+      { quote_requests: QUOTE_EN, core: { 'rfq.detail.org.individualCustomer': 'Individual customer' } },
+    );
+    expect(screen.getByText('Branch North Sp. z o.o.')).toBeTruthy();
+    expect(screen.getByText('Individual customer')).toBeTruthy();
+  });
+
+  it('does not repeat a legal name equal to the branch name, nor call a company an individual', () => {
+    renderWithI18n(
+      <PartiesCard
+        quote={{
+          id: RFQ_ID,
+          version: 4,
+          status: 'Created from admin' as never,
+          salesChannelId: ID(90),
+          sharedWithCustomer: false,
+          parties: parties(),
+          legalName: 'Branch North',
+          isPersonal: false,
+        }}
+        onChanged={async () => undefined}
+      />,
+      { quote_requests: QUOTE_EN, core: { 'rfq.detail.org.individualCustomer': 'Individual customer' } },
+    );
+    expect(screen.getAllByText('Branch North')).toHaveLength(1);
+    expect(screen.queryByText('Individual customer')).toBeNull();
+  });
+
   it('shows the payer once, with the branch, when they are the same Organization (FR-002)', () => {
     renderCard({
       parties: parties({

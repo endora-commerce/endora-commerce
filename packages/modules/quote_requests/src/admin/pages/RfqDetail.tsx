@@ -934,6 +934,8 @@ export function RfqDetail(): ReactNode {
                       salesChannelId: rfq.salesChannelId,
                       sharedWithCustomer: rfq.sharedWithCustomer,
                       parties: rfq.parties,
+                      legalName: rfq.organization?.legalName ?? null,
+                      isPersonal: rfq.organization?.isPersonal ?? false,
                       vatLine: rfq.organization ? (
                         <p className="text-muted-foreground">
                           {t('rfq.detail.org.vat')}: {t(`rfq.detail.vatStatus.${rfq.organization.vatStatus}`)}
