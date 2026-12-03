@@ -1412,6 +1412,17 @@ XV and D-300.3 already say.
   may not make. That needs the preview to carry each offered field's effective `writePermission`,
   which is a new read on the sealed registry. It is recorded as a follow-up issue. The server
   refusal above is the control, because a screen is never access control.
+  - *Amendment (issue #2169, architect ruling, no ruling number).* T107 (#2094) locks the offered
+    fields, but the e-mail union is never a choice, so it cannot be locked. The preview carries
+    an additive, optional `orderConfirmationEmails: { writable, permission? }` beside `fields`.
+    The admin route sends it only when the union is in `survivor.changed`, answered by
+    `forbiddenFields` on the key `orderConfirmationEmails`, with `permission` only when
+    `writable` is `false`; absent means not judged. When it is `false`, the screen shows the
+    read-only combined row before the start, as a notice: Next and Merge stay enabled, and the
+    start's `403` stays the control. Two shapes were rejected. A row in `fields` would present a
+    non-choice as an offered field, and its code in `fieldChoices` would be refused `400` by the
+    start body's closed enum. A refusal in `refusals` would make the preview's refusals depend on
+    the actor, where they now describe the pair, and would disable Next.
 
 **Rationale.** The values a merge copies are already stored, but the survivor's field changes, and
 the operator chooses the change. That is an operator write, held like any other (D-300.11). Holding

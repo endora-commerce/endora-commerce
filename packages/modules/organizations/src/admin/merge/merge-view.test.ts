@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrganizationMergePreview, RecordMergeStep } from '@endora-commerce/contracts';
 import {
   canStart,
+  emailUnionNotice,
   fieldValueText,
   incompleteModules,
   initialFieldChoices,
@@ -277,5 +278,15 @@ describe('the locked fields (193 T107)', () => {
 
   it('opens a locked field on the survivor’s value whatever its default, every other on its default', () => {
     expect(initialFieldChoices(preview({ fields }))).toEqual({ vatStatus: 'survivor', taxId: 'loser', name: 'survivor' });
+  });
+});
+
+describe('emailUnionNotice (#2169)', () => {
+  it('says the combined e-mails need a permission only when the preview judged them not writable', () => {
+    expect(emailUnionNotice(preview({ orderConfirmationEmails: { writable: false, permission: 'acme:recipients' } }))).toEqual({ permission: 'acme:recipients' });
+    expect(emailUnionNotice(preview({ orderConfirmationEmails: { writable: false } }))).toEqual({ permission: null });
+    expect(emailUnionNotice(preview({ orderConfirmationEmails: { writable: true } }))).toBeNull();
+    // Absent: not judged; the start answers, as before.
+    expect(emailUnionNotice(preview())).toBeNull();
   });
 });

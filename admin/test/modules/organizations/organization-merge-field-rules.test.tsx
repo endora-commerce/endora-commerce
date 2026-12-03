@@ -310,3 +310,49 @@ describe('a field the admin may not change, locked up front (193 T107, #2094)', 
     expect(screen.queryByText(EN['merge.flow.fieldRefused.forbidden']!)).toBeNull();
   });
 });
+
+describe('combined e-mails the admin may not change, said up front (#2169)', () => {
+  it('shows the read-only combined row before the start, naming the permission, and leaves Next and Merge enabled', async () => {
+    postSpy.mockResolvedValueOnce({ data: preview({ orderConfirmationEmails: { writable: false, permission: 'acme:recipients' } }) });
+    postSpy.mockRejectedValueOnce(
+      refused('FIELD_WRITE_FORBIDDEN', [{ path: 'orderConfirmationEmails', permission: 'acme:recipients', reason: 'missing-permission', message: 'Forbidden.' }]),
+    );
+    const user = userEvent.setup();
+    const { container } = renderFlow();
+    await pickDuplicate(user);
+
+    const union = await screen.findByRole('group', { name: EN['merge.flow.union.label']! });
+    expect(within(union).queryByRole('radio')).toBeNull();
+    expect(within(union).getByText(EN['merge.flow.union.needsPermission']!.replace('{permission}', 'Change order recipients'))).toBeInTheDocument();
+    // Not a refusal yet: nothing was started, so no refusal summary.
+    expect(screen.queryByText(EN['merge.flow.fieldRefused.title']!)).toBeNull();
+    expect(screen.getByText(EN['merge.flow.union.notHere']!)).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+
+    // The start stays the control: Next and Merge are enabled, and its 403 lands on the same row.
+    const next = screen.getByRole('button', { name: EN['merge.flow.next']! });
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    await user.click(screen.getByRole('checkbox', { name: EN['merge.flow.acknowledge']! }));
+    const start = screen.getByRole('button', { name: EN['merge.flow.start']! });
+    expect(start).toBeEnabled();
+    await user.click(start);
+    expect(await screen.findByText(EN['merge.flow.fieldRefused.title']!)).toBeInTheDocument();
+    const refusedRow = screen.getByRole('group', { name: EN['merge.flow.union.label']! });
+    expect(within(refusedRow).getByText(EN['merge.flow.fieldRefused.forbidden']!)).toBeInTheDocument();
+    expect(screen.getAllByRole('group', { name: EN['merge.flow.union.label']! })).toHaveLength(1);
+  });
+
+  it('shows no combined row when the preview judged them writable or did not judge them', async () => {
+    for (const orderConfirmationEmails of [{ writable: true }, undefined]) {
+      postSpy.mockResolvedValueOnce({ data: preview(orderConfirmationEmails === undefined ? {} : { orderConfirmationEmails }) });
+      const user = userEvent.setup();
+      const { unmount } = renderFlow();
+      await pickDuplicate(user);
+      await screen.findByRole('radiogroup', { name: EN['merge.field.legalName']! });
+      expect(screen.queryByRole('group', { name: EN['merge.flow.union.label']! })).toBeNull();
+      expect(screen.queryByText(EN['merge.flow.union.notHere']!)).toBeNull();
+      unmount();
+    }
+  });
+});
