@@ -337,6 +337,37 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(container.textContent).not.toMatch(/target_missing|value_type_mismatch|audience_mismatch|value_invalid/);
   });
 
+  it('lists each party a parties entry changed, before and after, as text (194 T047)', async () => {
+    const A = '00000000-0000-4000-8000-0000000000e1';
+    const B = '00000000-0000-4000-8000-0000000000e2';
+    answerHistory({
+      truncated: false,
+      entries: [
+        entry('parties_changed', REP, {
+          parties: [
+            { party: 'contact', before: { id: A, name: XSS }, after: { id: B, name: 'Piotr Lis' } },
+            { party: 'branch', before: { id: A, name: null }, after: { id: B, name: 'Branch North' } },
+          ],
+        }),
+        entry('parties_filled', SYSTEM, { parties: [{ party: 'payer', before: null, after: { id: B, name: 'Head Office SA' } }] }),
+      ],
+    });
+    const { container } = renderHistory(language);
+    await screen.findByText(tr(language, 'entry.parties_filled'));
+    const change = (party: string, before: string, after: string): string =>
+      trModule(language, 'history.partyChange', { party: trModule(language, `history.party.${party}`), before, after });
+    for (const text of [
+      change('contact', XSS, 'Piotr Lis'),
+      change('branch', trModule(language, 'history.partyUnnamed'), 'Branch North'),
+      change('payer', trModule(language, 'history.partyNone'), 'Head Office SA'),
+    ]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    // A name is text, never markup; no party reaches the operator as its token or id.
+    expect(container.querySelector('img, script')).toBeNull();
+    expect(container.textContent).not.toContain(A);
+  });
+
   it('names a skipped field by the label stored with the skip, in the reader\'s language (162, V3, T067)', async () => {
     const longLabel = `L${'y'.repeat(70)}`;
     answerHistory({

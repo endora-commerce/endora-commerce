@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import {
   BlockRenderEnvironmentProvider,
   DocumentSampleProvider,
@@ -54,6 +54,19 @@ function draw(
     { language: options.admin },
   ).container;
 }
+
+describe('the parties canvas draws the payer (194 T047)', () => {
+  it('draws the payer before the buyer, and leaves it out when showPayer is off', async () => {
+    const shown = draw('quote_requests.QuoteParties', {}, { tree: 'en-US', admin: 'en' });
+    expect(within(shown).getByText('Payer')).toBeTruthy();
+    expect(within(shown).getByText('Example Holding S.A.')).toBeTruthy();
+    expect(within(shown).getByText('Tax ID: PL9876543210')).toBeTruthy();
+    const text = shown.textContent ?? '';
+    expect(text.indexOf('Example Holding S.A.')).toBeLessThan(text.indexOf('Example Industries'));
+    const hidden = draw('quote_requests.QuoteParties', { showPayer: 'false' }, { tree: 'en-US', admin: 'en' });
+    expect(within(hidden).queryByText('Example Holding S.A.')).toBeNull();
+  });
+});
 
 describe('quote canvas labels follow the edited tree (issue #902)', () => {
   beforeEach(() => {

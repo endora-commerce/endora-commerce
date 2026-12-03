@@ -152,6 +152,7 @@
   "documentBlocks.parties.taxId": "Tax ID:",
   "documentBlocks.parties.customer": "Contact",
   "documentBlocks.parties.salesRep": "Your sales representative",
+  "documentBlocks.parties.payer": "Payer",
   "documentBlocks.notes.label": "Notes",
   "documentBlocks.details.heading": "Details",
   "lineGroups.addGroup": "Add group",
@@ -377,5 +378,11 @@
   "list.filter.contact": "Contact",
   "list.filter.currency": "Currency",
   "list.filter.currencyHint": "Three-letter code, for example EUR.",
-  "list.filter.currencyInvalid": "Enter a three-letter currency code, for example EUR."
+  "list.filter.currencyInvalid": "Enter a three-letter currency code, for example EUR.",
+  "history.party.contact": "Contact",
+  "history.party.branch": "Branch",
+  "history.party.payer": "Payer",
+  "history.partyChange": "{party}: {before} → {after}",
+  "history.partyNone": "not set",
+  "history.partyUnnamed": "no longer named"
 }

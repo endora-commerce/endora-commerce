@@ -794,9 +794,9 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
   An out-of-scope payer is shown as text, with no link to its card (PQ-3).
 - [x] T046 [P] [PB] `RfqList.tsx`: payer, branch, contact and currency columns and filters,
   saved views (R3-R8), no cross-currency totals.
-- [ ] T047 [P] [PB] `RfqHistory.tsx` labels for the two events, and
+- [x] T047 [P] [PB] `RfqHistory.tsx` labels for the two events, and
   `QR/src/admin/document-blocks/QuoteParties.ts` canvas props.
-- [ ] T048 [PB] UI keys in `QR/i18n/{en,pl}.json` (UI keys only), then `check:language`.
+- [x] T048 [PB] UI keys in `QR/i18n/{en,pl}.json` (UI keys only), then `check:language`.
 
 **Verification**: `pnpm --filter admin exec vitest run test/modules/quote_requests`;
 `pnpm --filter admin run typecheck`; lint.

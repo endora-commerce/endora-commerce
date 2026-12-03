@@ -268,6 +268,12 @@ function DeliveryList({ deliveries, f }: { deliveries: readonly QuoteRequestDeli
   );
 }
 
+/** A party as a history line names it: its name, else "not set" for none, else "unnamed". */
+function partyName(q: T, ref: { id: string; name: string | null } | null): string {
+  if (ref === null) return q('history.partyNone');
+  return ref.name !== null && ref.name.trim() !== '' ? ref.name : q('history.partyUnnamed');
+}
+
 function shownKey(key: string): string {
   return key.length > SHOWN_KEY_LIMIT ? `${key.slice(0, SHOWN_KEY_LIMIT)}…` : key;
 }
@@ -331,6 +337,21 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
             <p className="whitespace-pre-wrap break-words">{t('pdfSent.message', { message: entry.delivery.message })}</p>
           ) : null}
         </div>
+      ) : null}
+      {entry.parties !== undefined && entry.parties.length > 0 ? (
+        // `specs/194-quote-request-parties/` T047 — each party the entry changed, before and after.
+        // Names are text nodes; a party without a name (deleted, never known) reads as such.
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">
+          {entry.parties.map((change) => (
+            <li key={change.party} className="break-words">
+              {q('history.partyChange', {
+                party: q(`history.party.${change.party}`),
+                before: partyName(q, change.before),
+                after: partyName(q, change.after),
+              })}
+            </li>
+          ))}
+        </ul>
       ) : null}
       {entry.changes !== null ? (
         entry.changes.length === 0 ? (

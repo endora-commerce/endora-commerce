@@ -152,6 +152,7 @@
   "documentBlocks.parties.taxId": "NIP:",
   "documentBlocks.parties.customer": "Osoba kontaktowa",
   "documentBlocks.parties.salesRep": "Twój opiekun handlowy",
+  "documentBlocks.parties.payer": "Płatnik",
   "documentBlocks.notes.label": "Uwagi",
   "documentBlocks.details.heading": "Szczegóły",
   "lineGroups.addGroup": "Dodaj grupę",
@@ -385,5 +386,11 @@
   "list.filter.contact": "Osoba kontaktowa",
   "list.filter.currency": "Waluta",
   "list.filter.currencyHint": "Trzyliterowy kod, na przykład EUR.",
-  "list.filter.currencyInvalid": "Wpisz trzyliterowy kod waluty, na przykład EUR."
+  "list.filter.currencyInvalid": "Wpisz trzyliterowy kod waluty, na przykład EUR.",
+  "history.party.contact": "Osoba kontaktowa",
+  "history.party.branch": "Oddział",
+  "history.party.payer": "Płatnik",
+  "history.partyChange": "{party}: {before} → {after}",
+  "history.partyNone": "nie ustawiono",
+  "history.partyUnnamed": "bez nazwy"
 }
