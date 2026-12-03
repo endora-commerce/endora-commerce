@@ -173,7 +173,7 @@ The owner answered this specification's three questions and one cross-specificat
   The erasure set is the sealed form registry's, never a hand-kept list, so the composer seals the
   form registry before this one (`contracts/command-middleware-api.md` §4 step 1a, FR-063). Ships in
   0.114.0 as the fix of a released defect.
-- **D-296.12: an erasure carries its grant** *(owner ruling, issue #2171; research R-23)*. D-296.11
+- **D-296.12: an erasure carries its grant** *(owner ruling of 2026-12-03, issue #2171; research R-23)*. D-296.11
   decided "this is an erasure" from `command.action` alone, so code in any installed module could
   name a Command after a declared erasure and run any write, with its children, past a
   deployment's `'*'` admit. The owner ruled for the issue's option 1:
@@ -194,6 +194,12 @@ The owner answered this specification's three questions and one cross-specificat
 
   `forms.entries.erase_for_account` and `return_case.erase_personal_data` are not declared through a
   field set and stay ordinary Commands until D-296.13. Ships in 0.114.0.
+
+  The ruling as recorded: "D-296.12 (owner, 2026-12-03): a declared erasure is bound to the module
+  that declared it through an ErasureGrant the kernel mints at composition and delivers only by
+  `ctx.erasureGrant(action)`. The Command Bus refuses a declared erasure without its grant, or with
+  any other grant, `500 COMMAND_ERASURE_UNBOUND`, before admission. Only a bound erasure, and the
+  Commands it runs as children, pass a catch-all or prefix `admit` (D-296.11). Ships in 0.114.0."
 
 ## User Scenarios & Testing *(mandatory)*
 
