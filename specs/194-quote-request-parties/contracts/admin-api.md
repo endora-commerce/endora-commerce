@@ -225,6 +225,9 @@ Saved views store them (`quote-request-list-saved-view`). The summary gains
 - **Naming the channel on the storefront**: the storefront's `?error=` carries a code, never a name
   (issue #745). The customer detail reply (`GET /api/v1/quote-requests/:id`) carries
   `salesChannelName`, the same name the refusal gives (`null` for no channel or an unnamed one).
+  Both name the channel in the language the reply is answered in (`request.responseLanguage()`),
+  else in the channel's default language (checkpoint B CR-6). A channel read that fails on the
+  detail is logged and served as `null`; the quote still reads (checkpoint B S-should-1).
   The quote page reads the name from there for `RFQ_CHANNEL_MISMATCH`. The customer reply still
   carries no `salesChannelId`.
 - **Basket owner Organization**: P2 = A: `rfq.organizationId`, so the basket and the order

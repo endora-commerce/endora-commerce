@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, pickLocalized } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 
 /**
@@ -31,15 +31,29 @@ export function conversionStorefrontOrigin(raw: string | null, options: { allowH
 
 /**
  * FR-024 — the name the buyer is given for the quote's store, by the refusal below and by the
- * buyer's quote detail (`salesChannelName`): its name in the channel's default language, else its
- * first one. No channel, or no or a blank name, is `null` — the D3 `unnamed` case.
+ * buyer's quote detail (`salesChannelName`). Channel names are per language (checkpoint B CR-6):
+ * the name in `language` — the one the reply and its refusal sentence are answered in,
+ * `request.responseLanguage()` — by exact tag or primary language; else in the channel's default
+ * language; else its first one. Blank names are skipped. No channel, or no non-blank name, is
+ * `null` — the D3 `unnamed` case.
  */
 export function quoteChannelName(
   channel: { name: Record<string, string>; defaultLanguage: string } | null | undefined,
+  language?: string | null,
 ): string | null {
   if (!channel) return null;
-  const name = channel.name[channel.defaultLanguage] ?? Object.values(channel.name)[0] ?? null;
-  return name?.trim() ? name : null;
+  const names = Object.fromEntries(Object.entries(channel.name).filter(([, value]) => value.trim() !== ''));
+  const name = pickLocalized(names, language && hasLanguage(names, language) ? language : channel.defaultLanguage);
+  return name.trim() ? name : null;
+}
+
+/** Whether `names` holds `language`, by exact tag or primary language (as `pickLocalized` matches). */
+function hasLanguage(names: Readonly<Record<string, string>>, language: string): boolean {
+  const primary = language.split('-', 1)[0]!.toLowerCase();
+  return Object.keys(names).some((key) => {
+    const lowered = key.toLowerCase();
+    return key === language || lowered === primary || lowered.startsWith(`${primary}-`);
+  });
 }
 
 /**

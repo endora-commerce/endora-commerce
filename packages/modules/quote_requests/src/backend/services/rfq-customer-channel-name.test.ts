@@ -49,6 +49,11 @@ describe('getForCustomer — the quote store\'s name (194 FR-024)', () => {
     expect(getById).toHaveBeenCalledWith(CHANNEL);
   });
 
+  it('names it in the language the reply is answered in (checkpoint B CR-6)', async () => {
+    const { service } = rig(CHANNEL, { code: 'eu', name: { en: 'EU store', pl: 'Sklep UE' }, defaultLanguage: 'en' });
+    expect((await service.getForCustomer(RFQ, CTX, { language: 'pl' })).salesChannelName).toBe('Sklep UE');
+  });
+
   it('is null for a channel with no name, or one that no longer reads', async () => {
     expect((await rig(CHANNEL, { code: 'eu', name: { en: ' ' }, defaultLanguage: 'en' }).service.getForCustomer(RFQ, CTX)).salesChannelName).toBeNull();
     expect((await rig(CHANNEL, null).service.getForCustomer(RFQ, CTX)).salesChannelName).toBeNull();

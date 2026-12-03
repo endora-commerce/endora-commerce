@@ -76,6 +76,19 @@ describe('quoteChannelName (194 FR-024)', () => {
     expect(quoteChannelName({ name: { en: 'EU store' }, defaultLanguage: 'pl' })).toBe('EU store');
   });
 
+  // Checkpoint B CR-6: channel names are per language, so the buyer reads the name in the
+  // language the reply and its refusal sentence are answered in, falling back to the channel's
+  // default language (never to English first).
+  it('names the store in the request language, by exact tag or primary language, else the default', () => {
+    const channel = { name: { en: 'EU store', pl: 'Sklep UE' }, defaultLanguage: 'en' };
+    expect(quoteChannelName(channel, 'pl')).toBe('Sklep UE');
+    expect(quoteChannelName(channel, 'pl-PL')).toBe('Sklep UE');
+    expect(quoteChannelName({ name: { en: 'EU store', 'pl-PL': 'Sklep UE' }, defaultLanguage: 'en' }, 'pl')).toBe('Sklep UE');
+    expect(quoteChannelName({ name: { en: 'EU store', pl: 'Sklep UE' }, defaultLanguage: 'pl' }, 'de')).toBe('Sklep UE');
+    expect(quoteChannelName({ name: { en: 'EU store', pl: '  ' }, defaultLanguage: 'en' }, 'pl')).toBe('EU store');
+    expect(quoteChannelName(channel, null)).toBe('EU store');
+  });
+
   it('is null for no channel, no name or a blank one', () => {
     expect(quoteChannelName(null)).toBeNull();
     expect(quoteChannelName({ name: {}, defaultLanguage: 'en' })).toBeNull();

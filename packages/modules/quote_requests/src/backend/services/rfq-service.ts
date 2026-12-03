@@ -570,7 +570,11 @@ export class RfqService {
     });
   }
 
-  async getForCustomer(rfqId: string, ctx: CustomerContext): Promise<RfqDto> {
+  /**
+   * `options.language` — the language the reply is answered in (`request.responseLanguage()`): the
+   * quote store's name is given in it (194 CR-6). Absent: the channel's default language.
+   */
+  async getForCustomer(rfqId: string, ctx: CustomerContext, options: { language?: string } = {}): Promise<RfqDto> {
     // command-coverage-ignore: read-tracking side effect — advances
     // last_customer_seen_revision_number on view, not an audited domain mutation.
     const em = this.deps.emFactory();
@@ -583,7 +587,7 @@ export class RfqService {
     const dto = await this.serializeFull(em, rfq, /* includeFullActorIdentity */ false);
     // 194 FR-024 — the store the quote is ordered in, named as `409 RFQ_CHANNEL_MISMATCH` names
     // it, so the page can say which store a refused conversion needs (the URL carries only a code).
-    dto.salesChannelName = rfq.salesChannelId ? await this.#customerChannelName(rfq.id, rfq.salesChannelId) : null;
+    dto.salesChannelName = rfq.salesChannelId ? await this.#customerChannelName(rfq.id, rfq.salesChannelId, options.language) : null;
 
     // Side-effect on read: advance last_customer_seen so the next visit
     // reflects what the customer has now seen (FR-035 + US3).
@@ -1241,6 +1245,8 @@ export class RfqService {
     rfqId: string,
     ctx: CustomerContext,
     salesChannelId: string,
+    /** The language the refusal is answered in: `409 RFQ_CHANNEL_MISMATCH` names the store in it (194 CR-6). */
+    options: { language?: string } = {},
   ): Promise<{ cartId: string; checkoutUrl: string }> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
@@ -1263,7 +1269,7 @@ export class RfqService {
     // legacy quote recorded on no channel keeps the channel converted on. Refused before anything
     // is written when the buyer could not reach that channel's checkout.
     const basketChannelId = rfq.salesChannelId ?? salesChannelId;
-    const storefront = basketChannelId === salesChannelId ? '' : await this.#conversionStorefront(basketChannelId);
+    const storefront = basketChannelId === salesChannelId ? '' : await this.#conversionStorefront(basketChannelId, options.language);
     const seeded = await this.seedBasketFromApproved(em, rfq, {
       customerAccountId: ctx.customerAccountId,
       organizationId: ctx.organizationId,
@@ -1287,9 +1293,9 @@ export class RfqService {
    * sentence, so a channel read that fails does not fail the quote page (checkpoint B S-should-1):
    * the error is logged in full and the name is served as `null`, the D3 unnamed sentence.
    */
-  async #customerChannelName(quoteRequestId: string, salesChannelId: string): Promise<string | null> {
+  async #customerChannelName(quoteRequestId: string, salesChannelId: string, language: string | undefined): Promise<string | null> {
     try {
-      return quoteChannelName(await this.deps.conversionChannels.getById(salesChannelId));
+      return quoteChannelName(await this.deps.conversionChannels.getById(salesChannelId), language);
     } catch (err) {
       const context = { err, quoteRequestId, salesChannelId };
       const message = "quote_requests: the quote's sales channel could not be read for its name; served without one";
@@ -1304,12 +1310,12 @@ export class RfqService {
    * channel's own address, validated. None, or one that fails the check: `409 RFQ_CHANNEL_MISMATCH`
    * (D3: named, or the `unnamed` variant).
    */
-  async #conversionStorefront(salesChannelId: string): Promise<string> {
+  async #conversionStorefront(salesChannelId: string, language: string | undefined): Promise<string> {
     const origin = conversionStorefrontOrigin(await this.deps.conversionChannels.storefrontUrl(salesChannelId), {
       allowHttp: this.deps.conversionChannels.allowHttp,
     });
     if (origin !== null) return origin;
-    throw channelMismatchError(salesChannelId, quoteChannelName(await this.deps.conversionChannels.getById(salesChannelId)));
+    throw channelMismatchError(salesChannelId, quoteChannelName(await this.deps.conversionChannels.getById(salesChannelId), language));
   }
 
   /**
