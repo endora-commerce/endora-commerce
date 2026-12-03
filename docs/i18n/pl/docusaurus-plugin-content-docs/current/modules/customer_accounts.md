@@ -110,10 +110,7 @@ Po zatwierdzeniu zmiany roli ogłaszane jest też zdarzenie
 
 - `customerAccountCommandPort.create(input, options?)` tworzy konto we własnej
   transakcji — korzysta z tego bezpośrednie dodanie członka przez operatora
-  (zob. *Zapisy po stronie serwera* niżej). Organizacja osobista należy do
-  klienta, dla którego ją utworzono, więc `create` do niej jest odrzucane z
-  `422 ORGANIZATION_PERSONAL`, tokenem `assign_member`, zanim cokolwiek
-  zostanie zapisane;
+  (zob. *Zapisy po stronie serwera* niżej);
 - `customerAccountMemberCommandPort.prepareCreate(input)` haszuje hasło
   i zwraca obiekt budujący; `.command({ organizationId, organizationRoleId })`
   to polecenie, które wywołujący uruchamia jako polecenie **podrzędne** swojego
@@ -121,6 +118,14 @@ Po zatwierdzeniu zmiany roli ogłaszane jest też zdarzenie
   z zapisem wywołującego. Korzysta z tego samodzielna rejestracja w module
   `organizations`. Przygotuj je, zanim uruchomisz własne polecenie: haszowanie
   jest celowo wolne i nie może odbywać się wewnątrz transakcji.
+
+W obu przypadkach organizacja osobista należy do klienta, dla którego ją
+utworzono. Polecenie odrzuca konto w organizacji osobistej innego klienta z
+`422 ORGANIZATION_PERSONAL`, tokenem `assign_member`, zanim cokolwiek zapisze;
+uruchomione jako podrzędne wycofuje polecenie nadrzędne. Reguła jest czytana
+we własnej transakcji polecenia, więc organizacja osobista, którą Twoje
+polecenie założyło dla identyfikatora przygotowanego konta, przyjmuje to konto
+i żadne inne.
 
 Oba odrzucają adres, który jest już zarejestrowany, kodem **409
 `EMAIL_ALREADY_REGISTERED`** — ze wstępnego sprawdzenia i z unikalnego indeksu.
@@ -373,7 +378,7 @@ tam, gdzie był.
 `membershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization`
 i `CustomerAccountMemberWritePort.attachToOrganization` zastępuje
 `membershipPort.detachToPersonal`. `setOrganization` i `detachToPersonalOrganization` już delegują
-do Commandu. `attachToOrganization` nadal zapisuje bezpośrednio i, tak jak Command, odrzuca
+do Commandu. `attachToOrganization` nadal zapisuje bezpośrednio, we własnej transakcji, i, tak jak Command, odrzuca
 przypisanie konta do organizacji osobistej, która nie jest jego własną, z
 `422 ORGANIZATION_PERSONAL`, tokenem `assign_member`, zanim cokolwiek zostanie zapisane.
 `CustomerAccountOrganizationMoveInput.actorAdminUserId` jest ignorowane: aktorem jest aktor z
