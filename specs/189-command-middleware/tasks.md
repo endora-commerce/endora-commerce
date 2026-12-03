@@ -369,6 +369,41 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
   *Status: platform, test-kit and module tests green; the sweep-admission integration test was not
   run in the implementing environment (no PostgreSQL).*
 
+## Phase 13: erasures declared outside a field set (issue #2189, D-296.13, 0.114.0)
+
+Depends on T093 (the accessor and the grant seal it adds).
+
+- [x] T094 RED: `defineModuleManifest` refuses a duplicate in `erasureActions` and an action also in
+  `ruleCheckActions`, accepts a valid list (`contracts` `modules.test.ts`); the form seal joins the
+  manifest actions to the field-set erasures, admits an unclaimed namespace, and raises each R-24
+  refusal naming the module (`kernel/forms/seal.test.ts`). [FR-065] *(51b41f073, 2cdca8ab0)*
+- [x] T095 GREEN: `ModuleManifestSchema.erasureActions` and the `defineModuleManifest` checks;
+  `formDeclarationsFrom` carries the lists as `FormDeclarationsInput.erasureActions`, resolved
+  through `actionOwnership`, with `duplicate-erasure-action` and `erasure-declared-twice`.
+  [FR-065] *(51b41f073, 2cdca8ab0)*
+- [x] T096 RED: `compose.forms.test.ts` — a manifest-declared erasure enters the sealed set and
+  `ctx.erasureGrant` mints its frozen grant; an unlisted ask refuses the composition; a `'*'` and a
+  prefix admit pass it, an exact admit refuses it and boot logs
+  `kernel.command-middleware.erasure-admission`; an uncomposed module declares nothing. [FR-065]
+  *(2cdca8ab0)*
+- [x] T097 GREEN: the manifest actions feed the sealed `erasureActions()` / `erasureDeclarations()`,
+  so the grant seal and `ctx.erasureGrant` mint for them unchanged. No new accessor, no bus change.
+  [FR-065] *(2cdca8ab0)*
+- [x] T098 `newsletter`: `erasureActions: ['newsletter_subscriber.erase_for_account']`, the grant
+  asked in `registerModule` and closed over by `NewsletterErasureService`,
+  `makeEraseSubscribersForAccountCommand({ erasure })`; co-located `erasure-grant.test.ts` (the
+  grant is asked, carried, and its absence refused `COMMAND_ERASURE_UNBOUND`). [196 FR-029, FR-065]
+  *(a11d47c07, 75c5f6387)*
+- [x] T099 `forms` (`forms.entries.erase_for_account`) and `returns`
+  (`return_case.erase_personal_data`): the same adoption, with co-located tests; the integration
+  test `test/integration/customers/manifest-erasure-admission.test.ts` runs each of the three
+  erasures from the event body and from the reconciliation under the example deployment's
+  `refuse-all-marked` admit. [FR-065] *(e74b0d1b3, c8fc63965, 0436cb726)*
+- [x] T100 Docs: R-24, D-296.13, FR-065, the D-296.11 sentence, contract §4 step 1a,
+  `specs/conventions/overlay-modules.md`, `command-bus.md`, the module pages of `newsletter`,
+  `forms` and `returns`, the 0.114.0 upgrade section, EN and PL; changesets (`contracts` and
+  `platform` minor, the three modules patch). [FR-065] *(d31d23129, 1c174d151)*
+
 ---
 
 ## Dependencies and execution order
