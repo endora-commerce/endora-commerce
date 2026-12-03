@@ -671,9 +671,10 @@ export function composeModules(
   //
   // After the form seal, which validated the erasures, and before the
   // middleware seal, which reads them back from here. The declared erasures
-  // are the composer's to collect, each with its declaring module: today the
-  // form registry's `erasures`; a second source (D-296.13) joins this list and
-  // nothing else changes. Every grant a module asked for is judged now — an
+  // are the composer's to collect, each with its declaring module, from the
+  // form registry, which sealed both declaration sources into one list: the
+  // field sets' `erasures` and the manifests' `erasureActions` (D-296.13).
+  // Every grant a module asked for is judged now — an
   // undeclared or foreign action refuses before the boot phase — and every
   // declared erasure gets its one grant. A composition without a form
   // registry declares none.

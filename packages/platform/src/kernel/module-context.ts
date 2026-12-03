@@ -911,7 +911,9 @@ export interface ModuleContext {
    * while registering, in any order relative to `fieldSets`: the composition
    * judges it once every module has registered, and refuses an action that is
    * not a declared erasure, or that another module declared
-   * (`ErasureGrantCompositionError`).
+   * (`ErasureGrantCompositionError`). An erasure is declared by a field set's
+   * `erasures` or, when no field set carries it, by the module manifest's
+   * `erasureActions` (D-296.13); the grant is the same either way.
    *
    * ```ts
    * const anonymization = ctx.erasureGrant('customer_account.anonymized');
