@@ -291,17 +291,18 @@ export function registerModule(ctx: ModuleContext): void {
     expect(json.entries).toContainEqual(expect.objectContaining({ subject: 'commandBus', owner: null }));
     // `unowned-subject` is the finding this discriminates against, and it is the
     // one an instance would raise for every decoration if the platform's own
-    // registrations were not read. What it does raise since 0.113.0 is the
-    // guard-seam deprecation (189 FR-051), as a warning — the case below.
-    expect(report?.findings.filter((finding) => finding.severity !== 'warning')).toEqual([]);
+    // registrations were not read. What it does raise is the guard-seam finding
+    // (189 FR-051, an error since 0.114.0, FR-052) — the case below — and
+    // nothing else.
+    expect(report?.findings.map((finding) => finding.kind)).toEqual(['deprecated-decoration']);
   });
 
   /**
-   * 189 T072 (FR-051, FR-053; `contracts/guard-seam-narrowing.md` §3). D-296 narrows D-156.4 for
-   * the four guard seams only: an overlay's decoration of one is a `deprecated-decoration`
-   * **warning** in 0.113.0 (P3 makes it an error in 0.114.0), and a decoration of any other
-   * root-supplied name — `redis` here — raises nothing. Every other finding carries no severity,
-   * which reads as an error.
+   * 189 T072, flipped by T080 (FR-051, FR-052, FR-053; `contracts/guard-seam-narrowing.md` §3,
+   * §4). D-296 narrows D-156.4 for the four guard seams only: an overlay's decoration of one is a
+   * `deprecated-decoration` finding — a warning in 0.113.0, an **error** since 0.114.0, when
+   * composition refuses it with `GuardSeamDecorationError` — and a decoration of any other
+   * root-supplied name — `redis` here — raises nothing.
    */
   function decoratingInstance(name: string): string {
     const root = instance({
@@ -323,13 +324,13 @@ export function registerModule(ctx: ModuleContext): void {
     return root;
   }
 
-  it('a guard-seam decoration is a `deprecated-decoration` warning naming the replacement (189 FR-051)', () => {
+  it('a guard-seam decoration is a `deprecated-decoration` error naming the replacement (189 FR-052)', () => {
     const root = decoratingInstance('commandBus');
     const [report] = renderInstanceDivergence({ root, packages: installedOf(root) });
     expect(report?.findings).toEqual([
       {
         kind: 'deprecated-decoration',
-        severity: 'warning',
+        severity: 'error',
         where: 'apps/acme/modules/acme_overlay/backend.ts',
         detail: expect.stringContaining('acme_overlay') as unknown as string,
       },
@@ -349,12 +350,14 @@ export function registerModule(ctx: ModuleContext): void {
     expect(report?.findings).toEqual([]);
   });
 
-  it('`endora generate` prints warnings under `warnings:` and refuses only over an error (189 FR-051)', async () => {
-    const warned = await runGenerate({ cwd: decoratingInstance('commandBus') });
-    const printed = generateReport(warned).join('\n');
-    expect(printed).toMatch(/warnings:\n\s+\[deprecated-decoration\] apps\/acme\/modules\/acme_overlay\/backend\.ts/);
+  it('`endora generate` refuses over a guard-seam decoration, and not over another root name (189 FR-052)', async () => {
+    const refused = await runGenerate({ cwd: decoratingInstance('commandBus') });
+    const printed = generateReport(refused).join('\n');
+    expect(printed).toMatch(/\n\s+\[deprecated-decoration\] apps\/acme\/modules\/acme_overlay\/backend\.ts/);
+    expect(printed).not.toContain('warnings:');
     // The exit decision: `runGenerateCommand` returns 1 exactly when a refusal is not null.
-    expect(generateFindingsRefusal(warned)).toBeNull();
+    expect(generateFindingsRefusal(refused)).toContain('[deprecated-decoration]');
+    expect(generateFindingsRefusal(await runGenerate({ cwd: decoratingInstance('redis') }))).toBeNull();
 
     const failed = await runGenerate({
       cwd: instance({
