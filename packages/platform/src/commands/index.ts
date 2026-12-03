@@ -60,8 +60,12 @@ export {
 export { resolveCommandActor, actorFromContext } from './actor.js';
 /** Row 5's second-largest symbol — 51 reaches — plus its own input shape. */
 export { recordAuditFromContext, type AuditFromContextInput } from './audit-from-context.js';
-/** Rows 5 and 33 — the class 75 module files name. */
-export { CommandBus } from './command-bus.js';
+/**
+ * Rows 5 and 33 — the class 75 module files name. `FieldRuleProbe` is the
+ * argument of its `checkFieldRules` (`specs/193-admin-form-extensions/`
+ * D-300.95): a dry run asks the field-rule check a real run would ask.
+ */
+export { CommandBus, type FieldRuleProbe } from './command-bus.js';
 /**
  * The stored-revert undo (US2). `applyUndo`'s argument and return shapes travel
  * with it; `UndoStatus`, `RevertConflict` and `RevertConflictReason` are members

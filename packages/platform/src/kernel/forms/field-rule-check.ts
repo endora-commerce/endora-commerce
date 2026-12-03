@@ -162,6 +162,37 @@ function inForce(set: SealedFieldSet, key: string, isPresent: (moduleId: string)
   };
 }
 
+/** A key of a field set the actor may not change, as {@link forbiddenFieldsOf} answers it. */
+export interface ForbiddenField {
+  readonly key: string;
+  readonly permission: string;
+  readonly reason: FieldWriteForbiddenReason;
+}
+
+/**
+ * Which of `keys` the actor would be refused `403 FIELD_WRITE_FORBIDDEN` for,
+ * were a write to change them now (`specs/193-admin-form-extensions/` T107,
+ * issue #2094): the `writePermission` in force on each key — the owner's, or a
+ * present module's — asked through `forbiddenReason`, exactly as step 5 of the
+ * check asks it. A read ahead of a write, so a screen can lock a choice the
+ * check would refuse; it is never the control.
+ */
+export async function forbiddenFieldsOf(
+  set: SealedFieldSet,
+  keys: readonly string[],
+  actor: CommandActor,
+  deps: Pick<FieldRuleCheckDeps, 'isPresent' | 'permissionChecker'>,
+): Promise<ForbiddenField[]> {
+  const out: ForbiddenField[] = [];
+  for (const key of [...new Set(keys)].sort()) {
+    const permission = inForce(set, key, deps.isPresent)?.writePermission;
+    if (permission === undefined) continue;
+    const reason = await forbiddenReason(actor, permission, deps.permissionChecker);
+    if (reason !== null) out.push({ key, permission, reason });
+  }
+  return out;
+}
+
 /**
  * The check for one action's writers, or `undefined` when no writer of it can
  * ever be held to a rule — then the bus does not ask for hook data at all.

@@ -9,13 +9,14 @@ import type {
   FormLayoutOverrideRow,
   FormLayoutOverrideSource,
 } from '@endora-commerce/contracts';
+import type { CommandActor } from '../../commands/command.js';
 import type { FieldProjectionSource, FieldProjectionStep, FieldRuleCheck, FieldRuleCheckSource } from '../../commands/hooks/types.js';
 import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import { computeEffectiveForms } from './effective-forms.js';
 import type { FormCompositionWarning } from './errors.js';
 import { fieldProjectionStepFor } from './field-projection.js';
 import { computeFormExtensions } from './form-extensions.js';
-import { fieldRuleCheckFor } from './field-rule-check.js';
+import { fieldRuleCheckFor, forbiddenFieldsOf, type ForbiddenField } from './field-rule-check.js';
 import { formatValidator } from './formats.js';
 import { familyOf } from './layout-rows.js';
 import {
@@ -125,7 +126,20 @@ export interface FormLayoutRegistry {
   bumpLayoutGeneration(): void;
 }
 
-export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource, FormLayoutRegistry {
+/**
+ * What a field set's owner asks of the form registry before a write it has not
+ * made yet (`specs/193-admin-form-extensions/` T107, issue #2094): which keys
+ * the actor may not change under the `writePermission` in force now, asked of
+ * the composition's permission checker as the field-rule check asks it. The
+ * organization merge preview reads it so the merge screen can lock a choice
+ * the start would refuse. Resolved as `formRegistry`.
+ */
+export interface FieldWritePermissionReader {
+  /** Empty for an unknown set, before the seal, and when no key is guarded or every guard is held. */
+  forbiddenFields(fieldSetId: string, keys: readonly string[], actor: CommandActor): Promise<readonly ForbiddenField[]>;
+}
+
+export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource, FormLayoutRegistry, FieldWritePermissionReader {
   readonly #options: FormRegistryOptions;
   readonly #writers: { moduleId: string; registration: FieldSetRegistration }[] = [];
   readonly #formats: ({ moduleId: string } & FieldFormatRegistration)[] = [];
@@ -226,6 +240,16 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
    */
   get permissionChecker(): () => AdminPermissionChecker | undefined {
     return this.#options.permissionChecker ?? ambientPermissionChecker;
+  }
+
+  /** {@link FieldWritePermissionReader}: the check's own `writePermission` answer, over the sealed set. */
+  async forbiddenFields(fieldSetId: string, keys: readonly string[], actor: CommandActor): Promise<readonly ForbiddenField[]> {
+    const set = this.#sealed?.fieldSets.get(fieldSetId);
+    if (set === undefined) return [];
+    return forbiddenFieldsOf(set, keys, actor, {
+      isPresent: this.#options.isPresent ?? ((): boolean => true),
+      permissionChecker: this.permissionChecker,
+    });
   }
 
   /** {@link FieldRuleCheckSource}: one map lookup; `undefined` before the seal and for an action with no rule. */

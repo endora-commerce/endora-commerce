@@ -45,6 +45,7 @@ FieldOverride        (deployment / granted package manifest `formOverrides`)
  ├─ presentation: labelKey, helpKey, placeholderKey, position, default, readOnly, hidden, control,
  │               visibleWhen, maskEnforced
  ├─ enforced:     validation (tightening), requiredWhen, writePermission
+ │               (each override's requiredWhen is one contribution, held on its own leaves — D-300.94)
  └─ reason
 
 InputControlDeclaration (PLATFORM_INPUT_CONTROLS; module manifest `inputControls`)
@@ -78,8 +79,9 @@ FormRegistry (sealed at composeModules; immutable for the process, except the op
  └─ effectiveForms(presenceSnapshot, layoutGeneration) → EffectiveFormsResponse   memoised per pair
        layering per field/kind: core → code (deployment / granted package) → operator
        per form, per field: label/help/placeholder refs, section, order, default, readOnly, hidden,
-       control|null, visibleWhen, merged validation, requiredWhen, effective writePermission,
-       overriddenBy[{module, origin, kinds}]
+       control|null, visibleWhen, merged validation, requiredWhenConditions[] (one per present
+       contribution, D-300.94) beside the deprecated combined requiredWhen (absent over the caps),
+       effective writePermission, overriddenBy[{module, origin, kinds}]
 
 FieldRuleCheck (one per writer action, first beforeCommit entry, ordering-exempt)
  └─ evaluates the present modules' enforced kinds over project(hookData)

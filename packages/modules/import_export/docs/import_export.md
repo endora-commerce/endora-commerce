@@ -94,6 +94,12 @@ shows, before **Apply import**:
 - one warning per source locale the profile does not map, with the number of products affected;
 - the refused rows and the refused cells.
 
+The dry run also applies the deployment's field rules (issue #2156). A row a rule refuses is
+reported exactly as the import reports it, and the screen lists each refused column with the rule's
+sentence. Some checks run only when you import, so a row the check passes can still be refused
+then: other modules' checks of the write, and whether a URL key is free (a taken key is refused
+with `URL_KEY_TAKEN`). The screen says so beside the check's result.
+
 ### One transaction per product
 
 Each product row applies in its own transaction. A refused row leaves the other rows applied,
