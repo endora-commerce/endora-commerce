@@ -92,6 +92,25 @@ import type { OutboxWakePort } from './outbox/wake.js';
  * keep the audit `action`.
  */
 
+/**
+ * What {@link CommandBus.checkFieldRules} is asked about
+ * (`specs/193-admin-form-extensions/` D-300.95, issue #2156): the identity of
+ * the Command a caller would run, and the hook data that Command's `hookData`
+ * would return. Nothing here is written anywhere.
+ */
+export interface FieldRuleProbe {
+  /** The audit action of the Command the probe stands for. */
+  readonly action: string;
+  /** Its `hookAction`, when it sets one; the check is keyed on `hookAction ?? action`. */
+  readonly hookAction?: string;
+  readonly objectType: string;
+  readonly objectId: string;
+  /** What `Command.hookData` would return for the write. */
+  readonly data: unknown;
+  /** The Command would declare `buyerSelfService` (D-300.10); refused unless its owner declared the action. */
+  readonly buyerSelfService?: boolean;
+}
+
 /** Optional per-request metadata (correlation id + client info) stamped onto audit rows. */
 export interface CommandRequestMeta {
   ipAddress?: string | null;
@@ -258,6 +277,56 @@ export class CommandBus {
     });
     this.wakeOutbox(state);
     return result;
+  }
+
+  /**
+   * Runs the field-rule check `run` would run in `beforeCommit` for `probe`;
+   * writes nothing (`specs/193-admin-form-extensions/` D-300.95, research R-39).
+   *
+   * It repeats `execute`'s order up to the check and nothing else: the actor,
+   * failing closed without a tenant; the `hookAction` check; the refusal of an
+   * undeclared `buyerSelfService`; the projection step's `derive` (a probe
+   * carries no `extensions`) and, where that derives a run, its agreement check
+   * on a non-transactional read fork; then the field-rule check of the hook
+   * key, given the projection. No `admit` is asked, no module hook runs, and no
+   * audit entry, outbox row or event is written. A refusal is the `HttpError`
+   * `run` throws: `422 FIELD_RULE_VIOLATION` or `403 FIELD_WRITE_FORBIDDEN`.
+   *
+   * What it cannot say is what `run` would decide past the check: other
+   * modules' `beforeCommit` hooks and `admit` middleware may still refuse.
+   */
+  async checkFieldRules(probe: FieldRuleProbe): Promise<void> {
+    const actor = resolveCommandActor();
+    const hooks = this.options.hooks;
+    assertHookAction(probe, hooks);
+    const key = hookKey(probe);
+    if (probe.buyerSelfService === true && !(hooks?.isBuyerSelfServiceAction(key) ?? false)) {
+      throw new UndeclaredBuyerSelfServiceActionError(key);
+    }
+    if (hooks === undefined) return;
+    const projection = hooks.projectionSource(key)?.derive({ action: key, extensions: undefined, fieldInput: undefined });
+    if (projection !== undefined) {
+      await projection.agree({
+        action: key,
+        objectType: probe.objectType,
+        objectId: probe.objectId,
+        data: probe.data,
+        extensions: undefined,
+        em: forkScopedEm(this.orm),
+        actor,
+      });
+    }
+    const fieldRuleCheck = hooks.fieldRuleCheck(key);
+    if (fieldRuleCheck === undefined) return;
+    await fieldRuleCheck({
+      action: key,
+      objectType: probe.objectType,
+      objectId: probe.objectId,
+      data: probe.data,
+      actor,
+      buyerSelfService: probe.buyerSelfService === true,
+      ...(projection !== undefined && projection.projected.size > 0 ? { projected: projection.projected } : {}),
+    });
   }
 
   /**

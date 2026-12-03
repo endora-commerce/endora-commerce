@@ -213,7 +213,9 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
    * `imported` counts the rows not every cell of which was refused. A row error's `reason` is
    * `<CODE>: <message>` for a refusal of the whole product, which the admin labels by its code; a
    * field rule's refusal also carries `code` and the rule's `details[]` (D-300.93, `ruleRefusalOf`).
-   * `dryRun` plans every row the same way and writes nothing.
+   * `dryRun` plans every row the same way and writes nothing; it asks the field-rule check the
+   * Command would run (D-300.95, `CommandBus.checkFieldRules`), so a row a rule refuses gets the
+   * same row error, `code` and `details` included, as on the real run.
    */
   async importProducts(rows: readonly ProductImportRow[], options: { dryRun?: boolean } = {}): Promise<BulkImportReport> {
     if (rows.length === 0) return { imported: 0, errors: [] };
@@ -247,7 +249,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       const extras = row.visibility !== undefined ? { visibility: row.visibility } : undefined;
       try {
         const result = options.dryRun
-          ? await planScopedImport(scoped.emFactory(), scoped.importDeps, productId, cells, extras)
+          ? await planScopedImport(this.commandBus, scoped.emFactory(), scoped.importDeps, productId, cells, extras)
           : await runScopedImport(this.commandBus, scoped.importDeps, productId, cells, {
               source: 'import_export',
               path: 'import',
