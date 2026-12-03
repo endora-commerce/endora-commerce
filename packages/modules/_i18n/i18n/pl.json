@@ -2077,7 +2077,7 @@
   "rfq.detail.history.entry.pdf_sent": "Wysłano PDF oferty do klienta",
   "rfq.detail.history.entry.custom_field_carry_skipped": "Nie przeniesiono wartości pól niestandardowych z szansy sprzedażowej",
   "rfq.detail.history.entry.shared": "Udostępniono klientowi",
-  "rfq.detail.history.entry.parties_changed": "Zmieniono płatnika, oddział lub osobę kontaktową",
+  "rfq.detail.history.entry.parties_changed": "Zmieniono płatnika, nabywcę lub osobę kontaktową",
   "rfq.detail.history.entry.parties_filled": "Ustawiono płatnika",
   "rfq.detail.history.pdfSent.recipients": "Do: {recipients}",
   "rfq.detail.history.pdfSent.template": "Szablon: {name}",

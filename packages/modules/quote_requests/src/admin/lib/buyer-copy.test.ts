@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import en from '../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../i18n/pl.json' with { type: 'json' };
+
+/**
+ * `specs/194-quote-request-parties/` checkpoint B item 20 (owner decision) — the role a quote is
+ * for is the buyer / nabywca. The sentences said for any buyer name it so; "branch / oddział"
+ * stays only where the tree itself is meant (the P7 hand-over, the "Branch: {name}" group, the
+ * no-rollup hint, the branch search). The page tests resolve keys, so the words are pinned here.
+ */
+const own = (locale: Record<string, string>): Record<string, string> => locale;
+
+const ROLE_KEYS = [
+  'parties.contact.none',
+  'parties.contact.noneHelp',
+  'parties.candidates.loading',
+  'parties.candidates.error',
+  'parties.payer.kind.stored',
+  'parties.payer.required',
+  'parties.dialog.payerStays',
+  'parties.dialog.payerLeavesBranch',
+  'parties.dialog.currentPayerGone',
+  'parties.dialog.currentContact.notOffered',
+  'parties.dialog.branchHint',
+  'errors.RFQ_PARTY_CHANGE_NOT_ALLOWED',
+  'errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.status',
+  'errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.shared',
+  'errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.channel',
+  'errors.RFQ_PAYER_NOT_CANDIDATE',
+  'errors.RFQ_PAYER_NOT_CANDIDATE.not_candidate',
+  'errors.RFQ_PAYER_NOT_CANDIDATE.different_customer',
+  'errors.RFQ_PAYER_NOT_CANDIDATE.stale',
+] as const;
+
+describe('the role sentences name the buyer, not the branch (194 item 20)', () => {
+  it('says buyer in English and nabywca in Polish, never branch / oddział', () => {
+    for (const key of ROLE_KEYS) {
+      expect(own(en)[key], key).toMatch(/buyer/i);
+      expect(own(en)[key], key).not.toMatch(/branch/i);
+      expect(own(pl)[key], key).toMatch(/nabyw/i);
+      expect(own(pl)[key], key).not.toMatch(/oddzia/i);
+    }
+  });
+
+  it('words the payer hint of the create form as the owner gave it', () => {
+    expect(own(en)['parties.payer.required']).toBe('This buyer has several payers. Choose the payer to save the quote.');
+    expect(own(pl)['parties.payer.required']).toBe('Ten nabywca ma kilku płatników. Wybierz płatnika, aby zapisać ofertę.');
+  });
+
+  it('says the contact choice was cleared, not reset', () => {
+    expect(own(pl)['parties.contact.reset']).toBe(
+      'Wybór osoby kontaktowej został wyczyszczony: wybrany kanał jej nie oferuje.',
+    );
+    expect(own(en)['parties.contact.reset']).toBe('The contact choice was cleared: the chosen channel does not offer it.');
+  });
+});

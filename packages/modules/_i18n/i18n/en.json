@@ -2077,7 +2077,7 @@
   "rfq.detail.history.entry.pdf_sent": "Quote PDF sent to the customer",
   "rfq.detail.history.entry.custom_field_carry_skipped": "Custom field values not carried from a sales opportunity",
   "rfq.detail.history.entry.shared": "Shared with the customer",
-  "rfq.detail.history.entry.parties_changed": "Payer, branch or contact changed",
+  "rfq.detail.history.entry.parties_changed": "Payer, buyer or contact changed",
   "rfq.detail.history.entry.parties_filled": "Payer set",
   "rfq.detail.history.pdfSent.recipients": "To: {recipients}",
   "rfq.detail.history.pdfSent.template": "Template: {name}",
