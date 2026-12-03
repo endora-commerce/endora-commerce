@@ -132,6 +132,50 @@ describe('Admin customer detail actions (US5)', () => {
   });
 
   /**
+   * Issue #2147 — the owner moved back into their own personal organization
+   * holds the role provisioning gave them (Administrator, owner ruling PR-3 of
+   * `specs/170-organization-roles/`), not the target's Member.
+   */
+  it('gives the owner moved back into their own personal organization the role provisioning gave them', async () => {
+    const owner = await newCustomer();
+    const provisioned = (await h.em().findOne(CustomerAccount, { id: owner }))!;
+    const ownerPersonalId = provisioned.organizationId;
+    const administratorRoleId = provisioned.organizationRoleId;
+
+    const away = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${owner}/organization`,
+      cookies: admin,
+      payload: { organizationId: TEST_ORGANIZATION_ID },
+    });
+    expect(away.statusCode, away.body).toBe(200);
+    const back = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${owner}/organization`,
+      cookies: admin,
+      payload: { organizationId: ownerPersonalId },
+    });
+    expect(back.statusCode, back.body).toBe(200);
+
+    h.em().clear();
+    const returned = (await h.em().findOne(CustomerAccount, { id: owner }))!;
+    expect(returned.organizationId).toBe(ownerPersonalId);
+    expect(returned.organizationRoleId).toBe(administratorRoleId);
+
+    // Assigning the owner to the personal organization they already stand in
+    // keeps that role: it does not demote them to Member.
+    const again = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${owner}/organization`,
+      cookies: admin,
+      payload: { organizationId: ownerPersonalId },
+    });
+    expect(again.statusCode, again.body).toBe(200);
+    h.em().clear();
+    expect((await h.em().findOne(CustomerAccount, { id: owner }))!.organizationRoleId).toBe(administratorRoleId);
+  });
+
+  /**
    * `specs/173-b2c-address-book-merge/` release 1 (OD-5, OD-6) — the personal
    * book is retired: an admin cannot add to it, and the card reads the
    * Organization book with only the rows the retirement job refused under

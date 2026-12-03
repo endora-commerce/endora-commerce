@@ -35,7 +35,8 @@ import {
  * three modes:
  *
  *  - `move`: an account moves to another Organization with a role of it
- *    (absent: the target's *Member*). The last active administrator of a
+ *    (absent: the target's *Member*, or for its own personal Organization the
+ *    *Administrator* provisioning gives, issue #2147). The last active administrator of a
  *    **company** may not leave it (`409 ORG_OWNER_DEPLETION`), under the
  *    holder lock of `refuseLosingLastAdministrator`; and no account may move
  *    into a personal Organization that is not its own (issue #1407,
@@ -179,7 +180,13 @@ export function makeChangeOrganizationCommand(
         if (target === null || target.deletedAt || target.mergedIntoOrganizationId) throw notFound('Organization not found.');
         toOrganizationId = move.organizationId;
         toOrganizationIsPersonal = target.isPersonal;
-        roleId = move.organizationRoleId ?? (await deps.roles.predefinedRoleId(move.organizationId, 'member'));
+        // Issue #2147 — a personal Organization takes only its owner (step 6,
+        // #1407), so a move into one is the owner coming back: absent a named
+        // role, the role provisioning gave it (Administrator, owner ruling
+        // PR-3 of spec 170), not Member.
+        roleId =
+          move.organizationRoleId ??
+          (await deps.roles.predefinedRoleId(move.organizationId, target.isPersonal ? 'administrator' : 'member'));
         if ((await deps.roles.findRole(move.organizationId, roleId)) === null) throw notFound('Organization role not found.');
       }
 

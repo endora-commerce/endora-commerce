@@ -44,8 +44,10 @@ export interface MembershipChangeInput {
   readonly customerAccountId: string;
   readonly organizationId: string;
   /**
-   * Absent: the target's predefined *Member* role. Must be a role of
-   * `organizationId`. Required with `merge`: the role map's value.
+   * Absent: the target's predefined *Member* role, or its *Administrator*
+   * when the target is a personal Organization — only its owner may join one,
+   * and provisioning made the owner its Administrator (issue #2147). Must be
+   * a role of `organizationId`. Required with `merge`: the role map's value.
    */
   readonly organizationRoleId?: string;
   readonly source: MembershipChangeSource;

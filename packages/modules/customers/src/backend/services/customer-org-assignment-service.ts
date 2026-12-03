@@ -75,10 +75,14 @@ export class CustomerOrgAssignmentService {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
     }
 
+    // Issue #2147 — a personal Organization takes only its owner (#1407), so
+    // an assign into one is the owner coming back: no role is named, and the
+    // membership Command gives it the role provisioning gave (Administrator).
+    const organizationRoleId = org.isPersonal ? undefined : await this.roleInTarget(customer, organizationId);
     const moved = await this.membership.changeOrganization({
       customerAccountId: customer.id,
       organizationId,
-      organizationRoleId: await this.roleInTarget(customer, organizationId),
+      ...(organizationRoleId === undefined ? {} : { organizationRoleId }),
       source: MEMBERSHIP_CHANGE_SOURCES.operator,
     });
     return moved.customerAccount;

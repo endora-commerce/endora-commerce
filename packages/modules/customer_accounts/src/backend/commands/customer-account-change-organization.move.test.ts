@@ -29,6 +29,10 @@ const FROM_MEMBER = '00000000-0000-4000-8000-000000140704';
 const TARGET_MEMBER = '00000000-0000-4000-8000-000000140705';
 const OWN_PERSONAL = '00000000-0000-4000-8000-000000140706';
 const OWN_PERSONAL_ADMIN = '00000000-0000-4000-8000-000000140707';
+const TARGET_ADMIN = '00000000-0000-4000-8000-000000140708';
+const COMPANY = '00000000-0000-4000-8000-000000140709';
+const COMPANY_MEMBER = '00000000-0000-4000-8000-000000140710';
+const COMPANY_ADMIN = '00000000-0000-4000-8000-000000140711';
 
 function organization(id: string, isPersonal: boolean): OrganizationRecord {
   return { id, name: `Org ${id.slice(-2)}`, isPersonal, deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord;
@@ -56,7 +60,8 @@ function world(options: { refuse?: boolean } = {}) {
   };
   const roles: Record<string, Record<string, 'administrator' | 'member'>> = {
     [FROM]: { [FROM_MEMBER]: 'member' },
-    [TARGET]: { [TARGET_MEMBER]: 'member' },
+    [TARGET]: { [TARGET_MEMBER]: 'member', [TARGET_ADMIN]: 'administrator' },
+    [COMPANY]: { [COMPANY_MEMBER]: 'member', [COMPANY_ADMIN]: 'administrator' },
   };
   const deps: ChangeOrganizationCommandDeps = {
     roles: {
@@ -120,13 +125,32 @@ describe('customer_account.organization.change — the mode move into a personal
     expect(w.account.organizationId).toBe(FROM);
   });
 
-  it('moves when organizations allows the membership', async () => {
+  /**
+   * Issue #2147 — `organizations` lets only the owner into a personal
+   * Organization, so the account it allows comes back to its own: with the
+   * role provisioning gave it (Administrator, owner ruling PR-3 of spec 170),
+   * not the target's Member.
+   */
+  it('moves the owner back into its own personal Organization as its Administrator', async () => {
     const w = world();
     const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
     expect(w.asked).toEqual([[TARGET, ACCOUNT]]);
     expect(w.flushed()).toBe(1);
+    expect(w.account).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_ADMIN });
+    expect(outcome.result).toMatchObject({ changed: true, organizationRoleId: TARGET_ADMIN });
+  });
+
+  it('keeps the role a caller names for a personal Organization (#2147)', async () => {
+    const w = world();
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationRoleId: TARGET_MEMBER })).run(w.ctx));
     expect(w.account).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_MEMBER });
-    expect(outcome.result.changed).toBe(true);
+  });
+
+  it('still moves into a company as its Member when no role is named (#2147)', async () => {
+    const w = world();
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx));
+    expect(w.asked).toEqual([[COMPANY, ACCOUNT]]);
+    expect(w.account).toMatchObject({ organizationId: COMPANY, organizationRoleId: COMPANY_MEMBER });
   });
 
   it('does not ask for a role change inside the Organization the account already belongs to', async () => {
