@@ -181,9 +181,11 @@ table is an `entity-extension` row with status `verified`, `violation:<rule>`, `
 `unowned`. `--json` and `--module <id>` work as they do for columns.
 
 **Declare every side table you already have.** The same query also finds tables that are shaped
-like a side table but that nobody declared. One mapped by a module's entity is reported as
-`undeclared-entity-extension`. In this release that is a warning at `migrate` and at boot, and
-it becomes a refusal in the next release. The warning names the `extends` entry to add. A table
+like a side table but that nobody declared: any table whose whole primary key is also a foreign key
+to a host, with any on-delete action (`cascade`, `restrict`, `set null`…). Once you declare one, its
+key must be `on delete cascade` like any other. One mapped by a module's entity is reported as
+`undeclared-entity-extension`. Since 0.114.0 it is refused at `migrate` and at boot, like a
+violation; in 0.113.0 it was a warning. The finding names the `extends` entry to add. A table
 that no module maps any more is `unowned-entity-extension`, which is always a warning.
 
 ## Writing, atomically with the core row

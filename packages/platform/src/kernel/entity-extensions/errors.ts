@@ -108,14 +108,15 @@ export function describeEntityExtensionFinding(finding: EntityExtensionFinding):
 }
 
 /**
- * The database does not carry a declared side table as declared (or, under the
- * `refuse` policy, carries an undeclared one): fails a `migrate` run — which
- * rolls back — and a boot. Every finding of the run is reported at once.
+ * The database does not carry a declared side table as declared, or carries an
+ * undeclared one a composed module maps (refused under the default `refuse`
+ * policy since 0.114.0): fails a `migrate` run — which rolls back — and a boot.
+ * Every finding of the run is reported at once.
  */
 export class EntityExtensionDriftError extends Error {
   constructor(readonly findings: readonly EntityExtensionFinding[]) {
     super(
-      `[entity-extensions] ${findings.length} declared side table finding(s) refuse this database:\n` +
+      `[entity-extensions] ${findings.length} side table finding(s) refuse this database:\n` +
         findings.map((finding) => `  - ${describeEntityExtensionFinding(finding)}`).join('\n'),
     );
     this.name = 'EntityExtensionDriftError';

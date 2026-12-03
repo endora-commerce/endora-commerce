@@ -15,7 +15,12 @@ import type {
   TransactionalEmailSender,
   TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
-import { LANGUAGE_FALLBACK, SUPPORTED_LANGUAGES, type SupportedLanguage } from '@endora-commerce/contracts';
+import {
+  LANGUAGE_FALLBACK,
+  SUPPORTED_LANGUAGES,
+  storefrontPagePathFor,
+  type SupportedLanguage,
+} from '@endora-commerce/contracts';
 import {
   configuredAdminBaseUrl,
   rethrowIfModuleDisabled,
@@ -123,9 +128,10 @@ export function quoteRequestCentreText(
 }
 
 /**
- * Where a request is on the storefront, storefront-relative and without a
- * locale prefix (the storefront localises it): the centre entry's link, and
- * the path the customer e-mail appends to the channel's storefront address.
+ * Where a request is on the storefront: its **logical** path, storefront-relative
+ * and without a language prefix. The centre entry and the push carry it as it is
+ * (the storefront localises it); the customer e-mail composes it in its own
+ * language through `storefrontPagePathFor` first (issue #2003).
  */
 export function quoteRequestStorefrontLinkPath(rfqId: string): string {
   return `/quote-requests/${rfqId}`;
@@ -424,6 +430,14 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
         const language = channel?.defaultLanguage || 'en-US';
         const known = await facts(context, channel, language);
         const base = channel ? (await deps.storefrontUrl(channel.id))?.trim().replace(/\/+$/, '') ?? '' : '';
+        // Issue #2003 — the request's page in the e-mail's language, under the
+        // channel's URL prefix for it (feature 167, FR-034), as every storefront
+        // link a message carries is composed.
+        const path = storefrontPagePathFor({
+          path: quoteRequestStorefrontLinkPath(rfq.id),
+          channel,
+          requestedLanguage: language,
+        });
         return send(context, {
           code: customerEmailCode(record.change),
           salesChannelId: rfq.salesChannelId ?? null,
@@ -432,7 +446,7 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
           variables: {
             quote: {
               number: quoteRequestNumber(rfq),
-              url: base ? `${base}${quoteRequestStorefrontLinkPath(rfq.id)}` : '',
+              url: base ? `${base}${path}` : '',
               previousNumber: known.previousNumber,
               validUntil: known.validUntil,
               revisionNumber: known.revisionNumber,

@@ -23,7 +23,7 @@ import {
 export interface EntityExtensionMigrateOptions {
   /** Defaults to what the ORM configuration of this process recorded. */
   readonly context?: EntityExtensionContext;
-  /** Defaults to `ENTITY_EXTENSION_UNDECLARED_POLICY`; a test injects `refuse`. */
+  /** Defaults to `ENTITY_EXTENSION_UNDECLARED_POLICY` (`refuse`); a test injects `warn`. */
   readonly policy?: EntityExtensionUndeclaredPolicy;
 }
 
@@ -66,10 +66,11 @@ export interface EntityExtensionMigrateOptions {
  *
  * **Side tables** (`specs/187-side-table-extensions/` FR-021, FR-023): the
  * side-table verifier runs after D2's, on the same transaction, so a migration
- * that drops a declared side table's cascade rolls the whole run back. With no
- * side table declared and the undeclared policy at `warn`, nothing it finds can
- * refuse the run, so the bare path stays bare and the one catalog query runs
- * after it, for its warnings alone.
+ * that drops a declared side table's cascade rolls the whole run back. Under
+ * the default `refuse` policy (0.114.0) an undeclared side table can refuse the
+ * run, so it always runs in the transaction; only with no side table declared
+ * and the policy injected as `warn` does the bare path stay bare, with the one
+ * catalog query after it, for its warnings alone.
  */
 export async function migrateUpVerified(
   orm: MikroORM,

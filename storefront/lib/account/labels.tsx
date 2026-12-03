@@ -82,3 +82,24 @@ export function quoteRequestEventLabel(t: Translate, eventType: string): string 
   const key = QUOTE_REQUEST_EVENT_KEYS[eventType];
   return key ? t(key) : eventType;
 }
+
+/**
+ * The catalogue key of a quote-request history actor's role — issue #2000. The
+ * API carries the role the platform **recorded** with the event, in English
+ * (`actorRoleLabel`); these are the ones the platform itself writes, and the
+ * admin's history labels the same set. Any other value is the name an operator
+ * gave a role, which is their own wording.
+ */
+const QUOTE_REQUEST_ACTOR_ROLE_KEYS: Readonly<Record<string, MessageKey>> = {
+  'Platform administrator': 'account.quoteRequest.role.platformAdministrator',
+  'Sales representative': 'account.quoteRequest.role.salesRepresentative',
+  Customer: 'account.quoteRequest.role.customer',
+  System: 'account.quoteRequest.role.system',
+  Administrator: 'account.quoteRequest.role.administrator',
+};
+
+/** A quote-request history actor's recorded role in the page's language, or the role as recorded for an operator-named one. */
+export function quoteRequestActorRoleLabel(t: Translate, recorded: string): string {
+  const key = QUOTE_REQUEST_ACTOR_ROLE_KEYS[recorded];
+  return key ? t(key) : recorded;
+}

@@ -319,7 +319,7 @@ to the port 186 publishes.
 
 ## Phase D (the release after A): refusal
 
-- [ ] T060 Flip `ENTITY_EXTENSION_UNDECLARED_POLICY` to `'refuse'`, update T029's assertion, platform
+- [x] T060 Flip `ENTITY_EXTENSION_UNDECLARED_POLICY` to `'refuse'`, update T029's assertion, platform
   changeset with the upgrade note (EN), docs line in `side-table-extensions.md` (+ PL).
 
 ---
