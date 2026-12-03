@@ -5,7 +5,7 @@
 '@endora-commerce/mod-i18n': patch
 ---
 
-**Quote request parties: the contract vocabulary** (`specs/194-quote-request-parties/`). A quote request is gaining a stored payer, an explicit branch and contact, and a stored document currency. This release publishes the shapes; the routes and rules that use them follow.
+**Quote request parties: the contract vocabulary** (`specs/196-quote-request-parties/`). A quote request is gaining a stored payer, an explicit branch and contact, and a stored document currency. This release publishes the shapes; the routes and rules that use them follow.
 
 `@endora-commerce/contracts` (all additive; a reply written before it still parses):
 

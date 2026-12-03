@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { describePartiesFill } from './parties-fill.js';
 
 /**
- * `specs/194-quote-request-parties/` T041, checkpoint A review — the summary prints each quote
+ * `specs/196-quote-request-parties/` T041, checkpoint A review — the summary prints each quote
  * left empty with its real reason and each failure with its id and error code.
  */
-describe('describePartiesFill (194 checkpoint A)', () => {
+describe('describePartiesFill (196 checkpoint A)', () => {
   const row = (n: number, payer: string | null, skipped: 'several_payer_links' | 'branch_not_found' | 'payer_set' | null) => ({
     quoteRequestId: `id-${n}`,
     businessId: `RFQ-${n}`,

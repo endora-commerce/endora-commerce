@@ -4,7 +4,7 @@ import { tForLocale } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
 
 /**
- * `specs/194-quote-request-parties/` T049 (FR-007) — who the quote is for, on the buyer's quote
+ * `specs/196-quote-request-parties/` T049 (FR-007) — who the quote is for, on the buyer's quote
  * page: the payer, the branch and the contact person.
  *
  * - The payer is shown only once the reply carries it: the API leaves it out until it is fixed (a

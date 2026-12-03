@@ -4,7 +4,7 @@ import { customerUnavailableError } from './operator-quote-sharing.js';
 import type { RecipientEligibility } from './recipient-eligibility.js';
 
 /**
- * What `quote_request.change_parties` may write — `specs/194-quote-request-parties/`
+ * What `quote_request.change_parties` may write — `specs/196-quote-request-parties/`
  * data-model I-2 – I-6, research R-03 (the payer regimes) and R-06 (the rules,
  * in order). Pure: the Command reads the facts and asks here, so the rules
  * have one home and a test without a database.

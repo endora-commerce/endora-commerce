@@ -41,7 +41,7 @@ export interface RfqDetailActionsProps {
   /** FR-040 — resubmitting raises a new quote request: `quote_requests.create`. Defaults to `true`. */
   canResubmit?: boolean;
   /**
-   * `specs/194-quote-request-parties/` checkpoint B D-8 — why the server would refuse "place order"
+   * `specs/196-quote-request-parties/` checkpoint B D-8 — why the server would refuse "place order"
    * for this viewer: `head_office_contact` when the viewer belongs to another Organization than the
    * quote's. The sentence then stands in place of the button.
    */

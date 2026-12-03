@@ -2,7 +2,7 @@
 '@endora-commerce/mod-quote-requests': minor
 ---
 
-**Quote request parties: the admin screens** (`specs/194-quote-request-parties/`, T044 – T048).
+**Quote request parties: the admin screens** (`specs/196-quote-request-parties/`, T044 – T048).
 
 The Admin UI of `@endora-commerce/mod-quote-requests` now shows and edits the quote's buyer, contact and payer:
 

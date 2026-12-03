@@ -143,7 +143,7 @@ function harness(
   let seq = 0;
   const deps: QuoteRequestBuyerCommandDeps = {
     generateBusinessId: async () => 'QR-1906',
-    // `specs/194-quote-request-parties/` — a branch that is its own root, with no payer links.
+    // `specs/196-quote-request-parties/` — a branch that is its own root, with no payer links.
     partyCandidates: { resolve: async () => ({ branch: {} as never, rootId: ORG_ID, candidates: [{ organizationId: ORG_ID, kind: 'self' }], preset: ORG_ID }) },
     revisionService: { record: async () => ({ id: 'revision-1' }) as never },
     eventService: {

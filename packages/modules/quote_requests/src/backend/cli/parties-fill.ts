@@ -7,7 +7,7 @@ import type { QuoteRequestsCradle } from '../index.js';
 const TAG = '[quote_requests parties-fill]';
 
 /**
- * `pnpm run cli quote_requests parties-fill [--apply]` — `specs/194-quote-request-parties/` T041
+ * `pnpm run cli quote_requests parties-fill [--apply]` — `specs/196-quote-request-parties/` T041
  * (FR-013, research R-14). Without `--apply` a dry run: it lists the quotes whose payer is empty
  * and the payer each would get, and writes nothing. With `--apply` it fills them through
  * `quote_request.fill_parties` (system actor, a `parties-filled` history entry, no notification).

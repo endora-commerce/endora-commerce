@@ -194,7 +194,7 @@ pytają, czy powiązania można użyć i na jakich warunkach; moduły nakładkow
 { salesChannelId, at })`) zwraca powiązania płatników kupującego, których w danej chwili można użyć
 w danym kanale, według tej samej reguły co zamówienie i bez uprawnień żadnej osoby: odczyt działa w
 zakresie systemowym. `quote_requests` czyta go, ustalając kandydatów na płatnika oferty
-(`specs/194-quote-request-parties/`): jedno takie powiązanie ustawia płatnika oferty, kilka
+(`specs/196-quote-request-parties/`): jedno takie powiązanie ustawia płatnika oferty, kilka
 zostawia wybór operatorowi. `salesChannelId: null` jest oceniany w kanale domyślnym. Gdy moduł jest
 wyłączony, `quote_requests` nie używa powiązanych płatników, a kandydatami są centrala i oddział.
 

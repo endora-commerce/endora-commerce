@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RfqService } from './rfq-service.js';
 
 /**
- * `specs/194-quote-request-parties/` FR-024 — the buyer's quote detail names the store the quote is
+ * `specs/196-quote-request-parties/` FR-024 — the buyer's quote detail names the store the quote is
  * ordered in (`salesChannelName`), as `409 RFQ_CHANNEL_MISMATCH` names it, so the storefront can say
  * which store a refused conversion needs without the name travelling in its URL. The reading and
  * the serializer are stubbed: this is the wiring, `quoteChannelName` is tested on its own and
@@ -41,7 +41,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('getForCustomer — the quote store\'s name (194 FR-024)', () => {
+describe('getForCustomer — the quote store\'s name (196 FR-024)', () => {
   it('names the quote\'s channel, in its default language', async () => {
     const { service, getById } = rig(CHANNEL, { code: 'eu', name: { en: 'EU store', pl: 'Sklep UE' }, defaultLanguage: 'en' });
     const dto = await service.getForCustomer(RFQ, CTX);

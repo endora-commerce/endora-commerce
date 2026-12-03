@@ -3,7 +3,7 @@ import type { LinkedPayer } from '@endora-commerce/contracts';
 import { payerCandidates } from './payer-candidates.js';
 
 /**
- * `specs/194-quote-request-parties/` T013 (research R-02, contracts/payer-candidates.md §2) —
+ * `specs/196-quote-request-parties/` T013 (research R-02, contracts/payer-candidates.md §2) —
  * who may pay for a quote: the linked payers, the root of the branch's tree, the branch itself;
  * never an Organization between the branch and the root (PQ-1 = A).
  */

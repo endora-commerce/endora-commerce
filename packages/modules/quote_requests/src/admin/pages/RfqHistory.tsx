@@ -340,7 +340,7 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
         </div>
       ) : null}
       {entry.parties !== undefined && entry.parties.length > 0 ? (
-        // `specs/194-quote-request-parties/` T047 — each party the entry changed, before and after.
+        // `specs/196-quote-request-parties/` T047 — each party the entry changed, before and after.
         // Names are text nodes; a party without a name (deleted, never known) reads as such.
         <ul className="mt-1 list-disc space-y-0.5 pl-5">
           {entry.parties.map((change) => (

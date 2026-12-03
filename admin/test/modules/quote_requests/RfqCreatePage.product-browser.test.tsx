@@ -279,7 +279,7 @@ const customerNamed = (name: string): (typeof CUSTOMERS)[number] => {
   return row;
 };
 
-/** Since spec 194 the customer is the branch's contact: waits for the contact select to hold it. */
+/** Since spec 196 the customer is the branch's contact: waits for the contact select to hold it. */
 async function waitForCustomer(name: string): Promise<void> {
   await waitForContact(customerNamed(name).id);
 }
@@ -631,7 +631,7 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
   });
 
   it('keeps the customer-without-organization warning and blocks submit (FR-036)', async () => {
-    // Since spec 194 a customer is found through its branch, so only a link can name one without an
+    // Since spec 196 a customer is found through its branch, so only a link can name one without an
     // Organization: the screen says so and nothing can be sent.
     const user = userEvent.setup();
     renderPage('00000000-0000-4000-8000-0000000c0004');

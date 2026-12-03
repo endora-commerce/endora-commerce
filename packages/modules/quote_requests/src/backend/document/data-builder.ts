@@ -70,7 +70,7 @@ export interface QuoteDocumentDataBuilderDeps {
   readonly storefrontUrl: (salesChannelId: string) => Promise<string | null>;
   readonly taxRate: (organizationId: string) => Promise<number>;
   /**
-   * `specs/194-quote-request-parties/` T035 — the quote's parties as the admin detail reads them
+   * `specs/196-quote-request-parties/` T035 — the quote's parties as the admin detail reads them
    * (`PartyCandidatesService.partiesOf`, system scope, FR-006 address).
    */
   readonly parties: (quote: PartiesQuote) => Promise<QuoteRequestParties>;
@@ -198,7 +198,7 @@ export class QuoteDocumentDataBuilder {
     const groups = sections.flatMap((section) => (section.group ? [section.group] : []));
     const productIds = [...new Set(lines.map((line) => line.productId))];
     const variantParents = [...new Set(lines.filter((line) => line.variantId).map((line) => line.productId))];
-    // `specs/194-quote-request-parties/` FR-006, I-5 — a shared request before its first response
+    // `specs/196-quote-request-parties/` FR-006, I-5 — a shared request before its first response
     // carries no payer, whoever it is sent to; an operator draft's preview does.
     const payerPrinted = quote.payerOrganizationId != null && !(quote.sharedWithCustomer && quote.payerFixedAt == null);
     const [organization, customer, rep, channel, taxRate, products, variants, attributes, definitions, parties] =
@@ -256,7 +256,7 @@ export class QuoteDocumentDataBuilder {
 
     // A personal (B2C) Organization is not a company (#767): the person is the
     // buyer, so its placeholder tax id and its placeholder head office stay off
-    // the document. `specs/194-quote-request-parties/` A-1 (owner 2026-12-03,
+    // the document. `specs/196-quote-request-parties/` A-1 (owner 2026-12-03,
     // FR-006): the buyer's address is its default billing address, as the quote
     // card and the storefront show it — also when the buyer is the payer and
     // prints once — never the registered head office.
@@ -276,7 +276,7 @@ export class QuoteDocumentDataBuilder {
         expiresAt: quote.expiresAt?.toISOString() ?? null,
         headerNote: quote.headerNote ?? null,
         taxRate,
-        // `specs/194-quote-request-parties/` T035 (FR-020) — the stored document currency.
+        // `specs/196-quote-request-parties/` T035 (FR-020) — the stored document currency.
         currency: quote.currency,
       },
       channel: channel ? { id: channel.id, name: localized(channel.name, language, channel.code) } : null,

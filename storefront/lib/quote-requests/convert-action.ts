@@ -5,7 +5,7 @@ import { QUOTE_REQUEST_ERRORS } from './quote-request-errors';
  * The quote detail's *Place order* (`convert-to-order`), apart from the page so it can be tested:
  * the page's server action hands it the request and its navigation functions.
  *
- * `specs/194-quote-request-parties/` T049 (FR-024): the reply's `checkoutUrl` goes through
+ * `specs/196-quote-request-parties/` T049 (FR-024): the reply's `checkoutUrl` goes through
  * {@link checkoutTarget}. A path of this storefront is localised as before; an absolute address is
  * followed only as the rebuilt one, through a plain redirect (never through the localiser, which
  * would treat it as a path); anything else is refused. By then the basket exists, so the refusal

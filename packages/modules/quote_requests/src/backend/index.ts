@@ -476,7 +476,7 @@ export function registerModule(ctx: ModuleContext): void {
         };
 
         return quoteRequestsModule({
-          // `specs/194-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
+          // `specs/196-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
           // `STOREFRONT_BASE_URL` rung never answers for a channel.
           channelStorefrontUrl: (salesChannelId) =>
             resolveCustomerStorefrontUrl(
@@ -537,7 +537,7 @@ export function registerModule(ctx: ModuleContext): void {
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
-          // `specs/194-quote-request-parties/` — the payer's address (`addresses` is a binding
+          // `specs/196-quote-request-parties/` — the payer's address (`addresses` is a binding
           // dependency) and the branch's payer links. `related_payers` is switchable and declared
           // `degrades-without`: its port is asked only while it is present, else no linked payers
           // (FR-014).
@@ -880,7 +880,7 @@ export function registerModule(ctx: ModuleContext): void {
                   salesChannelId,
                 ),
               taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
-              // `specs/194-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
+              // `specs/196-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
               parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
             }),
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),

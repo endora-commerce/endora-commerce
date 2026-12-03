@@ -138,11 +138,11 @@ export interface QuoteRequestsModuleOptions {
   adminUsers: AdminUserReadPort;
   orders: OrderReadPort;
   /**
-   * `specs/194-quote-request-parties/` (FR-006) — the payer's billing address on the quote.
+   * `specs/196-quote-request-parties/` (FR-006) — the payer's billing address on the quote.
    */
   addresses: Pick<AddressReadPort, 'findByIds' | 'findDefault'>;
   /**
-   * `specs/194-quote-request-parties/` research R-02 — the branch's usable payer links,
+   * `specs/196-quote-request-parties/` research R-02 — the branch's usable payer links,
    * `relatedPayerLinkReadPort` asked only while `related_payers` is present; `[]` otherwise
    * (FR-014). Absent = no linked payers.
    */
@@ -253,7 +253,7 @@ export interface QuoteRequestsModuleOptions {
     isPresent: (moduleId: string) => boolean;
   };
   /**
-   * `specs/194-quote-request-parties/` checkpoint A, decision D1 — a channel's own
+   * `specs/196-quote-request-parties/` checkpoint A, decision D1 — a channel's own
    * `sales_channels.storefront_url`, without the `STOREFRONT_BASE_URL` rung (`null` = not set): the
    * only address a cross-channel conversion may send a buyer to.
    */
@@ -269,9 +269,9 @@ export interface QuoteRequestsModuleHandle {
   rfqService: RfqService;
   adminService: RfqAdminService;
   salesRepAssignment: SalesRepAssignmentPort;
-  /** `specs/194-quote-request-parties/` T035 — the quote PDF reads the parties here. */
+  /** `specs/196-quote-request-parties/` T035 — the quote PDF reads the parties here. */
   partyCandidates: PartyCandidatesService;
-  /** `specs/194-quote-request-parties/` T041 — the `parties-fill` operator command's pass. */
+  /** `specs/196-quote-request-parties/` T041 — the `parties-fill` operator command's pass. */
   partiesFill: PartiesFillService;
 }
 
@@ -284,7 +284,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
   // One rule, two callers (research R-3): who sees every quote request of an
   // Organization is who is told about each of them.
   const orgWideViewers = (organizationId: string) => orgWideViewerRoleIds(options.organizationRoles(), organizationId);
-  // `specs/194-quote-request-parties/` T020, T022 — the parties a quote may have, read by
+  // `specs/196-quote-request-parties/` T020, T022 — the parties a quote may have, read by
   // every create path, the share, the first response and the party-candidates route,
   // and (T030) the notification recipients' head-office contact.
   const partyCandidates = new PartyCandidatesService({
@@ -357,7 +357,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     commandBus: options.commandBus,
     assigneeEligibility,
     partyCandidates,
-    // `specs/194-quote-request-parties/` T037 — the quote channel's storefront.
+    // `specs/196-quote-request-parties/` T037 — the quote channel's storefront.
     // D1 — the channel's own address only, and `http:` only outside production.
     conversionChannels: {
       getById: (id) => options.delivery.salesChannels.getById(id),

@@ -589,7 +589,7 @@ export interface RelatedPayerPolicyPort {
 }
 
 /**
- * `specs/194-quote-request-parties/` (contracts/payer-candidates.md §1) — a payer
+ * `specs/196-quote-request-parties/` (contracts/payer-candidates.md §1) — a payer
  * link of a buyer Organization that is usable for an order now: the record
  * `relatedPayerLinkReadPort.linkedPayers` answers, and the input of
  * `quote_requests`' payer-candidate rule.

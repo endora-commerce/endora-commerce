@@ -11,7 +11,7 @@ export interface RelatedPayerLinkReadDeps {
 }
 
 /**
- * `relatedPayerLinkReadPort` (`specs/194-quote-request-parties/` research R-02,
+ * `relatedPayerLinkReadPort` (`specs/196-quote-request-parties/` research R-02,
  * contracts/payer-candidates.md §1) — a buyer's payer links usable on a channel at an
  * instant, read for `quote_requests`' payer candidates. No person's permission is asked:
  * an operator-created quote has no acting buyer (hole 1). A quote with no recorded channel

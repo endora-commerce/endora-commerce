@@ -1,5 +1,5 @@
 /**
- * `specs/194-quote-request-parties/` T049 (FR-024, contracts/admin-api.md §7; checkpoint A security
+ * `specs/196-quote-request-parties/` T049 (FR-024, contracts/admin-api.md §7; checkpoint A security
  * review) — where the storefront may send a buyer after a quote is converted.
  *
  * The convert reply's `checkoutUrl` is relative when the quote's channel is this request's channel,

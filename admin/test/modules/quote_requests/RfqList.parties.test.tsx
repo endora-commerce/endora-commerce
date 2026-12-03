@@ -10,7 +10,7 @@ import core from '../../../../packages/modules/_i18n/i18n/en.json';
 import own from '../../../../packages/modules/quote_requests/i18n/en.json';
 
 /**
- * `specs/194-quote-request-parties/` T046 (FR-005, FR-022, R3-R8) — the list shows each quote's
+ * `specs/196-quote-request-parties/` T046 (FR-005, FR-022, R3-R8) — the list shows each quote's
  * payer (or "payer not set"), branch, contact and currency; filters by payer, contact and currency;
  * keeps them in a saved view and empties them with *Clear filters*. Each total stays in its own
  * currency and nothing adds totals up. No payer links to an Organization's card (PQ-3).
@@ -142,7 +142,7 @@ function rowOf(number: string): HTMLElement {
   return tableRow;
 }
 
-describe('RfqList — payer, contact and currency (194 T046)', () => {
+describe('RfqList — payer, contact and currency (196 T046)', () => {
   it('shows payer, contact and currency per row, "payer not set" in words, and links no payer', async () => {
     await renderList();
     const withPayer = rowOf('RFQ-3');

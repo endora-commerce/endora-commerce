@@ -36,7 +36,7 @@ import { payerFreezeRefusal } from '../services/party-rules.js';
  *
  * The checks run in the contract's order and each refusal writes nothing:
  * visibility → already shared → status → version → unpriced lines → payer →
- * customer. `specs/194-quote-request-parties/` T024: the payer must be picked
+ * customer. `specs/196-quote-request-parties/` T024: the payer must be picked
  * and still one of the branch's candidates, and the share fixes it (research
  * R-03); the customer may be a head-office account holding roll-up (R-05). The row is read `for update`, so concurrent shares serialise and
  * the second reads it shared (FR-024, R-6).
@@ -44,7 +44,7 @@ import { payerFreezeRefusal } from '../services/party-rules.js';
 
 export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
-  /** `specs/194-quote-request-parties/` — the branch's root and payer candidates now. */
+  /** `specs/196-quote-request-parties/` — the branch's root and payer candidates now. */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
   /** Whether the ambient scope reaches every organisation. Injectable for the unit test only. */
   readonly isPlatformAdmin?: () => boolean;

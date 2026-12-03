@@ -75,7 +75,7 @@ describe('QuoteHeader', () => {
 });
 
 describe('QuoteParties', () => {
-  it('prints payer, buyer, contact and representative in columns (194 R3-R9, R3-R10)', () => {
+  it('prints payer, buyer, contact and representative in columns (196 R3-R9, R3-R10)', () => {
     const node = render(quotePartiesBlock);
     expect(node['columns']).toHaveLength(4);
     expect(textsOf(node)).toEqual([

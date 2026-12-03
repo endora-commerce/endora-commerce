@@ -563,12 +563,12 @@ describe('projectHistory — deliveries (`specs/179-rfq-and-customer-notificatio
 });
 
 /**
- * `specs/194-quote-request-parties/` T036 — the admin history shows every party a
+ * `specs/196-quote-request-parties/` T036 — the admin history shows every party a
  * `parties-changed` or `parties-filled` entry changed, before and after, by name where it is
  * known (an Organization by its display name, a contact by its full name), `null` = none. Other
  * entries carry no `parties` key.
  */
-describe('projectHistory — party changes (194 T036)', () => {
+describe('projectHistory — party changes (196 T036)', () => {
   const BRANCH_A = '20000000-0000-4000-8000-00000000000a';
   const BRANCH_B = '20000000-0000-4000-8000-00000000000b';
   const PAYER = '20000000-0000-4000-8000-0000000000f1';
@@ -614,7 +614,7 @@ describe('projectHistory — party changes (194 T036)', () => {
  * system scope (PQ-3 = A), a branch only when the operator reaches it, so the caller needs the
  * branch ids apart from the payer ids.
  */
-describe('partyIdsOf — ids split by party (194 security warn 1)', () => {
+describe('partyIdsOf — ids split by party (196 security warn 1)', () => {
   const BRANCH_X = '20000000-0000-4000-8000-0000000000a1';
   const BRANCH_Y = '20000000-0000-4000-8000-0000000000a2';
   const PAYER = '20000000-0000-4000-8000-0000000000f1';

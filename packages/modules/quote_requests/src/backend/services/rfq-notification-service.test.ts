@@ -208,7 +208,7 @@ describe('RfqNotificationService.record', () => {
   });
 });
 
-describe('prepared announced by a contact change (194, contracts/admin-api.md §3)', () => {
+describe('prepared announced by a contact change (196, contracts/admin-api.md §3)', () => {
   it('tells the new contact alone, on the customer channels, from the parties-changed entry', async () => {
     const r = rig({ customer: [REQUESTER, COLLEAGUE] });
     const written = await r.service.record(r.em, {

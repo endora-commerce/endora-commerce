@@ -11,7 +11,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/194-quote-request-parties/` T024 (research R-03, R-05; FR-004b, FR-011, FR-014) — the
+ * `specs/196-quote-request-parties/` T024 (research R-03, R-05; FR-004b, FR-011, FR-014) — the
  * share checks the payer and the contact against the quote's branch and the root of its tree,
  * and fixes the payer.
  *
@@ -23,7 +23,7 @@ const QR = '/api/v1/admin/quote-requests';
  *   again (the pick is a column write here; `change_parties` is covered in `change-parties.test.ts`).
  * - US1-27: with `related_payers` off, a formerly linked payer is no candidate: refused `stale`.
  */
-describe('Share with customer — the parties (194)', () => {
+describe('Share with customer — the parties (196)', () => {
   let h: BackendServerHandle;
   const ids = { head: '', headRollup: '', headPlain: '' };
 
@@ -47,9 +47,9 @@ describe('Share with customer — the parties (194)', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `194-share-${label}-${randomUUID().slice(0, 8)}@share-parties.example`,
+      email: `196-share-${label}-${randomUUID().slice(0, 8)}@share-parties.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: label,
       ...extra,
     });
@@ -59,8 +59,8 @@ describe('Share with customer — the parties (194)', () => {
 
   /** A branch below the head office with one member, fresh per case (the payer link cache). */
   async function branch(label: string): Promise<{ id: string; accountId: string }> {
-    const id = await makeOrganization(h.em(), `194 share ${label}`);
-    await withSystemScope('194 share: a branch below the head office', () =>
+    const id = await makeOrganization(h.em(), `196 share ${label}`);
+    await withSystemScope('196 share: a branch below the head office', () =>
       sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${id}/`, id]),
     );
     return { id, accountId: await account(id, label) };
@@ -78,7 +78,7 @@ describe('Share with customer — the parties (194)', () => {
   }
 
   async function link(buyerId: string): Promise<{ payerId: string; linkId: string }> {
-    const payerId = await makeOrganization(h.em(), '194 share payer');
+    const payerId = await makeOrganization(h.em(), '196 share payer');
     await makeAddress(h.em(), payerId, 'billing');
     const res = await h.app.inject({
       method: 'POST',
@@ -102,7 +102,7 @@ describe('Share with customer — the parties (194)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    ids.head = await makeOrganization(h.em(), '194 share head');
+    ids.head = await makeOrganization(h.em(), '196 share head');
     ids.headRollup = await account(ids.head, 'head-rollup', { subtreeRollupEnabled: true });
     ids.headPlain = await account(ids.head, 'head-plain');
     await setRelatedPayers(true);

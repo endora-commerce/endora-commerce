@@ -1,5 +1,5 @@
 /**
- * `specs/194-quote-request-parties/` T044 — the answer the *Create quote request* screen reads for
+ * `specs/196-quote-request-parties/` T044 — the answer the *Create quote request* screen reads for
  * the branch's payers and contacts (`GET /api/v1/admin/quote-requests/party-candidates`), for the
  * screen's tests that are not about the parties. The screen sends nothing until it has read them,
  * so these fixtures answer the branch as its own (preset) payer and the given customers of that
@@ -77,7 +77,7 @@ export function branchSearchAnswer(path: string, customers: readonly FixtureCust
 
 /**
  * Chooses the branch through the screen's branch search (`organizationName`), then the contact
- * (`customerId`) in its contact select — what choosing "the customer" is since spec 194.
+ * (`customerId`) in its contact select — what choosing "the customer" is since spec 196.
  */
 export async function chooseBranchAndContact(
   organizationName: string,

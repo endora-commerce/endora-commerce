@@ -126,7 +126,7 @@ describe('OrganizationPicker — interaction', () => {
 
     await user.click(screen.getByText('Bauhaus Polska'));
     expect(onChange).toHaveBeenCalledWith('org-1');
-    // `specs/194-quote-request-parties/` checkpoint B D-4: the caller may keep the chosen name.
+    // `specs/196-quote-request-parties/` checkpoint B D-4: the caller may keep the chosen name.
     expect(onSelectOption).toHaveBeenCalledWith({ value: 'org-1', label: 'Bauhaus Polska' });
   });
 });

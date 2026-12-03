@@ -5,7 +5,7 @@ import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from '@endor
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
- * `specs/194-quote-request-parties/` T009 (data-model §3, research R-04, R-08) —
+ * `specs/196-quote-request-parties/` T009 (data-model §3, research R-04, R-08) —
  * the payer and currency columns. A quote that existed before the migration
  * gets its document currency (its first line's, else its channel's, else the
  * default channel's) and, when an operator already answered it on a shared
@@ -39,8 +39,8 @@ describe('quote request parties columns (migration)', () => {
     const id = randomUUID();
     await em.execute(
       `insert into "sales_channels" ("id", "code", "name", "default_language", "languages", "default_currency", "created_at", "updated_at")
-       values (?, ?, '{"en-US":"194 parties"}'::jsonb, 'pl-PL', '["pl-PL"]'::jsonb, ?, now(), now())`,
-      [id, `s194-${id.slice(0, 8)}`, defaultCurrency],
+       values (?, ?, '{"en-US":"196 parties"}'::jsonb, 'pl-PL', '["pl-PL"]'::jsonb, ?, now(), now())`,
+      [id, `s196-${id.slice(0, 8)}`, defaultCurrency],
     );
     return id;
   }

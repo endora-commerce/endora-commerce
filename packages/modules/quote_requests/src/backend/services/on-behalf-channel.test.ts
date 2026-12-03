@@ -90,7 +90,7 @@ function service(em: Record<string, unknown>, filterAvailable = vi.fn(async () =
     // The create is a Command (issue #1824): run inline on the same double.
     commandBus: inlineCommandBus(em),
     customerAccounts: { findById: async () => ({ id: CUSTOMER_ID, organizationId: ORG_ID }) },
-    // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
+    // `specs/196-quote-request-parties/` — a branch that is its own root, no payer links.
     partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }), contactFacts: async () => ({ eligibility: 'eligible' as const, relation: 'branch' as const }) },
     catalogProducts: { findByIds: async () => [record] },
     catalogAvailability: { filterAvailable },
@@ -187,7 +187,7 @@ describe('163 — the channel an operator raises a quote request on', () => {
     channelState.current = { id: B2C };
     const create = vi.fn((_entity: unknown, data: Record<string, unknown>) => data);
     const em = {
-      // The channel's currency, read for the quote's document currency (194 FR-020).
+      // The channel's currency, read for the quote's document currency (196 FR-020).
       findOne: vi.fn(async () => ({ id: B2C, defaultCurrency: 'PLN' })),
       create,
       persist: vi.fn(() => ({
@@ -224,7 +224,7 @@ describe('163 — the channel an operator raises a quote request on', () => {
     channelState.current = { id: OTHER };
     const create = vi.fn((_entity: unknown, data: Record<string, unknown>) => data);
     const em = {
-      // The channel's currency, read for the quote's document currency (194 FR-020).
+      // The channel's currency, read for the quote's document currency (196 FR-020).
       findOne: vi.fn(async () => ({ id: B2C, defaultCurrency: 'PLN' })),
       create,
       persist: vi.fn(() => ({

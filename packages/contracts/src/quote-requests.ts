@@ -143,7 +143,7 @@ export const rfqEventTypeSchema = z.enum([
   // quote with its customer. Admin and customer replies: the customer's history
   // starts at it (FR-012).
   'shared',
-  // `specs/194-quote-request-parties/` (data-model §2) — an operator changed the
+  // `specs/196-quote-request-parties/` (data-model §2) — an operator changed the
   // quote's contact, branch or set payer (`parties-changed`, payload
   // `{ contact?, branch?, payer? }`, each `{ before, after }` ids), or only
   // filled an empty payer (`parties-filled`, payload `{ payer: { before: null,
@@ -315,7 +315,7 @@ export const quoteRequestHistoryEntryKindSchema = z.enum([
   'custom_field_carry_skipped',
   // `specs/192-quote-request-draft-share/` — an operator shared the quote.
   'shared',
-  // `specs/194-quote-request-parties/` — the parties changed, or an empty payer
+  // `specs/196-quote-request-parties/` — the parties changed, or an empty payer
   // was filled.
   'parties_changed',
   'parties_filled',
@@ -373,7 +373,7 @@ export const quoteRequestDeliverySchema = z
 export type QuoteRequestDelivery = z.infer<typeof quoteRequestDeliverySchema>;
 
 /**
- * `specs/194-quote-request-parties/` T036 — one party a `parties_changed` or `parties_filled`
+ * `specs/196-quote-request-parties/` T036 — one party a `parties_changed` or `parties_filled`
  * entry changed: before and after (`null` = none), each by id and, where known, name.
  */
 const quoteRequestHistoryPartyRefSchema = z.object({ id: uuidSchema, name: z.string().nullable() }).nullable();
@@ -400,7 +400,7 @@ export const quoteRequestHistoryEntrySchema = z.object({
   changes: z.array(quoteRequestHistoryChangeSchema).nullable(),
   /** Resubmission source. */
   relatedQuoteRequestId: uuidSchema.nullable(),
-  /** `specs/194-quote-request-parties/` T036 — `parties_changed` / `parties_filled` entries only. */
+  /** `specs/196-quote-request-parties/` T036 — `parties_changed` / `parties_filled` entries only. */
   parties: z.array(quoteRequestHistoryPartyChangeSchema).optional(),
   /** Completion. */
   orderId: uuidSchema.nullable(),
@@ -524,7 +524,7 @@ export const rfqComparisonAgainstLastSeenSchema = z.object({
 export type RfqComparisonAgainstLastSeen = z.infer<typeof rfqComparisonAgainstLastSeenSchema>;
 
 // ---------------------------------------------------------------------------
-// Parties — payer, branch and contact (`specs/194-quote-request-parties/`)
+// Parties — payer, branch and contact (`specs/196-quote-request-parties/`)
 // ---------------------------------------------------------------------------
 
 /**
@@ -633,7 +633,7 @@ export const quoteRequestSchema = z.object({
    */
   salesChannelId: uuidSchema.nullable().optional(),
   /**
-   * `specs/194-quote-request-parties/` (FR-024) — the name of the store the quote is ordered in,
+   * `specs/196-quote-request-parties/` (FR-024) — the name of the store the quote is ordered in,
    * as `409 RFQ_CHANNEL_MISMATCH` gives it, so the buyer's quote page can name that store when its
    * conversion is refused. **Customer detail replies only**; `null` = no channel recorded, or a
    * channel with no name (the refusal's `unnamed` case). Absent on an older backend.
@@ -724,12 +724,12 @@ export const quoteRequestSchema = z.object({
   sharedByAdminUserId: uuidSchema.nullable().optional(),
   shareValidityDays: z.number().int().nonnegative().nullable().optional(),
   /**
-   * `specs/194-quote-request-parties/` (FR-020) — the document currency, decided
+   * `specs/196-quote-request-parties/` (FR-020) — the document currency, decided
    * by the raised-on channel when the quote was created; it never changes.
    * Optional, so a reply written before the feature parses.
    */
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
-  /** `specs/194-quote-request-parties/` — payer, branch and contact ({@link quoteRequestPartiesSchema}). */
+  /** `specs/196-quote-request-parties/` — payer, branch and contact ({@link quoteRequestPartiesSchema}). */
   parties: quoteRequestPartiesSchema.optional(),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
@@ -818,7 +818,7 @@ export const quoteRequestSummarySchema = z.object({
    */
   sharedWithCustomer: z.boolean().optional(),
   /**
-   * `specs/194-quote-request-parties/` (FR-005) — the stored payer and its name
+   * `specs/196-quote-request-parties/` (FR-005) — the stored payer and its name
    * (`null` = payer not set), and the contact's display name. **Admin list
    * only.** `organizationName` stays the branch's name.
    */
@@ -887,7 +887,7 @@ export const adminQuoteRequestListQuerySchema = z.object({
    */
   sharing: z.enum(['unshared', 'shared']).optional(),
   /**
-   * `specs/194-quote-request-parties/` (FR-005, FR-022) — the quotes whose
+   * `specs/196-quote-request-parties/` (FR-005, FR-022) — the quotes whose
    * stored payer is this Organization (an empty payer never matches), whose
    * contact is this account, or whose document currency is this one.
    * `organizationId` stays the branch filter.
@@ -1015,11 +1015,11 @@ export const adminCreateQuoteRequestSchema = z
     organizationId: uuidSchema,
     /**
      * The contact: an active account of the branch or of the root of its tree
-     * (`specs/194-quote-request-parties/` FR-004).
+     * (`specs/196-quote-request-parties/` FR-004).
      */
     customerAccountId: uuidSchema,
     /**
-     * `specs/194-quote-request-parties/` (FR-001) — the payer, one of the
+     * `specs/196-quote-request-parties/` (FR-001) — the payer, one of the
      * branch's current payer candidates. Absent: the preset (the one linked
      * payer, else the root, else the branch); with several payer links there is
      * none, and the route refuses `422 RFQ_PAYER_REQUIRED`.
@@ -1073,7 +1073,7 @@ export const adminQuoteRequestCreateDefaultsSchema = z.object({
 export type AdminQuoteRequestCreateDefaults = z.infer<typeof adminQuoteRequestCreateDefaultsSchema>;
 
 /**
- * `PATCH /api/v1/admin/quote-requests/:id/parties` (`specs/194-quote-request-parties/`,
+ * `PATCH /api/v1/admin/quote-requests/:id/parties` (`specs/196-quote-request-parties/`,
  * contracts/admin-api.md §3) — the contact, the branch and the payer, any of
  * them, at least one. Runs `quote_request.change_parties`; creates no revision.
  */
@@ -1440,7 +1440,7 @@ export interface QuoteRequestRecord {
    */
   sharedWithCustomer: boolean;
   /**
-   * `specs/194-quote-request-parties/` (data-model §4) — the Organization that
+   * `specs/196-quote-request-parties/` (data-model §4) — the Organization that
    * pays; `null` while it is still to be picked. `organizationId` is the branch
    * that buys, `customerAccountId` the contact.
    */
@@ -1672,7 +1672,7 @@ export interface QuoteRequestCommandPort {
    * it in the Admin UI. A line may have no agreed price yet. Nothing is
    * recorded for the customer and no notification goes out.
    *
-   * **Parties** (`specs/194-quote-request-parties/` FR-016): branch and contact
+   * **Parties** (`specs/196-quote-request-parties/` FR-016): branch and contact
    * follow the admin route's rules. `payerOrganizationId` is optional and, when
    * named, must be one of the branch's current payer candidates
    * (`422 RFQ_PAYER_NOT_CANDIDATE`); absent, the preset applies. **Unlike the
@@ -1960,7 +1960,7 @@ export const quoteRequestDocumentDataSchema = z.object({
     customerEmail: z.string().nullable(),
   }),
   /**
-   * `specs/194-quote-request-parties/` T035 (FR-002, FR-006) — the payer, read live: its name, tax
+   * `specs/196-quote-request-parties/` T035 (FR-002, FR-006) — the payer, read live: its name, tax
    * ID and FR-006 address (`null` = none). `sameAsBuyer` when it is the branch, so it prints once.
    * `null` when there is no payer to print: none stored, or a shared request before its first
    * response (I-5). An operator draft's preview prints it.

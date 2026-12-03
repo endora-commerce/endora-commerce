@@ -3,7 +3,7 @@ import type { CustomerAccountRecord } from '@endora-commerce/contracts';
 import { recipientEligibility } from './recipient-eligibility.js';
 
 /**
- * `specs/194-quote-request-parties/` T014 (research R-05, FR-004, FR-004b, PQ-1 = A) — who may
+ * `specs/196-quote-request-parties/` T014 (research R-05, FR-004, FR-004b, PQ-1 = A) — who may
  * receive a quote: a live member of the branch, or a live member of the root of the branch's tree
  * who holds roll-up. Nobody from an Organization between them.
  */

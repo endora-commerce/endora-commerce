@@ -189,7 +189,7 @@ read to ask whether a link is usable and on which terms; overlays do not normall
 { salesChannelId, at })`) lists a buyer's payer links that are usable on that channel at that
 moment, by the same rule an order applies, without any person's permission: the read runs under a
 system scope. `quote_requests` reads it for a quote's payer candidates
-(`specs/194-quote-request-parties/`): one usable link presets the quote's payer, several leave it
+(`specs/196-quote-request-parties/`): one usable link presets the quote's payer, several leave it
 for the operator to pick. `salesChannelId: null` is judged on the default channel. While the
 module is off, `quote_requests` uses no linked payers and the candidates are the head office and
 the branch.

@@ -139,14 +139,14 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect(search.$or!.some((condition) => 'id' in condition)).toBe(false);
   });
 
-  it('applies the payer, contact and currency filters in the query (194 T033)', async () => {
+  it('applies the payer, contact and currency filters in the query (196 T033)', async () => {
     const { service, findAndCount } = rig();
     await service.listAll(REP, { payerOrganizationId: ORG_B, customerAccountId: id(201), currency: 'EUR' });
     const [, where] = listCall(findAndCount);
     expect(where).toMatchObject({ payerOrganizationId: ORG_B, customerAccountId: id(201), currency: 'EUR' });
   });
 
-  it('names each row’s payer in one read, and an empty payer as null (194 T033)', async () => {
+  it('names each row’s payer in one read, and an empty payer as null (196 T033)', async () => {
     const paid = { ...request(1, ORG_A), payerOrganizationId: ORG_B };
     const unpaid = { ...request(2, ORG_A), payerOrganizationId: null };
     const { service, partyCandidates } = rig([paid, unpaid], 2);

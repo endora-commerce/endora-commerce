@@ -6,7 +6,7 @@ import { QUOTE_REQUEST_ERRORS } from './quote-request-errors';
  * The sentence `/quote-requests/:id?error=<code>` says, or `null` when there is no error.
  *
  * Only `error` is read from the URL, and only as a code (issue #745, `lib/url-errors.ts`).
- * `specs/194-quote-request-parties/` FR-024: a conversion refused because the quote's store has no
+ * `specs/196-quote-request-parties/` FR-024: a conversion refused because the quote's store has no
  * online shop names that store, from the buyer's own quote detail (`salesChannelName`, the name
  * `409 RFQ_CHANNEL_MISMATCH` gives), never from the URL. With no name there (no channel, a channel
  * with no name, an older backend) it says the sentence without one; the `unnamed` token keeps its

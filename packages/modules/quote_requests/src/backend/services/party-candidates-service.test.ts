@@ -3,7 +3,7 @@ import type { AddressRecord, CustomerAccountRecord, LinkedPayer, OrganizationRec
 import { PartyCandidatesService, rootIdOf, type PartyCandidatesDeps } from './party-candidates-service.js';
 
 /**
- * `specs/194-quote-request-parties/` T020 (research R-02, R-05, contracts/admin-api.md §2,
+ * `specs/196-quote-request-parties/` T020 (research R-02, R-05, contracts/admin-api.md §2,
  * PQ-3 = A) — the parties a quote may have, composed from port doubles: the root (from the
  * branch's path), the linked payers, each candidate's address (FR-006) and the contacts of the
  * branch and the root with their eligibility. Out-of-scope Organizations are read under system

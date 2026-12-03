@@ -55,7 +55,7 @@ export class OrganizationDetailsService implements OrganizationDetailsPort {
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
     /** `specs/192-organization-merge/` — the merge reads; resolved per call. */
     private readonly merges?: () => Pick<OrganizationMergeService, 'preview' | 'resolveMerged' | 'get'>,
-    /** `specs/194-quote-request-parties/` T018 — the tree reads; resolved per call. */
+    /** `specs/196-quote-request-parties/` T018 — the tree reads; resolved per call. */
     private readonly trees?: () => Pick<OrganizationTreeService, 'listTreeNodes'>,
   ) {
     this.#lookups = new TaxIdLookupService(emFactory);

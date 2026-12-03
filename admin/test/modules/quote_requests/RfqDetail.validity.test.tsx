@@ -431,7 +431,7 @@ describe('RfqDetail — the operator sets and changes the validity deadline', ()
     expect(await screen.findByText('rfq.detail.convert.success')).toBeInTheDocument();
   });
 
-  it('says a refused basket in the server words: a head-office contact needs a branch contact first (194 fallback B)', async () => {
+  it('says a refused basket in the server words: a head-office contact needs a branch contact first (196 fallback B)', async () => {
     const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
     const VALID_UNTIL = new Date(Date.now() + 30 * 86_400_000).toISOString();
     const message = 'The contact is not a member of this branch. Change the contact to a branch account first.';

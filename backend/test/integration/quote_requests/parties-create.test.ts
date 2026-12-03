@@ -14,7 +14,7 @@ const QR = '/api/v1/admin/quote-requests';
 const ITEMS = [{ productId: SEED_PRODUCT_101_ID, quantity: 2 }];
 
 /**
- * `specs/194-quote-request-parties/` T022 (FR-001, FR-004, FR-012, FR-020; US1-9, US1-13,
+ * `specs/196-quote-request-parties/` T022 (FR-001, FR-004, FR-012, FR-020; US1-9, US1-13,
  * US1-14, US1-18, US1-25, US2-6) — the parties every create path stores.
  *
  * - The operator's create applies the preset, validates a named payer, refuses a branch with
@@ -56,9 +56,9 @@ describe('Quote request parties at create', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `194-create-${label}-${randomUUID().slice(0, 8)}@parties-create.example`,
+      email: `196-create-${label}-${randomUUID().slice(0, 8)}@parties-create.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: label,
       subtreeRollupEnabled,
     });
@@ -67,7 +67,7 @@ describe('Quote request parties at create', () => {
   }
 
   function cookieFor(customerAccountId: string, organizationId: string): Record<string, string> {
-    const cookie = `stub-194-create-${customerAccountId.slice(0, 8)}`;
+    const cookie = `stub-196-create-${customerAccountId.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId, organizationId };
     cookies.push(cookie);
     return { b2b_session: cookie };
@@ -75,8 +75,8 @@ describe('Quote request parties at create', () => {
 
   /** A branch below `head`, bound to the fixture channels, with one member account. */
   async function branchOf(label: string): Promise<{ id: string; accountId: string }> {
-    const id = await makeOrganization(h.em(), `194 create ${label}`);
-    await withSystemScope('194 parties create: a branch', async () => {
+    const id = await makeOrganization(h.em(), `196 create ${label}`);
+    await withSystemScope('196 parties create: a branch', async () => {
       await h
         .em()
         .getConnection()
@@ -89,7 +89,7 @@ describe('Quote request parties at create', () => {
   async function twoLinks(buyerId: string): Promise<string[]> {
     const linkIds: string[] = [];
     for (const label of ['payer one', 'payer two']) {
-      const payer = await makeOrganization(h.em(), `194 create ${label}`);
+      const payer = await makeOrganization(h.em(), `196 create ${label}`);
       await makeAddress(h.em(), payer, 'billing');
       const link = await inject('POST', `/api/v1/admin/organizations/${buyerId}/related-payers`, ADMIN, { payerOrganizationId: payer });
       expect(link.statusCode, link.body).toBe(201);
@@ -104,20 +104,20 @@ describe('Quote request parties at create', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    await withSystemScope('194 parties create: a tree', async () => {
+    await withSystemScope('196 parties create: a tree', async () => {
       const em = h.em().fork();
       const org = (name: string) =>
         em.create(Organization, {
           name: `${name} ${randomUUID().slice(0, 6)}`,
-          taxId: `PL194C${randomUUID().replace(/\D/g, '').slice(0, 8)}`,
+          taxId: `PL196C${randomUUID().replace(/\D/g, '').slice(0, 8)}`,
           status: 'active',
           vatStatus: 'vat_payer',
           registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
         });
-      const head = org('194 create head');
-      const region = org('194 create region');
-      const branch = org('194 create branch');
-      const sibling = org('194 create sibling');
+      const head = org('196 create head');
+      const region = org('196 create region');
+      const branch = org('196 create branch');
+      const sibling = org('196 create sibling');
       await em.persist([head, region, branch, sibling]).flush();
       region.parentId = head.id;
       region.path = `/${head.id}/${region.id}/`;
@@ -250,7 +250,7 @@ describe('Quote request parties at create', () => {
           em.create(OrderItem, {
             orderId: order.id,
             productId: SEED_PRODUCT_101_ID,
-            productSnapshot: { sku: 'SKU-194', name: 'Cloned line', primaryAssetUrl: null },
+            productSnapshot: { sku: 'SKU-196', name: 'Cloned line', primaryAssetUrl: null },
             quantity: 2,
             unitPrice: '10.00',
             taxRate: '0.0000',
@@ -277,7 +277,7 @@ describe('Quote request parties at create', () => {
     const id = (res.json() as { data: { id: string } }).data.id;
     const before = await stored(id);
     expect(before.payer_organization_id).toBe(ids.head);
-    await withSystemScope('194 parties create: the branch leaves the tree', () =>
+    await withSystemScope('196 parties create: the branch leaves the tree', () =>
       h.em().getConnection().execute(`update "organizations" set "parent_id" = null, "path" = ? where "id" = ?`, [`/${moved.id}/`, moved.id]),
     );
     expect(await stored(id)).toEqual(before);

@@ -3,7 +3,7 @@
 '@endora-commerce/mod-quote-requests': minor
 ---
 
-**Quote request parties: stored payer and currency, set at create, checked at the share and the first response** (`specs/194-quote-request-parties/`).
+**Quote request parties: stored payer and currency, set at create, checked at the share and the first response** (`specs/196-quote-request-parties/`).
 
 `@endora-commerce/contracts`: `QuoteRequestRecord` gains three fields: `payerOrganizationId` (`string | null`, `null` while the payer is still to be picked), `payerFixedAt` (`Date | null`, when the payer was fixed) and `currency` (the document currency).
 

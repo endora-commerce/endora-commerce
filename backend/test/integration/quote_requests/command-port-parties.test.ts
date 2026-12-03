@@ -11,7 +11,7 @@ import { makeAddress, makeOrganization } from '../related_payers/fixtures.js';
 const ADMIN = { b2b_session: 'stub-admin-session' };
 
 /**
- * `specs/194-quote-request-parties/` T023 (FR-016, PQ-2 = B, US1-29) — `quoteRequestCommandPort.create`
+ * `specs/196-quote-request-parties/` T023 (FR-016, PQ-2 = B, US1-29) — `quoteRequestCommandPort.create`
  * takes an optional payer, validated as the route validates it. Unlike the route, a branch with
  * several payer links and no payer named gets a draft with an empty payer, not a refusal; the
  * share is then refused `RFQ_PAYER_REQUIRED` until a payer is picked.
@@ -36,7 +36,7 @@ describe('quoteRequestCommandPort.create — the payer (FR-016)', () => {
           ...(payerOrganizationId === undefined ? {} : { payerOrganizationId }),
           items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
         },
-        { source: 'erp-194' },
+        { source: 'erp-196' },
       ),
     );
   const payerOf = async (id: string) =>
@@ -46,17 +46,17 @@ describe('quoteRequestCommandPort.create — the payer (FR-016)', () => {
   beforeAll(async () => {
     h = await setupBackendServer();
     port = h.container.resolve<QuoteRequestCommandPort>('quoteRequestCommandPort');
-    ids.head = await makeOrganization(h.em(), '194 port head');
-    ids.branch = await makeOrganization(h.em(), '194 port branch');
-    await withSystemScope('194 port: the branch below its head office', () =>
+    ids.head = await makeOrganization(h.em(), '196 port head');
+    ids.branch = await makeOrganization(h.em(), '196 port branch');
+    await withSystemScope('196 port: the branch below its head office', () =>
       sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.branch}/`, ids.branch]),
     );
     const em = h.em();
     const account = em.create(CustomerAccount, {
       organizationId: ids.branch,
-      email: `194-port-${randomUUID().slice(0, 8)}@command-port.example`,
+      email: `196-port-${randomUUID().slice(0, 8)}@command-port.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: 'port',
     });
     await em.persist(account).flush();
@@ -77,7 +77,7 @@ describe('quoteRequestCommandPort.create — the payer (FR-016)', () => {
     });
     expect(setting.statusCode, setting.body).toBe(200);
     for (const label of ['one', 'two']) {
-      const payer = await makeOrganization(h.em(), `194 port payer ${label}`);
+      const payer = await makeOrganization(h.em(), `196 port payer ${label}`);
       await makeAddress(h.em(), payer, 'billing');
       const link = await h.app.inject({
         method: 'POST',

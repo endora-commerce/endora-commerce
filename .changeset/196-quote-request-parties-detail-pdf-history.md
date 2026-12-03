@@ -3,7 +3,7 @@
 '@endora-commerce/mod-quote-requests': patch
 ---
 
-**Quote request parties: detail replies, the quote PDF and the History** (`specs/194-quote-request-parties/`, T034 – T036).
+**Quote request parties: detail replies, the quote PDF and the History** (`specs/196-quote-request-parties/`, T034 – T036).
 
 `@endora-commerce/contracts` (additive):
 

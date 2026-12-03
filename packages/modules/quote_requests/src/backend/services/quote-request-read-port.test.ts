@@ -27,7 +27,7 @@ describe('toQuoteRequestRecord — sharing', () => {
   });
 });
 
-/** `specs/194-quote-request-parties/` T012 (data-model §4) — payer and currency on the record. */
+/** `specs/196-quote-request-parties/` T012 (data-model §4) — payer and currency on the record. */
 describe('toQuoteRequestRecord — parties and currency', () => {
   it('maps the payer, when it was fixed, and the document currency', () => {
     const fixedAt = new Date('2026-12-02T10:00:00.000Z');

@@ -168,7 +168,7 @@ describe('quote request item — admin additions', () => {
     expect(quoteRequestSchema.parse({ ...QUOTE, salesChannelId: ID(13) }).salesChannelId).toBe(ID(13));
   });
 
-  it('carries salesChannelName, the quote store\'s name, as an optional, nullable key (194 FR-024)', () => {
+  it('carries salesChannelName, the quote store\'s name, as an optional, nullable key (196 FR-024)', () => {
     expect(quoteRequestSchema.parse(QUOTE)).not.toHaveProperty('salesChannelName');
     expect(quoteRequestSchema.parse({ ...QUOTE, salesChannelName: null }).salesChannelName).toBeNull();
     expect(quoteRequestSchema.parse({ ...QUOTE, salesChannelName: 'EU store' }).salesChannelName).toBe('EU store');
@@ -271,7 +271,7 @@ describe('quote request history — entries and response', () => {
     for (const kind of quoteRequestHistoryEntryKindSchema.options) {
       expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind }).kind).toBe(kind);
     }
-    // 192 added `shared`; `specs/194-quote-request-parties/` added `parties_changed` and `parties_filled`.
+    // 192 added `shared`; `specs/196-quote-request-parties/` added `parties_changed` and `parties_filled`.
     expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(17);
   });
 
@@ -510,7 +510,7 @@ describe('quote PDF — the remembered template and the choices (T020)', () => {
       ],
     };
     // Feature 159 added `groups` and each line's `groupId`/`position`,
-    // issue #1904 each line's `productUrl`, and spec 194 (T035) `payer`,
+    // issue #1904 each line's `productUrl`, and spec 196 (T035) `payer`,
     // defaulted so data built before them still parses.
     expect(quoteRequestDocumentDataSchema.parse(JSON.parse(JSON.stringify(data)))).toEqual({
       ...data,
@@ -1118,10 +1118,10 @@ describe('192 — sharing an operator quote with its customer (contracts/admin-a
 });
 
 // ---------------------------------------------------------------------------
-// `specs/194-quote-request-parties/` — payer, branch, contact and the document currency
+// `specs/196-quote-request-parties/` — payer, branch, contact and the document currency
 // ---------------------------------------------------------------------------
 
-describe('194 — quote request parties (contracts/admin-api.md §1–§6, §10)', () => {
+describe('196 — quote request parties (contracts/admin-api.md §1–§6, §10)', () => {
   const createBase = {
     organizationId: ID(1),
     customerAccountId: ID(2),

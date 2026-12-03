@@ -11,7 +11,7 @@ import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './q
 
 /**
  * `quote_request.change_parties` — the operator changes a quote's contact, branch or payer
- * (`specs/194-quote-request-parties/` research R-06, contracts/admin-api.md §3; FR-009, FR-009a,
+ * (`specs/196-quote-request-parties/` research R-06, contracts/admin-api.md §3; FR-009, FR-009a,
  * FR-011, FR-013). A Command on the bus, so the change is audited by the bus (Principle XIII).
  * It creates no revision: a party is not quote content.
  *
@@ -212,7 +212,7 @@ export interface FillPartiesResult {
 
 /**
  * `quote_request.fill_parties` — the one-time fill of a quote that exists at the upgrade
- * (`specs/194-quote-request-parties/` FR-013, research R-14, data-model I-3; T041). The branch and
+ * (`specs/196-quote-request-parties/` FR-013, research R-14, data-model I-3; T041). The branch and
  * contact are the quote's own columns already; this sets the empty payer to the branch's preset
  * (FR-001: one linked payer; else the root or the branch when no link exists), read from the tree
  * and the payer links of the day of the fill.

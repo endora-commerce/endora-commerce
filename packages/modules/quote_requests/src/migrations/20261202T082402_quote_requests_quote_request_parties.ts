@@ -2,7 +2,7 @@ import { Migration } from '@mikro-orm/migrations';
 
 /**
  * A quote request's payer and its document currency
- * (`specs/194-quote-request-parties/`, data-model §1–§3, research R-03, R-04,
+ * (`specs/196-quote-request-parties/`, data-model §1–§3, research R-03, R-04,
  * R-08).
  *
  * - `payer_organization_id` — the Organization that pays; `null` while it is

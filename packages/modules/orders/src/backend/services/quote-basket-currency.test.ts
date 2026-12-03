@@ -3,10 +3,10 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertQuoteBasketCurrency, isQuoteSourcedBasket } from './order-service.js';
 
 /**
- * `specs/194-quote-request-parties/` T038 (contracts/admin-api.md §8) — a quote-sourced basket is
+ * `specs/196-quote-request-parties/` T038 (contracts/admin-api.md §8) — a quote-sourced basket is
  * ordered only in its lines' currency.
  */
-describe('assertQuoteBasketCurrency (194 T038)', () => {
+describe('assertQuoteBasketCurrency (196 T038)', () => {
   it('passes when every line is in the order currency', () => {
     expect(() => assertQuoteBasketCurrency('EUR', [{ currency: 'EUR' }, { currency: 'EUR' }])).not.toThrow();
   });
@@ -31,7 +31,7 @@ describe('assertQuoteBasketCurrency (194 T038)', () => {
  * Checkpoint A review — the guard applies to a basket marked as made from a quote and to one
  * whose line carries the quote it was agreed on, even when the basket's own mark is gone.
  */
-describe('isQuoteSourcedBasket (194 checkpoint A)', () => {
+describe('isQuoteSourcedBasket (196 checkpoint A)', () => {
   const QUOTE = '00000000-0000-4000-8000-000000000194';
   it('is true for a marked basket, or any line naming a quote; false otherwise', () => {
     expect(isQuoteSourcedBasket({ sourceQuoteRequestId: QUOTE }, [{ quoteRequestId: null }])).toBe(true);

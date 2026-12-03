@@ -43,10 +43,10 @@ export interface PartiesFillServiceDeps extends FillPartiesDeps {
   readonly systemScope: <T>(reason: string, fn: () => Promise<T>) => Promise<T>;
 }
 
-const SCOPE_REASON = 'quote_requests parties-fill (spec 194 FR-013)';
+const SCOPE_REASON = 'quote_requests parties-fill (spec 196 FR-013)';
 
 /**
- * `specs/194-quote-request-parties/` T041 (FR-013, research R-14) — the operator's one-time fill of
+ * `specs/196-quote-request-parties/` T041 (FR-013, research R-14) — the operator's one-time fill of
  * the payer of quotes that exist at the upgrade, behind `pnpm run cli quote_requests parties-fill`.
  *
  * A dry run reads only: each quote with an empty payer and the payer it would get (the branch's

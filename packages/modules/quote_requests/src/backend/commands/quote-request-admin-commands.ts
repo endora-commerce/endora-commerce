@@ -117,7 +117,7 @@ export interface QuoteRequestAdminCommandDeps {
    */
   readonly resolveDefaultValidityDays?: (() => Promise<number>) | undefined;
   /**
-   * `specs/194-quote-request-parties/` (T022 – T025) — the branch's root, payer candidates and
+   * `specs/196-quote-request-parties/` (T022 – T025) — the branch's root, payer candidates and
    * preset: the create's membership and payer, and the payer check of the first response.
    */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
@@ -126,7 +126,7 @@ export interface QuoteRequestAdminCommandDeps {
 }
 
 /**
- * `specs/194-quote-request-parties/` T025 (research R-03, R3-R4) — the operator's first
+ * `specs/196-quote-request-parties/` T025 (research R-03, R3-R4) — the operator's first
  * response to a shared request whose payer is not fixed yet (`modify` or `approve`) checks the
  * payer against the branch's candidates now and fixes it. An unshared draft is left to the
  * share; a fixed payer is never checked again.
@@ -524,7 +524,7 @@ export function makeModifyQuoteRequestCommand(
         await em.remove(existing).flush();
         const groupIds = await writeLineGroups(em, rfq.id, storedGroups, plan);
         const items: QuoteRequestItem[] = [];
-        // Issue #303, `specs/194-quote-request-parties/` FR-020 — every line, a new one
+        // Issue #303, `specs/196-quote-request-parties/` FR-020 — every line, a new one
         // too, takes the request's stored document currency.
         const lineCurrency = rfq.currency;
         // Feature 163 (FR-017 d, N2) — a line the operator adds is named at the
@@ -571,7 +571,7 @@ export function makeModifyQuoteRequestCommand(
             }),
           );
         }
-        // `specs/194-quote-request-parties/` data-model I-1 — must never fire.
+        // `specs/196-quote-request-parties/` data-model I-1 — must never fire.
         assertLineCurrencies(rfq.currency, items);
         await em.persist(items).flush();
       }
@@ -683,7 +683,7 @@ export function makeCreateOnBehalfCommand(
   input: Omit<QuoteRequestWriteOptions, 'expectedVersion'> & {
     body: AdminCreateQuoteRequest;
     /**
-     * `specs/194-quote-request-parties/` FR-016 (PQ-2 = B) — set by `quoteRequestCommandPort`
+     * `specs/196-quote-request-parties/` FR-016 (PQ-2 = B) — set by `quoteRequestCommandPort`
      * only: a branch with several payer links and no payer named gets a draft with an empty
      * payer instead of `422 RFQ_PAYER_REQUIRED`. The admin route never sets it.
      */
@@ -717,7 +717,7 @@ export function makeCreateOnBehalfCommand(
       );
       if (!reach) throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Not authorized for this organization.');
 
-      // `specs/194-quote-request-parties/` FR-004 (contracts/admin-api.md §1, research R-07) —
+      // `specs/196-quote-request-parties/` FR-004 (contracts/admin-api.md §1, research R-07) —
       // the contact is a live account of the branch, or of the root of its tree: one without
       // roll-up too, which the share refuses later (FR-004b). Anything else — an account of an
       // Organization between them, of another branch, a deleted or blocked one, an unknown id
@@ -762,7 +762,7 @@ export function makeCreateOnBehalfCommand(
         );
       }
 
-      // `specs/194-quote-request-parties/` FR-001, FR-016 (research R-07) — a named payer must be
+      // `specs/196-quote-request-parties/` FR-001, FR-016 (research R-07) — a named payer must be
       // a current candidate; none named takes the preset. With several payer links there is no
       // preset: the route refuses, the command port stores an empty payer (PQ-2 = B).
       const payer = createPayer(body.payerOrganizationId, parties, { allowEmpty: input.allowEmptyPayer === true });
@@ -809,7 +809,7 @@ export function makeCreateOnBehalfCommand(
         body.expiresInDays === undefined ? ((await deps.resolveDefaultValidityDays?.()) ?? 0) : 0;
 
       // Issue #303 — decided here, once: the raised-on channel's currency. It is
-      // the quote's document currency (`specs/194-quote-request-parties/`
+      // the quote's document currency (`specs/196-quote-request-parties/`
       // FR-020) and every line's.
       const businessId = await deps.rfqService.generateBusinessId(em);
       const lineCurrency = await channelCurrency(em, channelId);
@@ -875,7 +875,7 @@ export function makeCreateOnBehalfCommand(
           }),
         );
       }
-      // `specs/194-quote-request-parties/` data-model I-1 — must never fire.
+      // `specs/196-quote-request-parties/` data-model I-1 — must never fire.
       assertLineCurrencies(rfq.currency, items);
       await em.persist(items).flush();
 

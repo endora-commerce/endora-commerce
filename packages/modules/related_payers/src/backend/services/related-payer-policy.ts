@@ -133,7 +133,7 @@ export class RelatedPayerPolicyService implements RelatedPayerPolicyPort {
   }
 
   /**
-   * `specs/194-quote-request-parties/` T017 — every usable link of the buyer at `at`, as
+   * `specs/196-quote-request-parties/` T017 — every usable link of the buyer at `at`, as
    * {@link evaluateLinkUsability} judges it for an order, with **no person's permission and no
    * channel setting asked**: the caller (`relatedPayerLinkReadPort`) judges the channel, and the
    * reader is an operator or a system actor, not the buyer. Oldest link first. The links may come
@@ -179,7 +179,7 @@ export class RelatedPayerPolicyService implements RelatedPayerPolicyPort {
 
   /**
    * The buyer's active links, read by the buyer id the caller established (R-5), oldest
-   * first (`specs/194-quote-request-parties/` contracts/payer-candidates.md §1).
+   * first (`specs/196-quote-request-parties/` contracts/payer-candidates.md §1).
    */
   async #readLinks(em: EntityManager, buyerOrganizationId: string): Promise<CachedLink[]> {
     const rows = await withSystemScope("related_payers: a buyer's payer links", () =>

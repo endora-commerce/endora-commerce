@@ -961,7 +961,7 @@ export const account = defineMessages({
     'account.quoteRequest.error.VERSION_CONFLICT':
       'This quote request was changed in the meantime. Refresh the page and try again.',
     'account.quoteRequest.error.FAILED': 'Something went wrong with this quote request. Please try again.',
-    // `specs/194-quote-request-parties/` (FR-024, fallback B) — the convert refusals. The channel's
+    // `specs/196-quote-request-parties/` (FR-024, fallback B) — the convert refusals. The channel's
     // name cannot travel in `?error=` (issue #745): `.named` takes it from the buyer's quote detail
     // (`lib/quote-requests/error-notice.ts`); the two others leave it out, for when there is none, and
     // say the same sentence (owner decision: "sales channel" throughout, checkpoint B item 20).
@@ -975,7 +975,7 @@ export const account = defineMessages({
       'This quote was prepared for a branch of your organization. A user of that branch, or your sales representative, places the order.',
     'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
       'Your basket is ready, but we could not open its checkout. Open your basket in the store this quote was prepared for, or ask your sales representative.',
-    // `specs/194-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
+    // `specs/196-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
     'account.quoteRequest.parties.heading': 'Customer',
     'account.quoteRequest.parties.payer': 'Payer',
     'account.quoteRequest.parties.branch': 'Buyer',

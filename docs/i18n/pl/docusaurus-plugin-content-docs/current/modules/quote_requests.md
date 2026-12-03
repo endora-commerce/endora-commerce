@@ -196,7 +196,7 @@ wartość `null` dla oferty bez kanału. Hook, który potrzebuje pozycji, odczyt
 
 ## Strony oferty: oddział, osoba kontaktowa i płatnik {#parties}
 
-`specs/194-quote-request-parties/`. Każda oferta wskazuje trzy strony:
+`specs/196-quote-request-parties/`. Każda oferta wskazuje trzy strony:
 
 - **oddział** — Organizację oferty (`organizationId`), która kupuje;
 - **osobę kontaktową** — konto klienta, dla którego jest oferta (`customerAccountId`): konto

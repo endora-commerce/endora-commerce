@@ -497,7 +497,7 @@ describe('Phase 6 — no account yet and payer invitations (US5, US6)', () => {
   });
 });
 
-describe('LinkedPayer (`specs/194-quote-request-parties/`, contracts/payer-candidates.md §1)', () => {
+describe('LinkedPayer (`specs/196-quote-request-parties/`, contracts/payer-candidates.md §1)', () => {
   it('names the link, the payer, its usable billing addresses and the address scope', () => {
     expectTypeOf<LinkedPayer>().toEqualTypeOf<{
       linkId: string;
@@ -510,7 +510,7 @@ describe('LinkedPayer (`specs/194-quote-request-parties/`, contracts/payer-candi
   });
 });
 
-describe('RelatedPayerLinkReadPort (`specs/194-quote-request-parties/`, contracts/payer-candidates.md §1)', () => {
+describe('RelatedPayerLinkReadPort (`specs/196-quote-request-parties/`, contracts/payer-candidates.md §1)', () => {
   it('reads a buyer’s usable links on a channel (or none: the default channel) at an instant', () => {
     expectTypeOf<RelatedPayerLinkReadPort['linkedPayers']>().toEqualTypeOf<
       (buyerOrganizationId: string, opts: { salesChannelId: string | null; at: Date }) => Promise<readonly LinkedPayer[]>

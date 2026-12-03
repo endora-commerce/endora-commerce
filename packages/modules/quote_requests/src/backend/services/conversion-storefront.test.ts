@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { channelMismatchError, conversionStorefrontOrigin, quoteChannelName } from './conversion-storefront.js';
 
 /**
- * `specs/194-quote-request-parties/` checkpoint A, decision D1 — the storefront a cross-channel
+ * `specs/196-quote-request-parties/` checkpoint A, decision D1 — the storefront a cross-channel
  * conversion sends the buyer to is the quote channel's own `sales_channels.storefront_url`, and
  * only an origin the backend can vouch for: `https:` (`http:` outside production), no userinfo,
  * nothing after the host but one optional `/`. Anything else counts as no address.
  */
-describe('conversionStorefrontOrigin (194 D1)', () => {
+describe('conversionStorefrontOrigin (196 D1)', () => {
   const prod = { allowHttp: false };
   const dev = { allowHttp: true };
 
@@ -45,7 +45,7 @@ describe('conversionStorefrontOrigin (194 D1)', () => {
  * Decision D3 — the refusal names the quote's store when it is known; with no name it says the
  * same without it (token `unnamed`), never an empty name.
  */
-describe('channelMismatchError (194 D3)', () => {
+describe('channelMismatchError (196 D3)', () => {
   const CHANNEL = '00000000-0000-4000-8000-0000000000e2';
 
   it('names the store', () => {
@@ -70,7 +70,7 @@ describe('channelMismatchError (194 D3)', () => {
  * FR-024 — the one name the refusal and the buyer's quote detail give the quote's store: its name
  * in the channel's default language, else its first one; blank or none is `null` (D3 `unnamed`).
  */
-describe('quoteChannelName (194 FR-024)', () => {
+describe('quoteChannelName (196 FR-024)', () => {
   it('names the store in its default language, else its first name', () => {
     expect(quoteChannelName({ name: { en: 'EU store', pl: 'Sklep UE' }, defaultLanguage: 'pl' })).toBe('Sklep UE');
     expect(quoteChannelName({ name: { en: 'EU store' }, defaultLanguage: 'pl' })).toBe('EU store');

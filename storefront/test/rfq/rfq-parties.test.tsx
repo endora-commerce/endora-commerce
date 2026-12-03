@@ -7,7 +7,7 @@ import { quoteRequestEventLabel } from '../../lib/account/labels';
 import { tForLocale } from '../../lib/i18n/messages';
 
 /**
- * `specs/194-quote-request-parties/` T049 (FR-007, FR-023) — the buyer's quote page names the payer
+ * `specs/196-quote-request-parties/` T049 (FR-007, FR-023) — the buyer's quote page names the payer
  * (once the reply carries it), the branch and the contact person, the payer once when it is the
  * branch, nothing internal, and every price with its currency. Asserted from the server markup.
  */

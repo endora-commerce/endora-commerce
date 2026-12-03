@@ -3,7 +3,7 @@
 '@endora-commerce/mod-quote-requests': patch
 ---
 
-**Quote request parties: the customer's quote detail names its sales channel** (`specs/194-quote-request-parties/`, FR-024).
+**Quote request parties: the customer's quote detail names its sales channel** (`specs/196-quote-request-parties/`, FR-024).
 
 `@endora-commerce/contracts`: `quoteRequestSchema` gains an optional, nullable `salesChannelName`.
 

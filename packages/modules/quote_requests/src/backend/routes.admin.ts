@@ -141,7 +141,7 @@ export async function registerQuoteRequestsAdminRoutes(
     data: adminQuoteRequestCreateDefaultsSchema.parse(await adminService.createDefaults()),
   }));
 
-  // `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2, §2a) — the payer
+  // `specs/196-quote-request-parties/` T021 (contracts/admin-api.md §2, §2a) — the payer
   // candidates and contacts of a branch, and the branch search of the create screen. Declared
   // before `/:id`, so neither segment is read as an id.
   app.get('/api/v1/admin/quote-requests/party-candidates', { preHandler: guard }, async (request) => {
@@ -225,7 +225,7 @@ export async function registerQuoteRequestsAdminRoutes(
     },
   );
 
-  // `specs/194-quote-request-parties/` T029 (contracts/admin-api.md §3) — change the contact,
+  // `specs/196-quote-request-parties/` T029 (contracts/admin-api.md §3) — change the contact,
   // the branch or the payer. `If-Match` as on `PATCH /:id`; creates no revision.
   app.patch<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id/parties',

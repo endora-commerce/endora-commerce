@@ -3,7 +3,7 @@ import { quoteRequestPartiesSchema } from '@endora-commerce/contracts';
 import { contactParty, contactStatus, organizationParty } from './party-projection.js';
 
 /**
- * `specs/194-quote-request-parties/` T032 (FR-010, FR-015, US1-28; contracts/admin-api.md §6) — a
+ * `specs/196-quote-request-parties/` T032 (FR-010, FR-015, US1-28; contracts/admin-api.md §6) — a
  * contact stays shown whatever became of the account, with its `status`; a stored Organization
  * deleted later stays named, with `deleted: true`. Each shape parses as the published schema.
  */

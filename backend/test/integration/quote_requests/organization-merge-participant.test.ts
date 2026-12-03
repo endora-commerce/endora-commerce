@@ -84,7 +84,7 @@ describe('Organization merge — the quote_requests participants', () => {
         await quoteRequest(loserId);
         await notification(loserId, a);
         await quoteRequest(survivorId);
-        // `specs/194-quote-request-parties/` (FR-015) — a quote the loser pays for,
+        // `specs/196-quote-request-parties/` (FR-015) — a quote the loser pays for,
         // bought by the loser or by another Organization.
         await quoteRequest(loserId, loserId);
         await quoteRequest(survivorId, loserId);

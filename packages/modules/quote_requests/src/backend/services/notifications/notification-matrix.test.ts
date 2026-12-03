@@ -78,7 +78,7 @@ describe('the quote request notification matrix (contracts/notification-matrix.m
     },
   );
 
-  it('194 (contracts/admin-api.md §3) — only prepared is also announced to the contact alone, by parties-changed', () => {
+  it('196 (contracts/admin-api.md §3) — only prepared is also announced to the contact alone, by parties-changed', () => {
     const contactSources = Object.fromEntries(
       NOTIFICATION_CHANGES.flatMap((change) => {
         const sources = NOTIFICATION_MATRIX[change].contactSourceEventTypes;

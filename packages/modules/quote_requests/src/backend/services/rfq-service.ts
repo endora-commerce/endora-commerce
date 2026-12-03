@@ -236,12 +236,12 @@ export interface RfqServiceDeps {
    */
   assigneeEligibility: AssigneeEligibility;
   /**
-   * `specs/194-quote-request-parties/` T022 — the payer a customer's new request takes (the
+   * `specs/196-quote-request-parties/` T022 — the payer a customer's new request takes (the
    * preset of its branch on its channel, or none with several payer links).
    */
   partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf'>;
   /**
-   * `specs/194-quote-request-parties/` T037 (FR-024, research R-09) and checkpoint A, decision D1 —
+   * `specs/196-quote-request-parties/` T037 (FR-024, research R-09) and checkpoint A, decision D1 —
    * a conversion seeds the basket of the channel the quote was raised on. When that is not the
    * channel the buyer converts on, the checkout is that channel's storefront: its own
    * `sales_channels.storefront_url` only (`null` = none; no `STOREFRONT_BASE_URL` fallback), and
@@ -272,7 +272,7 @@ export interface RfqServiceDeps {
 /**
  * A basket is seeded only from an `Approved` quote — the customer's conversion, the operator's
  * basket and the seeding itself ask here, each before any refusal about who the basket is for
- * (`specs/194-quote-request-parties/` fix round item 5).
+ * (`specs/196-quote-request-parties/` fix round item 5).
  */
 export function assertApprovedForBasket(rfq: Pick<QuoteRequest, 'status'>): void {
   if (rfq.status !== 'Approved') {
@@ -572,7 +572,7 @@ export class RfqService {
 
   /**
    * `options.language` — the language the reply is answered in (`request.responseLanguage()`): the
-   * quote store's name is given in it (194 CR-6). Absent: the channel's default language.
+   * quote store's name is given in it (196 CR-6). Absent: the channel's default language.
    */
   async getForCustomer(rfqId: string, ctx: CustomerContext, options: { language?: string } = {}): Promise<RfqDto> {
     // command-coverage-ignore: read-tracking side effect — advances
@@ -585,7 +585,7 @@ export class RfqService {
     // saw, which is the value as-of-this-read; bumping first would always
     // produce an empty diff.
     const dto = await this.serializeFull(em, rfq, /* includeFullActorIdentity */ false);
-    // 194 FR-024 — the store the quote is ordered in, named as `409 RFQ_CHANNEL_MISMATCH` names
+    // 196 FR-024 — the store the quote is ordered in, named as `409 RFQ_CHANNEL_MISMATCH` names
     // it, so the page can say which store a refused conversion needs (the URL carries only a code).
     dto.salesChannelName = rfq.salesChannelId ? await this.#customerChannelName(rfq.id, rfq.salesChannelId, options.language) : null;
 
@@ -829,7 +829,7 @@ export class RfqService {
           : referenceColumns(resolved[next++] ?? null, capturedAt),
       );
 
-      // Issue #303, `specs/194-quote-request-parties/` FR-020 — every line takes the
+      // Issue #303, `specs/196-quote-request-parties/` FR-020 — every line takes the
       // request's stored document currency.
       const lineCurrency = rfq.currency;
       // Feature 163 — the names the edited lines snapshot (FR-017 d).
@@ -900,7 +900,7 @@ export class RfqService {
       if (rewrite) {
         await em.remove(rewrite.existing).flush();
         const items = rewrite.lines.map((line) => em.create(QuoteRequestItem, line));
-        // `specs/194-quote-request-parties/` data-model I-1 — must never fire.
+        // `specs/196-quote-request-parties/` data-model I-1 — must never fire.
         assertLineCurrencies(rfq.currency, items);
         await em.persist(items).flush();
       }
@@ -1033,7 +1033,7 @@ export class RfqService {
       makeBuyerResubmitQuoteRequestCommand(this.#buyerCommandDeps(), {
         customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
         salesChannelId,
-        // `specs/194-quote-request-parties/` FR-020 — the source request's stored currency.
+        // `specs/196-quote-request-parties/` FR-020 — the source request's stored currency.
         currency: sourceRfq.currency,
         headerNote: body.headerNote ?? null,
         sourceQuoteRequestId: sourceRfq.id,
@@ -1245,14 +1245,14 @@ export class RfqService {
     rfqId: string,
     ctx: CustomerContext,
     salesChannelId: string,
-    /** The language the refusal is answered in: `409 RFQ_CHANNEL_MISMATCH` names the store in it (194 CR-6). */
+    /** The language the refusal is answered in: `409 RFQ_CHANNEL_MISMATCH` names the store in it (196 CR-6). */
     options: { language?: string } = {},
   ): Promise<{ cartId: string; checkoutUrl: string }> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
     // The status first (fix round item 5): a quote that is not approved answers as such.
     assertApprovedForBasket(rfq);
-    // `specs/194-quote-request-parties/` FR-009b, fallback B (research R-05, T003): `orders`
+    // `specs/196-quote-request-parties/` FR-009b, fallback B (research R-05, T003): `orders`
     // places for the caller's Organization, so a head-office contact's basket could never be
     // placed at the branch's agreed prices. The branch converts, or the operator after handing
     // the contact over to a branch account (P7 = A).
@@ -1264,7 +1264,7 @@ export class RfqService {
         { code: 'head_office_contact' },
       );
     }
-    // `specs/194-quote-request-parties/` T037 (FR-024, research R-09) — the quote's channel, as
+    // `specs/196-quote-request-parties/` T037 (FR-024, research R-09) — the quote's channel, as
     // `prepareCustomerBasket` already seeds: its lines are priced in that channel's currency. A
     // legacy quote recorded on no channel keeps the channel converted on. Refused before anything
     // is written when the buyer could not reach that channel's checkout.
@@ -1462,7 +1462,7 @@ export class RfqService {
     rfqId: string,
     ctx: CustomerContext,
     /**
-     * `specs/194-quote-request-parties/` T030 (R-05, FR-009a) — whether the quote's contact may
+     * `specs/196-quote-request-parties/` T030 (R-05, FR-009a) — whether the quote's contact may
      * reach it from another Organization of their subtree: a head-office contact holding
      * roll-up opens, accepts, rejects and (to be refused, fallback B) converts a branch quote.
      * Editing and resubmitting stay within the caller's Organization (research R-06, T027).
@@ -1706,7 +1706,7 @@ export class RfqService {
       expiresAt: rfq.expiresAt?.toISOString() ?? null,
       convertedOrderId: rfq.convertedOrderId ?? null,
       taxRate,
-      // `specs/194-quote-request-parties/` T034 (FR-020, data-model §4) — the stored document
+      // `specs/196-quote-request-parties/` T034 (FR-020, data-model §4) — the stored document
       // currency, and the parties: the payer reaches a customer only once fixed (I-5).
       currency: rfq.currency,
       parties: await this.deps.partyCandidates.partiesOf(

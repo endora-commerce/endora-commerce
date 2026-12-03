@@ -38,7 +38,7 @@ export function sampleQuoteRequestData(language: string): QuoteRequestDocumentDa
       customerName: 'Anna Example',
       customerEmail: 'anna@example.com',
     },
-    // `specs/194-quote-request-parties/` T035 — a head office pays for the branch.
+    // `specs/196-quote-request-parties/` T035 — a head office pays for the branch.
     payer: {
       organizationName: 'Example Holding S.A.',
       taxId: 'PL9876543210',

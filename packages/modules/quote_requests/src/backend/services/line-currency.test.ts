@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { assertLineCurrencies } from './line-currency.js';
 
 /**
- * `specs/194-quote-request-parties/` T026 (data-model I-1, US2-2) — every line a write stores
+ * `specs/196-quote-request-parties/` T026 (data-model I-1, US2-2) — every line a write stores
  * carries the quote's document currency. The writers copy `quote_requests.currency`, so the
  * guard must never fire; when a defect makes it fire, it is an internal error, not a refusal.
  */

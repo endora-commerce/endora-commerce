@@ -1,8 +1,8 @@
 # Implementation Plan: Quote request parties — payer, branch and contact, and the document currency
 
-**Branch**: `feat/194-quote-request-parties` | **Date**: 2026-12-02 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/196-quote-request-parties` | **Date**: 2026-12-02 | **Spec**: [spec.md](./spec.md)
 
-**Input**: `specs/194-quote-request-parties/spec.md`, clarified with 0 markers. It carries the
+**Input**: `specs/196-quote-request-parties/spec.md`, clarified with 0 markers. It carries the
 owner decisions Q1 – Q7, R2-*, R3-*, P1, P2, P5, P6 and holes 1 – 5, plus PQ-1 – PQ-3
 (round 2).
 
@@ -125,7 +125,7 @@ parties-fill` fills payers once, with a dry run, history entries and no notifica
 ### Documentation (this feature)
 
 ```text
-specs/194-quote-request-parties/
+specs/196-quote-request-parties/
 ├── spec.md
 ├── plan.md                 # this file
 ├── research.md             # R-01 … R-14

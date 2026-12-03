@@ -3,7 +3,7 @@ import type { OrganizationRecord, OrganizationTreeListNode } from '@endora-comme
 import { BRANCH_SEARCH_MAX_ROOTS, BRANCH_SEARCH_MAX_NODES, searchBranches, type BranchSearchDeps } from './branch-search.js';
 
 /**
- * `specs/194-quote-request-parties/` T021, reworked in the fix round after block 2 (item 2) —
+ * `specs/196-quote-request-parties/` T021, reworked in the fix round after block 2 (item 2) —
  * the matched Organizations come first, each with its root, then the rest of their trees fill
  * up to `limit`. The root is taken from the root id, never from the first node of a listing, and
  * the matched roots and the nodes scanned are capped.

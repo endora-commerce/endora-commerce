@@ -221,9 +221,9 @@ interface AdminRfqDetail {
   shareValidityDays?: QuoteRequest['shareValidityDays'];
   /** Flat VAT rate (fraction) applied to this quote's net prices. */
   taxRate?: number;
-  /** `specs/194-quote-request-parties/` (FR-020) — the document currency; absent on older replies. */
+  /** `specs/196-quote-request-parties/` (FR-020) — the document currency; absent on older replies. */
   currency?: QuoteRequest['currency'];
-  /** `specs/194-quote-request-parties/` — payer, branch and contact; absent on older replies. */
+  /** `specs/196-quote-request-parties/` — payer, branch and contact; absent on older replies. */
   parties?: QuoteRequest['parties'];
   createdAt: string;
   updatedAt: string;
@@ -564,7 +564,7 @@ export function RfqDetail(): ReactNode {
 
   const displayId = rfq.businessId ?? rfq.id.slice(0, 8);
   const isTerminal = TERMINAL.includes(rfq.status);
-  // `specs/194-quote-request-parties/` (FR-020) — the quote's own currency; a reply that
+  // `specs/196-quote-request-parties/` (FR-020) — the quote's own currency; a reply that
   // predates it falls back to the first line's, as before.
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
   // Quote prices are net; surface VAT + gross so the total matches the order
@@ -925,7 +925,7 @@ export function RfqDetail(): ReactNode {
             {tab === 'overview' ? (
               <>
                 {rfq.parties ? (
-                  // `specs/194-quote-request-parties/` T045 — payer, branch and contact (FR-002, FR-005).
+                  // `specs/196-quote-request-parties/` T045 — payer, branch and contact (FR-002, FR-005).
                   <PartiesCard
                     quote={{
                       id: rfq.id,
@@ -1007,7 +1007,7 @@ export function RfqDetail(): ReactNode {
                 <Section
                   title={t('rfq.detail.sections.items')}
                   action={
-                    // `specs/194-quote-request-parties/` (FR-020) — the document currency, beside the totals' section.
+                    // `specs/196-quote-request-parties/` (FR-020) — the document currency, beside the totals' section.
                     <Badge variant="outline">{tPdf('parties.currencyValue', { currency })}</Badge>
                   }
                 >

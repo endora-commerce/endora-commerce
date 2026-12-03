@@ -10,7 +10,7 @@ import type {
 } from '@endora-commerce/contracts';
 
 /**
- * `specs/194-quote-request-parties/` — the admin screens' reading of the quote's three customer
+ * `specs/196-quote-request-parties/` — the admin screens' reading of the quote's three customer
  * roles: payer, branch and contact. Pure, so the rules the dialogs offer are testable without a
  * screen. **The server stays the judge**: what is offered here only spares the operator a choice
  * the route would refuse; every refusal it still answers is shown in its own words.

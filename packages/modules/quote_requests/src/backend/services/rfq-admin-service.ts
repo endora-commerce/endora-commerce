@@ -137,7 +137,7 @@ export interface AdminListFilter {
    */
   sharing?: 'unshared' | 'shared';
   /**
-   * `specs/194-quote-request-parties/` T033 (FR-005, FR-022) — the stored payer (an empty payer
+   * `specs/196-quote-request-parties/` T033 (FR-005, FR-022) — the stored payer (an empty payer
    * never matches), the contact, the document currency. Each only narrows the list.
    */
   payerOrganizationId?: string;
@@ -245,7 +245,7 @@ export interface RfqAdminServiceDeps {
    */
   assigneeEligibility: AssigneeEligibility;
   /**
-   * `specs/194-quote-request-parties/` T020 — the parties a quote may have (payer candidates,
+   * `specs/196-quote-request-parties/` T020 — the parties a quote may have (payer candidates,
    * contacts), read by the create, the share, the first response and the party-candidates route.
    */
   partyCandidates: PartyCandidatesService;
@@ -278,7 +278,7 @@ export class RfqAdminService {
   // -------------------------------------------------------------------------
 
   /**
-   * `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2) — the payer candidates
+   * `specs/196-quote-request-parties/` T021 (contracts/admin-api.md §2) — the payer candidates
    * and contacts of a branch, for the create screen and the change dialog. The operator must
    * reach the branch (and the quote, when one is named); an unreachable or unknown one answers
    * `404` as an unknown id does. The root, linked payers and root accounts are answered even
@@ -312,7 +312,7 @@ export class RfqAdminService {
   }
 
   /**
-   * `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003) — Organizations
+   * `specs/196-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003) — Organizations
    * matched by name or tax ID, each tree expanded from its root, kept where the operator reaches.
    */
   branchSearch(ctx: AdminContext, query: AdminQuoteRequestBranchSearchQuery): Promise<AdminQuoteRequestBranchSearchResponse> {
@@ -426,7 +426,7 @@ export class RfqAdminService {
       rfqs.map((r) => r.customerAccountId),
     );
     const customerById = new Map(customers.map((c) => [c.id, c]));
-    // `specs/194-quote-request-parties/` T033 (FR-005, PQ-3 = A) — the payer is named even when
+    // `specs/196-quote-request-parties/` T033 (FR-005, PQ-3 = A) — the payer is named even when
     // another representative governs it; only its name leaves here.
     const payerNames = await this.deps.partyCandidates.organizationNames(
       rfqs.flatMap((r) => (r.payerOrganizationId ? [r.payerOrganizationId] : [])),
@@ -463,7 +463,7 @@ export class RfqAdminService {
         amount,
         agreement,
         taxRate: taxRateByOrg.get(rfq.organizationId) ?? 0,
-        // `specs/194-quote-request-parties/` FR-020 — the stored document currency.
+        // `specs/196-quote-request-parties/` FR-020 — the stored document currency.
         currency: rfq.currency,
         submittedAt: rfq.submittedAt?.toISOString() ?? null,
         expiresAt: rfq.expiresAt?.toISOString() ?? null,
@@ -474,7 +474,7 @@ export class RfqAdminService {
         customerDisplayName: customer ? customerDisplayName(customer) : null,
         // `specs/192-quote-request-draft-share/` (FR-009) — the list's *Not shared* badge.
         sharedWithCustomer: rfq.sharedWithCustomer,
-        // `specs/194-quote-request-parties/` T033 (FR-005) — `null` = payer not set.
+        // `specs/196-quote-request-parties/` T033 (FR-005) — `null` = payer not set.
         payerOrganizationId: rfq.payerOrganizationId ?? null,
         payerName: rfq.payerOrganizationId ? (payerNames.get(rfq.payerOrganizationId) ?? null) : null,
         contactDisplayName: customer ? customerDisplayName(customer) : null,
@@ -684,7 +684,7 @@ export class RfqAdminService {
 
     const adminDirectory = adminActorDirectory(admins);
     const customerDirectory = customerActorDirectory(customers);
-    // `specs/194-quote-request-parties/` T036 — the names of the parties the party entries
+    // `specs/196-quote-request-parties/` T036 — the names of the parties the party entries
     // changed: payers and the quote's current branch under the system scope (PQ-3 = A), contacts
     // whatever became of them. Checkpoint A, security warn 1: any other branch is named only when
     // this operator reaches it; one they do not reach keeps its id and shows no name.
@@ -830,7 +830,7 @@ export class RfqAdminService {
     // The status first (fix round item 5): a quote that is not approved answers as such, whoever
     // its contact is.
     assertApprovedForBasket(rfq);
-    // `specs/194-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02) — a
+    // `specs/196-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02) — a
     // basket belongs to a member of the quote's branch. Fail closed (fix round, blocker 1): the
     // contact is read under the system scope, and anything but an account of the branch itself —
     // a head-office account, one that left the tree, an unreadable one — is refused. The operator
@@ -926,7 +926,7 @@ export class RfqAdminService {
   }
 
   /**
-   * `specs/194-quote-request-parties/` T028, T029 (contracts/admin-api.md §3) — change the
+   * `specs/196-quote-request-parties/` T028, T029 (contracts/admin-api.md §3) — change the
    * contact, the branch or the payer: `quote_request.change_parties`. A contact change on a
    * shared quote records `prepared` for the new contact, so the delivery is kicked.
    */

@@ -32,7 +32,7 @@ export function summarize(
   const totalAtAgreedPrice = items.every((it) => it.agreedUnitPrice != null)
     ? listTotal(items.map((it) => ({ price: it.agreedUnitPrice ?? '0', quantity: it.quantity })))
     : null;
-  // `specs/194-quote-request-parties/` FR-020 — the stored document currency, never one
+  // `specs/196-quote-request-parties/` FR-020 — the stored document currency, never one
   // derived from the lines or the channel.
   const currency = rfq.currency;
   return {

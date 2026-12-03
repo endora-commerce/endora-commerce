@@ -203,7 +203,7 @@ export const organizationTreeNodeSchema = z.object({
 export type OrganizationTreeNode = z.infer<typeof organizationTreeNodeSchema>;
 
 /**
- * A node of `organizationDetailsPort.listTree` (`specs/194-quote-request-parties/`
+ * A node of `organizationDetailsPort.listTree` (`specs/196-quote-request-parties/`
  * contracts/admin-api.md §11): a tree node with the Organization's company tax ID
  * (`organizationCompanyTaxId`; `null` for a personal Organization or none recorded).
  */
@@ -1447,7 +1447,7 @@ export interface OrganizationDetailsPort {
   /** One Organization merge with its steps, or `null`. No reach is checked. */
   getMerge(mergeId: string): Promise<OrganizationMergeRecord | null>;
   /**
-   * `specs/194-quote-request-parties/` (contracts/admin-api.md §11) — the tree rooted at
+   * `specs/196-quote-request-parties/` (contracts/admin-api.md §11) — the tree rooted at
    * `rootId`, pre-order, root included: id, parentId, name, depth, status and the company tax
    * ID. Deleted Organizations are left out. No reach is checked — the caller filters (the quote
    * requests branch search, research R-12). Bounded by the tree depth limit and capped at

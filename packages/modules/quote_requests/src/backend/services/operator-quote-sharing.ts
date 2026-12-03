@@ -100,7 +100,7 @@ export type CustomerUnavailability = Exclude<RecipientEligibility, 'eligible'>;
  * Research R-9, FR-027 — whether the quote's customer account can receive it:
  * gone or outside the branch and its root (`not_member`), deleted or
  * anonymised (`inactive`), blocked from signing in (`blocked`), a head-office
- * account without roll-up (`no_rollup`, `specs/194-quote-request-parties/`
+ * account without roll-up (`no_rollup`, `specs/196-quote-request-parties/`
  * FR-004b); `null` = available. It is {@link recipientEligibility}, the one
  * rule, read as a refusal. `rootId` is the root of the quote's tree (the
  * quote's Organization itself when it is a root) — required, so a caller that

@@ -3,7 +3,7 @@
 '@endora-commerce/mod-orders': minor
 ---
 
-**Quote request parties: conversion on the quote's channel and the order currency guard** (`specs/194-quote-request-parties/`, T037 – T038, FR-024).
+**Quote request parties: conversion on the quote's channel and the order currency guard** (`specs/196-quote-request-parties/`, T037 – T038, FR-024).
 
 `@endora-commerce/mod-quote-requests`: `POST /api/v1/quote-requests/:id/convert-to-order` seeds the buyer's basket of the quote's sales channel (a quote recorded on no channel keeps the request's channel). When that channel is not the request's, `checkoutUrl` is the absolute checkout on that channel's own `sales_channels.storefront_url`; `STOREFRONT_BASE_URL` is not used for it. A storefront that passes `checkoutUrl` to its own router must accept a full address. The URL must be an `https://` origin (`http://` outside production), with no user name, path, query or fragment; a channel with no such URL answers `409 RFQ_CHANNEL_MISMATCH` (`{ salesChannelId, salesChannelName }`, or token `unnamed` with `salesChannelName: null` for a channel with no name) and writes nothing. To keep cross-channel conversion working, set each channel's **Storefront URL**. On the request's own channel, `checkoutUrl` stays relative.
 

@@ -125,7 +125,7 @@ describe('POST /api/v1/admin/organizations', () => {
     }).data;
     expect(options.map((o) => o.id)).toEqual(expect.arrayContaining([channelA, channelB]));
     expect(options.filter((o) => o.systemDefault)).toHaveLength(1);
-    // 194 FR-021 — every option names the currency a quote raised on it is priced in.
+    // 196 FR-021 — every option names the currency a quote raised on it is priced in.
     expect(options.find((o) => o.id === channelA)?.defaultCurrency).toBe('PLN');
     expect(options.every((o) => /^[A-Z]{3}$/.test(o.defaultCurrency ?? ''))).toBe(true);
     const refused = await h.app.inject({

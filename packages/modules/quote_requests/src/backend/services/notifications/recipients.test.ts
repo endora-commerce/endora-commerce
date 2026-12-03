@@ -15,7 +15,7 @@ import { createRecipientResolver, orgWideViewerRoleIds, type RecipientResolverDe
  */
 
 const ORG = '00000000-0000-4000-8000-0000000000a1';
-/** The head office of ORG's tree (`specs/194-quote-request-parties/` T030). */
+/** The head office of ORG's tree (`specs/196-quote-request-parties/` T030). */
 const ROOT_ORG = '00000000-0000-4000-8000-0000000000a0';
 const INTERMEDIATE_ORG = '00000000-0000-4000-8000-0000000000a3';
 const PERSONAL_ORG = '00000000-0000-4000-8000-0000000000a2';
@@ -224,7 +224,7 @@ describe('customer side (T020, FR-004) — the requester and the members who may
   });
 });
 
-describe('customer side, head-office contact (194 T030, R-05) — the requester judged by recipientEligibility', () => {
+describe('customer side, head-office contact (196 T030, R-05) — the requester judged by recipientEligibility', () => {
   const HEAD = '00000000-0000-4000-8000-0000000000e1';
 
   it('a live head-office requester holding roll-up is told first; the branch’s Administrators too', async () => {

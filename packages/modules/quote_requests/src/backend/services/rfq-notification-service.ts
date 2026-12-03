@@ -37,7 +37,7 @@ export interface RecordNotificationsInput {
   /** The customer account whose action caused the change, or `null` for an operator or the system. */
   actor: { customerAccountId: string } | null;
   /**
-   * `specs/194-quote-request-parties/` (contracts/admin-api.md §3) — tell the request's contact
+   * `specs/196-quote-request-parties/` (contracts/admin-api.md §3) — tell the request's contact
    * alone, while the customer-side rule still names them: a contact change announces `prepared`
    * to the new contact, not again to the Organization's other viewers. Required for a source
    * entry of the row's `contactSourceEventTypes`, refused for any other.

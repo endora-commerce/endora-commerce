@@ -76,7 +76,7 @@ const BUNDLE = passthroughBundle('core', [
   'rfqCreate.warnings.title',
   'rfqCreate.warnings.open',
 ]);
-// 194 FR-021 — the two sentences that carry the channel's currency, with their placeholders, so
+// 196 FR-021 — the two sentences that carry the channel's currency, with their placeholders, so
 // the test reads the code they were given.
 Object.assign(BUNDLE['core']!, {
   'rfqCreate.channelOption': '{code} · {currency}',
@@ -289,7 +289,7 @@ describe('RfqCreatePage — the sales channel', () => {
     },
   );
 
-  it('shows the currency each channel implies beside it, and the chosen channel\'s under the field (194 FR-021)', async () => {
+  it('shows the currency each channel implies beside it, and the chosen channel\'s under the field (196 FR-021)', async () => {
     assigned = [B2B, B2C];
     openForCustomer();
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue(''));

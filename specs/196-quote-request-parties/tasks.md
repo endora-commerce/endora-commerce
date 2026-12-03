@@ -1,6 +1,6 @@
 # Tasks: Quote request parties — payer, branch and contact, and the document currency
 
-**Input**: `specs/194-quote-request-parties/`:
+**Input**: `specs/196-quote-request-parties/`:
 - `spec.md`
 - `plan.md`
 - `research.md` (R-n)
@@ -58,7 +58,8 @@ ends with a **Verification** line naming them.
 ## Phase 1 — Setup and gates (PA)
 
 - [x] T001 [PA] Worktree. Already done: `~/dev/endora/wt-quote-request-parties`, branch
-  `feat/194-quote-request-parties` off `origin/master` `033367d36a`, number 194 checked free,
+  `feat/194-quote-request-parties` off `origin/master` `033367d36a`, number 194 checked free then
+  (renumbered to 196 at the rebase, 2026-12-03: upstream took `specs/194-quick-order-partial-add`),
   `scripts/setup-worktree.sh` run.
   - Left for the builder: run `pnpm run build:packages`.
   - Re-run the drift command of research R-14 and record the result in research R-14. Rebase if
@@ -108,7 +109,7 @@ ends with a **Verification** line naming them.
   - event and history kinds `parties-changed`, `parties-filled`.
 
   Old replies must still parse.
-  - Done in the Phase 2 commit `8ffde70d3c` (`describe('194 — quote request parties …')` in
+  - Done in the Phase 2 commit `8ffde70d3c` (`describe('196 — quote request parties …')` in
     `CT/quote-requests.test.ts`); ticked in Phase 6 (block 1 review, item 10).
   - In the tree (Phase 2 commit): every item above except the `QuoteRequestRecord` fields. Those
     are required fields with one producer (`quote-request-read-port.ts`), which needs the entity
@@ -393,7 +394,7 @@ ends with a **Verification** line naming them.
   composition's `effectiveState` guard on `relatedPayerLinkReadPort` (T017), refuses the formerly
   linked payer `stale`.
 - Item 10: plan.md records fallback B; T004 ticked; changeset
-  `194-quote-request-parties-create-share.md` names the three `QuoteRequestRecord` fields, the
+  `196-quote-request-parties-create-share.md` names the three `QuoteRequestRecord` fields, the
   migration and the `QuoteRequest.payerOrganizationId` merge reference; the merge reassign names
   and counts a quote once when branch and payer were both the loser.
 - Items 4 and 6 (`payer.kind` `stored`, customer projection) belong to the commits that publish
@@ -431,7 +432,7 @@ Gate: T003 is done.
     records the `prepared` notification for the new contact.
   - It writes `parties-changed`, or `parties-filled` for a pure fill.
   - Add the notification-matrix amendment for `prepared` to
-    `specs/194-quote-request-parties/contracts/admin-api.md` §3.
+    `specs/196-quote-request-parties/contracts/admin-api.md` §3.
   - Done (block 2, Phase 7). The matrix row `prepared` gains `contactSourceEventTypes:
     ['parties-changed']`, recorded with `contactOnly` (the new contact alone, not the
     Organization's other viewers). Review item 6 / QA M1 in the same commit:
@@ -649,7 +650,7 @@ Gate: T003 is done.
     none; filed as endora-commerce#2151 and linked from R-09.
 - [x] T040 [PA] Changesets for `mod-orders` and `mod-quote-requests`. Upgrade-note entry:
   conversion uses the quote's channel.
-  - Done: `.changeset/194-quote-request-parties-conversion-currency.md`; `0.114.0.md` (en, pl)
+  - Done: `.changeset/196-quote-request-parties-conversion-currency.md`; `0.114.0.md` (en, pl)
     section *Quote conversion and the order currency*, pinned.
 
 **Verification**: `pnpm --filter backend exec vitest run test/integration/quote_requests/cross-channel-conversion.test.ts test/integration/orders/place-order-currency-guard.test.ts test/integration/quote_requests/conversion.test.ts test/integration/orders/place-order-from-quote-request.test.ts`.
@@ -902,6 +903,9 @@ Conditions (none needs new behaviour except, possibly, A-1):
 3. **Spec number** — upstream now has `specs/194-quick-order-partial-add`. Upstream already
    carries two `192-*` directories, so a shared number has a precedent; whether this directory,
    the changeset names and the upgrade-note anchor keep 194 is the maintainer's call (human).
+   **Done.** Owner decision 2026-12-03: renumbered to 196 (195 is taken by an open upstream PR);
+   the directory, the changesets, the code and test references and the 192 amendment line cite
+   196, on the branch `feat/196-quote-request-parties`.
 4. **Owner's manual test** (T051) covers what no walk reached: an order placed from a quote
    basket (US2-5, US2-8), a checkout completed on a second storefront origin with the buyer's
    session there, a scoped representative (US1-30), a UI create submit, and the one-time fill.
@@ -1003,4 +1007,4 @@ T002: done (7d6797b364).
 
 ## Commits
 
-Conventional, scoped `(194)` or by module, signed off (`git commit -s`, DCO). No AI trailers.
+Conventional, scoped `(196)` or by module, signed off (`git commit -s`, DCO). No AI trailers.

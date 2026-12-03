@@ -4,7 +4,7 @@ import { OrganizationDetailsService } from './organization-details-port.js';
 import { OrganizationTreeService } from './organization-tree-service.js';
 
 /**
- * `specs/194-quote-request-parties/` T018 (contracts/admin-api.md §11) —
+ * `specs/196-quote-request-parties/` T018 (contracts/admin-api.md §11) —
  * `organizationDetailsPort.listTree`: the tree rooted at an Organization, pre-order, root
  * included, deleted Organizations left out, capped at `limit`, each node with its tax ID.
  * No reach is checked: the caller (the quote requests branch search) filters.
@@ -58,7 +58,7 @@ function portOver(rows: Row[] = TREE): { port: OrganizationDetailsService; issue
   return { port, issued };
 }
 
-describe('organizationDetailsPort.listTree (194 T018)', () => {
+describe('organizationDetailsPort.listTree (196 T018)', () => {
   it('answers the tree pre-order, root included, with depth and tax ID', async () => {
     const { port } = portOver();
     expect(await port.listTree(ROOT)).toEqual([

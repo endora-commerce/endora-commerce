@@ -14,7 +14,7 @@ const URL = '/api/v1/admin/quote-requests/branch-search';
 const stamp = Date.now().toString().slice(-7);
 
 /**
- * `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003, PQ-3 = A) — the
+ * `specs/196-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003, PQ-3 = A) — the
  * create screen's branch search: a match by name or tax ID expands its whole tree from the root,
  * and only the Organizations the operator reaches are listed, each with its root's name and tax
  * ID. A search by an out-of-scope head office's tax ID finds the in-scope branches below it.
@@ -22,12 +22,12 @@ const stamp = Date.now().toString().slice(-7);
 describe('GET /api/v1/admin/quote-requests/branch-search', () => {
   let h: BackendServerHandle;
   const ids = { head: '', branchA: '', branchB: '', bigHead: '', big25: '' };
-  const HEAD_TAX_ID = `PL194BSH${stamp}`;
-  const REP_SESSION = `stub-194-bs-rep-${stamp}`;
-  const BIG_REP_SESSION = `stub-194-bs-big-rep-${stamp}`;
-  const NONE_SESSION = `stub-194-bs-none-${stamp}`;
+  const HEAD_TAX_ID = `PL196BSH${stamp}`;
+  const REP_SESSION = `stub-196-bs-rep-${stamp}`;
+  const BIG_REP_SESSION = `stub-196-bs-big-rep-${stamp}`;
+  const NONE_SESSION = `stub-196-bs-none-${stamp}`;
   const NONE_ID = randomUUID();
-  const BIG_25 = `194 BS Big Branch 25 ${stamp}`;
+  const BIG_25 = `196 BS Big Branch 25 ${stamp}`;
   const bigIds: string[] = [];
 
   const search = (query: string, cookies: Record<string, string> = ADMIN) =>
@@ -37,7 +37,7 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
     h = await setupBackendServer();
     await ensureAdminWithRole(h, NONE_ID, 'quote_branch_search_none', ['orders:read']);
     ADMIN_COOKIES[NONE_SESSION] = { adminUserId: NONE_ID };
-    await withSystemScope('194 branch search: a tree and a scoped representative', async () => {
+    await withSystemScope('196 branch search: a tree and a scoped representative', async () => {
       const em = h.orm.em.fork();
       const org = (name: string, taxId: string) =>
         em.create(Organization, {
@@ -47,9 +47,9 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
           vatStatus: 'vat_payer',
           registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
         });
-      const head = org(`194 BS Head ${stamp}`, HEAD_TAX_ID);
-      const branchA = org(`194 BS Branch A ${stamp}`, `PL194BSA${stamp}`);
-      const branchB = org(`194 BS Branch B ${stamp}`, `PL194BSB${stamp}`);
+      const head = org(`196 BS Head ${stamp}`, HEAD_TAX_ID);
+      const branchA = org(`196 BS Branch A ${stamp}`, `PL196BSA${stamp}`);
+      const branchB = org(`196 BS Branch B ${stamp}`, `PL196BSB${stamp}`);
       await em.persist([head, branchA, branchB]).flush();
       for (const branch of [branchA, branchB]) {
         branch.parentId = head.id;
@@ -63,10 +63,10 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
       else role.permissions = Array.from(new Set([...role.permissions, 'rfqs:handle']));
       await em.persist(role).flush();
       const rep = em.create(AdminUser, {
-        email: `194-bs-rep-${stamp}@branch-search.local`,
+        email: `196-bs-rep-${stamp}@branch-search.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '194',
+        firstName: '196',
         lastName: 'rep',
       });
       await em.persist(rep).flush();
@@ -80,8 +80,8 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
       ADMIN_COOKIES[REP_SESSION] = { adminUserId: rep.id };
 
       // Fix round item 2: a head office with 25 branches, more than the default limit of 20.
-      const bigHead = org(`194 BS Big Head ${stamp}`, `PL194BSBIG${stamp}`);
-      const big = Array.from({ length: 25 }, (_, i) => org(`194 BS Big Branch ${String(i + 1).padStart(2, '0')} ${stamp}`, `PL194BS${i}X${stamp}`));
+      const bigHead = org(`196 BS Big Head ${stamp}`, `PL196BSBIG${stamp}`);
+      const big = Array.from({ length: 25 }, (_, i) => org(`196 BS Big Branch ${String(i + 1).padStart(2, '0')} ${stamp}`, `PL196BS${i}X${stamp}`));
       await em.persist([bigHead, ...big]).flush();
       for (const branch of big) {
         branch.parentId = bigHead.id;
@@ -91,10 +91,10 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
       Object.assign(ids, { bigHead: bigHead.id, big25: big[24]!.id });
       bigIds.push(bigHead.id, ...big.map((b) => b.id));
       const bigRep = em.create(AdminUser, {
-        email: `194-bs-big-rep-${stamp}@branch-search.local`,
+        email: `196-bs-big-rep-${stamp}@branch-search.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '194',
+        firstName: '196',
         lastName: 'big rep',
       });
       await em.persist(bigRep).flush();
@@ -129,12 +129,12 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
     const { items } = adminQuoteRequestBranchSearchResponseSchema.parse(data);
     expect(items.map((i) => i.organizationId).sort()).toEqual([ids.head, ids.branchA, ids.branchB].sort());
     expect(items[0]).toMatchObject({ organizationId: ids.head, isRoot: true, depth: 0 });
-    for (const item of items) expect(item.root).toEqual({ organizationId: ids.head, name: `194 BS Head ${stamp}`, taxId: HEAD_TAX_ID });
+    for (const item of items) expect(item.root).toEqual({ organizationId: ids.head, name: `196 BS Head ${stamp}`, taxId: HEAD_TAX_ID });
   });
 
   it('a name match on a branch expands the whole tree too', async () => {
     const { items } = adminQuoteRequestBranchSearchResponseSchema.parse(
-      ((await search(`q=${encodeURIComponent(`194 BS Branch B ${stamp}`)}`)).json() as { data: unknown }).data,
+      ((await search(`q=${encodeURIComponent(`196 BS Branch B ${stamp}`)}`)).json() as { data: unknown }).data,
     );
     expect(items.map((i) => i.organizationId)).toEqual(expect.arrayContaining([ids.head, ids.branchA, ids.branchB]));
   });
@@ -146,11 +146,11 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
     expect(items).toEqual([
       {
         organizationId: ids.branchA,
-        name: `194 BS Branch A ${stamp}`,
-        taxId: `PL194BSA${stamp}`,
+        name: `196 BS Branch A ${stamp}`,
+        taxId: `PL196BSA${stamp}`,
         depth: 1,
         isRoot: false,
-        root: { organizationId: ids.head, name: `194 BS Head ${stamp}`, taxId: HEAD_TAX_ID },
+        root: { organizationId: ids.head, name: `196 BS Head ${stamp}`, taxId: HEAD_TAX_ID },
       },
     ]);
   });
@@ -170,10 +170,10 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
     expect(items[0]).toEqual({
       organizationId: ids.big25,
       name: BIG_25,
-      taxId: `PL194BS24X${stamp}`,
+      taxId: `PL196BS24X${stamp}`,
       depth: 1,
       isRoot: false,
-      root: { organizationId: ids.bigHead, name: `194 BS Big Head ${stamp}`, taxId: `PL194BSBIG${stamp}` },
+      root: { organizationId: ids.bigHead, name: `196 BS Big Head ${stamp}`, taxId: `PL196BSBIG${stamp}` },
     });
     expect(items).toHaveLength(20);
     expect(items.every((i) => bigIds.includes(i.organizationId))).toBe(true);

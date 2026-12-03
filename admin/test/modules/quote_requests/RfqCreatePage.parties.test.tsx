@@ -8,7 +8,7 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
- * `specs/194-quote-request-parties/` T044 — the create screen chooses the customer branch first
+ * `specs/196-quote-request-parties/` T044 — the create screen chooses the customer branch first
  * (FR-003): a branch search naming each match "branch — head office"; then the contact, grouped
  * branch / head office with a `no_rollup` hint (FR-004), and the payer, preset when there is one
  * and required when there is none (R3-R1). Only the branch's own assigned channels are offered
@@ -220,7 +220,7 @@ async function addLine(): Promise<void> {
 const saveButton = (): HTMLButtonElement => screen.getByRole('button', { name: 'rfqCreate.submit' }) as HTMLButtonElement;
 const creates = () => postSpy.mock.calls.filter(([path]) => path === CREATE);
 
-describe('RfqCreatePage — the customer branch first (194 T044)', () => {
+describe('RfqCreatePage — the customer branch first (196 T044)', () => {
   it('finds a branch by the branch search, naming it with its head office, then reads its candidates on the channel', async () => {
     renderPage();
     await chooseBranch();

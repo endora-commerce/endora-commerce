@@ -47,7 +47,7 @@ const quote = (over: Partial<QuoteDocumentQuote> = {}): QuoteDocumentQuote => ({
   ...over,
 });
 
-/** `specs/194-quote-request-parties/` T035 — the parties the detail reads (`partiesOf`, admin). */
+/** `specs/196-quote-request-parties/` T035 — the parties the detail reads (`partiesOf`, admin). */
 const PAYER_PARTY = {
   organizationId: 'payer-1',
   name: 'Payer SA',
@@ -58,7 +58,7 @@ const PAYER_PARTY = {
 };
 
 /**
- * `specs/194-quote-request-parties/` A-1 (owner 2026-12-03) — the buyer's default billing address,
+ * `specs/196-quote-request-parties/` A-1 (owner 2026-12-03) — the buyer's default billing address,
  * which the quote card and the storefront show; the registered address (`Main 1`) differs from it.
  */
 const BRANCH_BILLING = { recipientName: 'Acme billing', street: 'Bill 3', city: 'Kraków', postalCode: '30-002', country: 'PL', phone: null };
@@ -152,7 +152,7 @@ function deps(over: Partial<QuoteDocumentDataBuilderDeps> = {}) {
   return d as unknown as QuoteDocumentDataBuilderDeps & typeof d;
 }
 
-describe('QuoteDocumentDataBuilder — 194 parties and currency (T035)', () => {
+describe('QuoteDocumentDataBuilder — 196 parties and currency (T035)', () => {
   it('prints the payer with its FR-006 address, and the quote’s stored currency, not the first line’s', async () => {
     const data = await new QuoteDocumentDataBuilder(deps()).build({
       quote: quote({ currency: 'EUR' }),
@@ -334,7 +334,7 @@ describe('QuoteDocumentDataBuilder', () => {
   });
 
   describe('issue #767 — the buyer of a personal and of a company Organization', () => {
-    // `specs/194-quote-request-parties/` A-1 (owner 2026-12-03): the address is the default billing
+    // `specs/196-quote-request-parties/` A-1 (owner 2026-12-03): the address is the default billing
     // address, as on the quote card, no longer the registered one.
     it('prints a company Organization with its legal name, tax id and default billing address', async () => {
       const data = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: [line()], language: 'en-US' });

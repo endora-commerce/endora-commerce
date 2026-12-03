@@ -48,7 +48,7 @@ const en = bundle('en');
 const pl = bundle('pl');
 
 const ORG = '10000000-0000-4000-8000-000000000001';
-/** The head office of ORG's tree (`specs/194-quote-request-parties/` T030). */
+/** The head office of ORG's tree (`specs/196-quote-request-parties/` T030). */
 const ROOT_ORG = '10000000-0000-4000-8000-000000000000';
 const RFQ_ID = '20000000-0000-4000-8000-0000000000aa';
 const EVENT_ID = '30000000-0000-4000-8000-000000000001';
@@ -470,7 +470,7 @@ describe('customer_email (FR-020 – FR-022, FR-024, T042)', () => {
   it.each([
     ['holding roll-up is written to', true, 'sent'],
     ['without roll-up is not written to', false, 'skipped_no_recipient'],
-  ])('194 T030 — a head-office requester %s', async (_why, subtreeRollupEnabled, expected) => {
+  ])('196 T030 — a head-office requester %s', async (_why, subtreeRollupEnabled, expected) => {
     const d = deps({
       customerAccounts: {
         findById: vi.fn(async (id: string) =>

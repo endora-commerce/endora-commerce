@@ -69,7 +69,7 @@ const FOREIGN = 'f0f0f0f0-0000-4000-8000-0000000000f1';
 const FOREIGN_NAME = 'Globex Hidden Holdings';
 
 /** The page's default columns, in option order (`RfqList.tsx` `DEFAULT_VISIBLE`). */
-// `specs/194-quote-request-parties/` (R3-R8) added payer and currency.
+// `specs/196-quote-request-parties/` (R3-R8) added payer and currency.
 const DEFAULT_COLUMNS = ['rfq', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'];
 
 function view(id: string, name: string, rest: Partial<SavedListView>): SavedListView {

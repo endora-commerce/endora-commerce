@@ -4,7 +4,7 @@ import { adminQuoteRequestPartyCandidatesResponseSchema } from '@endora-commerce
 import type { PartyCandidates } from './parties.js';
 
 /**
- * `GET /api/v1/admin/quote-requests/party-candidates` (`specs/194-quote-request-parties/`
+ * `GET /api/v1/admin/quote-requests/party-candidates` (`specs/196-quote-request-parties/`
  * contracts/admin-api.md §2) — the payer candidates and contacts of a branch, read for the create
  * screen and the *Change parties* dialog. Re-read whenever the branch, the channel (a payer link is
  * usable on a channel or not) or the quote changes; an answer for an earlier question is dropped.

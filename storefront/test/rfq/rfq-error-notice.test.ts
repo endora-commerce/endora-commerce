@@ -3,7 +3,7 @@ import { quoteRequestErrorText } from '../../lib/quote-requests/error-notice';
 import { tForLocale } from '../../lib/i18n/messages';
 
 /**
- * `specs/194-quote-request-parties/` FR-024 — a conversion refused because the quote's store has no
+ * `specs/196-quote-request-parties/` FR-024 — a conversion refused because the quote's store has no
  * online store names that sales channel. The URL carries only the code (`?error=RFQ_CHANNEL_MISMATCH`, issue
  * #745); the name comes from the buyer's own quote detail (`salesChannelName`), never from the URL.
  */
@@ -11,7 +11,7 @@ import { tForLocale } from '../../lib/i18n/messages';
 const STORE = 'EU store';
 const UUID = '11111111-2222-4333-8444-555555555555';
 
-describe('quoteRequestErrorText — the channel refusal names the quote store (194 FR-024)', () => {
+describe('quoteRequestErrorText — the channel refusal names the quote store (196 FR-024)', () => {
   it.each(['en-US', 'pl-PL'])('names the store from the quote detail (%s)', (locale) => {
     const text = quoteRequestErrorText({ error: 'RFQ_CHANNEL_MISMATCH' }, { salesChannelName: STORE }, locale);
     expect(text).toContain(STORE);

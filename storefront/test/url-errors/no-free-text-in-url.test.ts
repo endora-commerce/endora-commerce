@@ -59,7 +59,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   id: { kind: 'id', why: 'an order id the page looks up' },
   orderId: { kind: 'id', why: 'an order id the page looks up' },
   rfqId: { kind: 'id', why: 'a quote-request id the page looks up' },
-  // `specs/194-quote-request-parties/` T049 — the checkout a converted quote opens: both ids are
+  // `specs/196-quote-request-parties/` T049 — the checkout a converted quote opens: both ids are
   // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).
   cartId: { kind: 'id', why: 'the basket id the checkout looks up, uuid-shaped or refused' },
   fromRfq: { kind: 'id', why: 'the quote id the checkout looks up, uuid-shaped or refused' },

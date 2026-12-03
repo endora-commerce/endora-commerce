@@ -3,7 +3,7 @@ import en from '../../../i18n/en.json' with { type: 'json' };
 import pl from '../../../i18n/pl.json' with { type: 'json' };
 
 /**
- * `specs/194-quote-request-parties/` checkpoint B item 20 (owner decision) — the role a quote is
+ * `specs/196-quote-request-parties/` checkpoint B item 20 (owner decision) — the role a quote is
  * for is the buyer / nabywca. The sentences said for any buyer name it so; "branch / oddział"
  * stays only where the tree itself is meant (the P7 hand-over, the "Branch: {name}" group, the
  * no-rollup hint, the branch search). The page tests resolve keys, so the words are pinned here.
@@ -32,7 +32,7 @@ const ROLE_KEYS = [
   'errors.RFQ_PAYER_NOT_CANDIDATE.stale',
 ] as const;
 
-describe('the role sentences name the buyer, not the branch (194 item 20)', () => {
+describe('the role sentences name the buyer, not the branch (196 item 20)', () => {
   it('says buyer in English and nabywca in Polish, never branch / oddział', () => {
     for (const key of ROLE_KEYS) {
       expect(own(en)[key], key).toMatch(/buyer/i);
@@ -56,10 +56,10 @@ describe('the role sentences name the buyer, not the branch (194 item 20)', () =
 });
 
 /**
- * `specs/194-quote-request-parties/` checkpoint B item 20 (b) — the `409 RFQ_CHANNEL_MISMATCH`
+ * `specs/196-quote-request-parties/` checkpoint B item 20 (b) — the `409 RFQ_CHANNEL_MISMATCH`
  * sentences say "sales channel / kanał sprzedaży", the owner's words the storefront also uses.
  */
-describe('the channel mismatch names the sales channel (194 item 20)', () => {
+describe('the channel mismatch names the sales channel (196 item 20)', () => {
   it('uses the owner sentences, named and unnamed, in both languages', () => {
     expect(own(en)['errors.RFQ_CHANNEL_MISMATCH']).toBe(
       'This quote was prepared for the “{salesChannelName}” sales channel, which has no online store to order from. Ask your sales representative to place the order.',

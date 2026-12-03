@@ -23,7 +23,7 @@ interface Row {
 }
 
 /**
- * `specs/194-quote-request-parties/` T033 (FR-005, FR-022, contracts/admin-api.md §5) — the admin
+ * `specs/196-quote-request-parties/` T033 (FR-005, FR-022, contracts/admin-api.md §5) — the admin
  * list filters by payer, contact and currency, and each row names its payer and contact:
  *
  * - US1-6: quotes of the head office and both branches, all paid by the head office, are all
@@ -34,12 +34,12 @@ interface Row {
  * - the list's visibility is unchanged: a representative of one branch sees no other quote
  *   through these filters (PQ-3).
  */
-describe('admin quote list — payer, contact and currency (194 T033)', () => {
+describe('admin quote list — payer, contact and currency (196 T033)', () => {
   let h: BackendServerHandle;
   let probe: ChannelAssortment;
   const ids = { head: '', b1: '', b2: '', headAcc: '', b1Acc: '', b2Acc: '' };
   const quotes = { head: '', b1: '', b2: '', eur: '', empty: '' };
-  const REP = { b2b_session: `stub-194-list-rep-${stamp}` };
+  const REP = { b2b_session: `stub-196-list-rep-${stamp}` };
 
   const sql = <T>(query: string, params: unknown[] = []) => h.em().getConnection().execute<T[]>(query, params);
   const list = async (query: string, cookies: Record<string, string> = ADMIN) => {
@@ -53,9 +53,9 @@ describe('admin quote list — payer, contact and currency (194 T033)', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `194-list-${label}-${randomUUID().slice(0, 8)}@list-parties.example`,
+      email: `196-list-${label}-${randomUUID().slice(0, 8)}@list-parties.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: `list ${label}`,
     });
     await em.persist(created).flush();
@@ -75,10 +75,10 @@ describe('admin quote list — payer, contact and currency (194 T033)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    probe = await seedProbeChannelAssortment(h.em(), 'rfq-194-list', { currency: 'EUR' });
-    ids.head = await makeOrganization(h.em(), `194 list head ${stamp}`);
-    ids.b1 = await makeOrganization(h.em(), `194 list b1 ${stamp}`);
-    ids.b2 = await makeOrganization(h.em(), `194 list b2 ${stamp}`);
+    probe = await seedProbeChannelAssortment(h.em(), 'rfq-196-list', { currency: 'EUR' });
+    ids.head = await makeOrganization(h.em(), `196 list head ${stamp}`);
+    ids.b1 = await makeOrganization(h.em(), `196 list b1 ${stamp}`);
+    ids.b2 = await makeOrganization(h.em(), `196 list b2 ${stamp}`);
     for (const branch of [ids.b1, ids.b2]) {
       await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${branch}/`, branch]);
     }
@@ -99,17 +99,17 @@ describe('admin quote list — payer, contact and currency (194 T033)', () => {
     quotes.empty = await create(ids.b1, ids.b1Acc);
     await sql(`update "quote_requests" set "payer_organization_id" = null where "id" = ?`, [quotes.empty]);
 
-    await withSystemScope('194 list: a representative of branch 2 only', async () => {
+    await withSystemScope('196 list: a representative of branch 2 only', async () => {
       const em = h.orm.em.fork();
       let role = await em.findOne(AdminRole, { code: 'sales_representative' });
       if (!role) role = em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: ['rfqs:handle'] });
       else role.permissions = Array.from(new Set([...role.permissions, 'rfqs:handle']));
       await em.persist(role).flush();
       const rep = em.create(AdminUser, {
-        email: `194-list-rep-${stamp}@list-parties.local`,
+        email: `196-list-rep-${stamp}@list-parties.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '194',
+        firstName: '196',
         lastName: 'list rep',
       });
       await em.persist(rep).flush();
@@ -138,8 +138,8 @@ describe('admin quote list — payer, contact and currency (194 T033)', () => {
   });
 
   it('each row names its payer and contact; an empty payer is null (US1-19)', async () => {
-    const rows = new Map((await list(`q=${encodeURIComponent(`194 list`)}`)).data.map((r) => [r.id, r]));
-    expect(rows.get(quotes.b1)).toMatchObject({ payerOrganizationId: ids.head, payerName: expect.stringContaining(`194 list head ${stamp}`), contactDisplayName: '194 list b1' });
+    const rows = new Map((await list(`q=${encodeURIComponent(`196 list`)}`)).data.map((r) => [r.id, r]));
+    expect(rows.get(quotes.b1)).toMatchObject({ payerOrganizationId: ids.head, payerName: expect.stringContaining(`196 list head ${stamp}`), contactDisplayName: '196 list b1' });
     expect(rows.get(quotes.empty)).toMatchObject({ payerOrganizationId: null, payerName: null });
   });
 

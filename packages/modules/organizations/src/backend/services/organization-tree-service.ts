@@ -259,7 +259,7 @@ export class OrganizationTreeService {
   }
 
   /**
-   * `specs/194-quote-request-parties/` T018 — the tree rooted at `rootId` as list nodes
+   * `specs/196-quote-request-parties/` T018 — the tree rooted at `rootId` as list nodes
    * (`organizationDetailsPort.listTree`): pre-order, root included, deleted Organizations
    * left out, at most `limit` (default {@link TREE_LIST_DEFAULT_LIMIT}), each with its
    * company tax ID. No reach is checked; the caller filters.

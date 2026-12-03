@@ -52,7 +52,7 @@ describe('quote request sharing labels (specs/192-quote-request-draft-share/, FR
 });
 
 /**
- * `specs/194-quote-request-parties/` checkpoint B CR-4 — the parties vocabularies are declared
+ * `specs/196-quote-request-parties/` checkpoint B CR-4 — the parties vocabularies are declared
  * once, typed over the contract unions: a new value is a type error until it has a label, and each
  * label is in both shipped bundles.
  */
@@ -62,7 +62,7 @@ describe.each([
   ['payer kind', payerKindLabels, quoteRequestPartyPayerKindSchema.options],
   ['history party', historyPartyLabels, quoteRequestHistoryPartyChangeSchema.shape.party.options],
   ['current contact note', currentContactNoteLabels, quoteRequestContactStatusSchema.options],
-] as const)('quote request %s labels (194)', (_name, labels, options) => {
+] as const)('quote request %s labels (196)', (_name, labels, options) => {
   it('declares every value of the contract union', () => {
     expect([...labels.values].sort()).toEqual([...options].sort());
   });

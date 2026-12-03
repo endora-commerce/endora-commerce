@@ -11,7 +11,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/194-quote-request-parties/` T025 (research R-03, R3-R4; US1-13, US1-16, US1-18) — the
+ * `specs/196-quote-request-parties/` T025 (research R-03, R3-R4; US1-13, US1-16, US1-18) — the
  * operator's first response to a customer's request (`modify` or `approve`) checks the payer
  * against the branch's candidates now and fixes it; a later response does not check again.
  *
@@ -20,7 +20,7 @@ const QR = '/api/v1/admin/quote-requests';
  * - US1-18: with two links the payer is empty, and the first response is refused
  *   `RFQ_PAYER_REQUIRED` until one is picked (a column write here; the fill is Phase 7, T028).
  */
-describe('The first response fixes the payer (194)', () => {
+describe('The first response fixes the payer (196)', () => {
   let h: BackendServerHandle;
   let head = '';
   const cookies: string[] = [];
@@ -39,14 +39,14 @@ describe('The first response fixes the payer (194)', () => {
 
   /** A branch below the head office and a customer request one of its members submitted. */
   async function submitted(label: string, links = 0): Promise<{ branchId: string; quoteId: string; linkIds: string[]; payerIds: string[] }> {
-    const branchId = await makeOrganization(h.em(), `194 first response ${label}`);
-    await withSystemScope('194 first response: a branch below the head office', () =>
+    const branchId = await makeOrganization(h.em(), `196 first response ${label}`);
+    await withSystemScope('196 first response: a branch below the head office', () =>
       sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [head, `/${head}/${branchId}/`, branchId]),
     );
     const linkIds: string[] = [];
     const payerIds: string[] = [];
     for (let n = 0; n < links; n += 1) {
-      const payerId = await makeOrganization(h.em(), `194 first response payer ${n}`);
+      const payerId = await makeOrganization(h.em(), `196 first response payer ${n}`);
       await makeAddress(h.em(), payerId, 'billing');
       const link = await h.app.inject({
         method: 'POST',
@@ -61,13 +61,13 @@ describe('The first response fixes the payer (194)', () => {
     const em = h.em();
     const account = em.create(CustomerAccount, {
       organizationId: branchId,
-      email: `194-first-${label}-${randomUUID().slice(0, 8)}@first-response.example`,
+      email: `196-first-${label}-${randomUUID().slice(0, 8)}@first-response.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: label,
     });
     await em.persist(account).flush();
-    const cookie = `stub-194-first-${account.id.slice(0, 8)}`;
+    const cookie = `stub-196-first-${account.id.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: account.id, organizationId: branchId };
     cookies.push(cookie);
     const res = await h.app.inject({
@@ -92,7 +92,7 @@ describe('The first response fixes the payer (194)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    head = await makeOrganization(h.em(), '194 first response head');
+    head = await makeOrganization(h.em(), '196 first response head');
     await setRelatedPayers(true);
   }, 180_000);
 

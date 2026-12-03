@@ -115,7 +115,7 @@ describe('CustomerPicker', () => {
 
     await userEvent.setup().click(options[0]!);
     expect(onChange).toHaveBeenCalledWith('c-1');
-    // `specs/194-quote-request-parties/` checkpoint B D-4: the caller may keep the chosen name.
+    // `specs/196-quote-request-parties/` checkpoint B D-4: the caller may keep the chosen name.
     expect(onSelectOption).toHaveBeenCalledWith({ value: 'c-1', label: 'Jan Kowalski' });
   });
 

@@ -1,6 +1,6 @@
 # Research: Quote request parties — payer, branch, contact and the document currency
 
-Feature `specs/194-quote-request-parties/`. Measured against `origin/master` `033367d36a`
+Feature `specs/196-quote-request-parties/`. Measured against `origin/master` `033367d36a`
 (2026-12-02). Module paths are relative to `packages/modules/quote_requests/` (written `QR/`)
 unless they start with `packages/` or `backend/`. `specs/192-quote-request-draft-share/` is cited
 by slug because 192 is also `specs/192-organization-merge/`.

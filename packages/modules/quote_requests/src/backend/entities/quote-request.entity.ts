@@ -211,7 +211,7 @@ export class QuoteRequest {
   shareValidityDays?: number | null;
 
   /**
-   * `specs/194-quote-request-parties/` (data-model §1) — the payer: the
+   * `specs/196-quote-request-parties/` (data-model §1) — the payer: the
    * Organization that pays for and is invoiced for what the branch
    * (`organizationId`) buys. `null` only while it is still to be picked
    * (several payer links and nobody picked, or a quote from before the feature

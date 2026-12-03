@@ -61,11 +61,11 @@ describe('customerEventsOf — the history starts at the share', () => {
 });
 
 /**
- * `specs/194-quote-request-parties/` data-model §2, hole 5 (review item 6, QA M1) — a customer
+ * `specs/196-quote-request-parties/` data-model §2, hole 5 (review item 6, QA M1) — a customer
  * reads a party change only as "contact person changed": a `parties-changed` entry that changed
  * the contact, without ids or names. A payer or branch change and a fill are the operators'.
  */
-describe('customerEventsOf — party changes (194)', () => {
+describe('customerEventsOf — party changes (196)', () => {
   const CONTACT = { before: '00000000-0000-4000-8000-0000000000c1', after: '00000000-0000-4000-8000-0000000000c2' };
   const PAYER = { before: '00000000-0000-4000-8000-0000000000a1', after: '00000000-0000-4000-8000-0000000000a2' };
 

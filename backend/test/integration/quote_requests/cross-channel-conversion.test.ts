@@ -16,7 +16,7 @@ interface Converted {
 }
 
 /**
- * `specs/194-quote-request-parties/` T037 (FR-024, research R-09, contracts/admin-api.md §7,
+ * `specs/196-quote-request-parties/` T037 (FR-024, research R-09, contracts/admin-api.md §7,
  * US2-5, US2-7) — a quote converts on the channel it was raised on, not on the channel the buyer
  * happens to be browsing:
  *
@@ -31,7 +31,7 @@ interface Converted {
  *
  * The probe channel's only currency is EUR, and the default channel's is PLN.
  */
-describe('quote conversion across sales channels (194 T037)', () => {
+describe('quote conversion across sales channels (196 T037)', () => {
   let h: BackendServerHandle;
   let probe: ChannelAssortment;
   let defaultChannelId = '';

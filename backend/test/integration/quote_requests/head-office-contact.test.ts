@@ -10,7 +10,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/194-quote-request-parties/` T030 (research R-05; FR-004b, FR-009a, FR-009b fallback B).
+ * `specs/196-quote-request-parties/` T030 (research R-05; FR-004b, FR-009a, FR-009b fallback B).
  *
  * A head-office contact holding roll-up lists, opens, accepts and rejects a branch quote, and gets
  * its `prepared` record. Converting it is refused (`head_office_contact`): `orders` places for the
@@ -18,7 +18,7 @@ const QR = '/api/v1/admin/quote-requests';
  * for the quote's contact only, as far as T003 found: another roll-up login of the tree still gets
  * 404, and so does every edit and resubmit by the contact.
  */
-describe('A head-office contact on a branch quote (194 T030)', () => {
+describe('A head-office contact on a branch quote (196 T030)', () => {
   let h: BackendServerHandle;
   const cookies: string[] = [];
   const ids = { head: '', branch: '', headContact: '', headOther: '', member: '' };
@@ -40,7 +40,7 @@ describe('A head-office contact on a branch quote (194 T030)', () => {
     const em = h.em();
     const created = em.create(Organization, {
       name,
-      taxId: `PL194HO${randomUUID().slice(0, 8)}`,
+      taxId: `PL196HO${randomUUID().slice(0, 8)}`,
       status: 'active',
       vatStatus: 'vat_payer',
       registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
@@ -55,14 +55,14 @@ describe('A head-office contact on a branch quote (194 T030)', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `194-ho-${label}-${randomUUID().slice(0, 8)}@head-office-contact.example`,
+      email: `196-ho-${label}-${randomUUID().slice(0, 8)}@head-office-contact.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: label,
       ...extra,
     });
     await em.persist(created).flush();
-    const cookie = `stub-194-ho-${label}-${created.id.slice(0, 8)}`;
+    const cookie = `stub-196-ho-${label}-${created.id.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId };
     cookies.push(cookie);
     as[created.id] = { b2b_session: cookie };
@@ -88,8 +88,8 @@ describe('A head-office contact on a branch quote (194 T030)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    ids.head = await organization('194 HO head');
-    ids.branch = await organization('194 HO branch');
+    ids.head = await organization('196 HO head');
+    ids.branch = await organization('196 HO branch');
     await sql(`update "organizations" set "path" = ? where "id" = ?`, [`/${ids.head}/`, ids.head]);
     await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.branch}/`, ids.branch]);
     ids.headContact = await account(ids.head, 'contact', { subtreeRollupEnabled: true });

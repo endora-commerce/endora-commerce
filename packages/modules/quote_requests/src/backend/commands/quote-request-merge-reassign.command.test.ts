@@ -5,7 +5,7 @@ import type { CommandContext } from '@endora-commerce/platform/commands';
 import { makeQuoteRequestMergeReassignCommand, quoteRequestMergeCounts } from './quote-request-merge-reassign.command.js';
 
 /**
- * `specs/194-quote-request-parties/` T011 (FR-015) — an Organization merge
+ * `specs/196-quote-request-parties/` T011 (FR-015) — an Organization merge
  * carries a quote's payer from the merged Organization to the survivor, as it
  * carries the branch. Exercised without a database: the statements the
  * `records` part issues, and the batch budget across its targets. The
@@ -126,7 +126,7 @@ describe('quote_request.merge_reassign — version (#2111)', () => {
     const outcome = await makeQuoteRequestMergeReassignCommand('records', INPUT).run({ em } as unknown as CommandContext);
 
     expect(updateOf(statements, 'quote_requests')).toMatch(/"version" = "version" \+ 1/);
-    // `specs/194-quote-request-parties/` FR-015 — moving a quote's payer is a row mutation too.
+    // `specs/196-quote-request-parties/` FR-015 — moving a quote's payer is a row mutation too.
     const payer = statements.find((sql) => sql.startsWith('update "quote_requests" set "payer_organization_id"'));
     expect(payer).toMatch(/"version" = "version" \+ 1/);
     expect(updateOf(statements, 'quote_request_notifications')).not.toMatch(/"version"/);

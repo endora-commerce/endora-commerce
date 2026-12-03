@@ -6,7 +6,7 @@ import type { QuoteBlockRenderer } from './types.js';
 /**
  * `quote_requests.QuoteParties` — the payer, the buyer organisation (the quote's branch), the
  * contact and the assigned sales representative (`contracts/quote-request-document.md` §2;
- * `specs/194-quote-request-parties/` T035, R3-R9, R3-R10). A section with nothing to say is left
+ * `specs/196-quote-request-parties/` T035, R3-R9, R3-R10). A section with nothing to say is left
  * out, so an unassigned quote prints no empty representative heading, and a payer that is the
  * buyer prints once, as the buyer (FR-002).
  */

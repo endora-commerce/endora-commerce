@@ -53,7 +53,7 @@ export interface NotificationMatrixRow {
   readonly sourceDiscriminator?: Readonly<Record<string, string>>;
   /**
    * Further history entries that announce the change for **one** recipient only, the contact —
-   * `specs/194-quote-request-parties/` contracts/admin-api.md §3: a contact change on a shared
+   * `specs/196-quote-request-parties/` contracts/admin-api.md §3: a contact change on a shared
    * quote announces `prepared` to the new contact (`RecordNotificationsInput.contactOnly`).
    */
   readonly contactSourceEventTypes?: readonly QuoteRequestEventType[];
@@ -92,7 +92,7 @@ export const NOTIFICATION_MATRIX: Readonly<Record<QuoteRequestNotificationChange
   offer_rejected: row('canceled', { canceledBy: 'customer' }, [C, CA, CA, O, null]),
   expired: row('expired', null, [C, C, C, O, null]),
   // `specs/192-quote-request-draft-share/contracts/notification-matrix-amendment.md`
-  // — announced by the share, not by the operator's create. `specs/194-quote-request-parties/`
+  // — announced by the share, not by the operator's create. `specs/196-quote-request-parties/`
   // (contracts/admin-api.md §3) — and by a contact change on a shared quote, to the new
   // contact alone.
   prepared: row('shared', null, [C, C, C, null, null], ['parties-changed']),

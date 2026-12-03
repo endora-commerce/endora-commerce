@@ -15,7 +15,7 @@ import {
 import { contactEligibilityLabels, payerKindLabels } from '../lib/labels.js';
 
 /**
- * `specs/194-quote-request-parties/` — the three controls the create screen and the *Change
+ * `specs/196-quote-request-parties/` — the three controls the create screen and the *Change
  * parties* dialog share: the branch search (FR-003), the contact (FR-004) and the payer (FR-001).
  * Native `<select>`s for the contact and the payer: short lists the keyboard already knows, with
  * `<optgroup>` for the branch / head-office split (Jakob); the branch is a search, because a

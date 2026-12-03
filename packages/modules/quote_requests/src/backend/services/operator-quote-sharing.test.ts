@@ -95,7 +95,7 @@ describe('customerUnavailability (research R-9, FR-027)', () => {
     expect(customerUnavailability(account({ blockedAt: new Date() }), ORG, ORG)).toBe('blocked');
   });
 
-  // `specs/194-quote-request-parties/` T016 (research R-05, FR-004b) — the same rule as
+  // `specs/196-quote-request-parties/` T016 (research R-05, FR-004b) — the same rule as
   // `recipientEligibility`: a head-office account receives a branch quote only with roll-up.
   const ROOT = '00000000-0000-4000-8000-0000000000a0';
 

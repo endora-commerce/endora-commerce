@@ -71,7 +71,7 @@ interface AdminRfqRow {
   organizationName?: string;
   customerAccountId: string;
   customerDisplayName?: string | null;
-  /** `specs/194-quote-request-parties/` (FR-005) — the stored payer (`null` = not set) and the contact's name. */
+  /** `specs/196-quote-request-parties/` (FR-005) — the stored payer (`null` = not set) and the contact's name. */
   payerOrganizationId?: string | null;
   payerName?: string | null;
   contactDisplayName?: string | null;
@@ -117,14 +117,14 @@ const STATUS_VARIANT: Record<
 
 // Pickable columns in display order. The actions column is structural and is
 // always rendered, so it is not part of the picker.
-// `specs/194-quote-request-parties/` (R3-R8) — payer and currency join the branch (`org`) and the
+// `specs/196-quote-request-parties/` (R3-R8) — payer and currency join the branch (`org`) and the
 // contact (`customer`); each row's total stays in its own currency, and nothing adds them up.
 const COLUMN_IDS = ['rfq', 'updated', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'] as const;
 type ColumnId = (typeof COLUMN_IDS)[number];
 const DEFAULT_VISIBLE: ColumnId[] = ['rfq', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'];
 /**
  * The columns this module names itself; the rest keep their `core` labels. The quote's
- * Organization is its buyer and the account its contact (`specs/194-quote-request-parties/`,
+ * Organization is its buyer and the account its contact (`specs/196-quote-request-parties/`,
  * owner decision on the terminology, checkpoint B item 20): named here, not in the shared keys.
  */
 const OWN_COLUMN_LABEL: Partial<Record<ColumnId, string>> = {
@@ -218,7 +218,7 @@ export function RfqList(): ReactNode {
     return isPlatformAdmin ? 'all' : 'mine';
   });
   const [organizationId, setOrganizationId] = useState<string>('');
-  // `specs/194-quote-request-parties/` (R3-R8) — payer, contact and currency filters.
+  // `specs/196-quote-request-parties/` (R3-R8) — payer, contact and currency filters.
   const [payerOrganizationId, setPayerOrganizationId] = useState<string>('');
   const [contactId, setContactId] = useState<string>('');
   /**

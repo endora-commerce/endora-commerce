@@ -120,7 +120,7 @@ function Parties(props: Props): ReactElement {
   const buyer = sample?.buyer;
   const sections: { title: string; lines: (string | null | undefined)[] }[] = [];
   const taxIdLabel = str(props['taxIdLabel'], t('documentBlocks.parties.taxId'));
-  // `specs/194-quote-request-parties/` T047 — the payer first, as the PDF prints it (T035): left out
+  // `specs/196-quote-request-parties/` T047 — the payer first, as the PDF prints it (T035): left out
   // when it is the buyer (printed once, FR-002) or when the quote has no payer to print yet.
   const payer = sample?.payer ?? null;
   if (flag(props['showPayer'], true) && payer && !payer.sameAsBuyer) {

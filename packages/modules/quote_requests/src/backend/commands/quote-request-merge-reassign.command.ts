@@ -15,7 +15,7 @@ import type { Command } from '@endora-commerce/platform/commands';
  *    counted (R-3), so a re-run is a no-op;
  *  - `records` (`records` phase): quote requests and their notification rows
  *    are re-pointed, and so is a quote request's payer
- *    (`specs/194-quote-request-parties/` FR-015); the update is the loser-side
+ *    (`specs/196-quote-request-parties/` FR-015); the update is the loser-side
  *    consume. A quote request's `version` is bumped as it moves, as on every row
  *    mutation, so a write carrying the pre-merge `If-Match` is refused (issue #2111).
  *
@@ -94,7 +94,7 @@ export function makeQuoteRequestMergeReassignCommand(
         }
       }
       // A quote whose branch and payer were both the loser is one quote, written by two
-      // targets: it is named and counted once (`specs/194-quote-request-parties/`).
+      // targets: it is named and counted once (`specs/196-quote-request-parties/`).
       const unique = [...new Set(ids)];
       const result = { moved: unique.length, ids: unique };
       if (unique.length === 0) return { result, skipAudit: true };

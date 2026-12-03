@@ -76,7 +76,7 @@ export class QuoteRequestCommandService implements QuoteRequestCommandPort {
     const write = await this.#options(options);
     const admin = this.deps.admin();
     // `specs/192-quote-request-draft-share/` (FR-005) — unshared, nothing recorded for the customer: no kick.
-    // `specs/194-quote-request-parties/` FR-016 (PQ-2 = B) — the port's caller kind: several payer
+    // `specs/196-quote-request-parties/` FR-016 (PQ-2 = B) — the port's caller kind: several payer
     // links and no payer named give a draft with an empty payer, which the share then refuses
     // until an operator picks one. Set here, on the Command's input, not on the public options.
     const rfq = await admin.runWrite(makeCreateOnBehalfCommand(admin.commandDeps, { ...write, body, allowEmptyPayer: true }), {

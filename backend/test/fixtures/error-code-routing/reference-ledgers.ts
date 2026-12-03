@@ -2082,7 +2082,7 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
   ORDER_CURRENCY_MISMATCH: {
     to: 'orders',
     reason:
-      'Minted by `specs/194-quote-request-parties/` (FR-024) for a placement of a basket made from a ' +
+      'Minted by `specs/196-quote-request-parties/` (FR-024) for a placement of a basket made from a ' +
       'quote whose line currency differs from the order currency, the delivery method\'s. The raise ' +
       'site is `orders`\' placement and the noun is the order\'s currency.',
   },
@@ -2309,7 +2309,7 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
   RFQ_PAYER_REQUIRED: {
     to: 'quote_requests',
     reason:
-      'Minted by `specs/194-quote-request-parties/` (FR-001, FR-011, FR-012, FR-016) for a quote ' +
+      'Minted by `specs/196-quote-request-parties/` (FR-001, FR-011, FR-012, FR-016) for a quote ' +
       'request that needs a payer and has none: an admin create with several payer links and none ' +
       'named, and the share or first response of a quote whose payer is still to be picked. The noun ' +
       'is the quote request\'s payer, `quote_requests`\' own column.',
@@ -2317,7 +2317,7 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
   RFQ_PAYER_NOT_CANDIDATE: {
     to: 'quote_requests',
     reason:
-      'Minted by `specs/194-quote-request-parties/` (FR-001, FR-009, FR-012) for a payer that is not ' +
+      'Minted by `specs/196-quote-request-parties/` (FR-001, FR-009, FR-012) for a payer that is not ' +
       'one of the branch\'s current payer candidates — named on a create or a party change, or found ' +
       'stale at the share or first response (`details.code` tokens). The candidates are ' +
       '`quote_requests`\' own rule; `related_payers`\' `RELATED_PAYER_NOT_USABLE` speaks to a buyer ' +
@@ -2326,7 +2326,7 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
   RFQ_PARTY_CHANGE_NOT_ALLOWED: {
     to: 'quote_requests',
     reason:
-      'Minted by `specs/194-quote-request-parties/` (FR-009, FR-009a, FR-009b) for a change of a ' +
+      'Minted by `specs/196-quote-request-parties/` (FR-009, FR-009a, FR-009b) for a change of a ' +
       'quote request\'s contact, branch or payer that its state does not allow (`details.code` ' +
       'tokens), and for a head-office contact\'s conversion of a branch quote. The noun is the quote ' +
       'request\'s parties, `quote_requests`\' own columns.',
@@ -2334,7 +2334,7 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
   RFQ_CHANNEL_MISMATCH: {
     to: 'quote_requests',
     reason:
-      'Minted by `specs/194-quote-request-parties/` (FR-024) for a customer\'s conversion of a quote ' +
+      'Minted by `specs/196-quote-request-parties/` (FR-024) for a customer\'s conversion of a quote ' +
       'whose sales channel has no storefront to check out on. The noun is the quote request\'s ' +
       'channel, and the one raise site is its conversion.',
   },

@@ -5,7 +5,7 @@ import { QUOTE_REQUEST_ERRORS } from '../../lib/quote-requests/quote-request-err
 import { tForLocale } from '../../lib/i18n/messages';
 
 /**
- * `specs/194-quote-request-parties/` T049 (FR-024, fallback B) — *Place order* on the buyer's quote:
+ * `specs/196-quote-request-parties/` T049 (FR-024, fallback B) — *Place order* on the buyer's quote:
  * a relative checkout path is localised as before; an absolute one is followed only rebuilt, on a
  * storefront the platform lists for the buyer, and never through the localiser; any other address
  * ends on the quote with a code, never with the raw value. The two channel refusals and the

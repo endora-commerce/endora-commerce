@@ -71,7 +71,7 @@ export interface HistoryDirectory {
   /** Variant id → label; a variant missing here is labelled `null`. */
   variantLabels: ReadonlyMap<string, string>;
   /**
-   * `specs/194-quote-request-parties/` T036 — id → name of the Organizations and contacts the
+   * `specs/196-quote-request-parties/` T036 — id → name of the Organizations and contacts the
    * party entries name; one missing here is named `null`.
    */
   parties?: ReadonlyMap<string, string>;
@@ -261,7 +261,7 @@ function singleKind(event: HistoryEventInput): QuoteRequestHistoryEntryKind {
       return 'custom_field_carry_skipped';
     case 'shared':
       return 'shared';
-    // `specs/194-quote-request-parties/` — the admin history's entries; what
+    // `specs/196-quote-request-parties/` — the admin history's entries; what
     // they show is T036's.
     case 'parties-changed':
       return 'parties_changed';
@@ -303,7 +303,7 @@ function toEntry(
 const PARTIES = ['contact', 'branch', 'payer'] as const;
 
 /**
- * `specs/194-quote-request-parties/` T036 — what a party write changed, from its payload
+ * `specs/196-quote-request-parties/` T036 — what a party write changed, from its payload
  * (`{ contact|branch|payer: { before, after } }`, written by `change_parties`). Read field by
  * field: a party that is not well formed is left out.
  */

@@ -26,10 +26,10 @@ describe('the create screen buttons (FR-020)', () => {
 });
 
 /**
- * `specs/194-quote-request-parties/` checkpoint B item 20 — the History entry of a parties change
+ * `specs/196-quote-request-parties/` checkpoint B item 20 — the History entry of a parties change
  * names the role the quote is for, the buyer / nabywca, as the module's own sentences do.
  */
-describe('the parties change in the History (194 item 20)', () => {
+describe('the parties change in the History (196 item 20)', () => {
   it('names the buyer, not the branch', () => {
     expect(bundle('en')['rfq.detail.history.entry.parties_changed']).toBe('Payer, buyer or contact changed');
     expect(bundle('pl')['rfq.detail.history.entry.parties_changed']).toBe('Zmieniono płatnika, nabywcę lub osobę kontaktową');

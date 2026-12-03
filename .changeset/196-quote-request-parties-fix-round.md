@@ -3,7 +3,7 @@
 '@endora-commerce/contracts': patch
 ---
 
-**Quote request parties: review fixes** (`specs/194-quote-request-parties/`, fix round after Phase 7).
+**Quote request parties: review fixes** (`specs/196-quote-request-parties/`, fix round after Phase 7).
 
 - Every contact check (create, share, `change_parties`, preparing the customer's basket) reads the contact under the system scope through one rule, so a representative reaching only the branch is judged like any other operator. The basket is refused, writing nothing, for a contact who is not a member of the branch, whatever the reason.
 - The branch search lists the matched Organizations first, each with its root, then the rest of their trees; `limit` applies after that order. A soft-deleted root no longer makes a child the head office. At most 10 trees and 500 nodes are read per search.

@@ -8,7 +8,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
  * **Decided once, at create.** The customer's create and the operator's
  * `createOnBehalf` stamp the default currency of the channel the request is
  * raised on, as the request's document currency (`quote_requests.currency`,
- * `specs/194-quote-request-parties/` FR-020). Every later line write — the
+ * `specs/196-quote-request-parties/` FR-020). Every later line write — the
  * buyer's draft edit, the operator's `modify`, a resubmit — copies that stored
  * currency, never one derived from the lines or the channel, so one request
  * never mixes currencies, even if the channel's default currency changes in
@@ -32,7 +32,7 @@ export async function channelCurrency(
 }
 
 /**
- * The guard of `specs/194-quote-request-parties/` data-model I-1: every line a write stores
+ * The guard of `specs/196-quote-request-parties/` data-model I-1: every line a write stores
  * carries the quote's document currency (`quote_requests.currency`). Every line writer copies
  * that currency, so this must never fire; it throws a plain `Error` (a `500`, logged in full)
  * rather than a refusal, because no caller can cause it — only a defect in a writer can.

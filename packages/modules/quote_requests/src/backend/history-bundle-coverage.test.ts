@@ -104,7 +104,7 @@ const REQUIRED = [
 describe('quote request history — bundle coverage (T058)', () => {
   it('iterates the full schema enums', () => {
     // Feature 162 added custom_field_carry_skipped; 192 added shared;
-    // `specs/194-quote-request-parties/` added parties_changed and parties_filled.
+    // `specs/196-quote-request-parties/` added parties_changed and parties_filled.
     expect(ENTRY_KINDS).toHaveLength(17);
     // Feature 159 added the five grouping kinds; 192 added validity_days.
     expect(CHANGE_KINDS).toHaveLength(14);

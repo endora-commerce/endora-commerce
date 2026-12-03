@@ -278,7 +278,7 @@ export const manifest = defineModuleManifest({
     '_i18n',
     'admin_roles',
     'admin_users',
-    // `specs/194-quote-request-parties/` (FR-006) — the payer's billing address on the
+    // `specs/196-quote-request-parties/` (FR-006) — the payer's billing address on the
     // quote is read through `addressReadPort`. `addresses` is `nonDeactivatable` and
     // reaches back to nothing here.
     'addresses',
@@ -340,7 +340,7 @@ export const manifest = defineModuleManifest({
   // and nothing read back: with `webhooks` off or absent nothing is delivered
   // and nothing in this module changes, so there is no `whenAbsent` to state.
   nonBindingDependencies: [
-    // `specs/194-quote-request-parties/` research R-02, contracts/payer-candidates.md §3.
+    // `specs/196-quote-request-parties/` research R-02, contracts/payer-candidates.md §3.
     {
       moduleId: 'related_payers',
       name: 'relatedPayerLinkReadPort',
@@ -447,7 +447,7 @@ export const manifest = defineModuleManifest({
    * **Nine came from the capture and fourteen were minted.** The first minted,
    * `RFQ_PRICE_PROPOSAL_NOT_ALLOWED`, is described here; the rest (features 147,
    * 153, 163, `specs/192-quote-request-draft-share/`, issue #1906 and
-   * `specs/194-quote-request-parties/`) each carry their owner and reason in
+   * `specs/196-quote-request-parties/`) each carry their owner and reason in
    * `MINTED_ERROR_CODES` and a comment at their entry.
    * `RFQ_PRICE_PROPOSAL_NOT_ALLOWED` was created by feature 146
    * (`specs/146-quote-request-pricing-history/`, FR-022) after the prefix chain
@@ -563,7 +563,7 @@ export const manifest = defineModuleManifest({
     // customer, and the PDF send refused before it. Minted by this feature; owner and
     // reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_ALREADY_SHARED' },
-    // `specs/194-quote-request-parties/` (FR-004b) added `no_rollup`: a head-office
+    // `specs/196-quote-request-parties/` (FR-004b) added `no_rollup`: a head-office
     // contact without roll-up visibility of the branch's quotes.
     { code: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', tokens: ['not_member', 'inactive', 'blocked', 'no_rollup'] },
     { code: 'RFQ_NOT_SHARED' },
@@ -572,7 +572,7 @@ export const manifest = defineModuleManifest({
     // inside a buyer's submission (`submission`, worded for the buyer). Minted
     // by this issue; owner and reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_ASSIGNEE_NOT_ELIGIBLE', tokens: ['submission'] },
-    // `specs/194-quote-request-parties/` — payer, branch and contact on a quote, and
+    // `specs/196-quote-request-parties/` — payer, branch and contact on a quote, and
     // the conversion on the quote's own channel. Minted by this feature; owner and
     // reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_PAYER_REQUIRED' },
@@ -856,7 +856,7 @@ export const manifest = defineModuleManifest({
         references: [
           { entity: 'QuoteRequest', property: 'organizationId', disposition: 're_point' },
           { entity: 'QuoteRequestNotification', property: 'organizationId', disposition: 're_point' },
-          // `specs/194-quote-request-parties/` (FR-015) — the payer follows the
+          // `specs/196-quote-request-parties/` (FR-015) — the payer follows the
           // survivor as the branch does.
           { entity: 'QuoteRequest', property: 'payerOrganizationId', disposition: 're_point' },
         ],
@@ -869,7 +869,7 @@ export const manifest = defineModuleManifest({
 export const quoteRequestsManifest = settings;
 
 /**
- * Operator commands (`pnpm run cli quote_requests <name>`). `specs/194-quote-request-parties/`
+ * Operator commands (`pnpm run cli quote_requests <name>`). `specs/196-quote-request-parties/`
  * T041 (FR-013, research R-14): the one-time payer fill of the quotes that exist at the upgrade.
  */
 export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [

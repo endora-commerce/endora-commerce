@@ -1,7 +1,7 @@
 import type { CustomerAccountRecord } from '@endora-commerce/contracts';
 
 /**
- * Who may receive a quote — `specs/194-quote-request-parties/` research R-05
+ * Who may receive a quote — `specs/196-quote-request-parties/` research R-05
  * (FR-004, FR-004b, PQ-1 = A), widening 192 FR-027. **The one rule** for the
  * share, the first response, `change_parties`, the contacts list and the
  * notification recipients.

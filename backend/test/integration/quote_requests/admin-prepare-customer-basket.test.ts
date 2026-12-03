@@ -125,10 +125,10 @@ describe('admin — prepare the customer’s basket from an approved Quote Reque
     expect((res.json() as { error: { code: string } }).error.code).toBe('RFQ_NOT_QUOTED');
   });
 
-  // `specs/194-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02) and
+  // `specs/196-quote-request-parties/` T031 (FR-009b fallback B, owner decision 2026-12-02) and
   // the block 2 fix round (items 1, 5, 6, 9): the contact is set through the create, the quote
   // approved by the contact's own acceptance, and the refusal fails closed.
-  describe('a contact who is not a member of the branch (194)', () => {
+  describe('a contact who is not a member of the branch (196)', () => {
     const tree = { head: '', branch: '', hq: '', member: '' };
     const cookies: string[] = [];
     const sql = <T>(query: string, params: unknown[] = []) => h.em().getConnection().execute<T[]>(query, params);
@@ -138,14 +138,14 @@ describe('admin — prepare the customer’s basket from an approved Quote Reque
       const em = h.em();
       const created = em.create(CustomerAccount, {
         organizationId,
-        email: `194-basket-${label}-${randomUUID().slice(0, 8)}@prepare-basket.example`,
+        email: `196-basket-${label}-${randomUUID().slice(0, 8)}@prepare-basket.example`,
         passwordHash: 'x',
-        firstName: '194',
+        firstName: '196',
         lastName: label,
         ...extra,
       });
       await em.persist(created).flush();
-      const cookie = `stub-194-basket-${label}-${created.id.slice(0, 8)}`;
+      const cookie = `stub-196-basket-${label}-${created.id.slice(0, 8)}`;
       CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId };
       cookies.push(cookie);
       return created.id;
@@ -192,8 +192,8 @@ describe('admin — prepare the customer’s basket from an approved Quote Reque
       (await sql<{ n: number }>(`select count(*)::int as "n" from "carts" where "customer_account_id" = ?`, [accountId]))[0]!.n;
 
     beforeAll(async () => {
-      tree.head = await makeOrganization(h.em(), '194 basket head office');
-      tree.branch = await makeOrganization(h.em(), '194 basket branch');
+      tree.head = await makeOrganization(h.em(), '196 basket head office');
+      tree.branch = await makeOrganization(h.em(), '196 basket branch');
       await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [tree.head, `/${tree.head}/${tree.branch}/`, tree.branch]);
       tree.hq = await account(tree.head, 'hq', { subtreeRollupEnabled: true });
       tree.member = await account(tree.branch, 'member');
@@ -222,7 +222,7 @@ describe('admin — prepare the customer’s basket from an approved Quote Reque
     it('fails closed for a contact who left the tree after the acceptance (items 1, 6)', async () => {
       const leaver = await account(tree.branch, 'leaver');
       const id = await quoteFor(leaver, true);
-      const elsewhere = await makeOrganization(h.em(), '194 basket elsewhere');
+      const elsewhere = await makeOrganization(h.em(), '196 basket elsewhere');
       await sql(`update "customer_accounts" set "organization_id" = ?, "organization_role_id" = ? where "id" = ?`, [
         elsewhere,
         await predefinedRoleIdOf(h.em(), elsewhere, 'member'),

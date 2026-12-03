@@ -17,7 +17,7 @@ interface Detail {
 }
 
 /**
- * `specs/194-quote-request-parties/` T034 (data-model §4, contracts/admin-api.md §6; FR-002,
+ * `specs/196-quote-request-parties/` T034 (data-model §4, contracts/admin-api.md §6; FR-002,
  * FR-006, FR-010, FR-015, US1-7a, US1-8, US1-17) — the detail replies carry `currency` and
  * `parties`:
  *
@@ -27,7 +27,7 @@ interface Detail {
  *   `payerChangeable`;
  * - a contact whose account was deleted stays named, `inactive` (FR-010).
  */
-describe('quote request detail — parties and currency (194 T034)', () => {
+describe('quote request detail — parties and currency (196 T034)', () => {
   let h: BackendServerHandle;
   const ids = { head: '', branch: '', member: '', gone: '' };
   const cookies: string[] = [];
@@ -49,13 +49,13 @@ describe('quote request detail — parties and currency (194 T034)', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `194-detail-${label}-${randomUUID().slice(0, 8)}@detail-parties.example`,
+      email: `196-detail-${label}-${randomUUID().slice(0, 8)}@detail-parties.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: `detail ${label}`,
     });
     await em.persist(created).flush();
-    const cookie = `stub-194-detail-${label}-${created.id.slice(0, 8)}`;
+    const cookie = `stub-196-detail-${label}-${created.id.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId };
     cookies.push(cookie);
     return created.id;
@@ -78,11 +78,11 @@ describe('quote request detail — parties and currency (194 T034)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    ids.head = await makeOrganization(h.em(), '194 detail head');
-    ids.branch = await makeOrganization(h.em(), '194 detail branch');
+    ids.head = await makeOrganization(h.em(), '196 detail head');
+    ids.branch = await makeOrganization(h.em(), '196 detail branch');
     await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.branch}/`, ids.branch]);
     const billing = await makeAddress(h.em(), ids.head, 'billing');
-    await sql(`update "addresses" set "is_default" = true, "recipient_name" = '194 head billing' where "id" = ?`, [billing]);
+    await sql(`update "addresses" set "is_default" = true, "recipient_name" = '196 head billing' where "id" = ?`, [billing]);
     ids.member = await account(ids.branch, 'member');
     ids.gone = await account(ids.branch, 'gone');
   }, 180_000);
@@ -99,7 +99,7 @@ describe('quote request detail — parties and currency (194 T034)', () => {
     expect(data.currency).toMatch(/^[A-Z]{3}$/);
     const parties = quoteRequestPartiesSchema.parse(data.parties);
     expect(parties.branch).toMatchObject({ organizationId: ids.branch, deleted: false });
-    expect(parties.payer).toMatchObject({ organizationId: ids.head, kind: 'root', deleted: false, address: { recipientName: '194 head billing' } });
+    expect(parties.payer).toMatchObject({ organizationId: ids.head, kind: 'root', deleted: false, address: { recipientName: '196 head billing' } });
     expect(parties.contact).toMatchObject({ customerAccountId: ids.member, organizationId: ids.branch, role: 'branch', status: 'active' });
     expect(parties.payerFixedAt).toBeNull();
     expect(parties.payerChangeable).toBe('open');
@@ -133,10 +133,10 @@ describe('quote request detail — parties and currency (194 T034)', () => {
     const id = await draft(ids.gone);
     await sql(`update "customer_accounts" set "deleted_at" = now() where "id" = ?`, [ids.gone]);
     const parties = quoteRequestPartiesSchema.parse((await adminDetail(id)).parties);
-    expect(parties.contact).toMatchObject({ customerAccountId: ids.gone, name: '194 detail gone', status: 'inactive' });
+    expect(parties.contact).toMatchObject({ customerAccountId: ids.gone, name: '196 detail gone', status: 'inactive' });
   });
 
-  it('the admin History names the party a change replaced and the one it set (194 T036)', async () => {
+  it('the admin History names the party a change replaced and the one it set (196 T036)', async () => {
     const id = await draft(ids.member);
     const other = await account(ids.branch, 'history');
     const before = await h.app.inject({ method: 'GET', url: `${QR}/${id}`, cookies: ADMIN });
@@ -155,7 +155,7 @@ describe('quote request detail — parties and currency (194 T034)', () => {
     const entry = quoteRequestHistorySchema.parse(history).entries.find((e) => e.parties !== undefined);
     expect(entry, JSON.stringify(history)).toBeDefined();
     expect(entry!.parties).toEqual([
-      { party: 'contact', before: { id: ids.member, name: '194 detail member' }, after: { id: other, name: '194 detail history' } },
+      { party: 'contact', before: { id: ids.member, name: '196 detail member' }, after: { id: other, name: '196 detail history' } },
     ]);
   });
 });

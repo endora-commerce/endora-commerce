@@ -85,7 +85,7 @@ export interface QuoteRequestBuyerCreateInput {
   /** The channel it is raised on (`raisedOnChannelId()`), `null` outside a request scope. */
   readonly salesChannelId: string | null;
   /**
-   * `specs/194-quote-request-parties/` (FR-020) — the document currency: the raised-on
+   * `specs/196-quote-request-parties/` (FR-020) — the document currency: the raised-on
    * channel's default for a new request, the source request's for a resubmit. Every line
    * carries it (data-model I-1).
    */
@@ -105,7 +105,7 @@ export interface QuoteRequestBuyerCommandDeps {
   /** Who a command hook may make the assignee (`assignee-eligibility.ts`). */
   readonly assigneeEligibility: AssigneeEligibility;
   /**
-   * `specs/194-quote-request-parties/` (FR-001, FR-012, US1-25) — the payer a new request
+   * `specs/196-quote-request-parties/` (FR-001, FR-012, US1-25) — the payer a new request
    * takes: the branch's preset on its channel now, or none with several payer links.
    */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve'>;
@@ -240,7 +240,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
     outboxData: (rfq) => submission.ids(rfq, itemCount),
     run: async (ctx) => {
       const { em } = ctx;
-      // `specs/194-quote-request-parties/` (FR-001, FR-012) — the submitter is the contact and
+      // `specs/196-quote-request-parties/` (FR-001, FR-012) — the submitter is the contact and
       // the preset the payer, chosen anew for a resubmit (US1-25); with several payer links
       // there is none, and an operator picks it before the first response (US1-13, US1-14).
       const parties = await deps.partyCandidates.resolve(customer.organizationId, input.salesChannelId);
@@ -265,7 +265,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
       await em.persist(rfq).flush();
 
       const items = input.lines.map((line) => em.create(QuoteRequestItem, { ...line, quoteRequestId: rfq.id }));
-      // `specs/194-quote-request-parties/` data-model I-1 — must never fire.
+      // `specs/196-quote-request-parties/` data-model I-1 — must never fire.
       assertLineCurrencies(rfq.currency, items);
       await em.persist(items).flush();
 

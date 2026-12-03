@@ -299,7 +299,7 @@ admin route's service.
 
 ## 12. Amendment of `specs/192-quote-request-draft-share/` FR-027
 
-**Text** (landed in `7d6797b364`): "*Amended 2026-12-02 by `specs/194-quote-request-parties/`
+**Text** (landed in `7d6797b364`): "*Amended 2026-12-02 by `specs/196-quote-request-parties/`
 FR-004b*: an active account of the root of the quote Organization's tree that holds subtree
 roll-up counts as a member for this rule; a root account without roll-up is refused for that
 reason." The refusal reason is the token `no_rollup`.

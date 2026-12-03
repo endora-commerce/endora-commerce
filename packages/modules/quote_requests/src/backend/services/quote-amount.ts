@@ -40,7 +40,7 @@ export function quoteRequestAmount(lines: readonly QuoteAmountLine[], currency?:
   return {
     // No price on any line is no amount, not 0.00 (PO ruling of 2026-11-08).
     amount: values.length > 0 ? moneySum(values) : null,
-    // `specs/194-quote-request-parties/` FR-024: the quote's stored currency; the first line's
+    // `specs/196-quote-request-parties/` FR-024: the quote's stored currency; the first line's
     // only for a caller that has no quote at hand.
     currency: lines.length === 0 ? null : (currency ?? lines[0]!.lineCurrency),
     agreement,

@@ -39,7 +39,7 @@ function rig(
           status: 'Created from admin',
           sharedWithCustomer: false,
           shareValidityDays: 14,
-          // `specs/194-quote-request-parties/` — the branch's root pays, as the preset made it.
+          // `specs/196-quote-request-parties/` — the branch's root pays, as the preset made it.
           payerOrganizationId: ROOT,
           payerFixedAt: null,
           currentRevisionNumber: 1,
@@ -67,7 +67,7 @@ function rig(
     eventService: { append: vi.fn(async () => sharedEvent) },
     notificationService: { record: vi.fn(async () => 3) },
     revisionService: { byNumber: vi.fn(async () => ({ id: 'rev-1' })) },
-    // `specs/194-quote-request-parties/` — the quote's Organization is a branch under ROOT.
+    // `specs/196-quote-request-parties/` — the quote's Organization is a branch under ROOT.
     partyCandidates: {
       resolve: vi.fn(async () => ({
         branch: { id: ORG } as never,
@@ -153,7 +153,7 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
     ['a stale version', { expectedVersion: 2 }, 409, 'VERSION_CONFLICT'],
     ['an unpriced line', { lines: [{ agreedUnitPrice: null }] }, 409, 'QUOTE_INCOMPLETE'],
     ['a blocked customer', { account: { blockedAt: NOW } }, 409, 'RFQ_SHARE_CUSTOMER_UNAVAILABLE'],
-    // `specs/194-quote-request-parties/` T024 (research R-03, FR-004b).
+    // `specs/196-quote-request-parties/` T024 (research R-03, FR-004b).
     ['an empty payer', { quote: { payerOrganizationId: null } }, 422, 'RFQ_PAYER_REQUIRED'],
     ['a payer no longer a candidate', { quote: { payerOrganizationId: STALE_PAYER } }, 422, 'RFQ_PAYER_NOT_CANDIDATE'],
     ['a head-office contact without roll-up', { account: { organizationId: ROOT, subtreeRollupEnabled: false } }, 409, 'RFQ_SHARE_CUSTOMER_UNAVAILABLE'],

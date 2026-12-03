@@ -14,7 +14,7 @@ import {
 } from './party-rules.js';
 
 /**
- * `specs/194-quote-request-parties/` T015 (data-model I-1 – I-6, research R-03, R-06) — what
+ * `specs/196-quote-request-parties/` T015 (data-model I-1 – I-6, research R-03, R-06) — what
  * `quote_request.change_parties` may write, decided without a database. The Command reads the
  * facts (the candidates of the branch after the change, whether that branch is on the quote's
  * channel, the eligibility of the contact after the change) and asks here.

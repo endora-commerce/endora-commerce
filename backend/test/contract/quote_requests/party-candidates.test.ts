@@ -22,7 +22,7 @@ const URL = '/api/v1/admin/quote-requests/party-candidates';
 const stamp = Date.now().toString().slice(-7);
 
 /**
- * `specs/194-quote-request-parties/` T021 (contracts/admin-api.md §2, PQ-3 = A, US1-30) — the
+ * `specs/196-quote-request-parties/` T021 (contracts/admin-api.md §2, PQ-3 = A, US1-30) — the
  * payer candidates and contacts of a branch. With `related_payers` off (its shipped state) the
  * candidates are the root and the branch (FR-014). A sales representative who reaches only the
  * branch still gets the root's name, tax ID and accounts here, while the root's own card stays
@@ -32,8 +32,8 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
   let h: BackendServerHandle;
   const ids = { head: '', region: '', branch: '', elsewhere: '' };
   const accounts = { branch: '', blocked: '', headRollup: '', headPlain: '', region: '' };
-  const REP_SESSION = `stub-194-pc-rep-${stamp}`;
-  const NONE_SESSION = `stub-194-pc-none-${stamp}`;
+  const REP_SESSION = `stub-196-pc-rep-${stamp}`;
+  const NONE_SESSION = `stub-196-pc-none-${stamp}`;
   const NONE_ID = randomUUID();
 
   const get = (query: string, cookies: Record<string, string> = ADMIN) =>
@@ -43,7 +43,7 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
     h = await setupBackendServer();
     await ensureAdminWithRole(h, NONE_ID, 'quote_party_none', ['orders:read']);
     ADMIN_COOKIES[NONE_SESSION] = { adminUserId: NONE_ID };
-    await withSystemScope('194 party candidates: a tree and a scoped representative', async () => {
+    await withSystemScope('196 party candidates: a tree and a scoped representative', async () => {
       const em = h.orm.em.fork();
       const org = (name: string, taxId: string | null) =>
         em.create(Organization, {
@@ -53,10 +53,10 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
           vatStatus: 'vat_payer',
           registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
         });
-      const head = org(`194 PC Head ${stamp}`, `PL194PCH${stamp}`);
-      const region = org(`194 PC Region ${stamp}`, `PL194PCR${stamp}`);
-      const branch = org(`194 PC Branch ${stamp}`, `PL194PCB${stamp}`);
-      const elsewhere = org(`194 PC Elsewhere ${stamp}`, `PL194PCE${stamp}`);
+      const head = org(`196 PC Head ${stamp}`, `PL196PCH${stamp}`);
+      const region = org(`196 PC Region ${stamp}`, `PL196PCR${stamp}`);
+      const branch = org(`196 PC Branch ${stamp}`, `PL196PCB${stamp}`);
+      const elsewhere = org(`196 PC Elsewhere ${stamp}`, `PL196PCE${stamp}`);
       await em.persist([head, region, branch, elsewhere]).flush();
       region.parentId = head.id;
       region.path = `/${head.id}/${region.id}/`;
@@ -69,9 +69,9 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
       const account = (organizationId: string, label: string, subtreeRollupEnabled = false, extra: Record<string, unknown> = {}) =>
         em.create(CustomerAccount, {
           organizationId,
-          email: `194-pc-${label}-${stamp}@party-candidates.example`,
+          email: `196-pc-${label}-${stamp}@party-candidates.example`,
           passwordHash: 'x',
-          firstName: '194',
+          firstName: '196',
           lastName: label,
           subtreeRollupEnabled,
           ...extra,
@@ -91,10 +91,10 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
       else role.permissions = Array.from(new Set([...role.permissions, 'rfqs:handle']));
       await em.persist(role).flush();
       const rep = em.create(AdminUser, {
-        email: `194-pc-rep-${stamp}@party-candidates.local`,
+        email: `196-pc-rep-${stamp}@party-candidates.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '194',
+        firstName: '196',
         lastName: 'rep',
       });
       await em.persist(rep).flush();
@@ -130,8 +130,8 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
     const data = (res.json() as { data: unknown }).data;
     expect(disagreements(deepStrict(adminQuoteRequestPartyCandidatesResponseSchema), data)).toEqual([]);
     const body = adminQuoteRequestPartyCandidatesResponseSchema.parse(data);
-    expect(body.branch).toMatchObject({ organizationId: ids.branch, isRoot: false, taxId: `PL194PCB${stamp}` });
-    expect(body.root).toMatchObject({ organizationId: ids.head, taxId: `PL194PCH${stamp}` });
+    expect(body.branch).toMatchObject({ organizationId: ids.branch, isRoot: false, taxId: `PL196PCB${stamp}` });
+    expect(body.root).toMatchObject({ organizationId: ids.head, taxId: `PL196PCH${stamp}` });
     expect(body.candidates.map((c) => [c.organizationId, c.kind])).toEqual([
       [ids.head, 'root'],
       [ids.branch, 'self'],

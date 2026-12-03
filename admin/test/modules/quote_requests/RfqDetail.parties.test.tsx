@@ -9,7 +9,7 @@ import type { QuoteRequestParties } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 
 /**
- * `specs/194-quote-request-parties/` T045 — the quote's payer, branch and contact on the detail
+ * `specs/196-quote-request-parties/` T045 — the quote's payer, branch and contact on the detail
  * (FR-002, FR-005, FR-010, FR-015), and *Change customer* (contracts/admin-api.md §3): only what
  * changed is sent, with `If-Match`; every refusal is said in the dialog in the server's words;
  * on an Approved quote whose contact is not a branch member only the branch's eligible accounts

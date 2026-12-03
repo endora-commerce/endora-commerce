@@ -12,7 +12,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/194-quote-request-parties/` T029 — `PATCH /api/v1/admin/quote-requests/:id/parties`
+ * `specs/196-quote-request-parties/` T029 — `PATCH /api/v1/admin/quote-requests/:id/parties`
  * (`quote_request.change_parties`, contracts/admin-api.md §3, research R-06) end to end:
  *
  * - US1-10: a draft's contact, and its branch to one whose candidates include the stored payer;
@@ -29,7 +29,7 @@ const QR = '/api/v1/admin/quote-requests';
  *   branch member; branch → branch, head office → head office, `Canceled` and `Expired` refused.
  * - Hole 5: the customer's history shows the contact change without ids; never a fill.
  */
-describe('Change parties (194 T029)', () => {
+describe('Change parties (196 T029)', () => {
   let h: BackendServerHandle;
   const cookies: string[] = [];
   const ids = { head: '', a: '', b: '', a1: '', a2: '', aAdmin: '', b1: '', headRollup: '', headOther: '', headPlain: '' };
@@ -67,14 +67,14 @@ describe('Change parties (194 T029)', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `194-cp-${label}-${randomUUID().slice(0, 8)}@change-parties.example`,
+      email: `196-cp-${label}-${randomUUID().slice(0, 8)}@change-parties.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: label,
       ...extra,
     });
     await em.persist(created).flush();
-    const cookie = `stub-194-cp-${label}-${created.id.slice(0, 8)}`;
+    const cookie = `stub-196-cp-${label}-${created.id.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId };
     cookies.push(cookie);
     as[created.id] = { b2b_session: cookie };
@@ -82,8 +82,8 @@ describe('Change parties (194 T029)', () => {
   }
 
   async function branchUnderHead(label: string): Promise<string> {
-    const id = await makeOrganization(h.em(), `194 cp ${label}`);
-    await withSystemScope('194 change parties: a branch below the head office', () =>
+    const id = await makeOrganization(h.em(), `196 cp ${label}`);
+    await withSystemScope('196 change parties: a branch below the head office', () =>
       sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${id}/`, id]),
     );
     return id;
@@ -124,7 +124,7 @@ describe('Change parties (194 T029)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    ids.head = await makeOrganization(h.em(), '194 cp head');
+    ids.head = await makeOrganization(h.em(), '196 cp head');
     ids.a = await branchUnderHead('A');
     ids.b = await branchUnderHead('B');
     ids.a1 = await account(ids.a, 'a1');
@@ -212,7 +212,7 @@ describe('Change parties (194 T029)', () => {
   });
 
   it('US1-12: a draft whose payer link was revoked takes a payer from the current candidates, recorded', async () => {
-    const payerId = await makeOrganization(h.em(), '194 cp payer');
+    const payerId = await makeOrganization(h.em(), '196 cp payer');
     await makeAddress(h.em(), payerId, 'billing');
     const linked = await h.app.inject({
       method: 'POST',

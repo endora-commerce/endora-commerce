@@ -131,7 +131,7 @@ function harness() {
     },
     // What the create and the edit read besides the request itself.
     customerAccounts: { findById: async (id: string) => ({ id, organizationId: ORG }) },
-    // `specs/194-quote-request-parties/` — a branch that is its own root, no payer links.
+    // `specs/196-quote-request-parties/` — a branch that is its own root, no payer links.
     partyCandidates: { resolve: async (id: string) => ({ branch: { id } as never, rootId: id, candidates: [{ organizationId: id, kind: 'self' as const }], preset: id }), contactFacts: async () => ({ eligibility: 'eligible' as const, relation: 'branch' as const }) },
     channelMembership: { listChannelsForEntity: async () => [{ id: CHANNEL, active: true }] },
     catalogProducts: {
@@ -155,7 +155,7 @@ function seedQuote(em: FakeEm, extra: Partial<QuoteRequest> = {}): QuoteRequest 
     customerAccountId: randomUUID(),
     currency: 'PLN',
     salesChannelId: null,
-    // `specs/194-quote-request-parties/` — the preset of a branch that is its own root, not fixed.
+    // `specs/196-quote-request-parties/` — the preset of a branch that is its own root, not fixed.
     payerOrganizationId: ORG,
     payerFixedAt: null,
     status: 'Pending',
@@ -599,7 +599,7 @@ describe('quote_request.modify — validity and the revised notification (192)',
   });
 });
 
-describe('the first response checks and fixes the payer (specs/194-quote-request-parties/ T025, R3-R4)', () => {
+describe('the first response checks and fixes the payer (specs/196-quote-request-parties/ T025, R3-R4)', () => {
   const STALE = '00000000-0000-4000-8000-0000000000c9';
   const approve = (h: ReturnType<typeof harness>, quote: QuoteRequest) =>
     asAdmin(() =>

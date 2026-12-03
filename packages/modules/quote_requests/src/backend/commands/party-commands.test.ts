@@ -4,7 +4,7 @@ import { makeChangeQuoteRequestPartiesCommand, makeFillQuoteRequestPartiesComman
 import { recipientEligibility } from '../services/recipient-eligibility.js';
 
 /**
- * `specs/194-quote-request-parties/` T028 — `quote_request.change_parties` (contracts/admin-api.md
+ * `specs/196-quote-request-parties/` T028 — `quote_request.change_parties` (contracts/admin-api.md
  * §3, research R-06): it reads the facts the pure rules judge, refuses before writing, and writes
  * the row, one history entry and — for a contact change on a shared quote — the `prepared` record
  * for the new contact alone. P7 = A: an `Approved` quote's head-office contact hands over to a

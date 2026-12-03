@@ -203,7 +203,7 @@ const FULL: QuoteRequestHistory = {
     entry('note_added', UNKNOWN, { note: 'Call back on Monday' }),
     // `specs/192-quote-request-draft-share/` — an operator shared the quote.
     entry('shared', REP),
-    // `specs/194-quote-request-parties/` — the parties changed, an empty payer filled (their
+    // `specs/196-quote-request-parties/` — the parties changed, an empty payer filled (their
     // detail lines are T036's).
     entry('parties_changed', REP),
     entry('parties_filled', REP),
@@ -337,7 +337,7 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(container.textContent).not.toMatch(/target_missing|value_type_mismatch|audience_mismatch|value_invalid/);
   });
 
-  it('lists each party a parties entry changed, before and after, as text (194 T047)', async () => {
+  it('lists each party a parties entry changed, before and after, as text (196 T047)', async () => {
     const A = '00000000-0000-4000-8000-0000000000e1';
     const B = '00000000-0000-4000-8000-0000000000e2';
     answerHistory({

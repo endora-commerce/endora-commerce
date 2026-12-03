@@ -12,10 +12,10 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 const stamp = Date.now();
 const NONE_ID = '00000000-0000-4000-8000-0000001940c1';
-const NONE_SESSION = `stub-194-parties-none-${stamp}`;
+const NONE_SESSION = `stub-196-parties-none-${stamp}`;
 
 /**
- * `specs/194-quote-request-parties/` T029 — the shapes of `PATCH /api/v1/admin/quote-requests/:id/parties`
+ * `specs/196-quote-request-parties/` T029 — the shapes of `PATCH /api/v1/admin/quote-requests/:id/parties`
  * (contracts/admin-api.md §3): the `200` reply is the published admin projection; the gate is
  * `rfqs:handle`, ahead of the body; the body is strict and names at least one party; each refusal
  * answers its status, code and `details.code`; with `quote_requests` off the route answers 503.
@@ -49,9 +49,9 @@ describe('PATCH /api/v1/admin/quote-requests/:id/parties — shapes', () => {
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId: TEST_ORGANIZATION_ID,
-      email: `194-parties-colleague-${stamp}@change-parties.example`,
+      email: `196-parties-colleague-${stamp}@change-parties.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: 'Colleague',
     });
     await em.persist(created).flush();

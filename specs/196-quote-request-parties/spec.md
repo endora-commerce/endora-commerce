@@ -1,6 +1,6 @@
 # Feature Specification: Quote request parties: payer, branch and contact, and the document currency
 
-**Feature Branch**: `feat/194-quote-request-parties`
+**Feature Branch**: `feat/196-quote-request-parties`
 **Created**: 2026-12-02
 **Status**: Draft — every decision of the originating specification is carried below as a platform
 decision (*Clarifications*, carried decisions); platform clarify round 1 (2026-12-02) raised

@@ -39,7 +39,7 @@ export interface RecipientResolverDeps {
   orgWideViewerRoleIds: OrgWideViewerRoleIds;
   customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization' | 'findById'>;
   /**
-   * `specs/194-quote-request-parties/` T030 — the root of the request's tree, for a requester who
+   * `specs/196-quote-request-parties/` T030 — the root of the request's tree, for a requester who
    * is a head-office account (`PartyCandidatesService.rootOf`, read under a system scope).
    */
   rootOf: QuoteRootOf;
@@ -82,7 +82,7 @@ export async function holdsRfqHandle(
  * {@link orgWideViewerRoleIds}, each kept only while their account is live. The
  * requester counts only while `recipientEligibility` answers `eligible` — a
  * live member of the request's Organization, or a live head-office account
- * holding roll-up (`specs/194-quote-request-parties/` T030); the storefront
+ * holding roll-up (`specs/196-quote-request-parties/` T030); the storefront
  * would not show it to them otherwise. A personal Organization therefore
  * answers the requester alone.
  *
@@ -114,7 +114,7 @@ export function createRecipientResolver(deps: RecipientResolverDeps): Notificati
       ]);
       const live = members.filter((member) => member.organizationId === rfq.organizationId && isLiveAccount(member));
       const recipients: string[] = [];
-      // `specs/194-quote-request-parties/` T030 (R-05) — the requester by the one rule: a live
+      // `specs/196-quote-request-parties/` T030 (R-05) — the requester by the one rule: a live
       // member of the branch, or a live head-office account holding roll-up.
       const requester =
         live.find((member) => member.id === rfq.customerAccountId) ??

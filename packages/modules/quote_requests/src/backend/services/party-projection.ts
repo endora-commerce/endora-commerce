@@ -8,7 +8,7 @@ import {
 import { recipientEligibility, type RecipientAccount } from './recipient-eligibility.js';
 
 /**
- * How a quote's stored parties read on a detail reply — `specs/194-quote-request-parties/` T032
+ * How a quote's stored parties read on a detail reply — `specs/196-quote-request-parties/` T032
  * (FR-010, FR-015, US1-28; contracts/admin-api.md §6). Pure, so the shapes have one home and a
  * serialisation test; the detail DTO (T034) assembles `parties` from these.
  */

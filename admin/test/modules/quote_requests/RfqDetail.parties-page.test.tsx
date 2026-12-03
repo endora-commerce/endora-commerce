@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react';
 import { renderRfqDetail, rfqPayload } from './rfq-reference-fixtures';
 
 /**
- * `specs/194-quote-request-parties/` T045 — the detail page itself wires the parties card and
+ * `specs/196-quote-request-parties/` T045 — the detail page itself wires the parties card and
  * the document currency from the quote reply (FR-002, FR-020), and an older reply without
  * them still renders.
  */

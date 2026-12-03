@@ -16,7 +16,7 @@ const BUYER = { b2b_session: 'stub-customer-session' };
 const ADMIN = { b2b_session: 'stub-admin-session' };
 
 /**
- * `specs/194-quote-request-parties/` T038 (FR-024, research R-09, contracts/admin-api.md §8) —
+ * `specs/196-quote-request-parties/` T038 (FR-024, research R-09, contracts/admin-api.md §8) —
  * `orders` takes an order's currency from the delivery method and sums the lines whatever their
  * currency. For a basket made from a quote that is refused: `409 ORDER_CURRENCY_MISMATCH`
  * (`{ orderCurrency, lineCurrencies }`) when a line's currency is not the order's, before
@@ -26,7 +26,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
  * The quote is raised on an EUR-only probe channel; the seeded delivery method is PLN and is
  * switched to EUR for the case that must pass, then back.
  */
-describe('orders — the currency guard for a basket made from a quote (194 T038)', () => {
+describe('orders — the currency guard for a basket made from a quote (196 T038)', () => {
   let h: BackendServerHandle;
   let probe: ChannelAssortment;
 

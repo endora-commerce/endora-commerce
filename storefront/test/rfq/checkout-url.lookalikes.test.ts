@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkoutTarget, type CheckoutUrlPolicy } from '../../lib/quote-requests/checkout-url';
 
 /**
- * `specs/194-quote-request-parties/` T049 (FR-024, D1) — look-alike addresses the first recipe's
+ * `specs/196-quote-request-parties/` T049 (FR-024, D1) — look-alike addresses the first recipe's
  * cases do not name: an allowed host with a suffix, another port, an encoded path, a trailing
  * slash. Each must fail closed; a differently-cased host is the same origin and is rebuilt.
  */

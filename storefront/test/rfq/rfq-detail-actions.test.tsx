@@ -180,11 +180,11 @@ describe('the action row speaks the page language', () => {
 });
 
 /**
- * `specs/194-quote-request-parties/` checkpoint B D-8 — the server refuses to convert a quote of
+ * `specs/196-quote-request-parties/` checkpoint B D-8 — the server refuses to convert a quote of
  * another Organization (a head-office contact on a branch's quote, `head_office_contact`). The
  * page says so up front, in place of a button that could only be refused.
  */
-describe('Place order for a quote of another organization (194 D-8)', () => {
+describe('Place order for a quote of another organization (196 D-8)', () => {
   const sentence = (locale: string): string =>
     tForLocale(locale)('account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact');
 

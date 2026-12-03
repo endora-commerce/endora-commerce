@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkoutTarget, storefrontOrigins, type CheckoutUrlPolicy } from '../../lib/quote-requests/checkout-url';
 
 /**
- * `specs/194-quote-request-parties/` T049 (FR-024; checkpoint A security review) — the convert
+ * `specs/196-quote-request-parties/` T049 (FR-024; checkpoint A security review) — the convert
  * reply's `checkoutUrl` is followed only as a path of this storefront or as a rebuilt checkout
  * address on an allowed storefront origin. Every rule of the review's recipe has a case here.
  */

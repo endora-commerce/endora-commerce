@@ -5,7 +5,7 @@ import { RelatedPayerLinkReadService } from './link-read-port.js';
 import { RelatedPayerPolicyService, type CachedLink } from './related-payer-policy.js';
 
 /**
- * `specs/194-quote-request-parties/` T017 (research R-02, contracts/payer-candidates.md §1) —
+ * `specs/196-quote-request-parties/` T017 (research R-02, contracts/payer-candidates.md §1) —
  * `relatedPayerLinkReadPort`: a buyer's payer links that `evaluateLinkUsability` answers usable
  * for, on a channel at an instant, with no person's permission asked. Over in-memory stand-ins,
  * through the same policy service placement uses, so "candidate on the quote" and "usable on the

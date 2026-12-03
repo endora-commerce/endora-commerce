@@ -7,7 +7,7 @@ import {
 } from './organizations.js';
 
 /**
- * `specs/194-quote-request-parties/` T006 (contracts/admin-api.md §11) — `listTree` on
+ * `specs/196-quote-request-parties/` T006 (contracts/admin-api.md §11) — `listTree` on
  * `organizationDetailsPort`: a tree node with the company tax ID.
  */
 describe('OrganizationDetailsPort.listTree', () => {

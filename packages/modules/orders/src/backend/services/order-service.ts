@@ -2365,7 +2365,7 @@ export class OrderService {
           paymentMethodId: paymentMethod.id,
         });
 
-        // `specs/194-quote-request-parties/` T038 (FR-024, research R-09) — a basket made from a
+        // `specs/196-quote-request-parties/` T038 (FR-024, research R-09) — a basket made from a
         // quote is ordered in the quote's currency or not at all. The order's currency is the
         // delivery method's, and the totals below sum the lines whatever theirs, so a quote's EUR
         // lines under a PLN method would become a PLN order at EUR amounts. Refused inside the
@@ -3421,7 +3421,7 @@ export class OrderService {
 }
 
 /**
- * `specs/194-quote-request-parties/` checkpoint A — a basket is made from a quote when it is marked
+ * `specs/196-quote-request-parties/` checkpoint A — a basket is made from a quote when it is marked
  * so, or when any line carries the quote its agreement came from (a mark cleared while such a line
  * stayed must not let the line past the currency guard).
  */
@@ -3433,7 +3433,7 @@ export function isQuoteSourcedBasket(
 }
 
 /**
- * `specs/194-quote-request-parties/` T038 — `409 ORDER_CURRENCY_MISMATCH` when any line of a
+ * `specs/196-quote-request-parties/` T038 — `409 ORDER_CURRENCY_MISMATCH` when any line of a
  * quote-sourced basket is priced in a currency other than the order's (contracts/admin-api.md §8).
  */
 export function assertQuoteBasketCurrency(orderCurrency: string, items: ReadonlyArray<{ readonly currency: string }>): void {

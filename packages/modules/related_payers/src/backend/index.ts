@@ -330,7 +330,7 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
-  // `specs/194-quote-request-parties/` T017 — the buyer's usable payer links for a quote's payer
+  // `specs/196-quote-request-parties/` T017 — the buyer's usable payer links for a quote's payer
   // candidates, read by `quote_requests` (`degrades-without`). The same policy instance judges
   // the link, so "candidate on the quote" and "usable on the order" cannot drift apart.
   ctx.di.providePort<RelatedPayerLinkReadPort>(

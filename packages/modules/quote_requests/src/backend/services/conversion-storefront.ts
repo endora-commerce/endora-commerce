@@ -2,7 +2,7 @@ import { ERROR_CODES, pickLocalized } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 
 /**
- * `specs/194-quote-request-parties/` checkpoint A, decision D1 (FR-024) — the origin a
+ * `specs/196-quote-request-parties/` checkpoint A, decision D1 (FR-024) — the origin a
  * cross-channel conversion's `checkoutUrl` may point at, from the quote channel's own
  * `sales_channels.storefront_url` (no `STOREFRONT_BASE_URL` fallback: that names no channel).
  *

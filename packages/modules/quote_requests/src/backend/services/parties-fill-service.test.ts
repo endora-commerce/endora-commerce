@@ -5,7 +5,7 @@ import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { PartiesFillService, type PartiesFillServiceDeps } from './parties-fill-service.js';
 
 /**
- * `specs/194-quote-request-parties/` T041, checkpoint A review — the fill goes on past a quote that
+ * `specs/196-quote-request-parties/` T041, checkpoint A review — the fill goes on past a quote that
  * fails (counted and listed with its error code, the others still filled), and every quote it
  * leaves empty carries the real reason: several payer links, an unknown branch, or a payer some
  * other write set in the meantime.
@@ -37,7 +37,7 @@ function rig(run: (quoteRequestId: string) => Promise<unknown>) {
   return Object.assign(new PartiesFillService(deps), { resolve });
 }
 
-describe('PartiesFillService — failures and skip reasons (194 checkpoint A)', () => {
+describe('PartiesFillService — failures and skip reasons (196 checkpoint A)', () => {
   it('a dry run gives each quote left empty its reason', async () => {
     const report = await rig(async () => ({}) as never).run({ apply: false });
     expect(report.rows.map((row) => [row.businessId, row.payerOrganizationId, row.skipped])).toEqual([

@@ -1,7 +1,7 @@
 import type { LinkedPayer, QuoteRequestPayerKind, RelatedPayerAddressScopeKind } from '@endora-commerce/contracts';
 
 /**
- * Who may pay for a quote — `specs/194-quote-request-parties/` research R-02,
+ * Who may pay for a quote — `specs/196-quote-request-parties/` research R-02,
  * contracts/payer-candidates.md §2. **The one place that decides it**, for the
  * candidates endpoint, every create path, the share, the first response,
  * `change_parties` and the one-time fill.

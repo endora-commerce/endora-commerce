@@ -11,7 +11,7 @@ const QR = '/api/v1/admin/quote-requests';
 const stamp = Date.now().toString().slice(-7);
 
 /**
- * `specs/194-quote-request-parties/` fix round after block 2, blocker 1 (security and QA review).
+ * `specs/196-quote-request-parties/` fix round after block 2, blocker 1 (security and QA review).
  * A sales representative assigned to the branch only does not reach its head office, so a contact
  * lookup under their scope read a head-office account as missing. Every contact check now reads
  * the account under the system scope (`PartyCandidatesService.contactFacts`). With such a
@@ -22,10 +22,10 @@ const stamp = Date.now().toString().slice(-7);
  *   no basket (fail closed);
  * - the P7 = A hand-over to a branch member works, and then the basket is prepared.
  */
-describe('A representative scoped to the branch, and a head-office contact (194 fix round)', () => {
+describe('A representative scoped to the branch, and a head-office contact (196 fix round)', () => {
   let h: BackendServerHandle;
   const ids = { head: '', branch: '', other: '', hq: '', member: '', rep: '', otherRep: '' };
-  const REP = { b2b_session: `stub-194-scoped-rep-${stamp}` };
+  const REP = { b2b_session: `stub-196-scoped-rep-${stamp}` };
   const cookies: string[] = [];
 
   const sql = <T>(query: string, params: unknown[] = []) => h.em().getConnection().execute<T[]>(query, params);
@@ -37,14 +37,14 @@ describe('A representative scoped to the branch, and a head-office contact (194 
     const em = h.em();
     const created = em.create(CustomerAccount, {
       organizationId,
-      email: `194-scoped-${label}-${randomUUID().slice(0, 8)}@scoped-rep.example`,
+      email: `196-scoped-${label}-${randomUUID().slice(0, 8)}@scoped-rep.example`,
       passwordHash: 'x',
-      firstName: '194',
+      firstName: '196',
       lastName: label,
       ...extra,
     });
     await em.persist(created).flush();
-    const cookie = `stub-194-scoped-${label}-${created.id.slice(0, 8)}`;
+    const cookie = `stub-196-scoped-${label}-${created.id.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId };
     cookies.push(cookie);
     return created.id;
@@ -77,24 +77,24 @@ describe('A representative scoped to the branch, and a head-office contact (194 
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    ids.head = await makeOrganization(h.em(), '194 scoped head');
-    ids.branch = await makeOrganization(h.em(), '194 scoped branch');
+    ids.head = await makeOrganization(h.em(), '196 scoped head');
+    ids.branch = await makeOrganization(h.em(), '196 scoped branch');
     await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.branch}/`, ids.branch]);
-    ids.other = await makeOrganization(h.em(), '194 scoped other branch');
+    ids.other = await makeOrganization(h.em(), '196 scoped other branch');
     await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.other}/`, ids.other]);
     ids.hq = await account(ids.head, 'hq', { subtreeRollupEnabled: true });
     ids.member = await account(ids.branch, 'member');
-    await withSystemScope('194 scoped rep: a representative of the branch only', async () => {
+    await withSystemScope('196 scoped rep: a representative of the branch only', async () => {
       const em = h.orm.em.fork();
       let role = await em.findOne(AdminRole, { code: 'sales_representative' });
       if (!role) role = em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: ['rfqs:handle'] });
       else role.permissions = Array.from(new Set([...role.permissions, 'rfqs:handle']));
       await em.persist(role).flush();
       const rep = em.create(AdminUser, {
-        email: `194-scoped-rep-${stamp}@scoped-rep.local`,
+        email: `196-scoped-rep-${stamp}@scoped-rep.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '194',
+        firstName: '196',
         lastName: 'rep',
       });
       await em.persist(rep).flush();
@@ -103,10 +103,10 @@ describe('A representative scoped to the branch, and a head-office contact (194 
       // The other branch has its own representative: an Organization with none is open to every
       // representative (the unassigned-Organization fallback), so this one is out of `rep`'s reach.
       const otherRep = em.create(AdminUser, {
-        email: `194-scoped-other-rep-${stamp}@scoped-rep.local`,
+        email: `196-scoped-other-rep-${stamp}@scoped-rep.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '194',
+        firstName: '196',
         lastName: 'other rep',
       });
       await em.persist(otherRep).flush();
@@ -179,11 +179,11 @@ describe('A representative scoped to the branch, and a head-office contact (194 
     expect(asRep.find((p) => p.party === 'branch')).toEqual({
       party: 'branch',
       before: { id: ids.other, name: null },
-      after: { id: ids.branch, name: expect.stringContaining('194 scoped branch') },
+      after: { id: ids.branch, name: expect.stringContaining('196 scoped branch') },
     });
     // The platform administrator reaches both.
     const asAdmin = await history(ADMIN);
-    expect(asAdmin.find((p) => p.party === 'branch')!.before).toEqual({ id: ids.other, name: expect.stringContaining('194 scoped other branch') });
+    expect(asAdmin.find((p) => p.party === 'branch')!.before).toEqual({ id: ids.other, name: expect.stringContaining('196 scoped other branch') });
   });
 });
 

@@ -17,7 +17,7 @@ import { payerCandidates, type PayerCandidate } from './payer-candidates.js';
 import { recipientEligibility, type RecipientEligibility } from './recipient-eligibility.js';
 
 /**
- * The parties a quote may have — `specs/194-quote-request-parties/` T020 (research R-02, R-05,
+ * The parties a quote may have — `specs/196-quote-request-parties/` T020 (research R-02, R-05,
  * contracts/admin-api.md §2, PQ-3 = A).
  *
  * It reads the branch, the root of its tree (the first segment of the branch's path), the
@@ -85,7 +85,7 @@ export interface PartyCandidatesQuery {
   readonly currentContactId?: string;
 }
 
-const SCOPE_REASON = 'quote_requests: the parties of a quote request (194 PQ-3)';
+const SCOPE_REASON = 'quote_requests: the parties of a quote request (196 PQ-3)';
 
 function displayName(organization: Pick<OrganizationRecord, 'name' | 'legalName'>): string {
   return organization.legalName || organization.name;

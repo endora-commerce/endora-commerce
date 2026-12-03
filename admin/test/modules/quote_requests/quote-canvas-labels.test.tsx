@@ -55,7 +55,7 @@ function draw(
   ).container;
 }
 
-describe('the parties canvas draws the payer (194 T047)', () => {
+describe('the parties canvas draws the payer (196 T047)', () => {
   it('draws the payer before the buyer, and leaves it out when showPayer is off', async () => {
     const shown = draw('quote_requests.QuoteParties', {}, { tree: 'en-US', admin: 'en' });
     expect(within(shown).getByText('Payer')).toBeTruthy();

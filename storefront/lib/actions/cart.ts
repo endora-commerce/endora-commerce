@@ -82,7 +82,7 @@ export async function getCommerceAbilitiesAction(): Promise<CommerceAbilities> {
 
 /**
  * The abilities above and the buyer's own Organization, from one `/api/v1/me` read — for a page
- * that also compares the buyer with a record's Organization (`specs/194-quote-request-parties/`
+ * that also compares the buyer with a record's Organization (`specs/196-quote-request-parties/`
  * checkpoint B D-8: only the quote's Organization places its order). `organizationId` is `null`
  * when there is no session or `/api/v1/me` did not answer: the page then leaves it to the server.
  */

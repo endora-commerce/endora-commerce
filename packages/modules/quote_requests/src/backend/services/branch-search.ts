@@ -9,7 +9,7 @@ import {
 import { rootIdOf } from './party-candidates-service.js';
 
 /**
- * The branch search of the quote create screen — `specs/194-quote-request-parties/` T021
+ * The branch search of the quote create screen — `specs/196-quote-request-parties/` T021
  * (contracts/admin-api.md §2a, FR-003, PQ-3 = A), reworked in the fix round after block 2
  * (item 2).
  *
@@ -54,7 +54,7 @@ export async function searchBranches(
   deps: BranchSearchDeps,
   query: AdminQuoteRequestBranchSearchQuery,
 ): Promise<AdminQuoteRequestBranchSearchResponse> {
-  const scanned = await deps.systemScope('quote_requests: branch search across trees (194 PQ-3)', () => scan(deps, query));
+  const scanned = await deps.systemScope('quote_requests: branch search across trees (196 PQ-3)', () => scan(deps, query));
 
   const items: Item[] = [];
   const seen = new Set<string>();

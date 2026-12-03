@@ -212,7 +212,7 @@ No other write of this module is hookable.
 
 ## Parties: branch, contact and payer {#parties}
 
-`specs/194-quote-request-parties/`. Every quote names three parties:
+`specs/196-quote-request-parties/`. Every quote names three parties:
 
 - the **branch** — the quote's Organization (`organizationId`), which buys;
 - the **contact** — the customer account the quote is for (`customerAccountId`): an account of the

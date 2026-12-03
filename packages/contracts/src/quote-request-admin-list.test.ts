@@ -97,7 +97,7 @@ describe('adminQuoteRequestListQuerySchema — sharing (`specs/192-quote-request
   });
 });
 
-describe('adminQuoteRequestListQuerySchema — parties and currency (`specs/194-quote-request-parties/`)', () => {
+describe('adminQuoteRequestListQuerySchema — parties and currency (`specs/196-quote-request-parties/`)', () => {
   const ID = '00000000-0000-4000-8000-000000000001';
 
   it('reads the payer, contact and currency filters; absent is none', () => {

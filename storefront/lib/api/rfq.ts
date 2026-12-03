@@ -126,15 +126,15 @@ export interface RfqDetail {
   convertedOrderId: string | null;
   /** Flat VAT rate (fraction) applied to this quote's net prices. */
   taxRate?: number;
-  /** `specs/194-quote-request-parties/` (FR-023) — the document currency; absent on an older backend. */
+  /** `specs/196-quote-request-parties/` (FR-023) — the document currency; absent on an older backend. */
   currency?: string;
   /**
-   * `specs/194-quote-request-parties/` (FR-024) — the name of the store the quote is ordered in, for
+   * `specs/196-quote-request-parties/` (FR-024) — the name of the store the quote is ordered in, for
    * the refused-conversion sentence; `null` = none or unnamed; absent on an older backend.
    */
   salesChannelName?: string | null;
   /**
-   * `specs/194-quote-request-parties/` (FR-007) — branch, contact and, once fixed, payer; absent on
+   * `specs/196-quote-request-parties/` (FR-007) — branch, contact and, once fixed, payer; absent on
    * an older backend.
    */
   parties?: Pick<QuoteRequestParties, 'branch' | 'payer' | 'contact'>;

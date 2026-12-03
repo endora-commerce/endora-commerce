@@ -8,7 +8,7 @@ import { ChangePartiesDialog } from './ChangePartiesDialog.js';
 import { contactStatusLabels, payerKindLabels } from '../lib/labels.js';
 
 /**
- * `specs/194-quote-request-parties/` T045 — the quote's payer, branch and contact on the detail's
+ * `specs/196-quote-request-parties/` T045 — the quote's payer, branch and contact on the detail's
  * Overview (FR-002, FR-005, FR-010, FR-015).
  *
  * Sections of the tab's one card, not a card of their own (Common Region: a frame inside a card is

@@ -183,7 +183,7 @@ describe('quote request lines — the raised-on channel decides their currency (
       expect((await adminSummary(created.id))?.currency).toBe('EUR');
     });
 
-    // `specs/194-quote-request-parties/` FR-020 (research R-04) — the currency is stored at
+    // `specs/196-quote-request-parties/` FR-020 (research R-04) — the currency is stored at
     // creation and never derived again: a request that lost its lines and its channel keeps it.
     // The legacy PLN fallback is the migration's (`LEGACY_LINE_CURRENCY`), not the summary's.
     it('keep the stored currency for a request with no lines and no channel', async () => {
