@@ -739,8 +739,10 @@ it.
   `422 PAGE_BUILDER_BLOCK_CSS_INVALID` (`details`: `blockType`, `reason`,
   `construct`, `line`, `column`). Refused: text that does not parse, a `}` that
   leaves the block's rule, at-rules other than the four above, `url()`,
-  `image-set()`, `src()`, `expression()`, `behavior`, `-moz-binding`, `<`, `\`,
-  and more than 4,000 characters. A module of your own that stores
+  `image()`, `image-set()`, `src()`, `element()`, `-moz-element()`,
+  `expression()`, `behavior`, `-moz-binding`, `position: fixed` (`reason:
+  overlay`), `<`, `\`, anything the render's lexical check would drop, and more
+  than 4,000 characters. A module of your own that stores
   page-builder content calls the same function before its write.
 - **`hideOn` wins.** The hiding rules are `!important`, so a block's own
   `display` cannot reveal it where it is hidden.
