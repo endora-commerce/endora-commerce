@@ -134,12 +134,12 @@ or the 0.114.0 refusal.
 
 | Location | 0.113.0 | 0.114.0 |
 | --- | --- | --- |
-| `ForeignDecorationError` doc block (`module-context.ts`), *"That is deliberate and it stays"* | add: for the four guard seams, deprecated by D-296 and refused from 0.114.0 | rewrite: the exemption covers every owner except an installed package and the four guard seams |
-| `decorate` comment on `isDeploymentOverlay` | same | same |
-| `ModuleEntry.overlay` doc (`compose.ts`) | note D-296 | rewrite |
-| `decorationOrder` doc in `contracts/modules.ts` (*"may not decorate a name they do not own (D-156.4)"*) | cite D-296 | unchanged |
-| `packages/cli/src/lib/divergence.ts` `foreign-order-member` remedy | cite D-296 | unchanged |
-| `specs/conventions/overlay-modules.md`, *Decorating across owners* | add the deprecation sentence for the four guard seams and their replacements | rewrite the exemption to D-296.6 |
+| `ForeignDecorationError` doc block (`module-context.ts`), *"That is deliberate and it stays"* | add: for the four guard seams, deprecated by D-296 and refused from 0.114.0 | rewrite: the exemption covers every owner except an installed package and the four guard seams. **Done (T082):** the paragraph names both exceptions and links `GuardSeamDecorationError`, whose own doc block carries the rule |
+| `decorate` comment on `isDeploymentOverlay` | same | same. **Done (T082):** "refused with `GuardSeamDecorationError` (step 4 below)", and step 4's comment is the throw |
+| `ModuleEntry.overlay` doc (`compose.ts`) | note D-296 | rewrite. **Done (T082):** exempt for every owner except an installed package and the four guard seams, refused since 0.114.0 |
+| `decorationOrder` doc in `contracts/modules.ts` (*"may not decorate a name they do not own (D-156.4)"*) | cite D-296 | unchanged (the D-296 citation already holds) |
+| `packages/cli/src/lib/divergence.ts` `foreign-order-member` remedy | cite D-296 | unchanged; the `deprecated-decoration` remedy and `severity` doc now read "refused since 0.114.0" (T081) |
+| `specs/conventions/overlay-modules.md`, *Decorating across owners* | add the deprecation sentence for the four guard seams and their replacements | rewrite the exemption to D-296.6. **Done (T082):** the three things an overlay may decorate, the two it may not, and the replacements |
 
 Published pages (`docs/docs/architecture/overlay-pattern.md`, `customisation-ladder.md`, the
 upgrade page, EN and PL) are `specs/190-overlay-full-modules/`'s (#1857). The 0.114.0 refusal merge

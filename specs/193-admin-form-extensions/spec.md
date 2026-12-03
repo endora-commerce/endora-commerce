@@ -277,6 +277,10 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
   scrubbed row that breaks a later rule is tolerated, as any stored value is (D-300.4). Moving the
   scrub onto the bus, as XIII requires, needs that owner decision first, and it must keep erasure
   unrefusable. No code change (R-26.7).
+  *Superseded (T134, #2039):* constitution 4.7.0 XV's erasure carve-out (D-300.54) replaces the
+  "outside the bus" reading. The scrub is the Command `organization.anonymized` on the bus, declared
+  an erasure in `organizations`' field-set registration, so no narrowed rule refuses it and the bus
+  audits it.
 - **D-300.33** *(architect ruling, raised by WP-E1's implementation)*: The federated sign-in seam is
   now a Command, `customer_account.register_social`. It declares `buyerSelfService` and runs
   `organization.personal.provision` as its child. This is ratified as D-300.31's first branch (a
