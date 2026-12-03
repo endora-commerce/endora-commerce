@@ -57,7 +57,12 @@ import { nodeModulesRootsFor } from '../../packages/installed-packages.js';
 import { resolveManifestEntries, type RegisteredManifestEntry } from '../manifest-registry.js';
 import type { MigrationOwnership } from '../services/migration-ownership.js';
 import { attachOperatorDiagnostics } from './operator-diagnostics.js';
-import type { MigrationCatalogue, OperatorResources, OperatorRuntime } from './operator-runtime.js';
+import {
+  migrationCatalogueFor,
+  type MigrationCatalogue,
+  type OperatorResources,
+  type OperatorRuntime,
+} from './operator-runtime.js';
 
 /**
  * The declaration-level manifest set of a tree that ships no generated index:
@@ -142,27 +147,7 @@ export async function instanceMigrationCatalogue(
     env,
     deploymentRoot,
   );
-  return {
-    registered: configured.registered,
-    ownership: withOverlayCoverage(configured.ownership, entries),
-  };
-}
-
-function withOverlayCoverage(
-  discovered: MigrationOwnership,
-  entries: readonly RegisteredManifestEntry[],
-): MigrationOwnership {
-  const overlayIds = new Set(
-    entries.filter((entry) => entry.origin === 'overlay').map((entry) => entry.manifest.id),
-  );
-  return {
-    coveredModuleIds: new Set([...discovered.coveredModuleIds, ...overlayIds]),
-    migrationNamesFor(moduleId: string): readonly string[] | null {
-      const names = discovered.migrationNamesFor(moduleId);
-      if (names !== null) return names;
-      return overlayIds.has(moduleId) ? [] : null;
-    },
-  };
+  return migrationCatalogueFor(configured, entries);
 }
 
 /** What an instance supplies, and it is two values plus the ambient environment. */
