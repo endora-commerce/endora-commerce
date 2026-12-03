@@ -17,6 +17,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { walkAssetIds, walkBlockEmbeds, walkUnknownComponents } from './content-tree-walker.js';
 import { assertAssetsLinkable, type CmsAssetVisibility } from './linkable-assets.js';
 import { assertAnchors } from './anchor-guard.js';
+import { assertBlockCss } from './block-css-guard.js';
 import type { CmsContentInvalidator } from './cms-content-invalidator.js';
 import type { CmsReferenceRegistry } from './cms-reference-registry.js';
 import { addressesOf, anyNested, duplicatePath, loadChannelPageNodes } from './page-paths.js';
@@ -943,6 +944,8 @@ export class CmsPageService {
         this.assertVersion(row, version);
         // One anchor names one place in this language's tree (feature 163, R-8).
         assertAnchors({ [language]: data });
+        // Every block's custom CSS parses and loads nothing (feature 195, R-05).
+        assertBlockCss({ [language]: data });
         await assertAssetsLinkable(this.assets, walkAssetIds(data), this.storedAssetIds(row));
 
         const unknown = walkUnknownComponents(data, new Set(this.knownComponentNames()));

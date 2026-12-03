@@ -720,3 +720,38 @@ describe('newsletter.Signup consents (feature 194, T040)', () => {
     expect(keys.indexOf('legacyConsentLabel')).toBe(keys.indexOf('consents') + 1);
   });
 });
+
+/**
+ * `specs/195-page-builder-styling-gaps/` US4, FR-025 – FR-026, FR-029 (research
+ * R-11): the signup button's look — style, fill and size, the same controls as
+ * the form block's button. Unset, today's button.
+ */
+describe('newsletter.Signup button look (feature 195)', () => {
+  const button = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+  it('renders today\'s button when no look is set', () => {
+    expect(button(serverDom({ ...PROPS })).className).toBe('cmsc-pb-signup__button');
+  });
+
+  it.each(['beside', 'inside'])('applies the look with the button %s the field, with or without an icon', (buttonPlacement) => {
+    const look = { style: 'secondary', fill: 'outline', size: 'large' };
+    const plain = button(serverDom({ ...PROPS, buttonPlacement, buttonLook: look }));
+    expect(plain.className.split(' ')).toEqual(
+      expect.arrayContaining(['cmsc-btn', 'cmsc-btn--secondary-outline', 'cmsc-btn--large', 'cmsc-pb-signup__button', 'cmsc-pb-signup__button--look']),
+    );
+    const withIcon = button(serverDom({ ...PROPS, buttonPlacement, buttonLook: look, buttonIcon: 'arrowRight' }));
+    expect(withIcon.classList).toContain('cmsc-pb-signup__button--icon');
+    expect(withIcon.classList).toContain('cmsc-btn--secondary-outline');
+  });
+
+  it('fills a partial look with the form block\'s defaults (primary, solid, medium)', () => {
+    const classes = button(serverDom({ ...PROPS, buttonLook: { fill: 'outline' } })).className.split(' ');
+    expect(classes).toEqual(expect.arrayContaining(['cmsc-btn--primary-outline', 'cmsc-btn--medium']));
+  });
+
+  it('offers the look with the form block\'s three fields', () => {
+    const field = (config.components['newsletter.Signup']!.fields as Record<string, { type: string; objectFields?: Record<string, unknown> }>)['buttonLook'];
+    expect(field?.type).toBe('object');
+    expect(Object.keys(field!.objectFields!)).toEqual(['style', 'fill', 'size']);
+  });
+});

@@ -18,6 +18,7 @@ import { assertPostLanguagesComplete } from './blog-language-completeness.js';
 import { forgetEntityUrls, redirectFormerSlug } from './blog-url-keys.js';
 import type { BlogAuthors } from './blog-authors.js';
 import { assertLinkableAsset, assertLinkableContentAssets, type LinkableAssetReader } from './linkable-asset.js';
+import { assertContentBlockCss } from './block-css-guard.js';
 import { assertSlugAvailable } from './blog-slug-collision.js';
 import type { BlogCacheService } from './blog-cache.js';
 
@@ -163,6 +164,8 @@ export class BlogPostService {
     if (input.mainImageAssetId) await assertLinkableAsset(this.assets, input.mainImageAssetId);
     // Issue #544 — so does an asset the content embeds.
     if (input.content) await assertLinkableContentAssets(this.assets, input.content, null);
+    // Feature 195 (R-05) — every block's custom CSS parses and loads nothing.
+    if (input.content) assertContentBlockCss(input.content);
     if (input.authorAdminUserId) await this.assertAuthor(input.authorAdminUserId);
 
     return em.transactional(async (tx) => {
@@ -384,6 +387,8 @@ export class BlogPostService {
       this.assertVersion(existing.version, input.version);
       // Issue #544 — an asset the content newly embeds must be one the caller may see.
       await assertLinkableContentAssets(this.assets, input.content, existing.content);
+      // Feature 195 (R-05) — every block's custom CSS parses and loads nothing.
+      assertContentBlockCss(input.content);
       await tx.execute(
         `update blog_posts
             set content = ?::jsonb,

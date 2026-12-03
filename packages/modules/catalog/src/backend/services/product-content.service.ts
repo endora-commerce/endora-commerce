@@ -18,6 +18,7 @@ import { Product } from '../entities/product.entity.js';
 import { ProductContentValue } from '../entities/product-content-value.entity.js';
 import type { CatalogAttributeView } from './catalog-attribute-read.service.js';
 import { requireLinkableContentAssets } from './linkable-asset.js';
+import { assertContentBlockCss } from './block-css-guard.js';
 import {
   normalisePageBuilderEnvelope,
   pageBuilderEnvelopeBytes,
@@ -191,6 +192,8 @@ export class ProductContentService {
         { populate: ['content'] },
       );
       await requireLinkableContentAssets(this.assets, normalised, current?.content ?? null);
+      // Feature 195 (R-05) — every block's custom CSS parses and loads nothing.
+      assertContentBlockCss(normalised);
     }
     const stored = await this.commandBus.run(
       updateProductContentCommand({

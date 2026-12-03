@@ -64,10 +64,12 @@
 }
 
 /* Storefront: hide only within each breakpoint tier's viewport range */
+/* Feature 195: `!important`, so a block's custom CSS (which lands on this same
+   wrapper) can never reveal a block hidden at a breakpoint. */
 @media (max-width: 767px) {
   .cmsc-pb-hide-on[data-pb-editing='0'][data-hide-mobile='1'],
   .cmsc-pb-hide-on:not([data-pb-editing])[data-hide-mobile='1'] {
-    display: none;
+    display: none !important;
   }
   .cmsc-pb-hide-on[data-pb-editing='1'][data-hide-mobile='1'] {
     display: block;
@@ -82,7 +84,7 @@
 @media (min-width: 768px) and (max-width: 1023px) {
   .cmsc-pb-hide-on[data-pb-editing='0'][data-hide-tablet='1'],
   .cmsc-pb-hide-on:not([data-pb-editing])[data-hide-tablet='1'] {
-    display: none;
+    display: none !important;
   }
   .cmsc-pb-hide-on[data-pb-editing='1'][data-hide-tablet='1'] {
     display: block;
@@ -97,7 +99,7 @@
 @media (min-width: 1024px) {
   .cmsc-pb-hide-on[data-pb-editing='0'][data-hide-desktop='1'],
   .cmsc-pb-hide-on:not([data-pb-editing])[data-hide-desktop='1'] {
-    display: none;
+    display: none !important;
   }
   .cmsc-pb-hide-on[data-pb-editing='1'][data-hide-desktop='1'] {
     display: block;
@@ -1856,6 +1858,37 @@
   border: 1px solid var(--cmsb-n-200, #e2e8f0);
   background: var(--cmsb-n-50, #f8fafc);
 }
+/*
+ * Feature 195 (FR-020 – FR-023, research R-12). The icon's own colour (the
+ * block's icon colour, or the network's) is `--cmsc-social-icon-base`, inline on
+ * the link. `--cmsc-social-icon-c` — the documented one — overrides it from any
+ * rule (the circles' hover, a block's custom CSS, a deployment stylesheet)
+ * without `!important`; neither set, the icon follows the text colour as before.
+ */
+.cmsc-pb-social__icon {
+  color: var(--cmsc-social-icon-c, var(--cmsc-social-icon-base, currentColor));
+  flex-shrink: 0;
+}
+/* Circles: icons only, each centred in a filled circle 2.2 times the icon. */
+.cmsc-pb-social--circles .cmsc-pb-social__link {
+  justify-content: center;
+  width: var(--cmsc-social-circle-d, 48px);
+  height: var(--cmsc-social-circle-d, 48px);
+  border-radius: 50%;
+  background: var(--cmsc-social-circle-c, var(--cmsb-n-100, #f1f5f9));
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.cmsc-pb-social--circles .cmsc-pb-social__link:hover,
+.cmsc-pb-social--circles .cmsc-pb-social__link:focus-visible {
+  background: var(--cmsb-color-primary, #1261a6);
+  --cmsc-social-icon-c: var(--cmsb-color-on-primary, #ffffff);
+}
+.cmsc-pb-social--circles .cmsc-pb-social__link:focus-visible {
+  outline: 2px solid var(--cmsb-color-primary, #1261a6);
+  outline-offset: 2px;
+}
 
 /* ── Icon picker (editor field) ───────────────────────────────────── */
 .cmsc-pb-icon-picker {
@@ -2190,6 +2223,18 @@
 /* T126: the video frame's ratio per breakpoint (--pb-ratio*), 16:9 when none is chosen. */
 .cmsc-pb-hero__media--above[data-kind='video'] {
   aspect-ratio: var(--pb-ratio, 16 / 9);
+}
+/*
+ * Feature 195 (FR-011, research R-06): a height cap on the media above the
+ * content, set by a block's custom CSS (or a deployment stylesheet) through the
+ * documented `--cmsc-hero-media-max-h`. The frame keeps its full width; the image
+ * fills it (`.cmsc-picture--ratio > img`: cover, the focal point's inline
+ * object-position) and the video covers it, so a capped frame crops, never
+ * squashes. Unset: no limit, today's ratio height.
+ */
+.cmsc-pb-hero__media--above .cmsc-pb-hero__picture,
+.cmsc-pb-hero__media--above[data-kind='video'] {
+  max-height: var(--cmsc-hero-media-max-h, none);
 }
 /* The texts. A token size reads the type scale (`cmsc-t--<token>`); the title takes the heading font. */
 .cmsc-pb-hero__text--token {
@@ -4372,8 +4417,15 @@ textarea.cmsc-pb-form__control {
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
-.cmsc-btn:hover {
+.cmsc-btn:hover:not(:disabled):not([aria-busy='true']) {
   --cmsc-btn-c: var(--cmsc-btn-c-hover);
+}
+/* Feature 195 (FR-029): a disabled or busy button keeps its resting look under the pointer. */
+.cmsc-btn:disabled {
+  cursor: not-allowed;
+}
+.cmsc-btn[aria-busy='true'] {
+  cursor: progress;
 }
 .cmsc-btn:focus-visible {
   outline: 2px solid var(--cmsb-color-primary, #1261a6);
@@ -4573,17 +4625,17 @@ textarea.cmsc-pb-form__control {
   --cmsc-btn-outline-bg: var(--cmsb-bg, #ffffff);
 }
 /* An outline button fills on hover; a text button underlines. */
-.cmsc-btn--primary-outline:hover,
-.cmsc-btn--secondary-outline:hover,
-.cmsc-btn--light-outline:hover,
-.cmsc-btn--dark-outline:hover {
+.cmsc-btn--primary-outline:hover:not(:disabled):not([aria-busy='true']),
+.cmsc-btn--secondary-outline:hover:not(:disabled):not([aria-busy='true']),
+.cmsc-btn--light-outline:hover:not(:disabled):not([aria-busy='true']),
+.cmsc-btn--dark-outline:hover:not(:disabled):not([aria-busy='true']) {
   --cmsc-btn-bg: var(--cmsc-btn-c);
   --cmsc-btn-fg: var(--cmsc-btn-on);
 }
-.cmsc-btn--primary-text:hover,
-.cmsc-btn--secondary-text:hover,
-.cmsc-btn--light-text:hover,
-.cmsc-btn--dark-text:hover {
+.cmsc-btn--primary-text:hover:not(:disabled):not([aria-busy='true']),
+.cmsc-btn--secondary-text:hover:not(:disabled):not([aria-busy='true']),
+.cmsc-btn--light-text:hover:not(:disabled):not([aria-busy='true']),
+.cmsc-btn--dark-text:hover:not(:disabled):not([aria-busy='true']) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -5021,12 +5073,14 @@ ul.cmsc-list--none {
  */
 @media (prefers-reduced-motion: no-preference) {
   .cmsc-section[data-cmsc-reveal='pending'] > .cmsc-section__frame,
-  [data-cmsc-reveal='pending'] .cmsc-reveal-target {
+  [data-cmsc-reveal='pending'] .cmsc-reveal-target,
+  .cmsc-reveal-target[data-cmsc-reveal='pending'] {
     opacity: 0;
     transform: translate3d(0, 24px, 0);
   }
   .cmsc-section[data-cmsc-reveal='done'] > .cmsc-section__frame,
-  [data-cmsc-reveal='done'] .cmsc-reveal-target {
+  [data-cmsc-reveal='done'] .cmsc-reveal-target,
+  .cmsc-reveal-target[data-cmsc-reveal='done'] {
     transition:
       opacity 600ms ease-out,
       transform 600ms ease-out;
@@ -5037,6 +5091,68 @@ ul.cmsc-list--none {
   [data-cmsc-reveal='done'] .cmsc-w {
     transition: opacity 500ms ease-out;
     transition-delay: min(calc(var(--i, 0) * 40ms), 1600ms);
+  }
+
+  /*
+   * Feature 195 (FR-013 – FR-015, FR-019, research R-07 / R-09). An element
+   * rendered with `data-cmsc-reveal-el` plays its entrance as a CSS animation
+   * from the first paint, so one on screen at load animates in without being
+   * shown and then hidden. Once the hook takes an element over (it was off
+   * screen: `pending`, then `done`), the rules above apply instead — hence
+   * `:not([data-cmsc-reveal])`. Without JavaScript the animation still runs and
+   * ends visible (`both`).
+   */
+  @keyframes cmsc-reveal-fade-up {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 24px, 0);
+    }
+  }
+  @keyframes cmsc-reveal-word {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes cmsc-reveal-word-rise {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 20px, 0);
+    }
+  }
+  .cmsc-section[data-cmsc-reveal-el='fade-up']:not([data-cmsc-reveal]) > .cmsc-section__frame,
+  [data-cmsc-reveal-el='fade-up']:not([data-cmsc-reveal]) .cmsc-reveal-target,
+  .cmsc-reveal-target[data-cmsc-reveal-el='fade-up']:not([data-cmsc-reveal]) {
+    animation: cmsc-reveal-fade-up 600ms ease-out both;
+  }
+  [data-cmsc-reveal-el='words']:not([data-cmsc-reveal]) .cmsc-w {
+    animation: cmsc-reveal-word 500ms ease-out both;
+    animation-delay: min(calc(var(--i, 0) * 40ms), 1600ms);
+  }
+  /* "Words rise": each word moves, so it is a box of its own. */
+  [data-cmsc-reveal-el='words-rise'] .cmsc-w {
+    display: inline-block;
+  }
+  [data-cmsc-reveal-el='words-rise']:not([data-cmsc-reveal]) .cmsc-w {
+    animation: cmsc-reveal-word-rise 800ms ease-out both;
+    animation-delay: min(calc(var(--i, 0) * 30ms), 1600ms);
+  }
+  [data-cmsc-reveal-el='words-rise'][data-cmsc-reveal='pending'] .cmsc-w {
+    transform: translate3d(0, 20px, 0);
+  }
+  [data-cmsc-reveal-el='words-rise'][data-cmsc-reveal='done'] .cmsc-w {
+    transition:
+      opacity 800ms ease-out,
+      transform 800ms ease-out;
+    transition-delay: min(calc(var(--i, 0) * 30ms), 1600ms);
+  }
+  /* A desktop-only reveal plays from 1024 px only (the hook never takes it over below). */
+  @media (max-width: 1023px) {
+    .cmsc-section[data-cmsc-reveal-desktop] > .cmsc-section__frame,
+    [data-cmsc-reveal-desktop] .cmsc-reveal-target,
+    .cmsc-reveal-target[data-cmsc-reveal-desktop],
+    [data-cmsc-reveal-desktop] .cmsc-w {
+      animation: none;
+    }
   }
 
   /* Zoom on hover: the item's image only, inside its clipped frame. */
@@ -7344,6 +7460,23 @@ ul.cmsc-list--none {
 }
 .cmsc-pb-signup--pill :is(.cmsc-pb-signup__control, .cmsc-pb-signup__input, .cmsc-pb-signup__button) {
   border-radius: 999px;
+}
+/*
+ * Feature 195 (FR-025 – FR-026, research R-11): a chosen look. The button also
+ * carries `cmsc-btn cmsc-btn--<style>-<fill> cmsc-btn--<size>`, so its colours
+ * are the button system's variables — the brand's hover style and the disabled
+ * state included — while the signup keeps its corners (the field's shape) and,
+ * inside the field, its compact height.
+ */
+.cmsc-pb-signup__button.cmsc-pb-signup__button--look {
+  min-height: var(--cmsc-btn-h, 44px);
+  border: 1px solid var(--cmsc-btn-border, #1261a6);
+  background-color: var(--cmsc-btn-bg, #1261a6);
+  color: var(--cmsc-btn-fg, #ffffff);
+  font-weight: var(--cmsb-btn-weight, 600);
+}
+.cmsc-pb-signup__control .cmsc-pb-signup__button.cmsc-pb-signup__button--look {
+  min-height: 36px;
 }
 .cmsc-pb-signup__topics--columns {
   display: grid;

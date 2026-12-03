@@ -1374,22 +1374,69 @@ ustawienie wygląda i działa tak samo, gdziekolwiek się pojawia:
   wszystkich bloków (nazwa, **Ukryj na**, odstępy, obramowanie, tło, narożniki,
   cień, typografia), tłumaczone raz dla wszystkich bloków.
 
+### Własny CSS {#custom-css}
+
+Każdy blok ma na karcie **Zaawansowane** pole **Własny CSS** — na wygląd, którego
+nie dają jego opcje. To, co wpiszesz, działa tylko w tym bloku: deklaracje
+stylują sam blok, a reguły można zagnieżdżać (`& .klasa { … }`, `h2 { … }`)
+razem z warunkami `@media`, `@supports` i `@container`. Nic poza blokiem się nie
+zmienia, a podgląd w edytorze pokazuje wynik od razu.
+
+Tekst nie odwołuje się do niczego, co należy do konkretnego bloku, więc
+skopiowany do innego bloku — na dowolnej stronie — daje tam ten sam wygląd.
+Duplikat bloku też go zachowuje.
+
+Na przykład, żeby na niskim oknie laptopa tytuł hero został na pierwszym
+ekranie, ogranicz wysokość obrazu nad tekstem:
+
+```css
+@media (min-width: 768px) {
+  --cmsc-hero-media-max-h: max(200px, 96svh - 21rem);
+}
+```
+
+Obraz zachowuje pełną szerokość, a po dojściu do limitu jest przycinany wokół
+punktu ostrości; na wyższym oknie ma swoją własną wysokość.
+
+Zapis odrzuca CSS, który się nie parsuje, CSS, który coś wczytuje (`url()`,
+`image-set()`, `@import`, `@font-face`), `@keyframes`, `@layer` i inne reguły
+działające na całą stronę oraz znaki `<` i `\`; komunikat mówi, co odrzucono i
+gdzie. Do 4000 znaków.
+
+Nazwy klas w blokach (`.cmsc-pb-…`) mogą się zmieniać między wersjami. Własności
+CSS z sekcji [Własny CSS bloku](./extending-page-builder.md#per-block-custom-css)
+są utrzymywane jako stałe, więc lepiej się na nich opierać.
+
+### Linki do serwisów w kółkach i kolor etykiety „Więcej” {#social-circles-and-read-more-colour}
+
+- **Linki do serwisów** mają układ **Ikony w kółkach**: każda ikona jest w
+  wypełnionym kole 2,2 razy większym od niej (48 px przy domyślnej ikonie
+  22 px), w wybranym **Kolorze koła**. Najechanie na link albo dojście do niego
+  klawiaturą zmienia koło na kolor podstawowy marki, a ikonę na biały (kolor
+  tekstu marki na kolorze podstawowym).
+- **Obraz karuzeli**: etykieta „Więcej” w rogu obrazu ma własny **Kolor
+  etykiety „Więcej”**, tak jak nadtytuł w hero; pusty — zostaje kolor podpisu.
+
 ### Ruch
 
 Ruch jest opcjonalny i oszczędny:
 
 - **Animacja wejścia** sekcji (brak albo fade-up) oraz animacja na poziomie
-  bloku w hero i haśle (brak, fade-up albo słowa pojawiające się po kolei);
-  każdą można ograniczyć do komputera.
+  bloku w hero i haśle (brak, fade-up, słowa pojawiające się po kolei albo
+  **Słowa wjeżdżające z dołu**, gdzie każde słowo dodatkowo wsuwa się na
+  miejsce); każdą można ograniczyć do komputera. W hero **Animacja dotyczy**
+  wybiera statement, treść albo oba; każdy z nich animuje się osobno, gdy
+  wjeżdża w ekran, a jego słowa są liczone od pierwszego.
 - **Powiększenie po najechaniu** na obrazach karuzeli, slajdach z mediami i
   tekstem oraz kafelkach z linkiem.
 - Automatyczne przewijanie karuzeli jest wyłączone, dopóki się go nie włączy,
   zatrzymuje się po najechaniu i przy fokusie i ma przycisk pauzy.
 
 Nic się nie porusza, gdy odwiedzający woli ograniczony ruch, a każdy tekst jest
-w HTML wyświetlanym przez serwer i widoczny, zanim uruchomi się jakikolwiek
-skrypt: ukryty stan początkowy nakłada skrypt dopiero po wczytaniu strony, a
-treści już widocznej na ekranie nie rusza. Jedyny wyjątek, nad którym strona nie
+w HTML wyświetlanym przez serwer i nigdy nie zostaje ukryty: treść widoczna na
+ekranie przy otwarciu strony animuje się od pierwszego wyrenderowania, bez
+skryptu i bez wcześniejszego pokazania i schowania, a treść niżej — gdy się do
+niej przewinie. W edytorze nic się nie animuje. Jedyny wyjątek, nad którym strona nie
 panuje, to animowany SVG wybrany jako dekoracyjne tło schematu ciemnego:
 zatrzymuje się przy ograniczonym ruchu tylko wtedy, gdy sam SVG tak stanowi
 (zob. [Dekoracyjne tło](./brand.md#dekoracyjne-tło)).

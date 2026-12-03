@@ -170,8 +170,9 @@ describe('cms.PageNavigation fields (T051, contracts/blocks.md §3)', () => {
   const fields = block.fields as Fields & Record<string, { type: string; label?: string; options?: Array<{ value: unknown }>; arrayFields?: Record<string, { type: string }> }>;
 
   it('orders content, layout, style, spacing (after the registry\'s editor name and "Hide on")', () => {
-    // The registry puts the per-breakpoint fields (alignment and spacing, the Responsive tab) after the others.
-    expect(Object.keys(fields)).toEqual(['editorName', 'hideOn', 'items', 'label', 'look', 'sticky', 'align', 'margin', 'padding', 'border']);
+    // The registry puts the per-breakpoint fields (alignment and spacing, the Responsive tab) after the others,
+    // and every block's custom CSS (feature 195, the Advanced tab) last.
+    expect(Object.keys(fields)).toEqual(['editorName', 'hideOn', 'items', 'label', 'look', 'sticky', 'align', 'margin', 'padding', 'border', 'customCss']);
   });
 
   it('offers the two looks, three alignments and a switch for sticky', () => {
