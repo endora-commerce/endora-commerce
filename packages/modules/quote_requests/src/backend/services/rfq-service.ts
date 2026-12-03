@@ -583,9 +583,7 @@ export class RfqService {
     const dto = await this.serializeFull(em, rfq, /* includeFullActorIdentity */ false);
     // 194 FR-024 — the store the quote is ordered in, named as `409 RFQ_CHANNEL_MISMATCH` names
     // it, so the page can say which store a refused conversion needs (the URL carries only a code).
-    dto.salesChannelName = rfq.salesChannelId
-      ? quoteChannelName(await this.deps.conversionChannels.getById(rfq.salesChannelId))
-      : null;
+    dto.salesChannelName = rfq.salesChannelId ? await this.#customerChannelName(rfq.id, rfq.salesChannelId) : null;
 
     // Side-effect on read: advance last_customer_seen so the next visit
     // reflects what the customer has now seen (FR-035 + US3).
@@ -1282,6 +1280,23 @@ export class RfqService {
       cartId,
       checkoutUrl: `${storefront}/checkout?cartId=${cartId}&fromRfq=${rfq.id}`,
     };
+  }
+
+  /**
+   * The quote's store name for the buyer's quote detail (FR-024). It only words one refusal
+   * sentence, so a channel read that fails does not fail the quote page (checkpoint B S-should-1):
+   * the error is logged in full and the name is served as `null`, the D3 unnamed sentence.
+   */
+  async #customerChannelName(quoteRequestId: string, salesChannelId: string): Promise<string | null> {
+    try {
+      return quoteChannelName(await this.deps.conversionChannels.getById(salesChannelId));
+    } catch (err) {
+      const context = { err, quoteRequestId, salesChannelId };
+      const message = "quote_requests: the quote's sales channel could not be read for its name; served without one";
+      if (this.deps.log) this.deps.log.error(context, message);
+      else console.error(message, context);
+      return null;
+    }
   }
 
   /**

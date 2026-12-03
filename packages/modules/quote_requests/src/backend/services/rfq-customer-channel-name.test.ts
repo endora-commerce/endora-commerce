@@ -15,11 +15,16 @@ const CTX = { customerAccountId: '00000000-0000-4000-8000-0000000000c1', organiz
 
 type Channel = { code: string; name: Record<string, string>; defaultLanguage: string } | null;
 
-function rig(salesChannelId: string | null, channel: Channel) {
-  const getById = vi.fn(async (_id: string) => channel);
+function rig(salesChannelId: string | null, channel: Channel | Error) {
+  const getById = vi.fn(async (_id: string) => {
+    if (channel instanceof Error) throw channel;
+    return channel;
+  });
+  const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const service = new RfqService({
     emFactory: () => ({ flush: async () => undefined }),
     conversionChannels: { getById, storefrontUrl: async () => null, allowHttp: false },
+    log,
   } as never);
   const internals = service as unknown as Record<string, unknown>;
   internals['findVisibleForCustomer'] = async () => ({
@@ -29,7 +34,7 @@ function rig(salesChannelId: string | null, channel: Channel) {
     currentRevisionNumber: 1,
   });
   vi.spyOn(service, 'serializeFull').mockResolvedValue({ id: RFQ } as never);
-  return { service, getById };
+  return { service, getById, log };
 }
 
 afterEach(() => {
@@ -53,5 +58,19 @@ describe('getForCustomer — the quote store\'s name (194 FR-024)', () => {
     const { service, getById } = rig(null, null);
     expect((await service.getForCustomer(RFQ, CTX)).salesChannelName).toBeNull();
     expect(getById).not.toHaveBeenCalled();
+  });
+
+  // Checkpoint B S-should-1 / CR-7: the name only words one refusal sentence, so a channel read
+  // that fails must not fail the buyer's quote page. Logged in full, served as the unnamed case.
+  it('serves the quote with no name, and logs the full error, when the channel read throws', async () => {
+    const failure = new Error('sales_channels: connection reset');
+    const { service, log } = rig(CHANNEL, failure);
+    const dto = await service.getForCustomer(RFQ, CTX);
+    expect(dto.id).toBe(RFQ);
+    expect(dto.salesChannelName).toBeNull();
+    expect(log.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: failure, quoteRequestId: RFQ, salesChannelId: CHANNEL }),
+      expect.stringContaining('quote_requests'),
+    );
   });
 });
