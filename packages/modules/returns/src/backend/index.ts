@@ -8,7 +8,7 @@ import {
   supportedLanguageOf,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
-import { ReturnErasureService } from './services/return-erasure-service.js';
+import { RETURNS_ERASE_PERSONAL_DATA_ACTION, ReturnErasureService } from './services/return-erasure-service.js';
 import {
   RETURNS_ERASURE_SCOPE_REASON,
   RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
@@ -434,6 +434,10 @@ export function registerModule(ctx: ModuleContext): void {
   // `returns-maintenance` tick deletes unclaimed uploads and catches an anonymisation
   // missed while the module was off. Both stop with the module (`ctx.subscribe`,
   // `ctx.worker`).
+  // `specs/189-command-middleware/` D-296.13 — the kernel's grant for the erasure this module's
+  // manifest lists in `erasureActions`, closed over by the erasure service below and never
+  // registered in the container: the bus runs `return_case.erase_personal_data` only with it.
+  const erasure = ctx.erasureGrant(RETURNS_ERASE_PERSONAL_DATA_ACTION);
   ctx.di.register({
     returnsErasureService: ctx
       .asFunction(
@@ -443,6 +447,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             storage: lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort'),
+            erasure,
           }),
       )
       .singleton(),
