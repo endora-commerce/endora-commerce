@@ -3,12 +3,13 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-37); the
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-39); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
 D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02), the field-set rules ruling D-300.90
-(2026-12-02, issue #2115, R-36) and the issue #2129 ruling D-300.94 (2026-12-02, R-38) are
-architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+(2026-12-02, issue #2115, R-36), the issue #2129 ruling D-300.94 (2026-12-02, R-38) and the
+import dry-run ruling D-300.95 (2026-12-03, issue #2156, R-39) are architect rulings too, recorded
+below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
 question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
@@ -944,10 +945,48 @@ are in R-38.
   `code: 'FIELD_RULE_VIOLATION'` and, where a cell maps to the path, the CSV `column`, as an
   additive optional `details` on `BulkImportRowError`. It is not listed in `fieldErrors`, which
   reports a refused cell whose row still applied; a rule refusal writes nothing for the row
-  (SC-002, US scenario 4; R-37). A dry run does not hold field rules: `importProducts` with
-  `dryRun` plans the rows (`planScopedImport`) without running the Command, so the field-rule check,
-  a `beforeCommit` hook, never runs and *Check file* passes a row the real import refuses. This is a
-  known limit, not part of this ruling.
+  (SC-002, US scenario 4; R-37). **Amended by D-300.95:** ~~A dry run does not hold field rules:
+  `importProducts` with `dryRun` plans the rows (`planScopedImport`) without running the Command,
+  so the field-rule check, a `beforeCommit` hook, never runs and *Check file* passes a row the real
+  import refuses. This is a known limit, not part of this ruling.~~ The dry run now runs the
+  field-rule check; what it still does not hold is stated in D-300.95.
+
+### Issue #2156 architect ruling (D-300.95)
+
+*(2026-12-03, raised by issue #2156.)* This does not change an owner answer, so it needs none. The
+reasoning and the rejected alternatives are in R-39.
+
+- **D-300.95** *(architect ruling, issue #2156, option (1))*: The products import's *Check file* dry
+  run runs the platform's field-rule check itself, and reports a refused row exactly as the real
+  import does: a row error with D-300.93's `code` and `details[]` (each with its CSV `column`), and
+  no `fieldErrors` for the row.
+  - **Platform.** The public `CommandBus` gains an additive method,
+    `checkFieldRules(probe: FieldRuleProbe): Promise<void>`, and the
+    `@endora-commerce/platform/commands` barrel exports it with its `FieldRuleProbe` type
+    (`action`, optional `hookAction`, `objectType`, `objectId`, `data` — what the Command's
+    `hookData` would return — and optional `buyerSelfService`). There is no new port and no new
+    subpath. It repeats `execute`'s order up to the check, and does nothing else: resolve the actor,
+    failing closed without a tenant; check `hookAction`; refuse an undeclared `buyerSelfService`;
+    run the projection step's `derive` with no extensions and, where that derives a run, its
+    agreement check on a non-transactional read fork; then run the field-rule check of the hook
+    key, given the projection. It runs no `admit`, no module hook, no audit entry, no outbox row
+    and no event. A refusal is the `HttpError` the real run throws: `422 FIELD_RULE_VIOLATION` or
+    `403 FIELD_WRITE_FORBIDDEN`.
+  - **Catalog.** `scoped-values-import.ts` builds one plan for both paths, `planImport`: the
+    loaded state, `planIntegrationCells`, `withoutUnchangedCells`, then the hook scopes.
+    `runScopedImport` and `planScopedImport` both use it, so the dry run drops unchanged cells as
+    the Command does. An unchanged re-import of a value stored before the rule existed is therefore
+    not refused (D-300.11, FR-114). `planScopedImport` asks `checkFieldRules` for
+    `product.scoped_values.import` with that hook data, inside the same `try` as the real run, so
+    `ruleRefusalOf` builds the row error. Where the Command would apply nothing, it throws
+    `NothingApplied` before `beforeCommit`; in that case the check is skipped.
+  - **import_export.** The products adapter and `ImportReport.errors` pass `code` and `details`
+    through. The admin *Check file* result labels each detail's column with the `_lifecycle`
+    `fieldRules.<code>` sentence. It prefers `code` over parsing `reason`. It shows a fixed note:
+    the check applies field rules, and checks of other modules run only on import.
+  - **Stated limits.** The dry run still does not run other modules' `beforeCommit` hooks. It
+    does not ask `admit` middleware. It does not check URL-key availability: a taken key is
+    reported as `URL_KEY_TAKEN` on the real run only.
 
 ## User Scenarios & Testing *(mandatory)*
 

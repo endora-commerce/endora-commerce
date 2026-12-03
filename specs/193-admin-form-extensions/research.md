@@ -3487,3 +3487,39 @@ the kit.
 - *Make the server hold the combined condition as one.* Stricter than today, and it would change
   D-300.11: a write changing a field that only one module's condition reads would hold every
   module's condition, refusing edits of records stored before a rule existed.
+
+## R-39: The import dry run holds field rules (D-300.95; architect ruling, 2026-12-03, issue #2156)
+
+**Question.** The products import's *Check file* step (`importProducts` with `dryRun`) plans each
+row with `planScopedImport` and never runs `product.scoped_values.import`. Field rules (FR-113) are
+enforced only on the Command Bus, in `beforeCommit`, so the dry run passes a row that the real
+import then refuses with `FIELD_RULE_VIOLATION`. D-300.93 recorded this as a known limit.
+
+**Decision.** Option (1): the dry run runs the platform's field-rule check itself. The public
+`CommandBus` gains `checkFieldRules(probe)`, exported with `FieldRuleProbe` from the
+`@endora-commerce/platform/commands` barrel. It repeats `execute`'s order up to the check and does
+nothing else: the actor (fail closed), `hookAction`, the `buyerSelfService` declaration, the
+projection step's `derive` and agreement check (on a non-transactional read fork), then the
+check. It does not run `admit`, module hooks, the audit entry, the outbox or events. A refusal is
+the same `HttpError` the real run throws, so `ruleRefusalOf` reports the row as it does on import.
+Catalog builds the hook data for both paths with one builder, `planImport` (plan, drop unchanged
+cells, hook scopes). Without it, a dry run would refuse an unchanged re-import of a value stored
+before the rule, which breaks D-300.11 and FR-114. The stated limits: other modules' `beforeCommit`
+hooks are not run, `admit` middleware is not asked, and URL-key availability is not checked.
+
+**Rejected.**
+- *(2) The real Command in a transaction that is always rolled back.* `CommandBus.run` always
+  commits on its own fork: there is no caller-held transaction for it to join, so the bus would
+  need a "roll back" mode on its write path. Even then, `observe` and `admit` middleware run
+  outside the transaction and would escape the rollback. Module `beforeCommit` hooks may enqueue
+  to BullMQ or call HTTP, and nothing rolls those back. The run also takes write locks (the scope
+  version bump, `lockAndCheck` on URL keys), so a dry run would block real imports.
+- *Exposing the registry or `fieldRuleCheck` through the kernel or `ModuleContext`.* A module
+  would hold the check without the actor resolution, the `hookAction` and `buyerSelfService`
+  guards and the projection step that the bus applies in front of it. Every caller would have to
+  repeat that order, and each repetition could drift from the bus.
+- *A DI port.* It adds a published contract, a registration and an off-state for what is one
+  method on a class every module already resolves (`commandBus`). The ruling adds no new port.
+- *Catalog re-implementing the rules.* The rules are deployment data, merged across modules by the
+  platform's form registry. A copy in catalog would drift from the real check on the first rule
+  kind it did not know.
