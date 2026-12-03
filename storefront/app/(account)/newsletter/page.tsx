@@ -7,7 +7,8 @@ import {
   selfSubscribeNewsletter,
   selfUnsubscribeNewsletter,
 } from '../../../lib/api/newsletter';
-import { NewsletterConsentList, newsletterConsentCodes } from '../../../components/newsletter/NewsletterConsentList';
+import { NewsletterConsentList } from '../../../components/newsletter/NewsletterConsentList';
+import { newsletterConsentCodes } from '../../../components/newsletter/consent-codes';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { getServerContext } from '../../../lib/server-context';

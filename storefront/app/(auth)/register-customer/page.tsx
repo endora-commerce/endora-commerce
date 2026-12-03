@@ -6,7 +6,7 @@ import { getServerContext } from '../../../lib/server-context';
 import { NewsletterConsentRequiredError, subscribeNewsletter } from '../../../lib/api/newsletter';
 import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
 import { NewsletterConsent } from '../../../components/newsletter/NewsletterConsent';
-import { newsletterConsentCodes } from '../../../components/newsletter/NewsletterConsentList';
+import { newsletterConsentCodes } from '../../../components/newsletter/consent-codes';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { REGISTER_CUSTOMER_ERRORS } from '../../../lib/auth/auth-errors';
