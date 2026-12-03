@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { PartiesFillService, type PartiesFillServiceDeps } from './parties-fill-service.js';
 
 /**
@@ -66,5 +67,20 @@ describe('PartiesFillService — failures and skip reasons (194 checkpoint A)', 
       ['RFQ-2', 'several_payer_links'],
       ['RFQ-3', 'payer_set'],
     ]);
+  });
+
+  it('--apply lets a ModuleDisabledError propagate instead of counting it as a failed quote', async () => {
+    const service = rig(async (id) => {
+      if (id === Q(2).id) throw new ModuleDisabledError('related_payers');
+      return { quoteRequestId: id, payerOrganizationId: 'root', skipped: null };
+    });
+    await expect(service.run({ apply: true })).rejects.toBeInstanceOf(ModuleDisabledError);
+  });
+
+  it('a dry run lets a ModuleDisabledError from the candidates read propagate too', async () => {
+    const service = rig(async () => ({}) as never);
+    const deps = (service as unknown as { deps: { partyCandidates: { resolve: ReturnType<typeof vi.fn> } } }).deps;
+    deps.partyCandidates.resolve.mockRejectedValueOnce(new ModuleDisabledError('organizations'));
+    await expect(service.run({ apply: false })).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });

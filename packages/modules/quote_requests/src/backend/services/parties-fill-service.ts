@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import {
   makeFillQuoteRequestPartiesCommand,
   type FillPartiesDeps,
@@ -80,6 +81,8 @@ export class PartiesFillService {
             rows.push(row(quote, preset, resolved === null ? 'branch_not_found' : preset === null ? 'several_payer_links' : null));
           }
         } catch (error) {
+          // A disabled module is not one quote's failure: stop the pass instead of listing it.
+          rethrowIfModuleDisabled(error);
           failed.push({
             quoteRequestId: quote.id,
             businessId: quote.businessId,
