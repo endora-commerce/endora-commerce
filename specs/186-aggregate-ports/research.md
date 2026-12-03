@@ -1461,6 +1461,18 @@ port is a published contract; the route's partial-write property must not become
   parity test per method, each asserting that exactly one audit row is written.
 Five methods #1829 did not list are additive (R-16.8's rule) and are what item 2a requires.
 
+**Amendment (2026-12-03, issue #1995 item 1).** "Clear the assignees first, then `setPrivate`" is
+the order in which a caller's own calls succeed, not what keeps a private Task unassigned. The
+checks before the Command read the Task unlocked, so a `setPrivate(true)` and another caller's
+`setAssignees({ add })` could both pass them and both commit. "A private Task has no assignee but its
+Creator" is therefore re-checked inside the Commands, under the Task's row lock, which both take
+first: `tasks.task.privacy_change` to private refuses when the committed assignees name anybody else,
+and `tasks.task.assignees_change` on a private Task refuses a set that does. The refusal is the
+pre-check's own, `422 TASK_PRIVATE_ASSIGNEE`, so a caller cannot tell which check made it, and whichever
+of two racing writes commits second is refused. The route gets the same guarantee: its `PATCH` runs
+the same factories. No database constraint backs it: the rule spans `tasks` and `task_assignees`,
+which a `check` cannot express and a trigger pair would duplicate in another place than the Command.
+
 ### R-23.2 Seven methods need an administrator behind the call, refused `403 FORBIDDEN` before anything is read
 
 **Proposed.** Five author columns are `not null` (finding 3), and a draft is its Creator's (FR-037).

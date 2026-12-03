@@ -362,6 +362,16 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
         'set mixed with add and remove',
         () => port.setAssignees(task.id, { set: [], add: [TEST_ADMIN_ID], remove: [] } as unknown as Input<'setAssignees'>),
       ]);
+      cases.push([
+        'setAssignees',
+        'set mixed with add',
+        () => port.setAssignees(task.id, { set: [], add: [TEST_ADMIN_ID] } as unknown as Input<'setAssignees'>),
+      ]);
+      cases.push([
+        'setAssignees',
+        'set mixed with remove',
+        () => port.setAssignees(task.id, { set: [], remove: [colleague.adminUserId] } as unknown as Input<'setAssignees'>),
+      ]);
       cases.push(['setTags', 'an extra key', () => port.setTags(task.id, { tagIds: [], title: 'x' } as unknown as Input<'setTags'>)]);
       cases.push([
         'setParent',

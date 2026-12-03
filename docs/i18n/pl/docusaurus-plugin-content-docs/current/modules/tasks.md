@@ -700,9 +700,14 @@ zapisanej tylko w części. `update` przyjmuje wyłącznie pola, które zapisuje
 może tylko twórca, a zadanie prywatne nie należy do rekordu i nie ma osób
 przypisanych poza twórcą. Aby uczynić zadanie prywatnym, najpierw wyjmij je z
 rekordu przez `update`, a potem usuń pozostałe osoby przypisane przez
-`setAssignees`, w tej kolejności. Pole każdej z tych metod jest wymagane:
-pominięcie go, przekazanie `undefined` albo dodanie klucza, którego metoda nie
-przyjmuje, to `422` `VALIDATION_FAILED` i nic nie zostaje zapisane; `null`
+`setAssignees`, w tej kolejności. Reguła o osobach przypisanych jest
+sprawdzana ponownie wewnątrz polecenia, pod blokadą wiersza zadania, więc
+uczynienie zadania prywatnym i jednoczesne przypisanie do niego kogoś innego
+nigdy nie udają się oba: to, które zatwierdzi się jako drugie, dostaje `422`
+`TASK_PRIVATE_ASSIGNEE`. Pole każdej z tych metod jest wymagane: pominięcie go,
+przekazanie `undefined`, dodanie klucza, którego metoda nie przyjmuje, albo
+połączenie `set` z `add` lub `remove` w `setAssignees` to `422`
+`VALIDATION_FAILED` i nic nie zostaje zapisane; `null`
 oznacza wyczyszczenie zadania nadrzędnego albo priorytetu. Wywołanie, które
 niczego nie zmienia, niczego nie zapisuje ani nie rejestruje. `setStatus`
 przyjmuje jako `from` status, w którym odczytałeś zadanie, albo — gdy go
