@@ -50,3 +50,23 @@ describe('organizationMergePreviewResponseSchema — writable (193 T107)', () =>
     expect(organization.fields).toEqual([]);
   });
 });
+
+describe('organizationMergePreviewResponseSchema — orderConfirmationEmails (#2169)', () => {
+  it('carries whether the admin may change the combined e-mails, with the permission when not', () => {
+    const parsed = organizationMergePreviewResponseSchema.parse({
+      data: { ...base, fields: [], orderConfirmationEmails: { writable: false, permission: 'acme:recipients' } },
+    });
+    expect(parsed.data.orderConfirmationEmails).toEqual({ writable: false, permission: 'acme:recipients' });
+    expect(organizationMergePreviewResponseSchema.parse({ data: { ...base, fields: [], orderConfirmationEmails: { writable: true } } }).data.orderConfirmationEmails).toEqual({
+      writable: true,
+    });
+  });
+
+  it('parses a preview without it: not judged', () => {
+    expect(organizationMergePreviewResponseSchema.parse({ data: { ...base, fields: [] } }).data.orderConfirmationEmails).toBeUndefined();
+  });
+
+  it('refuses a writable that is not a boolean', () => {
+    expect(() => organizationMergePreviewResponseSchema.parse({ data: { ...base, fields: [], orderConfirmationEmails: { writable: 'no' } } })).toThrow();
+  });
+});

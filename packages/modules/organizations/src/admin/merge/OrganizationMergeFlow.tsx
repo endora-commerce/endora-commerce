@@ -11,7 +11,7 @@ import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, EditorSection, Label, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { organizationMergesApi } from './merge-api.js';
-import { canStart, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
+import { canStart, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
 
 export interface OrganizationMergeFlowProps {
   /** The organization that stays. */
@@ -228,8 +228,10 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
               <span className="text-sm text-muted-foreground">{own('merge.flow.cannotContinue')}</span>
             ) : null}
             {fieldRefusals?.union ? (
-              // Nothing on this screen changes the combined list, so going on
-              // starts a merge that is refused again until it is fixed elsewhere.
+              // After a refused start: nothing on this screen changes the combined
+              // list, so going on starts a merge that is refused again until it is
+              // fixed elsewhere. Before a start (#2169) the union row's own notice
+              // names the remedy, a holder of the permission, so this is not said.
               <span className="text-sm text-muted-foreground">{own('merge.flow.union.notHere')}</span>
             ) : null}
           </div>
@@ -314,6 +316,16 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
   );
 
   const refused = props.refusals !== null && (Object.keys(props.refusals.fields).length > 0 || props.refusals.union !== null);
+  // #2169 — the combined e-mails the admin may not change, said before the
+  // start; the start's own refusal of them, once there is one, takes the row.
+  const union = props.refusals?.union ?? null;
+  const unionNotice = union === null ? emailUnionNotice(preview) : null;
+  const unionRow =
+    union !== null ? (
+      <UnionRow message={union.message} permission={union.permission} translate={translate} />
+    ) : unionNotice !== null ? (
+      <UnionRow message={null} permission={unionNotice.permission} translate={translate} />
+    ) : null;
   // The refused start unmounted the button focus was on, and this step mounts
   // with its messages already in place, which no live region announces. Focus
   // goes to the summary, which is read once on focus: it is not a live region
@@ -388,7 +400,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
         )}
       </EditorSection>
 
-      {preview.fields.length > 0 || preview.customFields.length > 0 ? (
+      {preview.fields.length > 0 || preview.customFields.length > 0 || unionRow !== null ? (
         <EditorSection title={own('merge.preview.values.title')}>
           <p className="text-sm text-muted-foreground">{own('merge.preview.values.hint')}</p>
           <div className="grid gap-4">
@@ -407,7 +419,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
                 error={props.refusals?.fields[field.code]}
               />
             ))}
-            {props.refusals?.union ? <UnionRefusal refusal={props.refusals.union} translate={translate} /> : null}
+            {unionRow}
             {preview.customFields.map((field) => (
               <ValueChoice
                 key={field.key}
@@ -528,32 +540,48 @@ function ValueChoice(props: {
 /**
  * The order-confirmation e-mails are never a choice: the survivor takes both
  * lists. A start that refused the combined list shows it read-only, with the
- * remedy that fits the refusal (`specs/193-admin-form-extensions/` D-300.28).
+ * remedy that fits the refusal (`specs/193-admin-form-extensions/` D-300.28);
+ * so does a preview that said the admin may not change it (issue #2169), before
+ * any start, with no refusal message (`message` is `null`) — the start's `403`
+ * stays the control.
  */
-function UnionRefusal({
-  refusal,
+function UnionRow({
+  message,
+  permission,
   translate,
 }: {
-  refusal: NonNullable<MergeFieldRefusals['union']>;
+  message: string | null;
+  permission: string | null;
   translate: Translate;
 }): ReactNode {
   const own = useTranslation('organizations');
   const labelId = useId();
+  const remedy =
+    permission !== null
+      ? own('merge.flow.union.needsPermission', { permission: permissionLabel(translate, permission) })
+      : message !== null
+        ? own('merge.flow.union.fixRecipients')
+        : own('merge.flow.fieldRefused.forbidden');
   return (
     <div className="grid gap-1.5" role="group" aria-labelledby={labelId}>
       <p id={labelId} className="text-sm font-medium">
         {own('merge.flow.union.label')}
       </p>
       <p className="text-xs text-muted-foreground">{own('merge.flow.union.hint')}</p>
-      <p className="flex items-start gap-1 text-xs font-medium text-destructive">
-        <AlertCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-        <span>{refusal.message}</span>
-      </p>
-      <p className="text-sm">
-        {refusal.permission !== null
-          ? own('merge.flow.union.needsPermission', { permission: permissionLabel(translate, refusal.permission) })
-          : own('merge.flow.union.fixRecipients')}
-      </p>
+      {message !== null ? (
+        <>
+          <p className="flex items-start gap-1 text-xs font-medium text-destructive">
+            <AlertCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            <span>{message}</span>
+          </p>
+          <p className="text-sm">{remedy}</p>
+        </>
+      ) : (
+        <p className="flex items-start gap-1 text-sm">
+          <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          <span>{remedy}</span>
+        </p>
+      )}
     </div>
   );
 }
