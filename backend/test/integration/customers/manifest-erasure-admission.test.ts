@@ -1,0 +1,201 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { SalesChannel, enterSystemScope } from '@endora-commerce/platform/kernel';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { CustomerAccount } from '../../helpers/package-entities.js';
+import { seedCrmOrganization } from '../../helpers/seed-crm.js';
+import { deleteForms, insertFormEntry, publishEntriesForm, type PublishedForm } from '../../helpers/seed-forms.js';
+import { COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL } from '../../../src/apps/example/modules/command_middleware_fixture/manifest.js';
+
+/** What each module's composed erasure service offers its two triggers. */
+interface ErasureTriggers {
+  eraseForAccount(customerAccountId: string): Promise<number>;
+  reconcile(): Promise<number>;
+}
+
+/**
+ * Issue #2189, `specs/189-command-middleware/` D-296.13, FR-065 (and T099) —
+ * the erasures no field set carries, declared in their manifests'
+ * `erasureActions`, pass a catch-all `admit`: `newsletter_subscriber.erase_for_account`,
+ * `forms.entries.erase_for_account` and `return_case.erase_personal_data`. Before
+ * the ruling `refuse-all-marked` (`'*'`) refused each of them, from the event and
+ * from the reconciliation alike.
+ *
+ * On the composed `example` platform, as `anonymization-sweep-admission.test.ts`
+ * (#2161): `command_middleware_fixture`'s `refuse-all-marked` refuses every
+ * Command of a request whose id carries its marker. Each module's composed
+ * erasure service runs both of its triggers inside a system scope carrying the
+ * marker — the event's body (`eraseForAccount`) and the daily reconciliation
+ * (`reconcile`, the pass `newsletter.maintenance`, `forms-maintenance` and
+ * `returns-maintenance` run) — for an account already anonymised. Each erases
+ * and writes its one audit entry. That an exact listing still refuses them is
+ * the composition's (`compose.forms.test.ts`).
+ */
+describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)', () => {
+  let h: BackendServerHandle;
+  const RUN = randomUUID().slice(0, 8);
+  const accounts: string[] = [];
+  const emails: string[] = [];
+  const forms: string[] = [];
+  const cases: string[] = [];
+  let organizationId: string;
+  let channelId: string;
+  let form: PublishedForm;
+
+  const sql = async <T>(query: string, params: unknown[] = []): Promise<T> =>
+    (await h.em().getConnection().execute(query, params)) as T;
+
+  beforeAll(async () => {
+    h = await setupBackendServer({ deployment: 'example' });
+    organizationId = await seedCrmOrganization(h.em(), `manifest-erasure-${RUN}`);
+    channelId = (await h.em().fork().findOneOrFail(SalesChannel, { code: 'default' })).id;
+    form = await publishEntriesForm(h, `Manifest erasure ${RUN}`);
+    forms.push(form.detail.id);
+  }, 120_000);
+
+  afterAll(async () => {
+    if (h) {
+      await deleteForms(h, forms);
+      if (cases.length > 0) await sql(`delete from "return_cases" where "id" = any(?::uuid[])`, [`{${cases.join(',')}}`]);
+      if (emails.length > 0) {
+        await sql(`delete from "newsletter_subscribers" where "email" = any(?::text[])`, [`{${emails.join(',')}}`]);
+        await sql(`delete from "newsletter_suppressions" where "email" = any(?::text[])`, [`{${emails.join(',')}}`]);
+      }
+      if (accounts.length > 0) {
+        await sql(`delete from "customer_accounts" where "id" = any(?::uuid[])`, [`{${accounts.join(',')}}`]);
+      }
+    }
+    await teardownBackendServer(h);
+  });
+
+  /** Run `fn` in a system scope whose request id carries the catch-all marker. */
+  const refusingAll = <T>(fn: () => Promise<T>): Promise<T> =>
+    enterSystemScope('integration test: manifest-declared erasures under a catch-all admit (#2189)', fn, {
+      requestMeta: { requestId: `${COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL}${RUN}-${randomUUID().slice(0, 8)}`, ipAddress: null, userAgent: null },
+      container: h.container,
+    });
+
+  /** A customer account of the organisation, already anonymised. */
+  async function anonymisedAccount(label: string): Promise<string> {
+    const em = h.em().fork();
+    const row = em.create(CustomerAccount, {
+      organizationId,
+      email: `${label}-${RUN}@manifest-erasure.test`,
+      passwordHash: 'x'.repeat(60),
+      firstName: 'Erasure',
+      lastName: label,
+      emailVerifiedAt: new Date(),
+    } as never);
+    await em.persist(row).flush();
+    accounts.push(row.id);
+    await sql(`update "customer_accounts" set "deleted_at" = now(), "anonymized_at" = now() where "id" = ?`, [row.id]);
+    return row.id;
+  }
+
+  const auditCount = async (action: string, objectId: string): Promise<number> =>
+    (
+      await sql<Array<{ n: number }>>(`select count(*)::int as "n" from "audit_log_entries" where "action" = ? and "object_id" = ?`, [
+        action,
+        objectId,
+      ])
+    )[0]!.n;
+
+  const service = (name: string): ErasureTriggers => h.container.resolve(name) as ErasureTriggers;
+
+  /** The rows of one module an account holds, and how many are left. */
+  interface Subject {
+    readonly action: string;
+    readonly service: string;
+    seed(accountId: string, label: string): Promise<void>;
+    left(accountId: string): Promise<number>;
+  }
+
+  const SUBJECTS: readonly Subject[] = [
+    {
+      action: 'newsletter_subscriber.erase_for_account',
+      service: 'newsletterErasureService',
+      async seed(accountId, label) {
+        const email = `nl-${label}-${RUN}@manifest-erasure.test`;
+        emails.push(email);
+        await sql(
+          `insert into "newsletter_subscribers" ("id", "email", "status", "customer_account_id", "organization_id", "consent_at", "created_at", "updated_at")
+           values (gen_random_uuid(), ?, 'active', ?, ?, now(), now(), now())`,
+          [email, accountId, organizationId],
+        );
+      },
+      async left(accountId) {
+        return (await sql<Array<{ n: number }>>(`select count(*)::int as "n" from "newsletter_subscribers" where "customer_account_id" = ?`, [accountId]))[0]!.n;
+      },
+    },
+    {
+      action: 'forms.entries.erase_for_account',
+      service: 'formsErasureService',
+      async seed(accountId, label) {
+        await insertFormEntry(h, {
+          form,
+          salesChannelId: channelId,
+          submittedAt: new Date(),
+          answers: { name: `manifest-erasure-${label}` },
+          submitterEmail: null,
+          owner: { customerAccountId: accountId, organizationId },
+        });
+      },
+      async left(accountId) {
+        return (await sql<Array<{ n: number }>>(`select count(*)::int as "n" from "form_entries" where "customer_account_id" = ?`, [accountId]))[0]!.n;
+      },
+    },
+    {
+      action: 'return_case.erase_personal_data',
+      service: 'returnsErasureService',
+      async seed(accountId) {
+        const [row] = await sql<Array<{ id: string }>>(
+          `insert into "return_cases" ("id", "kind", "sales_channel_id", "customer_account_id", "organization_id", "status_code", "currency",
+             "purchase_date", "contact", "submitted_at", "created_at", "updated_at")
+           values (gen_random_uuid(), 'complaint', ?, ?, ?, 'submitted', 'PLN', '2026-10-01', ?::jsonb, now(), now(), now()) returning "id"`,
+          [channelId, accountId, organizationId, JSON.stringify({ name: 'Erasure Subject' })],
+        );
+        cases.push(row!.id);
+      },
+      async left(accountId) {
+        return (
+          await sql<Array<{ n: number }>>(
+            `select count(*)::int as "n" from "return_cases" where "customer_account_id" = ? and "personal_data_erased_at" is null`,
+            [accountId],
+          )
+        )[0]!.n;
+      },
+    },
+  ];
+
+  it('the marker is live: an undeclared Command in the same scope is refused', async () => {
+    const bus = h.container.resolve('commandBus') as CommandBus;
+    await expect(
+      refusingAll(() => bus.run({ action: 'manifest_erasure_probe.noop', objectType: 'probe', objectId: RUN, run: async () => ({ result: 1, skipAudit: true }) })),
+    ).rejects.toMatchObject({ code: 'COMMAND_MIDDLEWARE_FIXTURE_REFUSED' });
+  });
+
+  describe.each(SUBJECTS.map((subject) => [subject.action, subject] as const))('%s', (_action, subject) => {
+    it("the event's erasure passes a '*' admit that refuses everything: the data goes, one audit entry", async () => {
+      const accountId = await anonymisedAccount(`event-${subject.service}`);
+      await subject.seed(accountId, 'event');
+      expect(await subject.left(accountId)).toBe(1);
+
+      await expect(refusingAll(() => service(subject.service).eraseForAccount(accountId))).resolves.toBe(1);
+
+      expect(await subject.left(accountId)).toBe(0);
+      expect(await auditCount(subject.action, accountId)).toBe(1);
+    }, 60_000);
+
+    it("the reconciliation passes a '*' admit that refuses everything: the data goes, one audit entry", async () => {
+      const accountId = await anonymisedAccount(`reconcile-${subject.service}`);
+      await subject.seed(accountId, 'reconcile');
+
+      // The work list is the whole database's; another file's account failing is not this file's failure.
+      await refusingAll(() => service(subject.service).reconcile()).catch(() => undefined);
+
+      expect(await subject.left(accountId)).toBe(0);
+      expect(await auditCount(subject.action, accountId)).toBe(1);
+    }, 60_000);
+  });
+});
