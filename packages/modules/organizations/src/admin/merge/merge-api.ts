@@ -1,4 +1,5 @@
 import type {
+  CustomerGroupListResponse,
   OrganizationMergeFieldCode,
   OrganizationMergePreview,
   OrganizationMergeView,
@@ -58,3 +59,19 @@ export const organizationMergesApi = {
     return res.data;
   },
 };
+
+/**
+ * The customer groups' names by id, for the review step's customer-group row
+ * (issue #2132). Read from `customer_accounts`' published admin API — the list
+ * the kit's `CustomerGroupPicker` reads, small and unpaged — and never from
+ * that module's code. Any failure (the module is off, the operator may not read
+ * groups, the request failed) answers an empty map, and the row shows the ids.
+ */
+export async function customerGroupNames(): Promise<ReadonlyMap<string, string>> {
+  try {
+    const res = await apiClient.get<CustomerGroupListResponse>('/api/v1/admin/customer-groups');
+    return new Map(res.data.map((group) => [group.id, group.name]));
+  } catch {
+    return new Map();
+  }
+}
