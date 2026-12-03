@@ -93,7 +93,7 @@ import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-car
 import { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { emitOrderStatusAfter } from './events/order-status-events.js';
 import { OrderPaymentStatusApplyService } from './services/order-payment-status-apply-port.js';
-import { OrderReadService, toOrderRecord } from './services/order-read-port.js';
+import { OrderReadService } from './services/order-read-port.js';
 import { PaidOrderReadService } from './services/paid-order-read-port.js';
 import { OrderReturnContextProvider } from './services/order-return-context.js';
 import { OrderExternalReferenceService } from './services/order-external-reference-service.js';
@@ -963,29 +963,29 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  /**
+   * Deprecated since 0.114.0 (`specs/186-aggregate-ports/` US11): its one
+   * method delegates to `orderCommandPort.place`, so a caller of either runs
+   * the same `order.place` Command, request parsing and record mapping — the
+   * deprecated call simply passes no `source` and no `extensions`. Kept until
+   * its last caller, `quick_order`'s one-click buy, has moved; removable whole
+   * from 0.115.0.
+   */
   ctx.di.providePort<OrderPlacementPort>(
     'orderPlacementPort',
     ctx
-      .asFunction((): OrderPlacementPort => ({
-        // `nextAction` is carried across explicitly. It is a virtual column, so
-        // `toOrderRecord` — which maps a *stored* order — does not and should
-        // not know about it; but it is the whole point of the reply to a
-        // placement, and publishing `OrderRecord` alone would have dropped the
-        // payment redirect from `quick_order`'s one-click response (feature
-        // 075, corrected in the `quick_order` cut).
-        placeOrder: async (customerContext, req, options) => {
-          const order = await requireExposed(
-            exposed.orderService,
-            'order placement',
-          ).placeOrder(customerContext, req, {
-            ...(options?.language ? { language: options.language } : {}),
-            // Issue #1308 — the request's scope language the basket is judged in.
-            ...(options?.languageTag ? { languageTag: options.languageTag } : {}),
-            ...(options?.workingBasketId ? { workingBasketId: options.workingBasketId } : {}),
-          });
-          return { ...toOrderRecord(order), nextAction: order.nextAction ?? null };
-        },
-      }))
+      .asFunction((): OrderPlacementPort => {
+        const commands = lazyPort<OrderCommandPort>(ctx, 'orderCommandPort');
+        return {
+          placeOrder: (customerContext, req, options) =>
+            commands.place(customerContext, req, {
+              ...(options?.language ? { language: options.language } : {}),
+              // Issue #1308 — the request's scope language the basket is judged in.
+              ...(options?.languageTag ? { languageTag: options.languageTag } : {}),
+              ...(options?.workingBasketId ? { workingBasketId: options.workingBasketId } : {}),
+            }),
+        };
+      })
       .singleton(),
   );
 
@@ -1030,7 +1030,8 @@ export function registerModule(ctx: ModuleContext): void {
    * `specs/186-aggregate-ports/` US4 (issue #1823, D-293) — the Order
    * aggregate's write port: the lifecycle status, the money axis an operator
    * sets, custom-field values, comments and external references, each the
-   * Command its admin route runs, with the ambient actor. The services are
+   * Command its admin route runs, and the placement the buyer checkout runs
+   * (US11), with the ambient actor. The services are
    * built in the plugin body, so they are resolved per call, and a call
    * before route registration answers 503.
    */
@@ -1044,7 +1045,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             transitions: () => requireExposed(exposed.orderTransitionService, 'order transitions'),
             graph: () => requireExposed(exposed.orderStatusGraphService, 'the order status graph'),
-            orders: () => requireExposed(exposed.orderService, 'order payment status'),
+            orders: () => requireExposed(exposed.orderService, 'order payment status and placement'),
             comments: () => requireExposed(exposed.orderCommentService, 'order comments'),
           }),
       )
