@@ -770,7 +770,7 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
 
 ## Phase 11 — Admin UI (PB): FR-001 – FR-005, FR-009, FR-009a, FR-021, FR-022
 
-- [ ] T044 [PB] Component tests first (`admin/test/modules/quote_requests/`), then
+- [x] T044 [PB] Component tests first (`admin/test/modules/quote_requests/`), then
   `QR/src/admin/pages/RfqCreatePage.tsx`:
   - a customer search through `branch-search` showing "branch — head office" (FR-003);
   - a payer select with the preset, which cannot be saved without a payer when there is no preset
@@ -780,11 +780,13 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
     offered: a branch assigned only to the PLN channel gets no EUR option (US2-6).
   - Builds against contract mocks (the Phase 2 Zod schemas); the dev-stack walk waits for PA's
     Phases 5 – 7 (candidates, branch search, create, change parties).
-  - **Open (block 4)**: built except the currency on each channel option (FR-021). The admin
-    channel reply (`GET /api/v1/admin/organizations/:id/sales-channels`,
-    `OrganizationSalesChannelOptionSchema`) carries no currency, and no other route the create
-    screen may read does; it needs `defaultCurrency` on that option (organizations module, PA).
-    The assigned-channels-only rule (US2-6) is built and tested.
+  - **Closed**: the currency on each channel option (FR-021) was open after block 4, because the
+    admin channel reply carried none. `OrganizationSalesChannelOptionSchema` now has an optional
+    `defaultCurrency`, filled by the organizations module on
+    `GET /api/v1/admin/organizations/:id/sales-channels` and `.../sales-channel-options`. The create
+    screen shows it in each option (`rfqCreate.channelOption`) and under the field for the chosen
+    channel (`rfqCreate.hint.salesChannelCurrency`). The assigned-channels-only rule (US2-6) is built
+    and tested.
 - [x] T045 [PB] `QR/src/admin/components/PartiesCard.tsx` on `RfqDetail.tsx`:
   - payer (address, "payer not set", fixed state, deleted), branch, and contact with its status;
   - shown once when payer equals branch;

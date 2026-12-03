@@ -894,13 +894,26 @@ export function RfqCreatePage(): ReactNode {
               <Combobox<string>
                 id="salesChannelId"
                 ariaLabel={t('rfqCreate.field.salesChannel')}
-                options={channelOptions.map((c) => ({ value: c.id, label: channelLabel(c, locale), description: c.code }))}
+                options={channelOptions.map((c) => ({
+                  value: c.id,
+                  label: channelLabel(c, locale),
+                  // 194 FR-021 — the currency the quote is priced in on this channel, beside it.
+                  description: c.defaultCurrency
+                    ? t('rfqCreate.channelOption', { code: c.code, currency: c.defaultCurrency })
+                    : c.code,
+                }))}
                 value={salesChannelId === '' ? null : salesChannelId}
                 onChange={(next): void => setSalesChannelId(next ?? '')}
                 placeholder={t('rfqCreate.placeholder.salesChannel')}
                 emptyMessage={t('rfqCreate.empty.salesChannels')}
               />
               <p className="text-xs text-muted-foreground">{t('rfqCreate.hint.salesChannel')}</p>
+              {/* 194 FR-021 — the currency the quote is priced in: the chosen channel's default one. */}
+              {currency !== null ? (
+                <p className="text-xs text-muted-foreground">
+                  {t('rfqCreate.hint.salesChannelCurrency', { currency })}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </CardContent>

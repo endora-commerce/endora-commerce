@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
@@ -76,19 +76,27 @@ const BUNDLE = passthroughBundle('core', [
   'rfqCreate.warnings.title',
   'rfqCreate.warnings.open',
 ]);
+// 194 FR-021 — the two sentences that carry the channel's currency, with their placeholders, so
+// the test reads the code they were given.
+Object.assign(BUNDLE['core']!, {
+  'rfqCreate.channelOption': '{code} · {currency}',
+  'rfqCreate.hint.salesChannelCurrency': 'Priced in {currency}',
+});
 
 const B2B = '00000000-0000-4000-8000-0000000000c1';
 const B2C = '00000000-0000-4000-8000-0000000000c2';
 const INACTIVE = '00000000-0000-4000-8000-0000000000c3';
 const OPTIONS = [
-  { id: B2B, code: 'b2b', name: { 'en-US': 'Wholesale' }, active: true, systemDefault: true },
-  { id: B2C, code: 'b2c', name: { 'en-US': 'Retail', 'pl-PL': 'Detal' }, active: true, systemDefault: false },
-  { id: INACTIVE, code: 'old', name: { 'en-US': 'Outlet' }, active: false, systemDefault: false },
+  { id: B2B, code: 'b2b', name: { 'en-US': 'Wholesale' }, active: true, systemDefault: true, defaultCurrency: 'EUR' },
+  { id: B2C, code: 'b2c', name: { 'en-US': 'Retail', 'pl-PL': 'Detal' }, active: true, systemDefault: false, defaultCurrency: 'PLN' },
+  { id: INACTIVE, code: 'old', name: { 'en-US': 'Outlet' }, active: false, systemDefault: false, defaultCurrency: 'USD' },
 ];
 let assigned: string[] | null = [B2C];
+let options: Array<Omit<(typeof OPTIONS)[number], 'defaultCurrency'> & { defaultCurrency?: string }> = OPTIONS;
 
 beforeEach(() => {
   assigned = [B2C];
+  options = OPTIONS;
   getSpy.mockReset();
   postSpy.mockReset();
   navigateSpy.mockReset();
@@ -101,7 +109,7 @@ beforeEach(() => {
     if (path === `/api/v1/admin/organizations/${ORGANIZATION_ID}/sales-channels`) {
       return assigned === null
         ? Promise.reject(new Error('forbidden'))
-        : Promise.resolve({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: assigned, options: OPTIONS } });
+        : Promise.resolve({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: assigned, options } });
     }
     return Promise.resolve({ data: [] });
   });
@@ -280,6 +288,33 @@ describe('RfqCreatePage — the sales channel', () => {
       expect(creates()).toHaveLength(0);
     },
   );
+
+  it('shows the currency each channel implies beside it, and the chosen channel\'s under the field (194 FR-021)', async () => {
+    assigned = [B2B, B2C];
+    openForCustomer();
+    await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue(''));
+    expect(screen.queryByText(/^Priced in/)).toBeNull();
+    await userEvent.click(screen.getByLabelText('rfqCreate.field.salesChannel'));
+    expect(await screen.findByRole('option', { name: /Wholesale.*b2b · EUR/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Retail.*b2c · PLN/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: /Wholesale/ }));
+    expect(await screen.findByText('Priced in EUR')).toBeInTheDocument();
+  });
+
+  it('shows the preselected only channel\'s currency, and only the code when an older backend sends none', async () => {
+    openForCustomer();
+    expect(await screen.findByText('Priced in PLN')).toBeInTheDocument();
+    cleanup();
+    options = OPTIONS.map(({ defaultCurrency: _currency, ...rest }) => rest);
+    assigned = [B2B, B2C];
+    openForCustomer();
+    await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue(''));
+    await userEvent.click(screen.getByLabelText('rfqCreate.field.salesChannel'));
+    const option = await screen.findByRole('option', { name: /Wholesale/ });
+    expect(option).toHaveTextContent(/b2b$/);
+    await userEvent.click(option);
+    expect(screen.queryByText(/^Priced in/)).toBeNull();
+  });
 
   it('names the channel in the admin language', async () => {
     renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', organizationId: ORGANIZATION_ID }, 'pl');
