@@ -1163,7 +1163,7 @@ export interface CartWritePort {
    * the batch alone, and the working basket is created only after steps (1) and
    * (2) pass and removed again when step (3) refuses a line, so a refused
    * request writes nothing. The returned cart is that working basket; its id is
-   * what `OrderPlacementPort.placeOrder`'s `workingBasketId` places from. It
+   * what `OrderCommandPort.place`'s `workingBasketId` places from. It
    * requires `onLineError: 'throw'`; with `'report'` the call is refused before
    * anything is read or written.
    *

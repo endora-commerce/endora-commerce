@@ -19,6 +19,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import type { SanctionedContractBreak } from '../../../scripts/ledgers/contract-surface-breaks.js';
 import {
+  closedSets,
   compareContractSurface,
   compareVersions,
   materialiseContractBase,
@@ -566,9 +567,32 @@ describe('contract-surface comparison — extensible closed sets (ruling D-302)'
     expect(result.extended).toEqual(['port:statusPort#kinds']);
   });
 
-  it('never relaxes a parameter: a member removed from a set a consumer supplies is still a break', { timeout: TIMEOUT }, () => {
+  // Widening the base can only make a parameter check stricter, so this case cannot observe
+  // whether the parameter assertion is flagged relaxable; it holds the outcome instead.
+  it('judges a parameter strictly: a member removed from a set a consumer supplies is still a break', { timeout: TIMEOUT }, () => {
     const result = verdict(both(statuses({ marker: MARK }), statuses({ marker: MARK, status: "'b' | 'c'" })));
     expect(kinds(result)).toEqual(['contract-changed-without-deprecation port:statusPort#set']);
+  });
+
+  it('keys a closed set by its file and alias, so two files exporting one alias name stay apart', () => {
+    const other = 'packages/contracts/src/other-statuses.ts';
+    const { sets } = closedSets(tree('/contract-surface-fixture/base', {
+      [STATUSES]: statuses(),
+      [other]: `${MARK}\nexport type Status = 'q' | 'r';\n`,
+    }));
+    expect(sets.get(`${STATUSES}#Status`)?.members).toEqual(['a', 'b']);
+    expect(sets.get(`${STATUSES}#Status`)?.handling).toBeNull();
+    expect(sets.get(`${other}#Status`)?.members).toEqual(['q', 'r']);
+    expect(sets.get(`${other}#Status`)?.handling).toBe('treat it as draft');
+  });
+
+  it('refuses a marker on a z.infer of a z.enum that is not exported', { timeout: TIMEOUT }, () => {
+    const privateEnum = statuses({ marker: MARK }).replace('export const kindSchema', 'const kindSchema');
+    const result = verdict(both(statuses(), privateEnum));
+    expect(kinds(result)).toContain(
+      kinds(result).find((finding) => finding.startsWith('extensible-marker-unparseable')),
+    );
+    expect(result.findings.filter((finding) => finding.kind === 'extensible-marker-unparseable')).toHaveLength(1);
   });
 
   it('refuses a marker outside the grammar, or on something that is not a closed set', { timeout: TIMEOUT }, () => {

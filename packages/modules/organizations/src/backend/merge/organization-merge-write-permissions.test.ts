@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ORGANIZATION_MERGE_FIELD_CODES, type RecordMergePreview } from '@endora-commerce/contracts';
 import type { CommandActor } from '@endora-commerce/platform/commands';
 import type { FieldWritePermissionReader } from '@endora-commerce/platform/kernel';
-import { mergedSurvivorFields, type MergeableOrganization } from './organization-merge-rules.js';
+import { emailUnionChanges, mergedSurvivorFields, type MergeableOrganization } from './organization-merge-rules.js';
 import { MERGE_FIELD_SET_KEYS, withWritableFields } from './organization-merge-write-permissions.js';
 
 /**
@@ -120,5 +120,52 @@ describe('withWritableFields (193 T107)', () => {
   it('marks a code it does not know writable: the start is still the control', async () => {
     const answer = await withWritableFields(preview(['somethingNew']), reader(['somethingNew']), admin);
     expect(answer.fields[0]!.writable).toBe(true);
+  });
+});
+
+describe('the order-confirmation e-mail union (#2169)', () => {
+  it('changes the survivor’s list only when the duplicate adds an address it lacks, as the start computes it', () => {
+    const cases: [readonly string[], readonly string[], boolean][] = [
+      [['a@x.test'], ['b@x.test'], true],
+      [[], ['b@x.test'], true],
+      [['a@x.test'], [], false],
+      [['a@x.test'], ['A@X.test '], false],
+      [[], [], false],
+    ];
+    for (const [own, other, expected] of cases) {
+      const survivor = org(S, { orderConfirmationEmails: [...own] });
+      const loser = org(L, { orderConfirmationEmails: [...other] });
+      expect(emailUnionChanges(survivor, loser), `${own.join()} + ${other.join()}`).toBe(expected);
+      expect(mergedSurvivorFields(survivor, loser, {}).changed.includes('orderConfirmationEmails')).toBe(expected);
+    }
+  });
+
+  it('reports the union not writable, naming the permission, when it changes a key the admin may not change', async () => {
+    const asked: string[][] = [];
+    const answer = await withWritableFields(preview(['name']), reader(['orderConfirmationEmails'], asked), admin, { emailUnionChanges: true });
+    expect(answer.orderConfirmationEmails).toEqual({ writable: false, permission: 'acme:guard' });
+    expect(answer.fields[0]!.writable).toBe(true);
+    // One question, the union's key beside the offered fields'.
+    expect(asked).toEqual([['name', 'orderConfirmationEmails']]);
+  });
+
+  it('reports it writable, with no permission, when the admin may change it', async () => {
+    const answer = await withWritableFields(preview([]), reader([]), admin, { emailUnionChanges: true });
+    expect(answer.orderConfirmationEmails).toEqual({ writable: true });
+  });
+
+  it('sends nothing about the union when it leaves the survivor’s list as it was, and does not ask about it', async () => {
+    const asked: string[][] = [];
+    const answer = await withWritableFields(preview(['name']), reader(['orderConfirmationEmails'], asked), admin, { emailUnionChanges: false });
+    expect(answer).not.toHaveProperty('orderConfirmationEmails');
+    expect(asked).toEqual([['name']]);
+    expect(await withWritableFields(preview(['name']), reader(['orderConfirmationEmails']), admin)).not.toHaveProperty('orderConfirmationEmails');
+  });
+
+  it('sends nothing about the union, unjudged, with no reader or no actor', async () => {
+    expect(await withWritableFields(preview([]), undefined, admin, { emailUnionChanges: true })).not.toHaveProperty('orderConfirmationEmails');
+    expect(await withWritableFields(preview([]), reader(['orderConfirmationEmails']), undefined, { emailUnionChanges: true })).not.toHaveProperty(
+      'orderConfirmationEmails',
+    );
   });
 });

@@ -459,7 +459,7 @@
   "merge.flow.union.label": "E-maile potwierdzeń zamówień (połączone)",
   "merge.flow.union.hint": "Organizacja, która zostaje, zawsze dostaje obie listy odbiorców.",
   "merge.flow.union.fixRecipients": "Popraw listę odbiorców na stronie tej organizacji, a potem rozpocznij scalanie ponownie.",
-  "merge.flow.union.needsPermission": "To scalenie dodaje odbiorców, których nie możesz zmienić. Może je rozpocząć administrator z uprawnieniem {permission}.",
+  "merge.flow.union.needsPermission": "To scalenie dodaje odbiorców, których nie możesz zmienić, więc scalenie rozpoczęte przez Ciebie zostanie odrzucone. Może je rozpocząć administrator z uprawnieniem {permission}.",
   "merge.flow.union.notHere": "Na tym ekranie nie zmienisz połączonych e-maili: scalanie będzie odrzucane, dopóki nie zostaną poprawione.",
   "merge.flow.refused.title": "Tych organizacji nie można scalić",
   "merge.flow.incomplete.title": "Scalanie nie jest jeszcze dostępne",

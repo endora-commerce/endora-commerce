@@ -633,16 +633,16 @@ tamtego modułu). Wypełniane jest tylko puste pole zamówienia i tylko raz.
   tak zostaje złożone lub powiązane.
 
 Przy zamówieniu złożonym w imieniu klienta wpis audytu `order.place_on_behalf` wymienia przeniesione
-klucze jako `carriedCustomFieldKeys`. Zamówienie złożone przez samego klienta, jak dotąd, nie tworzy
-wpisu audytu. Przeniesione wartości są w zamówieniu od początku, więc odczytują je subskrybenci
+klucze jako `carriedCustomFieldKeys`; tak samo wpis `order.place` zamówienia złożonego przez samego
+klienta. Przeniesione wartości są w zamówieniu od początku, więc odczytują je subskrybenci
 `order.created.v1`.
 
 **Co zawiera dziennik audytu.** Dziennik audytu platformy czyta każdy, kto ma `audit_log:read`, bez
 względu na to, które organizacje widzi, dlatego wpisy zamówienia zawierają nazwy i strukturę, nigdy
 jego wartości. Zmiana pól niestandardowych (`order.custom_fields.update`) i przeniesienie z szansy
 sprzedażowej (`order.custom_fields.carry`) wymieniają zmienione klucze jako `changedCustomFields`,
-bez ich wartości. Ani `order.place_on_behalf`, ani `order.place_via_api_key` nie zapisują sumy
-zamówienia, waluty, organizacji ani klienta. Wartości przechowuje samo zamówienie.
+bez ich wartości. Żaden z wpisów `order.place`, `order.place_on_behalf` i `order.place_via_api_key`
+nie zapisuje sumy zamówienia, waluty, organizacji ani klienta. Wartości przechowuje samo zamówienie.
 
 ### Notatka systemowa
 
@@ -1067,7 +1067,7 @@ Wpis przeżywa swojego autora: odinstalowanie modułu, który go zapisał, zosta
 jako historię. Migracja `20261110T143322_orders_order_external_references.ts` tworzy pustą tabelę
 (`order_external_references`, unikalną dla pary zamówienie i system).
 
-## Zapisy po stronie serwera
+## Zapisy po stronie serwera {#server-side-writes}
 
 Inny moduł, moduł nakładkowy lub worker integracji (ERP, system magazynowy, łącznik płatności lub
 przewoźnika) zmienia zamówienie przez **`orderCommandPort`**, port zapisu agregatu zamówienia,
@@ -1083,6 +1083,7 @@ modułu wywołującego.
 | `setCustomFieldValues(id, merge, options?)` | `order.custom_fields.update` | `PATCH /api/v1/admin/orders/:id/custom-fields` |
 | `addComment(id, { body, isCustomerVisible, notifyCustomer }, options?)` | `order.comment.add` | `POST /api/v1/admin/orders/:id/comments` |
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (zob. *Numery z systemów zewnętrznych*) |
+| `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` dla administratora, niżej) | `POST /api/v1/orders`, kasa kupującego |
 
 **Jedna ścieżka zapisu.** Każda metoda uruchamia tę samą komendę co punkt końcowy panelu, więc oba
 nie mogą zapisać inaczej: jeden wpis audytu o tym samym stanie, te same działania następcze i te
@@ -1097,6 +1098,41 @@ sprawdzane z tymi samymi limitami, a odmowy to błędy punktów końcowych z ich
 `409 ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED`, `409 ORDER_COMMENTS_CLOSED`).
 `setExternalReference` zachowuje `400 VALIDATION_FAILED`, którym zawsze odpowiadał na błędną
 wartość.
+
+**Składanie zamówienia za klienta.** `place({ customerAccountId, organizationId }, request, options?)`
+składa zamówienie z koszyka tego klienta — jego aktywnego koszyka w kanale zamówienia albo koszyka
+roboczego wskazanego w `options.workingBasketId` — dokładnie tak jak kasa kupującego: jedna
+transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji, wierszem
+płatności i fakturą proforma, te same zaczepy komendy `order.place`, a potem `order.created.v1`
+i e-mail z potwierdzeniem. `request` to treść żądania kasy. `request.salesChannelId` to kanał, który
+już ustaliłeś dla klienta; bez niego zamówienie trafia do domyślnego kanału systemu. Zwracany rekord
+zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
+
+- **Płatnik.** Wskaż go w `request.payerOrganizationId`, a jako `billingAddressId` podaj jeden
+  z adresów rozliczeniowych płatnika. Sprawdzają go reguły modułu `related_payers` w trakcie
+  składania zamówienia, dokładnie jak w kasie, i nigdy nie są pomijane: płatnik, z którego kupujący
+  nie może skorzystać, jest odrzucany z `422 RELATED_PAYER_NOT_USABLE` (adres, który nie należy do
+  płatnika, z `403 ADDRESS_NOT_OWNED`), a przy wyłączonym `related_payers` żądanie wskazujące
+  płatnika jest odrzucane z `503 MODULE_DISABLED`. Płatnik razem z nadpisaniem nazwy firmy lub NIP
+  do faktury jest odrzucany z `422 VALIDATION_FAILED`. W żadnym z tych przypadków nic nie zostaje
+  zapisane.
+- **Wpis audytu i `origin`** zależą od tego, kto działa, nigdy od tej metody ani Twojego `source`.
+  Wpis zawiera aktora z otoczenia i Twój `source` obok. Gdy kontekst klienta wskazuje administratora
+  w `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
+  (`origin` równe `on_behalf`). W przeciwnym razie wpis to `order.place`: `origin` równe
+  `storefront`, gdy wywołujesz w imieniu własnego aktora `customer` kupującego, i `integration` przy
+  każdym innym — aktorze `system` workera (`withSystemScope`) albo zadaniu zleconym przez
+  administratora (`withSystemScopeActingFor`), które nie wskazuje wcielonego administratora.
+- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — błędny `source` albo
+  żądanie spoza schematu kasy (`422 VALIDATION_FAILED`) albo samo składanie zamówienia — koszyk
+  roboczy wskazany w `options.workingBasketId` zostaje usunięty.
+- **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
+  kod ręczy, że konto klienta należy do tej organizacji i może w jej imieniu zamawiać.
+- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag`
+  i `workingBasketId` obok opcji opisanych niżej.
+
+`orderPlacementPort.placeOrder` jest przestarzałe od 0.114.0 i wywołuje `place`; przejdź na
+`orderCommandPort.place(ctx, request, options)` (zob. uwagi o aktualizacji do 0.114.0).
 
 **Zmiana statusu zwraca wynik zamiast zgłaszać błąd.** `applyStatus` zwraca
 `{ applied: true, from, to }` albo `{ applied: false, reason, from, detail }`, gdzie `reason` to
@@ -1127,12 +1163,12 @@ własną transakcję, a otwarta wewnątrz Twojej zatwierdziłaby się niezależn
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane. `payment` i
   `shipment` nazywają też aktora w zdarzeniach zmiany statusu.
 - `expectedVersion` — ignorowane: zamówienie nie ma wersji.
-- `extensions` — dane dla zaczepów komend. Żadna akcja zamówienia nie jest jeszcze zadeklarowana
-  jako obsługująca zaczepy, więc każdy klucz jest odrzucany z `422 COMMAND_EXTENSION_UNCLAIMED`,
-  zanim cokolwiek zostanie zapisane.
+- `extensions` — dane dla zaczepów komend. Zaczepy obsługuje tylko składanie zamówienia (zob.
+  *Akcja z zaczepami `order.place`*): w `place` klucz, który przejmuje obecny moduł zaczepu, trafia
+  do jego zaczepów, a każdy inny klucz — i każdy klucz w pozostałych metodach — jest odrzucany
+  z `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek zostanie zapisane.
 
-**Celowo niedostępne:** złożenie zamówienia (zostanie dodane, gdy składanie zamówienia będzie
-komendą), ponowne zamówienie (buduje koszyk), skopiowanie do zapytania ofertowego
+**Celowo niedostępne:** ponowne zamówienie (buduje koszyk), skopiowanie do zapytania ofertowego
 (`quoteRequestCommandPort`), zbiorcza zmiana statusu (wywołaj `applyStatus` dla każdego
 zamówienia), konfiguracja statusów i przejść oraz własne anulowanie przez kupującego.
 
@@ -1142,6 +1178,84 @@ w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPayme
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
 
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
+
+## Akcja z zaczepami `order.place` {#order-place-hookable-action}
+
+Złożenie zamówienia jest jedną komendą bez względu na to, którędy przychodzi, a inny moduł — moduł
+nakładki, konektor ERP — może wziąć w nim udział przez zaczep komendy zarejestrowany na
+**`ORDER_HOOKABLE_ACTIONS.place`** z `@endora-commerce/contracts`, z `orders` wśród `dependencies`
+modułu zaczepu:
+
+```ts
+import { ORDER_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
+
+ctx.commandHooks([
+  {
+    id: 'credit-check',
+    on: ORDER_HOOKABLE_ACTIONS.place,
+    phase: 'beforeCommit',
+    handler: async (hook) => {
+      // hook.data: { origin, orderId, organizationId, salesChannelId, currency, appliedPromotions }
+    },
+  },
+]);
+```
+
+**Jedna akcja z zaczepami, trzy akcje audytu.** Złożenie zamówienia zapisuje wpis ścieżki, którą
+przyszło, a każda ścieżka działa jako akcja z zaczepami `order.place`; pole `origin` w danych zaczepu
+mówi, która to była ścieżka. O wartości `origin` decyduje **to, kto działa**, nigdy punkt wejścia ani
+`source` podany przez wywołującego — najpierw klucz API, którym złożono zamówienie, potem
+administrator wcielony w kupującego, potem aktor żądania lub zadania:
+
+| Kto działa | `origin` | Akcja audytu |
+| --- | --- | --- |
+| Integracja z kluczem API — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
+| Administrator w imieniu klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
+| Kupujący we własnym imieniu — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
+| Każdy inny — aktor `system` (worker, wywołanie innego modułu przez `orderCommandPort`) albo zadanie kończące pracę zleconą przez administratora, bez wcielania się | `integration` | `order.place` |
+
+Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system albo administrator, dla
+którego działa zadanie, nigdy klient.
+
+Zamówienie złożone przez `orderCommandPort.place` (zob. *Zapisy po stronie serwera*) przychodzi
+jako `on_behalf` / `order.place_on_behalf`, gdy jego kontekst klienta wskazuje administratora; w
+przeciwnym razie jako `storefront` / `order.place` w imieniu własnego aktora kupującego, a jako
+`integration` / `order.place` z workera albo od każdego innego wywołującego, gdy nie działa żaden
+kupujący.
+
+Mogą dojść kolejne wartości `origin`. Zaczep nie może zakładać, że ta lista jest pełna: wartość,
+której nie zna, traktuje jak `integration` — zamówienie złożone przez kod platformy. Typ ma znacznik
+`@extensible unknown values: treat it as integration.`, więc nowa wartość jest dodaniem, a nie
+zmianą łamiącą kontrakt (`specs/conventions/contract-surface.md`, orzeczenie D-302).
+
+**`beforeCommit` działa w transakcji składania zamówienia, na końcu.** Do tej chwili zapisane są już
+zamówienie i jego pozycje, alokacja stanów, rezerwacja kredytu, wiersze wykorzystania promocji,
+wiersz płatności, faktura proforma i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
+(dowolny `HttpError`), odrzuca złożenie zamówienia: wszystko zostaje wycofane, łącznie z wierszami
+wykorzystania promocji, kupujący dostaje status, kod i szczegóły zaczepu, a koszyk zostaje taki, jaki
+był (koszyk roboczy tworzenia w panelu albo przyjęcia przez API jest usuwany, jak przy każdym
+odrzuconym zamówieniu). Dane, trzymane w pamięci i nigdy nie zapisywane:
+
+| Pole | |
+| --- | --- |
+| `origin` | `storefront`, `on_behalf`, `api_key` albo `integration` |
+| `orderId` | Identyfikator nowego zamówienia |
+| `organizationId` | Organizacja, dla której złożono zamówienie |
+| `salesChannelId` | Kanał, w którym złożono zamówienie |
+| `currency` | Kod ISO-4217 waluty zamówienia |
+| `appliedPromotions` | `{ promotionId, couponId }[]` w kolejności zastosowania; `couponId` to `null` dla promocji automatycznej |
+
+**`afterCommit` jest dostarczany przez transakcyjną skrzynkę nadawczą (outbox)**, po zatwierdzeniu
+zamówienia, w kontekście przypiętym do organizacji zamówienia. Wiersz zawiera tylko identyfikatory i
+kody — bez kwot i bez niczego o kupującym: `origin`, `orderId`, `organizationId`, `salesChannelId`,
+`promotionIds` i `couponIds`. Obie tablice są wyrównane indeksami: mają równą długość, są w
+kolejności zastosowania, a `couponIds[i]` to kupon, który zastosował `promotionIds[i]` (`null` dla
+promocji automatycznej). Obsługa, która potrzebuje więcej, odczytuje zamówienie przez
+`orderReadPort`.
+
+To, co następuje po zatwierdzeniu, się nie zmienia i działa bez względu na to, czy zarejestrowano
+zaczep: `order.created.v1` i po jednym `promotion.used.v1` na każdą zastosowaną promocję są emitowane
+po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę możliwości).
 
 ## Punkty rozszerzenia
 

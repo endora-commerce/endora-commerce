@@ -8,6 +8,13 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import {
+  SEED_ADDRESS_BILLING_ID,
+  SEED_ADDRESS_DELIVERY_ID,
+  SEED_DELIVERY_METHOD_ID,
+  SEED_PAYMENT_METHOD_ID,
+  seedCartForStubCustomer,
+} from '../../helpers/seed-commerce.js';
 
 /**
  * `specs/186-aggregate-ports/` R-4, R-18.2 — the trust boundary of an order
@@ -19,7 +26,9 @@ import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actor
  * by server-side callers of `orderCommandPort` and by nothing an HTTP request
  * carries. This holds it for the routes that write a status, a payment status
  * or a comment entry — the admin status, bulk status, payment-status and
- * comment routes, and the buyer's comment and cancel routes: each is sent a
+ * comment routes, the buyer's comment and cancel routes, and the buyer's
+ * checkout (`order.place`, which `orderCommandPort.place` also runs since
+ * US11): each is sent a
  * `source` in the body, the query string and request headers, plus a spoofed
  * extension, and the entry it records carries none. The route schemas strip
  * unknown body keys rather than refusing them, so the assertion is on the
@@ -128,5 +137,25 @@ describe('order entries’ source cannot come from HTTP input (#1823)', () => {
 
     expect(await recordedSources(order.id, 'order.comment.add')).toEqual([null]);
     expect(await recordedSources(order.id, 'order.status_transition')).toEqual([null]);
+  });
+
+  it('POST /api/v1/orders (the checkout) records no source', async () => {
+    await seedCartForStubCustomer(h.em());
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/orders?source=payment',
+      cookies: CUSTOMER,
+      headers: { source: 'payment', 'x-source': 'payment', 'x-command-source': 'payment' },
+      payload: {
+        deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+        billingAddressId: SEED_ADDRESS_BILLING_ID,
+        deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+        paymentMethodId: SEED_PAYMENT_METHOD_ID,
+        ...SPOOF,
+        extensions: { attacker: SPOOF },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(await recordedSources((res.json() as { data: { id: string } }).data.id, 'order.place')).toEqual([null]);
   });
 });

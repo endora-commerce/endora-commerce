@@ -208,13 +208,13 @@ the exit-2 rules, the `--since` / `release-changeset` placement) and `backend/te
 
 **May ship in a later release than Phase 6, as an additive method.**
 
-US11 (T097–T101) continues in issue #1887.
+US11 (T097–T101): T099 landed with #1887 (endora-commerce/endora-commerce#2165), the rest with #2166.
 
-- [ ] T097 [US11] Add `place` and `OrderPlaceOptions` to `OrderCommandPort` in `packages/contracts/src/orders.ts`
-- [ ] T098 [P] [US11] (after #1866) Failing integration tests: payer allowed (billed to payer, record carries `payer`), payer refused (related-payer refusal, nothing written), `related_payers` off, stock and credit effects identical to checkout, one audit entry, in `backend/test/integration/orders/order-command-port.place.test.ts`
-- [ ] T099 [US11] (after #1866) Wrap placement in a Command `order.place` in `packages/modules/orders/src/backend/services/order-service.ts` (`order.place_on_behalf` stays the action when an administrator places for a customer; its post-commit `auditLog.record` moves inside), with the admin create route and the buyer checkout running it
-- [ ] T100 [US11] (after #1866) Implement `place` on the port; `@deprecated` on `OrderPlacementPort` in the same change; move `quick_order` to the new method
-- [ ] T101 [US11] Docs; changesets
+- [x] T097 [US11] Add `place` and `OrderPlaceOptions` to `OrderCommandPort` in `packages/contracts/src/orders.ts` — `OrderPlaceOptions extends AggregateCommandOptions` with `language`, `languageTag`, `workingBasketId`; the payer stays `request.payerOrganizationId` (contract § `place`); `@deprecated since 0.114.0` on `OrderPlacementPort.placeOrder`; type test `packages/contracts/src/orders.command-port.place.test.ts`
+- [x] T098 [P] [US11] (after #1866) Failing integration tests: payer allowed (billed to payer, record carries `payer`), payer refused (related-payer refusal, nothing written), `related_payers` off, stock and credit effects identical to checkout, one audit entry, in `backend/test/integration/orders/order-command-port.place.test.ts` — parity with `POST /api/v1/orders` (`expectPortParity`, a credit-paid order billed to a payer), `source` beside the `system` actor, `on_behalf`, a billing override with a payer, a malformed `source` and an unclaimed extension refused with nothing written, the deprecated port delegating, `orders` unavailable; the checkout added to `order-command-port.source-boundary.test.ts`
+- [x] T099 [US11] (after #1866) Wrap placement in a Command `order.place` in `packages/modules/orders/src/backend/services/order-service.ts` (`order.place_on_behalf` stays the action when an administrator places for a customer; its post-commit `auditLog.record` moves inside), with the admin create route and the buyer checkout running it — done by #1887 (branch feat/1887-order-place-command)
+- [x] T100 [US11] (after #1866) Implement `place` on the port; `@deprecated` on `OrderPlacementPort` in the same change; move `quick_order` to the new method — `OrderCommandService.place` parses with `placeOrderRequestSchema` and runs `OrderService.placeOrder` with the caller's options added to its `order.place` Command (`withCallerOptions`); `orderPlacementPort` delegates to it. **`quick_order`'s one-click moved to `orderCommandPort.place`** once #2148 landed (`OrderPlacer = Pick<OrderCommandPort, 'place'>`), so no in-repo module calls the deprecated port. Five backend test files still do; they move before 0.115.0 (follow-up issue)
+- [x] T101 [US11] Docs; changesets — *Server-side writes* in the orders page, EN and PL (re-pinned, explicit `{#server-side-writes}`); `upgrading-an-instance/0.114.0.md` § `{#after-0-114-0-order-placement-port-deprecated}`, EN and PL; `.changeset/186-us11-contracts-order-command-port-place.md`, `186-us11-orders-order-command-port-place.md`
 
 ---
 

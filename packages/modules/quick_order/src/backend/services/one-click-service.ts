@@ -3,7 +3,7 @@ import {
   isOrderMinimumEligibleType,
   type CartWritePort,
   type CatalogProductReadPort,
-  type OrderPlacementPort,
+  type OrderCommandPort,
   type OrganizationPermissionPort,
   type OrganizationPermissionSubject,
   type PlacedOrderRecord,
@@ -37,7 +37,7 @@ export interface OneClickPlaceInput {
  * FR-030); no parallel ordering path (FR-031).
  *
  * Both collaborators are `@endora-commerce/contracts` ports since feature 075's Phase C —
- * `cartWritePort` and `orderPlacementPort`. The lazy `() => OrderService | null`
+ * `cartWritePort` and `orderCommandPort`. The lazy `() => OrderService | null`
  * accessor is gone with them: the port's gate answers 503 `MODULE_DISABLED`
  * when `orders` is not present, which is the same refusal the `null` branch
  * spelled by hand, except that a `null` accessor was indistinguishable from a
@@ -55,11 +55,18 @@ export interface OneClickPlaceInput {
  * then the setting is read platform-wide (D-41 case c) and the order records no
  * channel rather than an invented one.
  */
+/**
+ * The one method of `orderCommandPort` the one-click buy places through
+ * (`specs/186-aggregate-ports/` US11). It replaced the deprecated
+ * `OrderPlacementPort.placeOrder`, with the same arguments.
+ */
+export type OrderPlacer = Pick<OrderCommandPort, 'place'>;
+
 export class OneClickService {
   constructor(
     private readonly preferenceService: DefaultPreferenceService,
     private readonly cartWrite: CartWritePort,
-    private readonly orderPlacement: OrderPlacementPort,
+    private readonly orderPlacement: OrderPlacer,
     private readonly resolveOneClickEnabled: (salesChannelId: string | null) => Promise<boolean>,
     /**
      * Feature 155 (FR-010, R12.3) — where the default quantity comes from: the
@@ -204,7 +211,7 @@ export class OneClickService {
       },
     );
 
-    return this.orderPlacement.placeOrder(
+    return this.orderPlacement.place(
       customerCtx,
       {
         deliveryAddressId: defaults.shippingAddressId!,

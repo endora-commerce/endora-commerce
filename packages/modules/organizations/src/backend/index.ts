@@ -137,6 +137,7 @@ import {
   type ModuleTranslate,
 } from './services/organization-role-service.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
+import { personalOrganizationProvisionApi } from './services/personal-organization-provision-api.js';
 import { ViesClient } from './integrations/vies-client.js';
 import { MinisterstwoFinansowClient } from './integrations/ministerstwo-finansow-client.js';
 import { GusBirClient } from './integrations/gus-bir-client.js';
@@ -1281,16 +1282,9 @@ export function registerModule(ctx: ModuleContext): void {
             // the provisioning transaction.
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
           );
-          return {
-            // Read on the caller's `em`: the Organization and its roles exist
-            // only inside the caller's still-open transaction (research R-34).
-            // `specs/193-admin-form-extensions/` D-300.31 — as the caller's child
-            // Command, so its lineage and its transaction are the caller's.
-            provisionFor: async ({ em, run }, input) => {
-              const org = await run(service.provisionCommand(input, { child: true }));
-              return { id: org.id, administratorRoleId: await predefinedRoleIdOn(em, org.id, 'administrator') };
-            },
-          };
+          // The provisioning and (issue #2146) the single-owner rule, both on
+          // the caller's `em`.
+          return personalOrganizationProvisionApi(service);
         },
       )
       .singleton(),
