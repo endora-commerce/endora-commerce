@@ -1443,11 +1443,14 @@ export const ModuleManifestSchema = z.object({
   /**
    * The actions this module may run as a buyer's own storefront write
    * (`specs/193-admin-form-extensions/` D-300.10, issue #2027): a Command of
-   * one of them may set `buyerSelfService: true`, which the platform's
-   * field-rule check skips under a `system` or `customer` actor with no acting
-   * admin, and every child Command it runs inherits. The Command Bus refuses
-   * the flag on any action no composed module lists here, so a worker, an
-   * import or a callback cannot opt out of field rules by setting it.
+   * one of them may claim `buyerSelfService`, which the platform's field-rule
+   * check skips under a `system` or `customer` actor with no acting admin, and
+   * every child Command it runs inherits. The Command Bus refuses the claim on
+   * any action no composed module lists here, so a worker, an import or a
+   * callback cannot opt out of field rules by setting it. The claim is the
+   * grant the kernel mints per listed action for this module only, from
+   * `ctx.buyerSelfServiceGrant(action)` (`specs/189-command-middleware/`
+   * D-296.14): another module cannot claim this module's action.
    *
    * {@link defineModuleManifest} refuses one action listed twice; two modules
    * listing one action is the composer's refusal. Absent means none.

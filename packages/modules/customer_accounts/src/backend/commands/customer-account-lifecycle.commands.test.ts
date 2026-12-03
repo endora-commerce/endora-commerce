@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import { sealedBuyerSelfServiceGrants, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
@@ -111,16 +111,29 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
   };
   // `specs/193-admin-form-extensions/` D-300.10 — the bus admits `buyerSelfService`
   // only on an action a manifest lists; the module's own list by default.
+  const declared = (options.buyerSelfServiceActions ?? manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action }));
   const hooks = sealedCommandHookRegistry({
     hookableActions: [],
     moduleDependencies: {},
     hooks: [],
-    buyerSelfServiceActions: (options.buyerSelfServiceActions ?? manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
+    buyerSelfServiceActions: declared,
   });
-  const commandBus = new CommandBus({ em } as never, audit as never, events as never, { hooks });
+  // `specs/189-command-middleware/` D-296.14 — the bus binds the claim against
+  // the composition's grants; the port holds the grants its `registerModule`
+  // received. A harness whose composition lists other actions mints the port's
+  // grants elsewhere, as a module composed against another manifest set would.
+  const composition = sealedBuyerSelfServiceGrants(declared);
+  const owned = options.buyerSelfServiceActions === undefined
+    ? composition
+    : sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
+  const commandBus = new CommandBus({ em } as never, audit as never, events as never, { hooks, buyerSelfServiceGrants: composition.registry });
   const provisioned: Array<{ em: unknown; customerAccountId: string; ran: boolean }> = [];
   const port = new CustomerAccountCommandService({
     commandBus,
+    buyerSelfServiceGrants: {
+      create: owned.grantOf('customer_account.create'),
+      registerStandalone: owned.grantOf('customer_account.register_standalone'),
+    },
     emFactory: () => em as never,
     twoFactorEnrolments: async () => new Set<string>(),
     roles: {

@@ -467,7 +467,12 @@ Co kontrola robi z zapisem:
 | administrator | egzekwowane | sprawdzane względem uprawnień administratora, dla pól zmienianych przez zapis |
 | powiązany klucz API | egzekwowane | odrzucane (`reason: api-key-scopes-unresolved`): zakresy klucza nie docierają jeszcze do polecenia |
 | system (worker, import, wywołanie zwrotne integracji) | egzekwowane | niesprawdzane |
-| kupujący działający we własnym imieniu albo polecenie storefrontu deklarujące `buyerSelfService: true` | **pomijane** | **pomijane** |
+| kupujący działający we własnym imieniu albo polecenie storefrontu deklarujące `buyerSelfService` swoim uprawnieniem | **pomijane** | **pomijane** |
+
+Od 0.114.0 deklaracja nie jest flagą. Jest uprawnieniem, które jądro wydaje dla akcji wymienionej w
+`buyerSelfServiceActions` manifestu modułu, a moduł pobiera je przez `ctx.buyerSelfServiceGrant(action)`.
+Szyna poleceń odrzuca każdą inną deklarację, w tym samo `true`, z
+`500 COMMAND_BUYER_SELF_SERVICE_UNBOUND` ([Szyna poleceń](./command-bus.md#command-middleware)).
 
 Naruszenie odrzuca polecenie kodem `422 FIELD_RULE_VIOLATION` — albo `403 FIELD_WRITE_FORBIDDEN`,
 który ma pierwszeństwo, gdy zachodzą oba — z `details: [{ path, code, params, message }]`, po

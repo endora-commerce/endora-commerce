@@ -455,7 +455,13 @@ What the check does with a write:
 | an admin | held | checked against the admin's permissions, for the fields the write changes |
 | a bound API key | held | refused (`reason: api-key-scopes-unresolved`): a key's scopes do not reach a Command yet |
 | the system (a worker, an import, an integration callback) | held | not checked |
-| a buyer acting for themselves, or a storefront Command that declares `buyerSelfService: true` | **skipped** | **skipped** |
+| a buyer acting for themselves, or a storefront Command that claims `buyerSelfService` with its grant | **skipped** | **skipped** |
+
+Since 0.114.0 the claim is not a flag. It is the grant the kernel mints for an action the module's
+manifest lists in `buyerSelfServiceActions`, which the module asks for with
+`ctx.buyerSelfServiceGrant(action)`. The Command Bus refuses any other claim, a bare `true` included,
+with `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`
+([Command Bus](./command-bus.md#command-middleware)).
 
 A violation refuses the Command with `422 FIELD_RULE_VIOLATION` — or `403 FIELD_WRITE_FORBIDDEN`,
 which wins when both apply — and `details: [{ path, code, params, message }]`, one entry per field,

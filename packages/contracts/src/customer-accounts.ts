@@ -381,8 +381,9 @@ export interface CustomerAccountCreateInput {
   /**
    * `specs/193-admin-form-extensions/` D-300.10 — this create is a buyer's
    * own storefront write: the invitation acceptance, which runs anonymously.
-   * The owner puts it on the `customer_account.create` Command it runs
-   * (`Command.buyerSelfService`), so a deployment's tightened field rule does
+   * The owner puts its own grant on the `customer_account.create` Command it
+   * runs (`Command.buyerSelfService`, `specs/189-command-middleware/`
+   * D-296.14), so a deployment's tightened field rule does
    * not refuse the invitee (D-300.3). Ignored under an operator or an API key,
    * as the flag is. Never set it on an operator path.
    *
@@ -1282,8 +1283,10 @@ export interface CustomerAccountCommandPort {
    *
    * `options.buyerSelfService` (`specs/193-admin-form-extensions/` D-300.10 as
    * amended by D-300.31): this call is a buyer's own storefront registration.
-   * The owner puts it on the Command, so a deployment's tightened field rule
-   * does not refuse the visitor (D-300.3). Only the storefront caller passes it;
+   * The owner puts its own grant on the Command (`specs/189-command-middleware/`
+   * D-296.14: the caller's option is trusted at the port boundary), so a
+   * deployment's tightened field rule does not refuse the visitor (D-300.3).
+   * Only the storefront caller passes it;
    * without it a `system` caller is bound. Ignored under an admin or an API key.
    */
   createStandalone(

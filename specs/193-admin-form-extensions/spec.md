@@ -122,7 +122,11 @@ the rejected alternatives are in R-24.
   `CustomerAccountMemberWritePort.create`'s input carry `buyerSelfService?: true`, and only the
   storefront callers pass it. Server code running as a `system` actor can therefore declare itself
   buyer self-service. The guard stops admin, API-key and impersonated actors only, so the flag is
-  a statement that server code makes and review holds it to.
+  a statement that server code makes and review holds it to. *Amended by
+  `specs/189-command-middleware/` D-296.14:* the Command's claim is no longer `true` but the grant
+  the kernel mints for the action, for the module whose manifest lists it, so one module cannot
+  claim another's action; the port options above keep their boolean and the owner puts its own
+  grant on the Command.
 - **D-300.11** *(architect ruling, raised by WP-B)*: D-300.4's non-retroactivity applies to every
   rule kind, not only to `required`. On an update a field is held to its rules only when the write
   changed or cleared it. `requiredWhen` is also held when the write changed a field its condition

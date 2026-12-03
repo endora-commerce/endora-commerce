@@ -61,6 +61,7 @@ import {
   RecordMergeRegistry,
   CommandMiddlewareRegistry,
   ErasureGrantRegistry,
+  BuyerSelfServiceGrantRegistry,
   createEntityExtensionReads,
   EntityExtensionLoaderRegistry,
   containerPermissionChecker,
@@ -465,6 +466,9 @@ export async function composeTestServer(
     // registry, shared by the bus and every module context, sealed by
     // `composeModules` from the declared erasures.
     const erasureGrantRegistry = new ErasureGrantRegistry();
+    // `specs/189-command-middleware/` D-296.14 — as `composeApp` builds it:
+    // sealed by `composeModules` from the manifests' `buyerSelfServiceActions`.
+    const buyerSelfServiceGrantRegistry = new BuyerSelfServiceGrantRegistry();
     // `specs/187-side-table-extensions/` B1 — as `composeApp` builds it: judged
     // against the composed manifests' `extends`, sealed by `composeModules`.
     const entityExtensionLoaderRegistry = new EntityExtensionLoaderRegistry({
@@ -506,6 +510,7 @@ export async function composeTestServer(
       outboxWake: commandOutboxWake,
       middleware: commandMiddlewareRegistry,
       erasureGrants: erasureGrantRegistry,
+      buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
     });
 
     // `specs/192-organization-merge/` — as `composeApp` builds it. A harness
@@ -656,6 +661,8 @@ export async function composeTestServer(
         moduleDependencies: moduleDependencyClosureFrom(manifests),
         commandMiddlewareOrder: options.commandMiddlewareOrder,
       },
+      // 189 D-296.14 — sealed before the first module registers.
+      buyerSelfServiceGrantRegistry,
       // 189 D-296.12 — sealed after the form registry, before the middleware registry.
       erasureGrantRegistry,
       // 187 B1 — sealed after the middleware registry.

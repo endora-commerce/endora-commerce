@@ -75,6 +75,7 @@ import { CommandBus } from '../commands/index.js';
 import { CommandHookRegistry } from '../commands/hooks/registry.js';
 import { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import { ErasureGrantRegistry } from '../commands/erasure-grant.js';
+import { BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 import { createCommandOutboxWake } from '../commands/outbox/wake.js';
 import { configuredEntitiesFrom } from '../db/configured-entities.js';
 import { discoverConfiguredMigrations } from '../db/configured-migrations.js';
@@ -772,6 +773,10 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   // it, every module context asks it, `composeModules` seals it below from the
   // declared erasures.
   const erasureGrantRegistry = new ErasureGrantRegistry();
+  // `specs/189-command-middleware/` D-296.14 — the buyer-self-service grant
+  // registry, shared the same way: `composeModules` seals it from the
+  // manifests' `buyerSelfServiceActions` before the first module registers.
+  const buyerSelfServiceGrantRegistry = new BuyerSelfServiceGrantRegistry();
   // `specs/187-side-table-extensions/` B1 — the side-table loader registry,
   // judged against every composed manifest's `extends` (L1) as each module
   // registers, sealed by `composeModules` below; `entityExtensionReads` reads it.
@@ -819,6 +824,7 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     outboxWake: commandOutboxWake,
     middleware: commandMiddlewareRegistry,
     erasureGrants: erasureGrantRegistry,
+    buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
   });
 
   // `specs/192-organization-merge/` — the record merge: the registry every
@@ -1086,6 +1092,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       moduleDependencies: moduleDependencyClosureFrom(resolvedRegistry.map((entry) => entry.manifest)),
       commandMiddlewareOrder: options.commandMiddlewareOrder,
     },
+    // 189 D-296.14 — sealed before the first module registers, from
+    // `commandHooks.buyerSelfServiceActions`.
+    buyerSelfServiceGrantRegistry,
     // 189 D-296.12 — sealed after the form registry, from its erasures, and
     // before the middleware registry, which reads them back.
     erasureGrantRegistry,

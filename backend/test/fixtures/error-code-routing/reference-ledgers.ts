@@ -400,6 +400,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'minted for it, or a grant carried by any other Command: the Command is refused before admission and ' +
       'writes nothing. A 500. The raiser is the Command Bus.',
   },
+  // `specs/189-command-middleware/` D-296.14 — the Command Bus's answer to a
+  // buyer-self-service claim it cannot bind to its grant.
+  COMMAND_BUYER_SELF_SERVICE_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.14 (FR-065) for a Command claiming buyer self-service with anything but the ' +
+      'grant the composition minted for its own action — a bare true, a copy, another module\'s grant: the ' +
+      'Command is refused before admission and writes nothing. A 500. The raiser is the Command Bus.',
+  },
   // `specs/187-side-table-extensions/` B1 — a host read port's answer to an
   // `include` no composed loader claims.
   ENTITY_EXTENSION_UNCLAIMED: {
@@ -3855,6 +3864,12 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'An erasure the Command Bus could not bind to its grant. The noun is the bus\'s erasure binding, ' +
       'which judges every module\'s erasure Commands and every Command carrying a grant, so no one ' +
       'module owns it.',
+  },
+  COMMAND_BUYER_SELF_SERVICE_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'A buyer-self-service claim the Command Bus could not bind to its grant. The noun is the bus\'s ' +
+      'buyer-self-service binding, which judges every module\'s claiming Commands, so no one module owns it.',
   },
   // `specs/187-side-table-extensions/` B1 — the include is answered by the
   // platform for every extensible host, so no one module owns it.
