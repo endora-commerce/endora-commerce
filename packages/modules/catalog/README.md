@@ -30,6 +30,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@endora-commerce/admin-kit` — *optional*
 - `@endora-commerce/contracts`
 - `@endora-commerce/mod-custom-fields`
+- `@endora-commerce/page-builder-core`
 - `@endora-commerce/platform`
 
 **Third-party**

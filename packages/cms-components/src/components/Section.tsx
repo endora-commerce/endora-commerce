@@ -28,7 +28,7 @@ import {
   type SpaceValue,
 } from '@endora-commerce/page-builder-core';
 import { useBreakpointVideo } from '../hooks/use-breakpoint-video.js';
-import { useReveal } from '../hooks/use-reveal.js';
+import { revealElementAttrs, useReveal } from '../hooks/use-reveal.js';
 import { colorValueToCss } from '../utils/color-value.js';
 import { absolutizeMediaUrl, resolveImageUrl } from '../utils/resolve-image-url.js';
 import { Picture, pictureMobileMedia } from './Picture.js';
@@ -544,6 +544,7 @@ function SectionShell({
       {...(overlap ? { 'data-overlap': '1' } : {})}
       {...(group !== null ? { 'data-in-group': '1' } : {})}
       {...(transparent ? { 'data-transparent': '1' } : {})}
+      {...revealElementAttrs(settings?.reveal, editing !== true && tier === undefined, 'section')}
       style={{ ...layoutVars, ...paintStyle(background), ...style } as CSSProperties}
     >
       {background ? <SectionMedia background={background} /> : null}
