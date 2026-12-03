@@ -184,6 +184,12 @@ już nie istnieją. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wers
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.
 
+Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
+do odczytu na weekend — zapisana jako middleware poleceń `admit` z `'*'` albo prefiksem, nie
+zatrzymuje tego usunięcia. Wstrzymać je może tylko reguła, która wymienia
+`newsletter_subscriber.erase_for_account` dokładnie, np. z powodu blokady prawnej; subskrybenci
+zostają wtedy, dopóki reguła ich nie przepuści.
+
 Po scaleniu organizacji przeniesiony subskrybent zachowuje swoje rekordy zgód bez zmian: rekord
 należy do subskrybenta, nie do organizacji.
 

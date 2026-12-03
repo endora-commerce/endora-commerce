@@ -376,6 +376,12 @@ moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance
 ponownym włączeniu. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
 zmieniane; zob. *Usuwanie danych osobowych gościa*.
 
+Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
+do odczytu na weekend — zapisana jako middleware poleceń `admit` z `'*'` albo prefiksem, nie
+zatrzymuje tego usunięcia. Wstrzymać je może tylko reguła, która wymienia
+`return_case.erase_personal_data` dokładnie, np. z powodu blokady prawnej; dane zostają wtedy, dopóki
+reguła ich nie przepuści.
+
 ## Najważniejsze zachowania
 
 - **Uprawnienie do zwrotu i okres bezpłatnego zwrotu** — sprawę można otworzyć, gdy zamówienie

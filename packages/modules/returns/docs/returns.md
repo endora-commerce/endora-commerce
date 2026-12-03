@@ -410,6 +410,12 @@ daily `returns-maintenance` pass catches up once it is back on. Guest cases carr
 the same e-mail address are not the account's and are not touched; see *Erasing a
 guest's personal data*.
 
+A deployment rule that refuses every write for a while — a maintenance switch, a
+read-only weekend, written as a `'*'` or prefix `admit` command middleware — does
+not stop this erasure. Only a rule that names `return_case.erase_personal_data`
+exactly can hold it, for example under a legal hold; the data then stays until the
+rule lets it through.
+
 ## Key behaviours
 
 - **Eligibility & free-return window** — a case is allowed once the order

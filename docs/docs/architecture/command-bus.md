@@ -338,8 +338,10 @@ audited. `admit` is a business policy gate for the application's paths: do not r
 a maintenance command run by someone with shell and database access.
 
 **A catch-all `admit` never refuses an erasure** (since 0.114.0). A declared erasure — a Command
-an owner lists in its field set's `erasures`, today `customer_account.anonymized` and
-`organization.anonymized` — is a write the platform owes the data subject whatever a deployment's
+an owner lists in its field set's `erasures` (`customer_account.anonymized`,
+`organization.anonymized`) or, when no field set carries it, in its manifest's `erasureActions`
+(`newsletter_subscriber.erase_for_account`, `forms.entries.erase_for_account`,
+`return_case.erase_personal_data`) — is a write the platform owes the data subject whatever a deployment's
 policy is. An `admit` declared with `'*'`, or with a prefix such as `'customer_account.'`, does
 not match it, nor any Command running under it, so a maintenance switch or a rate limit cannot
 stop the retention sweep. `observe` still sees it. Only an `admit` that lists the erasure's action
