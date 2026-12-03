@@ -319,6 +319,29 @@ describe('defineModuleManifest — rule-check actions (193, #2030)', () => {
   });
 });
 
+describe('defineModuleManifest — erasure actions (189 D-296.13, FR-065, #2189)', () => {
+  it('accepts a list of actions and keeps it', () => {
+    const m = manifest({ id: 'widgets', erasureActions: ['widget.erase_for_account'] });
+    expect(m.erasureActions).toEqual(['widget.erase_for_account']);
+  });
+
+  it('refuses a malformed action through the schema', () => {
+    expect(() => manifest({ id: 'widgets', erasureActions: ['erase'] })).toThrow();
+  });
+
+  it('refuses one action listed twice, naming the module and the action', () => {
+    expect(() => manifest({ id: 'widgets', erasureActions: ['widget.erase', 'widget.erase'] })).toThrow(
+      /widgets.*widget\.erase.*twice/,
+    );
+  });
+
+  it('refuses an action the same manifest lists as a rule-check action', () => {
+    expect(() =>
+      manifest({ id: 'widgets', ruleCheckActions: ['widget.erase'], erasureActions: ['widget.erase'] }),
+    ).toThrow(/widgets.*widget\.erase.*ruleCheckActions/);
+  });
+});
+
 describe('defineModuleManifest — hookable actions (176 T020, FR-010)', () => {
   const declaration = { action: 'widget.create', objectType: 'widget', phases: ['beforeCommit' as const] };
 
