@@ -775,6 +775,12 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
     expect([...sealed.writersByAction.keys()].sort()).toEqual(['widget.create', 'widget.update']);
   });
 
+  it('collects the validated erasure actions into the sealed model, and nothing else (189 D-296.11, #2161)', () => {
+    expect([...sealForms(input(withErasures([WIDGET_ERASED]))).erasureActions]).toEqual(['widget.anonymized']);
+    expect(sealForms(input(withErasures([]))).erasureActions.size).toBe(0);
+    expect(sealForms(input()).erasureActions.size).toBe(0);
+  });
+
   it('erasure-is-writer: an action declared an erasure and registered as a writer of the same set', () => {
     expect(refusal(withErasures([WIDGET_ERASED, WIDGET_UPDATE]))).toMatchObject({ code: 'erasure-is-writer', moduleId: 'widgets', fieldSet: 'widget' });
     expect(refusal(withErasures([WIDGET_UPDATE])).message).toMatch(/widget\.update/u);

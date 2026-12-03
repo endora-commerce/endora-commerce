@@ -337,6 +337,19 @@ registry, so its Commands run no `admit` and no `observe`, and no hooks either. 
 audited. `admit` is a business policy gate for the application's paths: do not rely on it to stop
 a maintenance command run by someone with shell and database access.
 
+**A catch-all `admit` never refuses an erasure** (since 0.114.0). A declared erasure — a Command
+an owner lists in its field set's `erasures`, today `customer_account.anonymized` and
+`organization.anonymized` — is a write the platform owes the data subject whatever a deployment's
+policy is. An `admit` declared with `'*'`, or with a prefix such as `'customer_account.'`, does
+not match it, nor any Command running under it, so a maintenance switch or a rate limit cannot
+stop the retention sweep. `observe` still sees it. Only an `admit` that lists the erasure's action
+exactly can refuse it, which is how a deployment keeps a hold, such as a legal hold. That rule is
+named in the `erasures` of its `kernel.command-middleware` boot entry, and the boot logs a
+`kernel.command-middleware.erasure-admission` warning for it. The retention sweep logs each subject
+it refuses as `customers.anonymization.admission_refused`, at `error`, with the account id and the
+refusal code; the subject stays due and the daily tick retries it. This is different from the
+activation Command, which no `admit` can refuse even by naming it.
+
 ## Reversibility & undo
 
 A command may capture per-record before/after state so an operator can **undo** it.

@@ -23,6 +23,33 @@ import type { AddressBookRetirementService } from './address-book-retirement-ser
 import type { CustomerAuthorityService } from './customer-authority-service.js';
 import type { ModerationActor } from './customer-moderation-service.js';
 
+/** One subject the sweep could not finish, and why. */
+export interface AnonymizationSweepFailure {
+  readonly customerAccountId: string;
+  readonly error: unknown;
+}
+
+/**
+ * What {@link CustomerDeletionService.sweep} throws once at the end of a sweep
+ * in which any subject failed (issue #800): an `AggregateError` of the causes,
+ * whose message names the failed account ids and never personal data, and which
+ * keeps each cause beside its account id so the tick can log an admission
+ * refusal per account (`specs/189-command-middleware/` D-296.11, issue #2161).
+ */
+export class AnonymizationSweepError extends AggregateError {
+  readonly failures: readonly AnonymizationSweepFailure[];
+
+  constructor(failures: readonly AnonymizationSweepFailure[], subjects: number) {
+    super(
+      failures.map((failure) => failure.error),
+      `Anonymization sweep failed for ${failures.length} of ${subjects} account(s): ` +
+        failures.map((failure) => failure.customerAccountId).join(', '),
+    );
+    this.name = 'AnonymizationSweepError';
+    this.failures = Object.freeze([...failures]);
+  }
+}
+
 /**
  * CustomerDeletionService — soft-delete, restore, and permanent anonymization
  * (feature 040, US7 / FR-039/FR-040).
@@ -185,7 +212,7 @@ export class CustomerDeletionService {
   async sweep(retentionDays: number, now: Date): Promise<number> {
     const work = await this.workList(retentionCutoff(retentionDays, now));
     let completed = 0;
-    const failures: Array<{ customerAccountId: string; error: unknown }> = [];
+    const failures: AnonymizationSweepFailure[] = [];
     for (const [customerAccountId, account] of work) {
       try {
         await this.anonymizeOne(account);
@@ -198,13 +225,7 @@ export class CustomerDeletionService {
         failures.push({ customerAccountId, error });
       }
     }
-    if (failures.length > 0) {
-      throw new AggregateError(
-        failures.map((f) => f.error),
-        `Anonymization sweep failed for ${failures.length} of ${work.size} account(s): ` +
-          failures.map((f) => f.customerAccountId).join(', '),
-      );
-    }
+    if (failures.length > 0) throw new AnonymizationSweepError(failures, work.size);
     return completed;
   }
 

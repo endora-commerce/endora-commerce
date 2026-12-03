@@ -5,6 +5,8 @@
 **Status**: Draft, ruling **D-296** recorded below. The owner settled scope on 2026-11-23 and
 answered the three open questions the same day (D-296.8 to D-296.10, and D-296.5/D-296.6 as
 amended). This document does not reopen those decisions, and no owner question is open.
+Amended by the owner ruling of 2026-12-03, **D-296.11** (declared erasures pass catch-all admission,
+issue #2161, FR-063).
 **Input**: issues #1840 (declared command middleware: `admit` and `observe` phases on the Command
 Bus) and #1841 (narrow D-156.4: stop overlays decorating `commandBus`, `auditLogService`,
 `eventBus` and `emFactory`). #1842 (documentation) was absorbed by #1857, which
@@ -152,6 +154,25 @@ The owner answered this specification's three questions and one cross-specificat
   `packages/platform/src/lifecycle/services/module-origin.ts`) is not the trust tier: both types
   survive, and `moduleOriginOf` maps discovery to tier one way (`contracts/module-origin.md` §6). An
   overlay module is `deployment` whatever it ships, schema included.
+- **D-296.11: declared erasures pass catch-all admission** *(owner ruling of 2026-12-03, issue
+  #2161; research R-22)*. A declared erasure (`specs/193-admin-form-extensions/` D-300.54,
+  constitution 4.7.0 XV) runs on the Command Bus, so before this ruling an `admit` declared with
+  `'*'` reached it: since 0.113.0, a deployment's catch-all rule (a maintenance mode, a rate limit)
+  made the retention sweep fail on every tick for as long as the rule was in force, and the
+  retention guarantee lapsed silently. The owner ruled:
+  - **(a)** A catch-all `'*'` or a prefix `admit` no longer matches a declared erasure, nor any
+    Command running under one. Only an `admit` whose `actions` list holds the erasure's action
+    exactly can refuse it — a deliberate hold, such as a legal hold. `observe` still runs.
+    `ADMISSION_EXEMPT_ACTIONS` is unchanged and separate: its actions stay exempt even from an
+    `admit` that names them.
+  - **(b)** A held erasure is surfaced through logs only: the boot line
+    `kernel.command-middleware.erasure-admission` (`warn`) per `admit` that names an erasure, and
+    the sweep's `customers.anonymization.admission_refused` (`error`) per refused subject. No
+    audit entry, no metric, no admin notice.
+
+  The erasure set is the sealed form registry's, never a hand-kept list, so the composer seals the
+  form registry before this one (`contracts/command-middleware-api.md` §4 step 1a, FR-063). Ships in
+  0.114.0 as the fix of a released defect.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -506,6 +527,15 @@ roots pass the same registry wiring.
   example are delivered by `specs/190-overlay-full-modules/` (#1857). This feature MUST hand 190 the
   contract text it documents (`contracts/command-middleware-api.md`,
   `contracts/guard-seam-narrowing.md`).
+- **FR-063** *(0.114.0, D-296.11)*: An `admit` whose filter is `'*'` or a prefix MUST NOT match a
+  declared erasure (the sealed form registry's `erasureActions()`) or any Command running under
+  one; an `admit` that lists the action exactly MUST still be asked, and `observe` MUST still run.
+  The guard MUST be compiled at seal, adding nothing to a composition with no such `admit`. Each
+  `kernel.command-middleware` plan entry MUST list the erasures it names exactly, and each `admit`
+  naming one MUST log `kernel.command-middleware.erasure-admission` (`warn`, ids only) at boot. The
+  retention sweep MUST log each admission refusal of a subject as
+  `customers.anonymization.admission_refused` (`error`, `{ customerAccountId, code }`) and still
+  fail its tick.
 
 ### Key Entities
 

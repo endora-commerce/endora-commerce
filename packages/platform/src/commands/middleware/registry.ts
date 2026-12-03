@@ -66,6 +66,13 @@ export interface CommandMiddlewareCompositionInput {
   readonly origins: Readonly<Record<string, ModuleOrigin>>;
   /** The deployment's tie-break, from its `divergence.ts`. */
   readonly commandMiddlewareOrder?: readonly string[] | undefined;
+  /**
+   * The declared erasure actions, as the sealed form registry holds them
+   * (`FormRegistry.erasureActions()`, D-296.11). A catch-all or a prefix
+   * `admit` never matches one, nor any Command running under one; only an
+   * `admit` that lists the action exactly does. Absent: no erasure is declared.
+   */
+  readonly erasureActions?: ReadonlySet<string> | undefined;
 }
 
 export interface CommandMiddlewareRegistryOptions {
@@ -88,6 +95,11 @@ export interface CommandMiddlewarePlanEntry {
   /** 1-based position among the `admit` middlewares; `null` for `observe`, which is unordered. */
   readonly position: number | null;
   readonly actions: '*' | readonly string[];
+  /**
+   * The declared erasures the entry's filter lists exactly, sorted (D-296.11).
+   * For an `admit`, the erasures it can refuse; `'*'` and a prefix name none.
+   */
+  readonly erasures: readonly string[];
 }
 
 /** The bus's answer from {@link CommandMiddlewareRegistry.admit}: who refused, and with what. */
@@ -113,10 +125,17 @@ interface Resolved {
   readonly matches: CompiledActionFilter;
   readonly timeoutMs: number;
   readonly log: PlatformLogger;
+  /** The declared erasures `actions` lists exactly, sorted. */
+  readonly erasures: readonly string[];
 }
 
 interface ResolvedAdmit extends Resolved {
   readonly handler: CommandAdmitHandler;
+  /**
+   * The filter for a Command running under an erasure (D-296.11): the exact
+   * entries of `actions` only. `'*'` and a prefix never match there.
+   */
+  readonly matchesExactly: CompiledActionFilter;
 }
 
 interface ResolvedObserve extends Resolved {
@@ -140,6 +159,7 @@ export class CommandMiddlewareRegistry {
   #admits: readonly ResolvedAdmit[] = [];
   #observers: readonly ResolvedObserve[] = [];
   #plan: readonly CommandMiddlewarePlanEntry[] = [];
+  #erasures: ReadonlySet<string> = NO_ERASURES;
   readonly #pending = new Set<Promise<void>>();
 
   constructor(options: CommandMiddlewareRegistryOptions = {}) {
@@ -232,6 +252,7 @@ export class CommandMiddlewareRegistry {
       if (!registered.has(key)) throw new UnregisteredCommandMiddlewareError(declaration.moduleId, declaration.id);
     }
 
+    const erasureActions = input.erasureActions ?? NO_ERASURES;
     const resolve = (registration: Registration): Resolved => {
       const declaration = declarations.get(`${registration.moduleId}\0${registration.id}`)!;
       return {
@@ -243,6 +264,7 @@ export class CommandMiddlewareRegistry {
         matches: compileActionFilter(declaration.actions),
         timeoutMs: commandMiddlewareTimeoutMs(declaration),
         log: moduleLogger(registration.moduleId, this.#log),
+        erasures: namedErasures(declaration.actions, erasureActions),
       };
     };
 
@@ -277,9 +299,32 @@ export class CommandMiddlewareRegistry {
       .filter((registration) => registration.phase === 'observe')
       .sort((left, right) => left.moduleId.localeCompare(right.moduleId) || left.seq - right.seq);
 
+    // ---- declared erasures (D-296.11, FR-063) ----
+    // A catch-all or a prefix `admit` never matches a declared erasure: only
+    // an exact listing names one. The guard is compiled here, and only into a
+    // matcher that would otherwise hit an erasure it does not list, so a
+    // composition with no erasure — or no such `admit` — pays nothing per call.
     this.#admits = Object.freeze(
-      orderedAdmits.map((registration) => ({ ...resolve(registration), handler: registration.handler as CommandAdmitHandler })),
+      orderedAdmits.map((registration): ResolvedAdmit => {
+        const resolved = resolve(registration);
+        const shielded = new Set(
+          [...erasureActions].filter((action) => resolved.matches(action) && !resolved.erasures.includes(action)),
+        );
+        const base = resolved.matches;
+        return {
+          ...resolved,
+          matches: shielded.size === 0 ? base : (action) => !shielded.has(action) && base(action),
+          matchesExactly: exactFilter(resolved.actions),
+          handler: registration.handler as CommandAdmitHandler,
+        };
+      }),
     );
+    for (const entry of this.#admits) {
+      if (entry.erasures.length === 0) continue;
+      // Ids only: the middleware and the erasure actions it can refuse.
+      this.#log.warn({ middleware: entry.label, erasures: entry.erasures }, 'kernel.command-middleware.erasure-admission');
+    }
+    this.#erasures = erasureActions;
     this.#observers = Object.freeze(
       observeRegistrations.map((registration) => ({
         ...resolve(registration),
@@ -290,7 +335,15 @@ export class CommandMiddlewareRegistry {
       })),
     );
     const planEntry = (entry: Resolved, phase: CommandMiddlewarePhase, position: number | null): CommandMiddlewarePlanEntry =>
-      Object.freeze({ moduleId: entry.moduleId, id: entry.id, phase, origin: entry.origin, position, actions: entry.actions });
+      Object.freeze({
+        moduleId: entry.moduleId,
+        id: entry.id,
+        phase,
+        origin: entry.origin,
+        position,
+        actions: entry.actions,
+        erasures: entry.erasures,
+      });
     this.#plan = Object.freeze([
       ...this.#admits.map((entry, index) => planEntry(entry, 'admit', index + 1)),
       ...this.#observers.map((entry) => planEntry(entry, 'observe', null)),
@@ -309,20 +362,39 @@ export class CommandMiddlewareRegistry {
   }
 
   /**
+   * Whether `action` is a declared erasure of this composition (D-296.11).
+   * The bus asks it once per Command on a run with middleware composed, to
+   * carry "under an erasure" down the Command's children.
+   */
+  isErasure(action: string): boolean {
+    return this.#erasures.has(action);
+  }
+
+  /**
    * Ask every present `admit` whose filter matches `meta.action`, in composed
    * order (contract §4 step 2). Answers `null` when all let it through, or the
    * first refusal: a `CommandRefusedError` as thrown, anything else as
    * `COMMAND_ADMISSION_FAILED`, an overrun as `COMMAND_ADMISSION_TIMEOUT`.
    * Never throws. Synchronous while every handler it asks is.
+   *
+   * A declared erasure is matched only by an `admit` that lists it exactly,
+   * and `underErasure` — the Command runs below one — narrows every filter to
+   * its exact entries (contract §4 step 1a, D-296.11).
    */
-  admit(meta: CommandAdmissionMeta): CommandAdmissionRefusal | null | Promise<CommandAdmissionRefusal | null> {
+  admit(
+    meta: CommandAdmissionMeta,
+    underErasure = false,
+  ): CommandAdmissionRefusal | null | Promise<CommandAdmissionRefusal | null> {
     const admits = this.#admits;
     for (let index = 0; index < admits.length; index += 1) {
       const entry = admits[index]!;
-      if (!entry.matches(meta.action) || !this.#isPresent(entry.moduleId)) continue;
+      const matches = underErasure ? entry.matchesExactly : entry.matches;
+      if (!matches(meta.action) || !this.#isPresent(entry.moduleId)) continue;
       const result = this.#runAdmit(entry, meta);
       if (result instanceof Promise) {
-        return result.then((settled) => this.#admitVerdict(entry, meta, settled) ?? this.#admitFrom(index + 1, meta));
+        return result.then(
+          (settled) => this.#admitVerdict(entry, meta, settled) ?? this.#admitFrom(index + 1, meta, underErasure),
+        );
       }
       const verdict = this.#admitVerdict(entry, meta, result);
       if (verdict !== null) return verdict;
@@ -330,11 +402,12 @@ export class CommandMiddlewareRegistry {
     return null;
   }
 
-  async #admitFrom(start: number, meta: CommandAdmissionMeta): Promise<CommandAdmissionRefusal | null> {
+  async #admitFrom(start: number, meta: CommandAdmissionMeta, underErasure: boolean): Promise<CommandAdmissionRefusal | null> {
     const admits = this.#admits;
     for (let index = start; index < admits.length; index += 1) {
       const entry = admits[index]!;
-      if (!entry.matches(meta.action) || !this.#isPresent(entry.moduleId)) continue;
+      const matches = underErasure ? entry.matchesExactly : entry.matches;
+      if (!matches(meta.action) || !this.#isPresent(entry.moduleId)) continue;
       const verdict = this.#admitVerdict(entry, meta, await this.#runAdmit(entry, meta));
       if (verdict !== null) return verdict;
     }
@@ -457,6 +530,22 @@ export class CommandMiddlewareRegistry {
   async settled(): Promise<void> {
     while (this.#pending.size > 0) await Promise.allSettled([...this.#pending]);
   }
+}
+
+const NO_ERASURES: ReadonlySet<string> = new Set();
+const NEVER: CompiledActionFilter = () => false;
+
+/** The declared erasures `actions` lists exactly, sorted: what an `admit` can refuse of them. */
+function namedErasures(actions: '*' | readonly string[], erasures: ReadonlySet<string>): readonly string[] {
+  if (actions === '*' || erasures.size === 0) return Object.freeze([]);
+  return Object.freeze([...new Set(actions.filter((action) => erasures.has(action)))].sort());
+}
+
+/** `actions`' exact entries alone, for a Command under an erasure: `'*'` and a prefix never match. */
+function exactFilter(actions: '*' | readonly string[]): CompiledActionFilter {
+  if (actions === '*') return NEVER;
+  const exact = actions.filter((action) => !action.endsWith('.'));
+  return exact.length === 0 ? NEVER : compileActionFilter(exact);
 }
 
 function errorClassOf(error: unknown): string {

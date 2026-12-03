@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { PRESENTATION_OVERRIDES, defineFieldSet, hookableAction, type FieldOverride } from '@endora-commerce/contracts';
+import { PRESENTATION_OVERRIDES, defineFieldSet, hookableAction, type ErrorCode, type FieldOverride } from '@endora-commerce/contracts';
 import { CommandHookRegistry } from '../commands/hooks/registry.js';
+import { CommandRefusedError } from '../commands/middleware/errors.js';
+import { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import { EventBus } from '../events/index.js';
 import { composeModules, type ModuleEntry } from './compose.js';
 import { createRootContainer } from './container.js';
@@ -112,6 +114,67 @@ describe('composeModules — the form registry (193 T025)', () => {
     expect(commandHookRegistry.fieldRuleCheck('widget.anonymized')).toBeUndefined();
 
     expect(() => compose([erasing([UPDATE]), acme], rule)).toThrow(/erasure-is-writer/);
+  });
+
+  // A guard on the seal order: `FormRegistry.erasureActions()` is empty before
+  // the form seal, so a composer that sealed the middleware registry first would
+  // hand it no erasure, and the catch-all admit below would refuse the erasure.
+  it('seals the form registry before the middleware registry and hands it the declared erasures (189 D-296.11, #2161)', () => {
+    const writer = { on: UPDATE, mode: 'update' as const, writes: ['code'], project: (data: unknown) => ({ after: data as Record<string, unknown>, changed: ['code'] }) };
+    const erasing: ModuleEntry = {
+      ...owner,
+      registerModule: (ctx) => ctx.fieldSets([{ set: SET, writers: [writer], erasures: [{ action: 'widget.anonymized', objectType: 'widget' }] }]),
+    };
+    const acme: ModuleEntry = {
+      id: 'acme',
+      version: '1.0.0',
+      overlay: true,
+      registerModule: (ctx) =>
+        ctx.commandMiddleware([
+          {
+            id: 'hold',
+            phase: 'admit',
+            admit: () => {
+              throw new CommandRefusedError('ACME_HOLD_REFUSED' as ErrorCode);
+            },
+          },
+        ]),
+    };
+    const forms = declarations();
+    const commandMiddlewareRegistry = new CommandMiddlewareRegistry({ log: quiet });
+    const formRegistry = new FormRegistry();
+    composeModules([erasing, acme], {
+      container: createRootContainer(),
+      eventBus: new EventBus(),
+      log: quiet,
+      commandHookRegistry: new CommandHookRegistry(),
+      commandHooks: { hookableActions: forms.hookableActions, moduleDependencies: forms.moduleDependencies },
+      commandMiddlewareRegistry,
+      commandMiddleware: {
+        declarations: [{ moduleId: 'acme', id: 'hold', phase: 'admit', actions: '*' }],
+        moduleDependencies: forms.moduleDependencies,
+      },
+      formRegistry,
+      forms,
+    });
+    expect([...formRegistry.erasureActions()]).toEqual(['widget.anonymized']);
+    expect(commandMiddlewareRegistry.isErasure('widget.anonymized')).toBe(true);
+    const meta = (action: string) =>
+      Object.freeze({
+        action,
+        objectType: 'widget',
+        objectId: 'w-1',
+        actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null } as const,
+        organizationId: null,
+        requestMeta: { requestId: null },
+        lineage: { ancestors: [], depth: 0, viaHook: false },
+      });
+    expect(commandMiddlewareRegistry.admit(meta('widget.anonymized'))).toBeNull();
+    expect(commandMiddlewareRegistry.admit(meta('widget.update'))).toMatchObject({ middleware: 'acme#hold' });
+  });
+
+  it('gives the middleware registry no erasure when no form registry is composed', () => {
+    expect(new FormRegistry().erasureActions().size).toBe(0);
   });
 
   it('serves a fieldSlotHook’s writePermissions as the form’s slotPermissions, through ctx.commandHooks (#2099)', async () => {
