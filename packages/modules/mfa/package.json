@@ -97,7 +97,7 @@
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.9.0",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
