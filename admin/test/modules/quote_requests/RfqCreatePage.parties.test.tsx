@@ -188,10 +188,12 @@ describe('RfqCreatePage — the customer branch first (194 T044)', () => {
     await addLine();
     const payer = screen.getByLabelText(q('parties.payer')) as HTMLSelectElement;
     expect(payer.value).toBe('');
-    const required = screen.getByText(q('parties.payer.required'));
-    expect(payer.getAttribute('aria-describedby')).toBe(required.id);
+    const describedBy = payer.getAttribute('aria-describedby');
+    expect(describedBy ? document.getElementById(describedBy)?.textContent : null).toBe(q('parties.payer.required'));
     expect(payer.getAttribute('aria-invalid')).toBe('true');
     await waitFor(() => expect(saveButton().disabled).toBe(true));
+    // Said beside the disabled Save too, not only at the field.
+    expect(screen.getAllByText(q('parties.payer.required')).length).toBe(2);
 
     await userEvent.selectOptions(payer, LINKED);
     expect(screen.getByText('Tax ID 3333333333 · Main 1, 80-001 Gdańsk, PL')).toBeTruthy();
@@ -233,7 +235,7 @@ describe('RfqCreatePage — the customer branch first (194 T044)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     renderPage();
     await chooseBranch();
-    expect(await screen.findByText(q('parties.candidates.error'))).toBeTruthy();
+    expect((await screen.findAllByText(q('parties.candidates.error'))).length).toBeGreaterThan(0);
     await addLine();
     expect(saveButton().disabled).toBe(true);
     candidatesFail = false;

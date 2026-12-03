@@ -1193,7 +1193,14 @@ export function RfqCreatePage(): ReactNode {
             ? null
             : !channelChosen && (channelOptions?.length ?? 0) > 0
               ? t('rfqCreate.gate.missingChannel')
-              : canSave && !allPriced
+              : // `specs/194-quote-request-parties/` — why Save waits on the parties, beside it too.
+                candidates.status === 'failed'
+                ? tGroups('parties.candidates.error')
+                : ready !== null && chosenContact === null
+                  ? tGroups('parties.contact.required')
+                  : ready !== null && chosenPayer === null
+                    ? tGroups('parties.payer.required')
+                    : canSave && !allPriced
                 ? tGroups('create.gate.prices')
                 : canSave && defaultPending
                   ? tGroups('create.gate.defaults')

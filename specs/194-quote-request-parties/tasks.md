@@ -814,6 +814,15 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
   needs a currency case.
 
   Semantic colour tokens only.
+
+  Done (block 4): parties on the detail (`components/rfq/RfqParties.tsx`), currency in the
+  header and every price, absolute `checkoutUrl` validated against the channel storefront
+  origins (`lib/quote-requests/checkout-url.ts`, followed by a server-side `redirect()`),
+  `RFQ_CHANNEL_MISMATCH` and the `head_office_contact` refusal. Gaps: the customer **list**
+  shows no parties, because `quoteRequestSummarySchema` carries payer and contact for the
+  admin list only (its prices already carry `currency`); the `RFQ_CHANNEL_MISMATCH` sentence
+  names no channel, because the storefront error vocabulary passes a code in `?error=`, never
+  a name (FR-024).
 - [x] T050 [PC] Storefront i18n (pl + en) and typecheck.
 
 **Verification**: `pnpm --filter storefront exec vitest run <the quote test files>`;
