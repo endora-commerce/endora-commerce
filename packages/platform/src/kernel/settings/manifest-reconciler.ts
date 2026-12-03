@@ -237,6 +237,18 @@ export class ManifestReconciler {
         { populate: ['salesChannels'] },
       );
       if (!existing && !options.dryRun) {
+        // Partial commit, deliberately. The insert below is its own statement:
+        // with no surrounding transaction it commits here, group and scope
+        // together, before the rest of this `apply()` runs — not in the final
+        // flush. So a later throw in the same batch (a code conflict, a
+        // breaking change) leaves the groups and settings inserted before it.
+        // That is safe because every such row is exactly what the manifest
+        // declares, nothing reads it as half-made (row and scope are one
+        // statement), and the next boot finds it existing and reconciles it
+        // like any other. It is also not new: MikroORM's auto-flush already
+        // wrote each created group at the next look-up, long before the final
+        // flush. Under a caller's transaction, the statement joins it and
+        // rolls back with it.
         if (await this.insertGroup(moduleCode, entry, channels)) {
           addedGroups += 1;
           continue;
@@ -312,6 +324,11 @@ export class ManifestReconciler {
         { populate: ['salesChannels', 'group'] },
       );
       if (!existing && !options.dryRun) {
+        // Partial commit, as for groups above: the setting and its scope commit
+        // in this statement, before the final flush, which then carries only
+        // updates of existing rows and the secret upgrades. A later throw
+        // leaves this row, which is the declared row in full and is reconciled
+        // as existing on the next boot; a stored value is never written here.
         if (await this.insertSetting(moduleCode, entry, group, channels)) {
           addedSettings += 1;
           continue;
@@ -594,9 +611,11 @@ export class ManifestReconciler {
         entry.name,
         group.id,
         entry.valueType,
-        JSON.stringify(entry.defaultValue),
+        defaultValueJson(moduleCode, entry),
         moduleCode,
         entry.description ?? null,
+        // `enum_options` is nullable, and "no options" is SQL NULL, as the ORM
+        // wrote it — never the JSON literal `null`.
         entry.enumOptions ? JSON.stringify(entry.enumOptions) : null,
         entry.configurationType ?? null,
         entry.hidden ?? false,
@@ -606,6 +625,32 @@ export class ManifestReconciler {
     )) as Array<{ id: string }>;
     return inserted.length > 0;
   }
+}
+
+/**
+ * A setting's declared default as the text of a `jsonb` value.
+ *
+ * `default_value` is `NOT NULL`, so a declared `null` (allowed for a `json`
+ * setting, whose schema is `z.unknown()`) is stored as the JSON literal
+ * `null`, never as SQL NULL; it reads back as `null`, so the next boot finds
+ * it unchanged. `undefined` has no JSON form — `JSON.stringify` returns
+ * `undefined`, which would reach the driver as a missing binding — so a
+ * manifest that omits the default is refused here, by name, as the create
+ * path refused it before with a not-null violation.
+ */
+function defaultValueJson(
+  moduleCode: string,
+  entry: ModuleSettingsManifest['settings'][number],
+): string {
+  if (entry.defaultValue === undefined) {
+    throw new ManifestSchemaInvalid({
+      moduleCode,
+      settingCode: entry.code,
+      field: 'defaultValue',
+      issue: 'A setting must declare a defaultValue; use null for an empty json setting.',
+    });
+  }
+  return JSON.stringify(entry.defaultValue);
 }
 
 /**
