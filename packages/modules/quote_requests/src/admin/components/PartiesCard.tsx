@@ -5,7 +5,7 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { QuoteRequestParties, RfqStatus } from '@endora-commerce/contracts';
 import { addressLine, contactName, partiesChangeScope } from '../parties.js';
 import { ChangePartiesDialog } from './ChangePartiesDialog.js';
-import { payerKindLabel } from './PartyFields.js';
+import { contactStatusLabels, payerKindLabels } from '../lib/labels.js';
 
 /**
  * `specs/194-quote-request-parties/` T045 — the quote's payer, branch and contact on the detail's
@@ -123,7 +123,7 @@ export function PartiesCard(props: {
                     </Badge>
                   ) : null}
                 </p>
-                <p className="text-muted-foreground">{payerKindLabel(t, payer.kind)}</p>
+                <p className="text-muted-foreground">{payerKindLabels.label(t, payer.kind)}</p>
                 {payer.taxId ? <p className="text-muted-foreground">{t('parties.taxIdValue', { taxId: payer.taxId })}</p> : null}
                 <p className="text-muted-foreground">{addressLine(payer.address) ?? t('parties.noAddress')}</p>
               </Lines>
@@ -149,7 +149,7 @@ export function PartiesCard(props: {
               ) : null}
               {contact.status !== 'active' ? (
                 <Badge variant="warning" className="ml-2">
-                  {t(`parties.contact.status.${contact.status}`)}
+                  {contactStatusLabels.label(t, contact.status)}
                 </Badge>
               ) : null}
             </p>

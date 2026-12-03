@@ -12,6 +12,7 @@ import {
   type PartyContactOption,
   type PartyPayerOption,
 } from '../parties.js';
+import { contactEligibilityLabels, payerKindLabels } from '../lib/labels.js';
 
 /**
  * `specs/194-quote-request-parties/` — the three controls the create screen and the *Change
@@ -161,7 +162,7 @@ export function BranchPicker(props: {
 /** A contact's option text: name, e-mail, and why it cannot be chosen, in words (never colour alone). */
 function contactOptionText(t: (key: string) => string, contact: PartyContactOption): string {
   const base = contact.name !== null && contact.name.trim() !== '' ? `${contact.name} · ${contact.email}` : contact.email;
-  return contact.eligibility === 'eligible' ? base : `${base} — ${t(`parties.contact.eligibility.${contact.eligibility}`)}`;
+  return contact.eligibility === 'eligible' ? base : `${base} — ${contactEligibilityLabels.label(t, contact.eligibility)}`;
 }
 
 export function ContactSelect(props: {
@@ -221,11 +222,6 @@ export function ContactSelect(props: {
   );
 }
 
-/** The payer's kind, in words: a linked payer, the head office, or the branch itself. */
-export function payerKindLabel(t: (key: string) => string, kind: PartyPayerOption['kind'] | 'stored'): string {
-  return t(`parties.payer.kind.${kind}`);
-}
-
 export function PayerSelect(props: {
   id: string;
   candidates: PartyCandidates;
@@ -251,7 +247,7 @@ export function PayerSelect(props: {
       </option>
       {props.candidates.candidates.map((c) => (
         <option key={c.organizationId} value={c.organizationId}>
-          {`${c.name} — ${payerKindLabel(t, c.kind)}`}
+          {`${c.name} — ${payerKindLabels.label(t, c.kind)}`}
         </option>
       ))}
     </Select>

@@ -1,5 +1,12 @@
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
-import type { AdminQuoteRequestListQuery, QuoteRequestContactStatus, RfqStatus } from '@endora-commerce/contracts';
+import type {
+  AdminQuoteRequestListQuery,
+  QuoteRequestContactEligibility,
+  QuoteRequestContactStatus,
+  QuoteRequestHistoryPartyChange,
+  QuoteRequestPartyPayerKind,
+  RfqStatus,
+} from '@endora-commerce/contracts';
 
 /**
  * A quote request status's name in the admin's language (issues #1434, #1476).
@@ -40,4 +47,40 @@ export const currentContactNoteLabels = defineEnumLabels<QuoteRequestContactStat
   inactive: 'parties.dialog.currentContact.inactive',
   blocked: 'parties.dialog.currentContact.blocked',
   active: 'parties.dialog.currentContact.notOffered',
+});
+
+/**
+ * `specs/194-quote-request-parties/` (checkpoint B CR-4) — the parties vocabularies, typed over
+ * the contract unions. Keys are this module's bundle: read with `useTranslation('quote_requests')`.
+ */
+
+/** Why a listed contact may or may not receive the quote (contracts/admin-api.md §2). */
+export const contactEligibilityLabels = defineEnumLabels<QuoteRequestContactEligibility>({
+  eligible: 'parties.contact.eligibility.eligible',
+  no_rollup: 'parties.contact.eligibility.no_rollup',
+  inactive: 'parties.contact.eligibility.inactive',
+  blocked: 'parties.contact.eligibility.blocked',
+});
+
+/** The quote contact's standing (FR-010). */
+export const contactStatusLabels = defineEnumLabels<QuoteRequestContactStatus>({
+  active: 'parties.contact.status.active',
+  inactive: 'parties.contact.status.inactive',
+  blocked: 'parties.contact.status.blocked',
+  left: 'parties.contact.status.left',
+});
+
+/** The payer's kind: a linked payer, the head office, the branch itself, or a stored one no longer a candidate. */
+export const payerKindLabels = defineEnumLabels<QuoteRequestPartyPayerKind>({
+  linked: 'parties.payer.kind.linked',
+  root: 'parties.payer.kind.root',
+  self: 'parties.payer.kind.self',
+  stored: 'parties.payer.kind.stored',
+});
+
+/** The party a History entry changed (T047). */
+export const historyPartyLabels = defineEnumLabels<QuoteRequestHistoryPartyChange['party']>({
+  contact: 'history.party.contact',
+  branch: 'history.party.branch',
+  payer: 'history.party.payer',
 });

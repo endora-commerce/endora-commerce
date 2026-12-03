@@ -16,6 +16,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { adminNumberLocale, rfqNumberFormat } from '../number-format.js';
 import { translatePlural } from '../plural.js';
 import { validityDeadlineDays } from '../validity.js';
+import { historyPartyLabels } from '../lib/labels.js';
 
 /**
  * Feature 146, T059 — the History tab of the admin quote request detail
@@ -345,7 +346,7 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
           {entry.parties.map((change) => (
             <li key={change.party} className="break-words">
               {q('history.partyChange', {
-                party: q(`history.party.${change.party}`),
+                party: historyPartyLabels.label(q, change.party),
                 before: partyName(q, change.before),
                 after: partyName(q, change.after),
               })}
