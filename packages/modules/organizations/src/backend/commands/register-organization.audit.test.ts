@@ -115,7 +115,7 @@ describe('organization.register — audit state (176 T005, D-288, O-2)', () => {
     em['transactional'] = async <T>(fn: (inner: EntityManager) => Promise<T>): Promise<T> => fn(em as never);
     const events = new EventBus<Record<string, EventBase>>();
     const commandBus = new CommandBus({ em: { fork: () => em } } as unknown as MikroORM, audit, events, buyerSelfService);
-    const accounts: CustomerAccountMemberCommandPort = {
+    const accounts: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
       prepareCreate: async (input: CustomerAccountCreatePreparation) => ({
         customerAccountId: ACCOUNT,
         command: ({ organizationId, organizationRoleId }) => {

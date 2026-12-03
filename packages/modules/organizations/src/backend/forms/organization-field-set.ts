@@ -12,6 +12,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { FieldSetRegistration } from '@endora-commerce/platform/kernel';
 import { MERGE_FIELD_SET_WRITES } from '../merge/organization-merge-rules.js';
+import { ORGANIZATION_ANONYMIZED_ACTION } from '../commands/anonymize-personal-organization.command.js';
 import {
   ORGANIZATION_PERSONAL_PROVISION_RULE_CHECK,
   type PersonalOrganizationProvisionHookData,
@@ -38,11 +39,13 @@ import {
  *   `taxId` invites presentation kinds only.
  * - the hierarchy moves and moderation — `parentId` and `status` invite
  *   presentation kinds only.
- * - anonymisation — an erasure (D-300.32). It runs outside the Command Bus and
- *   is held to no rule, so it can never be refused; a scrubbed row that breaks
- *   a rule added later is a stored value, tolerated as any is (D-300.4). That
- *   rests on a standing Principle XIII deviation — the scrub writes and audits
- *   outside the bus — tracked in #2039.
+ * - anonymisation (`organization.anonymized`, the retention sweep's scrub) —
+ *   declared an **erasure** below (T134, #2039, D-300.54). Under constitution
+ *   4.7.0 XV no narrowed validation, `requiredWhen` or `writePermission`
+ *   refuses an erasure the owning module declares; it is a Command Bus write,
+ *   audited. A scrubbed row that breaks a rule added later is a stored value,
+ *   tolerated as any is (D-300.4). D-300.32's "outside the bus" reading is
+ *   retired with the move.
  *
  * The merge and personal-organisation provisioning **are** writers: the merge
  * at start (the outcome it fixes) and at finalize (the backstop), and every
@@ -242,4 +245,10 @@ export const organizationFieldSetRegistration: FieldSetRegistration = {
       },
     },
   ],
+  // Issue #2039 (T134) — the retention sweep's scrub
+  // (`makeAnonymizePersonalOrganizationCommand`): it overwrites the name, the
+  // registered address's lines and the order-confirmation recipients of a
+  // personal organisation with no live member. An erasure, never a writer
+  // (constitution 4.7.0 XV).
+  erasures: [{ action: ORGANIZATION_ANONYMIZED_ACTION, objectType: 'organization' }],
 };

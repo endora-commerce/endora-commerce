@@ -78,9 +78,10 @@ export interface OrganizationsModuleOptions {
    */
   customerAccountRead: CustomerAccountReadPort;
   /**
-   * `customer_accounts`' account creation as a Command factory
-   * (`specs/176-command-hooks-outbox/` FR-002): registration's first account
-   * is a child of its `organization.register` Command.
+   * `customer_accounts`' child-Command factories: registration's first account
+   * is a child of its `organization.register` Command
+   * (`specs/176-command-hooks-outbox/` FR-002), and the verification link's
+   * stamp a child of `organization.email_verified` (issue #2128).
    */
   customerAccountCommands: CustomerAccountMemberCommandPort;
   /**
@@ -303,13 +304,14 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
       ...(options.joinRequests ? { joinRequests: options.joinRequests.registration } : {}),
     });
-    const verificationService = new EmailVerificationService(
-      options.emFactory,
-      options.eventBus as OrganizationEventBus,
-      accountPorts,
-      options.auditLogService,
-      options.joinRequests?.verification,
-    );
+    // Issue #2128 — one `organization.email_verified` Command; the account's
+    // stamp and the join request's submit are its children.
+    const verificationService = new EmailVerificationService({
+      emFactory: options.emFactory,
+      commandBus: options.commandBus,
+      accounts: { read: options.customerAccountRead, commands: options.customerAccountCommands },
+      ...(options.joinRequests ? { joinRequests: options.joinRequests.verification } : {}),
+    });
     const customerAuthService = options.customerAuthService;
     const invitationService = new InvitationService({
       emFactory: options.emFactory,

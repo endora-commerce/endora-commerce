@@ -147,6 +147,17 @@ dodana reguła).
 - **Reguły moderacji** — punkt polityki `organizations.moderation` rozstrzyga, czy nowa organizacja
   zostaje zatwierdzona automatycznie, czy czeka na operatora; wdrożenie albo pakiet, któremu wdrożenie
   to przyznało, dodaje do niego reguły (zob. *Polityka moderacji* niżej).
+- **Reguły na polach organizacji a anonimizacja retencyjna** — zawężona przez wdrożenie walidacja,
+  warunkowa wymagalność ani uprawnienie do zapisu na zestawie pól organizacji
+  (`ORGANIZATION_FIELD_SET` w `@endora-commerce/contracts`) nigdy nie odrzucają anonimizacji, którą
+  zadanie retencyjne wykonuje na organizacji osobistej bez żadnego aktywnego członka. Ta anonimizacja
+  (`organization.anonymized`) jest zadeklarowana jako **usunięcie danych** (erasure): zmienia nazwę
+  organizacji na *Deleted customer*, czyści wiersze adresu rejestrowego i opróżnia listę odbiorców
+  potwierdzeń zamówień bez względu na regułę ustawioną na tych polach. Działa na szynie poleceń i
+  zapisuje jeden wpis audytu (konstytucja XV, `specs/193-admin-form-extensions/` T134). Zanonimizowana
+  organizacja, której zapisane wartości łamią regułę dodaną później, pozostaje bez zmian. Middleware
+  poleceń obejmujące wszystkie akcje (`actions: '*'`) nadal uruchamia się na anonimizacji, a takie,
+  które ją odrzuca, wstrzymuje zadanie dla tej organizacji (zgłoszenie #2161).
 
 ### Akcje dostępne dla hooków
 
@@ -1829,7 +1840,7 @@ Jak operator scala organizacje, śledzi scalanie i je wznawia w panelu administr
 
 | Metoda i ścieżka | Uprawnienie | Działanie |
 | --- | --- | --- |
-| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — odmowy, liczba rekordów do przeniesienia w każdym obszarze i różniące się wartości. Niczego nie zapisuje. |
+| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — odmowy, liczba rekordów do przeniesienia w każdym obszarze i różniące się wartości. Każde różniące się pole niesie `writable`: `false`, gdy przyjęcie wartości scalanej organizacji zmieniłoby pole, do którego `writePermission` nie masz, więc rozpoczęcie odrzuciłoby ten wybór z `403`. Reguły walidacji nie są tu oceniane, bo zależą od wybranej wartości. Niczego nie zapisuje. |
 | `POST /api/v1/admin/organizations/:id/merges` | `organizations:merge` | `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true }` — ponownie sprawdza podgląd i rozpoczyna scalanie (`202`). Reguły pól wdrożenia obowiązują wynik w organizacji docelowej: wybrana wartość, która łamie zaostrzoną regułę, daje `422 FIELD_RULE_VIOLATION`, a zmieniane pole, do którego `writePermission` nie masz, daje `403 FIELD_WRITE_FORBIDDEN`; `details[].path` wskazuje pole i nic nie zostaje zapisane, zamrożone ani zakolejkowane. |
 | `GET /api/v1/admin/organization-merges` | `organizations:merge` | `?state=&organizationId=` — scalenia, do których obu organizacji masz dostęp. |
 | `GET /api/v1/admin/organization-merges/:mergeId` | `customers:read` | Jedno scalenie wraz z krokami. |
@@ -1978,6 +1989,11 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
   identyfikatory.
 - **`organization_role.create`**, **`.update`**, **`.delete`** — jak opisano
   przy rolach powyżej.
+- **`organization.anonymized`** — anonimizacja organizacji osobistej bez aktywnego członka przez
+  zadanie retencyjne, bez aktora: czy organizacja była już usunięta, czy istniały nazwa prawna oraz
+  powód blokady lub odrzucenia, ilu było odbiorców potwierdzeń zamówień i które klucze pól
+  niestandardowych miały wartość. Zapisywany tylko wtedy, gdy anonimizacja coś zmieniła, w jej
+  transakcji.
 
 Wpisy zapisane, zanim instancję zaktualizowano do wydania, które wprowadziło tę
 zmianę, pozostają takie, jakie zostały zapisane.

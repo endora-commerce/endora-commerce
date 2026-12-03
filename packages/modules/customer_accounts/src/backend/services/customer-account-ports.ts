@@ -13,6 +13,7 @@ import {
   type CustomerPasswordVerificationPort,
   type CustomerAccountRoleCommandPort,
   type CustomerAccountMemberCommandPort,
+  type CustomerAccountEmailVerifiedResult,
   type CustomerRolePort,
   isUuidShape,
 } from '@endora-commerce/contracts';
@@ -25,6 +26,7 @@ import type { CustomerAuthService } from './customer-auth-service.js';
 import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-account-change-role.command.js';
 import { makeRemoveMemberCommand } from '../commands/customer-account-remove-member.command.js';
 import { prepareCustomerAccountCreate } from '../commands/customer-account-create.command.js';
+import { makeMarkCustomerAccountEmailVerifiedCommand } from '../commands/customer-account-profile.commands.js';
 import {
   entityManagerAccountRoleStore,
   type CustomerAccountRoleCommandDeps,
@@ -507,14 +509,23 @@ const NEW_ACCOUNT_RECORD = {
 };
 
 /**
- * `customerAccountMemberCommandPort` — the account creation as a Command
- * factory, for `organizations`' registration to run as a child of
- * `organization.register` (`specs/176-command-hooks-outbox/` FR-002, FR-005).
- * The password is hashed by `prepareCreate`, before the caller's transaction.
+ * `customerAccountMemberCommandPort` — the account's writes as Command
+ * factories, for `organizations` to run as children of its own Commands: the
+ * creation, as a child of `organization.register` (`specs/176-command-hooks-outbox/`
+ * FR-002, FR-005), whose password `prepareCreate` hashes before the caller's
+ * transaction; and the e-mail verification stamp, as a child of
+ * `organization.email_verified` (issue #2128) — the Command
+ * `customerAccountCommandPort.markEmailVerified` runs top-level.
  */
 export function createCustomerAccountMemberCommandPort(): CustomerAccountMemberCommandPort {
   return {
     prepareCreate: (input) => prepareCustomerAccountCreate(input, NEW_ACCOUNT_RECORD),
+    markEmailVerifiedCommand: (customerAccountId, { verifiedAt }) =>
+      makeMarkCustomerAccountEmailVerifiedCommand(
+        { customerAccountId, verifiedAt },
+        // Set by now: the Command stamped it, or found the first stamp and kept it.
+        (account): CustomerAccountEmailVerifiedResult => ({ customerAccountId: account.id, emailVerifiedAt: account.emailVerifiedAt! }),
+      ),
   };
 }
 

@@ -54,7 +54,7 @@ function harness(options: { runFails?: Error; emailTaken?: boolean } = {}) {
       return { organization: { id: 'org' }, customerAccount: { id: 'acc' }, verificationToken: 'raw' };
     },
   } as unknown as Pick<CommandBus, 'run'>;
-  const commands: CustomerAccountMemberCommandPort = {
+  const commands: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async () => {
       steps.push('hash');
       return { customerAccountId: '00000000-0000-4000-8000-000000000191', command: () => ({}) as Command<CustomerAccountRecord> };

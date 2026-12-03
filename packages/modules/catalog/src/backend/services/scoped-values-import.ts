@@ -17,7 +17,7 @@ import {
   type ScopedWriteOp,
   type UrlKeyWriteOutcome,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 
@@ -284,6 +284,38 @@ export function planIntegrationCells(
   return { plans, urlKeyCells, refused, accepted };
 }
 
+/** The Command of an integration write (`PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport`). */
+const SCOPED_IMPORT_ACTION = 'product.scoped_values.import';
+
+/** {@link PlannedIntegration} with its unchanged cells dropped, and the hook data it leads to. */
+export interface PlannedImport extends PlannedIntegration {
+  /** The hook data's scopes, given what the URL-key service answered for {@link PlannedIntegration.urlKeyCells}. */
+  hookScopes(urlKeyOutcomes: readonly UrlKeyWriteOutcome[]): ProductScopedValuesHookScope[];
+}
+
+/**
+ * `specs/193-admin-form-extensions/` D-300.95 — the one plan of an import, from the product's
+ * loaded state: the cells planned ({@link planIntegrationCells}), each that writes what its scope
+ * already holds dropped (FR-114, `withoutUnchangedCells`: such a cell is not a change, so a value
+ * stored before a field rule existed is not refused on an unchanged re-import, D-300.11), and the
+ * hook data built from what is left. {@link runScopedImport} writes it; {@link planScopedImport}
+ * checks it, so the dry run and the run cannot hand the field-rule check different data.
+ */
+export function planImport(
+  state: ScopedProductState,
+  cells: readonly ProductScopedWriteCell[],
+  extras: ScopedImportExtras | undefined,
+  path: 'connector' | 'import',
+): PlannedImport {
+  const planned = planIntegrationCells(state, cells, trustedChangesOf(state, extras), path);
+  const plans = planned.plans.map((plan) => withoutUnchangedCells(state, plan)).filter((plan) => plan.cells.length > 0);
+  return {
+    ...planned,
+    plans,
+    hookScopes: (urlKeyOutcomes) => importHookScopes(plans, planned.urlKeyCells, urlKeyOutcomes),
+  };
+}
+
 /** Thrown inside the Command when nothing applies, so the version bump rolls back with it. */
 class NothingApplied extends Error {
   constructor(readonly result: ScopedImportResult) {
@@ -314,16 +346,14 @@ export async function runScopedImport(
   // `specs/193-admin-form-extensions/` FR-112 — one entry per scope the import wrote, for the hook data.
   let hookScopes: ProductScopedValuesHookScope[] = [];
   const command: Command<ScopedImportResult> = {
-    action: 'product.scoped_values.import',
+    action: SCOPED_IMPORT_ACTION,
     objectType: 'product',
     objectId: productId,
     ...(options.extensions !== undefined ? { extensions: options.extensions } : {}),
     run: async ({ em }) => {
       await bumpScopeVersion(em, productId);
       const state = await loadScopedState(em, productId, deps);
-      const planned = planIntegrationCells(state, cells, trustedChangesOf(state, options.extras), options.path ?? 'connector');
-      // FR-114 — a cell that writes what the scope already holds is not a change.
-      planned.plans = planned.plans.map((plan) => withoutUnchangedCells(state, plan)).filter((plan) => plan.cells.length > 0);
+      const planned = planImport(state, cells, options.extras, options.path ?? 'connector');
       const audit: { before: Record<string, unknown>; after: Record<string, unknown> } = { before: {}, after: {} };
       for (const plan of planned.plans) {
         const states = auditStates(plan, ownValues(state, plan));
@@ -351,7 +381,7 @@ export async function runScopedImport(
       }
 
       const changedFields = [...new Set([...planned.plans.flatMap((plan) => plan.changedFields), ...(urlKeysWritten > 0 ? ['urlKeys'] : [])])];
-      hookScopes = importHookScopes(planned.plans, planned.urlKeyCells, urlKeysWritten > 0 ? urlKeys : []);
+      hookScopes = planned.hookScopes(urlKeysWritten > 0 ? urlKeys : []);
       const result: ScopedImportResult = {
         applied: planned.accepted + urlKeysWritten,
         refused: planned.refused,
@@ -417,8 +447,22 @@ function importHookScopes(
   return [...byScope.values()];
 }
 
-/** The plan of an import without writing (the products import's dry run). */
+/**
+ * The plan of an import without writing (the products import's dry run).
+ *
+ * `specs/193-admin-form-extensions/` D-300.95 (issue #2156) — the plan is {@link planImport}'s,
+ * the one the Command builds, and the field-rule check the Command would run in `beforeCommit` is
+ * asked of the Command Bus for the hook data the Command would hand it
+ * (`CommandBus.checkFieldRules`, which writes nothing). A refusal throws the Command's own
+ * `HttpError`, so the caller reports it exactly as it reports the real run's.
+ *
+ * Where the Command would apply nothing (no cell changes anything and no URL key is written) it
+ * stops before `beforeCommit`, so the check is not asked. What the dry run does not know: other
+ * modules' `beforeCommit` hooks and `admit` middleware, and whether a URL key is free (a taken key
+ * is `URL_KEY_TAKEN` on the real run only).
+ */
 export async function planScopedImport(
+  commandBus: Pick<CommandBus, 'checkFieldRules'>,
   em: EntityManager,
   deps: Pick<ScopedImportDeps, 'membership' | 'listAttributes'>,
   productId: string,
@@ -426,12 +470,33 @@ export async function planScopedImport(
   extras?: ScopedImportExtras,
 ): Promise<ProductScopedWriteResult> {
   const state = await loadScopedState(em, productId, deps);
-  const planned = planIntegrationCells(state, cells, trustedChangesOf(state, extras), 'import');
+  const planned = planImport(state, cells, extras, 'import');
+  const urlKeyOutcomes = dryRunUrlKeyOutcomes(state, planned.urlKeyCells);
+  if (planned.plans.length > 0 || urlKeyOutcomes.length > 0) {
+    const data: ProductScopedValuesHookData = { productId, scopes: planned.hookScopes(urlKeyOutcomes) };
+    await commandBus.checkFieldRules({ action: SCOPED_IMPORT_ACTION, objectType: 'product', objectId: productId, data });
+  }
   return {
     applied: planned.accepted + planned.urlKeyCells.length,
     refused: planned.refused,
+    // URL-key availability is the real run's to check: the dry run reports every key as written.
     urlKeys: planned.urlKeyCells.map(() => ({ written: true })),
   };
+}
+
+/**
+ * What the dry run takes the URL-key service to have written, for the hook data only. The service
+ * answers `changed` for its whole call, and the Command hands the hook its keys only when something
+ * changed: so every planned key when one of them differs from what its scope holds, and none when
+ * each is already stored (FR-114). Availability is not checked.
+ */
+function dryRunUrlKeyOutcomes(state: ScopedProductState, urlKeyCells: PlannedIntegration['urlKeyCells']): UrlKeyWriteOutcome[] {
+  const changes = urlKeyCells.some((cell) => {
+    const plan = planScopedSave(state, cell.scope, scopedValueChangesSchema.parse(cellChanges('urlKey', cell.op)));
+    return withoutUnchangedCells(state, plan).cells.length > 0;
+  });
+  // As the run passes them: none at all when nothing was written.
+  return changes ? urlKeyCells.map(() => ({ written: true })) : [];
 }
 
 function trustedChangesOf(state: ScopedProductState, extras: ScopedImportExtras | undefined): ScopedValueChanges | undefined {

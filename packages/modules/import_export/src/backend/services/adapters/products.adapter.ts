@@ -424,7 +424,16 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
       for (const { index, row } of rows) {
         const report = await ports.catalogBulkImport.importProducts([row], dryRun ? { dryRun: true } : undefined);
         imported += report.imported;
-        for (const error of report.errors) rowError({ index, reason: error.reason });
+        // D-300.93 — a field rule's refusal keeps the owner's code and `details[]` (with the file
+        // column), on the dry run as on the import (D-300.95).
+        for (const error of report.errors) {
+          rowError({
+            index,
+            reason: error.reason,
+            ...(error.code !== undefined ? { code: error.code } : {}),
+            ...(error.details !== undefined ? { details: error.details } : {}),
+          });
+        }
         for (const error of report.fieldErrors ?? []) listFieldError({ ...error, index });
       }
       errors.sort((a, b) => a.index - b.index);

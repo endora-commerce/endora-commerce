@@ -1,4 +1,4 @@
-import { Cart, CartItem } from '../../helpers/package-entities.js';
+import { Cart, CartItem, PriceDisplayModeOverride } from '../../helpers/package-entities.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS, quickOrderBuildResponseSchema } from '@endora-commerce/contracts';
@@ -9,6 +9,8 @@ import {
   type MinimumProductFixture,
 } from '../../helpers/order-minimum-fixture.js';
 import { cartWritePortOf } from '../../helpers/orders-neighbour-ports.js';
+import { removeBasePriceSql } from '../../helpers/price-book-sql.js';
+import { clearProductScopes, setChannelAudience } from '../../helpers/product-scope-fixture.js';
 
 import exceljs from 'exceljs';
 import {
@@ -17,8 +19,9 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 
-import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { OTHER_TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 
 
 /**
@@ -153,27 +156,40 @@ describe('Quick-order Excel import + build', () => {
    * (US4 #1, #1b, #16, #17; FR-011, FR-035, FR-038; threats F1, F4).
    *
    * A: simple, minimum 10. D: simple, no minimum. H: minimum 10, published on
-   * no channel — hidden from every buyer request. The buyer's basket is closed
-   * before every case, so each one starts from an empty cart.
+   * no channel — hidden from every buyer request **by channel assortment**. The
+   * buyer's basket is closed before every case, so each one starts from an
+   * empty cart.
+   *
+   * Feature 194 adds G: minimum 10, in every buyer channel's assortment but
+   * hidden **by audience** (restricted to another Organization on those
+   * channels); X: archived; Q: sold on request only (no price, display mode
+   * `none`); P: no price at all.
    */
   describe('155 — order minimums', () => {
     const RUN = minimumFixtureRun();
     let A: MinimumProductFixture;
     let D: MinimumProductFixture;
     let H: MinimumProductFixture;
+    let G: MinimumProductFixture;
+    let X: MinimumProductFixture;
+    let Q: MinimumProductFixture;
+    let P: MinimumProductFixture;
 
     interface BuildBody {
       data: {
         target: string;
         cartId?: string;
+        addedCount?: number;
         rejected?: Array<{
+          index: number;
           productId: string;
           variantId: string | null;
           quantity: number;
-          productName: string;
+          productName?: string;
           reason: string;
-          kind: string;
-          minimum: number;
+          kind?: string;
+          minimum?: number;
+          code?: string;
         }>;
       };
     }
@@ -204,7 +220,48 @@ describe('Quick-order Excel import + build', () => {
         minOrderQuantity: 10,
         channelIds: [],
       });
+      G = await createMinimumProduct(em, {
+        sku: `QOB-G-${RUN}`,
+        nameEn: `Gated gasket ${RUN}`,
+        namePl: `Zastrzeżona uszczelka ${RUN}`,
+        minOrderQuantity: 10,
+        channelIds: channels,
+      });
+      await setChannelAudience(em, G.id, channels, {
+        visibility: 'organization_restricted',
+        allowedOrganizationIds: [OTHER_TEST_ORGANIZATION_ID],
+      });
+      X = await createMinimumProduct(em, {
+        sku: `QOB-X-${RUN}`,
+        nameEn: `Retired rivet ${RUN}`,
+        namePl: `Wycofany nit ${RUN}`,
+        minOrderQuantity: 10,
+        channelIds: channels,
+      });
+      await em.getConnection().execute(`update "products" set "archived_at" = now() where "id" = ?`, [X.id]);
+      Q = await createMinimumProduct(em, {
+        sku: `QOB-Q-${RUN}`,
+        nameEn: `Quoted quill ${RUN}`,
+        namePl: `Wyceniane pióro ${RUN}`,
+        channelIds: channels,
+      });
+      await removeBasePriceSql(em, Q.id);
+      em.create(PriceDisplayModeOverride, { scope: 'product', targetId: Q.id, mode: 'none' });
+      await em.flush();
+      P = await createMinimumProduct(em, {
+        sku: `QOB-P-${RUN}`,
+        nameEn: `Priceless pin ${RUN}`,
+        namePl: `Bezcenna szpilka ${RUN}`,
+        channelIds: channels,
+      });
+      await removeBasePriceSql(em, P.id);
     }, 60_000);
+
+    afterAll(async () => {
+      if (!G) return;
+      await clearProductScopes(h.em(), [G.id]);
+      await h.em().nativeDelete(PriceDisplayModeOverride, { scope: 'product', targetId: Q.id });
+    });
 
     beforeEach(async () => {
       await h
@@ -222,7 +279,7 @@ describe('Quick-order Excel import + build', () => {
       if (!cart) return [];
       const items = await em.find(CartItem, { cartId: cart.id }, { filters: false });
       return items
-        .filter((i) => [A.id, D.id, H.id].includes(i.productId))
+        .filter((i) => [A.id, D.id, H.id, G.id, X.id, Q.id, P.id].includes(i.productId))
         .map((i) => [i.productId, i.quantity] as const);
     };
 
@@ -245,8 +302,10 @@ describe('Quick-order Excel import + build', () => {
       );
       expect(res.statusCode, res.body).toBe(200);
       const body = res.json() as BuildBody;
+      expect(body.data.addedCount).toBe(1);
       expect(body.data.rejected).toEqual([
         {
+          index: 0,
           productId: A.id,
           variantId: null,
           quantity: 5,
@@ -300,28 +359,203 @@ describe('Quick-order Excel import + build', () => {
       expect(aTotal).toBe(13);
     });
 
-    it('US4 #16 — a hidden product in a build answers the unknown id 404, and nothing of the batch is added [F1]', async () => {
-      const hidden = await build([
-        { productId: D.id, quantity: 1 },
-        { productId: H.id, quantity: 5 },
+    /** Closes the buyer's active basket, so the next build starts from an empty one. */
+    const closeBasket = () =>
+      h
+        .em()
+        .getConnection()
+        .execute(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [
+          TEST_CUSTOMER_ID,
+        ]);
+
+    /** A report entry without the `productId` the request echoed: what may differ between causes. */
+    const withoutProductId = (entry: Record<string, unknown> | undefined) => {
+      const { productId: _productId, ...rest } = entry ?? {};
+      return rest;
+    };
+
+    it('US1 #2 — a product unavailable for any reason reads exactly as an unknown id; the rest is added [F1, SC-002] (feature 194, rewrites 155 US4 #16)', async () => {
+      // Feature 155 US4 #16 answered this batch with the unknown id's 404 and added nothing.
+      // Feature 194 keeps the property — one answer for every unavailable cause, nothing
+      // disclosed — in report form: 200, D added, one identical `product_not_found` entry.
+      const causes = [
+        ['unknown', randomUUID()],
+        ['hidden by channel assortment (H)', H.id],
+        ['hidden by audience (G)', G.id],
+        ['archived (X)', X.id],
+      ] as const;
+      const entries: Array<Record<string, unknown>> = [];
+      for (const [cause, productId] of causes) {
+        await closeBasket();
+        const res = await build([
+          { productId: D.id, quantity: 1 },
+          { productId, quantity: 5 },
+        ]);
+        expect(res.statusCode, `${cause}: ${res.body}`).toBe(200);
+        const body = res.json() as BuildBody;
+        expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
+        expect(body.data.addedCount, cause).toBe(1);
+        expect(body.data.rejected, cause).toEqual([
+          { index: 1, productId, variantId: null, quantity: 5, reason: 'product_not_found' },
+        ]);
+        for (const name of [H.nameEn, H.namePl, G.nameEn, G.namePl, X.nameEn, X.namePl]) {
+          expect(res.body, cause).not.toContain(name);
+        }
+        expect(res.body, cause).not.toContain('minimum');
+        expect(res.body, cause).not.toContain('below_minimum');
+        expect(await fixtureLines(), cause).toEqual([[D.id, 1]]);
+        entries.push(withoutProductId(body.data.rejected?.[0]));
+      }
+      for (const entry of entries.slice(1)) expect(entry).toEqual(entries[0]);
+    });
+
+    it('US1 #1/#4 — 40 lines, 2 unknown and 1 below a minimum: 37 added, 3 reported in request order [SC-001]', async () => {
+      const unknownAt = new Map([
+        [7, randomUUID()],
+        [23, randomUUID()],
       ]);
-      const unknown = await build([
-        { productId: D.id, quantity: 1 },
-        { productId: randomUUID(), quantity: 5 },
-      ]);
-      expect(hidden.statusCode, hidden.body).toBe(404);
-      expect(unknown.statusCode, unknown.body).toBe(404);
-      const hiddenError = (hidden.json() as ErrorBody).error;
-      const unknownError = (unknown.json() as ErrorBody).error;
-      expect(hiddenError.code).toBe(ERROR_CODES.PRODUCT_NOT_FOUND);
-      expect({ code: hiddenError.code, message: hiddenError.message, details: hiddenError.details }).toEqual({
-        code: unknownError.code,
-        message: unknownError.message,
-        details: unknownError.details,
+      const items = Array.from({ length: 40 }, (_, index) => {
+        if (index === 15) return { productId: A.id, quantity: 5 };
+        return { productId: unknownAt.get(index) ?? D.id, quantity: 1 };
       });
-      expect(hidden.body).not.toContain(H.nameEn);
-      expect(hidden.body).not.toContain('below_minimum');
+      const res = await build(items);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as BuildBody;
+      expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
+      expect(body.data.addedCount).toBe(37);
+      expect(body.data.rejected?.map((line) => [line.index, line.reason])).toEqual([
+        [7, 'product_not_found'],
+        [15, 'below_minimum'],
+        [23, 'product_not_found'],
+      ]);
+      expect(body.data.rejected?.[1]).toMatchObject({ productId: A.id, kind: 'pieces', minimum: 10, productName: A.nameEn });
+      // The 37 D lines merge into one basket line.
+      expect(await fixtureLines()).toEqual([[D.id, 37]]);
+    });
+
+    it.each([
+      ['sold on request only', () => Q, ERROR_CODES.CART_PRODUCT_QUOTE_ONLY],
+      ['without a price', () => P, ERROR_CODES.CART_PRODUCT_UNPRICED],
+    ] as const)(
+      'US1 #5 — a line %s is reported refused with its code, and the lines around it are added [SC-003]',
+      async (_case, product, code) => {
+        const res = await build([
+          { productId: D.id, quantity: 1 },
+          { productId: product().id, quantity: 1 },
+          { productId: A.id, quantity: 10 },
+        ]);
+        expect(res.statusCode, res.body).toBe(200);
+        const body = res.json() as BuildBody;
+        expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
+        expect(body.data.addedCount).toBe(2);
+        expect(body.data.rejected).toEqual([
+          { index: 1, productId: product().id, variantId: null, quantity: 1, reason: 'refused', code },
+        ]);
+        expect([...(await fixtureLines())].sort()).toEqual([[A.id, 10], [D.id, 1]].sort());
+      },
+    );
+
+    it('US2 #1 — a build where no line can be added answers 200, addedCount 0, every line reported, an empty basket (OQ-1 = A)', async () => {
+      const items = [
+        { productId: randomUUID(), quantity: 1 },
+        { productId: H.id, quantity: 5 },
+      ];
+      const res = await build(items);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as BuildBody;
+      expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
+      expect(body.data).toMatchObject({ target: 'cart', addedCount: 0 });
+      expect(body.data.cartId).toBeTruthy();
+      expect(body.data.rejected?.map((line) => [line.index, line.reason])).toEqual([
+        [0, 'product_not_found'],
+        [1, 'product_not_found'],
+      ]);
+      const em = h.em();
+      em.clear();
+      const cart = await em.findOne(Cart, { id: body.data.cartId! }, { filters: false });
+      expect(cart).not.toBeNull();
+      expect(await em.count(CartItem, { cartId: body.data.cartId! }, { filters: false })).toBe(0);
+    });
+
+    it('US2 #3 — every line below a minimum answers the same status and shape as every line unavailable', async () => {
+      const res = await build([{ productId: A.id, quantity: 5 }]);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as BuildBody;
+      expect(body.data.addedCount).toBe(0);
+      expect(body.data.rejected).toEqual([
+        expect.objectContaining({ index: 0, productId: A.id, reason: 'below_minimum', minimum: 10 }),
+      ]);
       expect(await fixtureLines()).toEqual([]);
+    });
+
+    /**
+     * Feature 194 US4 #2 (FR-008) — a module the build depends on being off refuses the whole
+     * request, never per line. `carts` declares itself `nonDeactivatable`, so the platform axis is
+     * the one driven; `withModuleOff` asserts the flip took and restores it.
+     *
+     * Both builds answer `503 MODULE_DISABLED` (Constitution XVII). The buyer's is judged by
+     * `carts.create`, a permission that does not exist while `carts` is off, so the target
+     * module's presence is decided first — before the permission — or a switched-off module would
+     * read as a missing permission (`403`).
+     */
+    it('US4 #2 — carts unavailable: the whole request is refused, no report, the basket unchanged', async () => {
+      const items = [
+        { productId: D.id, quantity: 1 },
+        { productId: randomUUID(), quantity: 1 },
+      ];
+      const operatorBuild = () =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/admin/quick-order/build',
+          cookies: { b2b_session: 'stub-admin-session' },
+          payload: {
+            target: 'cart',
+            onBehalfOf: { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID },
+            items,
+          },
+        });
+      await withModuleOff('carts', 'platform-unavailable', async () => {
+        const operator = await operatorBuild();
+        expect(operator.statusCode, operator.body).toBe(503);
+        expect((operator.json() as ErrorBody).error.code).toBe(ERROR_CODES.MODULE_DISABLED);
+        expect(operator.body).not.toContain('product_not_found');
+
+        const buyer = await build(items);
+        expect(buyer.statusCode, buyer.body).toBe(503);
+        expect((buyer.json() as ErrorBody).error.code).toBe(ERROR_CODES.MODULE_DISABLED);
+        expect((buyer.json() as ErrorBody).error.details).toMatchObject({ module: 'carts' });
+        expect(buyer.body).not.toContain('rejected');
+        expect(buyer.body).not.toContain('product_not_found');
+      });
+      expect(await fixtureLines()).toEqual([]);
+      // Positive control: the same request, carts present again, builds.
+      const on = await build(items);
+      expect(on.statusCode, on.body).toBe(200);
+      expect((on.json() as BuildBody).data.addedCount).toBe(1);
+    });
+
+    /**
+     * Feature 194 FR-008, the quote target — `quote_requests` switched off by the operator: the
+     * buyer's build to a quote request answers `503 MODULE_DISABLED` naming the module, not the
+     * `403` a missing `quote_requests.create` permission would give.
+     */
+    it('FR-008 — quote_requests deactivated: the buyer build to a quote request answers 503 MODULE_DISABLED', async () => {
+      const quoteBuild = () =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/quick-order/build',
+          cookies: COOKIE,
+          payload: { target: 'quote_request', items: [{ productId: D.id, quantity: 1 }] },
+        });
+      await withModuleOff('quote_requests', 'deactivated', async () => {
+        const res = await quoteBuild();
+        expect(res.statusCode, res.body).toBe(503);
+        expect((res.json() as ErrorBody).error.code).toBe(ERROR_CODES.MODULE_DISABLED);
+        expect((res.json() as ErrorBody).error.details).toMatchObject({ module: 'quote_requests' });
+      });
+      // Positive control: the module back on, the same request builds.
+      const on = await quoteBuild();
+      expect(on.statusCode, on.body).toBe(200);
     });
 
     it('US4 #17 — 201 items refused 422 too_many_items, nothing added', async () => {

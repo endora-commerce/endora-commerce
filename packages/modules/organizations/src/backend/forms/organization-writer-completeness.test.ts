@@ -17,15 +17,17 @@
  *
  * `auditEmit` and `recordAuditFromContext` are excluded: they record audit rows without a bus run.
  * So is an audit-log `record` / `recordWithin` call, whose argument has no `run`: the admin
- * member panel's `customer_account.admin_*` rows and the personal-organisation scrub
- * (`organization.anonymized`, outside the bus, #2039) are not Commands. It also collects the
+ * member panel's `customer_account.admin_*` rows are not Commands. (The personal-organisation
+ * scrub was one until #2039; it is the Command `organization.anonymized` now.) It also collects the
  * methods of `organizations`' published ports (`src/ports/`) whose first parameter is an
  * `EntityManager` — a write on the caller's transaction, in no Command.
  *
- * Each collected action or port method is in exactly one of three lists, each entry with its
+ * Each collected action or port method is in exactly one of four lists, each entry with its
  * reason: a registered writer (`ctx.fieldSets`), ledgered (an unregistered writer of the set, with
- * the keys it writes, none of which may invite a server-enforced kind — I-5), or not a write of
- * this field set. An action in none fails; an entry the walk did not collect fails (two-way); an
+ * the keys it writes, none of which may invite a server-enforced kind — I-5), not a write of
+ * this field set, or an erasure (`organizationFieldSetRegistration.erasures`, T134, D-300.54: a
+ * write of the set that constitution 4.7.0 XV exempts from every narrowed rule, with the keys it
+ * writes and why it is one). An action in none fails; an entry the walk did not collect fails (two-way); an
  * action the walk cannot resolve fails with its file and line; and so does an empty walk.
  */
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -397,6 +399,8 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization.join_request.withdraw': 'The join request’s state.',
   'organization.join_request.expire': 'The join request’s state.',
   'organization.join_request.erase_texts': 'The join request’s free texts (191 R-19).',
+  'organization.email_verified':
+    'The verification token’s consumption; the account’s stamp and the join request’s submit are child Commands, and the Organization is only read (#2128).',
   'organization.merge.resume': 'The merge record’s state and its failed step; nothing on either Organization changes (192 FR-008).',
   'organization.moderation.record_evaluation':
     'A moderation evaluation row, another entity; the approval it may apply is its child `organization.approved`, ledgered above (188).',
@@ -407,7 +411,23 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization_role.delete': 'An Organization role definition, another entity.',
 };
 
+/**
+ * 4. The erasures the registration declares (T134, D-300.54; constitution 4.7.0 XV): the keys each
+ * writes, and why it is one. The test holds this list and `organizationFieldSetRegistration.erasures`
+ * to the same actions.
+ */
+const ERASURES: Readonly<Record<string, { readonly writes: readonly OrganizationFieldKey[]; readonly reason: string }>> = {
+  'organization.anonymized': {
+    writes: ['name', 'registeredAddress', 'orderConfirmationEmails'],
+    reason:
+      'The retention sweep’s scrub of a personal organisation with no live member (#2039): it overwrites the ' +
+      'name and the address lines and empties the recipients, to meet the retention obligation. Constitution ' +
+      '4.7.0 XV exempts it from every narrowed rule; it stays a Command Bus write, audited (D-300.54).',
+  },
+};
+
 const registered = new Set(organizationFieldSetRegistration.writers.map((writer) => writer.on.action));
+const erasures = new Set((organizationFieldSetRegistration.erasures ?? []).map((erasure) => erasure.action));
 
 describe('every bus write of organizations is classified against the organization field set (D-300.49, R-27.8)', () => {
   const result = walk();
@@ -444,7 +464,12 @@ describe('every bus write of organizations is classified against the organizatio
 
   it('places each collected action and port method in exactly one list', () => {
     const lists = (key: string): string[] =>
-      [registered.has(key) ? 'registered' : null, key in LEDGERED ? 'ledgered' : null, key in NOT_A_WRITE ? 'not-a-write' : null].filter(
+      [
+        registered.has(key) ? 'registered' : null,
+        key in LEDGERED ? 'ledgered' : null,
+        key in NOT_A_WRITE ? 'not-a-write' : null,
+        erasures.has(key) ? 'erasure' : null,
+      ].filter(
         (list): list is string => list !== null,
       );
     const unplaced = [...collected].filter((key) => lists(key).length === 0).map((key) => `${key} (${result.actions.get(key) ?? 'port'})`);
@@ -454,15 +479,28 @@ describe('every bus write of organizations is classified against the organizatio
   });
 
   it('holds no entry the walk did not collect (two-way)', () => {
-    const stale = [...registered, ...Object.keys(LEDGERED), ...Object.keys(NOT_A_WRITE)].filter((key) => !collected.has(key));
+    const stale = [...registered, ...erasures, ...Object.keys(LEDGERED), ...Object.keys(NOT_A_WRITE)].filter((key) => !collected.has(key));
     expect(stale).toEqual([]);
   });
 
-  it('gives every ledgered and not-a-write entry a reason', () => {
-    const reasonless = [...Object.entries(NOT_A_WRITE), ...Object.entries(LEDGERED).map(([key, entry]) => [key, entry.reason] as const)].filter(
+  it('gives every ledgered, not-a-write and erasure entry a reason', () => {
+    const reasonless = [
+      ...Object.entries(NOT_A_WRITE),
+      ...Object.entries(LEDGERED).map(([key, entry]) => [key, entry.reason] as const),
+      ...Object.entries(ERASURES).map(([key, entry]) => [key, entry.reason] as const),
+    ].filter(
       ([, reason]) => reason.trim().length < 20,
     );
     expect(reasonless).toEqual([]);
+  });
+
+  it('justifies every erasure the registration declares, and declares every one it justifies (T134, D-300.54)', () => {
+    expect([...erasures].sort()).toEqual(Object.keys(ERASURES).sort());
+    const keys = new Set<string>(ORGANIZATION_FIELD_SET.fields.map((field) => field.key));
+    const outside = Object.entries(ERASURES).flatMap(([action, entry]) =>
+      entry.writes.filter((key) => !keys.has(key)).map((key) => `${action} lists '${key}', which is no field of the set`),
+    );
+    expect(outside).toEqual([]);
   });
 
   it('invites a server-enforced kind on no field a ledgered writer writes (I-5)', () => {

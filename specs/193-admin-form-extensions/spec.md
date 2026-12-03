@@ -3,11 +3,13 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-37); the
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-39); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
-D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02), and the field-set rules ruling D-300.90
-(2026-12-02, issue #2115, R-36) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02), the field-set rules ruling D-300.90
+(2026-12-02, issue #2115, R-36), the issue #2129 ruling D-300.94 (2026-12-02, R-38) and the
+import dry-run ruling D-300.95 (2026-12-03, issue #2156, R-39) are architect rulings too, recorded
+below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
 question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
@@ -125,7 +127,9 @@ the rejected alternatives are in R-24.
   rule kind, not only to `required`. On an update a field is held to its rules only when the write
   changed or cleared it. `requiredWhen` is also held when the write changed a field its condition
   reads. A create holds every field it sets, and `required` on every field. The admin form holds the
-  same set (R-24.3).
+  same set (R-24.3). *Clarified by D-300.94:* "its condition" is each module's own `requiredWhen`.
+  Several modules' contributions on one field are held one by one, each on the fields it reads, and
+  the field is required when any held one is true; one module's top-level `any` is one condition.
 - **D-300.12** *(architect ruling, raised by WP-B)*: `required-not-fillable` is split by what each
   instrument can see. Composition refuses `hidden` on a field that is effectively required on a
   create form, with no exemption, because a hidden field is never submitted. `check:admin-forms`
@@ -276,6 +280,10 @@ unregistered. The reasoning and the rejected alternatives are in R-26.
   scrubbed row that breaks a later rule is tolerated, as any stored value is (D-300.4). Moving the
   scrub onto the bus, as XIII requires, needs that owner decision first, and it must keep erasure
   unrefusable. No code change (R-26.7).
+  *Superseded (T134, #2039):* constitution 4.7.0 XV's erasure carve-out (D-300.54) replaces the
+  "outside the bus" reading. The scrub is the Command `organization.anonymized` on the bus, declared
+  an erasure in `organizations`' field-set registration, so no narrowed rule refuses it and the bus
+  audits it.
 - **D-300.33** *(architect ruling, raised by WP-E1's implementation)*: The federated sign-in seam is
   now a Command, `customer_account.register_social`. It declares `buyerSelfService` and runs
   `organization.personal.provision` as its child. This is ratified as D-300.31's first branch (a
@@ -908,7 +916,27 @@ are in R-36.
   `requiredWhen` only when every leaf names one of those keys, and otherwise leaves it to the
   server. The first consumer is the organization member dialog, for `customer_account` `email`,
   `firstName` and `lastName`. FR-083 is unchanged; the declared member form (option (a)) is
-  rejected in R-36.
+  rejected in R-36. *Amended by D-300.94:* each field also carries `requiredWhenConditions`, one
+  condition per present module's contribution, and the combined `requiredWhen` is deprecated. A
+  surface applies the "every leaf names one of its keys" rule to each served condition on its own.
+
+### Issue #2129 architect ruling *(D-300.94, 2026-12-02, raised by issue #2129)*
+
+This does not change an owner answer, so it needs none. The reasoning and the rejected alternatives
+are in R-38.
+
+- **D-300.94** *(architect ruling, issue #2129, option (a))*: The effective forms serve, on each
+  field in `forms[].fields` and `fieldSets[].fields`, `requiredWhenConditions`: every present
+  module's `requiredWhen` on that key, one per contribution, in module order, each exactly as
+  declared and without de-duplication; absent when none is in force. The combined `requiredWhen`
+  stays, deprecated since 0.114.0: a single contribution as declared, several as `{ any: [...] }`.
+  It is left out when that combination would break `FieldConditionSchema`'s depth or leaf caps,
+  since wrapping adds a level and sums the leaves; composition no longer refuses such contributions
+  (`override-conflict`), because each is within the caps on its own. The admin kit reads
+  `requiredWhenConditions`, or, from a server that serves no list, the combined key as one
+  condition. On an edit it holds a condition when the field was touched or when a field that
+  condition reads changed, as the server's check does (D-300.11, FR-045), and requires the field
+  when any held condition is true. A surface under D-300.90 judges each condition on its own.
 
 ### T072 architect ruling *(D-300.93, 2026-12-02, raised by T072)*
 
@@ -917,10 +945,48 @@ are in R-36.
   `code: 'FIELD_RULE_VIOLATION'` and, where a cell maps to the path, the CSV `column`, as an
   additive optional `details` on `BulkImportRowError`. It is not listed in `fieldErrors`, which
   reports a refused cell whose row still applied; a rule refusal writes nothing for the row
-  (SC-002, US scenario 4; R-37). A dry run does not hold field rules: `importProducts` with
-  `dryRun` plans the rows (`planScopedImport`) without running the Command, so the field-rule check,
-  a `beforeCommit` hook, never runs and *Check file* passes a row the real import refuses. This is a
-  known limit, not part of this ruling.
+  (SC-002, US scenario 4; R-37). **Amended by D-300.95:** ~~A dry run does not hold field rules:
+  `importProducts` with `dryRun` plans the rows (`planScopedImport`) without running the Command,
+  so the field-rule check, a `beforeCommit` hook, never runs and *Check file* passes a row the real
+  import refuses. This is a known limit, not part of this ruling.~~ The dry run now runs the
+  field-rule check; what it still does not hold is stated in D-300.95.
+
+### Issue #2156 architect ruling (D-300.95)
+
+*(2026-12-03, raised by issue #2156.)* This does not change an owner answer, so it needs none. The
+reasoning and the rejected alternatives are in R-39.
+
+- **D-300.95** *(architect ruling, issue #2156, option (1))*: The products import's *Check file* dry
+  run runs the platform's field-rule check itself, and reports a refused row exactly as the real
+  import does: a row error with D-300.93's `code` and `details[]` (each with its CSV `column`), and
+  no `fieldErrors` for the row.
+  - **Platform.** The public `CommandBus` gains an additive method,
+    `checkFieldRules(probe: FieldRuleProbe): Promise<void>`, and the
+    `@endora-commerce/platform/commands` barrel exports it with its `FieldRuleProbe` type
+    (`action`, optional `hookAction`, `objectType`, `objectId`, `data` — what the Command's
+    `hookData` would return — and optional `buyerSelfService`). There is no new port and no new
+    subpath. It repeats `execute`'s order up to the check, and does nothing else: resolve the actor,
+    failing closed without a tenant; check `hookAction`; refuse an undeclared `buyerSelfService`;
+    run the projection step's `derive` with no extensions and, where that derives a run, its
+    agreement check on a non-transactional read fork; then run the field-rule check of the hook
+    key, given the projection. It runs no `admit`, no module hook, no audit entry, no outbox row
+    and no event. A refusal is the `HttpError` the real run throws: `422 FIELD_RULE_VIOLATION` or
+    `403 FIELD_WRITE_FORBIDDEN`.
+  - **Catalog.** `scoped-values-import.ts` builds one plan for both paths, `planImport`: the
+    loaded state, `planIntegrationCells`, `withoutUnchangedCells`, then the hook scopes.
+    `runScopedImport` and `planScopedImport` both use it, so the dry run drops unchanged cells as
+    the Command does. An unchanged re-import of a value stored before the rule existed is therefore
+    not refused (D-300.11, FR-114). `planScopedImport` asks `checkFieldRules` for
+    `product.scoped_values.import` with that hook data, inside the same `try` as the real run, so
+    `ruleRefusalOf` builds the row error. Where the Command would apply nothing, it throws
+    `NothingApplied` before `beforeCommit`; in that case the check is skipped.
+  - **import_export.** The products adapter and `ImportReport.errors` pass `code` and `details`
+    through. The admin *Check file* result labels each detail's column with the `_lifecycle`
+    `fieldRules.<code>` sentence. It prefers `code` over parsing `reason`. It shows a fixed note:
+    the check applies field rules, and checks of other modules run only on import.
+  - **Stated limits.** The dry run still does not run other modules' `beforeCommit` hooks. It
+    does not ask `admit` middleware. It does not check URL-key availability: a taken key is
+    reported as `URL_KEY_TAKEN` on the real run only.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -1441,7 +1507,8 @@ they are, with the same props. The four PIM modules render their protection togg
   Command that declares `buyerSelfService: true` under an actor with no acting admin (D-300.10). On
   create every rule MUST be checked. On an update a field MUST be checked only when the update
   changes or clears it, and `requiredWhen` also when the update changes a field its condition reads
-  (D-300.4, D-300.11). A scoped writer is held at every scope it writes, and `required` at the
+  (D-300.4, D-300.11). *Clarified by D-300.94:* "its condition" is each contribution's own; each
+  module's `requiredWhen` is held on the fields it reads. A scoped writer is held at every scope it writes, and `required` at the
   global value only (FR-124). A create's `changed` may name only the actor-chosen keys, so
   `writePermission` meets those alone (D-300.31).
 

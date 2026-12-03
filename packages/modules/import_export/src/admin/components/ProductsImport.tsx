@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, FileSearch } from 'lucide-react';
-import type { ImportProfile } from '@endora-commerce/contracts';
+import type { BulkImportRowErrorDetail, ImportProfile } from '@endora-commerce/contracts';
 import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -18,7 +18,7 @@ import {
   TableRow,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { errorMessage } from './import-profiles-api.js';
 
 /**
@@ -28,9 +28,18 @@ import { errorMessage } from './import-profiles-api.js';
  * transaction per row, so a report can hold both imported rows and refused ones.
  */
 
+/** One refused row. `code` and `details` are catalog's, when it gave them (D-300.93). */
+interface ProductsImportRowError {
+  rowNumber: number;
+  reason: string;
+  code?: string;
+  /** A field rule's refusal: each rule broken, with the file column its cell came from. */
+  details?: BulkImportRowErrorDetail[];
+}
+
 interface ProductsImportReport {
   imported: number;
-  errors: Array<{ rowNumber: number; reason: string }>;
+  errors: ProductsImportRowError[];
   dryRun?: boolean;
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
   warnings?: Array<{ kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }>;
@@ -62,9 +71,9 @@ const LABELLED_FIELD_ERRORS = new Set([
 ]);
 
 /**
- * The row errors a products import can return carry a sentence, not a code (`BulkImportRowError`),
+ * Most row errors a products import can return carry a sentence, not a code (`BulkImportRowError`),
  * so the known ones are recognised by their form and labelled with what they name; any other
- * reason is shown as it came.
+ * reason is shown as it came. A row error that states its `code` is labelled by it (issue #2156).
  */
 const ROW_ERRORS: ReadonlyArray<{ pattern: RegExp; key: string; param?: string }> = [
   { pattern: /^sku is required$/, key: 'rowError.skuRequired' },
@@ -74,9 +83,25 @@ const ROW_ERRORS: ReadonlyArray<{ pattern: RegExp; key: string; param?: string }
 ];
 
 /** Codes of catalog's refusals of a whole product (`<CODE>: <message>`) that carry their own label. */
-const LABELLED_ROW_CODES = new Set(['PRODUCT_NOT_FOUND']);
+const LABELLED_ROW_CODES = new Set(['PRODUCT_NOT_FOUND', 'FIELD_RULE_VIOLATION']);
 
-function rowErrorLabel(reason: string, t: (key: string, params?: Record<string, string | number>) => string): string {
+/**
+ * The field-rule codes with a sentence in the platform's `_lifecycle` bundle (`fieldRules.<code>`,
+ * the sentences the server's own `details` use). A code outside the list is shown as it came.
+ * Source of the list: the `fieldRules.<code>` keys of `packages/platform/src/lifecycle/i18n/en.json`
+ * and `pl.json` (the `FIELD_RULE_CODES` of `@endora-commerce/contracts`); keep the two in step.
+ */
+const LABELLED_RULE_CODES = new Set(['required', 'too_short', 'too_long', 'below_min', 'above_max', 'not_an_option', 'pattern', 'format']);
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+function rowErrorLabel(error: Pick<ProductsImportRowError, 'reason' | 'code'>, t: Translate): string {
+  const { reason } = error;
+  // Issue #2156 — a stated code is read as it came; the sentence is parsed only without one.
+  if (error.code !== undefined) {
+    const message = reason.startsWith(`${error.code}: `) ? reason.slice(error.code.length + 2) : reason;
+    return LABELLED_ROW_CODES.has(error.code) ? t(`rowError.${error.code}`) : t('rowError.refused', { message });
+  }
   for (const { pattern, key, param } of ROW_ERRORS) {
     const match = pattern.exec(reason);
     if (match) return param ? t(key, { [param]: match[1] ?? '' }) : t(key);
@@ -89,6 +114,25 @@ function rowErrorLabel(reason: string, t: (key: string, params?: Record<string, 
     return LABELLED_ROW_CODES.has(code) ? t(`rowError.${code}`) : t('rowError.refused', { message });
   }
   return reason;
+}
+
+/**
+ * `specs/193-admin-form-extensions/` D-300.93 — one rule a refused row broke: the file column its
+ * cell came from (the path where no single cell maps to it) and the rule's sentence.
+ */
+function ruleDetailLabel(detail: BulkImportRowErrorDetail, tLifecycle: Translate): { column: string; sentence: string } {
+  const limit = detail.params?.['limit'];
+  const format = detail.params?.['format'];
+  const params =
+    typeof limit === 'number' || typeof limit === 'string'
+      ? { limit }
+      : typeof format === 'string'
+        ? { format }
+        : undefined;
+  return {
+    column: detail.column ?? detail.path,
+    sentence: LABELLED_RULE_CODES.has(detail.code) ? tLifecycle(`fieldRules.${detail.code}`, params) : detail.code,
+  };
 }
 
 /** The three steps of a products import, in order (issue #1528). */
@@ -390,11 +434,17 @@ export function ProductsImport({
 
 function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode {
   const t = useTranslation('import_export');
+  // The rule sentences are the platform's own bundle (`_lifecycle`, which no module ships), read
+  // the way the declared form and the organization member dialog read them.
+  const { t: tScoped } = useTranslationContext();
+  const tLifecycle: Translate = (key, params) => tScoped('_lifecycle', key, params);
   const cellCounts = report.cellCounts ?? [];
   const warnings = report.warnings ?? [];
   const fieldErrors = report.fieldErrors ?? [];
   return (
     <div className="space-y-3">
+      {/* D-300.95 — what the check holds and what only the import does. */}
+      {report.dryRun ? <p className="text-sm text-muted-foreground">{t('products.checkScope')}</p> : null}
       {report.dryRun ? (
         cellCounts.length > 0 ? (
           <div className="space-y-1">
@@ -466,7 +516,21 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
               // A row can repeat a reason; the list is never reordered, so its position is a stable key.
               <TableRow key={position}>
                 <TableCell>{err.rowNumber}</TableCell>
-                <TableCell>{rowErrorLabel(err.reason, t)}</TableCell>
+                <TableCell>
+                  {rowErrorLabel(err, t)}
+                  {err.details !== undefined && err.details.length > 0 ? (
+                    <ul aria-label={t('rowError.fieldRuleDetails')} className="mt-1 list-disc space-y-0.5 pl-4">
+                      {err.details.map((detail, index) => {
+                        const { column, sentence } = ruleDetailLabel(detail, tLifecycle);
+                        return (
+                          <li key={index}>
+                            <span className="font-mono text-xs">{column}</span>: {sentence}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

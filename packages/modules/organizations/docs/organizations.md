@@ -155,6 +155,19 @@ moderation policy again on it when at least one contributed rule takes part).
   whether a new Organization is approved automatically or waits for an
   operator; a deployment, or a package the deployment grants it, contributes
   rules to it (see *Moderation policy* below).
+- **Rules on the organization fields, and the retention scrub** — a
+  deployment's narrowed validation, conditional required-ness or write
+  permission on the organization field set (`ORGANIZATION_FIELD_SET` in
+  `@endora-commerce/contracts`) never refuses the retention sweep's scrub of a
+  personal organization that has no live member. That scrub
+  (`organization.anonymized`) is declared an **erasure**: it renames the
+  organization *Deleted customer*, blanks the registered address lines and
+  empties the order-confirmation recipients whatever rule is set on those
+  fields. It runs on the Command Bus and writes one audit entry (constitution
+  XV, `specs/193-admin-form-extensions/` T134). A scrubbed organization whose
+  stored values break a rule added later stays as it is. A Command middleware
+  that admits every action (`actions: '*'`) still runs on the scrub, and one
+  that refuses it stops the sweep for that organization (issue #2161).
 
 ### Hookable actions
 
@@ -1906,7 +1919,7 @@ How an operator merges, follows and resumes a merge in the Admin UI is the
 
 | Method and path | Permission | What it does |
 | --- | --- | --- |
-| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — refusals, per area how many records would follow, and the values that differ. Writes nothing. |
+| `POST /api/v1/admin/organizations/:id/merge-preview` | `organizations:merge` | `{ loserId }` — refusals, per area how many records would follow, and the values that differ. Each differing field carries `writable`: `false` when taking the loser's value would change a field whose `writePermission` you lack, so the start would refuse that choice with `403`. Validation rules are not judged here, because they depend on the chosen value. Writes nothing. |
 | `POST /api/v1/admin/organizations/:id/merges` | `organizations:merge` | `{ loserId, fieldChoices?, customFieldChoices?, acknowledgeIrreversible: true }` — re-checks the preview and starts the merge (`202`). The deployment's field rules hold the outcome on the survivor: a chosen value that breaks a tightened rule is `422 FIELD_RULE_VIOLATION`, and a changed field whose `writePermission` you lack is `403 FIELD_WRITE_FORBIDDEN`; `details[].path` names the field, and nothing is recorded, frozen or enqueued. |
 | `GET /api/v1/admin/organization-merges` | `organizations:merge` | `?state=&organizationId=` — merges both of whose organizations you reach. |
 | `GET /api/v1/admin/organization-merges/:mergeId` | `customers:read` | One merge with its steps. |
@@ -2049,6 +2062,12 @@ never a custom role's name or description.
   and its role by id.
 - **`organization_role.create`**, **`.update`**, **`.delete`** — as described
   under the roles above.
+- **`organization.anonymized`** — the retention sweep's scrub of a personal
+  organization with no live member, with no actor: whether it was already
+  deleted, whether a legal name and a block or rejection reason existed, how
+  many order-confirmation recipients there were and which custom-field keys
+  held a value. Written only when the scrub changed something, in its
+  transaction.
 
 Entries written before an instance was upgraded to the release that made this
 change are kept as they were stored.
