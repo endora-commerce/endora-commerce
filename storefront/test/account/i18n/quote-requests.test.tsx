@@ -178,6 +178,59 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     expect(text).toMatch(/Utworzone \S/);
   });
 
+  // Issue #2000 — the requested and agreed unit prices were bare decimals
+  // (`10.00`) beside totals formatted as money, and the actor's recorded role
+  // read in English on a Polish page.
+  it('formats the unit prices as money and labels the actor role in the page language', async () => {
+    const original = detail.events;
+    detail.events = [
+      { ...original[0]!, id: 'e2', eventType: 'approved', actorRoleLabel: 'Sales representative' },
+      { ...original[0]!, id: 'e3', eventType: 'modified', actorRoleLabel: 'Platform administrator' },
+      { ...original[0]!, id: 'e4', eventType: 'note-added', actorRoleLabel: 'Key account lead' },
+    ];
+    try {
+      locale = 'pl-PL';
+      const pl = await renderDetail();
+      // Widget × 2: requested 10, agreed 9, line total 18 — every figure as money.
+      expect(pl).toMatch(/Widget 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
+      expect(pl).toContain('· Przedstawiciel handlowy');
+      expect(pl).toContain('· Administrator platformy');
+      // A role an operator named is their own wording and passes through.
+      expect(pl).toContain('· Key account lead');
+      expect(pl).not.toContain('Sales representative');
+      expect(pl).not.toContain('Platform administrator');
+
+      locale = 'en-US';
+      const en = await renderDetail();
+      expect(en).toMatch(/Widget 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
+      expect(en).toContain('· Sales representative');
+      expect(en).toContain('· Platform administrator');
+    } finally {
+      detail.events = original;
+    }
+  });
+
+  it('formats the prices of the changes since the last visit as money (issue #2000)', async () => {
+    detail.awaitingCustomerRevisionAcceptance = true;
+    detail.comparisonAgainstLastSeen = {
+      lastSeenRevisionNumber: 1,
+      currentRevisionNumber: 2,
+      diff: [
+        { kind: 'line_added', productId: 'p2', productName: 'Bolt', quantity: 3, agreedUnitPrice: 10 },
+        { kind: 'line_agreed_unit_price', productId: 'p1', productName: 'Widget', before: 9, after: 0.0125 },
+      ],
+    };
+    try {
+      locale = 'pl-PL';
+      const pl = await renderDetail();
+      expect(pl).toMatch(/Dodano: Bolt × 3 po 10,00\s*zł/);
+      expect(pl).toMatch(/Widget: cena 9,00\s*zł → 0,0125\s*zł/);
+    } finally {
+      detail.awaitingCustomerRevisionAcceptance = false;
+      detail.comparisonAgainstLastSeen = null;
+    }
+  });
+
   // `specs/192-quote-request-draft-share/` (FR-012) — a quote an operator shared
   // shows the customer a history that starts at the share, labelled, not its code.
   it('labels the share entry in both languages', async () => {

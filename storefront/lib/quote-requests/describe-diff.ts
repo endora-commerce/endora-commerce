@@ -1,7 +1,7 @@
-import { unitPriceDisplayText } from '@endora-commerce/contracts';
 import type { RfqDiffEntry } from '../api/rfq';
 import { format } from '../i18n/format';
 import { tForLocale } from '../i18n/messages';
+import { formatMoney } from '../i18n/money';
 
 /**
  * One entry of the customer's comparison with the last revision they saw, as
@@ -10,15 +10,19 @@ import { tForLocale } from '../i18n/messages';
  * notice, which names nothing: the arrangement of the lines changed; and, for a
  * product on several lines, the group of the line an entry is about (research
  * N-32) — *Other items* for an ungrouped one.
+ *
+ * Issue #2000 — a price is money in the quote's `currency`, formatted as the
+ * page formats its totals (the currency's own conventions), at a unit price's
+ * significant places; it read as a bare decimal (`10.00`) beside `30,00 zł`.
  */
-export function describeRfqDiff(d: RfqDiffEntry, locale: string): string {
+export function describeRfqDiff(d: RfqDiffEntry, locale: string, currency: string): string {
   const t = tForLocale(locale);
   const line = (entry: { productName: string; groupName?: string | null }): string =>
     entry.groupName === undefined
       ? entry.productName
       : `${entry.productName} (${entry.groupName ?? t('lineGroups.otherItems')})`;
   const price = (value: number | null): string =>
-    value !== null ? unitPriceDisplayText(value) : '\u2014';
+    value !== null ? formatMoney(value, currency, undefined, { unitPrice: true }) : '\u2014';
   switch (d.kind) {
     case 'header_note':
       return format(t('quoteRequest.diff.headerNote'), {
@@ -30,7 +34,7 @@ export function describeRfqDiff(d: RfqDiffEntry, locale: string): string {
         ? format(t('quoteRequest.diff.lineAddedAt'), {
             line: line(d),
             quantity: String(d.quantity),
-            price: unitPriceDisplayText(d.agreedUnitPrice),
+            price: price(d.agreedUnitPrice),
           })
         : format(t('quoteRequest.diff.lineAdded'), { line: line(d), quantity: String(d.quantity) });
     case 'line_removed':
