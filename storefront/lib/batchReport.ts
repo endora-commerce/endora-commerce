@@ -1,7 +1,21 @@
 import { tForLocale, type MessageKey } from './i18n/messages';
 import { formatCount } from './orderMinimum';
 import { belowMinimumText } from './cartMinimum';
-import type { QuickOrderBuildRejectedLine, RejectedQuickOrderItem } from './api/quick-order';
+import { commerceApiErrorKey } from './commerce-errors';
+import type { QuickOrderBuildReportLine, RejectedQuickOrderItem } from './api/quick-order';
+
+type BelowMinimumReportLine = Extract<QuickOrderBuildReportLine, { reason: 'below_minimum' }>;
+
+/**
+ * One line a quick-order build did not add, as the page holds it: the SKU the buyer imported and
+ * the quantity sent, with the build's verdict. A `below_minimum` verdict without `reason` is one
+ * a preview written before feature 194 kept.
+ */
+export type QuickOrderBuildRejection = { sku: string; quantity: number } & (
+  | ({ reason?: 'below_minimum' } & Pick<BelowMinimumReportLine, 'productName' | 'kind' | 'minimum' | 'packagingUnitName'>)
+  | { reason: 'refused'; code: string }
+  | { reason: 'product_not_found' }
+);
 import type { ConversionSkip } from './api/shopping-lists';
 
 /**
@@ -27,17 +41,37 @@ export function quickOrderRejectionLabel(
 }
 
 /**
- * One line a quick-order build left out of the cart — "Anchor bolt (BOLT-1) × 5 — Below the
- * minimum (10 pcs)".
+ * One line a quick-order build left out of the cart, by its reason (feature 155; feature 194):
  *
- * Issue #790 — the report is read back from the server-written preview cookie, never from the
- * URL, so it carries the build's product and unit names (architect ruling on PR #805, round 2),
- * cut by {@link cutReportName} when the cookie is written, beside the SKU the buyer imported.
+ *  - `below_minimum` — "Anchor bolt (BOLT-1) × 5 — Below the minimum (10 pcs)";
+ *  - `refused` — "QUOTE-1 × 1 — <the commerce error sentence for its code>", or the generic
+ *    `quickOrder.build.refused` for a code the storefront's table does not name, never the code;
+ *  - `product_not_found` — "GONE-9 × 3 — Product not found", the import's own words for an unknown
+ *    SKU (`quickOrder.reason.product_not_found`), so an unavailable product reads as one.
+ *
+ * Issue #790 — the report is read back from the server-written preview, never from the URL, so a
+ * `below_minimum` line carries the build's product and unit names (architect ruling on PR #805,
+ * round 2), cut by {@link cutReportName} when the preview is written, beside the SKU the buyer
+ * imported.
  */
-export function quickOrderBuildRejectionText(
-  line: { sku: string } & Pick<QuickOrderBuildRejectedLine, 'productName' | 'quantity' | 'kind' | 'minimum' | 'packagingUnitName'>,
-  locale: string,
-): string {
+export function quickOrderBuildRejectionText(line: QuickOrderBuildRejection, locale: string): string {
+  const t = tForLocale(locale);
+  const quantity = formatCount(line.quantity, locale);
+  if (line.reason === 'product_not_found') {
+    return fill(t('quickOrder.build.rejectedLine'), {
+      product: line.sku,
+      quantity,
+      reason: t('quickOrder.reason.product_not_found'),
+    });
+  }
+  if (line.reason === 'refused') {
+    const key = commerceApiErrorKey(line.code);
+    return fill(t('quickOrder.build.rejectedLine'), {
+      product: line.sku,
+      quantity,
+      reason: t(key ?? 'quickOrder.build.refused'),
+    });
+  }
   const reason =
     belowMinimumText(
       {
@@ -48,10 +82,10 @@ export function quickOrderBuildRejectionText(
         },
       },
       locale,
-    ) ?? tForLocale(locale)('order.minimum.below.bare');
-  return fill(tForLocale(locale)('quickOrder.build.rejectedLine'), {
+    ) ?? t('order.minimum.below.bare');
+  return fill(t('quickOrder.build.rejectedLine'), {
     product: line.productName ? `${line.productName} (${line.sku})` : line.sku,
-    quantity: formatCount(line.quantity, locale),
+    quantity,
     reason,
   });
 }

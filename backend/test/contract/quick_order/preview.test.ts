@@ -118,7 +118,13 @@ describe('quick-order preview (issue #809)', () => {
           productId: PRODUCT_ID,
           variantId: null,
           quantity: 3,
-          notAdded: { kind: 'packaging_unit', minimum: 2, productName: 'Anchor bolt', packagingUnitName: 'Pallet' },
+          notAdded: {
+            reason: 'below_minimum',
+            kind: 'packaging_unit',
+            minimum: 2,
+            productName: 'Anchor bolt',
+            packagingUnitName: 'Pallet',
+          },
         },
       ],
     };
@@ -129,6 +135,24 @@ describe('quick-order preview (issue #809)', () => {
     const read = await get(BUYER);
     expect(read.statusCode, read.body).toBe(200);
     expect(read.json()).toEqual({ data: preview });
+  });
+
+  it('reads a verdict written by 0.113 and earlier, without `reason`, as below_minimum (194)', async () => {
+    const legacyLine = {
+      line: 9,
+      sku: 'PALLET-1',
+      productId: PRODUCT_ID,
+      variantId: null,
+      quantity: 3,
+      notAdded: { kind: 'packaging_unit', minimum: 2, productName: 'Anchor bolt', packagingUnitName: 'Pallet' },
+    };
+    const written = await put(BUYER, { ...previewOf(2, 1), recognized: [...previewOf(2).recognized, legacyLine] });
+    expect(written.statusCode, written.body).toBe(200);
+
+    const read = await get(BUYER);
+    expect(read.statusCode, read.body).toBe(200);
+    const recognized = (read.json() as { data: { recognized: Array<{ line: number; notAdded?: unknown }> } }).data.recognized;
+    expect(recognized.find((r) => r.line === 9)?.notAdded).toEqual({ ...legacyLine.notAdded, reason: 'below_minimum' });
   });
 
   describe('the line cap is the effective quick_order.import_max_rows', () => {

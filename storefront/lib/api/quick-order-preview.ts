@@ -1,5 +1,6 @@
 import { StorefrontApiError } from './client';
 import { apiGetAuthed, apiMutate } from './mutations';
+import type { QuickOrderPreviewNotAdded } from '@endora-commerce/contracts';
 import type { RecognizedQuickOrderItem, RejectedQuickOrderItem, QuickOrderImportSummary } from './quick-order';
 
 /**
@@ -20,16 +21,13 @@ export interface QuickOrderPreview {
   recognized: Array<
     RecognizedQuickOrderItem & {
       /**
-       * After a partial cart build: why the cart did not take this line (feature 155, FR-011 (b)),
-       * with the build's product and unit names cut to `REPORT_NAME_MAX`. The server action
-       * writes them here; they never travel in a URL (issue #790).
+       * After a partial cart build: why the cart did not take this line, which stays buildable.
+       * `below_minimum` (feature 155, FR-011 (b)) carries the build's product and unit names cut
+       * to `REPORT_NAME_MAX`; `refused` (feature 194) carries the API error code. The server
+       * action writes them here; they never travel in a URL (issue #790). A line the build
+       * reported `product_not_found` is not here: it moves to `rejected`.
        */
-      notAdded?: {
-        kind: 'pieces' | 'packaging_unit';
-        minimum: number;
-        productName: string;
-        packagingUnitName?: string;
-      };
+      notAdded?: QuickOrderPreviewNotAdded;
     }
   >;
   rejected: RejectedQuickOrderItem[];

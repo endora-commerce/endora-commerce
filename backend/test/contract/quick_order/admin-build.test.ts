@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
+import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS, quickOrderBuildResponseSchema } from '@endora-commerce/contracts';
 import { Cart, CartItem } from '../../helpers/package-entities.js';
 import {
   buyerChannelIds,
@@ -102,6 +103,8 @@ describe('Admin quick-order on behalf', () => {
     const RUN = minimumFixtureRun();
     let A: MinimumProductFixture;
     let D: MinimumProductFixture;
+    /** Feature 194 — published on no channel: hidden by channel assortment from every buyer request. */
+    let H: MinimumProductFixture;
     const ON_BEHALF = { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID };
 
     beforeAll(async () => {
@@ -119,6 +122,12 @@ describe('Admin quick-order on behalf', () => {
         nameEn: `Dowel ${RUN}`,
         namePl: `Kolek ${RUN}`,
         channelIds: channels,
+      });
+      H = await createMinimumProduct(em, {
+        sku: `QOA-H-${RUN}`,
+        nameEn: `Hidden hinge ${RUN}`,
+        namePl: `Ukryty zawias ${RUN}`,
+        channelIds: [],
       });
       await em
         .getConnection()
@@ -168,9 +177,11 @@ describe('Admin quick-order on behalf', () => {
         },
       });
       expect(res.statusCode, res.body).toBe(200);
-      const data = (res.json() as { data: { rejected?: unknown[] } }).data;
+      const data = (res.json() as { data: { addedCount?: number; rejected?: unknown[] } }).data;
+      expect(data.addedCount).toBe(1);
       expect(data.rejected).toEqual([
         {
+          index: 0,
           productId: A.id,
           variantId: null,
           quantity: 5,
@@ -187,6 +198,79 @@ describe('Admin quick-order on behalf', () => {
         .filter((l) => l.productId === A.id || l.productId === D.id)
         .map((l) => [l.productId, l.quantity]);
       expect(lines).toEqual([[D.id, 1]]);
+    });
+
+    /** The customer's active basket lines for this run's products, closing it first when asked. */
+    const completeBasket = () =>
+      h
+        .em()
+        .getConnection()
+        .execute(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [
+          TEST_CUSTOMER_ID,
+        ]);
+    const runLines = async () => {
+      const em = h.em();
+      em.clear();
+      const cart = await em.findOne(Cart, { customerAccountId: TEST_CUSTOMER_ID, status: 'active' }, { filters: false });
+      if (!cart) return [];
+      return (await em.find(CartItem, { cartId: cart.id }, { filters: false }))
+        .filter((l) => [A.id, D.id, H.id].includes(l.productId))
+        .map((l) => [l.productId, l.quantity]);
+    };
+
+    it('US3 #1 (feature 194) — the operator build [D × 1, H × 5] adds D and reports H as the buyer build does', async () => {
+      const items = [
+        { productId: D.id, quantity: 1 },
+        { productId: H.id, quantity: 5 },
+      ];
+      await completeBasket();
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/quick-order/build',
+        cookies: ADMIN_COOKIE,
+        payload: { target: 'cart', onBehalfOf: ON_BEHALF, items },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const data = quickOrderBuildResponseSchema.parse((res.json() as { data: unknown }).data);
+      expect(data.addedCount).toBe(1);
+      expect(data.rejected).toEqual([
+        { index: 1, productId: H.id, variantId: null, quantity: 5, reason: 'product_not_found' },
+      ]);
+      expect(res.body).not.toContain(H.nameEn);
+      expect(await runLines()).toEqual([[D.id, 1]]);
+
+      // The buyer's own build of the same lines on the same channel reports the same.
+      await completeBasket();
+      const buyer = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/quick-order/build',
+        cookies: { b2b_session: 'stub-customer-session' },
+        payload: { target: 'cart', items },
+      });
+      expect(buyer.statusCode, buyer.body).toBe(200);
+      const buyerData = quickOrderBuildResponseSchema.parse((buyer.json() as { data: unknown }).data);
+      expect(buyerData.rejected).toEqual(data.rejected);
+      expect(buyerData.addedCount).toBe(data.addedCount);
+      await completeBasket();
+    });
+
+    it('US3 #3 (feature 194) — an operator build to a quote request naming an unknown product is still refused whole', async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/quick-order/build',
+        cookies: ADMIN_COOKIE,
+        payload: {
+          target: 'quote_request',
+          onBehalfOf: ON_BEHALF,
+          items: [
+            { productId: D.id, quantity: 1 },
+            { productId: randomUUID(), quantity: 1 },
+          ],
+        },
+      });
+      expect(res.statusCode, res.body).toBe(404);
+      expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.PRODUCT_NOT_FOUND);
+      expect(res.body).not.toContain('rejected');
     });
 
     it('US4 #1d, #15 — the operator build of A × 5 into a quote request creates it and the admin read warns', async () => {
