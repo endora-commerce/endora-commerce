@@ -279,3 +279,14 @@ render; the hero media height property.
 3. Then US3, US5 and the brand half of US4.
 4. Then, after 194, the signup half of US4.
 5. Phase 8, then one merge request. No commit until the owner has reviewed the diff.
+
+---
+
+## Review of #2176 (2026-12-03)
+
+- [X] R1 `image(`, `element(` and `-moz-element(` refused (`BLOCK_CSS_RESOURCE_FUNCTIONS`, save and render), with a test each.
+- [X] R2 Owner ruling: `position: fixed` refused (`reason: overlay`, save and render); an absolutely positioned element placed over neighbouring blocks is an accepted risk under R-3, recorded in `spec.md` Assumptions and in the cms editor docs' *Custom CSS* section (EN, PL).
+- [X] R3 `docs/docs/upgrading-an-instance/0.114.0.md` (and PL): *Page builder: reveals play on load, and Hide on wins*.
+- [X] Nit: the save path runs the render's lexical check after its parse (`blockCssLexicalProblem`), so a newline inside a string or `--a: (}{)` is refused instead of stored and dropped.
+- [X] Nit: nested `@scope` containment checked in Chromium 156 (a page with `& + *`, `& ~ p`, a nested `@scope (body)`, `@scope (.inner)` and `:root p` inside a block's rule): only `@scope (.inner)` styled anything, inside the block. Not added as an automated test — the storefront's Playwright suites need a running stack.
+- [X] `origin/master` merged in (the branch was 9 commits behind through #2164) before editing the 0.114.0 note.

@@ -48,6 +48,9 @@ describe('validateBlockCss', () => {
     'background: image-set("x.png" 1x);',
     'background: -webkit-image-set("x.png" 1x);',
     'background: src("x.png");',
+    'background: image("x.png");',
+    'background: element(#hero);',
+    'background: -moz-element(#hero);',
   ])('refuses a resource in %s', (text) => {
     expect(validateBlockCss(text)).toMatchObject({ reason: 'resource' });
   });
@@ -62,6 +65,20 @@ describe('validateBlockCss', () => {
 
   it('refuses text over the length cap', () => {
     expect(validateBlockCss(`color: red;${' '.repeat(4000)}`)).toMatchObject({ reason: 'length' });
+  });
+
+  // Review of #2176: a fixed box escapes the block; sticky and absolute stay in its layout.
+  it.each(['position: fixed;', '& .x { position: FIXED; }'])('refuses a fixed position in %s', (text) => {
+    expect(validateBlockCss(text)).toMatchObject({ reason: 'overlay', construct: 'position: fixed' });
+  });
+
+  it('keeps sticky and absolute positions', () => {
+    expect(validateBlockCss('& .x { position: sticky; top: 0; } & .y { position: absolute; inset: 0; }')).toBeNull();
+  });
+
+  // Review of #2176: save never stores what the render would drop.
+  it.each(['content: "a\nb";', '--a: (}{);'])('refuses what the render would drop: %s', (text) => {
+    expect(validateBlockCss(text)).toMatchObject({ reason: 'syntax' });
   });
 
   it('positions a refusal inside the text the editor wrote, not the wrapper', () => {

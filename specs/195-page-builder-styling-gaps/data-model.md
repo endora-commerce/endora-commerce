@@ -66,4 +66,4 @@ section that stores it (the section field never offers it) renders `fade-up`.
 
 | Code | Status | `details` |
 | --- | --- | --- |
-| `PAGE_BUILDER_BLOCK_CSS_INVALID` | 422 | `{ blockType, reason, line?, column? }` — `reason` is one of `syntax`, `scope-escape`, `at-rule`, `resource`, `script`, `character`, `length` |
+| `PAGE_BUILDER_BLOCK_CSS_INVALID` | 422 | `{ blockType, reason, line?, column? }` — `reason` is one of `syntax`, `scope-escape`, `at-rule`, `resource`, `script`, `overlay`, `character`, `length` |

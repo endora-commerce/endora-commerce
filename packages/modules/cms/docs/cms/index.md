@@ -1323,10 +1323,16 @@ window, cap the height of the image above the text:
 The image keeps its full width and is cropped around its focal point once it
 reaches the cap; on a taller window it keeps its own height.
 
-Saving refuses CSS that does not parse, CSS that would load something
-(`url()`, `image-set()`, `@import`, `@font-face`), `@keyframes`, `@layer` and
-other rules that reach the whole page, and the characters `<` and `\`; the
-message names what was refused and where. Up to 4,000 characters.
+Saving refuses CSS that does not parse, CSS that would load something or paint
+another element (`url()`, `image()`, `image-set()`, `element()`, `@import`,
+`@font-face`), `position: fixed`, `@keyframes`, `@layer` and other rules that
+reach the whole page, and the characters `<` and `\`; the message names what was
+refused and where. Up to 4,000 characters.
+
+Anyone who may edit the content may write custom CSS, so treat it like the
+content itself: it can make its own block unreadable, and an absolutely
+positioned element can still be placed over the blocks around it. Review custom
+CSS as you review the rest of a page before you publish it.
 
 Class names inside blocks (`.cmsc-pb-…`) may change between releases. The
 custom properties in [Per-block custom CSS](./extending-page-builder.md#per-block-custom-css)

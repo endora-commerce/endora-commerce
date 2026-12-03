@@ -1398,10 +1398,16 @@ ekranie, ogranicz wysokość obrazu nad tekstem:
 Obraz zachowuje pełną szerokość, a po dojściu do limitu jest przycinany wokół
 punktu ostrości; na wyższym oknie ma swoją własną wysokość.
 
-Zapis odrzuca CSS, który się nie parsuje, CSS, który coś wczytuje (`url()`,
-`image-set()`, `@import`, `@font-face`), `@keyframes`, `@layer` i inne reguły
-działające na całą stronę oraz znaki `<` i `\`; komunikat mówi, co odrzucono i
-gdzie. Do 4000 znaków.
+Zapis odrzuca CSS, który się nie parsuje, CSS, który coś wczytuje albo rysuje
+inny element (`url()`, `image()`, `image-set()`, `element()`, `@import`,
+`@font-face`), `position: fixed`, `@keyframes`, `@layer` i inne reguły działające
+na całą stronę oraz znaki `<` i `\`; komunikat mówi, co odrzucono i gdzie. Do
+4000 znaków.
+
+Własny CSS może pisać każdy, kto może edytować treść, więc traktuj go jak samą
+treść: może uczynić swój blok nieczytelnym, a element pozycjonowany absolutnie
+nadal da się umieścić nad sąsiednimi blokami. Przeglądaj własny CSS tak jak resztę
+strony, zanim ją opublikujesz.
 
 Nazwy klas w blokach (`.cmsc-pb-…`) mogą się zmieniać między wersjami. Własności
 CSS z sekcji [Własny CSS bloku](./extending-page-builder.md#per-block-custom-css)

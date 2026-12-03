@@ -36,10 +36,11 @@ It names nothing that belongs to a particular block, so it can be pasted into an
 
 | `reason` | Refused |
 | --- | --- |
-| `syntax` | text that does not parse (`line`, `column` given) |
+| `syntax` | text that does not parse (`line`, `column` given), or that parses but the render's lexical check would drop (a newline inside a string, a brace inside a custom property's value) |
 | `scope-escape` | a `}` that closes the block's rule early |
 | `at-rule` | `@import`, `@font-face`, `@keyframes`, `@property`, `@namespace`, `@charset`, `@layer`, `@page`, `@counter-style`, `@font-feature-values` and any other at-rule not listed in §2 |
-| `resource` | `url(`, `image-set(`, `-webkit-image-set(`, `src(` in any value |
+| `resource` | `url(`, `image(`, `image-set(`, `-webkit-image-set(`, `src(`, `element(`, `-moz-element(` in any value |
+| `overlay` | `position: fixed` (added after review: it covers the window whatever the layout) |
 | `script` | `expression(` in a value; the properties `behavior` and `-moz-binding` |
 | `character` | `<` or `\` anywhere |
 | `length` | more than 4,000 characters |

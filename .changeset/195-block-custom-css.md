@@ -24,7 +24,8 @@ CSS renders the markup it rendered before.
 - `@endora-commerce/contracts` adds `ERROR_CODES.PAGE_BUILDER_BLOCK_CSS_INVALID` (422, declared by the
   i18n module). The cms page, template and block content writes, the blog post and category writes,
   and the catalog product and category content writes refuse custom CSS that does not parse, leaves
-  the block's rule, loads a resource (`url()`, `image-set()`, `src()`, `@import`, `@font-face`),
+  the block's rule, loads a resource or paints another element (`url()`, `image()`, `image-set()`,
+  `src()`, `element()`, `@import`, `@font-face`), sets `position: fixed`,
   registers a page-wide name (`@keyframes`, `@layer`, `@property`, …), contains `<` or `\`, or exceeds
   4,000 characters. A module of your own that stores page-builder content should call
   `findBlockCssRefusalInTrees` before its write.

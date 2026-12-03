@@ -29,8 +29,20 @@ export const BLOCK_CSS_MAX_LENGTH = 4000;
 /** The at-rules custom CSS may nest; every other at-rule is refused. */
 export const BLOCK_CSS_ALLOWED_AT_RULES: ReadonlySet<string> = new Set(['media', 'supports', 'container', 'scope']);
 
-/** Functions that load a resource, or (`expression`) run script in legacy engines. */
-export const BLOCK_CSS_RESOURCE_FUNCTIONS: readonly string[] = ['url', 'image-set', '-webkit-image-set', 'src'];
+/**
+ * Functions that load a resource — `image()` (CSS Images 4) takes a URL string — or
+ * paint another element of the page (`element()`, `-moz-element()`); and
+ * (`expression`) run script in legacy engines.
+ */
+export const BLOCK_CSS_RESOURCE_FUNCTIONS: readonly string[] = [
+  'url',
+  'image-set',
+  '-webkit-image-set',
+  'src',
+  'image',
+  'element',
+  '-moz-element',
+];
 export const BLOCK_CSS_SCRIPT_FUNCTIONS: readonly string[] = ['expression'];
 /** Properties that bind script in legacy engines. */
 export const BLOCK_CSS_SCRIPT_PROPERTIES: readonly string[] = ['behavior', '-moz-binding'];
@@ -43,6 +55,19 @@ const FUNCTION_PATTERN = new RegExp(
 );
 const PROPERTY_PATTERN = new RegExp(`(?:^|[;{\\s])(?:${BLOCK_CSS_SCRIPT_PROPERTIES.map(escapeRegExp).join('|')})\\s*:`);
 const AT_RULE_PATTERN = /@(-?[a-z][a-z0-9-]*)/g;
+/**
+ * A fixed box leaves the block and can cover the whole window (review of #2176).
+ * `sticky` and `absolute` stay in the page's layout and are kept; that an
+ * absolute box is placed against an ancestor outside the block is an accepted
+ * risk (spec.md, R-3: editors are trusted with presentation).
+ */
+export const BLOCK_CSS_FIXED_POSITION_PATTERN = /(?:^|[;{\s])position\s*:\s*fixed(?![a-z0-9_-])/;
+
+/** Why `text` may not be rendered, as the save path reports it; `null` when it may. */
+export type BlockCssLexicalProblem = {
+  reason: 'syntax' | 'at-rule' | 'resource' | 'script' | 'overlay' | 'character' | 'length';
+  construct: string;
+};
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -96,17 +121,29 @@ function lexicalSkeleton(text: string): string | null {
   return depth === 0 ? out.toLowerCase() : null;
 }
 
-/** Whether `text` may be rendered: the lexical half of the save-time rules. */
-function renderable(text: string): boolean {
-  if (text.length > BLOCK_CSS_MAX_LENGTH) return false;
-  if (text.includes('<') || text.includes('\\')) return false;
+/**
+ * The first lexical rule `text` breaks, or `null` when it may be rendered. The
+ * render calls it on every block, and the save path calls it too, after its
+ * parse, so nothing is stored that the render would drop (review of #2176).
+ */
+export function blockCssLexicalProblem(text: string): BlockCssLexicalProblem | null {
+  if (text.length > BLOCK_CSS_MAX_LENGTH) return { reason: 'length', construct: String(BLOCK_CSS_MAX_LENGTH) };
+  if (text.includes('<')) return { reason: 'character', construct: '<' };
+  if (text.includes('\\')) return { reason: 'character', construct: '\\' };
   const skeleton = lexicalSkeleton(text);
-  if (skeleton === null) return false;
-  if (FUNCTION_PATTERN.test(skeleton) || PROPERTY_PATTERN.test(skeleton)) return false;
-  for (const match of skeleton.matchAll(AT_RULE_PATTERN)) {
-    if (!BLOCK_CSS_ALLOWED_AT_RULES.has(match[1]!)) return false;
+  if (skeleton === null) return { reason: 'syntax', construct: 'an unbalanced brace, or an unterminated string or comment' };
+  const fn = FUNCTION_PATTERN.exec(skeleton);
+  if (fn) {
+    const name = fn[0].replace(/^[^a-z-]*/, '').replace(/\s*\($/, '');
+    return { reason: BLOCK_CSS_SCRIPT_FUNCTIONS.includes(name) ? 'script' : 'resource', construct: `${name}(` };
   }
-  return true;
+  const property = PROPERTY_PATTERN.exec(skeleton);
+  if (property) return { reason: 'script', construct: property[0].replace(/^[;{\s]*/, '').replace(/\s*:$/, '') };
+  if (BLOCK_CSS_FIXED_POSITION_PATTERN.test(skeleton)) return { reason: 'overlay', construct: 'position: fixed' };
+  for (const match of skeleton.matchAll(AT_RULE_PATTERN)) {
+    if (!BLOCK_CSS_ALLOWED_AT_RULES.has(match[1]!)) return { reason: 'at-rule', construct: `@${match[1]!}` };
+  }
+  return null;
 }
 
 /**
@@ -116,7 +153,7 @@ function renderable(text: string): boolean {
  */
 export function scopeBlockCss(text: string | null | undefined): { hash: string; css: string } | null {
   if (typeof text !== 'string' || text.trim() === '') return null;
-  if (!renderable(text)) return null;
+  if (blockCssLexicalProblem(text) !== null) return null;
   const hash = blockCssHash(text);
   return { hash, css: `@scope ([${BLOCK_CSS_ATTRIBUTE}="${hash}"]) { :scope { ${text} } }` };
 }

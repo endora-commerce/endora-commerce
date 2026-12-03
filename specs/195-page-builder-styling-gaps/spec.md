@@ -211,8 +211,9 @@ they already can for a hero's eyebrow.
 - **FR-004**: The stored CSS MUST NOT contain anything that identifies the particular block, so the
   same text pasted into another block of any page has the same effect there.
 - **FR-005**: Saving MUST refuse, with a message naming the construct and its position, CSS that:
-  does not parse; contains a construct that loads a resource (`url()`, `image-set()`, `src()`,
-  `@import`, `@font-face`) or registers a document-global name (`@keyframes`, `@property`,
+  does not parse; contains a construct that loads a resource or paints another element (`url()`,
+  `image()`, `image-set()`, `src()`, `element()`, `-moz-element()`, `@import`, `@font-face`) or
+  takes a box out of the page (`position: fixed`, added after review) or registers a document-global name (`@keyframes`, `@property`,
   `@namespace`, `@charset`, `@layer`, `@page`); contains legacy script-bearing values
   (`expression()`, `behavior`, `-moz-binding`); contains a character sequence that could end the
   style element; or exceeds 4,000 characters.
@@ -330,6 +331,13 @@ they already can for a hero's eyebrow.
   elements, and e-mail blocks are a different catalogue.
 - The storefront sends no Content-Security-Policy today. If one is introduced later, the custom CSS
   style elements will need a nonce; that is outside this feature.
+- **Accepted risk (review of #2176).** Custom CSS can still place an absolutely positioned element
+  over the blocks around it, because an absolute box is placed against its nearest positioned
+  ancestor, which may lie outside the block; confining that fully (`contain: paint`) would also clip
+  what a block legitimately draws beyond its box (a full-window hero image). For cms editors this is
+  no new reach (raw HTML and raw JS blocks exist); for blog and catalog editors it is, and it is
+  accepted under R-3. `position: fixed`, which covers the window without depending on the layout, is
+  refused. The editor documentation says so in its Custom CSS section.
 - Editors who can edit content are trusted with presentation (R-3). The validation in FR-005 is
   about what CSS can load or reach, not about what it can make a block look like: a block can be
   made unreadable by its own CSS, and that is the editor's responsibility.

@@ -16,14 +16,16 @@
 
 import postcss, { CssSyntaxError, type ChildNode } from 'postcss';
 import {
+  blockCssLexicalProblem,
   BLOCK_CSS_ALLOWED_AT_RULES,
+  BLOCK_CSS_FIXED_POSITION_PATTERN,
   BLOCK_CSS_MAX_LENGTH,
   BLOCK_CSS_RESOURCE_FUNCTIONS,
   BLOCK_CSS_SCRIPT_FUNCTIONS,
   BLOCK_CSS_SCRIPT_PROPERTIES,
 } from './scope.js';
 
-export type BlockCssRefusalReason = 'syntax' | 'scope-escape' | 'at-rule' | 'resource' | 'script' | 'character' | 'length';
+export type BlockCssRefusalReason = 'syntax' | 'scope-escape' | 'at-rule' | 'resource' | 'script' | 'overlay' | 'character' | 'length';
 
 export interface BlockCssRefusal {
   reason: BlockCssRefusalReason;
@@ -79,6 +81,10 @@ function refuseNode(node: ChildNode): BlockCssRefusal | null {
   if (node.type === 'decl') {
     const property = node.prop.toLowerCase();
     if (SCRIPT_PROPERTIES.has(property)) return { reason: 'script', construct: property, ...nodePosition(node) };
+    // Review of #2176: a fixed box leaves the block and can cover the whole window.
+    if (BLOCK_CSS_FIXED_POSITION_PATTERN.test(`${property}:${node.value.toLowerCase()}`)) {
+      return { reason: 'overlay', construct: 'position: fixed', ...nodePosition(node) };
+    }
     return refuseFunction(node.value, node);
   }
   return null;
@@ -107,7 +113,11 @@ export function validateBlockCss(text: string): BlockCssRefusal | null {
     refusal = refuseNode(node);
     return refusal === null ? undefined : false;
   });
-  return refusal;
+  if (refusal) return refusal;
+  // What parses can still be what the render drops (a newline inside a string, a
+  // brace inside a custom property's value): never store that (review of #2176).
+  const lexical = blockCssLexicalProblem(text);
+  return lexical ? { reason: lexical.reason, construct: lexical.construct } : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -52,6 +52,13 @@ describe('scopeBlockCss', () => {
     ['image-set(', 'background: image-set("x.png" 1x);'],
     ['-webkit-image-set(', 'background: -webkit-image-set("x.png" 1x);'],
     ['src(', 'background: src("x.png");'],
+    // Review of #2176: CSS Images 4 `image()` takes a URL string; `element()` paints another element.
+    ['image(', 'background: image("x.png");'],
+    ['element(', 'background: element(#hero);'],
+    ['-moz-element(', 'background: -moz-element(#hero);'],
+    // Review of #2176: a fixed box escapes the block and can cover the whole window.
+    ['position: fixed', 'position: fixed;'],
+    ['position: fixed, nested and upper case', '& p { POSITION:Fixed !important; }'],
     ['expression(', 'width: expression(alert(1));'],
     ['behavior', 'behavior: something;'],
     ['-moz-binding', '-moz-binding: something;'],
@@ -87,6 +94,12 @@ describe('scopeBlockCss', () => {
 
   it('does not count braces inside strings or comments', () => {
     expect(scopeBlockCss('& p::before { content: "}{"; } /* } */')).not.toBeNull();
+  });
+
+  it('keeps the positions that stay inside the layout of the block', () => {
+    expect(scopeBlockCss('& .x { position: sticky; top: 0; }')).not.toBeNull();
+    expect(scopeBlockCss('& .x { position: absolute; inset: 0; }')).not.toBeNull();
+    expect(scopeBlockCss('& .x { background-image: linear-gradient(red, blue); }')).not.toBeNull();
   });
 
   it('refuses an unterminated string or comment', () => {

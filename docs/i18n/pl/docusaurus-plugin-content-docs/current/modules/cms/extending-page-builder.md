@@ -747,8 +747,10 @@ catalog.
   `422 PAGE_BUILDER_BLOCK_CSS_INVALID` (`details`: `blockType`, `reason`,
   `construct`, `line`, `column`). Odrzucane są: tekst, który się nie parsuje,
   `}` wychodzący poza regułę bloku, reguły @ inne niż cztery wymienione wyżej,
-  `url()`, `image-set()`, `src()`, `expression()`, `behavior`, `-moz-binding`,
-  `<`, `\` i więcej niż 4000 znaków. Własny moduł, który zapisuje treść page
+  `url()`, `image()`, `image-set()`, `src()`, `element()`, `-moz-element()`,
+  `expression()`, `behavior`, `-moz-binding`, `position: fixed` (`reason:
+  overlay`), `<`, `\`, wszystko, co odrzuciłoby sprawdzenie leksykalne przy
+  renderowaniu, i więcej niż 4000 znaków. Własny moduł, który zapisuje treść page
   buildera, wywołuje tę samą funkcję przed zapisem.
 - **`hideOn` wygrywa.** Reguły ukrywania mają `!important`, więc własne
   `display` bloku nie pokaże go tam, gdzie jest ukryty.
