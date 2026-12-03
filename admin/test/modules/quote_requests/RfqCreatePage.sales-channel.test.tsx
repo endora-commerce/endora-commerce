@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
-import { byId } from '../../helpers/developer-ids';
+import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
@@ -53,7 +53,7 @@ const { RfqCreatePage } = await import(
 
 const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000000a1';
 const CUSTOMER = {
-  id: 'cust-1',
+  id: '00000000-0000-4000-8000-0000000c0001',
   email: 'jan@acme.test',
   firstName: 'Jan',
   lastName: 'Kowalski',
@@ -93,7 +93,9 @@ beforeEach(() => {
   postSpy.mockReset();
   navigateSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
-    if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
+    const parties = partyCandidatesAnswer(path, [CUSTOMER]) ?? branchSearchAnswer(path, [CUSTOMER]);
+    if (parties) return parties;
+    if (path === '/api/v1/admin/customers/00000000-0000-4000-8000-0000000c0001') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     if (path === `/api/v1/admin/organizations/${ORGANIZATION_ID}/sales-channels`) {
@@ -175,7 +177,7 @@ async function addUnpricedLine(): Promise<void> {
 
 const priceOfWidget = () => screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' });
 
-const openForCustomer = (): void => renderPage({ customerAccountId: 'cust-1', organizationId: ORGANIZATION_ID });
+const openForCustomer = (): void => renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', organizationId: ORGANIZATION_ID });
 
 describe('RfqCreatePage — the sales channel', () => {
   it('preselects the Organization’s only channel and sends it', async () => {
@@ -280,7 +282,7 @@ describe('RfqCreatePage — the sales channel', () => {
   );
 
   it('names the channel in the admin language', async () => {
-    renderPage({ customerAccountId: 'cust-1', organizationId: ORGANIZATION_ID }, 'pl');
+    renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', organizationId: ORGANIZATION_ID }, 'pl');
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue('Detal'));
   });
 
@@ -294,7 +296,7 @@ describe('RfqCreatePage — the sales channel', () => {
       path === `/api/v1/admin/organizations/${ORGANIZATION_ID}/sales-channels` ? pending : read(path),
     );
     openForCustomer();
-    await waitFor(() => expect(byId('customerAccountId')).toHaveValue('Jan Kowalski'));
+    await waitForContact(CUSTOMER.id);
     await addUnpricedLine();
     const submit = screen.getByText('rfqCreate.submit');
     expect(submit).toBeDisabled();

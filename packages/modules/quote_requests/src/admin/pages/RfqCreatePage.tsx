@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import { ApiError, apiClient, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
@@ -20,7 +20,6 @@ import {
   TableHead,
   TableRow,
   Textarea,
-  type ComboboxOption,
 } from '@endora-commerce/admin-kit/ui';
 import {
   adminLanguageToLocale,
@@ -47,6 +46,9 @@ import { createValidity } from '../validity.js';
 import { SHARE_FAILED_CODE, shareRefusalOf, type ShareRefusal } from '../share-refusal.js';
 import { shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
 import type { RfqDetailArrival } from './rfq-page-notice.js';
+import { contactChoosable } from '../parties.js';
+import { usePartyCandidates } from '../party-candidates.js';
+import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from '../components/PartyFields.js';
 import {
   lineAmountHalfUp,
   QUOTE_VALIDITY_DAYS_MAX,
@@ -64,9 +66,11 @@ import {
  *
  * The backend endpoint `POST /api/v1/admin/quote-requests` already exists and
  * validates the org/customer/products; this page is the missing admin UI for
- * it. Customer search reuses `GET /api/v1/admin/customers`, whose rows carry
- * `organizationId`, so the (organization, customer) pair the endpoint requires
- * is derived from the single customer selection.
+ * it. `specs/194-quote-request-parties/` T044: the customer is chosen branch
+ * first — a branch search (`branch-search`) naming each match with its head
+ * office — then the contact and the payer from the branch's party candidates.
+ * Opened with `customerAccountId`, the customer's Organization is the branch
+ * and the customer the contact.
  */
 
 interface AdminCustomerListItem {
@@ -100,7 +104,6 @@ interface LineRow {
   priceSource: 'resolved' | 'manual' | 'none';
 }
 
-const SEARCH_DEBOUNCE_MS = 250;
 
 /**
  * What another screen may hand this one in the query string when it opens it
@@ -158,99 +161,6 @@ function channelChoices(
 /** The channel's name in the admin language, picked as every admin surface picks a name map. */
 function channelLabel(c: OrganizationSalesChannelOption, locale: string): string {
   return pickCategoryDisplayName(c.name, c.code, locale);
-}
-
-function customerLabel(c: AdminCustomerListItem): string {
-  const name = `${c.firstName} ${c.lastName}`.trim();
-  return name.length > 0 ? name : c.email;
-}
-
-/**
- * Debounced server-side customer picker that hands the full selected row back
- * to the parent (we need its `organizationId`, not just the id).
- */
-function CustomerPicker(props: {
-  /** The input's id — `FormField`'s, so its label names the picker (issue #1475). */
-  id: string;
-  value: AdminCustomerListItem | null;
-  onChange: (next: AdminCustomerListItem | null) => void;
-  /** Narrows the search to one organization's customers, and offers them at once. */
-  organizationId?: string;
-}): ReactNode {
-  const t = useTranslation('core');
-  const [options, setOptions] = useState<ComboboxOption<string>[]>([]);
-  const [cache, setCache] = useState<Map<string, AdminCustomerListItem>>(() => new Map());
-  const [searching, setSearching] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const seqRef = useRef(0);
-  const organizationId = props.organizationId ?? '';
-
-  useEffect(
-    () => (): void => {
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  const runSearch = useCallback(async (query: string, seq: number): Promise<void> => {
-    setSearching(true);
-    try {
-      const params = new URLSearchParams({ page: '1', pageSize: '20', status: 'active' });
-      const trimmed = query.trim();
-      if (trimmed.length > 0) params.set('q', trimmed);
-      if (organizationId) params.set('organizationId', organizationId);
-      const res = await apiClient.get<{ data: AdminCustomerListItem[] }>(
-        `/api/v1/admin/customers?${params.toString()}`,
-      );
-      if (seq !== seqRef.current) return;
-      setCache((prev) => {
-        const next = new Map(prev);
-        for (const c of res.data) next.set(c.id, c);
-        return next;
-      });
-      setOptions(
-        res.data.map((c) => ({
-          value: c.id,
-          label: customerLabel(c),
-          description: c.organizationName ? `${c.email} · ${c.organizationName}` : c.email,
-        })),
-      );
-    } catch {
-      if (seq !== seqRef.current) return;
-      setOptions([]);
-    } finally {
-      if (seq === seqRef.current) setSearching(false);
-    }
-  }, [organizationId]);
-
-  // Opened with an organization: its customers are offered before anything is typed.
-  useEffect(() => {
-    if (organizationId) void runSearch('', ++seqRef.current);
-  }, [organizationId, runSearch]);
-
-  const handleSearchChange = useCallback(
-    (query: string): void => {
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-      const seq = ++seqRef.current;
-      timerRef.current = setTimeout(() => void runSearch(query, seq), SEARCH_DEBOUNCE_MS);
-    },
-    [runSearch],
-  );
-
-  return (
-    <Combobox<string>
-      id={props.id}
-      options={options}
-      value={props.value?.id ?? null}
-      selectedLabel={props.value ? customerLabel(props.value) : ''}
-      onChange={(id): void => props.onChange(id ? cache.get(id) ?? null : null)}
-      onSearchChange={handleSearchChange}
-      manualFilter
-      loading={searching}
-      placeholder={t('rfqCreate.placeholder.customer')}
-      emptyMessage={searching ? t('rfqCreate.loading') : t('rfqCreate.empty.customers')}
-    />
-  );
 }
 
 /**
@@ -313,20 +223,40 @@ export function RfqCreatePage(): ReactNode {
   // Read once: what the page was opened with does not change under the form.
   const [openedWith] = useState(() => readOpenedWith(searchParams));
 
-  const [customer, setCustomer] = useState<AdminCustomerListItem | null>(null);
+  // `specs/194-quote-request-parties/` T044 (FR-001, FR-003, FR-004) — the branch first, found by
+  // name or tax ID with its head office (branch search); then its contact and its payer, read
+  // together from the branch's party candidates. The branch decides everything below it, so it is
+  // the first choice (Tesler: the payer and the contacts are derived, not typed).
+  const [branch, setBranch] = useState<ChosenBranch | null>(() =>
+    isUuidShape(openedWith.organizationId)
+      ? { organizationId: openedWith.organizationId, name: '', taxId: null, rootName: null }
+      : null,
+  );
+  const [contactId, setContactId] = useState('');
+  const [payerId, setPayerId] = useState('');
+  /** Opened with a customer who belongs to no Organization: said, and nothing can be sent. */
+  const [openedWithoutOrg, setOpenedWithoutOrg] = useState(false);
 
-  // Opened with a customer already chosen: read the row once — the request
-  // needs its organization, and the picker its name.
+  // Opened with a customer already chosen: read the row once — its Organization is the branch and
+  // the customer the contact, unless the operator has chosen meanwhile.
   useEffect(() => {
     if (!openedWith.customerAccountId) return undefined;
     let alive = true;
     void apiClient
       .get<{ data: AdminCustomerListItem }>(`/api/v1/admin/customers/${openedWith.customerAccountId}`)
       .then((res) => {
-        if (alive) setCustomer((current) => current ?? res.data);
+        if (!alive) return;
+        const row = res.data;
+        if (!row.organizationId) {
+          setOpenedWithoutOrg(true);
+          return;
+        }
+        const organizationId = row.organizationId;
+        setBranch((current) => current ?? { organizationId, name: row.organizationName ?? '', taxId: null, rootName: null });
+        setContactId((current) => (current === '' ? row.id : current));
       })
       .catch(() => {
-        // Left unchosen; the search still finds the customer.
+        // Left unchosen; the branch search still finds the customer's branch.
       });
     return (): void => {
       alive = false;
@@ -351,7 +281,7 @@ export function RfqCreatePage(): ReactNode {
   // The Organization the options and the choice were read for: until the new
   // customer's channels are in, the previous customer's channel is no channel.
   const [channelsFor, setChannelsFor] = useState('');
-  const organizationId = customer?.organizationId ?? '';
+  const organizationId = branch?.organizationId ?? '';
   const chosenChannelId = organizationId !== '' && channelsFor === organizationId ? salesChannelId : '';
   const channelRef = useRef(chosenChannelId);
   useEffect(() => {
@@ -394,6 +324,54 @@ export function RfqCreatePage(): ReactNode {
       alive = false;
     };
   }, [organizationId, channelsAttempt]);
+  // The branch's payers and contacts, re-read on the chosen channel (a payer link may hold on one
+  // channel only). Until they are in, nothing can be sent: the payer rule cannot be judged.
+  const candidates = usePartyCandidates({ organizationId, salesChannelId: chosenChannelId });
+  const ready = candidates.status === 'ready' && candidates.organizationId === organizationId ? candidates.data : null;
+  // A new answer keeps the contact and the payer while it still offers them; otherwise the contact
+  // is chosen again and the payer starts from the preset — none with several payer links (R3-R1).
+  useEffect(() => {
+    if (ready === null) return;
+    setContactId((current) =>
+      ready.contacts.some((c) => c.customerAccountId === current && contactChoosable(c.eligibility, false)) ? current : '',
+    );
+    setPayerId((current) =>
+      ready.candidates.some((c) => c.organizationId === current) ? current : (ready.preset ?? ''),
+    );
+    // A branch opened by id is named once its candidates are in.
+    setBranch((current) =>
+      current !== null && current.organizationId === ready.branch.organizationId && (current.name === '' || current.rootName === null)
+        ? {
+            organizationId: current.organizationId,
+            name: ready.branch.name,
+            taxId: ready.branch.taxId,
+            rootName: ready.branch.isRoot ? null : (ready.root?.name ?? null),
+          }
+        : current,
+    );
+  }, [ready]);
+  const chosenContact = ready?.contacts.find((c) => c.customerAccountId === contactId) ?? null;
+  const chosenPayer = ready?.candidates.find((c) => c.organizationId === payerId) ?? null;
+  /** The buyer the prices and the share question are for: the branch and its chosen contact. */
+  const customer = useMemo(
+    () =>
+      chosenContact !== null && organizationId !== ''
+        ? {
+            id: chosenContact.customerAccountId,
+            organizationId,
+            firstName: chosenContact.name ?? '',
+            lastName: '',
+            email: chosenContact.email,
+          }
+        : null,
+    [chosenContact, organizationId],
+  );
+  const chooseBranch = (next: ChosenBranch | null): void => {
+    setBranch(next);
+    setContactId('');
+    setPayerId('');
+  };
+
   // After a create the answer warned about: the request exists, the operator reads the warning.
   // `specs/192-quote-request-draft-share/` (FR-020, US2 #8) — after *Create and share*
   // (`viaShare`) nothing was shared: the operator may open the quote or share it anyway.
@@ -415,6 +393,7 @@ export function RfqCreatePage(): ReactNode {
   const [addTarget, setAddTarget] = useState<string | null>(null);
   const groupCounter = useRef(0);
   const itemsId = useId();
+  const partiesId = useId();
   const [headerNote, setHeaderNote] = useState('');
   const [expiresInDays, setExpiresInDays] = useState('');
   /**
@@ -518,7 +497,7 @@ export function RfqCreatePage(): ReactNode {
 
   /** Ask for a line's price, when it may be prefilled at all; otherwise drop any question it had. */
   const prefill = useCallback(
-    (row: Pick<LineRow, 'key' | 'productId' | 'quantityInput' | 'priceSource'>, cust: AdminCustomerListItem | null): void => {
+    (row: Pick<LineRow, 'key' | 'productId' | 'quantityInput' | 'priceSource'>, cust: { id: string; organizationId: string } | null): void => {
       const queue = queueRef.current;
       if (!queue) return;
       const quantity = parsePositiveInt(row.quantityInput);
@@ -639,7 +618,8 @@ export function RfqCreatePage(): ReactNode {
   const parsedByKey = new Map(parsedLines.map((l) => [l.row.key, l]));
   const linesSavable = parsedLines.every((l) => l.quantity !== null && !l.priceInvalid);
   const allPriced = parsedLines.every((l) => l.price !== null);
-  const hasOrg = Boolean(customer?.organizationId);
+  // R3-R1: no preset (several payer links) means no save until the operator picks the payer.
+  const partiesChosen = customer !== null && chosenPayer !== null;
   // Exact decimal arithmetic (issue #417).
   const total = Number(
     quoteNet(
@@ -658,7 +638,7 @@ export function RfqCreatePage(): ReactNode {
   // Until the default is known the question could not name the validity the share writes.
   const defaultPending = defaultDays.status === 'loading' && !validityTouched;
   const canSave =
-    hasOrg && lines.length > 0 && linesSavable && groupsNamed && channelChosen && !daysInvalid && busy === null && !created;
+    partiesChosen && lines.length > 0 && linesSavable && groupsNamed && channelChosen && !daysInvalid && busy === null && !created;
   const canShare = canSave && allPriced && !defaultPending;
   /** What the create sends as `expiresInDays`; absent = the store's default, applied by the server. */
   const daysPayload = validity.payload;
@@ -749,6 +729,8 @@ export function RfqCreatePage(): ReactNode {
       const res = await apiClient.post<{ data: { id: string; businessId?: string; version: number }; warnings?: AdminQuoteRequestWarning[] }>('/api/v1/admin/quote-requests', {
         organizationId: customer.organizationId,
         customerAccountId: customer.id,
+        // Always named, the preset included: the payer the operator saw is the one stored.
+        ...(chosenPayer !== null ? { payerOrganizationId: chosenPayer.organizationId } : {}),
         salesChannelId: chosenChannelId,
         ...(headerNote.trim() ? { headerNote: headerNote.trim() } : {}),
         ...(daysPayload !== undefined ? { expiresInDays: daysPayload } : {}),
@@ -816,20 +798,74 @@ export function RfqCreatePage(): ReactNode {
           <CardTitle>{t('rfqCreate.section.customer')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          <FormField label={t('rfqCreate.field.customer')} id="customerAccountId">
+          <FormField label={tGroups('parties.branch')} id="organizationId">
             {(control) => (
-              <CustomerPicker
-                id={control.id}
-                value={customer}
-                onChange={setCustomer}
-                organizationId={openedWith.organizationId}
-              />
+              <BranchPicker id={control.id} value={branch} onChange={chooseBranch} disabled={busy !== null || created !== null} />
             )}
           </FormField>
-          {customer && !hasOrg ? (
+          {openedWithoutOrg && branch === null ? (
             <Alert variant="destructive">
               <AlertDescription>{t('rfqCreate.noOrgWarning')}</AlertDescription>
             </Alert>
+          ) : null}
+          {/* Mounted before it has text, so the read is announced (WCAG 4.1.3). */}
+          <p role="status" className="text-sm text-muted-foreground empty:hidden">
+            {candidates.status === 'loading' ? tGroups('parties.candidates.loading') : null}
+          </p>
+          {candidates.status === 'failed' ? (
+            // Not read, so no payer rule to judge and nothing sent: said, with a way back.
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                <span>{tGroups('parties.candidates.error')}</span>
+                <Button className="min-h-11 sm:min-h-8" variant="outline" size="sm" onClick={candidates.retry}>
+                  {tGroups('parties.retry')}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {ready !== null ? (
+            <div className="grid gap-4 pt-2 md:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="customerAccountId">{tGroups('parties.contact')}</Label>
+                <ContactSelect
+                  id="customerAccountId"
+                  candidates={ready}
+                  value={contactId}
+                  onChange={setContactId}
+                  mode="create"
+                  shared={false}
+                  ariaDescribedBy={`${partiesId}-contact-hint`}
+                  disabled={busy !== null || created !== null}
+                />
+                <p id={`${partiesId}-contact-hint`} className="text-xs text-muted-foreground">
+                  {chosenContact?.eligibility === 'no_rollup'
+                    ? tGroups('parties.contact.noRollupHint')
+                    : contactId === ''
+                      ? tGroups('parties.contact.required')
+                      : null}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`${partiesId}-payer`}>{tGroups('parties.payer')}</Label>
+                <PayerSelect
+                  id={`${partiesId}-payer`}
+                  candidates={ready}
+                  value={payerId}
+                  onChange={setPayerId}
+                  ariaDescribedBy={`${partiesId}-payer-hint`}
+                  invalid={chosenPayer === null}
+                  disabled={busy !== null || created !== null}
+                />
+                {chosenPayer === null ? (
+                  // R3-R1: several payer links and no preset — said at the field, not only by a disabled save.
+                  <p id={`${partiesId}-payer-hint`} className="text-xs text-destructive">
+                    {tGroups('parties.payer.required')}
+                  </p>
+                ) : (
+                  <PayerSummary id={`${partiesId}-payer-hint`} payer={chosenPayer} />
+                )}
+              </div>
+            </div>
           ) : null}
           {channelsFailed ? (
             // Not read, so nothing to offer and nothing sent: said, with a way back.

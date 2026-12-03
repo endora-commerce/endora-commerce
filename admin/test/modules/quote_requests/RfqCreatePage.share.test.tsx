@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { branchSearchAnswer, partyCandidatesAnswer } from '../../helpers/party-candidates';
 import { answerConfirm } from '../../helpers/confirm-dialog';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
@@ -72,7 +73,7 @@ const CREATE = '/api/v1/admin/quote-requests';
 const DEFAULTS = '/api/v1/admin/quote-requests/create-defaults';
 const SHARE = `/api/v1/admin/quote-requests/${NEW_ID}/share`;
 const CUSTOMER = {
-  id: 'cust-1',
+  id: '00000000-0000-4000-8000-0000000c0001',
   email: 'jan@acme.test',
   firstName: 'Jan',
   lastName: 'Kowalski',
@@ -105,7 +106,9 @@ beforeEach(() => {
     }
     const channels = organizationSalesChannelsAnswer(path);
     if (channels) return channels;
-    if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
+    const parties = partyCandidatesAnswer(path, [CUSTOMER]) ?? branchSearchAnswer(path, [CUSTOMER]);
+    if (parties) return parties;
+    if (path === '/api/v1/admin/customers/00000000-0000-4000-8000-0000000c0001') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
@@ -122,7 +125,7 @@ beforeEach(() => {
   });
 });
 
-function renderPage(params: Record<string, string> = { customerAccountId: 'cust-1' }): void {
+function renderPage(params: Record<string, string> = { customerAccountId: '00000000-0000-4000-8000-0000000c0001' }): void {
   const query = new URLSearchParams(params).toString();
   renderWithI18n(
     withSession(
@@ -339,7 +342,7 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
 
   it('keeps the opener\'s way back after a successful share', async () => {
     const RETURN_TO = '/crm/opportunities/00000000-0000-4000-8000-0000000000b1';
-    renderPage({ customerAccountId: 'cust-1', returnTo: RETURN_TO });
+    renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', returnTo: RETURN_TO });
     await addLine();
     await waitFor(() => expect(shareButton()).toBeEnabled());
     await userEvent.click(shareButton());
@@ -355,7 +358,7 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
     shareAnswer = new ApiError(409, {
       error: { code: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', message: "This quote cannot be shared: its customer's account is blocked.", details: { code: 'blocked' } },
     } as never);
-    renderPage({ customerAccountId: 'cust-1', returnTo: RETURN_TO });
+    renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', returnTo: RETURN_TO });
     await addLine();
     await waitFor(() => expect(shareButton()).toBeEnabled());
     await userEvent.click(shareButton());
