@@ -75,8 +75,9 @@
  *
  *   * **Extensible sets**: polarity *inside* a return type is not tracked, so a marked
  *     set used as a mapped-type key in a parameter of a returned function is relaxed
- *     too (the convention forbids marking such a set); an alias is identified by name,
- *     so renaming or moving it drops the licence (strict, so it fails safe).
+ *     too (the convention forbids marking such a set); a set is identified by its file
+ *     and alias (`closedSetKey`), so renaming or moving it drops the licence (strict,
+ *     so it fails safe), and two files exporting one alias name never share one.
  *   * **Overloads**: `Parameters<>` and `ReturnType<>` read the **last** overload of
  *     an overloaded method; an incompatible change to an earlier overload passes.
  *   * **Dependency types**: both trees resolve one dependency set (`HEAD`'s), so a
@@ -343,6 +344,11 @@ export function closedSets(tree: ContractTree): {
     const enums = new Map<string, { members: string[]; node: ts.ArrayLiteralExpression }>();
     for (const statement of sf.statements) {
       if (!ts.isVariableStatement(statement)) continue;
+      // The convention names an EXPORTED `z.enum`: a set a consumer cannot name
+      // is not part of the surface, so a marked alias over a private one is refused.
+      if ((ts.getCombinedModifierFlags(statement.declarationList.declarations[0] as ts.Declaration) & ts.ModifierFlags.Export) === 0) {
+        continue;
+      }
       for (const declaration of statement.declarationList.declarations) {
         if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
         const call = unwrap(declaration.initializer);
@@ -401,7 +407,7 @@ export function closedSets(tree: ContractTree): {
         }
       }
       if (tags.length === 0) {
-        if (set !== null && !sets.has(set.alias)) sets.set(set.alias, { ...set, handling: null });
+        if (set !== null) sets.set(closedSetKey(set), { ...set, handling: null });
         continue;
       }
       if (set === null) {
@@ -415,13 +421,23 @@ export function closedSets(tree: ContractTree): {
       const handling = parseExtensible(text);
       if (handling === null) {
         refuse(`\`${set.alias}\` reads \`@extensible ${text}\`; the grammar is \`@extensible unknown values: <handling>.\``);
-        if (!sets.has(set.alias)) sets.set(set.alias, { ...set, handling: null });
+        sets.set(closedSetKey(set), { ...set, handling: null });
         continue;
       }
-      if (!sets.has(set.alias)) sets.set(set.alias, { ...set, handling });
+      sets.set(closedSetKey(set), { ...set, handling });
     }
   }
   return { sets, malformed };
+}
+
+/**
+ * A closed set's identity: its file and its alias. Two files may export aliases of
+ * one name; keyed by the name alone, the first would be widened with — and judged
+ * against the handling of — the other. A set moved to another file is therefore a
+ * different set, and loses its licence, which is the strict direction.
+ */
+export function closedSetKey(set: Pick<ClosedSet, 'file' | 'alias'>): string {
+  return `${set.file}#${set.alias}`;
 }
 
 /** The tree with each named set's members replaced, text only. */
@@ -1091,7 +1107,7 @@ export function compareContractSurface(
   const widen = new Map<ClosedSet, readonly string[]>();
   for (const set of baseSets.sets.values()) {
     if (set.handling === null) continue;
-    const now = headSets.sets.get(set.alias);
+    const now = headSets.sets.get(closedSetKey(set));
     if (now === undefined || now.members.every((member) => set.members.includes(member))) continue;
     widen.set(set, [...set.members, ...now.members.filter((member) => !set.members.includes(member))]);
   }
@@ -1113,7 +1129,7 @@ export function compareContractSurface(
   // is compatible, so only a set marked on both sides is compared.
   const handlingChanges: ContractSurfaceFinding[] = [];
   for (const set of baseSets.sets.values()) {
-    const now = headSets.sets.get(set.alias);
+    const now = headSets.sets.get(closedSetKey(set));
     if (set.handling === null || now?.handling == null || now.handling === set.handling) continue;
     handlingChanges.push({
       kind: 'frozen-contract-changed',
