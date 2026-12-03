@@ -154,11 +154,15 @@ fieldSets(entries: readonly {
   "erasure", with the keys it writes and why it is one.
   `customer_accounts` declares `customer_account.anonymized`, the retention sweep's scrub, an
   erasure (T128). Its profile fields therefore invite `validation` and `writePermission`.
+  `organizations` declares `organization.anonymized`, the retention sweep's scrub of a personal
+  organisation with no live member, an erasure (T134, #2039). It writes `name`,
+  `registeredAddress` and `orderConfirmationEmails`, so a deployment's rule on any of them never
+  refuses it.
 - **The only other writes held to nothing are outside the bus**, and they write only fixed
-  values. The personal organisation's anonymisation is one, and it must stay unrefusable. It is
-  outside the bus only through a standing XIII deviation (#2039). When it moves onto the bus, it
-  becomes an `organizations` erasure declared as above, and D-300.32's "outside the bus" reading
-  is retired (T134).
+  values. The personal organisation's anonymisation was one, through a standing XIII deviation
+  (#2039). Since T134 it is a Command on the bus and the declared erasure above, with the same
+  audit action, actor and state. D-300.32's "outside the bus" reading is retired: constitution
+  4.7.0 XV's erasure carve-out supersedes it (D-300.54).
 - **System values.** A field declaration MAY list `systemValues`, the fixed values its owner's
   system paths write (`vatStatus: ['vat_exempt']` on the organization set). `FormRegistry.seal`
   checks each against the merged tightenings, with the same `violationsOf` as §5. A tightening that
