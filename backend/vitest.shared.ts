@@ -87,15 +87,20 @@ export function mergeBackendConfig(base: UserConfig, override: UserConfig): User
  *
  * Vite 8 transpiles through Oxc, which takes `experimentalDecorators` from the
  * tsconfig that *includes* a file (`packages/platform/vitest.config.ts` met the
- * same thing). `src/apps/**` is excluded from `tsconfig.json` and included by
+ * same thing). `src/apps/**` was excluded from `tsconfig.json` and included by
  * `tsconfig.apps.json` (issue #1847), which no lookup finds — so an overlay
  * module's entity, the first decorated file under `src/apps/` and the one an
  * overlay module that owns a table is made of, reached Node with its decorator
  * untransformed and failed as `SyntaxError: Invalid or unexpected token`. Every
  * other file's tsconfig already says `experimentalDecorators: true`
- * (`tsconfig.base.json`), so this changes nothing for them; `tsx`, which runs
- * the same overlay in `pnpm run dev`, applies one tsconfig per process and
- * never met it.
+ * (`tsconfig.base.json`), so this changes nothing for them. `tsx` met the same
+ * gap and failed differently: it applies `tsconfig.json` only to the files that
+ * configuration includes, so every `tsx` entry point run with a `DEPLOYMENT`
+ * lowered the overlay decorators with standard semantics and died in `initOrm`
+ * (issue #2198). Since D-303 `tsconfig.json` includes `src/apps/**` again and
+ * the core type-check program that leaves it out is `tsconfig.core.json`; the
+ * transform stays, so a test's decorators do not hang on which tsconfig a
+ * lookup finds.
  */
 export const BACKEND_TRANSFORM = {
   oxc: { decorator: { legacy: true } },
