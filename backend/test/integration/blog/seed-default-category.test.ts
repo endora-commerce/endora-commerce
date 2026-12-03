@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { seedDefaultCategory } from '../../../../packages/modules/blog/src/backend/services/seed-default-category.js';
+import { BlogPostService } from '../../../../packages/modules/blog/src/backend/services/blog-post-service.js';
 import { findSystemCategoryId } from '../../../../packages/modules/blog/src/backend/services/system-category.js';
 import { DEFAULT_BLOG_CATEGORY_ID } from '../../../../packages/modules/blog/src/backend/entities/blog-category.entity.js';
 
@@ -113,8 +114,24 @@ describe('seedDefaultCategory (T022 — idempotent + admin-edit-safe)', () => {
 
     const r = await seedDefaultCategory(() => db.em());
     expect(r).toEqual({ categoryId: bound, created: false });
-    // The selector the post-create fallback is meant to share.
     expect(await findSystemCategoryId(db.em())).toBe(bound);
+
+    // And the post fallback itself: a post created with no category lands in
+    // the bound row, not the orphan.
+    const post = await new BlogPostService(() => db.em()).create({
+      name: { 'en-US': 'Fallback post' },
+      slug: 'issue-2130-fallback-post',
+      salesChannelIds: [CHANNEL_X],
+      languages: ['en-US'],
+      categoryIds: [],
+      tagIds: [],
+      active: true,
+    } as Parameters<BlogPostService['create']>[0]);
+    const categories = (await db.em().execute(
+      'select blog_category_id::text as id from blog_post_categories where blog_post_id = ?',
+      [post.id],
+    )) as Array<{ id: string }>;
+    expect(categories).toEqual([{ id: bound }]);
   });
 
   it('preserves admin edits to name/slug across reruns', async () => {
