@@ -403,6 +403,8 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization.join_request.withdraw': 'The join request’s state.',
   'organization.join_request.expire': 'The join request’s state.',
   'organization.join_request.erase_texts': 'The join request’s free texts (191 R-19).',
+  'organization.email_verified':
+    'The verification token’s consumption; the account’s stamp and the join request’s submit are child Commands, and the Organization is only read (#2128).',
   'organization.merge.resume': 'The merge record’s state and its failed step; nothing on either Organization changes (192 FR-008).',
   'organization.moderation.record_evaluation':
     'A moderation evaluation row, another entity; the approval it may apply is its child `organization.approved`, ledgered above (188).',

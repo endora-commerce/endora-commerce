@@ -13,7 +13,7 @@ import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_met
 import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { PaymentMethod } from '../../helpers/package-entities.js';
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 
 /**
  * Order-confirmation e-mail is dispatched after a successful checkout, with the
@@ -47,6 +47,7 @@ describe('placeOrder — order-confirmation e-mail dispatch', () => {
       undefined,
       undefined,
       {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em),
         // Issue #124 — a rig states its own tax authority. `OrderService` has no
         // fallback rate, so an order it cannot price is refused rather than taxed

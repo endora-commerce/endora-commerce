@@ -25,7 +25,7 @@ import { builtInPaymentAdapters } from '../../../../packages/modules/payments/sr
 import { promotionServiceFor } from '../../helpers/promotion-service.js';
 
 
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { OrderAppliedPromotion } from '../../helpers/package-entities.js';
 
 
@@ -70,6 +70,7 @@ describe('placeOrder — automatic promotion carried to order (feature 045)', ()
     const registry = new PaymentAdapterRegistry();
     for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');
     const service = new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em),
       // Issue #124 — a rig states its own tax authority. `OrderService` has no
       // fallback rate, so an order it cannot price is refused rather than taxed
