@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { apiClient } from '@endora-commerce/admin-kit/lib';
+import { Combobox, Select, type ComboboxOption } from '@endora-commerce/admin-kit/ui';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { adminQuoteRequestBranchSearchResponseSchema, type AdminQuoteRequestBranchSearchResponse } from '@endora-commerce/contracts';
+import {
+  addressLine,
+  contactChoosable,
+  contactOptionsFor,
+  type PartiesChangeScope,
+  type PartyCandidates,
+  type PartyContactOption,
+  type PartyPayerOption,
+} from '../parties.js';
+
+/**
+ * `specs/194-quote-request-parties/` — the three controls the create screen and the *Change
+ * parties* dialog share: the branch search (FR-003), the contact (FR-004) and the payer (FR-001).
+ * Native `<select>`s for the contact and the payer: short lists the keyboard already knows, with
+ * `<optgroup>` for the branch / head-office split (Jakob); the branch is a search, because a
+ * customer's tree may be large (Hick).
+ */
+
+export type BranchSearchItem = AdminQuoteRequestBranchSearchResponse['items'][number];
+
+/** The branch a screen has chosen: its id and how the picker names it. */
+export interface ChosenBranch {
+  organizationId: string;
+  name: string;
+  taxId: string | null;
+  /** The head office's name; `null` when the branch is the head office (or it is not known yet). */
+  rootName: string | null;
+}
+
+export function chosenBranchOf(item: BranchSearchItem): ChosenBranch {
+  return {
+    organizationId: item.organizationId,
+    name: item.name,
+    taxId: item.taxId,
+    rootName: item.isRoot ? null : item.root.name,
+  };
+}
+
+const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_MIN = 2;
+
+/**
+ * "branch — head office" (FR-003): a match is named with its head office, so two branches of the
+ * same name in different trees are told apart; the tax ID is the description, where it is read in
+ * passing (Miller: chunked, not run together with the name).
+ */
+export function branchOptionLabel(t: (key: string, params?: Record<string, string | number>) => string, item: BranchSearchItem): ComboboxOption<string> {
+  const label = item.isRoot ? item.name : t('parties.branch.option', { name: item.name, root: item.root.name });
+  const parts = [item.isRoot ? t('parties.branch.headOffice') : null, item.taxId ? t('parties.taxIdValue', { taxId: item.taxId }) : null].filter(
+    (part): part is string => part !== null,
+  );
+  return { value: item.organizationId, label, ...(parts.length > 0 ? { description: parts.join(' · ') } : {}) };
+}
+
+export function BranchPicker(props: {
+  id: string;
+  value: ChosenBranch | null;
+  onChange: (next: ChosenBranch | null) => void;
+  ariaDescribedBy?: string | undefined;
+  invalid?: boolean;
+  disabled?: boolean;
+}): ReactNode {
+  const t = useTranslation('quote_requests');
+  const [items, setItems] = useState<BranchSearchItem[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const [failed, setFailed] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
+
+  useEffect(
+    () => (): void => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const runSearch = useCallback(async (q: string, seq: number): Promise<void> => {
+    setSearching(true);
+    setFailed(false);
+    try {
+      const params = new URLSearchParams({ q, limit: '20' });
+      const res = await apiClient.get<{ data: unknown }>(`/api/v1/admin/quote-requests/branch-search?${params.toString()}`);
+      if (seq !== seqRef.current) return;
+      const parsed = adminQuoteRequestBranchSearchResponseSchema.safeParse(res?.data);
+      if (!parsed.success) {
+        console.error('[quote_requests] branch search answered a shape the contract does not describe', { issues: parsed.error.issues });
+        setItems([]);
+        setFailed(true);
+        return;
+      }
+      setItems(parsed.data.items);
+    } catch (error) {
+      if (seq !== seqRef.current) return;
+      console.error('[quote_requests] branch search failed', { error });
+      setItems([]);
+      setFailed(true);
+    } finally {
+      if (seq === seqRef.current) setSearching(false);
+    }
+  }, []);
+
+  const handleSearchChange = useCallback(
+    (next: string): void => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      const seq = ++seqRef.current;
+      const trimmed = next.trim();
+      setQuery(trimmed);
+      if (trimmed.length < SEARCH_MIN) {
+        setItems([]);
+        setSearching(false);
+        setFailed(false);
+        return;
+      }
+      timerRef.current = setTimeout(() => void runSearch(trimmed, seq), SEARCH_DEBOUNCE_MS);
+    },
+    [runSearch],
+  );
+
+  const options = items.map((item) => branchOptionLabel(t, item));
+  const emptyMessage = failed
+    ? t('parties.branch.searchError')
+    : query.length < SEARCH_MIN
+      ? t('parties.branch.searchShort')
+      : t('parties.branch.searchEmpty');
+
+  return (
+    <Combobox<string>
+      id={props.id}
+      options={options}
+      value={props.value?.organizationId ?? null}
+      selectedLabel={
+        props.value
+          ? props.value.rootName !== null
+            ? t('parties.branch.option', { name: props.value.name, root: props.value.rootName })
+            : props.value.name
+          : ''
+      }
+      onChange={(id): void => {
+        const item = items.find((candidate) => candidate.organizationId === id);
+        props.onChange(item ? chosenBranchOf(item) : null);
+      }}
+      onSearchChange={handleSearchChange}
+      manualFilter
+      loading={searching}
+      placeholder={t('parties.branch.placeholder')}
+      emptyMessage={emptyMessage}
+      ariaDescribedBy={props.ariaDescribedBy}
+      invalid={props.invalid ?? false}
+      ariaRequired
+      disabled={props.disabled ?? false}
+    />
+  );
+}
+
+/** A contact's option text: name, e-mail, and why it cannot be chosen, in words (never colour alone). */
+function contactOptionText(t: (key: string) => string, contact: PartyContactOption): string {
+  const base = contact.name !== null && contact.name.trim() !== '' ? `${contact.name} · ${contact.email}` : contact.email;
+  return contact.eligibility === 'eligible' ? base : `${base} — ${t(`parties.contact.eligibility.${contact.eligibility}`)}`;
+}
+
+export function ContactSelect(props: {
+  id: string;
+  candidates: PartyCandidates;
+  value: string;
+  onChange: (customerAccountId: string) => void;
+  /** `create` and `any` list every contact; `branchOnly` the branch's eligible accounts (P7 = A). */
+  mode: PartiesChangeScope['contact'] | 'create';
+  /** The quote is already seen by the customer: only `eligible` accounts may be chosen. */
+  shared: boolean;
+  /** Kept selectable whatever its standing: the quote's current contact (it may stay). */
+  currentContactId?: string | undefined;
+  ariaDescribedBy?: string | undefined;
+  invalid?: boolean;
+  disabled?: boolean;
+}): ReactNode {
+  const t = useTranslation('quote_requests');
+  const options = contactOptionsFor(props.candidates.contacts, props.mode);
+  const branchContacts = options.filter((c) => c.role === 'branch');
+  const headOfficeContacts = options.filter((c) => c.role === 'head_office');
+  const enabled = (c: PartyContactOption): boolean =>
+    c.customerAccountId === props.currentContactId || contactChoosable(c.eligibility, props.shared);
+  const option = (c: PartyContactOption): ReactNode => (
+    <option key={c.customerAccountId} value={c.customerAccountId} disabled={!enabled(c)}>
+      {contactOptionText(t, c)}
+    </option>
+  );
+  const root = props.candidates.root;
+  return (
+    <Select
+      id={props.id}
+      value={props.value}
+      onChange={(e): void => props.onChange(e.target.value)}
+      aria-describedby={props.ariaDescribedBy}
+      aria-invalid={props.invalid || undefined}
+      aria-required
+      disabled={props.disabled}
+    >
+      <option value="" disabled>
+        {options.length === 0 ? t('parties.contact.none') : t('parties.contact.placeholder')}
+      </option>
+      {branchContacts.length > 0 ? (
+        <optgroup label={t('parties.contact.group.branch', { name: props.candidates.branch.name })}>
+          {branchContacts.map(option)}
+        </optgroup>
+      ) : null}
+      {headOfficeContacts.length > 0 && root !== null ? (
+        <optgroup label={t('parties.contact.group.headOffice', { name: root.name })}>
+          {headOfficeContacts.map(option)}
+        </optgroup>
+      ) : null}
+    </Select>
+  );
+}
+
+/** The payer's kind, in words: a linked payer, the head office, or the branch itself. */
+export function payerKindLabel(t: (key: string) => string, kind: PartyPayerOption['kind'] | 'stored'): string {
+  return t(`parties.payer.kind.${kind}`);
+}
+
+export function PayerSelect(props: {
+  id: string;
+  candidates: PartyCandidates;
+  value: string;
+  onChange: (organizationId: string) => void;
+  ariaDescribedBy?: string | undefined;
+  invalid?: boolean;
+  disabled?: boolean;
+}): ReactNode {
+  const t = useTranslation('quote_requests');
+  return (
+    <Select
+      id={props.id}
+      value={props.value}
+      onChange={(e): void => props.onChange(e.target.value)}
+      aria-describedby={props.ariaDescribedBy}
+      aria-invalid={props.invalid || undefined}
+      aria-required
+      disabled={props.disabled}
+    >
+      <option value="" disabled>
+        {t('parties.payer.placeholder')}
+      </option>
+      {props.candidates.candidates.map((c) => (
+        <option key={c.organizationId} value={c.organizationId}>
+          {`${c.name} — ${payerKindLabel(t, c.kind)}`}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+/** The chosen payer's tax ID and address, under its select (Proximity): what the PDF will print. */
+export function PayerSummary(props: { payer: PartyPayerOption | null; id?: string }): ReactNode {
+  const t = useTranslation('quote_requests');
+  if (props.payer === null) return null;
+  const address = addressLine(props.payer.address);
+  return (
+    <p id={props.id} className="text-xs text-muted-foreground">
+      {[props.payer.taxId ? t('parties.taxIdValue', { taxId: props.payer.taxId }) : null, address ?? t('parties.noAddress')]
+        .filter((part): part is string => part !== null)
+        .join(' · ')}
+    </p>
+  );
+}
+

@@ -780,7 +780,7 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
     offered: a branch assigned only to the PLN channel gets no EUR option (US2-6).
   - Builds against contract mocks (the Phase 2 Zod schemas); the dev-stack walk waits for PA's
     Phases 5 – 7 (candidates, branch search, create, change parties).
-- [ ] T045 [PB] `QR/src/admin/components/PartiesCard.tsx` on `RfqDetail.tsx`:
+- [x] T045 [PB] `QR/src/admin/components/PartiesCard.tsx` on `RfqDetail.tsx`:
   - payer (address, "payer not set", fixed state, deleted), branch, and contact with its status;
   - shown once when payer equals branch;
   - currency next to the totals;

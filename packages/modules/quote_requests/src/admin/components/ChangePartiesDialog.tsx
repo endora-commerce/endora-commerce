@@ -1,0 +1,252 @@
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Loader2 } from 'lucide-react';
+import { apiClient } from '@endora-commerce/admin-kit/lib';
+import { Alert, AlertDescription, Button, Label } from '@endora-commerce/admin-kit/ui';
+import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { ERROR_CODES, type AdminChangeQuoteRequestParties, type QuoteRequestParties } from '@endora-commerce/contracts';
+import { contactChoosable, contactName, partiesRefusalOf, type PartiesChangeScope } from '../parties.js';
+import { usePartyCandidates } from '../party-candidates.js';
+import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from './PartyFields.js';
+
+/**
+ * `specs/194-quote-request-parties/` T045 — *Change customer*: the contact, the branch and the
+ * payer of a quote, as far as {@link PartiesChangeScope} lets them change (contracts/admin-api.md §3).
+ *
+ * - Only what the operator changed is sent, with `If-Match`.
+ * - Every refusal the route answers is said inside the dialog, in the server's words (already in
+ *   the operator's language), in a live region mounted empty (WCAG 4.1.3); a stale version re-reads
+ *   the quote behind the dialog.
+ * - In P7 mode (an `Approved` quote whose contact is not a branch member) only the branch's
+ *   eligible accounts are offered, and the dialog says why (Tesler: the rule is the system's to
+ *   carry, not the operator's to discover by a refusal).
+ */
+export interface ChangePartiesQuote {
+  id: string;
+  version: number;
+  salesChannelId?: string | null | undefined;
+  sharedWithCustomer?: boolean | undefined;
+  parties: QuoteRequestParties;
+}
+
+export function ChangePartiesDialog(props: {
+  quote: ChangePartiesQuote;
+  scope: PartiesChangeScope;
+  onClose: () => void;
+  /** The quote was written: the caller re-reads it and says so. */
+  onSaved: () => void | Promise<void>;
+  /** The quote moved on meanwhile (`VERSION_CONFLICT`): the caller re-reads it. */
+  onStale: () => void | Promise<void>;
+}): ReactNode {
+  const t = useTranslation('quote_requests');
+  const { quote, scope } = props;
+  const stored = quote.parties;
+  const formId = useId();
+  const refusalId = `${formId}-refusal`;
+  const introId = `${formId}-intro`;
+  const [branch, setBranch] = useState<ChosenBranch>({
+    organizationId: stored.branch.organizationId,
+    name: stored.branch.name,
+    taxId: stored.branch.taxId,
+    rootName: null,
+  });
+  const [contactId, setContactId] = useState(stored.contact.customerAccountId);
+  const [payerId, setPayerId] = useState(stored.payer?.organizationId ?? '');
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const shared = quote.sharedWithCustomer !== false;
+  const branchChanged = branch.organizationId !== stored.branch.organizationId;
+
+  const candidates = usePartyCandidates({
+    organizationId: branch.organizationId,
+    salesChannelId: quote.salesChannelId,
+    quoteRequestId: quote.id,
+  });
+  const ready = candidates.status === 'ready' && candidates.organizationId === branch.organizationId ? candidates.data : null;
+
+  // A new branch keeps the contact only while it is still one the new branch offers (R3-R3); the
+  // operator otherwise picks again before the change can be saved.
+  useEffect(() => {
+    if (ready === null || !branchChanged) return;
+    setContactId((current) =>
+      ready.contacts.some((c) => c.customerAccountId === current && contactChoosable(c.eligibility, shared)) ? current : '',
+    );
+  }, [ready, branchChanged, shared]);
+
+  const payerPickable =
+    scope.payer === 'pick' || (scope.payer === 'draftRepick' && !branchChanged && ready?.storedPayerIsCandidate === false);
+  // FR-009: a branch change keeps the stored payer; a branch that payer does not pay for is a
+  // different customer (the route's `different_customer`), said before the operator saves.
+  const payerLeavesBranch =
+    branchChanged && ready !== null && stored.payer != null && !ready.candidates.some((c) => c.organizationId === stored.payer?.organizationId);
+
+  const body: AdminChangeQuoteRequestParties = {
+    ...(scope.contact !== 'none' && contactId !== '' && contactId !== stored.contact.customerAccountId
+      ? { customerAccountId: contactId }
+      : {}),
+    ...(scope.branch && branchChanged ? { organizationId: branch.organizationId } : {}),
+    ...(payerPickable && payerId !== '' && payerId !== (stored.payer?.organizationId ?? '') ? { payerOrganizationId: payerId } : {}),
+  };
+  const changed = Object.keys(body).length > 0;
+  const contactMissing = scope.contact !== 'none' && contactId === '';
+  const canSave = ready !== null && changed && !contactMissing && !payerLeavesBranch && !busy;
+
+  const save = async (): Promise<void> => {
+    if (!canSave) return;
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await apiClient.patch(`/api/v1/admin/quote-requests/${quote.id}/parties`, body, {
+        headers: { 'If-Match': `"${quote.version}"` },
+      });
+      await props.onSaved();
+    } catch (err) {
+      const refused = partiesRefusalOf(err);
+      if (refused === null) {
+        console.error('[quote_requests] change parties failed without an API refusal', { quoteRequestId: quote.id, error: err });
+        setRefusal(t('parties.dialog.error'));
+      } else {
+        if (refused.code === ERROR_CODES.VERSION_CONFLICT) await props.onStale();
+        setRefusal(refused.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const currentUnlisted =
+    ready !== null && !branchChanged && !ready.contacts.some((c) => c.customerAccountId === stored.contact.customerAccountId);
+  const selectedPayer = ready?.candidates.find((c) => c.organizationId === payerId) ?? null;
+  const intro =
+    scope.contact === 'branchOnly' ? t('parties.dialog.branchOnly') : scope.contact === 'none' ? t('parties.dialog.payerOnly') : null;
+
+  return (
+    <ModalDialog
+      title={t('parties.dialog.title')}
+      onClose={props.onClose}
+      busy={busy}
+      dismissOnScrim={false}
+      widthClassName="max-w-xl"
+      {...(intro !== null ? { 'aria-describedby': introId } : {})}
+      footer={
+        <>
+          <Button variant="outline" onClick={props.onClose} disabled={busy}>
+            {t('parties.dialog.cancel')}
+          </Button>
+          <Button onClick={(): void => void save()} disabled={!canSave} aria-busy={busy || undefined}>
+            {busy ? <Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> : null}
+            {busy ? t('parties.dialog.saving') : t('parties.dialog.save')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {intro !== null ? (
+          <p id={introId} className="text-sm text-muted-foreground">
+            {intro}
+          </p>
+        ) : null}
+
+        {scope.branch ? (
+          <div className="space-y-1">
+            <Label htmlFor={`${formId}-branch`}>{t('parties.branch')}</Label>
+            <BranchPicker
+              id={`${formId}-branch`}
+              value={branch}
+              onChange={(next): void => {
+                if (next !== null) setBranch(next);
+              }}
+              disabled={busy}
+            />
+            <p className="text-xs text-muted-foreground">{t('parties.dialog.branchHint')}</p>
+          </div>
+        ) : null}
+
+        {/* Mounted before it has text, so the read and its outcome are announced. */}
+        <p role="status" className="text-sm text-muted-foreground empty:hidden">
+          {candidates.status === 'loading' ? t('parties.candidates.loading') : null}
+        </p>
+        {candidates.status === 'failed' ? (
+          <Alert variant="destructive">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>{t('parties.candidates.error')}</span>
+              <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={candidates.retry}>
+                {t('parties.retry')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {ready !== null && scope.contact !== 'none' ? (
+          <div className="space-y-1">
+            <Label htmlFor={`${formId}-contact`}>{t('parties.contact')}</Label>
+            {currentUnlisted ? (
+              // The stored contact is not among the branch's listed accounts (it left the tree, FR-010):
+              // named, so a blank select does not read as "no contact".
+              <p id={`${formId}-current`} className="text-xs text-muted-foreground">
+                {t('parties.dialog.currentContactGone', {
+                  name: contactName(stored.contact),
+                  status: t(`parties.contact.status.${stored.contact.status}`),
+                })}
+              </p>
+            ) : null}
+            <ContactSelect
+              ariaDescribedBy={currentUnlisted ? `${formId}-current` : undefined}
+              id={`${formId}-contact`}
+              candidates={ready}
+              value={contactId}
+              onChange={setContactId}
+              mode={scope.contact}
+              shared={shared}
+              currentContactId={scope.contact === 'branchOnly' || branchChanged ? undefined : stored.contact.customerAccountId}
+              disabled={busy}
+            />
+            {scope.contact === 'branchOnly' && ready.contacts.every((c) => !(c.role === 'branch' && c.eligibility === 'eligible')) ? (
+              <p className="text-xs text-destructive">{t('parties.dialog.noBranchAccount')}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {ready !== null ? (
+          <div className="space-y-1">
+            {payerPickable ? (
+              <>
+                <Label htmlFor={`${formId}-payer`}>{t('parties.payer')}</Label>
+                <PayerSelect
+                  id={`${formId}-payer`}
+                  candidates={ready}
+                  value={payerId}
+                  onChange={setPayerId}
+                  ariaDescribedBy={`${formId}-payer-summary`}
+                  disabled={busy}
+                />
+                <PayerSummary id={`${formId}-payer-summary`} payer={selectedPayer} />
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium">{t('parties.payer')}</p>
+                <p className="text-sm">{stored.payer ? stored.payer.name : t('parties.payer.notSet')}</p>
+                <p className="text-xs text-muted-foreground">
+                  {scope.payer === 'fixed' ? t('parties.dialog.payerFixed') : t('parties.dialog.payerStays')}
+                </p>
+              </>
+            )}
+            {payerLeavesBranch ? (
+              <p className="text-xs text-destructive">{t('parties.dialog.payerLeavesBranch')}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {ready !== null && scope.contact === 'none' ? (
+          <p className="text-xs text-muted-foreground">
+            {t('parties.dialog.contactKept', { name: contactName(stored.contact) })}
+          </p>
+        ) : null}
+
+        <p id={refusalId} role="alert" className="text-sm text-destructive empty:hidden">
+          {refusal}
+        </p>
+      </div>
+    </ModalDialog>
+  );
+}

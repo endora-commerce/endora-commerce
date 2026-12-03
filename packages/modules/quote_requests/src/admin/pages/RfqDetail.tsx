@@ -76,6 +76,7 @@ import {
   type ReferenceView,
 } from '../reference-view.js';
 import { RfqHistory } from './RfqHistory.js';
+import { PartiesCard } from '../components/PartiesCard.js';
 import { rfqPageNotice, shareRefusalFromArrival, type ShownShareRefusal } from './rfq-page-notice.js';
 import {
   SectionSummary,
@@ -220,6 +221,10 @@ interface AdminRfqDetail {
   shareValidityDays?: QuoteRequest['shareValidityDays'];
   /** Flat VAT rate (fraction) applied to this quote's net prices. */
   taxRate?: number;
+  /** `specs/194-quote-request-parties/` (FR-020) — the document currency; absent on older replies. */
+  currency?: QuoteRequest['currency'];
+  /** `specs/194-quote-request-parties/` — payer, branch and contact; absent on older replies. */
+  parties?: QuoteRequest['parties'];
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -559,7 +564,9 @@ export function RfqDetail(): ReactNode {
 
   const displayId = rfq.businessId ?? rfq.id.slice(0, 8);
   const isTerminal = TERMINAL.includes(rfq.status);
-  const currency = rfq.items[0]?.lineCurrency ?? 'PLN';
+  // `specs/194-quote-request-parties/` (FR-020) — the quote's own currency; a reply that
+  // predates it falls back to the first line's, as before.
+  const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
   // Quote prices are net; surface VAT + gross so the total matches the order
   // it converts into. `rfq.taxRate` is the flat rate resolved server-side.
   // Exact decimal arithmetic (issue #417): the VAT on the net total, half-up.
@@ -917,53 +924,77 @@ export function RfqDetail(): ReactNode {
           <div className="divide-y divide-border [&>*]:py-6 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
             {tab === 'overview' ? (
               <>
-                <div className="grid gap-6 md:grid-cols-2">
-                  <Section title={t('rfq.detail.sections.organization')}>
-                    {rfq.organization ? (
-                      <div className="space-y-1 text-sm">
-                        <p className="font-medium">{rfq.organization.name}</p>
-                        {rfq.organization.legalName &&
-                        rfq.organization.legalName !== rfq.organization.name ? (
-                          <p className="text-muted-foreground">{rfq.organization.legalName}</p>
-                        ) : null}
-                        {rfq.organization.isPersonal ? (
-                          <p className="text-muted-foreground">{t('rfq.detail.org.individualCustomer')}</p>
-                        ) : rfq.organization.taxId ? (
+                {rfq.parties ? (
+                  // `specs/194-quote-request-parties/` T045 — payer, branch and contact (FR-002, FR-005).
+                  <PartiesCard
+                    quote={{
+                      id: rfq.id,
+                      version: rfq.version,
+                      status: rfq.status,
+                      salesChannelId: rfq.salesChannelId,
+                      sharedWithCustomer: rfq.sharedWithCustomer,
+                      parties: rfq.parties,
+                      vatLine: rfq.organization ? (
+                        <p className="text-muted-foreground">
+                          {t('rfq.detail.org.vat')}: {t(`rfq.detail.vatStatus.${rfq.organization.vatStatus}`)}
+                        </p>
+                      ) : null,
+                    }}
+                    onChanged={async (): Promise<void> => {
+                      setHistoryNonce((n) => n + 1);
+                      await refresh();
+                    }}
+                    onSavedMessage={(message): void => actionStatus.show(message)}
+                  />
+                ) : (
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <Section title={t('rfq.detail.sections.organization')}>
+                      {rfq.organization ? (
+                        <div className="space-y-1 text-sm">
+                          <p className="font-medium">{rfq.organization.name}</p>
+                          {rfq.organization.legalName &&
+                          rfq.organization.legalName !== rfq.organization.name ? (
+                            <p className="text-muted-foreground">{rfq.organization.legalName}</p>
+                          ) : null}
+                          {rfq.organization.isPersonal ? (
+                            <p className="text-muted-foreground">{t('rfq.detail.org.individualCustomer')}</p>
+                          ) : rfq.organization.taxId ? (
+                            <p className="text-muted-foreground">
+                              {t('rfq.detail.org.taxId')}: <strong>{rfq.organization.taxId}</strong>
+                            </p>
+                          ) : null}
                           <p className="text-muted-foreground">
-                            {t('rfq.detail.org.taxId')}: <strong>{rfq.organization.taxId}</strong>
+                            {t('rfq.detail.org.vat')}:{' '}
+                            {t(`rfq.detail.vatStatus.${rfq.organization.vatStatus}`)}
                           </p>
-                        ) : null}
-                        <p className="text-muted-foreground">
-                          {t('rfq.detail.org.vat')}:{' '}
-                          {t(`rfq.detail.vatStatus.${rfq.organization.vatStatus}`)}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          <code className="font-mono text-xs">{rfq.organizationId}</code>
                         </p>
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        <code className="font-mono text-xs">{rfq.organizationId}</code>
-                      </p>
-                    )}
-                  </Section>
-                  <Section title={t('rfq.detail.sections.customer')}>
-                    {rfq.customer ? (
-                      <div className="space-y-1 text-sm">
-                        <p className="font-medium">
-                          {`${rfq.customer.firstName ?? ''} ${rfq.customer.lastName ?? ''}`.trim() ||
-                            rfq.customer.email}
+                      )}
+                    </Section>
+                    <Section title={t('rfq.detail.sections.customer')}>
+                      {rfq.customer ? (
+                        <div className="space-y-1 text-sm">
+                          <p className="font-medium">
+                            {`${rfq.customer.firstName ?? ''} ${rfq.customer.lastName ?? ''}`.trim() ||
+                              rfq.customer.email}
+                          </p>
+                          <p className="text-muted-foreground">
+                            <a className="underline underline-offset-2" href={`mailto:${rfq.customer.email}`}>
+                              {rfq.customer.email}
+                            </a>
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          <code className="font-mono text-xs">{rfq.customerAccountId}</code>
                         </p>
-                        <p className="text-muted-foreground">
-                          <a className="underline underline-offset-2" href={`mailto:${rfq.customer.email}`}>
-                            {rfq.customer.email}
-                          </a>
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        <code className="font-mono text-xs">{rfq.customerAccountId}</code>
-                      </p>
-                    )}
-                  </Section>
-                </div>
+                      )}
+                    </Section>
+                  </div>
+                )}
 
                 {rfq.headerNote ? (
                   <Section title={t('rfq.detail.sections.buyerNote')}>
@@ -971,7 +1002,13 @@ export function RfqDetail(): ReactNode {
                   </Section>
                 ) : null}
 
-                <Section title={t('rfq.detail.sections.items')}>
+                <Section
+                  title={t('rfq.detail.sections.items')}
+                  action={
+                    // `specs/194-quote-request-parties/` (FR-020) — the document currency, beside the totals' section.
+                    <Badge variant="outline">{tPdf('parties.currencyValue', { currency })}</Badge>
+                  }
+                >
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1666,7 +1703,7 @@ function ModifyCard({
   // customer's proposal from the line it is, not from whichever line happens
   // to share its product.
   const originalById = new Map(rfq.items.map((it) => [it.id, it]));
-  const currency = rfq.items[0]?.lineCurrency ?? 'PLN';
+  const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
 
   /** A line's name: its stored product name, else its position (review fix N7). */
   const lineName = (l: ModifyLineDraft): string => {
