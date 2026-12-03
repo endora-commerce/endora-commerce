@@ -494,9 +494,10 @@ export const placeOrderRequestSchema = z.object({
    * a different one is refused with `422 VALIDATION_FAILED`,
    * `details.code = "order_sales_channel_mismatch"`.
    *
-   * It stays in the shape because `OrderPlacementPort.placeOrder` takes this
-   * type too, and there the caller — one-click buy, admin order creation, the
-   * API-key intake — states the channel it has already established.
+   * It stays in the shape because `OrderCommandPort.place` (and the deprecated
+   * `OrderPlacementPort.placeOrder`) takes this type too, and there the caller —
+   * one-click buy, admin order creation, the API-key intake — states the channel
+   * it has already established.
    */
   salesChannelId: uuidSchema.optional(),
   promotionCode: z.string().optional(),
