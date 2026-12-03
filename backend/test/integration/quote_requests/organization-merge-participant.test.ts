@@ -103,7 +103,11 @@ describe('Organization merge — the quote_requests participants', () => {
 
   it('bumps the version of each quote request it re-points, so a write with the pre-merge If-Match is refused (#2111)', async () => {
     const ids = await insertOrganizationPair(h);
-    const id = await quoteRequest(ids.loserId);
+    // `specs/196-quote-request-parties/` FR-012 — the PATCH is the first response to a submitted
+    // request, which fixes the payer and refuses an empty one (`RFQ_PAYER_REQUIRED`). The payer is
+    // the survivor, its own payer once the branch moves to it, so only the branch re-point bumps
+    // the version here.
+    const id = await quoteRequest(ids.loserId, ids.survivorId);
     const patch = (version: number) =>
       h.app.inject({
         method: 'PATCH',
