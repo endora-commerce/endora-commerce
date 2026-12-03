@@ -564,6 +564,13 @@ T161 to T165 are numbered after the open branches' T147 to T160, to avoid a coll
 - [x] T164 [T] The organization member dialogs consume `customer_account`'s rules for `email`, `firstName` and `lastName`: read-only when the effective `writePermission` is not held, in the edit dialog and on the add dialog's create way (the invitation writes no account); a create whose required field is read-only is blocked with `_lifecycle` `errors.FIELD_WRITE_FORBIDDEN` under it, after a test confirming that the create counts every written field as changed (field-rules.md §5 step 5); `clientFieldViolations` over the three keys in the `fieldRules.<code>` sentences; a `requiredWhen` with a leaf outside them is dropped. The add dialog clears the create way's stale name and password refusals on a way switch (#2116 review). Tests in `organization-detail-members-dialogs.test.tsx`; a `minor` mod-organizations changeset. Done on `feat/2115-field-set-rules`.
 - [x] T165 (WP-DOC) `contracts/field-overrides.md` §2 and `field-rules.md` §6; `docs/docs/architecture/admin-form-extensions.md`, the organizations module page (the documented gap replaced) and the 0.114.0 upgrade notes, `en` and `pl`, re-pinned (D-300.90). Done on `feat/2115-field-set-rules`.
 
+## Issue #2129 ruling follow-ups (D-300.94, R-38)
+
+- [x] T166 [T] `requiredWhenConditions` on `EffectiveFieldSchema`, picked by `EffectiveFieldRuleSchema`; the combined `requiredWhen` deprecated since 0.114.0; `REQUIRED_WHEN_CONTRIBUTION_VECTORS` (the two-module case, one module's top-level `any`, two contributions that only fit the caps apart); a `minor` contracts changeset (D-300.94). Done on `feat/2129-required-when-conditions`.
+- [x] T167 [T] `effectiveValidation` serves the list in `forms[].fields` and `fieldSets[].fields`, and the combined key only within the caps; the seal's `override-conflict` on contributions that only fit apart is lifted; the field-rule check runs the shared vectors (D-300.94). Done on `feat/2129-required-when-conditions`.
+- [x] T168 [T] Admin kit: `clientFieldViolations` holds each served condition on its own changed fields, `isEffectivelyRequired` is true when any is, `requiredWhenConditionsOf` falls back to the combined key; the organization member dialog judges each condition by its own leaves (D-300.94). Done on `feat/2129-required-when-conditions`.
+- [x] T169 (WP-DOC) `spec.md` (the ruling, the notes on D-300.11, FR-045 and D-300.90), R-38, `field-rules.md` §5 – §6, `field-overrides.md` §2, `data-model.md`; the guide and the 0.114.0 upgrade notes, `en` and `pl`, re-pinned. Done on `feat/2129-required-when-conditions`.
+
 ## Dependencies (summary)
 
 ```text
