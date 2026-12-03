@@ -6,10 +6,16 @@ import { forkScopedEm } from '../tenancy/scoped-em.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { EventBus } from '../events/bus.js';
-import { COMMAND_HOOK_MAX_DEPTH, outboxDataViolations } from '@endora-commerce/contracts';
+import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
 import { resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
-import { UndeclaredBuyerSelfServiceActionError, extensionUnclaimed, hookCycle, hookDataMissing } from './hooks/errors.js';
+import {
+  InvalidHookActionError,
+  UndeclaredBuyerSelfServiceActionError,
+  extensionUnclaimed,
+  hookCycle,
+  hookDataMissing,
+} from './hooks/errors.js';
 import { runWithFieldPermissionChecker } from './hooks/field-permission.js';
 import { runWithCommandHookOrigin } from './hooks/origin.js';
 import type { CommandHookRegistry } from './hooks/registry.js';
@@ -78,6 +84,12 @@ import type { OutboxWakePort } from './outbox/wake.js';
  * detached from the caller. A middleware that runs a Command is refused
  * (`COMMAND_MIDDLEWARE_REENTRY`). With no middleware composed, none of this
  * allocates or awaits anything (FR-035).
+ *
+ * **Hook key and audit action** (issue #1887). Everything hook-facing above —
+ * the hooks, the projection step, the field-rule check, `extensions` claims,
+ * outbox rows and the hook-cycle bound — is keyed on the Command's hook key,
+ * `hookAction ?? action`. The audit entry, the domain event and middleware
+ * keep the audit `action`.
  */
 
 /** Optional per-request metadata (correlation id + client info) stamped onto audit rows. */
@@ -166,7 +178,14 @@ interface RunState {
  * business, as they were before hooks existed.
  */
 interface Lineage {
+  /** The audit actions above, as `admit` middleware sees them (189 FR-011). */
   readonly ancestors: readonly string[];
+  /**
+   * The hook keys above, one per ancestor (issue #1887). The cycle check runs
+   * on these, so a hook that runs a sibling Command with another audit action
+   * and the same hook key is a cycle. Internal: never handed to middleware.
+   */
+  readonly hookKeys: readonly string[];
   readonly viaHook: boolean;
   /**
    * A Command at or above this point declared `buyerSelfService`
@@ -175,7 +194,36 @@ interface Lineage {
   readonly buyerSelfService: boolean;
 }
 
-const ROOT_LINEAGE: Lineage = { ancestors: [], viaHook: false, buyerSelfService: false };
+const ROOT_LINEAGE: Lineage = { ancestors: [], hookKeys: [], viaHook: false, buyerSelfService: false };
+
+/**
+ * The action a Command's hooks are keyed on: its `hookAction` when set, else
+ * its audit action (issue #1887). Everything a hook module sees or claims
+ * follows this; the audit entry, the event and middleware keep `action`.
+ */
+function hookKey(command: Pick<Command<unknown>, 'action' | 'hookAction'>): string {
+  return command.hookAction ?? command.action;
+}
+
+/**
+ * Refuse a `hookAction` that cannot be what its owner meant (issue #1887):
+ * not hookable-action syntax, outside its audit action's namespace (the
+ * leading segment — the Command names no owner module, and nothing declares
+ * an audit action, so the namespace is the one owner both strings share), or,
+ * on a bus with a registry, declared hookable by no composed module, which a
+ * typo would otherwise turn into a Command that silently runs no hooks.
+ */
+function assertHookAction(command: Pick<Command<unknown>, 'action' | 'hookAction'>, hooks: CommandHookRegistry | undefined): void {
+  const hookAction = command.hookAction;
+  if (hookAction === undefined) return;
+  if (!hookableActionRe.test(hookAction)) throw new InvalidHookActionError(command.action, hookAction, 'syntax');
+  if (hookAction.split('.')[0] !== command.action.split('.')[0]) {
+    throw new InvalidHookActionError(command.action, hookAction, 'namespace');
+  }
+  if (hooks !== undefined && hooks.declaration(hookAction) === undefined) {
+    throw new InvalidHookActionError(command.action, hookAction, 'undeclared');
+  }
+}
 
 /** A noted change is a field name: list 1 of `audit-state.md`, never a value. */
 const NOTED_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
@@ -241,6 +289,8 @@ export class CommandBus {
     // again without end, and an observer running one is a writer.
     const origin = currentCommandMiddlewareOrigin();
     if (origin !== undefined) throw middlewareReentry(middlewareLabel(origin.moduleId, origin.id), command.action);
+    // Issue #1887 — the root is admitted before `execute`, so it is checked first here.
+    assertHookAction(command, this.options.hooks);
     const meta = (this.options.getRequestMeta ?? currentRequestMeta)() ?? {};
     const record: RunRecord | undefined = middleware.hasObserve ? { entries: [], refusal: null } : undefined;
     const state: RunState = { outboxRows: 0, middleware, ...(record ? { record } : {}) };
@@ -316,8 +366,12 @@ export class CommandBus {
     isRoot = false,
   ): Promise<TResult> {
     const hooks = this.options.hooks;
-    if (lineage.viaHook && (lineage.ancestors.includes(command.action) || lineage.ancestors.length >= COMMAND_HOOK_MAX_DEPTH)) {
-      throw hookCycle(command.action, lineage.ancestors);
+    // Issue #1887 — before the key is used for anything, so a refused
+    // hookAction is not admitted, captured or run.
+    assertHookAction(command, hooks);
+    const key = hookKey(command);
+    if (lineage.viaHook && (lineage.hookKeys.includes(key) || lineage.ancestors.length >= COMMAND_HOOK_MAX_DEPTH)) {
+      throw hookCycle(key, lineage.hookKeys);
     }
     // 189 FR-010 — a child is admitted after the hook-cycle check and before
     // anything else; the root was admitted before its transaction opened.
@@ -332,22 +386,23 @@ export class CommandBus {
     // field-rule check, so only an action its owner declared may carry it.
     // Fail closed, before anything is written; a bus without a registry
     // knows of no declared action.
-    if (command.buyerSelfService === true && !(hooks?.isBuyerSelfServiceAction(command.action) ?? false)) {
-      throw new UndeclaredBuyerSelfServiceActionError(command.action);
+    if (command.buyerSelfService === true && !(hooks?.isBuyerSelfServiceAction(key) ?? false)) {
+      throw new UndeclaredBuyerSelfServiceActionError(key);
     }
     // `specs/193-admin-form-extensions/` issue #2080, D-300.73 — the projection
     // step: a present slot module's projection is derived into the owner's
     // input before `capture`, so `run`, the audit state, the hook data and the
     // field-rule check see it as caller input. An action with no projection
     // costs one map lookup.
-    const projection = hooks?.projectionSource(command.action)?.derive({
-      action: command.action,
+    const projection = hooks?.projectionSource(key)?.derive({
+      action: key,
       extensions: command.extensions,
       fieldInput: command.fieldInput,
     });
 
     const below: Lineage = {
       ancestors: [...lineage.ancestors, command.action],
+      hookKeys: [...lineage.hookKeys, key],
       viaHook: lineage.viaHook,
       buyerSelfService: lineage.buyerSelfService || command.buyerSelfService === true,
     };
@@ -408,14 +463,15 @@ export class CommandBus {
     actor: CommandActor,
     meta: CommandRequestMeta,
   ): number {
-    const present = hooks.afterCommit(command.action).filter((handler) => hooks.isPresent(handler.moduleId));
+    const key = hookKey(command);
+    const present = hooks.afterCommit(key).filter((handler) => hooks.isPresent(handler.moduleId));
     if (present.length === 0) return 0;
-    if (!command.outboxData) throw hookDataMissing(command.action, 'outboxData');
+    if (!command.outboxData) throw hookDataMissing(key, 'outboxData');
     const data = command.outboxData(result);
     const violations = outboxDataViolations(data);
     if (violations.length > 0) {
       throw new Error(
-        `[command-hooks] the owner of '${command.action}' returned outbox data that is not audit-state.md list 1: ` +
+        `[command-hooks] the owner of '${key}' returned outbox data that is not audit-state.md list 1: ` +
           violations.map((violation) => `'${violation.key}' (${violation.issue})`).join(', ') +
           '. An outbox row is platform-global and stores ids, codes, booleans, counts, dates and field names ' +
           'only; a handler re-reads anything else through the owner after the commit.',
@@ -424,7 +480,8 @@ export class CommandBus {
     const organizationId = typeof data.organizationId === 'string' ? data.organizationId : null;
     for (const handler of present) {
       const row = new CommandOutboxEntry();
-      row.action = command.action;
+      // The hook key: the drain refuses a row whose action is not its handler's.
+      row.action = key;
       row.objectType = command.objectType;
       row.objectId = command.objectId;
       row.organizationId = organizationId;
@@ -446,11 +503,12 @@ export class CommandBus {
     const keys = Object.keys(command.extensions ?? {});
     if (keys.length === 0) return;
     const hooks = this.options.hooks;
-    const claimants = hooks?.claimants(command.action) ?? new Set<string>();
+    const action = hookKey(command);
+    const claimants = hooks?.claimants(action) ?? new Set<string>();
     const unclaimed = keys
       .filter((key) => !(claimants.has(key) && hooks!.isPresent(key)))
       .sort();
-    if (unclaimed.length > 0) throw extensionUnclaimed(command.action, unclaimed);
+    if (unclaimed.length > 0) throw extensionUnclaimed(action, unclaimed);
   }
 
   /**
@@ -479,14 +537,15 @@ export class CommandBus {
     below: Lineage,
     projection: FieldProjectionRun | undefined,
   ): Promise<ReadonlyMap<string, ReadonlySet<string>> | undefined> {
-    const present = hooks.beforeCommit(command.action).filter((hook) => hooks.isPresent(hook.moduleId));
-    const fieldRuleCheck = hooks.fieldRuleCheck(command.action);
+    const key = hookKey(command);
+    const present = hooks.beforeCommit(key).filter((hook) => hooks.isPresent(hook.moduleId));
+    const fieldRuleCheck = hooks.fieldRuleCheck(key);
     if (present.length === 0 && fieldRuleCheck === undefined && projection === undefined) return undefined;
-    if (!command.hookData) throw hookDataMissing(command.action);
+    if (!command.hookData) throw hookDataMissing(key);
     const data = command.hookData(result);
     if (projection !== undefined) {
       await projection.agree({
-        action: command.action,
+        action: key,
         objectType: command.objectType,
         objectId: command.objectId,
         data,
@@ -497,7 +556,7 @@ export class CommandBus {
     }
     if (fieldRuleCheck !== undefined) {
       await fieldRuleCheck({
-        action: command.action,
+        action: key,
         objectType: command.objectType,
         objectId: command.objectId,
         data,
@@ -508,15 +567,15 @@ export class CommandBus {
     }
     if (present.length === 0) return undefined;
     const noted = new Map<string, Set<string>>();
-    const viaHook: Lineage = { ancestors: below.ancestors, viaHook: true, buyerSelfService: below.buyerSelfService };
+    const viaHook: Lineage = { ...below, viaHook: true };
     // Issue #2103 — `fieldSlotHook` asks a `writePermission` of the checker the
     // field-rule check asks, the form registry's, which no hook context carries.
     const permissionChecker = hooks.fieldPermissionChecker();
     for (const hook of present) {
       await runWithFieldPermissionChecker(permissionChecker, () =>
-        runWithCommandHookOrigin({ moduleId: hook.moduleId, hookId: hook.id, action: command.action }, () =>
+        runWithCommandHookOrigin({ moduleId: hook.moduleId, hookId: hook.id, action: key }, () =>
           hook.handler({
-            action: command.action,
+            action: key,
             objectType: command.objectType,
             objectId: command.objectId,
             data,
@@ -530,7 +589,7 @@ export class CommandBus {
                 if (typeof field !== 'string' || !NOTED_FIELD_RE.test(field)) {
                   throw new Error(
                     `[command-hooks] hook '${hook.moduleId}#${hook.id}' noted ${JSON.stringify(field)} on ` +
-                      `'${command.action}', which is not a field name. noteAuditChanges takes the names ` +
+                      `'${key}', which is not a field name. noteAuditChanges takes the names ` +
                       'of the fields a hook wrote, never their values (specs/conventions/audit-state.md).',
                   );
                 }

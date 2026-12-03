@@ -88,6 +88,50 @@ describe('Admin customer detail actions (US5)', () => {
   });
 
   /**
+   * Issue #1407 — a personal organization belongs to the person it was made
+   * for (owner decision). The body takes any organization id; only the admin
+   * picker hid personal ones, so the route answered `200` and wrote a second
+   * customer into someone else's personal organization.
+   */
+  it('refuses assigning a customer to another customer’s personal organization, and lets the owner back in', async () => {
+    const owner = await newCustomer();
+    const stranger = await newCustomer();
+    const ownerPersonalId = (await h.em().findOne(CustomerAccount, { id: owner }))!.organizationId;
+    const strangerPersonalId = (await h.em().findOne(CustomerAccount, { id: stranger }))!.organizationId;
+
+    const refused = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${stranger}/organization`,
+      cookies: admin,
+      payload: { organizationId: ownerPersonalId },
+    });
+    expect(refused.statusCode, refused.body).toBe(422);
+    const error = (refused.json() as { error: { code: string; details: Record<string, unknown> } }).error;
+    expect(error.code).toBe(ERROR_CODES.ORGANIZATION_PERSONAL);
+    expect(error.details).toMatchObject({ code: 'assign_member', organizationId: ownerPersonalId });
+    expect(typeof error.details.organizationName).toBe('string');
+    h.em().clear();
+    expect((await h.em().findOne(CustomerAccount, { id: stranger }))!.organizationId).toBe(strangerPersonalId);
+
+    // The owner, moved to a company, may be assigned back to their own.
+    const away = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${owner}/organization`,
+      cookies: admin,
+      payload: { organizationId: TEST_ORGANIZATION_ID },
+    });
+    expect(away.statusCode, away.body).toBe(200);
+    const back = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${owner}/organization`,
+      cookies: admin,
+      payload: { organizationId: ownerPersonalId },
+    });
+    expect(back.statusCode, back.body).toBe(200);
+    expect((back.json() as { data: { organizationId: string } }).data.organizationId).toBe(ownerPersonalId);
+  });
+
+  /**
    * `specs/173-b2c-address-book-merge/` release 1 (OD-5, OD-6) — the personal
    * book is retired: an admin cannot add to it, and the card reads the
    * Organization book with only the rows the retirement job refused under

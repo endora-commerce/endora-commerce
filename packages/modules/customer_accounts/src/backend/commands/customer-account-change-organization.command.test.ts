@@ -71,6 +71,9 @@ function world(options: { organizationId?: string; roleId?: string; otherAdminis
       findById: async (id: string) =>
         ROLES[id] ? ({ id, isPersonal: PERSONAL_ORGS.has(id), deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord) : null,
     }),
+    // Issue #1407 — the move's personal-membership rule allows every move here
+    // (`customer-account-change-organization.move.test.ts` refuses).
+    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({
       provisionFor: async (_context, input) => {

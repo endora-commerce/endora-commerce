@@ -3,10 +3,10 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-35); the
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-37); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
-D-300.82 and D-300.83 to D-300.92 (2026-12-02), the field-set rules ruling D-300.90
+D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02), the field-set rules ruling D-300.90
 (2026-12-02, issue #2115, R-36) and the issue #2129 ruling D-300.94 (2026-12-02, R-38) are
 architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
@@ -932,6 +932,18 @@ are in R-38.
   condition. On an edit it holds a condition when the field was touched or when a field that
   condition reads changed, as the server's check does (D-300.11, FR-045), and requires the field
   when any held condition is true. A surface under D-300.90 judges each condition on its own.
+
+### T072 architect ruling *(D-300.93, 2026-12-02, raised by T072)*
+
+- **D-300.93** *(architect ruling, raised by T072)*: A bulk-import row that a field rule refuses
+  carries the rule's `details[]` (path, code, params) on its row error, with
+  `code: 'FIELD_RULE_VIOLATION'` and, where a cell maps to the path, the CSV `column`, as an
+  additive optional `details` on `BulkImportRowError`. It is not listed in `fieldErrors`, which
+  reports a refused cell whose row still applied; a rule refusal writes nothing for the row
+  (SC-002, US scenario 4; R-37). A dry run does not hold field rules: `importProducts` with
+  `dryRun` plans the rows (`planScopedImport`) without running the Command, so the field-rule check,
+  a `beforeCommit` hook, never runs and *Check file* passes a row the real import refuses. This is a
+  known limit, not part of this ruling.
 
 ## User Scenarios & Testing *(mandatory)*
 

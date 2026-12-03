@@ -100,6 +100,8 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       // Issue #923 — the sweep's second work-list source.
       listIncompletelyScrubbed: () => orgs.listIncompletelyScrubbed(),
       hasIncompletelyScrubbed: () => orgs.hasIncompletelyScrubbed(),
+      assertMembershipAllowed: (organizationId, customerAccountId) =>
+        orgs.assertMembershipAllowed(organizationId, customerAccountId),
     };
   }
 

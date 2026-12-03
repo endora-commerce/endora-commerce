@@ -31,16 +31,26 @@ function fail(message: string): never {
 }
 
 /**
- * Fail unless `command` is a Command `ref` may be hooked on: same action and
- * object type, `hookData` for a `beforeCommit` declaration, `outboxData` for an
- * `afterCommit` one, and — given a result — outbox data that is list 1 only.
+ * Fail unless `command` is a Command `ref` may be hooked on: same hook key
+ * (`hookAction ?? action`) and object type, `hookData` for a `beforeCommit`
+ * declaration, `outboxData` for an `afterCommit` one, and — given a result —
+ * outbox data that is list 1 only.
  */
 export function expectHookableCommand<TResult>(
   command: Command<TResult>,
   ref: HookableActionRef<unknown, OutboxData>,
   options: ExpectHookableCommandOptions<TResult> = {},
 ): void {
-  if (command.action !== ref.action) {
+  // The ref names the Command's hook key — `hookAction` when set, else the
+  // audit action — exactly as the bus looks the hooks up (issue #1887).
+  if (command.hookAction !== undefined) {
+    if (command.hookAction !== ref.action) {
+      fail(
+        `expectHookableCommand: the Command's hook action is '${command.hookAction}' (audit action ` +
+          `'${command.action}'), the ref declares '${ref.action}'.`,
+      );
+    }
+  } else if (command.action !== ref.action) {
     fail(`expectHookableCommand: the Command's action is '${command.action}', the ref declares '${ref.action}'.`);
   }
   if (command.objectType !== ref.objectType) {

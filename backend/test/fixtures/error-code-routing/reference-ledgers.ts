@@ -1924,7 +1924,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '(`invite`) and an operator assigning a sales representative (`sales_rep`). Each was `422 ' +
       'VALIDATION_FAILED` with an English sentence; the noun is the organization, which ' +
       '`organizations` owns and raises it for. `details.organizationId` always, and ' +
-      '`organizationName` where an operator reads the sentence.',
+      '`organizationName` where an operator reads the sentence. Issue #1407 added `assign_member`: ' +
+      'another customer moved into a personal organization (the operator\'s assign, the membership ' +
+      'move), which `PersonalOrganizationPort.assertMembershipAllowed` refused as `409 ' +
+      'VERSION_CONFLICT` with no caller.',
   },
   ORGANIZATION_STATUS_INVALID: {
     to: 'organizations',

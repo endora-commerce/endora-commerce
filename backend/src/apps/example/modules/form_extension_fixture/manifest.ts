@@ -11,7 +11,8 @@ import {
  *
  * A deployment's overlay module that changes the core organization forms
  * without one edit under `packages/modules/organizations/`, through each seam
- * feature 193 gives it:
+ * feature 193 gives it, and holds one rule on the product field set without one
+ * edit under `packages/modules/catalog/`:
  *
  *  - **a slot** — `customerNumber`, the customer number the shop's ERP gives an
  *    Organization, after the tax ID on *New organization* and at the end of the
@@ -22,7 +23,9 @@ import {
  *    mask; the name capped at the ERP's 80 characters; the order-confirmation
  *    e-mails required for a VAT-exempt Organization; the VAT status, and the
  *    slot's customer number, writable only with `organizations:change-tax-id`
- *    (FR-061, issue #2103);
+ *    (FR-061, issue #2103); a product's name capped at the ERP's 120
+ *    characters, held by `product.update`, the scoped save and every other
+ *    writer of the name, at every scope (US10, T072);
  *  - **the replacement pattern** (US5, `contracts/field-replacement-pattern.md`)
  *    — the core `fulfilmentStrategy` hidden on the Organization page and
  *    replaced by the deployment's own *dispatch policy*, whose projection onto
@@ -30,21 +33,21 @@ import {
  *    the Organization's own Command (issue #2080).
  *
  * Its tests are `test/integration/overlay/form-extension-fixture-*.test.ts`:
- * the 4-path parity of every rule (T072), the off-state (T073), the replacement
- * pattern (T074) and the Organization merge held to its rule (T109).
+ * the 4-path parity of every rule, organization and product (T072), the
+ * off-state (T073), the replacement pattern (T074) and the Organization merge
+ * held to its rule (T109).
  *
  * ## It ships off
  *
  * Unlike the other hook fixtures it cannot act only on a marked name: a rule
  * binds every write of the field, so a fixture that shipped on would refuse a
- * long name or a VAT-exempt Organization without an e-mail in any `example`
- * instance someone stands up. Its tests set its state through the activation
- * endpoint, the presence path an operator has.
+ * long name, a long product name or a VAT-exempt Organization without an e-mail
+ * in any `example` instance someone stands up. Its tests set its state through
+ * the activation endpoint, the presence path an operator has.
  *
  * **What it does not show.** A replaced input control (US3): no field of the
  * organization set that invites `control` has a value type a platform control
- * produces (`orderConfirmationEmails` is a `string[]`). A rule on a product
- * field: none invites a server-enforced kind until WP-P2 / WP-P3 (D-300.35).
+ * produces (`orderConfirmationEmails` is a `string[]`).
  */
 export const FORM_EXTENSION_FIXTURE_ID = 'form_extension_fixture';
 
@@ -68,6 +71,9 @@ export const FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION = 'organizations:change-
 
 /** The ERP holds 80 characters of an Organization's name. */
 export const FORM_EXTENSION_FIXTURE_NAME_MAX = 80;
+
+/** …and 120 of a product's name, at every scope (`specs/193-admin-form-extensions/` T072). */
+export const FORM_EXTENSION_FIXTURE_PRODUCT_NAME_MAX = 120;
 
 /** The deployment's own dispatch policies — the replacement of core's fulfilment strategy. */
 export const DISPATCH_POLICIES = ['nearest-warehouse', 'preserve-stock', 'clear-stock', 'any-warehouse'] as const;
@@ -106,7 +112,7 @@ const settings = defineModuleSettingsManifest({
       code: FORM_EXTENSION_FIXTURE_SETTING_CODES.ACTIVATION,
       name: 'Form extension fixture enabled',
       description:
-        'Switches this example-deployment fixture on or off. On, the organization forms gain an ERP customer number and a dispatch policy, the tax ID reads NIP, names are capped at 80 characters and a VAT-exempt organization needs an order-confirmation e-mail. Off, the forms and their rules are core’s again; nothing is dropped, and switching it back on restores every value as it was.',
+        'Switches this example-deployment fixture on or off. On, the organization forms gain an ERP customer number and a dispatch policy, the tax ID reads NIP, names are capped at 80 characters, product names at 120, and a VAT-exempt organization needs an order-confirmation e-mail. Off, the forms and their rules are core’s again; nothing is dropped, and switching it back on restores every value as it was.',
       groupCode: 'form_extension_fixture',
       valueType: 'boolean',
       defaultValue: false,
@@ -122,9 +128,10 @@ export const manifest = defineModuleManifest({
   version: '1.0.0',
   // `organizations` owns the field set it overrides and slots into, the host its
   // side table `extends`, and the actions its hooks attach to — composition
-  // refuses each without the dependency. `auth` owns the `requireAdmin` its
+  // refuses each without the dependency; `catalog` owns the product field set
+  // its `product.name` override targets. `auth` owns the `requireAdmin` its
   // route resolves; `settings` carries the activation control.
-  dependencies: ['auth', 'organizations', 'settings'],
+  dependencies: ['auth', 'catalog', 'organizations', 'settings'],
   activation: { settingCode: FORM_EXTENSION_FIXTURE_SETTING_CODES.ACTIVATION, default: false },
   settings,
   i18n: { bundlesDir: 'i18n' },
@@ -165,6 +172,13 @@ export const manifest = defineModuleManifest({
       forms: ['organization.edit'],
       hidden: true,
       reason: 'Replaced on the Organization page by the dispatch policy, which projects onto it.',
+    },
+    {
+      // A rule on a product field (T072): `product.update`, the scoped save and
+      // every other writer of a product name, at every scope.
+      target: 'product.name',
+      validation: { maxLength: FORM_EXTENSION_FIXTURE_PRODUCT_NAME_MAX },
+      reason: 'The ERP holds 120 characters of a product name, in every channel and language; a longer one would be cut on export.',
     },
   ],
   // `specs/192-organization-merge/` FR-045 — a profile names one Organization,

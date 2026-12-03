@@ -3435,10 +3435,16 @@ keys have no rule here; their write permission is per form (D-300.91).
   organizations module page under #2105. Closing it costs one optional response key, computed with
   code that already exists.
 
+## R-37: A field-rule refusal of an import row (D-300.93; architect ruling, 2026-12-02)
+
+**Rejected.** *Listing it in `fieldErrors`*, which says the row's other cells applied, while a rule
+refusal writes nothing for the row; *a follow-up issue*, which would leave SC-002 and US scenario 4
+unmet on the import path.
+
 ## R-38: Each `requiredWhen` contribution served and held on its own (D-300.94, architect ruling, 2026-12-02)
 
 Issue #2129, raised in the review of #2127. It changes no owner answer. D-300.93 and R-37 are taken
-by the open #2154.
+by #2154.
 
 **Measured.** The server's field-rule check holds each module's `requiredWhen` on its own changed
 fields (`field-rule-check.ts`, D-300.11, FR-045): a contribution is held when the write touched the

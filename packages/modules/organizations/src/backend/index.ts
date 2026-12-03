@@ -1229,6 +1229,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #923 — what the retention sweep finishes besides the due accounts.
             listIncompletelyScrubbed: () => service.listIncompletelyScrubbed(),
             hasIncompletelyScrubbed: () => service.hasIncompletelyScrubbed(),
+            // Issue #1407 — a personal organization takes no other customer.
+            assertMembershipAllowed: (organizationId, customerAccountId) =>
+              service.assertMembershipAllowed(organizationId, customerAccountId),
           };
         },
       )
