@@ -88,6 +88,8 @@ const LABELLED_ROW_CODES = new Set(['PRODUCT_NOT_FOUND', 'FIELD_RULE_VIOLATION']
 /**
  * The field-rule codes with a sentence in the platform's `_lifecycle` bundle (`fieldRules.<code>`,
  * the sentences the server's own `details` use). A code outside the list is shown as it came.
+ * Source of the list: the `fieldRules.<code>` keys of `packages/platform/src/lifecycle/i18n/en.json`
+ * and `pl.json` (the `FIELD_RULE_CODES` of `@endora-commerce/contracts`); keep the two in step.
  */
 const LABELLED_RULE_CODES = new Set(['required', 'too_short', 'too_long', 'below_min', 'above_max', 'not_an_option', 'pattern', 'format']);
 

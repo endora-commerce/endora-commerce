@@ -19,7 +19,7 @@ import {
 import { runWithFieldPermissionChecker } from './hooks/field-permission.js';
 import { runWithCommandHookOrigin } from './hooks/origin.js';
 import type { CommandHookRegistry } from './hooks/registry.js';
-import type { FieldProjectionRun } from './hooks/types.js';
+import type { FieldProjectionRun, FieldRuleCheck } from './hooks/types.js';
 import { middlewareLabel, middlewareReentry } from './middleware/errors.js';
 import { currentCommandMiddlewareOrigin } from './middleware/origin.js';
 import type { CommandMiddlewareRegistry } from './middleware/registry.js';
@@ -300,33 +300,69 @@ export class CommandBus {
     const hooks = this.options.hooks;
     assertHookAction(probe, hooks);
     const key = hookKey(probe);
-    if (probe.buyerSelfService === true && !(hooks?.isBuyerSelfServiceAction(key) ?? false)) {
-      throw new UndeclaredBuyerSelfServiceActionError(key);
-    }
+    this.refuseUndeclaredBuyerSelfService(probe, key);
     if (hooks === undefined) return;
-    const projection = hooks.projectionSource(key)?.derive({ action: key, extensions: undefined, fieldInput: undefined });
-    if (projection !== undefined) {
-      await projection.agree({
-        action: key,
-        objectType: probe.objectType,
-        objectId: probe.objectId,
-        data: probe.data,
-        extensions: undefined,
-        em: forkScopedEm(this.orm),
-        actor,
-      });
-    }
-    const fieldRuleCheck = hooks.fieldRuleCheck(key);
-    if (fieldRuleCheck === undefined) return;
-    await fieldRuleCheck({
-      action: key,
+    await this.checkFieldStage({
+      key,
       objectType: probe.objectType,
       objectId: probe.objectId,
       data: probe.data,
+      extensions: undefined,
+      // Read only, and forked only when a projection has an agreement to check.
+      em: () => forkScopedEm(this.orm),
       actor,
       buyerSelfService: probe.buyerSelfService === true,
-      ...(projection !== undefined && projection.projected.size > 0 ? { projected: projection.projected } : {}),
+      projection: hooks.projectionSource(key)?.derive({ action: key, extensions: undefined, fieldInput: undefined }),
+      fieldRuleCheck: hooks.fieldRuleCheck(key),
     });
+  }
+
+  /**
+   * `specs/193-admin-form-extensions/` D-300.10, #2027 — the flag skips the
+   * field-rule check, so only an action its owner declared may carry it. Fail
+   * closed; a bus without a registry knows of no declared action. `execute` and
+   * {@link checkFieldRules} each ask it at their own point in their order.
+   */
+  private refuseUndeclaredBuyerSelfService(subject: { readonly buyerSelfService?: boolean }, key: string): void {
+    if (subject.buyerSelfService === true && !(this.options.hooks?.isBuyerSelfServiceAction(key) ?? false)) {
+      throw new UndeclaredBuyerSelfServiceActionError(key);
+    }
+  }
+
+  /**
+   * The field stage of `beforeCommit`, shared by `run` and {@link checkFieldRules}
+   * (D-300.95): where the projection step derived a run, its agreement check
+   * (issue #2080, D-300.73), then the field-rule check of the hook key (FR-041),
+   * which reports a refusal on a derived key at the slot's path. `em` is asked
+   * for only when there is an agreement to check.
+   */
+  private async checkFieldStage(stage: {
+    readonly key: string;
+    readonly objectType: string;
+    readonly objectId: string;
+    readonly data: unknown;
+    readonly extensions: Readonly<Record<string, unknown>> | undefined;
+    readonly em: () => EntityManager;
+    readonly actor: CommandActor;
+    readonly buyerSelfService: boolean;
+    readonly projection: FieldProjectionRun | undefined;
+    readonly fieldRuleCheck: FieldRuleCheck | undefined;
+  }): Promise<void> {
+    const { key, objectType, objectId, data, actor, projection, fieldRuleCheck } = stage;
+    if (projection !== undefined) {
+      await projection.agree({ action: key, objectType, objectId, data, extensions: stage.extensions, em: stage.em(), actor });
+    }
+    if (fieldRuleCheck !== undefined) {
+      await fieldRuleCheck({
+        action: key,
+        objectType,
+        objectId,
+        data,
+        actor,
+        buyerSelfService: stage.buyerSelfService,
+        ...(projection !== undefined && projection.projected.size > 0 ? { projected: projection.projected } : {}),
+      });
+    }
   }
 
   /**
@@ -451,13 +487,8 @@ export class CommandBus {
         : undefined;
     // FR-019 — before capture, so a refused extension costs no write.
     this.assertExtensionsClaimed(command);
-    // `specs/193-admin-form-extensions/` D-300.10, #2027 — the flag skips the
-    // field-rule check, so only an action its owner declared may carry it.
-    // Fail closed, before anything is written; a bus without a registry
-    // knows of no declared action.
-    if (command.buyerSelfService === true && !(hooks?.isBuyerSelfServiceAction(key) ?? false)) {
-      throw new UndeclaredBuyerSelfServiceActionError(key);
-    }
+    // `specs/193-admin-form-extensions/` D-300.10, #2027 — before anything is written.
+    this.refuseUndeclaredBuyerSelfService(command, key);
     // `specs/193-admin-form-extensions/` issue #2080, D-300.73 — the projection
     // step: a present slot module's projection is derived into the owner's
     // input before `capture`, so `run`, the audit state, the hook data and the
@@ -612,28 +643,18 @@ export class CommandBus {
     if (present.length === 0 && fieldRuleCheck === undefined && projection === undefined) return undefined;
     if (!command.hookData) throw hookDataMissing(key);
     const data = command.hookData(result);
-    if (projection !== undefined) {
-      await projection.agree({
-        action: key,
-        objectType: command.objectType,
-        objectId: command.objectId,
-        data,
-        extensions: command.extensions,
-        em,
-        actor,
-      });
-    }
-    if (fieldRuleCheck !== undefined) {
-      await fieldRuleCheck({
-        action: key,
-        objectType: command.objectType,
-        objectId: command.objectId,
-        data,
-        actor,
-        buyerSelfService: below.buyerSelfService,
-        ...(projection !== undefined && projection.projected.size > 0 ? { projected: projection.projected } : {}),
-      });
-    }
+    await this.checkFieldStage({
+      key,
+      objectType: command.objectType,
+      objectId: command.objectId,
+      data,
+      extensions: command.extensions,
+      em: () => em,
+      actor,
+      buyerSelfService: below.buyerSelfService,
+      projection,
+      fieldRuleCheck,
+    });
     if (present.length === 0) return undefined;
     const noted = new Map<string, Set<string>>();
     const viaHook: Lineage = { ...below, viaHook: true };
