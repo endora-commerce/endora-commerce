@@ -257,3 +257,56 @@ describe('a start the field rules refused (193 D-300.28)', () => {
     expect(within(union).getByText(EN['merge.flow.union.fixRecipients']!)).toBeInTheDocument();
   });
 });
+
+describe('a field the admin may not change, locked up front (193 T107, #2094)', () => {
+  const LOCKED_PREVIEW = preview({
+    fields: [
+      { code: 'vatStatus', survivor: 'vat_payer', loser: 'reverse_charge', default: 'loser', writable: false },
+      { code: 'legalName', survivor: 'Acme Spółka Akcyjna', loser: 'ACME S.A.', default: 'survivor', writable: true },
+    ],
+  });
+
+  it('keeps the survivor’s value on the row, says why, and starts with it', async () => {
+    postSpy.mockResolvedValueOnce({ data: LOCKED_PREVIEW });
+    postSpy.mockResolvedValueOnce({ data: merge() });
+    const onStarted = vi.fn();
+    const user = userEvent.setup();
+    const { container } = renderFlow(onStarted);
+    await pickDuplicate(user);
+
+    const row = await screen.findByRole('radiogroup', { name: EN['merge.field.vatStatus']! });
+    const [kept, taken] = within(row).getAllByRole('radio');
+    // The preview's default would have taken the duplicate's value; the lock overrides it.
+    expect(kept).toBeChecked();
+    expect(taken).toBeDisabled();
+    expect(taken).not.toBeChecked();
+    expect(row).toHaveAccessibleDescription(EN['merge.flow.fieldRefused.forbidden']!);
+    expect(within(row.parentElement!).getByText(EN['merge.flow.fieldRefused.forbidden']!)).toBeInTheDocument();
+    // A row the admin may change is left as it was.
+    const free = screen.getByRole('radiogroup', { name: EN['merge.field.legalName']! });
+    for (const radio of within(free).getAllByRole('radio')) expect(radio).toBeEnabled();
+    await expectNoAxeViolations(container);
+
+    await user.click(taken!);
+    expect(kept).toBeChecked();
+
+    await toConfirmAndStart(user);
+    await waitFor(() => expect(onStarted).toHaveBeenCalled());
+    expect(postSpy).toHaveBeenLastCalledWith(
+      `/api/v1/admin/organizations/${SURVIVOR}/merges`,
+      expect.objectContaining({ fieldChoices: { vatStatus: 'survivor', legalName: 'survivor' } }),
+    );
+    // Nothing the screen could have prevented was refused.
+    expect(screen.queryByText(EN['merge.flow.fieldRefused.title']!)).toBeNull();
+  });
+
+  it('leaves a row unlocked when the preview did not judge it', async () => {
+    postSpy.mockResolvedValueOnce({ data: preview({ fields: [{ code: 'vatStatus', survivor: 'vat_payer', loser: 'reverse_charge', default: 'survivor' }] }) });
+    const user = userEvent.setup();
+    renderFlow();
+    await pickDuplicate(user);
+    const row = await screen.findByRole('radiogroup', { name: EN['merge.field.vatStatus']! });
+    for (const radio of within(row).getAllByRole('radio')) expect(radio).toBeEnabled();
+    expect(screen.queryByText(EN['merge.flow.fieldRefused.forbidden']!)).toBeNull();
+  });
+});

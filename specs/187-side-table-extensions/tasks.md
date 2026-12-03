@@ -296,16 +296,18 @@ to the port 186 publishes.
   sentence is spec 190's), `schema-extensions.md` (pointer to D1), `migrations.md` (the verifier step),
   each with its Polish twin.
   *Note:* D1 row plus a "D1 is declared" paragraph; the "Never a rung" paragraph untouched; `migrations.md` gains *Declaring a side table on a core table*; the D2 page's *Serving the same key from a side table* heading gains an explicit anchor (both locales) so the PL guide's link to it resolves.
-- [ ] T056 [US6] Constitution I and XI sentences (FR-071), MINOR bump from the version found on `master`,
+- [x] T056 [US6] Constitution I and XI sentences (FR-071), MINOR bump from the version found on `master`,
   Sync Impact Report; if spec 190's XV amendment merged first, chain from it (spec 178 R-A3).
   *Note:* not done with T052 – T055: it chains after the constitution 4.7.0 PR #2055.
+  Done with PR #2091: constitution 4.7.0 → 4.8.0, one paragraph in I and one bullet in XI, with its Sync Impact Report.
 
 ---
 
 ## Phase 10: Polish and verification
 
-- [ ] T057 Changesets per `plan.md` § Generated artefacts (`specs/conventions/release-intent.md`);
+- [x] T057 Changesets per `plan.md` § Generated artefacts (`specs/conventions/release-intent.md`);
   the platform changeset of Phase A states that undeclared side tables are refused from the next release.
+  *Note:* released in 0.113.0 — `@endora-commerce/contracts` (the `extends` declaration, the include family), `@endora-commerce/platform` (*Undeclared side tables*: refused from the next release), `mod-quote-requests` (its two declarations) and each host module's B-phase read-port entry are in their `CHANGELOG.md`; Phase D's changeset is T060's.
 - [ ] T058 Verify: `pnpm run build:packages`, `pnpm -r run typecheck`, `pnpm -r run lint`,
   `pnpm --filter backend run test:unit:fast`, the targeted integration and contract files of this
   feature, `pnpm --filter '!backend' run test`, `pnpm run check:naming && pnpm run check:language`;

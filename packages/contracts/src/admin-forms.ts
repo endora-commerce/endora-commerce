@@ -1101,6 +1101,20 @@ export const EffectiveFieldSchema = z.object({
   visibleWhen: FieldConditionSchema.optional(),
   /** The merged conjunction. */
   validation: EffectiveValidationSchema.optional(),
+  /**
+   * Every present module's `requiredWhen`, one per contribution, in module
+   * order, each exactly as declared; absent: none. Each is held on its own
+   * changed fields (D-300.11, D-300.94): the field is required when any held
+   * one is true.
+   */
+  requiredWhenConditions: z.array(FieldConditionSchema).min(1).readonly().optional(),
+  /**
+   * The contributions combined: a single one as declared, several as
+   * `{ any: [...] }`. Absent when none is in force, or when the combination
+   * would break the condition caps.
+   *
+   * @deprecated since 0.114.0; use {@link EffectiveField.requiredWhenConditions} instead.
+   */
   requiredWhen: FieldConditionSchema.optional(),
   /** Effective: the owner's or the deployment's. */
   writePermission: z.string().optional(),
@@ -1179,15 +1193,16 @@ export type EffectiveSlotPermission = z.infer<typeof EffectiveSlotPermissionSche
  * The server-enforced kinds on one core key of a field set (issue #2115,
  * D-300.90, `field-overrides.md` §2). The values are exactly the ones
  * `forms[].fields` carries for the same key: the merged conjunction of the
- * present modules' tightenings, the disjunction of their `requiredWhen`
- * (several are served as one `{ any: [...] }`, so the field is required when
- * any of them holds), and the owner's or else the deployment's
+ * present modules' tightenings, each module's `requiredWhen` on its own
+ * (`requiredWhenConditions`, D-300.94; the field is required when any held
+ * one is true), and the owner's or else the deployment's
  * `writePermission`. `overriddenBy` lists
  * only the server kinds. Presentation kinds are never served here.
  */
 export const EffectiveFieldRuleSchema = EffectiveFieldSchema.pick({
   key: true,
   validation: true,
+  requiredWhenConditions: true,
   requiredWhen: true,
   writePermission: true,
   overriddenBy: true,

@@ -347,9 +347,12 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   /**
    * WP-L1 — what `custom_fields`, the owner of the operator layout layer, asks
    * of the root's form registry (resolved as `formRegistry`). Types only: the
-   * registry class stays the host's.
+   * registry class stays the host's. `FieldWritePermissionReader` is what a
+   * field set's owner asks of it ahead of a write (193 T107, issue #2094).
    */
-  'forms/registry.js': ['FormLayoutRegistry', 'FormLayoutRekey'],
+  'forms/registry.js': ['FieldWritePermissionReader', 'FormLayoutRegistry', 'FormLayoutRekey'],
+  /** 193 T107 (issue #2094) — the answer `FieldWritePermissionReader.forbiddenFields` gives. */
+  'forms/field-rule-check.js': ['ForbiddenField'],
   /**
    * `specs/188-policy-points/` WP-A (T021) — what an owner hands
    * `ctx.policyPoint` and gets back, what a contributor hands
@@ -501,8 +504,12 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
   'actor.js': ['resolveCommandActor', 'actorFromContext'],
   /** Row 5's second-largest symbol (51 reaches), plus its input shape. */
   'audit-from-context.js': ['recordAuditFromContext', 'AuditFromContextInput'],
-  /** Rows 5 and 33 — the class 75 module files name. */
-  'command-bus.js': ['CommandBus'],
+  /**
+   * Rows 5 and 33 — the class 75 module files name — plus `FieldRuleProbe`, the
+   * argument of its `checkFieldRules` (`specs/193-admin-form-extensions/`
+   * D-300.95, issue #2156): an argument shape of a published symbol.
+   */
+  'command-bus.js': ['CommandBus', 'FieldRuleProbe'],
   /** Row 5's "+5" — the undo helper, its parameters and its return. */
   'reversible.js': ['applyUndo', 'RevertRecord', 'RevertHandlers', 'UndoResult'],
   /**

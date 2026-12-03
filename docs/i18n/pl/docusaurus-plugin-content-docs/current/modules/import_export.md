@@ -97,6 +97,13 @@ zapisuje. Ekran panelu prowadzi przez trzy ponumerowane kroki (*Profil*, *Sprawd
   dotyczy;
 - odrzucone wiersze i odrzucone komórki.
 
+Import próbny stosuje też reguły pól wdrożenia (zgłoszenie #2156). Wiersz odrzucony przez regułę
+jest zgłaszany dokładnie tak, jak zgłasza go import, a ekran wymienia każdą odrzuconą kolumnę ze
+zdaniem reguły. Niektóre kontrole działają dopiero podczas importu, więc wiersz, który przejdzie
+sprawdzenie, może zostać wtedy odrzucony: kontrole zapisu wykonywane przez inne moduły oraz
+sprawdzenie, czy klucz URL jest wolny (zajęty klucz jest odrzucany z `URL_KEY_TAKEN`). Ekran mówi o
+tym obok wyniku sprawdzenia.
+
 ### Jedna transakcja na produkt
 
 Każdy wiersz produktu jest zapisywany we własnej transakcji. Odrzucony wiersz nie cofa pozostałych

@@ -71,7 +71,10 @@ export const EffectiveFieldSchema = z.object({
   control: z.string().nullable(),                         // null = the host's own renderer
   visibleWhen: FieldConditionSchema.optional(),
   validation: EffectiveValidationSchema.optional(),       // merged conjunction (below)
-  requiredWhen: FieldConditionSchema.optional(),
+  /** Issue #2129, D-300.94: one per present contribution, module order, as declared; absent: none. */
+  requiredWhenConditions: z.array(FieldConditionSchema).min(1).optional(),
+  /** @deprecated since 0.114.0; use {@link EffectiveField.requiredWhenConditions} instead. */
+  requiredWhen: FieldConditionSchema.optional(),         // one as declared, several as { any }; absent over the caps
   writePermission: z.string().optional(),                 // effective (owner's or deployment's)
   overriddenBy: z.array(z.object({ module: z.string(), origin: z.enum(MODULE_ORIGINS), kinds: z.array(z.string()) })),
   /** Kinds the operator layer set on this field (operator-form-layout.md §3). */
@@ -122,7 +125,7 @@ export const EffectiveMemberSchema = z.object({
 
 /** Issue #2115, D-300.90: the server-enforced kinds on one core key, valued as `forms[].fields` values them. */
 export const EffectiveFieldRuleSchema = EffectiveFieldSchema.pick({
-  key: true, validation: true, requiredWhen: true, writePermission: true, overriddenBy: true,
+  key: true, validation: true, requiredWhenConditions: true, requiredWhen: true, writePermission: true, overriddenBy: true,
 });
 export const EffectiveFieldSetRulesSchema = z.object({ id: z.string(), fields: z.array(EffectiveFieldRuleSchema) });
 export const EffectiveFormsResponseSchema = z.object({
@@ -155,6 +158,14 @@ export const EffectiveFormsResponseSchema = z.object({
   a backreference would re-bind across them and a shared group name would not compile. The single
   `pattern` and `format` keys are deprecated and served for one release, filled from the list's
   only element when it has exactly one and absent otherwise.
+- **`requiredWhen` per contribution (issue #2129, D-300.94).** `requiredWhenConditions` lists every
+  present module's `requiredWhen` on the field, one per contribution, in module order, each exactly
+  as declared and without de-duplication, so the admin can hold each on its own changed fields as
+  the field-rule check does (field-rules.md §5 step 4, §6). The combined `requiredWhen` is
+  deprecated and served for one release: a single contribution as declared, several as
+  `{ any: [...] }`. It is left out when that combination would break the condition caps (wrapping
+  adds a level and sums the leaves); composition does not refuse such contributions, since each is
+  within the caps on its own.
 - Only forms for which the owner of the form's field set and the module that renders the form are
   effectively present; only overrides of **present** declaring modules (FR-052); a `control` of an
   absent module resolves to `null`. A `fieldSets` entry requires only its set's owner to be
@@ -197,9 +208,9 @@ export const EffectiveFormsResponseSchema = z.object({
 - **Field-set rules (issue #2115, D-300.90).** `fieldSets` holds one entry `{ id, fields }` per
   field set whose owner is effectively present, listing each core key on which at least one
   server-enforced kind is in force. Its values are exactly the ones `forms[].fields` carries for the
-  same key: the merged conjunction of present modules' tightenings, the disjunction of their
-  `requiredWhen` (several are served as one `{ any: [...] }`, so the field is required when any of
-  them holds), and the owner's or else the deployment's `writePermission`. `overriddenBy` lists
+  same key: the merged conjunction of present modules' tightenings, each module's `requiredWhen` on
+  its own as `requiredWhenConditions` with the deprecated combined `requiredWhen` beside it
+  (D-300.94), and the owner's or else the deployment's `writePermission`. `overriddenBy` lists
   only the server kinds. The operator layer adds nothing (D-300.6), and presentation kinds are never
   served here. A set with no such key has no entry, and the key is absent when no set has one. Slot
   keys are never listed: a slot's write permission is the per-form `slotPermissions` (D-300.91). It

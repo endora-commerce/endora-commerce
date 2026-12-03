@@ -89,9 +89,9 @@ member dialog is one: it edits `email`, `firstName` and `lastName` of `customer_
 screen reads the set's rules with the admin kit's `useEffectiveFieldRules(fieldSetId)`, which
 returns `{ rules, status }` from the same provider as `useEffectiveForm`. It makes a field
 read-only when the field's `writePermission` is one the signed-in operator lacks, and it runs
-`clientFieldViolations` over the keys it holds before it submits. It evaluates a `requiredWhen`
-only when every field the condition reads is one of those keys; any other condition is left to
-the server. Only the server-enforced kinds reach such a screen. Labels, help, positions, hiding
+`clientFieldViolations` over the keys it holds before it submits. It evaluates each module's
+`requiredWhen` on its own, and only when every field that condition reads is one of those keys;
+any other condition is left to the server. Only the server-enforced kinds reach such a screen. Labels, help, positions, hiding
 and read-only overrides belong to forms. While `rules` is `undefined` (the owner is off, or no
 rule is set), the screen behaves as it did before, and the server still enforces every rule
 (`specs/193-admin-form-extensions/` D-300.90).
@@ -326,6 +326,11 @@ no behaviour of the same module deriving it.
 A tightened rule is **not retroactive**. A create holds every field it writes; an update holds a
 field only when it changes or clears it — and a `requiredWhen` field also when the update changes
 a field the condition reads. A record stored before the rule stays editable in its other fields.
+When several modules set `requiredWhen` on one field, each module's condition is held on its own:
+an update that changes a field only your condition reads holds your condition, not the others'.
+The field is required when any held condition is true. The effective forms serve the conditions
+one per module as `requiredWhenConditions`, and the admin kit checks them the same way before it
+submits.
 
 **Switched off**, your module's overrides are absent: the form renders the core field and the
 server holds the core rule only.
