@@ -54,3 +54,24 @@ describe('the role sentences name the buyer, not the branch (194 item 20)', () =
     expect(own(en)['parties.contact.reset']).toBe('The contact choice was cleared: the chosen channel does not offer it.');
   });
 });
+
+/**
+ * `specs/194-quote-request-parties/` checkpoint B item 20 (b) — the `409 RFQ_CHANNEL_MISMATCH`
+ * sentences say "sales channel / kanał sprzedaży", the owner's words the storefront also uses.
+ */
+describe('the channel mismatch names the sales channel (194 item 20)', () => {
+  it('uses the owner sentences, named and unnamed, in both languages', () => {
+    expect(own(en)['errors.RFQ_CHANNEL_MISMATCH']).toBe(
+      'This quote was prepared for the “{salesChannelName}” sales channel, which has no online store to order from. Ask your sales representative to place the order.',
+    );
+    expect(own(en)['errors.RFQ_CHANNEL_MISMATCH.unnamed']).toBe(
+      'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
+    );
+    expect(own(pl)['errors.RFQ_CHANNEL_MISMATCH']).toBe(
+      'Ta oferta została przygotowana dla kanału sprzedaży „{salesChannelName}”, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    );
+    expect(own(pl)['errors.RFQ_CHANNEL_MISMATCH.unnamed']).toBe(
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    );
+  });
+});
