@@ -1211,8 +1211,18 @@ export interface CustomerAccountLifecycleWritePort {
  * ambient actor — an administrator inside an admin request (or under
  * `withSystemScopeActingFor`), the `system` actor under `withSystemScope` in a
  * worker. **No permission is checked** — the caller is the gate; never resolve
- * it for a customer-facing route. Call it after your own commit: each call is a
- * transaction of its own.
+ * it for a route under a customer session. Call it after your own commit: each
+ * call is a transaction of its own.
+ *
+ * Two anonymous storefront flows do resolve it, and each runs its own gate
+ * first (`specs/186-aggregate-ports/` research R-17.5, and finding 9 of
+ * `contracts/customer-account-command-port.md`; issue #1966): the registration
+ * `POST /api/v1/customers/register` (`customers`) calls `createStandalone`, and
+ * the invitation acceptance (`organizations`), gated by its token, calls
+ * `create`. Both pass `buyerSelfService` and run under the anonymous `system`
+ * actor. The e-mail verification link no longer calls this port: it runs
+ * `customerAccountMemberCommandPort.markEmailVerifiedCommand` as a child of its
+ * own Command (issue #2128).
  *
  * The admin surface over accounts belongs to two other modules — `customers`
  * (`/api/v1/admin/customers/…`) and `organizations`
