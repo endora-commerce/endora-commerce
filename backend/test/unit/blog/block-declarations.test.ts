@@ -137,7 +137,7 @@ const FIXTURES: Record<string, { props: Record<string, unknown>; expected: strin
         { label: P('topic two'), tagCode: X('tag') },
       ],
       topicsRequired: true,
-      // Feature 194 (research R-15): the legacy label is no longer displayed, so no longer prose; a
+      // Feature 196 (research R-15): the legacy label is no longer displayed, so no longer prose; a
       // consent is a definition's code; the footnote and the reload message are the new prose.
       consentLabel: tiptap(X('legacy consent')),
       consents: [{ code: X('consent code') }],

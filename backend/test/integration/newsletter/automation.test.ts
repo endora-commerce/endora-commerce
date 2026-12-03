@@ -1,4 +1,4 @@
-// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 194
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).

@@ -271,7 +271,7 @@ export const ChannelMemberEntityTypeSchema = z.enum([
   'cms-page',
   // Feature 160 (D-287 P1) — a price book's channel set, `sales_channel_price_lists`.
   'price-list',
-  // Feature 194 — a newsletter consent definition's channel set,
+  // Feature 196 — a newsletter consent definition's channel set,
   // `sales_channel_newsletter_consent_definitions` (empty = every channel).
   'newsletter-consent-definition',
 ]);

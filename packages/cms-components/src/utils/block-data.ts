@@ -20,7 +20,7 @@ export type { NewsletterConsentBlockData } from './catalog-preview-bridge.js';
  * research R-15): the catalogue's three, `blog-posts`, `form` — the public
  * read of a `forms.Form` block's form (`specs/170-forms-module/` research R-8) — and
  * `newsletter-consents`, the newsletter's public consent definitions
- * (`specs/194-newsletter-consents/` research R-11). Each kind has an
+ * (`specs/196-newsletter-consents/` research R-11). Each kind has an
  * owner module ({@link blockDataOwnerOf}); a request whose owner is absent is
  * skipped, so a switched-off module costs the page nothing.
  *

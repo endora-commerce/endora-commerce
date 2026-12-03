@@ -3160,10 +3160,10 @@ describe('option parity — the carousel\'s transition duration and easing', () 
   });
 });
 
-// ── newsletter.Signup: consents from the newsletter's definitions (feature 194, T041) ──
+// ── newsletter.Signup: consents from the newsletter's definitions (feature 196, T041) ──
 
 /**
- * `specs/194-newsletter-consents/` FR-020 — `newsletter.Signup`'s fields on `origin/master`
+ * `specs/196-newsletter-consents/` FR-020 — `newsletter.Signup`'s fields on `origin/master`
  * (ba83103c7, 2026-12-02), with the nested fields of its arrays and of `messages`. `hideOn` and
  * `editorName` come from `withHideOn`.
  */
@@ -3195,10 +3195,10 @@ const SIGNUP_FORM_ON_ORIGIN = {
  */
 const SIGNUP_FORM_MOVED_OUT: Readonly<Record<string, string>> = { consentLabel: 'consents' };
 
-/** New with feature 194: the ordered selection of definitions and the information clause below them. */
+/** New with feature 196: the ordered selection of definitions and the information clause below them. */
 const SIGNUP_FORM_ADDED = ['consents', 'footnote'] as const;
 
-describe('option parity — newsletter.Signup, consents from the newsletter’s definitions (feature 194, T041)', () => {
+describe('option parity — newsletter.Signup, consents from the newsletter’s definitions (feature 196, T041)', () => {
   // Every conditional field applies: the button inside, topics and attributes set.
   const APPLY = { buttonPlacement: 'inside', topics: [{ label: 'A', tagCode: 'a' }], attributes: [{ key: 'k', type: 'text' }] };
 

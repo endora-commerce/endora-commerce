@@ -103,7 +103,7 @@ export async function mountPageBuilderEditor(
   }: {
     language?: 'en' | 'pl';
     activeLanguage?: string;
-    /** Wraps the editor, e.g. in a router for a field that navigates (feature 194). */
+    /** Wraps the editor, e.g. in a router for a field that navigates (feature 196). */
     wrap?: (editor: ReactElement) => ReactElement;
   } = {},
 ): Promise<MountedEditor> {

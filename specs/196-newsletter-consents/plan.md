@@ -1,7 +1,7 @@
 # Implementation Plan: Newsletter Signup with Multiple Consents
 
-**Branch**: `feat/194-newsletter-consents` | **Date**: 2026-12-02 | **Spec**: [spec.md](./spec.md)
-**Input**: Feature specification from `specs/194-newsletter-consents/spec.md` (all clarifications
+**Branch**: `feat/196-newsletter-consents` | **Date**: 2026-12-02 | **Spec**: [spec.md](./spec.md)
+**Input**: Feature specification from `specs/196-newsletter-consents/spec.md` (all clarifications
 resolved; FR-023 and FR-024 carry owner rulings of 2026-12-02).
 
 ## Summary
@@ -138,7 +138,7 @@ notice, `app/forms/contact/route.ts` (OQ-1), `lib/i18n/messages/{content,account
 
 ## MR split (independently mergeable, in order)
 
-> **Owner ruling 2026-12-02 — delivered as ONE merge request** (branch `feat/194-newsletter-consents`).
+> **Owner ruling 2026-12-02 — delivered as ONE merge request** (branch `feat/196-newsletter-consents`).
 > The A → B → C slices below remain the *implementation order* inside that MR (B's surfaces must send
 > codes before C's enforcement is switched on), but they are not merged separately: the feature only
 > works once all three are in, and one MR is easier to test end to end. Per-slice branch names and
@@ -186,7 +186,7 @@ required flag is not yet enforced.
 ### Documentation (this feature)
 
 ```text
-specs/194-newsletter-consents/
+specs/196-newsletter-consents/
 ├── spec.md
 ├── checklists/requirements.md
 ├── plan.md                 # this file

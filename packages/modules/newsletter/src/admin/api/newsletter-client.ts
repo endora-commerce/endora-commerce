@@ -139,7 +139,7 @@ export const newsletterClient = {
     unwrap(apiClient.put<Wrap<NewsletterEmailBlockDetail>>(`${BASE}/blocks/${id}`, body)),
   deleteBlock: (id: string): Promise<void> => apiClient.delete(`${BASE}/blocks/${id}`).then(() => undefined),
 
-  // Consent definitions (feature 194)
+  // Consent definitions (feature 196)
   listConsents: (): Promise<NewsletterConsentDefinitionListResponse> =>
     unwrap(apiClient.get<Wrap<NewsletterConsentDefinitionListResponse>>(`${BASE}/consents`)),
   getConsent: (id: string): Promise<NewsletterConsentDefinition> =>

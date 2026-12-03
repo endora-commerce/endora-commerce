@@ -188,7 +188,7 @@ export async function fetchAdminFormRead(
 }
 
 /**
- * Feature 194 (`specs/194-newsletter-consents/` contracts/storefront-and-block.md §1) — the canvas's
+ * Feature 196 (`specs/196-newsletter-consents/` contracts/storefront-and-block.md §1) — the canvas's
  * read of the newsletter consents a `newsletter.Signup` (or a contact form's newsletter opt-in) shows:
  * the newsletter's public consent read over HTTP, as the storefront reads it (`cms` gains no
  * dependency on `newsletter`). A failed read — the newsletter off — rejects, and the block shows a

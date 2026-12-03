@@ -36,7 +36,7 @@ export interface NewsletterConsentDefinitionServiceDeps {
 }
 
 /**
- * The Consents admin surface (`specs/194-newsletter-consents/`
+ * The Consents admin surface (`specs/196-newsletter-consents/`
  * `contracts/newsletter-consents.contract.md` §5): reads with their derived
  * members, and every write as one Command (`consent-definition.commands.ts`).
  *

@@ -141,12 +141,12 @@ describe('newsletter.Signup pickers in the mounted editor (T182)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T050, FR-014, FR-015, FR-021 — the block's consents are picked from
+ * `specs/196-newsletter-consents/` T050, FR-014, FR-015, FR-021 — the block's consents are picked from
  * the newsletter's consent definitions; the settings name the required ones it does not select; a
  * stored legacy consent label is shown read-only with an action that opens the Consents editor
  * prefilled with it.
  */
-describe('newsletter.Signup consents in the admin (feature 194, T050)', () => {
+describe('newsletter.Signup consents in the admin (feature 196, T050)', () => {
   it('swaps the consent code for the picker and adds the required-consents notice right after the consents', () => {
     const fields = adminFields() as unknown as Record<string, Composite & { type: string }>;
     expect(fields['consents']!.arrayFields!['code']!.type).toBe('custom');
@@ -162,7 +162,7 @@ describe('newsletter.Signup consents in the admin (feature 194, T050)', () => {
   function legacyPage(): Data {
     return {
       root: { props: {} },
-      content: [{ type: 'newsletter.Signup', props: { ...(signup.defaultProps ?? {}), id: 'pb194-signup', consentLabel: LEGACY } }],
+      content: [{ type: 'newsletter.Signup', props: { ...(signup.defaultProps ?? {}), id: 'pb196-signup', consentLabel: LEGACY } }],
     } as unknown as Data;
   }
 

@@ -130,12 +130,12 @@ describe('Newsletter admin routes (feature 048)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T074 (FR-023) and T082 (FR-022, FR-024, US4) —
+ * `specs/196-newsletter-consents/` T074 (FR-023) and T082 (FR-022, FR-024, US4) —
  * an operator-created subscriber is not held to the required set, its attested
  * codes are recorded; the detail, the `missingConsent` filter and the CSV carry
  * the evidence.
  */
-describe('Newsletter admin subscribers — consents (feature 194)', () => {
+describe('Newsletter admin subscribers — consents (feature 196)', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
   const SUBSCRIBERS = '/api/v1/admin/newsletter/subscribers';
@@ -143,7 +143,7 @@ describe('Newsletter admin subscribers — consents (feature 194)', () => {
   let defaultLanguage: string;
 
   const email = (label: string): string => {
-    const value = `s194a-${label}-${stamp}@contract.test`;
+    const value = `s196a-${label}-${stamp}@contract.test`;
     emails.push(value);
     return value;
   };
@@ -248,7 +248,7 @@ describe('Newsletter admin subscribers — consents (feature 194)', () => {
     const lacking = email('lacking');
     await create({ email: holder, source: 'admin', consents: ['newsletter_marketing'] });
     await create({ email: lacking });
-    const q = `s194a-`;
+    const q = `s196a-`;
     const listed = await h.app.inject({
       method: 'GET',
       url: `${SUBSCRIBERS}?q=${q}&missingConsent=newsletter_marketing&pageSize=200`,

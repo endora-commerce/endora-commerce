@@ -24,6 +24,7 @@ describe('cmsContactFormText', () => {
       text.required,
       text.fieldRequired,
       text.fieldEmail,
+      text.newsletterConsentMissing,
       ...Object.values(text.field ?? {}),
     ]) {
       expect(value).toMatch(/\S/);
@@ -36,7 +37,7 @@ describe('cmsContactFormText', () => {
     const en = cmsContactFormText('en-US');
     expect(pl.submit).toBe('Wyślij');
     expect(pl.field?.message).toBe('Wiadomość');
-    for (const key of ['label', 'privacyConsent', 'success', 'error', 'unavailable', 'required'] as const) {
+    for (const key of ['label', 'privacyConsent', 'success', 'error', 'unavailable', 'required', 'newsletterConsentMissing'] as const) {
       expect(pl[key], key).not.toBe(en[key]);
     }
   });

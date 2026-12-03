@@ -187,7 +187,7 @@ describe('the newsletter custom field field (T180)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T044, FR-014, FR-015, FR-021, research R-15 — the block's consents
+ * `specs/196-newsletter-consents/` T044, FR-014, FR-015, FR-021, research R-15 — the block's consents
  * are picked from the newsletter's consent definitions (`GET /api/v1/admin/newsletter/consents`), the
  * settings say which required ones are shown anyway, and a stored legacy label is offered for
  * conversion into a definition.
@@ -254,7 +254,7 @@ function ConsentHarness({ initial, onChange }: { initial?: string; onChange: (co
   );
 }
 
-describe('the newsletter consent field (feature 194, T044)', () => {
+describe('the newsletter consent field (feature 196, T044)', () => {
   it('lists the definitions with their type and an inactive marker, and stores the code', async () => {
     get.mockResolvedValue(CONSENTS);
     const onChange = vi.fn();
@@ -293,7 +293,7 @@ describe('the newsletter consent field (feature 194, T044)', () => {
   });
 });
 
-describe('the required-consents notice (feature 194, T044, US3-2)', () => {
+describe('the required-consents notice (feature 196, T044, US3-2)', () => {
   it('names the active required definitions the block does not select', async () => {
     get.mockResolvedValue(CONSENTS);
     render(wrapCore(<NewsletterRequiredConsentsNotice selected={['privacy_policy']} />));
@@ -320,7 +320,7 @@ describe('the required-consents notice (feature 194, T044, US3-2)', () => {
   });
 });
 
-describe('the legacy consent label notice (feature 194, T044, FR-021)', () => {
+describe('the legacy consent label notice (feature 196, T044, FR-021)', () => {
   const LEGACY = text('I agree to the old wording');
 
   it('shows the stored label read-only and hands it to the create action', () => {

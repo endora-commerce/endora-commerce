@@ -62,7 +62,7 @@ export default async function AccountProfilePage({
     /** `specs/191-membership-join-requests/` — the withdraw action's answer. */
     joinRequest?: string;
     joinRequestError?: string;
-    /** `specs/194-newsletter-consents/` — registration created the account but not the subscription. */
+    /** `specs/196-newsletter-consents/` — registration created the account but not the subscription. */
     newsletter?: string;
   }>;
 }): Promise<ReactNode> {

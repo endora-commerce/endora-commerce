@@ -6,7 +6,7 @@ import type { InlineRichText } from '@endora-commerce/page-builder-core';
 import { InlineRich } from '@endora-commerce/cms-components/components/InlineRich';
 
 /**
- * `specs/194-newsletter-consents/` FR-019 — the newsletter's consent definitions as checkboxes, one per
+ * `specs/196-newsletter-consents/` FR-019 — the newsletter's consent definitions as checkboxes, one per
  * definition, labelled with its text (links kept), each posting its code under `name`.
  *
  * `required` decides how a required definition is marked: `'browser'` makes it `required` to the
@@ -52,6 +52,10 @@ export function NewsletterConsentList({
               />
               <span className="newsletter-consent__text">
                 <InlineRich value={consent.text as InlineRichText} />
+                {/* The visible marker of every other required field (WCAG 3.3.2); the input's
+                    `required` says it to assistive technology. Not where the form goes through
+                    without the newsletter (`'data'`). */}
+                {consent.required && required === 'browser' ? <span aria-hidden="true"> *</span> : null}
               </span>
             </label>
             {invalid && errorText ? (

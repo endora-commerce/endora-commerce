@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { NewsletterNotSubscribedNotice } from '../../components/account/NewsletterNotSubscribedNotice';
 
 /**
- * `specs/194-newsletter-consents/` T056, US6-2, FR-019 — a registration whose newsletter consents were
+ * `specs/196-newsletter-consents/` T056, US6-2, FR-019 — a registration whose newsletter consents were
  * partial creates the account without a subscription and lands on `/account?newsletter=not-subscribed`,
  * which tells the customer so, in English and Polish.
  */

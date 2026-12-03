@@ -23,7 +23,7 @@ export default async function NewsletterSubscribedPage({
     status === 'active'
       ? t('content.newsletter.subscribed.active')
       : status === 'error'
-        ? // Feature 194: the required consents were not all given.
+        ? // Feature 196: the required consents were not all given.
           t(reason === 'consent' ? 'content.newsletter.subscribed.consent' : 'content.newsletter.subscribed.error')
         : t('content.newsletter.subscribed.pending');
   return (

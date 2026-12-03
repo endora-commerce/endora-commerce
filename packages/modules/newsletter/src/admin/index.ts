@@ -49,7 +49,7 @@ const AUTOMATIONS_ROUTE = '/newsletter/automations';
 const TAGS_ROUTE = '/newsletter/tags';
 const BLOCKS_ROUTE = '/newsletter/blocks';
 const PROVIDER_ROUTE = '/newsletter/provider';
-/** Feature 194 — the consent definitions every signup form asks for. */
+/** Feature 196 — the consent definitions every signup form asks for. */
 const CONSENTS_ROUTE = '/newsletter/consents';
 
 /**
@@ -80,7 +80,7 @@ export const contributions: AdminContributions = {
       index: true,
     },
     {
-      // Feature 194 (FR-022) — one subscriber and its consent evidence; read-only.
+      // Feature 196 (FR-022) — one subscriber and its consent evidence; read-only.
       path: `${SUBSCRIBERS_ROUTE}/:id`,
       component: () => import('./pages/SubscriberDetailPage.js'),
       requiredPermission: READ_PERMISSION,

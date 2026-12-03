@@ -1,7 +1,7 @@
 import type { NewsletterConsentDefinition } from '../entities/newsletter-consent-definition.entity.js';
 
 /**
- * What a consent-definition Command may record (`specs/194-newsletter-consents/`
+ * What a consent-definition Command may record (`specs/196-newsletter-consents/`
  * `contracts/commands-and-audit.md` §1, `specs/conventions/audit-state.md` §6).
  *
  * A definition is platform configuration, so values are allowed in principle

@@ -568,16 +568,16 @@ describe('the services run every subscriber write on the bus (issue #1381)', () 
 });
 
 /**
- * `specs/194-newsletter-consents/` T076, T088 — the consent records ride the
+ * `specs/196-newsletter-consents/` T076, T088 — the consent records ride the
  * existing subscriber Commands, and their audit states name codes and counts
  * only (FR-011, `contracts/commands-and-audit.md` §2, §4): never the text, the
  * language, the address, a reason or a tenant anchor.
  */
-describe('consent records in the subscriber Commands (feature 194)', () => {
-  const S_EMAIL = 's194@example.test';
-  const S_TEXT = 'S194-CONSENT-TEXT';
-  const S_LANGUAGE = 'xx-S194';
-  const S_REASON = 'S194-REASON';
+describe('consent records in the subscriber Commands (feature 196)', () => {
+  const S_EMAIL = 's196@example.test';
+  const S_TEXT = 'S196-CONSENT-TEXT';
+  const S_LANGUAGE = 'xx-S196';
+  const S_REASON = 'S196-REASON';
   const S_ORG = '19400000-0000-4000-8000-0000000000aa';
   const S_ACCOUNT = '19400000-0000-4000-8000-0000000000ab';
   const SENTINELS = [S_EMAIL, S_TEXT, S_LANGUAGE, S_REASON, S_ORG];
@@ -734,7 +734,7 @@ describe('consent records in the subscriber Commands (feature 194)', () => {
   });
 
   it('erase_for_account deletes the account’s subscribers, suppresses their addresses and records counts only (FR-029)', async () => {
-    const other = subscriber({ id: NEW_ID, email: 's194-other@example.test', customerAccountId: null });
+    const other = subscriber({ id: NEW_ID, email: 's196-other@example.test', customerAccountId: null });
     const h = harness({
       subscribers: [subscriber({ email: S_EMAIL, customerAccountId: S_ACCOUNT, organizationId: S_ORG }), other],
       consents: [record(), record({ code: 'b_terms' })],

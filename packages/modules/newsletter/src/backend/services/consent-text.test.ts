@@ -3,7 +3,7 @@ import type { InlineRichText, InlineRichNode } from '@endora-commerce/contracts'
 import { normaliseConsentText } from './consent-text.js';
 
 /**
- * `specs/194-newsletter-consents/` T012 — "sanitised on save" (FR-001,
+ * `specs/196-newsletter-consents/` T012 — "sanitised on save" (FR-001,
  * research R-1). A consent text keeps its words, line breaks, bold, italic and
  * safe links; presentation (inline icons, emphasis) and unsafe link targets are
  * dropped before the document is stored, shown or snapshotted.

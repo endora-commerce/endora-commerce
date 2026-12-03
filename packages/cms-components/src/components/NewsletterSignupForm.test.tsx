@@ -64,7 +64,7 @@ const PROPS = {
   consentLabel,
 };
 
-/** A consent definition as the public read answers it (`specs/194-newsletter-consents/` FR-004). */
+/** A consent definition as the public read answers it (`specs/196-newsletter-consents/` FR-004). */
 function definition(code: string, required: boolean, position: number, words: string, link?: string): PublicNewsletterConsent {
   return {
     code,
@@ -87,7 +87,7 @@ function definition(code: string, required: boolean, position: number, words: st
   };
 }
 
-/** The seeded default only — what every block saved before feature 194 renders. */
+/** The seeded default only — what every block saved before feature 196 renders. */
 const MARKETING = definition('newsletter_marketing', true, 0, 'I accept the privacy', '/privacy-policy');
 const DEFAULT_CONSENTS: readonly PublicNewsletterConsent[] = [MARKETING];
 
@@ -199,7 +199,7 @@ describe('newsletter.Signup (T075)', () => {
   it('is registered with neutral defaults: no topics, no consent label of its own and the boxed layout', () => {
     expect(config.components['newsletter.Signup']).toBeDefined();
     expect(defaults).toMatchObject({ topics: [], topicsRequired: false, layout: 'boxed' });
-    // Feature 194 (FR-014): the consents are the newsletter's definitions, not text of the block.
+    // Feature 196 (FR-014): the consents are the newsletter's definitions, not text of the block.
     expect(defaults).not.toHaveProperty('consentLabel');
     expect(typeof defaults['buttonLabel']).toBe('string');
   });
@@ -251,7 +251,8 @@ describe('newsletter.Signup (T075)', () => {
     expect(consent.required).toBe(true);
     expect(consent.value).toBe('newsletter_marketing');
     const label = host.querySelector(`label[for="${consent.id}"]`);
-    expect(label?.textContent).toBe('I accept the privacy policy');
+    // The definition's text, then the required marker (feature 196, WCAG 3.3.2).
+    expect(label?.textContent).toBe('I accept the privacy policy *');
     expect(label?.querySelector('a')?.getAttribute('href')).toBe('/privacy-policy');
   });
 
@@ -362,8 +363,9 @@ function labelOf(host: HTMLElement, input: HTMLInputElement | null): string | un
 describe('newsletter.Signup subscriber attributes (feature 169, T176)', () => {
   it('without attributes, a stored block renders the markup of before', () => {
     const html = (props: Record<string, unknown>, location?: CmsRenderLocation): string => renderToString(page(props, location));
-    // Recorded from the block as it was before feature 169 (base 09d48c47f); re-recorded by feature 194
-    // (T047), whose consents are the definitions' checkboxes and whose form posts a hidden `blockId`.
+    // Recorded from the block as it was before feature 169 (base 09d48c47f); re-recorded by feature 196
+    // (T047), whose consents are the definitions' checkboxes and whose form posts a hidden `blockId`,
+    // and again for the required consent's visible marker.
     expect(html(STORED, { path: '/landing', query: {} })).toMatchSnapshot();
     expect(html({ ...STORED, attributes: [] }, { path: '/landing', query: {} })).toBe(html(STORED, { path: '/landing', query: {} }));
   });
@@ -549,11 +551,11 @@ describe('newsletter.Signup attribute fields (feature 169, T177)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T040, FR-014 – FR-018, FR-021, contracts/storefront-and-block.md §1 —
+ * `specs/196-newsletter-consents/` T040, FR-014 – FR-018, FR-021, contracts/storefront-and-block.md §1 —
  * the block renders the newsletter's consent definitions (the `newsletter-consents` block data), in
  * the editor's order then the unselected required ones, one checkbox each, with a footnote below.
  */
-describe('newsletter.Signup consents (feature 194, T040)', () => {
+describe('newsletter.Signup consents (feature 196, T040)', () => {
   const PRIVACY = definition('privacy_policy', true, 1, 'I have read the privacy', '/privacy');
   const PARTNERS = definition('partner_offers', false, 2, 'Send me partner offers');
   const TERMS = definition('terms', true, 3, 'I accept the terms');
@@ -597,6 +599,16 @@ describe('newsletter.Signup consents (feature 194, T040)', () => {
     expect(privacy.getAttribute('aria-required')).toBe('true');
     expect(host.querySelector(`label[for="${privacy.id}"] a`)?.getAttribute('href')).toBe('/privacy');
     expect(new Set(consentBoxes(host).map((input) => input.id)).size).toBe(4);
+  });
+
+  it('shows the visible required marker on a required consent only, hidden from assistive technology (WCAG 3.3.2)', () => {
+    const host = serverDom({ ...PROPS, consents: [{ code: 'partner_offers' }] }, undefined, 'signup', ALL);
+    const privacyMarker = host.querySelector(`label[for="${box(host, 'privacy_policy').id}"] .cmsc-pb-signup__required`);
+    expect(privacyMarker?.textContent).toBe(' *');
+    expect(privacyMarker?.getAttribute('aria-hidden')).toBe('true');
+    expect(host.querySelector(`label[for="${box(host, 'partner_offers').id}"] .cmsc-pb-signup__required`)).toBeNull();
+    // The label's spoken text stays the definition's own: the input says "required".
+    expect(host.querySelector(`label[for="${box(host, 'partner_offers').id}"]`)?.textContent).toBe('Send me partner offers');
   });
 
   it('never renders the legacy consent label, and nothing when no definition applies', () => {

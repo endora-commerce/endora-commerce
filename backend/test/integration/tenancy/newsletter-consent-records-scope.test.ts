@@ -16,7 +16,7 @@ import {
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 
 /**
- * `specs/194-newsletter-consents/` T083 (FR-031, Principle XI) — a consent
+ * `specs/196-newsletter-consents/` T083 (FR-031, Principle XI) — a consent
  * record is readable only through its subscriber, under the subscriber's
  * tenant scoping. A sales representative whose reach does not include the
  * subscriber's Organization is answered 404 on its detail — the answer an id
@@ -26,17 +26,17 @@ import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 describe('newsletter consent records stay inside the subscriber’s tenant scope (FR-031)', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
-  const repCookie = `stub-s194-rep-${stamp}`;
+  const repCookie = `stub-s196-rep-${stamp}`;
   const OTHER_REP_ID = randomUUID();
-  const ownEmail = `s194-own-${stamp}@scope.test`;
-  const otherEmail = `s194-other-${stamp}@scope.test`;
+  const ownEmail = `s196-own-${stamp}@scope.test`;
+  const otherEmail = `s196-other-${stamp}@scope.test`;
   let ownId: string;
   let otherId: string;
 
   async function organization(label: string): Promise<string> {
     const em = h.em();
     const org = em.create(Organization, {
-      name: `S194 ${label}`,
+      name: `S196 ${label}`,
       taxId: `PL194${label === 'own' ? '1' : '2'}${String(stamp).slice(-7)}`,
       status: 'active',
       vatStatus: 'vat_payer',
@@ -87,7 +87,7 @@ describe('newsletter consent records stay inside the subscriber’s tenant scope
     const ownOrg = await organization('own');
     const otherOrg = await organization('other');
     const rep = em.create(AdminUser, {
-      email: `s194-rep-${stamp}@audit.local`,
+      email: `s196-rep-${stamp}@audit.local`,
       passwordHash: 'x'.repeat(60),
       adminRoleId: role.id,
       firstName: 'Scope',
@@ -136,16 +136,16 @@ describe('newsletter consent records stay inside the subscriber’s tenant scope
   });
 
   it('shows the out-of-reach subscriber and its records through no list, filter or export', async () => {
-    const list = await asRep(`/api/v1/admin/newsletter/subscribers?q=s194-&pageSize=200`);
+    const list = await asRep(`/api/v1/admin/newsletter/subscribers?q=s196-&pageSize=200`);
     expect(list.statusCode).toBe(200);
     expect(list.body).toContain(ownEmail);
     expect(list.body).not.toContain(otherEmail);
 
-    const lacking = await asRep(`/api/v1/admin/newsletter/subscribers?q=s194-&missingConsent=newsletter_marketing&pageSize=200`);
+    const lacking = await asRep(`/api/v1/admin/newsletter/subscribers?q=s196-&missingConsent=newsletter_marketing&pageSize=200`);
     expect(lacking.statusCode).toBe(200);
     expect(lacking.body).not.toContain(otherEmail);
 
-    const csv = await asRep(`/api/v1/admin/newsletter/subscribers/export?q=s194-`);
+    const csv = await asRep(`/api/v1/admin/newsletter/subscribers/export?q=s196-`);
     expect(csv.statusCode).toBe(200);
     expect(csv.body).toContain(ownEmail);
     expect(csv.body).not.toContain(otherEmail);

@@ -13,7 +13,7 @@ vi.hoisted(() => {
 });
 
 /**
- * `specs/194-newsletter-consents/` FR-019 / US6-2, over the wire: once the server enforces the
+ * `specs/196-newsletter-consents/` FR-019 / US6-2, over the wire: once the server enforces the
  * required set (MR C), a registration that ticked only some newsletter consents still registers,
  * subscribes nobody, and lands on the account with the "not subscribed" notice. Unlike
  * `register-customer-newsletter-consents.test.tsx`, nothing of the newsletter client is stood in
@@ -77,7 +77,7 @@ function backendRefusal(missing: string[]): Response {
         code: 'NEWSLETTER_CONSENT_REQUIRED',
         message: 'Tick every required consent to subscribe to the newsletter.',
         details: { missingConsentCodes: missing },
-        requestId: 'req_s194',
+        requestId: 'req_s196',
       },
     }),
     { status: 422, headers: { 'content-type': 'application/json' } },

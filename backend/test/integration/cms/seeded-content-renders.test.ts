@@ -19,7 +19,7 @@ import {
  * the boot seeders write: the `cms` migrations seed hooks only, the predefined
  * block `cookieconsent.message` is a boot-time seed of `google_analytics` through
  * `cmsBlockSeedPort`, and the demo composition writes no CMS content. (The
- * `newsletter_consent` block is no longer seeded — `specs/194-newsletter-consents/`
+ * `newsletter_consent` block is no longer seeded — `specs/196-newsletter-consents/`
  * research R-14: registration renders the newsletter's consent definitions — and a
  * block an earlier version seeded stays in `cms`' tables.)
  *

@@ -229,8 +229,8 @@ describe('POST /newsletter/subscribe', () => {
     });
   });
 
-  // Feature 194 (`specs/194-newsletter-consents/` T043, contracts/storefront-and-block.md §3).
-  describe('consents (feature 194)', () => {
+  // Feature 196 (`specs/196-newsletter-consents/` T043, contracts/storefront-and-block.md §3).
+  describe('consents (feature 196)', () => {
     it('forwards the ticked codes, filtered, de-duplicated and at most 32, with the page language', async () => {
       page.locale = 'pl-PL';
       const many = Array.from({ length: 40 }, (_, i) => `c${i}`);

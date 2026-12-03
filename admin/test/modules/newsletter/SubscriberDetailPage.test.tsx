@@ -7,7 +7,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { shippedCoreBundle, shippedModuleBundle } from '../../helpers/core-bundle';
 
 /**
- * `specs/194-newsletter-consents/` T084 (US4-1, US4-2, FR-022) — the subscriber
+ * `specs/196-newsletter-consents/` T084 (US4-1, US4-2, FR-022) — the subscriber
  * detail lists every consent record newest first: the code and type, the text
  * exactly as shown (rendered, links visible), the language, when and where it
  * was given, and when it was withdrawn. A subscriber whose consent predates

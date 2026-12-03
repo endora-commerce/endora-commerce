@@ -1,7 +1,7 @@
 import type { InlineRichMark, InlineRichNode, InlineRichText } from '@endora-commerce/contracts';
 
 /**
- * "Sanitised on save" for a consent text (`specs/194-newsletter-consents/`
+ * "Sanitised on save" for a consent text (`specs/196-newsletter-consents/`
  * FR-001, research R-1).
  *
  * A consent text is the `InlineRichText` grammar the page builder already

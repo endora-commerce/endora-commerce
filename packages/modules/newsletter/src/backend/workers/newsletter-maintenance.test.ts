@@ -12,7 +12,7 @@ import {
 } from './newsletter-maintenance.js';
 
 /**
- * `specs/194-newsletter-consents/` T090 — the `newsletter.maintenance` clock
+ * `specs/196-newsletter-consents/` T090 — the `newsletter.maintenance` clock
  * (research R-10, Constitution X), the `forms-maintenance` shape: BullMQ is the
  * clock, a tick carries no data, and the erasure reconciliation reads what is
  * due from the tables on every tick.

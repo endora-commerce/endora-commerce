@@ -152,7 +152,7 @@ async function registerCustomerAction(formData: FormData): Promise<void> {
     }
     return await localeRedirect(`/register-customer?error=${REGISTER_CUSTOMER_ERRORS.failureCode(err, 'REGISTER_FAILED')}`);
   }
-  // Newsletter consents (feature 048; `specs/194-newsletter-consents/` US6, FR-019): subscribe the new
+  // Newsletter consents (feature 048; `specs/196-newsletter-consents/` US6, FR-019): subscribe the new
   // account's e-mail only when at least one newsletter consent was ticked, with those codes and the
   // page language. Never block registration on the newsletter: a refusal for missing required
   // consents is told on the account page; any other failure is ignored, as before.

@@ -10,7 +10,7 @@ import { shippedCoreBundle, shippedModuleBundle } from '../../helpers/core-bundl
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 
 /**
- * `specs/194-newsletter-consents/` T029 — the consent editor (FR-001, FR-021,
+ * `specs/196-newsletter-consents/` T029 — the consent editor (FR-001, FR-021,
  * FR-025): the code is editable only when creating; the default language's
  * text comes first and is required; each language has its own rich-text
  * editor; no channel chosen means every channel; a new consent can be

@@ -163,7 +163,7 @@ export interface NewsletterModuleOptions {
    */
   blockRendering?: NewsletterBlockRendering;
   /**
-   * Feature 194 — what the consent definitions need from outside the module:
+   * Feature 196 — what the consent definitions need from outside the module:
    * the platform's membership accessor for their channels (Principle XII), the
    * languages their texts are keyed by, and the storefront revalidation that
    * drops the cached public read after a write (FR-005). Ports, resolved per
@@ -252,7 +252,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     resolveDefaultChannelId: options.resolveDefaultChannelId,
   });
 
-  // Feature 194 — the consent definitions and the catalog that resolves them
+  // Feature 196 — the consent definitions and the catalog that resolves them
   // for a request's channel and language; every subscribe asks it first.
   const consentCatalog = new NewsletterConsentCatalog({
     emFactory: options.emFactory,

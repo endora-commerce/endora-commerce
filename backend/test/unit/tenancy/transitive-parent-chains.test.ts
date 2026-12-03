@@ -110,7 +110,7 @@ describe('the committed platform’s transitive tenancy chains', () => {
     // review): `FormEntryNote` -> `FormEntry`, an employee's note on a form
     // entry, one hop to a parent owned by the same module — and the first chain
     // here whose terminus is `customer`-scoped rather than `org`-scoped.
-    // **One more since `specs/194-newsletter-consents/`** (research R-3):
+    // **One more since `specs/196-newsletter-consents/`** (research R-3):
     // `NewsletterSubscriberConsent` -> `NewsletterSubscriber`, the consents a
     // subscriber gave, one hop to a `customer`-scoped parent owned by the same
     // module, so an Organization merge that re-points the subscriber moves them.

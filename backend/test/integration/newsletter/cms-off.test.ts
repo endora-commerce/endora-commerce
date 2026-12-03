@@ -7,7 +7,7 @@ import {
 import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
 
 /**
- * `specs/194-newsletter-consents/` T065, research R-14 — the newsletter no longer depends on `cms`.
+ * `specs/196-newsletter-consents/` T065, research R-14 — the newsletter no longer depends on `cms`.
  *
  * The edge stood only for the boot seed of the `newsletter_consent` CMS block, which registration
  * rendered as its consent label. The consents are the newsletter's own definitions now, so the spec's

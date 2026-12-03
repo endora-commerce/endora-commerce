@@ -9,7 +9,7 @@ import { shippedCoreBundle, shippedModuleBundle } from '../../helpers/core-bundl
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 
 /**
- * `specs/194-newsletter-consents/` T028 — the Consents list (US2, FR-025):
+ * `specs/196-newsletter-consents/` T028 — the Consents list (US2, FR-025):
  * each definition's type, required and active state, its channels, and the
  * *not yet reviewed* and untranslated badges (US2-3); reordering through the
  * move endpoint; a granted consent that cannot be deleted offers deactivation

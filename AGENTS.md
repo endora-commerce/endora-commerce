@@ -292,6 +292,6 @@ never a copy — `.agents/skills/ux-laws/SKILL.md` is one. Update it in place.
 See "Repo map" above.
 
 ## Recent Changes
-- 194-newsletter-consents
+- 196-newsletter-consents
 - 192-quote-request-draft-share
 - feat/182-related-payers

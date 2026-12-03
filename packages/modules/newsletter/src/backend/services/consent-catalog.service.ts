@@ -51,7 +51,7 @@ export interface NewsletterConsentCatalogDeps {
 
 /**
  * Which consents apply to a request, how their text is shown, and what a
- * submission gave or left out (`specs/194-newsletter-consents/` research R-6).
+ * submission gave or left out (`specs/196-newsletter-consents/` research R-6).
  *
  * The public read and the subscribe path both go through {@link render}, so the
  * text a record snapshots is the text the person was shown. Channel narrowing
@@ -80,7 +80,7 @@ export class NewsletterConsentCatalog {
 
   /**
    * Each definition's text in `requestedLanguage` when it has one, else in the
-   * platform default language, with the language actually used.
+   * platform default language, else in `en-US`, with the language actually used.
    */
   async render(
     definitions: readonly NewsletterConsentDefinition[],
@@ -148,6 +148,9 @@ export function assertConsentsGiven(missing: readonly string[]): void {
   throw new HttpError(422, ERROR_CODES.NEWSLETTER_CONSENT_REQUIRED, 'Tick every required consent to subscribe.', details);
 }
 
+/** The language answered when neither the requested nor the default one has text. */
+const FALLBACK_LANGUAGE = 'en-US';
+
 function pickLanguage(
   texts: Readonly<Record<string, InlineRichText>>,
   requested: string | undefined,
@@ -156,6 +159,9 @@ function pickLanguage(
   if (requested !== undefined && texts[requested] !== undefined) return requested;
   if (platformDefault !== null && texts[platformDefault] !== undefined) return platformDefault;
   // A definition always holds the default language's text when it is saved; a
-  // default language changed since is answered with the first language held.
+  // default language changed since (or one the seed does not ship) is answered
+  // in `en-US` when it is held, as the catalog's localisation fallback does,
+  // and only then with the first language held.
+  if (texts[FALLBACK_LANGUAGE] !== undefined) return FALLBACK_LANGUAGE;
   return Object.keys(texts).sort()[0]!;
 }

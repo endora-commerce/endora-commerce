@@ -73,7 +73,7 @@ describe('newsletter off-state (Constitution XVII)', () => {
           headers: channel,
           payload: { email: 'off-state-probe@example.test' },
         },
-        // Feature 194 — the consent definitions, admin and public.
+        // Feature 196 — the consent definitions, admin and public.
         { url: '/api/v1/admin/newsletter/consents', cookies: admin },
         {
           method: 'POST',
@@ -123,7 +123,7 @@ describe('newsletter off-state (Constitution XVII)', () => {
     },
   );
 
-  // Feature 194 — off is non-destructive: the definitions stay, and are served again once on.
+  // Feature 196 — off is non-destructive: the definitions stay, and are served again once on.
   it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
     'keeps the consent definitions while off (%s) and serves them again once on',
     async (axis) => {

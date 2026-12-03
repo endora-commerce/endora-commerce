@@ -1,6 +1,6 @@
 # Data Model: Newsletter Signup with Multiple Consents
 
-**Feature**: `specs/194-newsletter-consents/` | **Date**: 2026-12-02
+**Feature**: `specs/196-newsletter-consents/` | **Date**: 2026-12-02
 
 All tables are owned by `newsletter` and created by **one** `newsletter` migration, scaffolded with
 `pnpm --filter backend run migration:new -- --module newsletter --name consents` (no number is chosen;

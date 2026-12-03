@@ -89,7 +89,7 @@ function blockDataSource(ctx: RequestContext, modules: ModulePresenceSet | undef
     fetchBlogPosts: async (query) => await listBlogPosts(query, ctx),
     // Feature 170 — a form's public read is the same for every viewer: anonymous, shared, tagged.
     fetchForm: async (formId) => await getPublicForm(formId, ctx),
-    // Feature 194 — the newsletter's consent definitions of the channel, in the page language: anonymous, shared, tagged.
+    // Feature 196 — the newsletter's consent definitions of the channel, in the page language: anonymous, shared, tagged.
     fetchNewsletterConsents: async () => ({ items: await getNewsletterConsents(ctx) }),
   };
 }

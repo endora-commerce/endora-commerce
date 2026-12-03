@@ -25,7 +25,7 @@ export interface CatalogPreviewApi {
   fetchForm?: (formId: string) => Promise<FormBlockData>;
   /**
    * The editor's read of the newsletter consent definitions a `newsletter.Signup` or a
-   * `cms.ContactForm` opt-in renders (`specs/194-newsletter-consents/` research R-11). Optional:
+   * `cms.ContactForm` opt-in renders (`specs/196-newsletter-consents/` research R-11). Optional:
    * an editor without it previews them through the public read.
    */
   fetchNewsletterConsents?: () => Promise<NewsletterConsentBlockData>;

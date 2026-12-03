@@ -23,7 +23,7 @@ interface GrantedRefusal {
 }
 
 /**
- * The newsletter's consent definitions (`specs/194-newsletter-consents/` US2,
+ * The newsletter's consent definitions (`specs/196-newsletter-consents/` US2,
  * FR-025): what every signup form asks a person to agree to, in the order the
  * forms show it.
  *

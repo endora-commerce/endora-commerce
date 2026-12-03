@@ -18,7 +18,7 @@ export interface NewsletterErasureServiceDeps {
 
 /**
  * FR-029 — the subscribers a customer account owns are erased, with their
- * consent records, when the account is anonymised (`specs/194-newsletter-consents/`
+ * consent records, when the account is anonymised (`specs/196-newsletter-consents/`
  * research R-10, the `forms` precedent). One Command,
  * `newsletter_subscriber.erase_for_account`, two triggers:
  *

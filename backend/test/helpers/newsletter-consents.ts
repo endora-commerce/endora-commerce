@@ -9,7 +9,7 @@ import { NewsletterConsentCatalog } from '../../../packages/modules/newsletter/d
 
 /**
  * What a `setupTestDb` newsletter suite hands `NewsletterSubscriberService`
- * since `specs/194-newsletter-consents/` MR C: the consent catalog over the
+ * since `specs/196-newsletter-consents/` MR C: the consent catalog over the
  * real definitions and the platform's membership accessor (the migration's
  * required `newsletter_marketing` is in every database), and the system-default
  * channel the consents are resolved for when a subscriber names none (FR-003).

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 /**
- * `specs/194-newsletter-consents/` US6-2, FR-019 — the registration form's browser-side check of its
+ * `specs/196-newsletter-consents/` US6-2, FR-019 — the registration form's browser-side check of its
  * newsletter consents. Registration never needs the newsletter: with no newsletter box ticked the
  * form goes through. With at least one ticked, every required one (`data-required="true"`) must be
  * ticked too, or the submission is stopped, each unticked required box is marked and the first is

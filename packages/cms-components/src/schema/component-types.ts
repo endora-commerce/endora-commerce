@@ -1897,13 +1897,13 @@ export interface NewsletterSignupMessages {
   /** Feature 169: a required attribute left empty. Unset: the page language's text, else English. */
   fields?: string;
   /**
-   * Feature 194 (FR-018): the server named a missing consent this page does not show — the
+   * Feature 196 (FR-018): the server named a missing consent this page does not show — the
    * consents changed after the page was rendered. Unset: English.
    */
   consentReload?: string;
 }
 
-/** Feature 194 (FR-014): one selected consent definition, by code; its text is the definition's. */
+/** Feature 196 (FR-014): one selected consent definition, by code; its text is the definition's. */
 export interface NewsletterSignupConsent {
   code?: string;
 }
@@ -1926,17 +1926,17 @@ export interface NewsletterSignupFormProps extends HideOnProps {
   topicsLegend?: string;
   emailLabel?: string;
   /**
-   * Legacy (feature 194, FR-021): the block's own consent label of before. Kept in storage, never
+   * Legacy (feature 196, FR-021): the block's own consent label of before. Kept in storage, never
    * rendered — the consents are the newsletter's definitions — and shown read-only in the editor
    * for conversion into a definition.
    */
   consentLabel?: InlineRichText | string;
   /**
-   * Feature 194 (FR-014, FR-015): the consent definitions the block shows, by code, in this order;
+   * Feature 196 (FR-014, FR-015): the consent definitions the block shows, by code, in this order;
    * every required definition not selected follows. Empty or unset: the required set.
    */
   consents?: NewsletterSignupConsent[];
-  /** Feature 194 (FR-014): a rich-text information clause shown below the consents. */
+  /** Feature 196 (FR-014): a rich-text information clause shown below the consents. */
   footnote?: unknown;
   layout?: 'inline' | 'boxed';
   messages?: NewsletterSignupMessages;

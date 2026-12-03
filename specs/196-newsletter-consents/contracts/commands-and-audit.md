@@ -69,8 +69,8 @@ in `packages/modules/newsletter/src/backend/commands/erase-subscribers-for-accou
 ## 4. Sentinel tests (audit-state §6)
 
 For each of `subscribe`, `resubscribe`, `unsubscribe`, `delete`, `erase_for_account`: seed the e-mail
-`s194@example.test`, a definition text containing `S194-CONSENT-TEXT`, a language `xx-S194` text map,
-an unsubscribe reason `S194-REASON`, a fresh Organization id; run through the real `CommandBus` with a
+`s196@example.test`, a definition text containing `S196-CONSENT-TEXT`, a language `xx-S196` text map,
+an unsubscribe reason `S196-REASON`, a fresh Organization id; run through the real `CommandBus` with a
 recording audit port; `expectNoAuditValues(entries, sentinels)`; assert `consentCodes` /
 `withdrawnConsentCount` name what happened. For the definition Commands: assert no text document is
 recorded and `changedFields` names `texts.pl-PL` after a Polish-only edit.

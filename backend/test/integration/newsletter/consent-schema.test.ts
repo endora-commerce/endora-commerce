@@ -4,7 +4,7 @@ import { migrations } from '../../../../packages/modules/newsletter/src/migratio
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
- * `specs/194-newsletter-consents/` T005 — the three tables of the `newsletter`
+ * `specs/196-newsletter-consents/` T005 — the three tables of the `newsletter`
  * consents migration and the default definition it seeds (data-model §1–§3,
  * research R-4).
  */
@@ -106,7 +106,7 @@ describe('newsletter consents schema (T005)', () => {
   it('erases a subscriber’s consent records with the subscriber (FR-028)', async () => {
     await db.em().execute(
       `insert into newsletter_subscribers (id, email, status, created_at, updated_at)
-       values (?, 's194-schema@example.test', 'active', now(), now())`,
+       values (?, 's196-schema@example.test', 'active', now(), now())`,
       [SUBSCRIBER],
     );
     await db.em().execute(
@@ -127,18 +127,18 @@ describe('newsletter consents schema (T005)', () => {
     await db.em().execute(
       `insert into newsletter_consent_definitions
          (id, code, type, texts, required, active, position, version, created_at, updated_at)
-       values (?, 's194_schema', 'privacy', ?::jsonb, false, true, 1, 1, now(), now())`,
+       values (?, 's196_schema', 'privacy', ?::jsonb, false, true, 1, 1, now(), now())`,
       [DEFINITION, JSON.stringify({ 'en-US': JSON.parse(TEXT) })],
     );
     await db.em().execute(
       `insert into newsletter_subscribers (id, email, status, created_at, updated_at)
-       values (?, 's194-schema@example.test', 'active', now(), now())`,
+       values (?, 's196-schema@example.test', 'active', now(), now())`,
       [SUBSCRIBER],
     );
     await db.em().execute(
       `insert into newsletter_subscriber_consents
          (id, subscriber_id, code, type, text, language, granted_at, source, created_at)
-       values (?, ?, 's194_schema', 'privacy', ?::jsonb, 'en-US', now(), 'storefront', now())`,
+       values (?, ?, 's196_schema', 'privacy', ?::jsonb, 'en-US', now(), 'storefront', now())`,
       [RECORD, SUBSCRIBER, TEXT],
     );
     await expect(

@@ -111,7 +111,7 @@ export const manifest = defineModuleManifest({
   description:
     'Own-infrastructure newsletter: subscribers with tags + custom fields, campaigns, linear automations, email-safe templates and variables, engagement stats, and a configurable bulk-sending provider.',
   version: '1.0.0',
-  // No `cms` edge (`specs/194-newsletter-consents/` research R-14): the registration consent is this
+  // No `cms` edge (`specs/196-newsletter-consents/` research R-14): the registration consent is this
   // module's own consent definitions now, not a seeded CMS block, so a CMS switched off leaves the
   // newsletter — and the consents registration and the account page offer — on. `newsletter.Signup`
   // is declared here without it, as `forms` declares `forms.Form`.
@@ -187,7 +187,7 @@ export const manifest = defineModuleManifest({
     { code: 'NEWSLETTER_TAG_CODE_TAKEN' },
     { code: 'NEWSLETTER_TAG_IN_USE' },
     /**
-     * Feature 194 (`specs/194-newsletter-consents/` research R-17) — the
+     * Feature 196 (`specs/196-newsletter-consents/` research R-17) — the
      * consent refusals. `REQUIRED` names the missing codes as
      * `details.missingConsentCodes`; the two `409`s carry `details.consentCode`,
      * the text refusal `details.language`. None carries a `details.code`.
@@ -232,7 +232,7 @@ export const manifest = defineModuleManifest({
         { path: 'buttonLabel' },
         { path: 'topicsLegend' },
         { path: 'topics[].label' },
-        // Feature 194 (research R-15): the legacy `consentLabel` is no longer displayed, so it is no
+        // Feature 196 (research R-15): the legacy `consentLabel` is no longer displayed, so it is no
         // longer translated (its stored value and translations stay); the footnote and the reload
         // message are the block's new prose. A consent's code is data.
         { path: 'footnote', format: 'tiptap' },
@@ -359,7 +359,7 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openProvider.keywords',
       weight: 236,
     },
-    // Feature 194 (FR-025, Principle XVI) — the Consents screen.
+    // Feature 196 (FR-025, Principle XVI) — the Consents screen.
     {
       id: 'open-newsletter-consents',
       labelKey: 'actions.openConsents.label',

@@ -5,7 +5,7 @@ import { NewsletterConsentDefinition } from '../entities/newsletter-consent-defi
 import { NewsletterConsentCatalog, assertConsentsGiven } from './consent-catalog.service.js';
 
 /**
- * `specs/194-newsletter-consents/` T014 — which consents apply to a request,
+ * `specs/196-newsletter-consents/` T014 — which consents apply to a request,
  * in which language their text is shown, and what a submission is missing
  * (FR-003, FR-004, FR-008, FR-009, FR-023; research R-6).
  */
@@ -129,6 +129,24 @@ describe('NewsletterConsentCatalog.publicList (T014)', () => {
     const { catalog } = harness({ definitions: [MARKETING] });
     const [item] = await catalog.publicList(CHANNEL_A, undefined);
     expect(item).toMatchObject({ language: 'en-US', text: text('marketing EN') });
+  });
+
+  it('falls back to en-US, not an arbitrary language, when neither the requested nor the default language has text', async () => {
+    const seeded = definition({
+      id: '19400000-0000-4000-8000-000000000006',
+      code: 'seeded',
+      texts: { 'cs-CZ': text('seeded CS'), 'en-US': text('seeded EN'), 'pl-PL': text('seeded PL') },
+    });
+    const { catalog } = harness({ definitions: [seeded], defaultLanguage: 'de-DE' });
+    const [item] = await catalog.publicList(CHANNEL_A, 'fr-FR');
+    expect(item).toMatchObject({ language: 'en-US', text: text('seeded EN') });
+  });
+
+  it('answers the only language held when it is neither requested, default nor en-US', async () => {
+    const polishOnly = definition({ id: '19400000-0000-4000-8000-000000000007', code: 'polish_only', texts: { 'pl-PL': text('PL') } });
+    const { catalog } = harness({ definitions: [polishOnly], defaultLanguage: 'de-DE' });
+    const [item] = await catalog.publicList(CHANNEL_A, undefined);
+    expect(item).toMatchObject({ language: 'pl-PL', text: text('PL') });
   });
 });
 

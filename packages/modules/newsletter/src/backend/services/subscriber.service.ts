@@ -31,7 +31,7 @@ export interface NewsletterLinkBuilder {
 }
 
 /**
- * Feature 194 — what a submission says about consent, and whether the required
+ * Feature 196 — what a submission says about consent, and whether the required
  * set is enforced on it. Required on every subscribe, so no path can subscribe
  * without having decided (research R-7).
  */
@@ -114,8 +114,8 @@ export interface SubscriberServiceDeps {
    */
   enrolAutomations?: (transition: SubscriberEnrolmentTransition) => Promise<unknown>;
   /**
-   * Feature 194 — resolves a submission's consents for its channel and
-   * language (`specs/194-newsletter-consents/` research R-6). Required: a
+   * Feature 196 — resolves a submission's consents for its channel and
+   * language (`specs/196-newsletter-consents/` research R-6). Required: a
    * subscribe that could not check the required set must not happen.
    */
   consentCatalog: Pick<NewsletterConsentCatalog, 'resolveSubmission'>;
@@ -177,7 +177,7 @@ export class NewsletterSubscriberService {
    * `objectId` the entry carries. The confirmation e-mail and the
    * observability event follow the commit.
    *
-   * Feature 194 — the consents are resolved first of all, for a concrete
+   * Feature 196 — the consents are resolved first of all, for a concrete
    * channel (FR-003), and a missing required one is refused
    * `422 NEWSLETTER_CONSENT_REQUIRED` before anything is read or written
    * (FR-008): no subscriber, record, audit entry, e-mail or event.

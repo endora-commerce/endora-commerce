@@ -558,7 +558,7 @@ export const core = defineMessages({
     'cms.pageNavigation.label': 'On this page',
     // Feature 169 (US7): `newsletter.Signup`'s message for a required attribute left empty.
     'newsletter.signup.fields': 'Please fill in the required fields.',
-    /** Feature 194 (FR-018): the newsletter's consents changed since the page was rendered. */
+    /** Feature 196 (FR-018): the newsletter's consents changed since the page was rendered. */
     'newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
     // Feature 169 (data-model §5.4): the default words of the `cms.ContactForm` block.
     'cms.contactForm.label': 'Contact form',
@@ -579,6 +579,8 @@ export const core = defineMessages({
     'cms.contactForm.required': '(required)',
     'cms.contactForm.fieldRequired': 'This field is required.',
     'cms.contactForm.fieldEmail': 'Enter a valid e-mail address.',
+    'cms.contactForm.newsletterConsentMissing':
+      'You have not been subscribed to the newsletter: tick every required newsletter consent to subscribe.',
   },
   'pl-PL': {
     'a11y.skipToContent': 'Przejdź do treści',
@@ -1075,5 +1077,7 @@ export const core = defineMessages({
     'cms.contactForm.required': '(wymagane)',
     'cms.contactForm.fieldRequired': 'To pole jest wymagane.',
     'cms.contactForm.fieldEmail': 'Wpisz poprawny adres e-mail.',
+    'cms.contactForm.newsletterConsentMissing':
+      'Nie zapisano Cię do newslettera: zaznacz wszystkie wymagane zgody newslettera, aby się zapisać.',
   },
 });

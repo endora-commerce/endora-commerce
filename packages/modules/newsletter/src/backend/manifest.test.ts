@@ -88,7 +88,7 @@ describe('newsletter.Signup translatable paths (T184)', () => {
     }
   });
 
-  // `specs/194-newsletter-consents/` T048, research R-15: the footnote and the reload message are
+  // `specs/196-newsletter-consents/` T048, research R-15: the footnote and the reload message are
   // prose; the legacy consent label is no longer displayed, so it is no longer offered for translation
   // (its stored value and translations are untouched).
   it('declares the footnote as a rich text and the reload message, and no longer the consent label', () => {
@@ -114,7 +114,7 @@ describe('newsletter.Signup translatable paths (T184)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T065, research R-14 — the `newsletter_consent` CMS block is no
+ * `specs/196-newsletter-consents/` T065, research R-14 — the `newsletter_consent` CMS block is no
  * longer seeded, so `cms` is no longer a dependency: with the CMS off the newsletter stays on, and
  * registration and the account page still offer its consents.
  */
@@ -136,7 +136,7 @@ describe('newsletter without cms (T065)', () => {
         asked.push(name);
         if (name === 'newsletterStorefrontRevalidator') return { setLogger: noop };
         if (name === 'newsletter') return async () => undefined;
-        // Feature 194 — the maintenance clock builds no consumer where the process runs none.
+        // Feature 196 — the maintenance clock builds no consumer where the process runs none.
         if (name === 'processRunsWorkers') return false;
         return { ensureBlock: async () => undefined, isPresent: () => true };
       },
@@ -165,7 +165,7 @@ describe('newsletter without cms (T065)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T010 — the consent definitions' channel
+ * `specs/196-newsletter-consents/` T010 — the consent definitions' channel
  * bridge, declared by the module whose migration creates it (feature 120,
  * FR-015) and registered from its own boot hook. Empty means every channel
  * (data-model §2).

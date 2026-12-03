@@ -9,7 +9,7 @@ export interface EraseSubscribersForAccountResult {
 }
 
 /**
- * `newsletter_subscriber.erase_for_account` (`specs/194-newsletter-consents/`
+ * `newsletter_subscriber.erase_for_account` (`specs/196-newsletter-consents/`
  * FR-029, `contracts/commands-and-audit.md` §3) — the subscribers a customer
  * account owns are erased when the account is anonymised.
  *

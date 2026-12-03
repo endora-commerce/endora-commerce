@@ -198,25 +198,25 @@ describe('POST /forms/contact', () => {
     expect(res.status).toBe(200);
     expect(submitContactForm.mock.calls[0]?.[0]).toMatchObject({ submission: { marketingConsent: true } });
     expect(subscribeNewsletter).toHaveBeenCalledTimes(1);
-    // Feature 194 (OQ-1): the newsletter's record source for the contact form is `cms-block`.
+    // The contact form's own subscriber source; the newsletter records its consents as `cms-block`.
     expect(subscribeNewsletter).toHaveBeenCalledWith({
       email: 'shopper@example.com',
       channelCode: 'b2c',
-      source: 'cms-block',
+      source: 'cms-contact-form',
       language: 'en-US',
     });
   });
 
-  // `specs/194-newsletter-consents/` T061, OQ-1 (owner ruling 2026-12-02): while the newsletter is on,
+  // `specs/196-newsletter-consents/` T061, OQ-1 (owner ruling 2026-12-02): while the newsletter is on,
   // the opt-in is the newsletter's consent definitions, and the route forwards their codes.
-  it('subscribes with the ticked consent codes, the page language and source cms-block', async () => {
+  it('subscribes with the ticked consent codes, the page language and source cms-contact-form', async () => {
     page.locale = 'pl-PL';
     const res = await post({ ...VALID, consents: ['newsletter_marketing', 'Bad Code', 'partner_offers'] }, { channel: 'b2c', json: true });
     expect(res.status).toBe(200);
     expect(subscribeNewsletter).toHaveBeenCalledWith({
       email: 'shopper@example.com',
       channelCode: 'b2c',
-      source: 'cms-block',
+      source: 'cms-contact-form',
       consents: ['newsletter_marketing', 'partner_offers'],
       language: 'pl-PL',
     });
@@ -224,12 +224,33 @@ describe('POST /forms/contact', () => {
     expect(submitContactForm.mock.calls[0]?.[0]).toMatchObject({ submission: { marketingConsent: true } });
   });
 
-  it('a consent refusal still answers sent, and is logged', async () => {
+  it('a consent refusal still answers sent, tells the visitor they were not subscribed, and is logged', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['privacy_policy']));
-    const res = await post({ ...VALID, consents: ['newsletter_marketing'] }, { json: true });
-    expect(await res.json()).toEqual({ status: 'sent' });
+    const res = await post({ ...VALID, consents: ['partner_offers'] }, { json: true });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: 'sent', newsletter: 'consent' });
+    expect(submitContactForm).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('without JavaScript, a consent refusal comes back as sent with the newsletter notice on the URL', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['privacy_policy']));
+    const res = await post({ ...VALID, returnTo: '/contact?newsletter=consent&contact=sent', consents: ['partner_offers'] });
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/contact?contact=sent&newsletter=consent&form=ContactForm-1#write-to-us');
+    warn.mockRestore();
+  });
+
+  it('carries no newsletter notice when the subscription succeeds or fails for another reason', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const ok = await post({ ...VALID, returnTo: '/contact?newsletter=consent', consents: ['newsletter_marketing'] });
+    expect(ok.headers.get('location')).toBe('/contact?contact=sent&form=ContactForm-1#write-to-us');
+    subscribeNewsletter.mockRejectedValue(new Error('newsletter down'));
+    const down = await post({ ...VALID, consents: ['newsletter_marketing'] }, { json: true });
+    expect(await down.json()).toEqual({ status: 'sent' });
     warn.mockRestore();
   });
 

@@ -1,6 +1,6 @@
 # Research: Newsletter Signup with Multiple Consents
 
-**Feature**: `specs/194-newsletter-consents/` | **Date**: 2026-12-02 | **Spec**: [spec.md](./spec.md)
+**Feature**: `specs/196-newsletter-consents/` | **Date**: 2026-12-02 | **Spec**: [spec.md](./spec.md)
 
 Every decision below is stated as *decision → rationale → alternatives rejected*. The spec's own
 decisions D1–D10 (spec § Assumptions & Decisions) and the two owner rulings of 2026-12-02 (FR-023,
@@ -140,6 +140,8 @@ nobody asked for).
   `filterEntityIdsAvailableInChannel`. `channelId` is a required `string`: callers resolve it first.
 - `render(definitions, requestedLanguage)` — per definition, the text in `requestedLanguage` when it
   has one, else the text in the **platform default language** (`languageReadPort.getDefault()`),
+  else `en-US` when held (a default language the definition has no text in — e.g. one the seed does
+  not ship — as the catalog's localisation fallback does), and only then the first language held;
   and the language actually used. The public read and the snapshot both call this, so the stored
   text is the shown text (edge case "Language switch / missing translation").
 - `resolveSubmission({ channelId, language, codes, enforce })` → `{ missing: string[]; grants }` —
@@ -151,8 +153,11 @@ Resolution happens in the service **before** the Command runs (the #1381 pattern
 A non-empty `missing` with `enforce` throws `422 NEWSLETTER_CONSENT_REQUIRED` before any write, so
 there is no subscriber, record, e-mail, event or audit entry (FR-008).
 
-**Channel resolution per path** (FR-003): public subscribe — `body.channelCode` (required today,
-already refused `400` when unknown); self-subscribe — the request's resolved channel
+**Channel resolution per path** (FR-003): public subscribe — the request's resolved channel
+(`getResolvedChannel()`), the same one the public definitions read answers for, so a headless client
+cannot be shown one set and checked against another (Principle XII; review of PR #2164).
+`body.channelCode` (required today, already refused `400` when unknown) still attributes the
+subscriber and is not read for the applicable set; self-subscribe — the request's resolved channel
 (`getResolvedChannel()`, which is the explicit header else the system default); admin create —
 `body.salesChannelId ?? system default`; public definitions read — the request's resolved channel.
 
@@ -170,6 +175,7 @@ default (the spec says platform default).
 | Path | `source` recorded |
 | --- | --- |
 | public subscribe, `body.source` ∈ {`cms-block`, `storefront`, `registration`} | that value |
+| public subscribe, `body.source === 'cms-contact-form'` (the contact form's own subscriber source) | `cms-block` |
 | public subscribe, anything else or absent | `storefront` |
 | self-subscribe | `account` |
 | admin create, `body.source === 'admin'` | `admin` |
