@@ -359,6 +359,9 @@ which Organization an account belongs to. Each call runs the Command
   the account into another Organization. Without a role it gets that Organization's *Member*.
   A role of another Organization answers `404`. Moving the last active Administrator out of a
   company answers `409 ORG_OWNER_DEPLETION`. A personal source Organization is never refused.
+  Moving the account into another customer's personal Organization answers
+  `422 ORGANIZATION_PERSONAL`, token `assign_member`, whatever the `source`; the owner can
+  always be moved back into their own.
   A move to where the account already is changes nothing, writes no entry and emits no event.
 - `detachToPersonal({ customerAccountId, source })` moves the account back into its own personal
   Organization, and provisions that Organization when it does not exist.

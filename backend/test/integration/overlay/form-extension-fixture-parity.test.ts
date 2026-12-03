@@ -52,12 +52,10 @@ import {
  *  - `organization.orderConfirmationEmails` — `requiredWhen` the Organization is
  *    VAT-exempt (`required`), held when an edit clears the list.
  *
- * **What is not here.** The task names one rule on `product.update` and one on
- * `product.scoped_values.save`. No product field invites a server-enforced kind
- * until WP-P2 / WP-P3 widen `name`, `description`, `urlKey` and `status`
- * (D-300.35; `product-form.ts`'s `FIELD_ACCEPTS`), and composition refuses a
- * `validation` override on any of them today (`override-not-accepted`), so the
- * fixture cannot declare one. Those two parity cases land with the widening.
+ * **What is not here.** The task's rule on `product.update` and on
+ * `product.scoped_values.save` — the fixture's `product.name` cap — is held in
+ * `form-extension-fixture-product-parity.test.ts`, whose paths are the
+ * product's own.
  */
 
 const LONG_NAME = `Hurtownia Materiałów Budowlanych i Wykończeniowych ${'Ż'.repeat(FORM_EXTENSION_FIXTURE_NAME_MAX)}`;

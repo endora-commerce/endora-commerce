@@ -17,9 +17,17 @@ import { fieldProjectionStepFor } from './field-projection.js';
 import { computeFormExtensions } from './form-extensions.js';
 import { fieldRuleCheckFor } from './field-rule-check.js';
 import { formatValidator } from './formats.js';
-import { operatorLayoutDetail, operatorLayoutForms, operatorLayoutRekeys, validateOperatorLayout, type FormLayoutRekey } from './operator-layout.js';
+import { familyOf } from './layout-rows.js';
+import {
+  operatorLayoutDetail,
+  operatorLayoutForms,
+  operatorLayoutRekeys,
+  validateOperatorLayout,
+  type FormLayoutRekey,
+  type LiveFamilyMembers,
+} from './operator-layout.js';
 import { ambientPermissionChecker } from './permissions.js';
-import { sealForms, type FormSealInput, type SealedForms } from './seal.js';
+import { sealForms, type FormSealInput, type SealedForms, type SlotWritePermissionRegistration } from './seal.js';
 import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
 
 /**
@@ -68,6 +76,7 @@ const EMPTY_SEALED: SealedForms = {
   fieldSets: new Map(),
   forms: [],
   writersByAction: new Map(),
+  slotWritePermissions: new Map(),
   projectionsByAction: new Map(),
   controls: new Map(),
   formats: new Map(),
@@ -78,7 +87,7 @@ const EMPTY_SEALED: SealedForms = {
 /** One empty operator layer, so a composition without one keeps its memo. */
 const NO_ROWS: readonly FormLayoutOverrideRow[] = Object.freeze([]);
 
-export type { FormLayoutRekey } from './operator-layout.js';
+export type { FormLayoutRekey, LiveFamilyMembers } from './operator-layout.js';
 
 /**
  * What the owner of the operator layer (`custom_fields`) asks of the form
@@ -93,8 +102,23 @@ export interface FormLayoutRegistry {
   validateLayout(formId: string, fields: readonly FormLayoutFieldInput[]): FormLayoutOverrideInvalidDetail[];
   /** `GET /api/v1/admin/custom-fields/forms`. */
   layoutForms(rows: readonly FormLayoutOverrideRow[]): FormLayoutListResponse;
-  /** `GET /api/v1/admin/custom-fields/forms/:formId`; `undefined` for an undeclared form. */
-  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[]): FormLayoutDetail | undefined;
+  /**
+   * `GET /api/v1/admin/custom-fields/forms/:formId`; `undefined` for an
+   * undeclared form. With `live` — {@link liveFamilyMembers}' answer — a row on
+   * a family member is also judged against the members that exist (D-300.86).
+   */
+  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[], live?: LiveFamilyMembers): FormLayoutDetail | undefined;
+  /**
+   * `specs/193-admin-form-extensions/` D-300.86: the live members of each
+   * family of `formId` that has a row in `rows`, from the sources the field
+   * set's owner registered (`FieldSetRegistration.familyMembers`), each asked
+   * once per call, with no cache. `undefined` when the form is undeclared or
+   * absent (no source of an absent owner is asked), has no member row, or no
+   * source answered. A source that throws is logged and left out: the notice
+   * it feeds is presentation. Optional, so a registry written before it still
+   * satisfies this interface; the detail is then judged as before.
+   */
+  liveFamilyMembers?(formId: string, rows: readonly FormLayoutOverrideRow[]): Promise<LiveFamilyMembers | undefined>;
   /** The rows on a live deprecated alias (FR-099). */
   layoutRekeys(rows: readonly FormLayoutOverrideRow[]): FormLayoutRekey[];
   /** The operator layer changed: this process's next effective-forms read recomputes. */
@@ -105,12 +129,14 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
   readonly #options: FormRegistryOptions;
   readonly #writers: { moduleId: string; registration: FieldSetRegistration }[] = [];
   readonly #formats: ({ moduleId: string } & FieldFormatRegistration)[] = [];
+  readonly #slotWritePermissions: SlotWritePermissionRegistration[] = [];
   #sealed: SealedForms | undefined;
   #checks = new Map<string, FieldRuleCheck>();
   #projections = new Map<string, FieldProjectionStep>();
   #validateFormat: (format: string, value: string) => boolean = formatValidator(new Map());
   #generation = 0;
   #memo: { key: string; rows: readonly FormLayoutOverrideRow[]; value: EffectiveForms } | undefined;
+  #memberSources: ReadonlyMap<string, Readonly<Record<string, () => Promise<readonly string[]>>>> = new Map();
 
   constructor(options: FormRegistryOptions = {}) {
     this.#options = options;
@@ -139,22 +165,40 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
   }
 
   /**
+   * Called by `ctx.commandHooks` for every `fieldSlotHook` entry (issue #2099,
+   * D-300.91): the codes the hook enforces — `{}` when it names none — judged
+   * at the seal and served as the effective forms' `slotPermissions`.
+   */
+  registerSlotWritePermissions(moduleId: string, actions: readonly string[], writePermissions: Readonly<Record<string, string>>): void {
+    this.#refuseSealed(moduleId, 'a slot write permission');
+    this.#slotWritePermissions.push({ moduleId, actions: [...actions], writePermissions: { ...writePermissions } });
+  }
+
+  /**
    * Judge every declaration and registration against the composition, once.
    * Throws the first refusal; answers the warnings (deprecated targets), which
    * the composer logs.
    */
-  seal(input: Omit<FormSealInput, 'writers' | 'formats'>): readonly FormCompositionWarning[] {
+  seal(input: Omit<FormSealInput, 'writers' | 'formats' | 'slotWritePermissions'>): readonly FormCompositionWarning[] {
     if (this.#sealed !== undefined) throw new Error('[forms] the form registry is already sealed.');
     const sealed = sealForms({
       ...input,
+      slotWritePermissions: this.#slotWritePermissions,
       writers: this.#writers.map(({ moduleId, registration }) => ({
         moduleId,
         set: registration.set,
         writers: registration.writers,
         ...(registration.erasures === undefined ? {} : { erasures: registration.erasures }),
+        ...(registration.familyMembers === undefined ? {} : { familyMembers: registration.familyMembers }),
       })),
       formats: this.#formats,
     });
+    // D-300.86: the owners' sources of each family's live members, kept for the operator detail.
+    const memberSources = new Map<string, Readonly<Record<string, () => Promise<readonly string[]>>>>();
+    for (const { registration } of this.#writers) {
+      if (registration.familyMembers !== undefined) memberSources.set(registration.set.id, registration.familyMembers);
+    }
+    this.#memberSources = memberSources;
     this.#validateFormat = formatValidator(sealed.formats);
     const deps = {
       isPresent: this.#options.isPresent ?? ((): boolean => true),
@@ -211,8 +255,34 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
     return operatorLayoutForms(this.#sealed ?? EMPTY_SEALED, this.#isPresent, rows);
   }
 
-  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[]): FormLayoutDetail | undefined {
-    return operatorLayoutDetail(this.#sealed ?? EMPTY_SEALED, this.#isPresent, formId, rows);
+  layoutForm(formId: string, rows: readonly FormLayoutOverrideRow[], live?: LiveFamilyMembers): FormLayoutDetail | undefined {
+    return operatorLayoutDetail(this.#sealed ?? EMPTY_SEALED, this.#isPresent, formId, rows, live);
+  }
+
+  async liveFamilyMembers(formId: string, rows: readonly FormLayoutOverrideRow[]): Promise<LiveFamilyMembers | undefined> {
+    const sealed = this.#sealed;
+    const form = sealed?.forms.find((candidate) => candidate.id === formId);
+    if (sealed === undefined || form === undefined) return undefined;
+    const set = sealed.fieldSets.get(form.fieldSet)!;
+    // The owner's off-state wins (`owner-absent`): an absent module's source is never asked.
+    if (!this.#isPresent(set.ownerModuleId) || !this.#isPresent(form.moduleId)) return undefined;
+    const sources = this.#memberSources.get(set.id);
+    if (sources === undefined) return undefined;
+    const families = new Set<string>();
+    for (const row of rows) {
+      if (row.formId !== formId) continue;
+      const family = familyOf(set, form, row.fieldKey);
+      if (family !== null && sources[family] !== undefined) families.add(family);
+    }
+    const live = new Map<string, ReadonlySet<string>>();
+    for (const family of [...families].sort()) {
+      try {
+        live.set(family, new Set(await sources[family]!()));
+      } catch (error) {
+        this.#options.log?.warn({ err: error, formId, family }, '[forms] a family’s live members could not be read; its member rows are judged without them');
+      }
+    }
+    return live.size === 0 ? undefined : live;
   }
 
   layoutRekeys(rows: readonly FormLayoutOverrideRow[]): FormLayoutRekey[] {

@@ -417,9 +417,10 @@ export interface InvoicePdfPort {
    */
   renderInvoice(invoiceId: string): Promise<Uint8Array>;
   /**
-   * A stub one-page PDF carrying the number and the total only.
+   * A stub one-page PDF carrying the number and the total only. No route
+   * serves it since issue #1341; `renderInvoice` takes an issued invoice id.
    *
-   * @deprecated No route serves it since issue #1341; use `renderInvoice`.
+   * @deprecated since 0.114.0; use {@link InvoicePdfPort.renderInvoice} instead.
    */
   renderMinimal(params: { invoiceNumber: string; total: string; currency: string }): Uint8Array;
   renderBulk(invoices: readonly InvoicePdfLine[]): Uint8Array;

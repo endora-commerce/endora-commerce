@@ -1192,7 +1192,9 @@ export const ESTATE: readonly EstateEntry[] = [
       'it licensed — are asked of a member **of this publication set**, which a package ' +
       'outside a workspace does not belong to and cannot be given one of: there is no ' +
       '`ignore` list to be exempted by, no scope to agree with, and no configuration deciding ' +
-      'whether changesets can see it at all.',
+      'whether changesets can see it at all. Its contract-surface comparison (`--since`, ' +
+      'specs/186-aggregate-ports/) is measured against this repository’s own `v*` release ' +
+      'tags, which an instance does not have.',
     subjectDeclaration: null,
     readsArtefact: false,
     tier: 'C',

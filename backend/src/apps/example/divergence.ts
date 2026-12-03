@@ -152,8 +152,9 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'transaction, so a registration that rolls back leaves none, and delivery restores the new ' +
       "Organization's context and the registration's request id. It acts only on a marked name.",
     // `form_extension_fixture` — `specs/193-admin-form-extensions/` WP-G (T075):
-    // a slot, four overrides and the replacement pattern on the organization
-    // forms. It ships off; each entry says what it changes while switched on.
+    // a slot, overrides and the replacement pattern on the organization forms,
+    // and one rule on the product field set (T072). It ships off; each entry
+    // says what it changes while switched on.
     'command-hook:form_extension_fixture:organization.create#organization-profile-organization-create':
       'Core creates an Organization in one audited Command. When the create hands this fixture a slice ' +
       'of its own — the ERP customer number its slot field adds after the tax ID — it validates the ' +
@@ -191,6 +192,12 @@ export const divergence: DeploymentDivergenceDeclaration = {
       'Core shows the fulfilment strategy on the Organization page. This deployment hides it there, ' +
       'presentation only, because its dispatch policy takes the field’s place and projects onto it ' +
       '(the field replacement pattern); the API still writes the field.',
+    // `specs/193-admin-form-extensions/` T072 — the product half of the 4-path parity.
+    'form-override:form_extension_fixture:product.name':
+      'Core accepts a product name of up to 255 characters, at Global and in every channel and ' +
+      'language. The ERP this deployment exports to holds 120, so every write of a product name — ' +
+      'the product editor, the admin API, the integration port, the products import, a duplicate and ' +
+      'a copy to other channels — is refused above 120, at every scope, rather than cut on export.',
     // `ledger_vendor_fixture` — D-256's wave-4 prologue. Twelve entries, and the
     // count is the point rather than an accident: a ledger vendor is the widest
     // consumer surface `invoice_ledger` and `invoices` publish, and after wave 4

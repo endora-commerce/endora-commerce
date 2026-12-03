@@ -1,11 +1,13 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import type { AdminProductContentList } from '@endora-commerce/contracts';
-import { apiClient } from '@endora-commerce/admin-kit/lib';
-import { MultiSelect } from '@endora-commerce/admin-kit/ui';
+import { apiClient, effectiveTextOf } from '@endora-commerce/admin-kit/lib';
+import { EditorSection, MultiSelect } from '@endora-commerce/admin-kit/ui';
 import { ScopedFieldGrid, adminLanguageToLocale, offerContentLanguages, useChannelLanguages, type ScopedFieldControlProps } from '@endora-commerce/admin-kit/components';
-import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
+import { useProductContentForm } from './editor/content-form.js';
 import { EditorField, useProductEditor } from './editor/editor-context.js';
+import { attributeMemberKey } from '../lib/product-form-members.js';
 import { ProductContentCard, type ProductContentCardBlocker } from './ProductContentCard.js';
 import { pickAttributeLabel as pickLabel } from '../lib/variant-axes.js';
 import { BooleanControl, NumberControl, SelectControl, TextControl, type SelectOption } from './editor/scoped-controls.js';
@@ -27,7 +29,23 @@ import { BooleanControl, NumberControl, SelectControl, TextControl, type SelectO
  * language, a summary and **Edit content**, which opens the product content screen. The cards come
  * from the content summaries (`GET …/content`, research R-3), read once per saved attribute set,
  * and are the same at every scope: a document is per language, and its own screen edits every one.
+ *
+ * `specs/193-admin-form-extensions/` WP-P7a (FR-123; D-300.83 to D-300.89;
+ * `contracts/product-editor-adoption.md` §3.1) — the grid is the renderer of the declared form
+ * `product.edit`'s attribute family `attributeValues.*`, kept in this file so that its
+ * `product.editor.field.after` mount stays here (P-2). The family's own label and help, when an
+ * override sets either, are a heading and a description above the grid, and are not copied to the
+ * members (D-300.89). Each member takes its `forms[].members` entry's label and help, resolved in
+ * the reader's language, and is ordered by `declaredFamilyMembers` (D-300.85) — the editor's
+ * declared form holds both (`attributeMembers`). A member takes no read-only override (D-300.38).
  */
+
+export interface ProductAttributesTabProps {
+  /** The family's effective label: the grid's heading (D-300.89). */
+  readonly labelOverride?: string | undefined;
+  /** The family's effective help: the grid's one-line description. */
+  readonly helpOverride?: string | undefined;
+}
 
 interface SetAttribute {
   id: string;
@@ -65,10 +83,12 @@ function asText(value: unknown): string | null {
   return null;
 }
 
-export function ProductAttributesTab(): ReactNode {
+export function ProductAttributesTab({ labelOverride, helpOverride }: ProductAttributesTabProps = {}): ReactNode {
   const t = useTranslation('catalog');
+  const { t: translate, language } = useTranslationContext();
   const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
   const ctx = useProductEditor();
+  const { attributeMembers } = useProductContentForm().declared;
   const data = ctx.state.data;
   const setId = data?.product.attributeSetId ?? '';
   const [options, setOptions] = useState<Record<string, SelectOption[]>>({});
@@ -149,12 +169,21 @@ export function ProductAttributesTab(): ReactNode {
     return <p className="text-sm text-muted-foreground">{t('productEditor.attributes.empty')}</p>;
   }
   const blocker = contentCardBlocker({ savedSetId: setId, stagedSetId, editors: contentEditors.length });
+  // D-300.85: the set's order, after the served member positions; a member the order does not
+  // name (a read newer than the order) keeps its set place after the ordered ones.
+  const position = new Map(attributeMembers.keys.map((key, index) => [key, index]));
+  const attributes = [...data.attributes].sort(
+    (a, b) => (position.get(attributeMemberKey(a.key)) ?? Number.MAX_SAFE_INTEGER) - (position.get(attributeMemberKey(b.key)) ?? Number.MAX_SAFE_INTEGER),
+  );
 
-  return (
+  const grid = (
     <div className="flex flex-col gap-4">
       <ScopedFieldGrid>
-        {data.attributes.map((attr) => {
-          const label = pickLabel(attr.label, attr.key, adminLanguage);
+        {attributes.map((attr) => {
+          const entry = attributeMembers.entries.get(attributeMemberKey(attr.key));
+          const ownLabel = pickLabel(attr.label, attr.key, adminLanguage);
+          const memberLabel = effectiveTextOf(entry?.label, translate, language);
+          const label = memberLabel ?? ownLabel;
           const opts = options[attr.key] ?? [];
           const render = (p: ScopedFieldControlProps<unknown>): ReactNode => {
             switch (attr.valueType) {
@@ -210,7 +239,9 @@ export function ProductAttributesTab(): ReactNode {
               <EditorField<unknown>
                 key={attr.key}
                 fieldPath={`attribute:${attr.key}`}
-                label={label}
+                label={ownLabel}
+                labelOverride={memberLabel}
+                helpOverride={effectiveTextOf(entry?.help, translate, language)}
                 textField={attr.valueType === 'string'}
                 emptyMeaning={t('productEditor.emptyMeaning.noValue')}
                 note={
@@ -233,6 +264,13 @@ export function ProductAttributesTab(): ReactNode {
         ) : null}
       </ScopedFieldGrid>
     </div>
+  );
+  // D-300.89: with neither the family's label nor its help set, nothing is added (FR-125).
+  if (labelOverride === undefined && helpOverride === undefined) return grid;
+  return (
+    <EditorSection title={labelOverride ?? t('productEditor.tab.attributes')} description={helpOverride} divider={false}>
+      {grid}
+    </EditorSection>
   );
 }
 

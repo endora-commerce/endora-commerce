@@ -56,8 +56,8 @@
  *    reads overlays with the instance's reader.
  *
  * Usage: `tsx scripts/check-admin-forms.ts [--list]`
- * Exit 0 = no refusal (warnings — `ambiguous-slot-order`, `deprecated-anchor` —
- * are printed and fail nothing); exit 1 = at least one refusal or unreadable
+ * Exit 0 = no refusal (warnings — `ambiguous-slot-order`, `deprecated-anchor`,
+ * `deprecated-slot-permission` — are printed and fail nothing); exit 1 = at least one refusal or unreadable
  * declaration; exit 2 = the run could not see the population it judges — see
  * {@link vacuousAdminFormsReason}.
  */

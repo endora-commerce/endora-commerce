@@ -32,6 +32,7 @@ import type { PolicyEvaluator, PolicyParticipantEntry, PolicyPointOptions } from
 import type { CommandMiddlewareEntry } from '../commands/middleware/types.js';
 import type { EntityExtensionLoaderEntry } from './entity-extensions/loaders.js';
 import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry.js';
+import { slotWritePermissionsOf } from './forms/field-slot-hook.js';
 import type { FormRegistry } from './forms/registry.js';
 import type { FieldFormatRegistration, FieldSetRegistration } from './forms/types.js';
 import {
@@ -1451,6 +1452,17 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
             }) as CommandHookEntry,
         ),
       );
+      // Issue #2099 (D-300.91): a `fieldSlotHook`'s `writePermissions`, which
+      // the rebuild above drops, go to the form registry — judged at the seal,
+      // served to the admin as `slotPermissions`. A slot hook naming none is
+      // forwarded too, as `{}`, so the seal sees every action a key's module
+      // covers. Without a form registry no form is served, so there is nothing to tell.
+      for (const entry of entries as readonly CommandHookEntry[]) {
+        const writePermissions = slotWritePermissionsOf(entry);
+        if (writePermissions !== undefined && formRegistry) {
+          formRegistry.registerSlotWritePermissions(module.id, [entry.on.action], writePermissions);
+        }
+      }
     },
 
     merge: {
