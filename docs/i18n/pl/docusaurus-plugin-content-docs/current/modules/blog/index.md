@@ -121,6 +121,14 @@ Kategorie mają tylko flagę `enabled` (bez szkicu i publikacji). Tworzona przy 
 `Default` jest chroniona przez system — administratorzy mogą zmienić jej nazwę, metadane albo
 odłączyć ją od kanałów, ale nie mogą jej usunąć.
 
+Przy starcie kategoria `Default` jest tworzona pod stałym, z góry znanym identyfikatorem, dzięki
+czemu API i worker uruchomione razem na nowej bazie tworzą jeden wiersz, a nie dwa. Instalacja,
+której kategoria `Default` powstała przed wprowadzeniem tego identyfikatora, zachowuje swój wiersz.
+
+- `DEFAULT_BLOG_CATEGORY_ID` = `00000000-0000-4000-8000-0000000b1016`
+
+Moduł bloga eksportuje ją jako `DEFAULT_BLOG_CATEGORY_ID`.
+
 ## Ochrona odwołań
 
 Operacje usuwające dane blokuje pięć zabezpieczeń:

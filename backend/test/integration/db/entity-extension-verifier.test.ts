@@ -168,6 +168,15 @@ describe('an undeclared side table (US3, T029)', () => {
     expect(error.message).toContain(`extends: [{ entity: 'orders.Order', table: '${ORDER_NOTES}' }]`);
     await rolledBack();
   });
+
+  it('U1 with no policy injected: the 0.114.0 default refuses it and rolls back (FR-031, T060)', async () => {
+    const error = await migrateRefusal(contextWith({ without: [ORDER_NOTES] }));
+    expect(error.findings).toEqual([
+      expect.objectContaining({ rule: 'undeclared-entity-extension', moduleId: 'acme_links', table: ORDER_NOTES }),
+    ]);
+    expect(error.message).not.toContain('from the next release');
+    await rolledBack();
+  });
 });
 
 describe('migrate up commits a correct declaration (US1, T017)', () => {

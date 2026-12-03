@@ -46,6 +46,7 @@ import {
   evaluateA18,
   evaluateA19,
   evaluateA20,
+  evaluateA21,
   evaluateA16,
   evaluateA17,
   type ActorScopeObservation,
@@ -1934,6 +1935,68 @@ describe('A20 — the admin is built for one deployment, and holds that deployme
     expect(evaluateA20(observation({ failure: 'the created tree holds no `admin/` member' })).state).toBe(
       'unmeasured',
     );
+  });
+});
+
+/**
+ * `specs/190-overlay-full-modules/contracts/overlay-cli.md` §5 (issue #1944; T103 left it
+ * unmeasured): scaffold with `endora new module --entities` in a created instance, build, `setup`,
+ * call the route. Unlike A19 the module is the CLI's output and not this harness' fixture, so a
+ * scaffold that does not build is the criterion's subject failing, not a run that could not measure.
+ */
+describe('A21 — a module `endora new module --entities` scaffolds builds, migrates and answers', () => {
+  type Observation = Parameters<typeof evaluateA21>[0];
+  const ok = { code: 0, output: '' };
+  const MIGRATION = 'Migration20261203T120000InstanceAcceptanceScaffoldInit';
+  const observation = (overrides: Partial<Observation> = {}): Observation => ({
+    moduleId: 'instance_acceptance_scaffold',
+    route: '/api/v1/instance-acceptance-scaffold',
+    scaffolded: ok,
+    migrationName: MIGRATION,
+    built: ok,
+    migrated: ok,
+    applied: [MIGRATION],
+    probe: { status: 200, body: { data: { module: 'instance_acceptance_scaffold' } } },
+    ...overrides,
+  });
+
+  it('passes when the scaffold builds, `setup` applies its migration and its route answers', () => {
+    const result = evaluateA21(observation());
+    expect(result).toMatchObject({ id: 'A21', state: 'pass' });
+    expect(result.detail).toContain(MIGRATION);
+    expect(result.detail).toContain('/api/v1/instance-acceptance-scaffold');
+  });
+
+  it('fails when the scaffold refused, or emitted no migration', () => {
+    const refused = evaluateA21(observation({ scaffolded: { code: 1, output: 'depends on "settings"' } }));
+    expect(refused.state).toBe('fail');
+    expect(refused.detail).toContain('depends on "settings"');
+    expect(evaluateA21(observation({ scaffolded: null })).state).toBe('fail');
+    expect(evaluateA21(observation({ migrationName: null })).state).toBe('fail');
+  });
+
+  it('fails when what it scaffolded does not build — the scaffold is the subject here', () => {
+    const result = evaluateA21(observation({ built: { code: 2, output: 'error TS1294' } }));
+    expect(result.state).toBe('fail');
+    expect(result.detail).toContain('TS1294');
+  });
+
+  it('fails when `setup` exits non-zero, or did not apply the scaffolded migration', () => {
+    expect(evaluateA21(observation({ migrated: { code: 1, output: 'refused' } })).state).toBe('fail');
+    expect(evaluateA21(observation({ applied: [] })).state).toBe('fail');
+    expect(evaluateA21(observation({ applied: null })).state).toBe('fail');
+  });
+
+  it('fails when the route does not answer with the module', () => {
+    expect(evaluateA21(observation({ probe: { status: 503, body: {} } })).state).toBe('fail');
+    expect(evaluateA21(observation({ probe: { status: 200, body: { data: { module: 'other' } } } })).state).toBe(
+      'fail',
+    );
+  });
+
+  it('is unmeasured when nothing answered, or there was nowhere to scaffold', () => {
+    expect(evaluateA21(observation({ probe: null })).state).toBe('unmeasured');
+    expect(evaluateA21(observation({ failure: 'no deployment' })).state).toBe('unmeasured');
   });
 });
 

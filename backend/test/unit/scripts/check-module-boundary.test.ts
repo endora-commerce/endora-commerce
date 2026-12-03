@@ -1919,7 +1919,12 @@ describe('checkModuleBoundary — an edge between two overlay modules is the ove
   const CONSUMER = 'apps/acme/modules/acme_reports';
   const CONSUMER_FILE = `${CONSUMER}/backend.ts`;
 
-  function check(source: string, declared: readonly string[], shards: LedgerShard[] = []) {
+  function check(
+    source: string,
+    declared: readonly string[],
+    shards: LedgerShard[] = [],
+    written: (list: string) => string = (list) => list,
+  ) {
     return checkModuleBoundary(
       {
         sources: new Map([
@@ -1928,7 +1933,7 @@ describe('checkModuleBoundary — an edge between two overlay modules is the ove
           [`${OWNER}/services/points.ts`, 'export const points = 1;'],
           [
             `${CONSUMER}/manifest.ts`,
-            `export const manifest = defineModuleManifest({ id: 'acme_reports', dependencies: [${declared.map((d) => `'${d}'`).join(', ')}] });`,
+            `export const manifest = defineModuleManifest({ id: 'acme_reports', dependencies: ${written(`[${declared.map((d) => `'${d}'`).join(', ')}]`)} });`,
           ],
           [CONSUMER_FILE, source],
         ]),
@@ -1941,6 +1946,21 @@ describe('checkModuleBoundary — an edge between two overlay modules is the ove
     const result = check("import type { LoyaltyReadPort } from '../acme_loyalty/ports.js';", [
       'acme_loyalty',
     ]);
+    expect(result.total).toBe(0);
+    expect(result.violations).toEqual([]);
+  });
+
+  // Issue #1953: `as const` / `satisfies` on the list is still the literal.
+  it.each([
+    ['`as const`', (list: string) => `${list} as const`],
+    ['`satisfies`', (list: string) => `${list} satisfies readonly string[]`],
+  ])('the sanctioned import is no reach when `dependencies` is written with %s', (_form, written) => {
+    const result = check(
+      "import type { LoyaltyReadPort } from '../acme_loyalty/ports.js';",
+      ['acme_loyalty'],
+      [],
+      written,
+    );
     expect(result.total).toBe(0);
     expect(result.violations).toEqual([]);
   });

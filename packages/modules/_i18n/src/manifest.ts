@@ -278,6 +278,11 @@ export const manifest = defineModuleManifest({
     // noun is an ordered configuration list, and `crm` and `tasks` each own
     // one — two claimants, so neither may own the code.
     { code: 'ORDER_STALE' },
+    // T3 by D-122 (1) — `specs/195-page-builder-styling-gaps/` research R-05. A
+    // block's custom CSS refused on save (422). The noun is page-builder
+    // content, and `cms`, `blog` and `catalog` each store one — three
+    // claimants, so none of them may own the code.
+    { code: 'PAGE_BUILDER_BLOCK_CSS_INVALID' },
   ],
 });
 

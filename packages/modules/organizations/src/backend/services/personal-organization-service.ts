@@ -455,6 +455,29 @@ export class PersonalOrganizationService {
     );
   }
 
+  /**
+   * Issue #2147 — whether `organizationId` is the personal organization that
+   * records `customerAccountId` as its owner (`personalAccountId`). A legacy
+   * personal organization with no link has no owner, so it answers `false`
+   * even for its only member: {@link assertMembershipAllowed} lets that
+   * member in, but letting in is not owning.
+   *
+   * Published as `PersonalOrganizationPort.isOwnPersonalOrganization`; the
+   * membership move (`customer_accounts`) asks it before it gives the
+   * owner's *Administrator* by default. Reads only.
+   */
+  async isOwnPersonalOrganization(
+    organizationId: string,
+    customerAccountId: string,
+    em = this.emFactory(),
+  ): Promise<boolean> {
+    if (!isUuidShape(organizationId)) return false;
+    const org = await em.findOne(Organization, { id: organizationId });
+    if (!org?.isPersonal) return false;
+    const owner = org.personalAccountId ?? null;
+    return owner !== null && owner === customerAccountId;
+  }
+
   #accounts(): PersonalOrganizationAccountPorts {
     return this.accounts;
   }

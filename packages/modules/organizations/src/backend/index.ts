@@ -1253,6 +1253,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #1407 — a personal organization takes no other customer.
             assertMembershipAllowed: (organizationId, customerAccountId) =>
               service.assertMembershipAllowed(organizationId, customerAccountId),
+            // Issue #2147 — only the recorded owner gets the Administrator default.
+            isOwnPersonalOrganization: (organizationId, customerAccountId) =>
+              service.isOwnPersonalOrganization(organizationId, customerAccountId),
           };
         },
       )

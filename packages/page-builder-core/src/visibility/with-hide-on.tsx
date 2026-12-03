@@ -1,5 +1,7 @@
 import type { ComponentConfig, Fields } from '@puckeditor/core';
 import { createContext, useContext, type CSSProperties, type ReactNode } from 'react';
+import { BLOCK_CSS_ATTRIBUTE, scopeBlockCss } from '../block-css/scope.js';
+import { createCustomCssField } from '../fields/custom-css-field.js';
 import { createHideOnField } from '../fields/hide-on-field.js';
 import { withSharedFieldLabel } from '../fields/shared-field-label.js';
 import { RESPONSIVE_HIDE_ON_CLASS, hideOnDataAttrs } from '../render/responsive-styles.js';
@@ -7,6 +9,8 @@ import type { HideOnProps } from '../types/hide-on.js';
 import { PB_RESPONSIVE_METADATA, isResponsiveProp, type ResponsiveProp } from '../types/responsive.js';
 
 const HIDE_ON_FIELD = createHideOnField();
+/** Stable field instance — must not be recreated (breaks input focus). */
+const CUSTOM_CSS_FIELD = createCustomCssField();
 
 /**
  * A block's place per breakpoint inside a container that lays its blocks out
@@ -156,13 +160,18 @@ function HideOnBlock<Props extends HideOnProps>({
   const isEditing = props.puck?.isEditing === true;
   // T156: the block's place per breakpoint in a flex or grid parent; unset, today's wrapper.
   const order = stackOrderAttributes(props.stackOrder);
+  // Feature 195 (R-02): the block's custom CSS, scoped to this wrapper by the hash
+  // of its text. Nothing is written when it is unset or fails the render check.
+  const css = scopeBlockCss(props.customCss);
   return (
     <div
       className={RESPONSIVE_HIDE_ON_CLASS}
       {...hideOnDataAttrs(props.hideOn)}
       data-pb-editing={isEditing ? '1' : '0'}
       {...(order ?? {})}
+      {...(css ? { [BLOCK_CSS_ATTRIBUTE]: css.hash } : {})}
     >
+      {css ? <style>{css.css}</style> : null}
       <SectionContext.Provider value={{ depth, topLevel: depth === 0 }}>
         <BlockDepthContext.Provider value={depth + 1}>
           {render ? <BlockBody render={render} props={props} /> : null}
@@ -186,14 +195,16 @@ export function withHideOn<Props extends HideOnProps>(
   config: ComponentConfig<{ props: Props }>,
 ): ComponentConfig<{ props: Props }> {
   const originalRender = config.render;
-  const { hideOn: _hideOnField, ...restFields } = config.fields ?? {};
-  const restFieldsWithHideOn = { hideOn: HIDE_ON_FIELD, ...restFields } as unknown as Fields;
+  const { hideOn: _hideOnField, customCss: _customCssField, ...restFields } = config.fields ?? {};
+  const restFieldsWithHideOn = { hideOn: HIDE_ON_FIELD, ...restFields, customCss: CUSTOM_CSS_FIELD } as unknown as Fields;
 
   return {
     ...config,
     fields: {
       hideOn: HIDE_ON_FIELD,
       ...restFields,
+      // Feature 195: every block's custom CSS, last (the Advanced tab).
+      customCss: CUSTOM_CSS_FIELD,
     } as ComponentConfig<{ props: Props }>['fields'],
     defaultProps: {
       ...(config.defaultProps ?? {}),
@@ -203,11 +214,12 @@ export function withHideOn<Props extends HideOnProps>(
       const parentType = (params as { parent?: { type?: unknown } | null } | undefined)?.parent?.type;
       const ordered = typeof parentType === 'string' && BLOCK_ORDER_PARENTS.includes(parentType);
       const finish = (fields: Fields): Fields => {
-        const { stackOrder: _stackOrder, ...rest } = fields as Fields & { stackOrder?: unknown };
+        const { stackOrder: _stackOrder, customCss: _customCss, ...rest } = fields as Fields & { stackOrder?: unknown; customCss?: unknown };
         // R17 (T198): a block whose own `resolveFields` returns a constant set
         // (built without `params.fields`) would drop "Hide on"; it comes back first.
         const withHide = 'hideOn' in rest ? rest : { hideOn: HIDE_ON_FIELD, ...rest };
-        return (ordered ? { ...withHide, stackOrder: STACK_ORDER_FIELD } : withHide) as Fields;
+        // Feature 195: the custom CSS always comes back, last.
+        return { ...withHide, ...(ordered ? { stackOrder: STACK_ORDER_FIELD } : {}), customCss: CUSTOM_CSS_FIELD } as Fields;
       };
       return own instanceof Promise ? own.then((fields) => finish(fields as Fields)) : finish(own as Fields);
     },

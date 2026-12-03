@@ -111,7 +111,7 @@ import {
   renderInstanceOverlayAdmin,
   type DeploymentPaletteCoverage,
 } from './overlay-admin.js';
-import { resolveDeployment } from '../new-module/overlay.js';
+import { declaredDeployment, directoriesUnder, resolveDeployment } from '../new-module/overlay.js';
 import { ScaffoldInputError } from '../new-module/spec.js';
 import {
   renderInstanceDivergence,
@@ -201,6 +201,9 @@ export interface GenerateResult {
    * same holds for a documentation site, and the member is legitimately absent
    * — `endora new instance` omits either one when the packages it is mounted on
    * do not resolve.
+   *
+   * It names one part of an artefact as well: the overlay entities the test entity
+   * index leaves out when no deployment is selected (issue #1944).
    */
   readonly omitted: readonly string[];
   /** What the documentation copy step did, or `null` when there is no site. */
@@ -299,6 +302,41 @@ function selectedDeploymentOf(root: string): string | null {
     if (error instanceof ScaffoldInputError) return null;
     throw error;
   }
+}
+
+/**
+ * The `omitted` line for the overlay entities a run with no selected deployment
+ * leaves out of the test entity index, or `null` when it leaves out none (issue
+ * #1944).
+ *
+ * Every deployment on disk is unselected then, and each one holding an overlay
+ * module that owns a table is named with those modules: they are what a test
+ * importing the index will not find. A deployment none of whose modules owns a
+ * table loses nothing and is not named. The run still renders the index — refusing
+ * would break the one-command flow of an instance that uses no overlay — so this is
+ * a notice, not a finding.
+ */
+function skippedOverlayEntitiesNotice(root: string, indexPath: string): string | null {
+  const skipped = directoriesUnder(join(root, 'apps'))
+    .map((deployment) => ({
+      deployment,
+      modules: collectOverlayEntityIndexEntries(root, deployment, indexPath).map((entry) => entry.moduleId),
+    }))
+    .filter((entry) => entry.modules.length > 0);
+  if (skipped.length === 0) return null;
+  const declared = declaredDeployment(root);
+  const why =
+    declared !== null
+      ? `its .env sets DEPLOYMENT=${declared}, and there is no apps/${declared}/`
+      : `this instance holds ${String(directoriesUnder(join(root, 'apps')).length)} deployments and ` +
+        `its .env sets no DEPLOYMENT`;
+  return (
+    `the overlay entities of ${skipped
+      .map((entry) => `${entry.deployment} (${entry.modules.join(', ')})`)
+      .join(', ')} from the test entity index — ${why}, so no deployment is selected and the ` +
+    `index names no overlay module. Set DEPLOYMENT=<one of them> in .env, and the index names ` +
+    `that deployment's overlay entities`
+  );
 }
 
 /**
@@ -459,12 +497,17 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
   // T104, FR-058): one of them may own a table since D-297. *Selected* is what
   // `endora new module` means by it — `.env`'s `DEPLOYMENT`, else the one
   // directory under `apps/` — and with no answer the index names no overlay,
-  // which is the instance composing none.
+  // which is the instance composing none. What that leaves out is named as an
+  // omission rather than skipped in silence (issue #1944).
   const deployment = selectedDeploymentOf(root);
   const overlayEntries =
     deployment === null
       ? []
       : collectOverlayEntityIndexEntries(root, deployment, entityIndexOutputPathIn(root));
+  if (deployment === null) {
+    const notice = skippedOverlayEntitiesNotice(root, entityIndexOutputPathIn(root));
+    if (notice !== null) omitted.push(notice);
+  }
   if (scan.packages.length > 0 || overlayEntries.length > 0) {
     const entries = collectEntityIndexEntries(scan.packages, overlayEntries);
     artefacts.push({

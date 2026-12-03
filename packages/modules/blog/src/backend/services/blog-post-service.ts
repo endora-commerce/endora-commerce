@@ -15,9 +15,11 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertPostLanguagesComplete } from './blog-language-completeness.js';
+import { findSystemCategoryId } from './system-category.js';
 import { forgetEntityUrls, redirectFormerSlug } from './blog-url-keys.js';
 import type { BlogAuthors } from './blog-authors.js';
 import { assertLinkableAsset, assertLinkableContentAssets, type LinkableAssetReader } from './linkable-asset.js';
+import { assertContentBlockCss } from './block-css-guard.js';
 import { assertSlugAvailable } from './blog-slug-collision.js';
 import type { BlogCacheService } from './blog-cache.js';
 
@@ -163,6 +165,8 @@ export class BlogPostService {
     if (input.mainImageAssetId) await assertLinkableAsset(this.assets, input.mainImageAssetId);
     // Issue #544 — so does an asset the content embeds.
     if (input.content) await assertLinkableContentAssets(this.assets, input.content, null);
+    // Feature 195 (R-05) — every block's custom CSS parses and loads nothing.
+    if (input.content) assertContentBlockCss(input.content);
     if (input.authorAdminUserId) await this.assertAuthor(input.authorAdminUserId);
 
     return em.transactional(async (tx) => {
@@ -178,17 +182,17 @@ export class BlogPostService {
       // Auto-fill the seeded Default category when none supplied (FR-011).
       let categoryIds = input.categoryIds ?? [];
       if (categoryIds.length === 0) {
-        const defaultRows = (await tx.execute(
-          `select id::text as id from blog_categories where is_system = true and deleted_at is null limit 1`,
-        )) as Array<{ id: string }>;
-        if (defaultRows.length === 0) {
+        // The shared selector (issue #2130): where two system rows exist, the
+        // one the seed keeps, not whatever an unordered `limit 1` returns.
+        const defaultId = await findSystemCategoryId(tx);
+        if (defaultId === null) {
           throw new HttpError(
             500,
             ERROR_CODES.INTERNAL,
             'Seeded Default blog category is missing. Run the boot reconciler.',
           );
         }
-        categoryIds = [defaultRows[0]!.id];
+        categoryIds = [defaultId];
       }
 
       await tx.execute(
@@ -384,6 +388,8 @@ export class BlogPostService {
       this.assertVersion(existing.version, input.version);
       // Issue #544 — an asset the content newly embeds must be one the caller may see.
       await assertLinkableContentAssets(this.assets, input.content, existing.content);
+      // Feature 195 (R-05) — every block's custom CSS parses and loads nothing.
+      assertContentBlockCss(input.content);
       await tx.execute(
         `update blog_posts
             set content = ?::jsonb,
@@ -873,17 +879,16 @@ export class BlogPostService {
   }
 
   private async fallbackToDefaultCategory(em: EntityManager): Promise<string[]> {
-    const rows = (await em.execute(
-      `select id::text as id from blog_categories where is_system = true and deleted_at is null limit 1`,
-    )) as Array<{ id: string }>;
-    if (rows.length === 0) {
+    // The shared selector (issue #2130), as in `create`.
+    const defaultId = await findSystemCategoryId(em);
+    if (defaultId === null) {
       throw new HttpError(
         500,
         ERROR_CODES.INTERNAL,
         'Seeded Default blog category is missing.',
       );
     }
-    return [rows[0]!.id];
+    return [defaultId];
   }
 
   private async invalidateCacheForPost(oldSlug: string, newSlug: string): Promise<void> {

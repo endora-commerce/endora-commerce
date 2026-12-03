@@ -845,6 +845,11 @@ export const ERROR_CODES = {
   // codes name the offending anchor through `details` → `{anchor}`.
   CMS_DUPLICATE_ANCHOR: 'CMS_DUPLICATE_ANCHOR',
   CMS_RESERVED_ANCHOR: 'CMS_RESERVED_ANCHOR',
+  // Feature 195 — a block's custom CSS refused on save
+  // (`specs/195-page-builder-styling-gaps/` research R-05). Raised by every
+  // module that stores page-builder content (cms, blog, catalog); `details`
+  // carries `{blockType}`, `{reason}`, `{construct}`, `{line}` and `{column}`.
+  PAGE_BUILDER_BLOCK_CSS_INVALID: 'PAGE_BUILDER_BLOCK_CSS_INVALID',
   CMS_PAGE_PARENT_CYCLE: 'CMS_PAGE_PARENT_CYCLE',
   // Feature 169 — the contact form on a sales channel with no recipients configured
   // (`specs/169-page-builder-contact-form/` data-model §3.2). HTTP 409.

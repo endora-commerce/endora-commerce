@@ -12,6 +12,7 @@ A shared library package of **Endora Commerce**, the modular B2B/B2C commerce pl
 
 - `@endora-commerce/page-builder-core`
 - `@endora-commerce/page-builder-core/*`
+- `@endora-commerce/page-builder-core/block-css`
 - `@endora-commerce/page-builder-core/client`
 - `@endora-commerce/page-builder-core/contributions`
 - `@endora-commerce/page-builder-core/editor`
@@ -35,6 +36,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 **Bundled dependencies**
 
 - `@endora-commerce/contracts`
+- `postcss` ^8.5.33
 
 ## What the tarball carries
 

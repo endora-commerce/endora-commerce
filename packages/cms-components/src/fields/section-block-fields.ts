@@ -170,6 +170,8 @@ export function revealField(label = 'Entrance reveal') {
           { label: 'None', value: 'none' },
           { label: 'Fade and rise', value: 'fade-up' },
           { label: 'Word by word', value: 'words' },
+          // Feature 195 (R-09): each word fades in while rising into place.
+          { label: 'Words rise', value: 'words-rise' },
         ],
       },
       desktopOnly: REVEAL_DESKTOP_ONLY_FIELD,

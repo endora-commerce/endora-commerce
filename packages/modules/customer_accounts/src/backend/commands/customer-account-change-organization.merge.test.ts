@@ -71,7 +71,8 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
     },
     organizations: () => ({ findById: async (id: string) => organization(id) }),
     // Issue #1407 — company Organizations only here, so the rule never refuses.
-    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
+    personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }),
+    personalOwnership: () => ({ isOwnPersonalOrganization: async () => false }),
     recordMerge: () => ({
       getWithin: async () =>
         ({

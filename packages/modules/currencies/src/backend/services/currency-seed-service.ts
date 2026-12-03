@@ -24,23 +24,56 @@ export class CurrencySeedService implements CurrencySeedPort {
     }>;
     const present = new Set(existing.map((row) => row.code));
 
-    let inserted = 0;
+    const missing: CurrencySeedRow[] = [];
     for (const row of rows) {
       if (present.has(row.code)) continue;
-      // command-coverage-ignore: idempotent lifecycle reconciler/seed — a system-
-      // owned insert of shipped reference data with no actor behind it. It runs
-      // at boot, inserts only codes that are absent and never touches a row an
-      // operator has edited, so there is nothing to audit and nothing to undo.
-      await em.execute(
-        `insert into "currencies"
-           ("code","label","symbol","symbol_position","decimal_places",
-            "is_default","is_active","sort_order","created_at","updated_at")
-         values (?,?,?,?,?,false,true,0,now(),now())`,
-        [row.code, row.label, row.symbol, row.symbolPosition ?? 'suffix', row.decimalPlaces ?? 2],
-      );
       present.add(row.code);
-      inserted += 1;
+      missing.push(row);
     }
-    return inserted;
+    if (missing.length === 0) return 0;
+
+    // One statement for the whole catalogue, and `on conflict do nothing` on
+    // top of the filter above — the shape of `languages`' `ensureSeeded`. The
+    // filter keeps a settled boot to a single `select`; the conflict clause is
+    // what makes two backends booting side by side safe (issue #2130): the API
+    // and the worker both read "missing", both insert, and without it the
+    // slower one dies on the primary key and aborts its boot. `returning`
+    // counts what this call inserted, not what it proposed. The rows go in
+    // code order, so two concurrent statements wait on each other's keys in the
+    // same order rather than deadlocking.
+    //
+    // The rows travel as one JSON parameter, so the statement stays a literal
+    // `check:command-coverage` can read as a write to `currencies`.
+    //
+    // command-coverage-ignore: idempotent lifecycle reconciler/seed — a system-
+    // owned insert of shipped reference data with no actor behind it. It runs
+    // at boot, inserts only codes that are absent and never touches a row an
+    // operator has edited, so there is nothing to audit and nothing to undo.
+    const inserted = (await em.execute(
+      `insert into "currencies"
+         ("code","label","symbol","symbol_position","decimal_places",
+          "is_default","is_active","sort_order","created_at","updated_at")
+       select t."code", t."label", t."symbol", t."symbolPosition", t."decimalPlaces",
+              false, true, 0, now(), now()
+         from jsonb_to_recordset(?::jsonb)
+           as t("code" text, "label" text, "symbol" text, "symbolPosition" text,
+                "decimalPlaces" int)
+       on conflict ("code") do nothing
+       returning "code"`,
+      [
+        JSON.stringify(
+          [...missing]
+            .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+            .map((row) => ({
+              code: row.code,
+              label: row.label,
+              symbol: row.symbol,
+              symbolPosition: row.symbolPosition ?? 'suffix',
+              decimalPlaces: row.decimalPlaces ?? 2,
+            })),
+        ),
+      ],
+    )) as Array<{ code: string }>;
+    return inserted.length;
   }
 }

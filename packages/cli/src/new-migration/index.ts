@@ -18,18 +18,18 @@
  * gone at the next install, and one written under `apps/` for a package id
  * would be an overlay claiming a package's identity — refused at boot.
  */
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
-import {
-  BASELINE_THROUGH,
-  buildMigrationScaffold,
-  MIGRATION_FILE_RE,
-  nextFreeStamp,
-} from '../lib/migration-naming.js';
+import { BASELINE_THROUGH, buildMigrationScaffold, nextFreeStamp } from '../lib/migration-naming.js';
 import { installedModulePackages } from '../lib/module-packages.js';
 import { findRepoRoot } from '../new-module/host.js';
-import { directoriesUnder, resolveDeployment, resolveOverlayHost } from '../new-module/overlay.js';
+import {
+  overlayModulesIn,
+  resolveDeployment,
+  resolveOverlayHost,
+  takenStampsIn,
+} from '../new-module/overlay.js';
 import { ScaffoldHostError, ScaffoldInputError } from '../new-module/spec.js';
 
 export interface NewMigrationOptions {
@@ -68,29 +68,6 @@ const INSTANCE_DOC: readonly string[] = [
   'module\'s, declared in this module\'s manifest `dependencies`; a write to',
   'another module\'s table is refused at `migrate`.',
 ];
-
-/** The overlay modules of one deployment: the directories holding a manifest. */
-function overlayModulesIn(modulesRoot: string): readonly string[] {
-  return directoriesUnder(modulesRoot).filter(
-    (id) =>
-      existsSync(join(modulesRoot, id, 'manifest.ts')) ||
-      existsSync(join(modulesRoot, id, 'manifest.js')),
-  );
-}
-
-/** Every stamp an overlay migration of this deployment already uses. */
-function takenStampsIn(modulesRoot: string, ids: readonly string[]): ReadonlySet<string> {
-  const taken = new Set<string>();
-  for (const id of ids) {
-    const dir = join(modulesRoot, id, 'migrations');
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
-    for (const file of readdirSync(dir)) {
-      const match = MIGRATION_FILE_RE.exec(file);
-      if (match) taken.add(match[1]!);
-    }
-  }
-  return taken;
-}
 
 export async function runNewMigration(options: NewMigrationOptions): Promise<NewMigrationResult> {
   const host = resolveOverlayHost(options.cwd);

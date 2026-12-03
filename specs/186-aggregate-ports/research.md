@@ -127,6 +127,21 @@ and kept for parity, are listed in `contracts/catalog-category-command-port.md` 
 `category.create` and `category.delete` emit no event, so the storefront navigation learns of them on its
 cache TTL; and the default-channel bind of `create` runs after the commit (R-20.5).
 
+**Inventory (T004, QuoteRequest, 2026-11-26; recorded 2026-12-03).** Measured against the table above
+(`contracts/quote-request-command-port.md` § *Operations*). `create_on_behalf`, `modify`, `approve`,
+`assign` and `cancel` were **H-in**: hand-audited inside their transaction by `#audit` in
+`rfq-admin-service.ts`. #1824 made them Commands (`commands/quote-request-admin-commands.ts`), run by
+the admin routes and the port through one runner (`RfqAdminService.runWrite`). `send_document` was
+already **C**. The `?` on admin custom-field values resolves to **N**: the admin route carries them on
+`PATCH …/:id`, so they ride on `quote_request.modify`, and the port's values-only write is a new
+Command, `quote_request.custom_fields.update`. Two cells of the row were the buyer's, not the
+operator's. `patch_draft` is the buyer's draft edit, so the port's `update` is `modify` only. The
+`#audit` calls of `rfq-service.ts` are all buyer-side and stay out of this feature (T067), and since
+#1906 the buyer's `create` and `resubmit` are Commands of their own. `prepare_customer_basket`, an
+operator write the port does not offer, keeps its hand audit. No operation moves in or out of FR-023:
+the buyer's decisions (`resubmit`, accept or reject a revision, convert to an order) were never on the
+port (R-9).
+
 **Rationale.** The issues' definition of done — "each operation is one audited Command … the admin
 routes and the port run the same Commands, so command hooks and the audit trail see one write path" —
 cannot be met over a hand-audited write: it fires no hooks and writes no outbox row. Principle XIII

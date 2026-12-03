@@ -72,7 +72,8 @@ export type AssertionId =
   | 'A17'
   | 'A18'
   | 'A19'
-  | 'A20';
+  | 'A20'
+  | 'A21';
 
 /**
  * What each assertion is, independently of any run.
@@ -104,6 +105,7 @@ export const ASSERTION_CATALOGUE: Readonly<Record<AssertionId, string>> = {
   A18: 'a compiled overlay that no longer matches its sources, or one that breaks the module layout, is refused before it runs, and a clean build composes',
   A19: 'an overlay module that owns a table: `setup` passes over it, applies its migration, and its route serves the row it seeded',
   A20: "an overlay module's admin layer is in the admin built for its deployment, and in no admin built without it",
+  A21: 'a module `endora new module --entities` scaffolds in the created instance builds, `setup` applies its first migration, and its route answers',
 };
 
 export const ASSERTION_IDS = Object.keys(ASSERTION_CATALOGUE) as readonly AssertionId[];
@@ -2654,6 +2656,84 @@ export function evaluateA20(observed: OverlayAdminObservation): AssertionResult 
       `the admin built with DEPLOYMENT=${observed.deployment} ships '${observed.moduleId}'s screen, ` +
       `rendered through the kit it resolves from outside the admin member; the admin built for bare ` +
       `core ships none of it; \`generate\` passed over it; ${typecheck}`,
+  };
+}
+
+/** What A21's probe read (`specs/190-overlay-full-modules/contracts/overlay-cli.md` §5, #1944). */
+export interface OverlayScaffoldObservation {
+  readonly moduleId: string;
+  /** The route the scaffolded `backend.ts` registers, `/api/v1/<slug>`. */
+  readonly route: string;
+  /** `endora new module <id> … --entities`, run with the instance's own binary. */
+  readonly scaffolded: { readonly code: number; readonly output: string } | null;
+  /** The class the one migration file the scaffold emitted exports; `null` when it emitted none. */
+  readonly migrationName: string | null;
+  /** The backend member's own `build`, over the tree carrying the scaffolded module. */
+  readonly built: { readonly code: number; readonly output: string } | null;
+  /** The instance's own `setup` — `generate`, `build`, `typecheck`, `migrate`, `module:install --all`. */
+  readonly migrated: { readonly code: number; readonly output: string } | null;
+  /** `mikro_orm_migrations`' names after `setup`; `null` when it could not be read. */
+  readonly applied: readonly string[] | null;
+  /** The scaffolded route's answer; `null` when the instance never answered. */
+  readonly probe: { readonly status: number; readonly body: unknown } | null;
+  /** Why nothing could be measured, when nothing could. */
+  readonly failure?: string;
+}
+
+/**
+ * A21 — contract §5's path for `endora new module --entities` in a created instance (issue
+ * #1944; `specs/190-overlay-full-modules/` T103 recorded it as unmeasured).
+ *
+ * A19's three facts, asked of the CLI's output rather than of a fixture this harness wrote: the
+ * scaffold runs, what it wrote builds, `setup` applies its first migration under the class name
+ * the file exports, and the route its `backend.ts` registers answers with the module id. So a
+ * scaffold that does not build is a **fail** here, where A19 reports its own fixture failing to
+ * build as unmeasured: the emitted code is the subject.
+ */
+export function evaluateA21(observed: OverlayScaffoldObservation): AssertionResult {
+  if (observed.failure !== undefined) return { id: 'A21', state: 'unmeasured', detail: observed.failure };
+  const fail = (detail: string): AssertionResult => ({ id: 'A21', state: 'fail', detail });
+  const ran = (step: { readonly code: number; readonly output: string } | null): string =>
+    step === null ? 'was not run' : `exited ${String(step.code)}: ${failureExcerpt(step.output, 3)}`;
+  if (observed.scaffolded === null || observed.scaffolded.code !== 0) {
+    return fail(`\`endora new module ${observed.moduleId} --entities\` ${ran(observed.scaffolded)}`);
+  }
+  if (observed.migrationName === null) {
+    return fail(
+      `\`endora new module ${observed.moduleId} --entities\` exited 0 and wrote no migration file ` +
+        `exporting a class into the module's migrations/`,
+    );
+  }
+  if (observed.built === null || observed.built.code !== 0) {
+    return fail(`the backend member's own \`build\` over the scaffolded module ${ran(observed.built)}`);
+  }
+  if (observed.migrated === null || observed.migrated.code !== 0) {
+    return fail(`\`setup\` over the scaffolded module ${ran(observed.migrated)}`);
+  }
+  if (observed.applied === null || !observed.applied.includes(observed.migrationName)) {
+    return fail(
+      `\`setup\` exited 0 and ${observed.applied === null ? 'the migrations table could not be read' : `recorded no '${observed.migrationName}'`}: ` +
+        `the scaffolded module's first migration was not applied`,
+    );
+  }
+  if (observed.probe === null) {
+    return { id: 'A21', state: 'unmeasured', detail: 'the instance never answered, so the route was not asked' };
+  }
+  const module = (observed.probe.body as { data?: { module?: unknown } } | null)?.data?.module;
+  if (observed.probe.status !== 200 || module !== observed.moduleId) {
+    return fail(
+      `'${observed.migrationName}' is applied, and GET ${observed.route} answered ` +
+        `${String(observed.probe.status)} with ${JSON.stringify(observed.probe.body).slice(0, 160)} ` +
+        `rather than the module it was scaffolded as`,
+    );
+  }
+  return {
+    id: 'A21',
+    state: 'pass',
+    detail:
+      `\`endora new module ${observed.moduleId} --entities\` scaffolded it in the created instance; the ` +
+      `backend member's own \`build\` compiled it, the instance's own \`setup\` applied ` +
+      `'${observed.migrationName}', and GET ${observed.route} answered 200 naming the module`,
   };
 }
 
