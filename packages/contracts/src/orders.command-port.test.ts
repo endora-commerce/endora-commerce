@@ -18,14 +18,15 @@ import type {
  * `specs/186-aggregate-ports/` T054 (issue #1823, US4) — the Order aggregate
  * port's published shape: one method per operation of
  * `contracts/order-command-port.md`, each ending in the aggregate ports'
- * options; `place` is not declared yet (US11, issue #1887). The read the
+ * options; `place` (US11, issue #1887) is held in
+ * `orders.command-port.place.test.ts`. The read the
  * removed `orderTransitionPort` carried moves to the read port, and the
  * record carries the payer.
  */
 describe('OrderCommandPort (186 US4)', () => {
   it('declares the operations of the Order lifecycle', () => {
     expectTypeOf<keyof OrderCommandPort>().toEqualTypeOf<
-      'applyStatus' | 'applyPaymentStatus' | 'setCustomFieldValues' | 'addComment' | 'setExternalReference'
+      'applyStatus' | 'applyPaymentStatus' | 'setCustomFieldValues' | 'addComment' | 'setExternalReference' | 'place'
     >();
   });
 
