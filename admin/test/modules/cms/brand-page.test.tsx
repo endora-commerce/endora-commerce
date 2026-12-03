@@ -320,6 +320,21 @@ describe('BrandPage', () => {
     expect((put.mock.calls[1]![1] as { tokens: CmsBrandTokens }).tokens.tierScale).toEqual({ smallDesktop: 0.9 });
   });
 
+  // Feature 195 (FR-027, R-10): the buttons' hover style — shade (also when unset) or invert.
+  it('offers the button hover style, shade by default, and saves invert', async () => {
+    const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ data: { version: 4, warnings: [] } } as never);
+    mount();
+    await loaded();
+
+    const hover = document.getElementById('brand-button-hover') as HTMLSelectElement;
+    expect(document.querySelector('label[for="brand-button-hover"]')!.textContent).toBe(copy('brand.buttons.hoverStyle'));
+    expect(hover.value).toBe('shade');
+    fireEvent.change(hover, { target: { value: 'invert' } });
+    fireEvent.click(screen.getByRole('button', { name: copy('common.save') }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect((put.mock.calls[0]![1] as { tokens: CmsBrandTokens }).tokens.buttons.hoverStyle).toBe('invert');
+  });
+
   // R21H (T351, T352): fluid desktop sizes and scaled buttons; empty stores nothing. R23 (T432): no small-desktop end, no frame per tier.
   it('saves fluid desktop and button scaling, and offers no small-desktop end or frame per tier', async () => {
     const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ data: { version: 4, warnings: [] } } as never);

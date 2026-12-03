@@ -3,6 +3,8 @@ import type { ComponentType, ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
+import { scopeBlockCss } from '../block-css/scope.js';
+import { componentHasAdvancedFields, fieldTabForName } from '../editor/field-tabs.js';
 import type { HideOnProps } from '../types/hide-on.js';
 import { isResponsiveField } from '../types/responsive.js';
 import { BLOCK_ORDER_PARENTS, EmbeddedBlockDepth, useSectionContext, withHideOn } from './with-hide-on.js';
@@ -203,14 +205,14 @@ describe('withHideOn — a block\'s order per breakpoint (T156)', () => {
       resolveFields: own,
       render: () => null,
     } as unknown as ComponentConfig<{ props: BlockProps }>) as unknown as ComponentConfig;
-    expect(Object.keys(wrapped.fields ?? {})).toEqual(['hideOn', 'label']);
+    expect(Object.keys(wrapped.fields ?? {})).toEqual(['hideOn', 'label', 'customCss']);
     const resolve = (parent: unknown) =>
       wrapped.resolveFields!({ props: { id: 'b' } } as never, { parent, fields: wrapped.fields, lastFields: wrapped.fields, changed: {}, lastData: null, metadata: {}, appState: {} } as never) as Fields;
     const inColumn = resolve({ type: 'cms.Column', props: { id: 'c' } });
-    expect(Object.keys(inColumn)).toEqual(['hideOn', 'label', 'extra', 'stackOrder']);
+    expect(Object.keys(inColumn)).toEqual(['hideOn', 'label', 'extra', 'stackOrder', 'customCss']);
     expect(isResponsiveField(inColumn['stackOrder'] as never)).toBe(true);
     for (const parent of [null, { type: 'root', props: {} }, { type: 'cms.Tabs', props: { id: 't' } }]) {
-      expect(Object.keys(resolve(parent))).toEqual(['hideOn', 'label', 'extra']);
+      expect(Object.keys(resolve(parent))).toEqual(['hideOn', 'label', 'extra', 'customCss']);
     }
     expect(own).toHaveBeenCalledTimes(4);
     const bare = withHideOn<BlockProps>({ fields: {}, render: () => null } as unknown as ComponentConfig<{ props: BlockProps }>) as unknown as ComponentConfig;
@@ -218,7 +220,60 @@ describe('withHideOn — a block\'s order per breakpoint (T156)', () => {
     expect(Object.keys(bare.resolveFields!({ props: {} } as never, { parent: { type: 'cms.Column', props: {} }, fields: bare.fields } as never) as Fields)).toEqual([
       'hideOn',
       'stackOrder',
+      'customCss',
     ]);
+  });
+});
+
+/**
+ * `specs/195-page-builder-styling-gaps/` FR-001 – FR-010 (research R-01, R-02):
+ * every wrapped block carries a "Custom CSS" field, rendered as a `<style>`
+ * confined to the block by `@scope` and keyed by a hash of the text.
+ */
+describe('withHideOn — per-block custom CSS (feature 195)', () => {
+  const html = (props: Record<string, unknown>): string =>
+    renderToString(<Render config={config} data={{ root: { props: {} }, content: [node('Probe', 'p-css', { label: 'css', ...props })] }} />);
+
+  it('adds the field last, on the Advanced tab', () => {
+    const wrapped = withHideOn<BlockProps>({ fields: { label: { type: 'text' } }, render: () => null } as unknown as ComponentConfig<{ props: BlockProps }>);
+    expect(Object.keys(wrapped.fields ?? {})).toEqual(['hideOn', 'label', 'customCss']);
+    expect(fieldTabForName('customCss', (wrapped.fields as Fields)['customCss'])).toBe('advanced');
+    expect(componentHasAdvancedFields(wrapped.fields as Fields)).toBe(true);
+    expect(componentHasAdvancedFields({ label: { type: 'text' } } as Fields)).toBe(false);
+  });
+
+  it('writes nothing for a block without custom CSS: today\'s wrapper markup, byte for byte', () => {
+    const today = html({});
+    expect(today).not.toContain('data-pb-css');
+    expect(today).not.toContain('<style');
+    expect(html({ customCss: '   ' })).toBe(today);
+  });
+
+  it('renders the scoped style as the wrapper\'s first child, keyed by the hash of the text', () => {
+    const text = '--cmsc-hero-media-max-h: 300px; & .x { color: red; }';
+    const scoped = scopeBlockCss(text)!;
+    const out = html({ customCss: text });
+    expect(out).toContain(`data-pb-editing="0" data-pb-css="${scoped.hash}"><style>${scoped.css}</style>`);
+    // A raw-text element: `&` and quotes reach the browser as written.
+    expect(out).toContain('& .x { color: red; }');
+  });
+
+  it('renders nothing of a stored value that fails the render check, and the block still renders', () => {
+    const out = html({ customCss: '} body { display: none } x {' });
+    expect(out).not.toContain('data-pb-css');
+    expect(out).not.toContain('<style');
+    expect(out).toContain('data-probe="css"');
+  });
+
+  it('keeps the field when the block\'s own resolveFields returns a constant set without it', () => {
+    const constant = { label: { type: 'text' } } as unknown as Fields;
+    const wrapped = withHideOn<BlockProps>({
+      fields: { label: { type: 'text' } },
+      resolveFields: () => constant,
+      render: () => null,
+    } as unknown as ComponentConfig<{ props: BlockProps }>) as unknown as ComponentConfig;
+    const params = { parent: null, fields: wrapped.fields, lastFields: wrapped.fields, changed: {}, lastData: null, metadata: {}, appState: {} } as never;
+    expect(Object.keys(wrapped.resolveFields!({ props: { id: 'b' } } as never, params) as Fields)).toEqual(['hideOn', 'label', 'customCss']);
   });
 });
 
@@ -232,13 +287,13 @@ describe('withHideOn — "Hide on" survives a block\'s own field set (R17, T198)
     } as unknown as ComponentConfig<{ props: BlockProps }>) as unknown as ComponentConfig;
     const params = { parent: null, fields: wrapped.fields, lastFields: wrapped.fields, changed: {}, lastData: null, metadata: {}, appState: {} } as never;
     const resolved = wrapped.resolveFields!({ props: { id: 'b' } } as never, params) as Fields;
-    expect(Object.keys(resolved)).toEqual(['hideOn', 'label']);
+    expect(Object.keys(resolved)).toEqual(['hideOn', 'label', 'customCss']);
     expect(resolved['hideOn']).toBe(wrapped.fields?.['hideOn']);
     const asyncWrapped = withHideOn<BlockProps>({
       fields: { label: { type: 'text' } },
       resolveFields: async () => constant,
       render: () => null,
     } as unknown as ComponentConfig<{ props: BlockProps }>) as unknown as ComponentConfig;
-    expect(Object.keys(await asyncWrapped.resolveFields!({ props: { id: 'b' } } as never, params))).toEqual(['hideOn', 'label']);
+    expect(Object.keys(await asyncWrapped.resolveFields!({ props: { id: 'b' } } as never, params))).toEqual(['hideOn', 'label', 'customCss']);
   });
 });

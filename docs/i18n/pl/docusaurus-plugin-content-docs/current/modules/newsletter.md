@@ -340,6 +340,7 @@ umieścić formularz zapisu na dowolnej stronie CMS:
 | Przypis | Opcjonalny tekst sformatowany pod zgodami, na przykład klauzula informacyjna administratora danych. |
 | Układ | W linii (pole i przycisk obok siebie) albo w ramce. |
 | Położenie przycisku, kształt pola | **Obok pola** (domyślnie) albo **Wewnątrz pola**: pole e-mail i przycisk mają wspólną ramkę, **Zaokrągloną** (domyślnie) albo w kształcie **Pigułki**. |
+| Przycisk | **Styl**, **Wypełnienie** i **Rozmiar**, jak w bloku formularza. Bez ustawienia przycisk zachowuje swój wygląd. Z wybranym wyglądem zachowuje się jak przyciski marki, łącznie z efektem po najechaniu, w obu położeniach. |
 | Kolumny tematów | Tematy w siatce 1–4 kolumn; pozostawione puste, układają się w jednym zawijanym rzędzie. |
 | Ukryj etykietę pola e-mail | Ukrywa wizualnie etykietę pola e-mail; pozostaje ona etykietą pola, więc czytniki ekranu nadal ją odczytują. Użyj tekstu zastępczego, aby widzący odwiedzający wiedzieli, co wpisać. |
 | Komunikaty | Teksty pokazywane po zapisie: oczekiwanie na potwierdzenie, zapisano oraz odmowy (brak zgody — przy każdej zgodzie, której dotyczy —, nieprawidłowy e-mail, nie wybrano tematu, usługa niedostępna, *zgody się zmieniły* — prośba o odświeżenie, gdy newsletter wskaże zgodę, której strona nie pokazuje — oraz, przy atrybutach subskrybenta, brak wymaganego pola). Pozostawione puste *brak wymaganego pola* i *zgody się zmieniły* korzystają z przetłumaczonego tekstu sklepu. |

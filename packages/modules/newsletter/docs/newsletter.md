@@ -371,6 +371,7 @@ any CMS page:
 | Footnote | Optional rich text under the consents, for example the controller's information notice. |
 | Layout | Inline (field and button on one line) or boxed. |
 | Button placement, field shape | **Beside the field** (default) or **Inside the field**: the e-mail field and the button share one box, **Rounded** (default) or a **Pill**. |
+| Button | **Style**, **Fill** and **Size**, as in the form block. Left unset, the button keeps its own look. With a look chosen it follows the brand's buttons, their hover included, in both placements. |
 | Topic columns | The topics as a grid of 1–4 columns; left empty, they flow in one wrapping row. |
 | Hide the email label | Hides the e-mail field's label visually; it stays the field's label, so screen readers still read it. Use a placeholder so sighted visitors know what to type. |
 | Messages | The texts shown after a sign-up: pending confirmation, subscribed, and the refusals (consent missing — shown at each consent concerned —, invalid e-mail, no topic chosen, service unavailable, *consents changed* — asking to reload when the newsletter names a consent the page does not show — and, with subscriber attributes, a required field missing). Left empty, *required field missing* and *consents changed* read the shop's own translated text. |

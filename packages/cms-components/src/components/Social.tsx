@@ -1,6 +1,7 @@
 'use client';
 
 import { type ComponentConfig, type PuckComponent } from '@puckeditor/core';
+import type { CSSProperties } from 'react';
 import {
   createColorField,
   createToggleField,
@@ -26,7 +27,7 @@ import {
   SOCIAL_NETWORK_LABELS,
   socialItemSummary,
 } from './social-networks.js';
-import { iconColorProps } from '../utils/color-value.js';
+import { resolveColorValue } from '../utils/color-value.js';
 import { GAP_OPTIONS, gapPxField } from '../fields/section-block-fields.js';
 import { numericGapAsCustom, responsiveGapStyle, usesCustom } from './section-parts.js';
 
@@ -57,6 +58,7 @@ function SocialBody({
     color = '#15202b',
     useBrandColors = false,
     align,
+    circleColor,
     ...box
   } = props;
   const alignAttrs = textAlignDataAttrs(align, 'left');
@@ -74,6 +76,14 @@ function SocialBody({
   // R17 (T207): a size or a Custom px per breakpoint; a stored number is today's inline gap.
   const gapStyle = responsiveGapStyle(gap, gapPx, 12, editing ? tier : null);
   const listClass = ['cmsc-pb-social', `cmsc-pb-social--${layout}`, ...(gapStyle.className ? [gapStyle.className] : [])].join(' ');
+  // Feature 195 (R-12): a circle 2.2 times the icon (48 px for the default 22), filled with the chosen colour.
+  const circles = layout === 'circles';
+  const circleFill = circles ? resolveColorValue(circleColor) : undefined;
+  const listStyle = {
+    ...(gapStyle.style ?? {}),
+    ...(circles ? { '--cmsc-social-circle-d': `${Math.round(size * 2.2)}px` } : {}),
+    ...(circleFill ? { '--cmsc-social-circle-c': circleFill } : {}),
+  } as CSSProperties;
 
   return (
     <BoxStyled {...box} {...(editing && tier ? { previewTier: tier } : {})}>
@@ -82,7 +92,7 @@ function SocialBody({
         style={tier ? { textAlign: resolveTextAlignForTier(align, tier, 'left') } : undefined}
         {...alignAttrs}
       >
-        <ul className={listClass} style={gapStyle.style}>
+        <ul className={listClass} {...(Object.keys(listStyle).length > 0 ? { style: listStyle } : {})}>
           {items.map((item, index) => {
             const network = (item.network in SOCIAL_NETWORK_ICONS
               ? item.network
@@ -90,17 +100,22 @@ function SocialBody({
             const Icon = SOCIAL_NETWORK_ICONS[network];
             const label = item.label?.trim() || SOCIAL_NETWORK_LABELS[network];
             const iconColor = useBrandColors ? SOCIAL_BRAND_COLORS[network] : color;
-            const showLabel = layout !== 'icons-only';
+            const showLabel = layout !== 'icons-only' && !circles;
+            // Feature 195 (FR-023): the icon's own colour is a custom property on the link, never inline
+            // on the SVG; `--cmsc-social-icon-c`, set by a rule (hover, focus, a block's custom CSS), wins
+            // over it without `!important` — an inline value of that one would beat every rule.
+            const iconColorCss = resolveColorValue(iconColor);
             return (
               <li key={`${network}-${index}`}>
                 <a
                   href={profileHref(item.url)}
                   className="cmsc-pb-social__link"
+                  {...(iconColorCss ? { style: { '--cmsc-social-icon-base': iconColorCss } as CSSProperties } : {})}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={label}
                 >
-                  <Icon size={size} {...iconColorProps(iconColor)} aria-hidden />
+                  <Icon size={size} className="cmsc-pb-social__icon" aria-hidden />
                   {showLabel ? <span className="cmsc-pb-social__label">{label}</span> : null}
                 </a>
               </li>
@@ -159,12 +174,16 @@ const socialConfig: ComponentConfig<SocialProps> = {
         { label: 'Icons with labels', value: 'icons-with-labels' },
         { label: 'Vertical list', value: 'vertical-list' },
         { label: 'Pills', value: 'pills' },
+        // Feature 195 (R-12).
+        { label: 'Icons in circles', value: 'circles' },
       ],
     },
     size: { type: 'number', label: 'Icon size (px)', min: 14, max: 48 },
     // R17 (T219): the networks' own colours first; the icon colour only while they are off.
     useBrandColors: createToggleField({ label: 'Use brand colors' }),
     color: createColorField({ label: 'Icon color', inherit: true }),
+    // Feature 195 (R-12): the circles' fill; hover and focus take the brand's primary colour.
+    circleColor: createColorField({ label: 'Circle color' }),
     // R17 (T206): per breakpoint.
     align: {
       type: 'select',
@@ -203,6 +222,7 @@ const socialConfig: ComponentConfig<SocialProps> = {
     const fields: Record<string, unknown> = {};
     for (const [key, field] of Object.entries((params?.fields as Record<string, unknown> | undefined) ?? {})) {
       if (key === 'color' && props.useBrandColors === true) continue;
+      if (key === 'circleColor' && props.layout !== 'circles') continue;
       if (key === 'gapPx' && !usesCustom(numericGapAsCustom(props.gap, props.gapPx)?.gap ?? props.gap)) continue;
       fields[key] = field;
     }

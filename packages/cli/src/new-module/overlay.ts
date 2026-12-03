@@ -55,6 +55,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { parseEnvFile } from '../inputs/env-file.js';
+import { MIGRATION_FILE_RE } from '../lib/migration-naming.js';
 import { installedModulePackages } from '../lib/module-packages.js';
 import {
   adminPage,
@@ -128,8 +129,35 @@ export function directoriesUnder(path: string): readonly string[] {
     .sort();
 }
 
+/** The overlay modules of one deployment: the directories holding a manifest. */
+export function overlayModulesIn(modulesRoot: string): readonly string[] {
+  return directoriesUnder(modulesRoot).filter(
+    (id) =>
+      existsSync(join(modulesRoot, id, 'manifest.ts')) ||
+      existsSync(join(modulesRoot, id, 'manifest.js')),
+  );
+}
+
+/**
+ * Every stamp an overlay migration of this deployment already uses — what both
+ * scaffolders of an overlay migration step past: `endora new migration`, and
+ * `endora new module --entities`' first one (issue #1944).
+ */
+export function takenStampsIn(modulesRoot: string, ids: readonly string[]): ReadonlySet<string> {
+  const taken = new Set<string>();
+  for (const id of ids) {
+    const dir = join(modulesRoot, id, 'migrations');
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+    for (const file of readdirSync(dir)) {
+      const match = MIGRATION_FILE_RE.exec(file);
+      if (match) taken.add(match[1]!);
+    }
+  }
+  return taken;
+}
+
 /** What the instance's own `.env` says it runs as, or `null`. */
-function declaredDeployment(root: string): string | null {
+export function declaredDeployment(root: string): string | null {
   const path = join(root, '.env');
   if (!existsSync(path)) return null;
   return parseEnvFile(readFileSync(path, 'utf8')).get('DEPLOYMENT') ?? null;
@@ -262,6 +290,7 @@ export function planOverlayModule(
   const spec = buildScaffoldSpec({
     ...options,
     dependencies: [...new Set([...(options.dependencies ?? []), ...needed])],
+    takenMigrationStamps: takenStampsIn(modulesRoot, overlayModulesIn(modulesRoot)),
   });
 
   const installed = installedModulePackages(host.root);

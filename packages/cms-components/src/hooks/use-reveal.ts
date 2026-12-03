@@ -60,6 +60,34 @@ function onScreen(element: Element): boolean {
 }
 
 /**
+ * The attributes a revealed element renders with — `specs/195-page-builder-styling-gaps/`
+ * FR-013 – FR-015, research R-07. On the server and in the first client render
+ * alike, so no hydration mismatch: `data-cmsc-reveal-el` names the effect, and
+ * the stylesheet plays it as a CSS animation from the first paint — inside
+ * `prefers-reduced-motion: no-preference`, from 1024 px only when
+ * `data-cmsc-reveal-desktop` is set — on an element the hook has not taken
+ * over (`:not([data-cmsc-reveal])`). An element on screen at load therefore
+ * animates in without ever being shown and then hidden; one off screen is taken
+ * over by {@link useReveal} (`pending`, then `done` on intersection). Without
+ * JavaScript the animation still runs and ends visible.
+ *
+ * Nothing in the editor canvas (`live: false`), and nothing for no effect. A
+ * section only fades its frame, so a word effect stored on one reads as its fade.
+ */
+export function revealElementAttrs(
+  reveal: RevealValue | null | undefined,
+  live: boolean,
+  kind: 'block' | 'section' = 'block',
+): Record<string, string> {
+  const effect = reveal?.effect ?? 'none';
+  if (!live || effect === 'none') return {};
+  return {
+    'data-cmsc-reveal-el': kind === 'section' ? 'fade-up' : effect,
+    ...(reveal?.desktopOnly === true ? { 'data-cmsc-reveal-desktop': '1' } : {}),
+  };
+}
+
+/**
  * The entrance reveal — `specs/163-page-builder-marketing-pages/` US10,
  * FR-036, FR-037, research R-21.
  *
@@ -80,7 +108,9 @@ function onScreen(element: Element): boolean {
  * - there is no `matchMedia` or `IntersectionObserver` — nothing could ever
  *   reveal it;
  * - the element is already on screen at mount: hiding it then would flash
- *   visible content away and delay the largest paint.
+ *   visible content away and delay the largest paint. Its entrance is the CSS
+ *   animation {@link revealElementAttrs} turns on from the first paint
+ *   (feature 195, R-07), already playing or played.
  *
  * Every revealing element shares one `IntersectionObserver`, and the
  * attribute is written straight to the DOM, so a reveal costs no re-render.

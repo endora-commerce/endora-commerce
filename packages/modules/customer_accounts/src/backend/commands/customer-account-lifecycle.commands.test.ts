@@ -2,8 +2,10 @@
  * The CustomerAccount lifecycle as Commands (`specs/186-aggregate-ports/` T047,
  * T050, issue #1822): block, unblock, soft delete, restore, customer group,
  * standalone registration, profile update and e-mail verification, run by
- * `customerAccountCommandPort` on the **real** `CommandBus` over an in-memory
- * EntityManager with a recording audit port.
+ * `customerAccountCommandPort` on the **real** `CommandBus` and the **real**
+ * `EventBus`, wired as the module wires them (`afterCommit` is
+ * `eventBus.afterScope`), over an in-memory EntityManager whose audit entries
+ * are kept only when its transaction commits (issue #1966).
  *
  * Until 0.113.0 the first five recorded their entry after the flush, on the
  * audit port's own connection, and the session revocation and the depletion
@@ -16,6 +18,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
+import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
@@ -37,6 +40,9 @@ class FakeEm {
   failCommit = false;
   committed = 0;
   lockedHolders = 0;
+  /** Audit entries recorded on this transaction, kept by `transactional` only when it commits. */
+  pendingAudit: RecordAuditInput[] = [];
+  readonly committedAudit: RecordAuditInput[] = [];
 
   async findOne(_entity: unknown, where: Row): Promise<CustomerAccount | null> {
     return (
@@ -69,10 +75,17 @@ class FakeEm {
   }
 
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
-    const result = await fn(this);
-    if (this.failCommit) throw new Error('commit failed');
-    this.committed += 1;
-    return result;
+    this.pendingAudit = [];
+    try {
+      const result = await fn(this);
+      if (this.failCommit) throw new Error('commit failed');
+      this.committed += 1;
+      this.committedAudit.push(...this.pendingAudit);
+      return result;
+    } finally {
+      // A rolled-back transaction takes its audit entries with it.
+      this.pendingAudit = [];
+    }
   }
 
   fork(): this {
@@ -82,14 +95,15 @@ class FakeEm {
 
 function harness(options: { personal?: boolean; buyerSelfServiceActions?: readonly string[] } = {}) {
   const em = new FakeEm();
-  const entries: RecordAuditInput[] = [];
+  const entries = em.committedAudit;
   const handAudits: RecordAuditInput[] = [];
   const ended: string[] = [];
   const steps: string[] = [];
   const audit = {
-    recordWithin: (_em: unknown, input: RecordAuditInput) => {
+    // Into the transaction's unit of work, as the platform's `recordWithin` does.
+    recordWithin: (tem: FakeEm, input: RecordAuditInput) => {
       steps.push(`audit:${input.action}`);
-      entries.push(structuredClone(input));
+      tem.pendingAudit.push(structuredClone(input));
       return input as never;
     },
     record: async (input: RecordAuditInput) => {
@@ -97,18 +111,9 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
       return input as never;
     },
   };
-  // The bus's scope: work deferred through `afterScope` runs once the
-  // transaction has resolved, and is dropped when it throws.
-  let deferred: Array<() => Promise<void>> = [];
-  const events = {
-    run: async <T>(fn: () => Promise<T>) => {
-      deferred = [];
-      const result = await fn();
-      for (const work of deferred) await work();
-      return result;
-    },
-    emit: () => undefined,
-  };
+  // The real bus: work deferred through `afterScope` runs once the Command's
+  // transaction has committed, and is dropped when it throws (issue #1926).
+  const events = new EventBus();
   // `specs/193-admin-form-extensions/` D-300.10 — the bus admits `buyerSelfService`
   // only on an action a manifest lists; the module's own list by default.
   const hooks = sealedCommandHookRegistry({
@@ -117,7 +122,7 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     hooks: [],
     buyerSelfServiceActions: (options.buyerSelfServiceActions ?? manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
   });
-  const commandBus = new CommandBus({ em } as never, audit as never, events as never, { hooks });
+  const commandBus = new CommandBus({ em } as never, audit as never, events, { hooks });
   const provisioned: Array<{ em: unknown; customerAccountId: string; ran: boolean }> = [];
   const port = new CustomerAccountCommandService({
     commandBus,
@@ -149,9 +154,8 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
         ended.push(id);
       },
     },
-    afterCommit: async (fn) => {
-      deferred.push(fn);
-    },
+    // The module's own wiring (`backend/index.ts`).
+    afterCommit: (fn) => events.afterScope(fn),
     hash: async (password) => `hashed:${password}`,
   });
   return { em, entries, handAudits, ended, steps, port, provisioned, commandBus };
@@ -265,13 +269,25 @@ describe('customer_account.blocked / .unblocked', () => {
     expect(personal.em.lockedHolders).toBe(0);
   });
 
-  it('ends no session and records nothing when the transaction does not commit', async () => {
+  /**
+   * Issue #1966 — on the real `EventBus` and the module's `afterScope` wiring:
+   * the Command has run to its end (its entry recorded, the revocation queued)
+   * and only then does the transaction fail, so a revocation run before the
+   * commit, or an entry kept outside the transaction, would show here.
+   */
+  it.each([
+    ['customer_account.blocked', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['customer_account.deleted', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('%s ends no session and records nothing when the transaction does not commit', async (action, write) => {
     const h = harness();
     const account = seed(h.em);
     h.em.failCommit = true;
 
-    await expect(asAdmin(() => h.port.block(account.id, {}))).rejects.toThrow('commit failed');
+    await expect(asAdmin(() => write(h, account.id))).rejects.toThrow('commit failed');
+    expect(h.steps).toEqual([`audit:${action}`]);
     expect(h.ended).toEqual([]);
+    expect(h.entries).toEqual([]);
+    expect(h.em.committed).toBe(0);
   });
 
   it('refuses a reason over the admin body’s limit, and a malformed source, before anything is read', async () => {

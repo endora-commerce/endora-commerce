@@ -13,7 +13,13 @@ import {
 import { FieldLabel } from '@puckeditor/core';
 import type { Field } from '@puckeditor/core';
 import { SETTINGS_SCOPE_LABELS, type SettingsScope } from '../types/responsive.js';
-import { fieldTabForName, componentHasDataFields, componentHasItemsFields, componentHasResponsiveFields } from './field-tabs.js';
+import {
+  fieldTabForName,
+  componentHasAdvancedFields,
+  componentHasDataFields,
+  componentHasItemsFields,
+  componentHasResponsiveFields,
+} from './field-tabs.js';
 import { setStoredScope } from './settings-scope-store.js';
 import {
   getStoredSettingsTab,
@@ -32,13 +38,16 @@ const TAB_LABELS: Record<SettingsTab, string> = {
   data: 'Data',
   items: 'Items',
   responsive: 'Responsive',
+  advanced: 'Advanced',
 };
 
-function visibleTabs(hasData: boolean, hasItems: boolean, hasResponsive: boolean): SettingsTab[] {
+function visibleTabs(hasData: boolean, hasItems: boolean, hasResponsive: boolean, hasAdvanced: boolean): SettingsTab[] {
   const tabs: SettingsTab[] = ['general'];
   if (hasData) tabs.push('data');
   if (hasItems) tabs.push('items');
   if (hasResponsive) tabs.push('responsive');
+  // Feature 195: the per-block custom CSS, last.
+  if (hasAdvanced) tabs.push('advanced');
   return tabs;
 }
 
@@ -140,9 +149,10 @@ function useSettingsTab(
   hasData: boolean,
   hasItems: boolean,
   hasResponsive: boolean,
+  hasAdvanced: boolean,
 ): SettingsTab {
-  const hasTabs = hasData || hasItems || hasResponsive;
-  const tabs = visibleTabs(hasData, hasItems, hasResponsive);
+  const hasTabs = hasData || hasItems || hasResponsive || hasAdvanced;
+  const tabs = visibleTabs(hasData, hasItems, hasResponsive, hasAdvanced);
   const [tab, setTab] = useState<SettingsTab>(() => {
     const stored = getStoredSettingsTab(componentId);
     return tabs.includes(stored) ? stored : 'general';
@@ -150,17 +160,17 @@ function useSettingsTab(
 
   useEffect(() => {
     const stored = getStoredSettingsTab(componentId);
-    const allowed = visibleTabs(hasData, hasItems, hasResponsive);
+    const allowed = visibleTabs(hasData, hasItems, hasResponsive, hasAdvanced);
     setTab(hasTabs && allowed.includes(stored) ? stored : 'general');
-  }, [componentId, hasData, hasItems, hasResponsive, hasTabs]);
+  }, [componentId, hasData, hasItems, hasResponsive, hasAdvanced, hasTabs]);
 
   useEffect(() => {
     return subscribeSettingsTab(() => {
       const stored = getStoredSettingsTab(componentId);
-      const allowed = visibleTabs(hasData, hasItems, hasResponsive);
+      const allowed = visibleTabs(hasData, hasItems, hasResponsive, hasAdvanced);
       setTab(hasTabs && allowed.includes(stored) ? stored : 'general');
     });
-  }, [componentId, hasData, hasItems, hasResponsive, hasTabs]);
+  }, [componentId, hasData, hasItems, hasResponsive, hasAdvanced, hasTabs]);
 
   return hasTabs ? tab : 'general';
 }
@@ -185,9 +195,10 @@ function FieldsTabPanelInner({
   const hasResponsive = componentHasResponsiveFields(fields);
   const hasData = componentHasDataFields(fields);
   const hasItems = componentHasItemsFields(fields);
-  const hasTabs = hasResponsive || hasData || hasItems;
-  const activeTab = useSettingsTab(componentId, hasData, hasItems, hasResponsive);
-  const tabs = visibleTabs(hasData, hasItems, hasResponsive);
+  const hasAdvanced = componentHasAdvancedFields(fields);
+  const hasTabs = hasResponsive || hasData || hasItems || hasAdvanced;
+  const activeTab = useSettingsTab(componentId, hasData, hasItems, hasResponsive, hasAdvanced);
+  const tabs = visibleTabs(hasData, hasItems, hasResponsive, hasAdvanced);
 
   const childEntries = useMemo(
     () =>

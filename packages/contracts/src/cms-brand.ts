@@ -125,6 +125,12 @@ export const cmsBrandTokensSchema = z.object({
     }),
     fontWeight: z.union([z.literal(400), z.literal(500), z.literal(600), z.literal(700)]),
     textTransform: z.enum(['none', 'uppercase']),
+    /**
+     * Feature 195 (R-10): what a solid button does on hover — `shade` (today's
+     * darker fill; absent means shade) or `invert` (the background colour as fill,
+     * the button's colour for the label and border).
+     */
+    hoverStyle: z.enum(['shade', 'invert']).optional(),
   }),
   spacing: recordOf(BRAND_SPACE_TOKENS, spaceStepSchema),
   layout: z.object({
@@ -276,6 +282,9 @@ export function contrastRatio(foreground: string, background: string): number {
  *
  * - Each scheme's text, muted text and link against its background, at 4.5:1.
  * - Each solid button's label against its fill and its hover fill, at 4.5:1.
+ * - Feature 195 (R-10): under the `invert` hover style, the primary and secondary
+ *   hover colours (the label and border on hover) against each scheme's
+ *   background (the fill on hover), at 4.5:1.
  * - The accent gradient's two stops against each scheme's background, at 3:1:
  *   the gradient emphasis is a display-size device (hero and section headings),
  *   so it is held to the large-text threshold.
@@ -304,6 +313,18 @@ export function assessBrandContrast(tokens: CmsBrandTokens): ContrastFinding[] {
   check('colors.onPrimary/primaryHover', colors.onPrimary, colors.primaryHover, CONTRAST_REQUIRED_BODY);
   check('colors.onSecondary/secondary', colors.onSecondary, colors.secondary, CONTRAST_REQUIRED_BODY);
   check('colors.onSecondary/secondaryHover', colors.onSecondary, colors.secondaryHover, CONTRAST_REQUIRED_BODY);
+  if (tokens.buttons?.hoverStyle === 'invert') {
+    for (const hover of ['primaryHover', 'secondaryHover'] as const) {
+      for (const scheme of BRAND_SCHEMES) {
+        check(
+          `buttons.hoverStyle.invert/colors.${hover}/schemes.${scheme}.background`,
+          colors[hover],
+          tokens.schemes[scheme].background,
+          CONTRAST_REQUIRED_BODY,
+        );
+      }
+    }
+  }
 
   for (const stop of ['from', 'to'] as const) {
     for (const scheme of BRAND_SCHEMES) {

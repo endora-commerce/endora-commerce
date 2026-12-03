@@ -82,7 +82,9 @@ const FADE = { effect: 'fade-up', desktopOnly: false };
 describe('motion — server HTML (T089)', () => {
   it('a section reveal renders no pending state on the server; the content is in the HTML', () => {
     const markup = html([inSection({ reveal: FADE }, [block('cms.Statement')])]);
-    expect(markup).not.toContain('data-cmsc-reveal');
+    expect(markup).not.toContain('data-cmsc-reveal=');
+    // Feature 195 (R-07): the entrance itself is a CSS animation the server markup turns on.
+    expect(markup).toContain('data-cmsc-reveal-el="fade-up"');
     expect(markup).toContain('cmsc-section');
     expect(textOf(markup)).toContain('A short statement about what you do.');
   });
@@ -96,6 +98,7 @@ describe('motion — server HTML (T089)', () => {
     const host = dom([block('cms.Statement', { heading, body: doc('Supporting text here.'), reveal: WORDS })]);
     const root = host.querySelector('.cmsc-pb-statement')!;
     expect(root.hasAttribute('data-cmsc-reveal')).toBe(false);
+    expect(root.getAttribute('data-cmsc-reveal-el')).toBe('words');
 
     // Same visible text as without the reveal.
     expect(host.querySelector('h2')!.textContent).toBe(plain.querySelector('h2')!.textContent);
@@ -129,6 +132,41 @@ describe('motion — server HTML (T089)', () => {
     expect(fade.querySelector('h1')!.classList).not.toContain('cmsc-reveal-target');
   });
 
+  // Feature 195 (FR-016 – FR-019, R-08 / R-09).
+  it('a Hero reveal marks each of its texts on its own, and the body\'s words start at 0', () => {
+    const props = { statement: inline({ type: 'text', text: 'Fast and calm.' }), body: doc('Body copy.') };
+    const host = dom([block('cms.Hero', { ...props, reveal: WORDS })]);
+    expect(host.querySelector('.cmsc-pb-hero__content')!.hasAttribute('data-cmsc-reveal-el')).toBe(false);
+    expect(host.querySelector('.cmsc-pb-hero__statement')!.getAttribute('data-cmsc-reveal-el')).toBe('words');
+    expect(host.querySelector('.cmsc-pb-hero__body')!.getAttribute('data-cmsc-reveal-el')).toBe('words');
+    const bodyWords = Array.from(host.querySelectorAll<HTMLElement>('.cmsc-pb-hero__body .cmsc-w'));
+    expect(bodyWords.map((word) => word.style.getPropertyValue('--i'))).toEqual(['0', '1']);
+  });
+
+  it('a Hero reveal set on its body only leaves the statement and the title static', () => {
+    const props = { statement: inline({ type: 'text', text: 'Fast and calm.' }), body: doc('Body copy.') };
+    const host = dom([block('cms.Hero', { ...props, reveal: { effect: 'words-rise', desktopOnly: true }, revealTargets: 'body' })]);
+    expect(host.querySelector('.cmsc-pb-hero__statement .cmsc-w')).toBeNull();
+    expect(host.querySelector('.cmsc-pb-hero__statement')!.hasAttribute('data-cmsc-reveal-el')).toBe(false);
+    expect(host.querySelector('h1')!.hasAttribute('data-cmsc-reveal-el')).toBe(false);
+    const body = host.querySelector('.cmsc-pb-hero__body')!;
+    expect(body.getAttribute('data-cmsc-reveal-el')).toBe('words-rise');
+    expect(body.getAttribute('data-cmsc-reveal-desktop')).toBe('1');
+    expect(Array.from(body.querySelectorAll('.cmsc-w')).map((word) => word.textContent)).toEqual(['Body', 'copy.']);
+
+    const statementOnly = dom([block('cms.Hero', { ...props, reveal: FADE, revealTargets: 'statement' })]);
+    expect(statementOnly.querySelector('.cmsc-pb-hero__statement')!.classList).toContain('cmsc-reveal-target');
+    expect(statementOnly.querySelector('.cmsc-pb-hero__body')!.classList).not.toContain('cmsc-reveal-target');
+  });
+
+  it('a Statement "words rise" splits like "words", with one continuous stagger', () => {
+    const host = dom([block('cms.Statement', { heading: inline({ type: 'text', text: 'Two words' }), body: doc('And three more.'), reveal: { effect: 'words-rise', desktopOnly: false } })]);
+    const root = host.querySelector('.cmsc-pb-statement')!;
+    expect(root.getAttribute('data-cmsc-reveal-el')).toBe('words-rise');
+    const words = Array.from(root.querySelectorAll<HTMLElement>('.cmsc-w'));
+    expect(words.map((word) => word.style.getPropertyValue('--i'))).toEqual(['0', '1', '2', '3', '4']);
+  });
+
   it('by default nothing is split, marked or zoomed — stored and new blocks render as before', () => {
     for (const type of ['cms.Hero', 'cms.Statement', 'cms.LinkTile', 'cms.CarouselSplit']) {
       expect(defaultsOf(type)['reveal']).toBeUndefined();
@@ -155,10 +193,32 @@ describe('motion — fields (T090)', () => {
     for (const type of ['cms.Hero', 'cms.Statement']) {
       const field = fieldsOf(type)['reveal'] as { type: string; objectFields: Record<string, { options?: Array<{ value: unknown }> }> };
       expect(field?.type).toBe('object');
-      expect(field.objectFields['effect']!.options!.map((option) => option.value)).toEqual(['none', 'fade-up', 'words']);
+      // Feature 195 (R-09, deliberately extended): `words-rise`.
+      expect(field.objectFields['effect']!.options!.map((option) => option.value)).toEqual(['none', 'fade-up', 'words', 'words-rise']);
       // R17 (T204, deliberately changed): a switch storing the same boolean.
       expect(field.objectFields['desktopOnly']).toMatchObject({ type: 'custom', metadata: { pageBuilder: { toggle: true } } });
     }
+  });
+
+  it('Hero offers the reveal targets only once an effect is chosen (feature 195, R-08)', async () => {
+    const hero = config.components['cms.Hero']!;
+    const resolve = async (reveal: unknown) =>
+      Object.keys(
+        (await hero.resolveFields!({ props: { ...defaultsOf('cms.Hero'), id: 'h', reveal } } as never, {
+          fields: hero.fields,
+          lastFields: hero.fields,
+          changed: {},
+          lastData: null,
+          metadata: {},
+          appState: {},
+          parent: null,
+        } as never)) as Fields,
+      );
+    expect(await resolve(undefined)).not.toContain('revealTargets');
+    expect(await resolve({ effect: 'none', desktopOnly: false })).not.toContain('revealTargets');
+    expect(await resolve(WORDS)).toContain('revealTargets');
+    const field = fieldsOf('cms.Hero')['revealTargets'] as { options: Array<{ value: unknown }> };
+    expect(field.options.map((option) => option.value)).toEqual(['statement-and-body', 'statement', 'body']);
   });
 
   it('LinkTile and CarouselSplit offer hoverZoom, off by default', () => {
@@ -212,7 +272,9 @@ describe('motion — on the client (T089)', () => {
     ]);
     expect(host.querySelector('section.cmsc-section')!.getAttribute('data-cmsc-reveal')).toBe('pending');
     expect(host.querySelector('.cmsc-pb-statement')!.getAttribute('data-cmsc-reveal')).toBe('pending');
-    expect(host.querySelector('.cmsc-pb-hero__content')!.getAttribute('data-cmsc-reveal')).toBe('pending');
+    // Feature 195 (FR-017, deliberately changed): each hero text is revealed on its own, not the content stack.
+    expect(host.querySelector('.cmsc-pb-hero__content')!.hasAttribute('data-cmsc-reveal')).toBe(false);
+    expect(host.querySelector('.cmsc-pb-hero__statement')!.getAttribute('data-cmsc-reveal')).toBe('pending');
   });
 });
 
@@ -266,6 +328,31 @@ describe('motion — stylesheet (T090, FR-037)', () => {
     expect(inside).toMatch(/\.cmsc-w[^{]*\{[^}]*transition-delay:[^}]*var\(--i/);
     expect(outsideNoPreference()).not.toContain('data-cmsc-reveal');
     expect(outsideNoPreference()).not.toMatch(/\.cmsc-w\b/);
+  });
+
+  // Feature 195 (FR-013 – FR-015, FR-019, R-07, R-09).
+  it('plays an entrance from the first paint, only when motion is allowed, and never once the hook took over', () => {
+    const inside = noPreferenceBlocks();
+    expect(inside).toMatch(/@keyframes cmsc-reveal-fade-up/);
+    expect(inside).toMatch(/@keyframes cmsc-reveal-word /);
+    expect(inside).toMatch(/@keyframes cmsc-reveal-word-rise/);
+    expect(inside).toMatch(/\[data-cmsc-reveal-el='fade-up'\]:not\(\[data-cmsc-reveal\]\)[^{]*\{[^}]*animation: cmsc-reveal-fade-up 600ms ease-out both/);
+    expect(inside).toMatch(/\[data-cmsc-reveal-el='words'\]:not\(\[data-cmsc-reveal\]\) \.cmsc-w[^{]*\{[^}]*animation: cmsc-reveal-word 500ms ease-out both/);
+    expect(inside).toMatch(
+      /\[data-cmsc-reveal-el='words-rise'\]:not\(\[data-cmsc-reveal\]\) \.cmsc-w[^{]*\{[^}]*animation: cmsc-reveal-word-rise 800ms ease-out both;[^}]*min\(calc\(var\(--i, 0\) \* 30ms\), 1600ms\)/,
+    );
+    expect(inside).toMatch(/\[data-cmsc-reveal-el='words-rise'\] \.cmsc-w[^{]*\{[^}]*display: inline-block/);
+    expect(inside).toMatch(/\[data-cmsc-reveal-el='words-rise'\]\[data-cmsc-reveal='pending'\] \.cmsc-w[^{]*\{[^}]*transform: translate3d\(0, 20px, 0\)/);
+    expect(outsideNoPreference()).not.toContain('data-cmsc-reveal-el');
+    expect(outsideNoPreference()).not.toContain('@keyframes cmsc-reveal');
+  });
+
+  it('hides a hero text that is itself the observed element while pending', () => {
+    expect(noPreferenceBlocks()).toMatch(/\.cmsc-reveal-target\[data-cmsc-reveal='pending'\][^{]*\{[^}]*opacity: 0/);
+  });
+
+  it('plays a desktop-only entrance from 1024 px only', () => {
+    expect(noPreferenceBlocks()).toMatch(/@media \(max-width: 1023px\) \{[^@]*\[data-cmsc-reveal-desktop\][^{]*\{[^}]*animation: none/);
   });
 
   it('zooms on hover only when motion is allowed', () => {

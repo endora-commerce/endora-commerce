@@ -19,6 +19,7 @@ import {
   requireLinkableContentAssets,
   type LinkableAssetReader,
 } from '../services/linkable-asset.js';
+import { assertContentBlockCss } from '../services/block-css-guard.js';
 
 /**
  * The Category aggregate's Commands (`specs/186-aggregate-ports/` US8, issue
@@ -291,6 +292,8 @@ export function makeSetCategoryContentCommand(
       // Issue #544 — an asset id the content newly embeds must be one the
       // caller may see, as for the main image.
       await requireLinkableContentAssets(deps.contentAssets, input.content, found.content ?? null);
+      // Feature 195 (R-05) — every block's custom CSS parses and loads nothing.
+      assertContentBlockCss(input.content);
       const before = { contentLanguages: contentLanguagesOf(found.content ?? null) };
       found.content = input.content;
       await em.flush();
