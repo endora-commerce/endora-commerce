@@ -174,7 +174,10 @@ describe('cms.Section at the top level', () => {
 
   it('renders no reveal state on the server, so content is visible without JavaScript', () => {
     const html = render([section('s-1', { reveal: { effect: 'fade-up', desktopOnly: false } }, [text('t-1', 'Shown')])]);
-    expect(html).not.toContain('data-cmsc-reveal');
+    // No hook state (`pending` / `done`) on the server. Feature 195 (R-07, deliberately changed): the
+    // entrance is a CSS animation the markup names, which ends visible with or without JavaScript.
+    expect(html).not.toContain('data-cmsc-reveal=');
+    expect(html).toContain('data-cmsc-reveal-el="fade-up"');
     expect(html).toContain('Shown');
   });
 

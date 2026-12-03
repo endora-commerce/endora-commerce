@@ -1,4 +1,5 @@
-export type SettingsTab = 'general' | 'data' | 'items' | 'responsive';
+/** `advanced` (feature 195) holds the per-block custom CSS, last. */
+export type SettingsTab = 'general' | 'data' | 'items' | 'responsive' | 'advanced';
 
 const tabByComponentId = new Map<string, SettingsTab>();
 const listeners = new Set<() => void>();
