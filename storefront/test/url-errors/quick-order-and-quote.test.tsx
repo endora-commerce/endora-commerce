@@ -17,6 +17,8 @@ let locale = 'en-US';
 let failure: Error | null = null;
 let imported: unknown = null;
 let buildResult: unknown = null;
+/** Feature 194 — the items each build was sent, to show a rebuild sends only the kept lines. */
+const builtItems: unknown[] = [];
 let rfqLookupFails = false;
 let found: Array<{ productId: string; sku: string; name: string }> = [];
 
@@ -112,7 +114,10 @@ const refuse = async (): Promise<never> => {
 const importOrRefuse = async (): Promise<unknown> => imported ?? refuse();
 vi.mock('../../lib/api/quick-order', () => ({
   searchProducts: async () => found,
-  buildQuickOrder: async () => buildResult ?? refuse(),
+  buildQuickOrder: async (_session: string, _target: string, items: unknown) => {
+    builtItems.push(structuredClone(items));
+    return buildResult ?? refuse();
+  },
   importQuickOrderCsv: importOrRefuse,
   importQuickOrderFile: importOrRefuse,
 }));
@@ -183,6 +188,7 @@ beforeEach(() => {
   failure = null;
   imported = null;
   buildResult = null;
+  builtItems.length = 0;
   rfqLookupFails = false;
   found = [];
   previews.clear();
@@ -511,6 +517,7 @@ describe('quick order — the preview never travels in the URL (issue #790)', ()
       cartId: 'c1',
       rejected: [
         {
+          index: 0,
           productId: 'p1',
           variantId: null,
           quantity: 4,
@@ -542,6 +549,7 @@ describe('quick order — the preview never travels in the URL (issue #790)', ()
       target: 'cart',
       cartId: 'c1',
       rejected: full.recognized.map((row, index) => ({
+        index,
         productId: row.productId,
         variantId: null,
         quantity: row.quantity,
@@ -559,6 +567,113 @@ describe('quick order — the preview never travels in the URL (issue #790)', ()
     const out = await quickText(Object.fromEntries(new URL(to, 'http://x').searchParams));
     expect(out).toContain('No lines were added to your cart.');
     expect(out).toContain(`+${rows} more`);
+  });
+
+  /**
+   * Feature 194 (`specs/194-quick-order-partial-add/` US1 #6–#8, US2 #2; FR-013 to FR-018) — the
+   * build reports every line it did not add by request `index`; the page lists each with why, keeps
+   * each where the buyer can act on it, and carries counts only in the URL.
+   */
+  describe('feature 194 — a partial build keeps each line it did not add, with why', () => {
+    const twoLines = {
+      ...previewState,
+      recognized: [
+        { line: 1, sku: 'BOLT-1', productId: 'p1', variantId: null, quantity: 4 },
+        { line: 2, sku: 'GONE-9', productId: 'p3', variantId: null, quantity: 5 },
+      ],
+    };
+
+    it('US2 #2 — a build that added nothing says so, lists both lines, and offers neither basket nor checkout', async () => {
+      seedPreview(twoLines);
+      buildResult = {
+        target: 'cart',
+        cartId: 'c1',
+        addedCount: 0,
+        rejected: [
+          { index: 0, productId: 'p1', variantId: null, quantity: 4, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' },
+          { index: 1, productId: 'p3', variantId: null, quantity: 5, reason: 'product_not_found' },
+        ],
+      };
+      const confirm = actionsOf(await quickTree()).get('confirmAction')!;
+      const to = await redirectOf(() => confirm(form({ target: 'cart' }) as never));
+      // FR-018 — counts only: no code, no SKU, no reason travels.
+      expect(to).toBe('/quick-order?built=cart&sent=2&rejected=2');
+      const sp = Object.fromEntries(new URL(to, 'http://x').searchParams);
+      const out = await quickText(sp);
+      expect(out).toContain('No lines were added to your cart.');
+      expect(out).toContain(
+        'BOLT-1 × 4 — This product is sold on request only, so it cannot be added to the cart. Ask for a quote instead.',
+      );
+      expect(out).toContain('GONE-9 × 5 — Product not found');
+      expect(out).not.toContain('Open cart');
+      expect(out).not.toContain('Go to checkout');
+      // The refused line stays recognised; the unavailable one joins the unrecognised rows.
+      expect(out).toContain('GONE-9,5');
+      locale = 'pl-PL';
+      const pl = await quickText(sp);
+      expect(pl).toContain('Do koszyka nie dodano żadnej pozycji.');
+      expect(pl).toContain('GONE-9 × 5 — Nie znaleziono produktu');
+    });
+
+    it('US1 #6 — 37 of 40 added: the outcome, a basket link, and the three lines in the order they were sent', async () => {
+      const forty = previewOf(40);
+      seedPreview(forty);
+      const at = (index: number) => ({
+        index,
+        productId: forty.recognized[index]!.productId,
+        variantId: null,
+        quantity: forty.recognized[index]!.quantity,
+      });
+      buildResult = {
+        target: 'cart',
+        cartId: 'c1',
+        addedCount: 37,
+        rejected: [
+          { ...at(5), reason: 'product_not_found' },
+          { ...at(17), reason: 'refused', code: 'SOMETHING_NEW' },
+          { ...at(30), reason: 'below_minimum', productName: 'Anchor bolt', kind: 'pieces', minimum: 100 },
+        ],
+      };
+      const confirm = actionsOf(await quickTree()).get('confirmAction')!;
+      const to = await redirectOf(() => confirm(form({ target: 'cart' }) as never));
+      expect(to).toBe('/quick-order?built=cart&sent=40&rejected=3');
+      const out = await quickText(Object.fromEntries(new URL(to, 'http://x').searchParams));
+      expect(out).toContain('Cart built from your import: 37 of 40 lines added.');
+      expect(out).toContain('Open cart');
+      const lines = ['SKU-5 × 6 — Product not found', 'SKU-17 × 18 — Could not be added to the cart', 'Anchor bolt (SKU-30) × 31'];
+      const positions = lines.map((line) => out.indexOf(line));
+      expect(positions.every((position) => position >= 0)).toBe(true);
+      expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+      expect(out).not.toContain('SOMETHING_NEW');
+      expect(out).not.toContain('SKU-6 ');
+    });
+
+    it('US1 #8 — building again sends only the kept recognised lines, never those already added or not found [SC-004]', async () => {
+      seedPreview({
+        ...previewState,
+        recognized: [
+          { line: 1, sku: 'BOLT-1', productId: 'p1', variantId: null, quantity: 4 },
+          { line: 2, sku: 'NUT-2', productId: 'p2', variantId: null, quantity: 50 },
+          { line: 3, sku: 'GONE-9', productId: 'p3', variantId: null, quantity: 5 },
+        ],
+      });
+      buildResult = {
+        target: 'cart',
+        cartId: 'c1',
+        addedCount: 1,
+        rejected: [
+          { index: 0, productId: 'p1', variantId: null, quantity: 4, reason: 'refused', code: 'CART_PRODUCT_UNPRICED' },
+          { index: 2, productId: 'p3', variantId: null, quantity: 5, reason: 'product_not_found' },
+        ],
+      };
+      const confirm = actionsOf(await quickTree()).get('confirmAction')!;
+      await redirectOf(() => confirm(form({ target: 'cart' }) as never));
+      buildResult = { target: 'cart', cartId: 'c1', addedCount: 1, rejected: [] };
+      const again = actionsOf(await quickTree()).get('confirmAction')!;
+      expect(await redirectOf(() => again(form({ target: 'cart' }) as never))).toBe('/quick-order?built=cart');
+      expect(builtItems).toHaveLength(2);
+      expect(builtItems[1]).toEqual([{ productId: 'p1', variantId: null, quantity: 4 }]);
+    });
   });
 
   it('a crafted ?notAdded= is not read', async () => {

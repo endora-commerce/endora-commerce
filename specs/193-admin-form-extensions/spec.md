@@ -7,8 +7,9 @@
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
 D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02), the field-set rules ruling D-300.90
-(2026-12-02, issue #2115, R-36) and the import dry-run ruling D-300.95 (2026-12-03, issue #2156,
-R-39) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
+(2026-12-02, issue #2115, R-36), the issue #2129 ruling D-300.94 (2026-12-02, R-38) and the
+import dry-run ruling D-300.95 (2026-12-03, issue #2156, R-39) are architect rulings too, recorded
+below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
 question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
@@ -126,7 +127,9 @@ the rejected alternatives are in R-24.
   rule kind, not only to `required`. On an update a field is held to its rules only when the write
   changed or cleared it. `requiredWhen` is also held when the write changed a field its condition
   reads. A create holds every field it sets, and `required` on every field. The admin form holds the
-  same set (R-24.3).
+  same set (R-24.3). *Clarified by D-300.94:* "its condition" is each module's own `requiredWhen`.
+  Several modules' contributions on one field are held one by one, each on the fields it reads, and
+  the field is required when any held one is true; one module's top-level `any` is one condition.
 - **D-300.12** *(architect ruling, raised by WP-B)*: `required-not-fillable` is split by what each
   instrument can see. Composition refuses `hidden` on a field that is effectively required on a
   create form, with no exemption, because a hidden field is never submitted. `check:admin-forms`
@@ -913,7 +916,27 @@ are in R-36.
   `requiredWhen` only when every leaf names one of those keys, and otherwise leaves it to the
   server. The first consumer is the organization member dialog, for `customer_account` `email`,
   `firstName` and `lastName`. FR-083 is unchanged; the declared member form (option (a)) is
-  rejected in R-36.
+  rejected in R-36. *Amended by D-300.94:* each field also carries `requiredWhenConditions`, one
+  condition per present module's contribution, and the combined `requiredWhen` is deprecated. A
+  surface applies the "every leaf names one of its keys" rule to each served condition on its own.
+
+### Issue #2129 architect ruling *(D-300.94, 2026-12-02, raised by issue #2129)*
+
+This does not change an owner answer, so it needs none. The reasoning and the rejected alternatives
+are in R-38.
+
+- **D-300.94** *(architect ruling, issue #2129, option (a))*: The effective forms serve, on each
+  field in `forms[].fields` and `fieldSets[].fields`, `requiredWhenConditions`: every present
+  module's `requiredWhen` on that key, one per contribution, in module order, each exactly as
+  declared and without de-duplication; absent when none is in force. The combined `requiredWhen`
+  stays, deprecated since 0.114.0: a single contribution as declared, several as `{ any: [...] }`.
+  It is left out when that combination would break `FieldConditionSchema`'s depth or leaf caps,
+  since wrapping adds a level and sums the leaves; composition no longer refuses such contributions
+  (`override-conflict`), because each is within the caps on its own. The admin kit reads
+  `requiredWhenConditions`, or, from a server that serves no list, the combined key as one
+  condition. On an edit it holds a condition when the field was touched or when a field that
+  condition reads changed, as the server's check does (D-300.11, FR-045), and requires the field
+  when any held condition is true. A surface under D-300.90 judges each condition on its own.
 
 ### T072 architect ruling *(D-300.93, 2026-12-02, raised by T072)*
 
@@ -1484,7 +1507,8 @@ they are, with the same props. The four PIM modules render their protection togg
   Command that declares `buyerSelfService: true` under an actor with no acting admin (D-300.10). On
   create every rule MUST be checked. On an update a field MUST be checked only when the update
   changes or clears it, and `requiredWhen` also when the update changes a field its condition reads
-  (D-300.4, D-300.11). A scoped writer is held at every scope it writes, and `required` at the
+  (D-300.4, D-300.11). *Clarified by D-300.94:* "its condition" is each contribution's own; each
+  module's `requiredWhen` is held on the fields it reads. A scoped writer is held at every scope it writes, and `required` at the
   global value only (FR-124). A create's `changed` may name only the actor-chosen keys, so
   `writePermission` meets those alone (D-300.31).
 

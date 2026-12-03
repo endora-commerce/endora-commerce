@@ -8,7 +8,6 @@ import {
 } from '../../../lib/api/quick-order';
 import { getRfqById } from '../../../lib/api/rfq';
 import {
-  cutReportName,
   reportMoreText,
   quickOrderBuildOutcome,
   quickOrderBuildRejectionText,
@@ -22,6 +21,7 @@ import { getServerContext } from '../../../lib/server-context';
 import { FileDropzone } from '../../../components/FileDropzone';
 import { QuickOrderPasteField, QuickOrderResultQuantity } from '../../../components/quick-order/QuickOrderKeptFields';
 import { previewOfImport, summarizeQuickOrderPreview } from '../../../lib/quick-order-preview';
+import { keptNotFoundLine, previewAfterBuild } from '../../../lib/quick-order-after-build';
 import {
   clearQuickOrderPreview,
   readQuickOrderPreview,
@@ -147,11 +147,13 @@ export default async function QuickOrderPage({
           .then((rfq) => rfq.businessId ?? null)
           .catch(() => null)
       : null;
-  // Feature 155 (FR-011 (b)) — the lines the cart build left out, below a minimum. Issue #790:
-  // the URL carries the counts; the lines are the preview's, each with why it was left out.
+  // Feature 155 (FR-011 (b)), feature 194 — the lines the cart build left out. Issue #790: the URL
+  // carries the counts; the lines are the preview's, each with why it was left out: a recognised
+  // row with its verdict (below a minimum, or refused with a code), or an unrecognised row the
+  // build reported as not found. Listed in the order they were sent (by preview line).
   const sentCount = sp.built === 'cart' ? Math.max(0, Number.parseInt(sp.sent ?? '', 10) || 0) : 0;
   const notAddedCount = Math.min(sentCount, Math.max(0, Number.parseInt(sp.rejected ?? '', 10) || 0));
-  const notAdded = notAddedCount > 0 ? (preview?.recognized ?? []).filter((row) => row.notAdded).slice(0, notAddedCount) : [];
+  const notAdded = notAddedCount > 0 && preview ? keptLines(preview, locale).slice(0, notAddedCount) : [];
   const notAddedMore = notAddedCount - notAdded.length;
   if (!abilities.useQuickOrder) {
     return (
@@ -191,9 +193,9 @@ export default async function QuickOrderPage({
       ) : null}
       {notAddedCount > 0 ? (
         // Feature 155 — a partial build is reported as one: what was added, and each line
-        // that was not, with the minimum it missed. Checkout is not offered from here — the
-        // cart is where the quantities are fixed; the lines left out stay in the preview below,
-        // to correct and build again (issue #790).
+        // that was not, with why (feature 194: below a minimum, refused, or not found). Checkout
+        // is not offered from here — the cart is where the quantities are fixed; the lines left
+        // out stay in the preview below, to correct and build again (issue #790).
         <section
           role="status"
           aria-labelledby="quick-order-not-added"
@@ -205,9 +207,7 @@ export default async function QuickOrderPage({
           </h3>
           <ul className="m-0 mb-2 pl-5 text-[13px]">
             {notAdded.map((row) => (
-              <li key={row.line}>
-                {quickOrderBuildRejectionText({ sku: row.sku, quantity: row.quantity, ...row.notAdded! }, locale)}
-              </li>
+              <li key={row.line}>{row.text}</li>
             ))}
             {notAddedMore > 0 ? <li>{reportMoreText(notAddedMore, locale)}</li> : null}
           </ul>
@@ -330,6 +330,23 @@ export default async function QuickOrderPage({
       ) : null}
     </>
   );
+}
+
+/**
+ * Feature 194 — the lines a basket build left out, as the preview keeps them: the recognised rows
+ * with a verdict and the rows the build reported as not found, in the order they were sent.
+ */
+function keptLines(preview: PreviewState, locale: string): Array<{ line: number; text: string }> {
+  const lines: Array<{ line: number; text: string }> = [];
+  for (const row of preview.recognized) {
+    if (!row.notAdded) continue;
+    lines.push({ line: row.line, text: quickOrderBuildRejectionText({ sku: row.sku, quantity: row.quantity, ...row.notAdded }, locale) });
+  }
+  for (const row of preview.rejected) {
+    const kept = keptNotFoundLine(row);
+    if (kept) lines.push({ line: row.line, text: quickOrderBuildRejectionText({ ...kept, reason: 'product_not_found' }, locale) });
+  }
+  return lines.sort((a, b) => a.line - b.line);
 }
 
 function PreviewPanel({
@@ -667,15 +684,16 @@ async function confirmAction(formData: FormData): Promise<void> {
     await dropPreview(session);
     return await localeRedirect(rfqId ? `/quick-order?built=quote&rfqId=${encodeURIComponent(rfqId)}` : '/quick-order?built=quote');
   }
-  const notTaken = linesNotTaken(preview!, rejected);
-  if (notTaken.recognized.length === 0) {
+  const notTaken = previewAfterBuild(preview!, rejected);
+  if (notTaken.recognized.length === 0 && notTaken.rejected.length === 0) {
     await dropPreview(session);
     return await localeRedirect('/quick-order?built=cart');
   }
-  // Feature 155 (FR-011 (b)) — the build added the valid lines. Issue #790: the URL carries the
-  // counts only; the preview keeps exactly the lines the cart did not take, each with why, so the
-  // buyer can correct them and build again. Should the backend not keep it, the counts still
-  // report: the cart was built, so this is not the place to say the preview failed.
+  // Feature 155 (FR-011 (b)), feature 194 — the build added every line it could. Issue #790: the
+  // URL carries the counts only (`rejected` is every line the build reported); the preview keeps
+  // exactly the lines the cart did not take, each with why, so the buyer can correct them and
+  // build again. Should the backend not keep it, the counts still report: the cart was built, so
+  // this is not the place to say the preview failed.
   const kept = await writeQuickOrderPreview(session, notTaken).catch(() => false);
   if (!kept) await dropPreview(session);
   const params = new URLSearchParams({
@@ -684,38 +702,4 @@ async function confirmAction(formData: FormData): Promise<void> {
     rejected: String(Math.min(rejected.length, preview!.recognized.length)),
   });
   return await localeRedirect(`/quick-order?${params.toString()}`);
-}
-
-/**
- * The preview of the lines a cart build did not take: each preview row the build's `rejected[]`
- * names (by product and variant), with the kind and minimum it missed and the build's product
- * and unit names, cut to `REPORT_NAME_MAX`. Nothing else is kept —
- * not the lines the cart took, not the rows the import had already refused.
- */
-function linesNotTaken(preview: PreviewState, rejected: readonly unknown[]): PreviewState {
-  const verdicts = new Map<string, NonNullable<PreviewState['recognized'][number]['notAdded']>>();
-  for (const line of rejected) {
-    if (typeof line !== 'object' || line === null) continue;
-    const { productId, variantId, kind, minimum, productName, packagingUnitName } = line as Record<string, unknown>;
-    if (typeof productId !== 'string') continue;
-    if (kind !== 'pieces' && kind !== 'packaging_unit') continue;
-    if (!Number.isSafeInteger(minimum) || (minimum as number) <= 0) continue;
-    verdicts.set(`${productId}:${typeof variantId === 'string' ? variantId : ''}`, {
-      kind,
-      minimum: minimum as number,
-      productName: typeof productName === 'string' ? cutReportName(productName) : '',
-      ...(typeof packagingUnitName === 'string' && packagingUnitName !== ''
-        ? { packagingUnitName: cutReportName(packagingUnitName) }
-        : {}),
-    });
-  }
-  const recognized = preview.recognized.flatMap((row) => {
-    const verdict = verdicts.get(`${row.productId}:${row.variantId ?? ''}`);
-    return verdict ? [{ ...row, notAdded: verdict }] : [];
-  });
-  return {
-    recognized,
-    rejected: [],
-    summary: { recognizedCount: recognized.length, rejectedCount: 0, mergedCount: 0, truncated: false },
-  };
 }

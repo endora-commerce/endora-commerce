@@ -61,6 +61,7 @@ export {
   getEffectiveForms,
   isEffectivelyRequired,
   mapDeclaredFormError,
+  requiredWhenConditionsOf,
   useEffectiveFieldRules,
   useEffectiveForm,
   useEffectiveForms,
