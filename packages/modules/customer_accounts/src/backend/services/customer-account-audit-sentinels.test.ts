@@ -193,6 +193,8 @@ function harness() {
       findById: async (id: string) =>
         ({ id, name: S.organizationName, isPersonal: true, deletedAt: null, mergedIntoOrganizationId: null }) as unknown as OrganizationRecord,
     }),
+    // Issue #1407 — NEW_ORG takes this account, so the personal-membership rule allows it.
+    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({ provisionFor: async () => ({ id: DETACHED_ORG, administratorRoleId: DETACHED_ROLE }) }),
     toRecord: async (row) => ({ id: row.id }) as never,
