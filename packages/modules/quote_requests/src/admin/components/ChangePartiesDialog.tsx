@@ -22,9 +22,11 @@ import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBran
  * payer of a quote, as far as {@link PartiesChangeScope} lets them change (contracts/admin-api.md §3).
  *
  * - Only what the operator changed is sent, with `If-Match`.
- * - Every refusal the route answers is said inside the dialog, in the server's words (already in
- *   the operator's language), in a live region mounted empty (WCAG 4.1.3); a stale version re-reads
- *   the quote behind the dialog.
+ * - The route's own refusals ({@link partiesRefusalShownVerbatim}) are said inside the dialog, in
+ *   the server's words (already in the operator's language), in a live region mounted empty
+ *   (WCAG 4.1.3); any other failure gets a generic sentence and is logged. A stale version hands
+ *   the server's sentence to the caller, which re-reads the quote and either starts the dialog
+ *   again from the fresh quote or closes it when the parties can no longer change (D-1).
  * - In P7 mode (an `Approved` quote whose contact is not a branch member) only the branch's
  *   eligible accounts are offered, and the dialog says why (Tesler: the rule is the system's to
  *   carry, not the operator's to discover by a refusal).
@@ -113,7 +115,9 @@ export function ChangePartiesDialog(props: {
       : {}),
   };
   const changed = Object.keys(body).length > 0;
-  const contactMissing = scope.contact !== 'none' && contactId === '';
+  // Save waits on what the select shows (CR-1): a stored contact that is not offered shows the
+  // placeholder, so the operator picks one before anything is saved.
+  const contactMissing = scope.contact !== 'none' && shownContactId === '';
   const canSave = ready !== null && changed && !contactMissing && !payerLeavesBranch && !busy;
 
   const save = async (): Promise<void> => {

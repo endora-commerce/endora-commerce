@@ -557,6 +557,26 @@ describe('Change customer', () => {
     expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  // Fix round 2 nit: Save waits on what the contact select shows. A stored contact who left shows the
+  // placeholder, so picking only a payer must not save the quote with that contact behind it.
+  it('a contact who left and a stale payer: picking the payer alone does not enable Save', async () => {
+    const GONE = ID(29);
+    getSpy.mockImplementation(() => Promise.resolve({ data: { ...CANDIDATES, storedPayerIsCandidate: false } }));
+    renderCard({
+      parties: parties({ contact: { customerAccountId: GONE, name: 'Old Contact', email: 'old@example.test', organizationId: ID(98), role: null, status: 'left' } }),
+    });
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    const contact = (await within(dialog).findByLabelText(q('parties.contact'))) as HTMLSelectElement;
+    const payer = (await within(dialog).findByLabelText(q('parties.payer'))) as HTMLSelectElement;
+    await userEvent.selectOptions(payer, LINKED);
+    expect(contact.value).toBe('');
+    const save = within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await userEvent.selectOptions(contact, BRANCH_USER);
+    expect(save.disabled).toBe(false);
+  });
+
   it('a stale payer with one current candidate: the payer select starts blank and the stored payer is named (US1-12, FR-009 a)', async () => {
     getSpy.mockImplementation(() =>
       Promise.resolve({
