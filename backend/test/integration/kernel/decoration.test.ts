@@ -18,7 +18,11 @@ import {
   composeModules,
   type ModuleEntry,
 } from '@endora-commerce/platform/composition';
-import { createRootContainer, type KernelContainer } from '@endora-commerce/platform/composition';
+import {
+  createRootContainer,
+  registerValues,
+  type KernelContainer,
+} from '@endora-commerce/platform/composition';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type {
   LinePricesInput,
@@ -526,5 +530,56 @@ describe('issue #203 — decoration is the owner\'s, and the deployment\'s', () 
     return expect(
       (container.cradle['pricingService'] as PricingServiceContract).resolveLinePrice(INPUT),
     ).resolves.toMatchObject({ priceListId: 'acme:core' });
+  });
+  it("still allows a deployment's overlay module to wrap a root-supplied name outside the guard seams", () => {
+    // 189 T080 (FR-053; D-296, narrowing D-156.4). Since 0.114.0 an overlay may
+    // not decorate the four guard seams — `commandBus`, `auditLogService`,
+    // `eventBus`, `emFactory` — and composition refuses it with
+    // `GuardSeamDecorationError`. The narrowing is those four names and no
+    // more: every other name a composition root supplies stays the
+    // deployment's to wrap, as D-156.4 has it. `redis` stands for the rest,
+    // resolved through a singleton consumer so the wrap is what a module sees.
+    const container = createRootContainer();
+    registerValues(container, {
+      redis: { get: (): string => 'root' },
+      commandBus: { run: (): string => 'audited' },
+    });
+
+    const composed = composeModules(
+      [
+        {
+          id: 'acme_cache',
+          version: '1.0.0',
+          overlay: true,
+          registerModule: (ctx: ModuleContext) => {
+            ctx.di.decorate<{ get: () => string }>('redis', (inner) => ({
+              get: () => `acme:${inner.get()}`,
+            }));
+          },
+        },
+        {
+          id: 'catalog',
+          version: '1.0.0',
+          registerModule: (ctx: ModuleContext) => {
+            ctx.di.register({
+              cacheReader: ctx
+                .asFunction((cradle) => {
+                  const redis = cradle['redis'] as { get: () => string };
+                  return { read: (): string => redis.get() };
+                })
+                .singleton(),
+            });
+          },
+        },
+      ],
+      { container, eventBus: new EventBus(), log },
+    );
+
+    expect((container.cradle['cacheReader'] as { read: () => string }).read()).toBe('acme:root');
+    expect(composed.decorations).toEqual([
+      { name: 'redis', moduleId: 'acme_cache', owner: undefined, depth: 1 },
+    ]);
+    // The guard seam beside it is untouched.
+    expect((container.cradle['commandBus'] as { run: () => string }).run()).toBe('audited');
   });
 });

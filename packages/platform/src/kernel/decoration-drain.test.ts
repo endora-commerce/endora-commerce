@@ -10,6 +10,7 @@ import {
 import {
   AmbiguousDecorationError,
   ForeignDecorationError,
+  GuardSeamDecorationError,
   PackageDecorationNotOfferedError,
   composeModules,
   type ModuleEntry,
@@ -392,9 +393,13 @@ describe('D-176 Q3 — an overlay may not decorate an installed package’s regi
  * `asValue` registration is resolvable **from a singleton**, which is where the
  * defect was invisible.
  *
- * D-156.4 sanctions a deployment overlay wrapping the root-supplied names by
- * name — `commandBus`, `auditLogService`, `eventBus`, `emFactory` — and every
- * one of them is registered through `registerValues`, i.e. `asValue`. In
+ * D-156.4 sanctions a deployment overlay wrapping a root-supplied name, and
+ * every one of them is registered through `registerValues`, i.e. `asValue`.
+ * The defect was measured on `commandBus`; since 0.114.0 that name is one of
+ * the four guard seams an overlay may not wrap at all (D-296, narrowing
+ * D-156.4 — the refusal is pinned in the 189 block at the end of this file), so
+ * the cases below hold the repair on `redis`, a root-supplied `asValue` the
+ * narrowing leaves decoratable. The resolver shape is the same. In
  * `awilix@13.0.5` `asValue` is the pair `{ resolve, isLeakSafe: true }` with no
  * `lifetime`, and `throwIfLifetimeLeakage` short-circuits on `isLeakSafe`. The
  * drain used to re-register the wrapper as
@@ -438,10 +443,11 @@ describe('FR-003 — a wrapped asValue survives resolution through a singleton',
   }
 
   it('resolves a root-supplied name an overlay wrapped, through a singleton ancestor', () => {
-    // The measured red, in its smallest form: `commandBus` behind a module that
-    // resolves it. This is A8's own pair.
+    // The measured red, in its smallest form: a root-supplied `asValue` behind a
+    // module that resolves it. Measured on `commandBus` (A8's pair), held on
+    // `redis` since a guard seam is refused before any wrapper exists.
     const container = createRootContainer();
-    registerValues(container, { commandBus: 'the-audited-write-path' });
+    registerValues(container, { redis: 'the-root-connection' });
 
     composeModules(
       [
@@ -450,15 +456,15 @@ describe('FR-003 — a wrapped asValue survives resolution through a singleton',
           version: '1.0.0',
           overlay: true,
           registerModule: (ctx) =>
-            ctx.di.decorate<string>('commandBus', (inner) => `${inner}+wrapped`),
+            ctx.di.decorate<string>('redis', (inner) => `${inner}+wrapped`),
         },
-        singletonConsumer('catalog', 'commandBus'),
+        singletonConsumer('catalog', 'redis'),
       ],
       { container, eventBus: new EventBus(), log: log() },
     );
 
     expect(container.resolve<{ read: () => unknown }>('consumer').read()).toBe(
-      'the-audited-write-path+wrapped',
+      'the-root-connection+wrapped',
     );
   });
 
@@ -466,7 +472,7 @@ describe('FR-003 — a wrapped asValue survives resolution through a singleton',
     // Kept because it is the shape that hid the defect: no resolving ancestor,
     // no leak check, green either way.
     const container = createRootContainer();
-    registerValues(container, { commandBus: 'the-audited-write-path' });
+    registerValues(container, { redis: 'the-root-connection' });
 
     composeModules(
       [
@@ -475,13 +481,13 @@ describe('FR-003 — a wrapped asValue survives resolution through a singleton',
           version: '1.0.0',
           overlay: true,
           registerModule: (ctx) =>
-            ctx.di.decorate<string>('commandBus', (inner) => `${inner}+wrapped`),
+            ctx.di.decorate<string>('redis', (inner) => `${inner}+wrapped`),
         },
       ],
       { container, eventBus: new EventBus(), log: log() },
     );
 
-    expect(container.resolve<string>('commandBus')).toBe('the-audited-write-path+wrapped');
+    expect(container.resolve<string>('redis')).toBe('the-root-connection+wrapped');
   });
 
   it('resolves a module-owned asValue an overlay wrapped, through a singleton ancestor', () => {
@@ -527,7 +533,7 @@ describe('FR-003 — a wrapped asValue survives resolution through a singleton',
     // two resolutions of a name whose whole contract is "one object" must not
     // hand back two wrappers.
     const container = createRootContainer();
-    registerValues(container, { auditLogService: { write: (): void => {} } });
+    registerValues(container, { redis: { get: (): void => {} } });
 
     composeModules(
       [
@@ -536,15 +542,13 @@ describe('FR-003 — a wrapped asValue survives resolution through a singleton',
           version: '1.0.0',
           overlay: true,
           registerModule: (ctx) =>
-            ctx.di.decorate<object>('auditLogService', (inner) => ({ ...inner, wrapped: true })),
+            ctx.di.decorate<object>('redis', (inner) => ({ ...inner, wrapped: true })),
         },
       ],
       { container, eventBus: new EventBus(), log: log() },
     );
 
-    expect(container.resolve<object>('auditLogService')).toBe(
-      container.resolve<object>('auditLogService'),
-    );
+    expect(container.resolve<object>('redis')).toBe(container.resolve<object>('redis'));
   });
 });
 
@@ -622,17 +626,16 @@ describe('FR-004 — the wrapper keeps a non-asValue inner’s lifetime', () => 
 });
 
 /**
- * 189 T070 (FR-050, FR-053, `contracts/guard-seam-narrowing.md` §1 step 4 and §3) — one
- * release of warning.
+ * 189 T070, flipped by T080 (FR-052, FR-053, `contracts/guard-seam-narrowing.md` §1 step 4 and
+ * §4) — the refusal.
  *
- * D-296 narrows D-156.4 for the four guard seams only. In 0.113.0 an overlay's decoration of one
- * still composes and keeps its wrap; it is logged once per (module, guard seam) and marked
- * `deprecated` in the ledger and on the `kernel.decorations` line. Every other root-supplied name
- * (`redis` here) keeps its D-156.4 behaviour with no warning, so the narrowing is held from both
- * sides. P3 (0.114.0) flips the guard-seam cases below to `GuardSeamDecorationError`; the `redis`
- * case does not flip.
+ * D-296 narrows D-156.4 for the four guard seams only. Deprecated in 0.113.0, an overlay's
+ * decoration of one is refused since 0.114.0 with `GuardSeamDecorationError`, raised at the drain
+ * before anything is recorded, so the container keeps the root's registration and the refusal
+ * propagates unwrapped (`alreadyNamesTheModule`). Every other root-supplied name (`redis` here)
+ * keeps its D-156.4 behaviour with no warning, so the narrowing is held from both sides.
  */
-describe('189 T070 — an overlay decorating a guard seam is deprecated, and only a guard seam', () => {
+describe('189 T080 — an overlay may not decorate a guard seam, and only a guard seam', () => {
   interface Line {
     readonly level: 'info' | 'warn' | 'error';
     readonly fields: Record<string, unknown>;
@@ -670,56 +673,51 @@ describe('189 T070 — an overlay decorating a guard seam is deprecated, and onl
     };
   }
 
-  it('composes, keeps the wrap and warns once per (module, guard seam), naming the replacement', () => {
+  it.each(GUARD_SEAM_REGISTRATIONS)(
+    'refuses an overlay decorating %s at the drain, unwrapped, naming the replacement',
+    (name) => {
+      const container = createRootContainer();
+      rootValues(container);
+      const { lines, log: capture } = capturingLog();
+
+      let thrown: unknown;
+      try {
+        composeModules([overlayWrapping('acme_overlay', [name])], {
+          container,
+          eventBus: new EventBus(),
+          log: capture,
+        });
+      } catch (err) {
+        thrown = err;
+      }
+
+      // Unwrapped: the error itself, not a `ModuleCompositionError` around it.
+      expect(thrown).toBeInstanceOf(GuardSeamDecorationError);
+      expect(thrown).toMatchObject({ registrationName: name, moduleId: 'acme_overlay' });
+      expect((thrown as Error).message).toContain(guardSeamReplacementFor(name));
+      // The container is left as the root registered it.
+      expect(container.resolve<string>(name)).toBe(
+        { commandBus: 'bus', auditLogService: 'audit', eventBus: 'events', emFactory: 'em' }[name],
+      );
+      expect(Object.keys(container.registrations).some((key) => key.includes('$undecorated$'))).toBe(false);
+      expect(lines.filter((line) => line.level === 'warn')).toEqual([]);
+      expect(lines.find((line) => line.msg === 'kernel.decorations')).toBeUndefined();
+    },
+  );
+
+  it('refuses the first guard seam even when a declared order names two overlays on it', () => {
     const container = createRootContainer();
     rootValues(container);
-    const { lines, log: capture } = capturingLog();
 
-    const composed = composeModules(
-      // Each guard seam twice from one module: the warning is per (module, name), not per call.
-      [overlayWrapping('acme_overlay', [...GUARD_SEAM_REGISTRATIONS, ...GUARD_SEAM_REGISTRATIONS])],
-      { container, eventBus: new EventBus(), log: capture },
-    );
-
-    for (const name of GUARD_SEAM_REGISTRATIONS) {
-      expect(container.resolve<string>(name)).toMatch(/\+acme_overlay\+acme_overlay$/);
-    }
-    const warnings = lines.filter((line) => line.msg === 'kernel.decoration.deprecated');
-    expect(warnings.map((line) => line.fields['registration'])).toEqual([...GUARD_SEAM_REGISTRATIONS]);
-    for (const warning of warnings) {
-      expect(warning.level).toBe('warn');
-      expect(warning.fields).toEqual({
-        overlay: 'acme_overlay',
-        registration: warning.fields['registration'],
-        replacement: guardSeamReplacementFor(warning.fields['registration'] as never),
-        refusedFrom: '0.114.0',
-        ruling: 'D-296',
-      });
-    }
-    expect(composed.decorations.every((entry) => entry.deprecated === true)).toBe(true);
-
-    const report = lines.find((line) => line.msg === 'kernel.decorations');
-    const overrides = report?.fields['overrides'] as ReadonlyArray<Record<string, unknown>>;
-    expect(overrides).toHaveLength(8);
-    expect(overrides.every((entry) => entry['deprecated'] === true)).toBe(true);
-  });
-
-  it('warns once for each overlay module that decorates the same guard seam', () => {
-    const container = createRootContainer();
-    rootValues(container);
-    const { lines, log: capture } = capturingLog();
-
-    composeModules([overlayWrapping('acme_one', ['commandBus']), overlayWrapping('acme_two', ['commandBus'])], {
-      container,
-      eventBus: new EventBus(),
-      log: capture,
-      decorationOrder: { commandBus: ['acme_one', 'acme_two'] },
-    });
-
-    expect(container.resolve<string>('commandBus')).toBe('bus+acme_one+acme_two');
-    expect(
-      lines.filter((line) => line.msg === 'kernel.decoration.deprecated').map((line) => line.fields['overlay']),
-    ).toEqual(['acme_one', 'acme_two']);
+    expect(() =>
+      composeModules([overlayWrapping('acme_one', ['commandBus']), overlayWrapping('acme_two', ['commandBus'])], {
+        container,
+        eventBus: new EventBus(),
+        log: log(),
+        decorationOrder: { commandBus: ['acme_one', 'acme_two'] },
+      }),
+    ).toThrow(GuardSeamDecorationError);
+    expect(container.resolve<string>('commandBus')).toBe('bus');
   });
 
   it('lets an overlay decorate `redis` with no warning and no deprecated flag (D-156.4 unchanged)', () => {
@@ -777,6 +775,6 @@ describe('189 T070 — an overlay decorating a guard seam is deprecated, and onl
         log: capture,
       }),
     ).toThrow(PackageDecorationNotOfferedError);
-    expect(lines.filter((line) => line.msg === 'kernel.decoration.deprecated')).toEqual([]);
+    expect(lines.filter((line) => line.level === 'warn')).toEqual([]);
   });
 });
