@@ -67,7 +67,8 @@ const provisioning = {} as PersonalOrganizationProvisionApi;
 async function createCommand(buyerSelfService?: true) {
   const prepared = await prepareCustomerAccountCreate(
     { email: 'ada@example.test', password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace', ...(buyerSelfService ? { buyerSelfService } : {}) },
-    { toRecord, hash: async () => 'hashed' },
+    // Issue #2146 — the personal-membership rule allows the create.
+    { toRecord, hash: async () => 'hashed', personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }) },
   );
   return prepared.command({ organizationId: ORG_ID, organizationRoleId: ROLE_ID });
 }

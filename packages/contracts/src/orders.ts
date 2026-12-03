@@ -494,9 +494,10 @@ export const placeOrderRequestSchema = z.object({
    * a different one is refused with `422 VALIDATION_FAILED`,
    * `details.code = "order_sales_channel_mismatch"`.
    *
-   * It stays in the shape because `OrderPlacementPort.placeOrder` takes this
-   * type too, and there the caller — one-click buy, admin order creation, the
-   * API-key intake — states the channel it has already established.
+   * It stays in the shape because `OrderCommandPort.place` (and the deprecated
+   * `OrderPlacementPort.placeOrder`) takes this type too, and there the caller —
+   * one-click buy, admin order creation, the API-key intake — states the channel
+   * it has already established.
    */
   salesChannelId: uuidSchema.optional(),
   promotionCode: z.string().optional(),
@@ -1686,6 +1687,11 @@ export interface PlacedOrderRecord extends OrderRecord {
 /**
  * Container name: `orderPlacementPort`. Owner: `orders`.
  *
+ * **Deprecated** (`specs/186-aggregate-ports/` US11): its one method is
+ * superseded by {@link OrderCommandPort.place}, which runs the same
+ * `order.place` Command and adds `source` and `extensions`; this port delegates
+ * to it, and the whole port may be removed from 0.115.0.
+ *
  * `quick_order`'s one-click buy is the only consumer: it seeds the cart and
  * then places. It already reaches the service through a lazy accessor that can
  * answer `null`, which is how it expresses "ordering is unavailable"; the port
@@ -1722,6 +1728,8 @@ export interface OrderPlacementPort {
    * request (an API-key order, an operator naming a customer's channel). The
    * field is additive: an implementation outside this repository may ignore it
    * and keep that behaviour.
+   *
+   * @deprecated since 0.114.0; use {@link OrderCommandPort.place} instead.
    */
   placeOrder(
     ctx: OrderCustomerContext,
@@ -1924,6 +1932,36 @@ export interface OrderCommentInput {
 }
 
 /**
+ * The options of {@link OrderCommandPort.place}: the aggregate ports' own
+ * (`source`, `extensions`; `expectedVersion` is ignored — a placement creates
+ * the order) and the placement's, as `OrderPlacementPort.placeOrder` took them.
+ */
+export interface OrderPlaceOptions extends AggregateCommandOptions {
+  /**
+   * The language the caller's response is answered in, which a minimum
+   * refusal names the product in (feature 155). Absent, the record's own
+   * fallback chain.
+   */
+  readonly language?: string;
+  /**
+   * The buyer request's scope language (issue #1308): the basket's lines are
+   * judged for availability, and the order's lines named, at the order's
+   * channel with this tag resolved against that channel's languages. Absent:
+   * the language `language` names on the channel, else the channel's default —
+   * the answer for a caller with no storefront request.
+   */
+  readonly languageTag?: string;
+  /**
+   * Place from this **working** basket of the customer's
+   * (`CartWritePort.addItems` with `workingBasket`, issue #169) instead of
+   * their active basket, which the placement then never touches. The working
+   * basket ends `completed` against the order, or is removed when the
+   * placement is refused.
+   */
+  readonly workingBasketId?: string;
+}
+
+/**
  * Container name: `orderCommandPort`. Owner: `orders` (`specs/186-aggregate-ports/`, D-293).
  *
  * The Order aggregate's write port: each method runs one audited Command, the
@@ -1937,11 +1975,14 @@ export interface OrderCommentInput {
  *
  * `options.expectedVersion` is ignored by every method: an order has no
  * `version` column. `options.extensions` reach the command hooks on the
- * method's action; `orders` declares none hookable yet, so any key is refused
+ * method's action. The one hookable action is `order.place`
+ * (`ORDER_HOOKABLE_ACTIONS`, issue #1887), which only
+ * {@link OrderCommandPort.place} runs; on any other method, and on `place` for
+ * a key no present hook module claims, a key is refused
  * `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written.
  *
  * Not offered (`specs/186-aggregate-ports/contracts/order-command-port.md`):
- * placement (additive later, issue #1887), reorder (a basket — carts'
+ * reorder (a basket — carts'
  * aggregate), clone to quote (`quoteRequestCommandPort`), bulk status (loop
  * {@link OrderCommandPort.applyStatus}), the status and transition
  * configuration, and the buyer's own cancellation.
@@ -2023,6 +2064,44 @@ export interface OrderCommandPort {
     value: OrderExternalReferenceWrite,
     options?: AggregateCommandOptions,
   ): Promise<OrderExternalReference>;
+  /**
+   * `order.place` — place an order for the customer `ctx` names from their
+   * basket (`options.workingBasketId`, else their active basket of the order's
+   * channel), as the buyer checkout `POST /api/v1/orders` does: one Command,
+   * one transaction, with the same stock allocation, credit reservation,
+   * promotion usage, payment row, proforma, `order.place` command hooks,
+   * announcements and confirmation e-mail (`specs/186-aggregate-ports/` US11,
+   * issue #1887). Supersedes `OrderPlacementPort.placeOrder`.
+   *
+   * The entry is written with the ambient actor — the `system` actor under
+   * `withSystemScope(reason)` — and `options.source` beside it. The audit
+   * action and the hook data's `origin` follow who is acting, never this entry
+   * point or `source`: when `ctx.impersonatorAdminUserId` names an
+   * administrator the order is stamped with them, and the entry is
+   * `order.place_on_behalf` with origin `on_behalf`; else, under a `customer`
+   * actor, `order.place` with origin `storefront`; else — a `system` actor, or
+   * an `admin` actor without an impersonation (`withSystemScopeActingFor`) —
+   * `order.place` with origin `integration`.
+   *
+   * **The payer** is `request.payerOrganizationId`, validated by
+   * `related_payers` inside the placement exactly as at checkout, never
+   * bypassed: a payer the buyer may not use is refused
+   * `422 RELATED_PAYER_NOT_USABLE` (an address outside the payer's allowed
+   * billing addresses `403 ADDRESS_NOT_OWNED`) with nothing written, and with
+   * `related_payers` off a request naming a payer is refused
+   * `503 MODULE_DISABLED`. The record answers the payer in `payer`.
+   *
+   * `request.salesChannelId` is the channel the caller has established; absent,
+   * the system default. A request outside `placeOrderRequestSchema` (a payer
+   * together with a billing override among it) is refused
+   * `422 VALIDATION_FAILED`; every other refusal is the checkout's, with its
+   * status and code, and writes nothing. Every refusal, a `422
+   * VALIDATION_FAILED` included, removes the working basket
+   * `options.workingBasketId` named. No permission is checked, and `ctx`
+   * is taken as the caller states it: the caller vouches that the customer
+   * account belongs to the Organization and may order for it.
+   */
+  place(ctx: OrderCustomerContext, request: PlaceOrderRequest, options?: OrderPlaceOptions): Promise<PlacedOrderRecord>;
 }
 
 /**
