@@ -135,8 +135,11 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  * The manifest-declaration fields 186 owns (`contract-surface.md`, *Manifest
  * extension fields*). `schemaExtensions` is named in that row and is not a field of
  * `ModuleManifestSchema` on `master`: an entry derives only when the field exists.
+ * `erasureActions` is a field a later feature added under that row
+ * (`specs/189-command-middleware/` D-296.13); a base release without it reads it as
+ * an addition.
  */
-export const OWNED_MANIFEST_FIELDS: readonly string[] = ['hookableActions', 'schemaExtensions'];
+export const OWNED_MANIFEST_FIELDS: readonly string[] = ['hookableActions', 'schemaExtensions', 'erasureActions'];
 
 export type ContractSurfaceFindingKind =
   | 'contract-removed-without-deprecation'
