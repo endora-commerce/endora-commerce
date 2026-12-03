@@ -374,6 +374,13 @@ export {
  */
 export type { FormLayoutRegistry, FormLayoutRekey } from './forms/registry.js';
 /**
+ * …and what a field set's owner asks of it before a write it has not made yet:
+ * which keys the actor may not change (`specs/193-admin-form-extensions/`
+ * T107, issue #2094). Types only, as above.
+ */
+export type { FieldWritePermissionReader } from './forms/registry.js';
+export type { ForbiddenField } from './forms/field-rule-check.js';
+/**
  * `specs/188-policy-points/` WP-A — what an owner hands `ctx.policyPoint` and
  * gets back, what a contributor hands `ctx.policyParticipants`, the trace an
  * evaluation returns, the participant frame accessor, and the errors a module

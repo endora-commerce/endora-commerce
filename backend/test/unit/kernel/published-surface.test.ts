@@ -347,9 +347,12 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   /**
    * WP-L1 — what `custom_fields`, the owner of the operator layout layer, asks
    * of the root's form registry (resolved as `formRegistry`). Types only: the
-   * registry class stays the host's.
+   * registry class stays the host's. `FieldWritePermissionReader` is what a
+   * field set's owner asks of it ahead of a write (193 T107, issue #2094).
    */
-  'forms/registry.js': ['FormLayoutRegistry', 'FormLayoutRekey'],
+  'forms/registry.js': ['FieldWritePermissionReader', 'FormLayoutRegistry', 'FormLayoutRekey'],
+  /** 193 T107 (issue #2094) — the answer `FieldWritePermissionReader.forbiddenFields` gives. */
+  'forms/field-rule-check.js': ['ForbiddenField'],
   /**
    * `specs/188-policy-points/` WP-A (T021) — what an owner hands
    * `ctx.policyPoint` and gets back, what a contributor hands
