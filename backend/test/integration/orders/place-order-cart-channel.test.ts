@@ -18,7 +18,7 @@ import {
   seedTwoChannelBasket,
   type TwoChannelBasket,
 } from '../../helpers/two-channel-basket-fixture.js';
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import {
   OrderService,
   type OrderEventBus,
@@ -171,6 +171,7 @@ describe('order placement — the basket of the order’s channel', () => {
       undefined,
       undefined,
       {
+        commandBus: orderPlacementCommandBus(h),
         neighbours: { ...neighbours, cartPlacementApply: forced },
         paymentAdapters: () => registry,
         orderStatusRegistry: () => new EnumOrderStatusRegistry(),

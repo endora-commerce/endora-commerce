@@ -212,7 +212,7 @@ US11 (T097–T101) continues in issue #1887.
 
 - [ ] T097 [US11] Add `place` and `OrderPlaceOptions` to `OrderCommandPort` in `packages/contracts/src/orders.ts`
 - [ ] T098 [P] [US11] (after #1866) Failing integration tests: payer allowed (billed to payer, record carries `payer`), payer refused (related-payer refusal, nothing written), `related_payers` off, stock and credit effects identical to checkout, one audit entry, in `backend/test/integration/orders/order-command-port.place.test.ts`
-- [ ] T099 [US11] (after #1866) Wrap placement in a Command `order.place` in `packages/modules/orders/src/backend/services/order-service.ts` (`order.place_on_behalf` stays the action when an administrator places for a customer; its post-commit `auditLog.record` moves inside), with the admin create route and the buyer checkout running it
+- [x] T099 [US11] (after #1866) Wrap placement in a Command `order.place` in `packages/modules/orders/src/backend/services/order-service.ts` (`order.place_on_behalf` stays the action when an administrator places for a customer; its post-commit `auditLog.record` moves inside), with the admin create route and the buyer checkout running it — done by #1887 (branch feat/1887-order-place-command)
 - [ ] T100 [US11] (after #1866) Implement `place` on the port; `@deprecated` on `OrderPlacementPort` in the same change; move `quick_order` to the new method
 - [ ] T101 [US11] Docs; changesets
 

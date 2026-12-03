@@ -674,15 +674,15 @@ filled, and only once.
   all the same.
 
 For an order placed on a customer's behalf, the `order.place_on_behalf` audit entry lists the
-carried keys as `carriedCustomFieldKeys`. A customer's own checkout writes no audit entry, as
-before. The carried values are on the order from the start, so subscribers of `order.created.v1`
+carried keys as `carriedCustomFieldKeys`, and so does the `order.place` entry of a customer's own
+order. The carried values are on the order from the start, so subscribers of `order.created.v1`
 read them.
 
 **What the audit log holds.** The platform audit log is read by everybody holding
 `audit_log:read`, whichever organizations they may see, so an order's entries carry names and
 structure, never its values. The custom-field change (`order.custom_fields.update`) and the carry
 from an opportunity (`order.custom_fields.carry`) name the keys that changed as
-`changedCustomFields`, without their values. Neither `order.place_on_behalf` nor
+`changedCustomFields`, without their values. None of `order.place`, `order.place_on_behalf` and
 `order.place_via_api_key` records the order's total, currency, organization or customer. The order
 itself holds the values.
 
@@ -1202,12 +1202,13 @@ opens its own transaction, and one opened inside yours would commit on its own.
   anything is read or written. `payment` and `shipment` also name the actor on
   the status events.
 - `expectedVersion` — ignored: an order has no version.
-- `extensions` — input for command hooks. No Order action is declared hookable
-  yet, so any key is refused with `422 COMMAND_EXTENSION_UNCLAIMED` before
+- `extensions` — input for command hooks. None of this port's actions is
+  declared hookable (only the placement is, see *The `order.place` hookable
+  action*), so any key is refused with `422 COMMAND_EXTENSION_UNCLAIMED` before
   anything is written.
 
-**Deliberately not offered:** placing an order (it will be added when placement
-runs as a Command), reorder (it builds a basket), clone to a quote request
+**Deliberately not offered:** placing an order (placement runs as the
+`order.place` Command; a later release adds it to this port), reorder (it builds a basket), clone to a quote request
 (`quoteRequestCommandPort`), the bulk status change (call `applyStatus` per
 order), the status and transition configuration, and the buyer's own
 cancellation.
@@ -1219,6 +1220,84 @@ That port stays: `applyPaymentStatus` is the operator's change, judged by the
 operator's moves and audited, and it opens its own transaction.
 
 `orders` cannot be switched off, so the port is always available.
+
+## The `order.place` hookable action {#order-place-hookable-action}
+
+Placing an order is one Command whichever way it arrives, and another module —
+an overlay module, an ERP connector — can take part in it through a command
+hook registered against **`ORDER_HOOKABLE_ACTIONS.place`** from
+`@endora-commerce/contracts`, with `orders` among the hook module's
+`dependencies`:
+
+```ts
+import { ORDER_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
+
+ctx.commandHooks([
+  {
+    id: 'credit-check',
+    on: ORDER_HOOKABLE_ACTIONS.place,
+    phase: 'beforeCommit',
+    handler: async (hook) => {
+      // hook.data: { origin, orderId, organizationId, salesChannelId, currency, appliedPromotions }
+    },
+  },
+]);
+```
+
+**One hookable action, three audit actions.** The placement records the entry
+of the path it came by, and every path runs as the hookable action
+`order.place`; the hook data's `origin` says which path it was. The origin is
+decided by **who is acting**, never by the entry point or a `source` a caller
+names — first the API key the order was placed with, then an impersonating
+administrator, then the actor of the request or job:
+
+| Who is acting | `origin` | Audit action |
+| --- | --- | --- |
+| An integration with an API key — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
+| An administrator for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
+| The buyer, as themself — checkout, one-click, reorder | `storefront` | `order.place` |
+| Anyone else — a `system` actor (a worker, another module's call through `orderCommandPort`), or a job finishing work an administrator queued, with no impersonation | `integration` | `order.place` |
+
+An `integration` entry is told from a buyer's by its actor: the system, or the
+administrator the job runs for, never a customer.
+
+More origins may be added. A hook must not assume this list is complete: treat
+an origin you do not know as `integration` — platform code placing the order. The
+type is marked `@extensible unknown values: treat it as integration.`, so a new
+origin is an addition, not a breaking change (`specs/conventions/contract-surface.md`,
+ruling D-302).
+
+**`beforeCommit` runs inside the placement's transaction, last.** By then the
+order and its lines, the stock allocation, the credit reservation, the
+promotion usage rows, the payment row, the proforma and the cart's completion
+are all written. A hook that throws a `CommandHookRefusal` (any `HttpError`)
+refuses the placement: all of it rolls back, usage rows included, the buyer
+gets the hook's status, code and details, and the basket is left as it was (a
+working basket of the admin create or the API intake is removed, as on any
+refused placement). The data, held in memory and never stored:
+
+| Field | |
+| --- | --- |
+| `origin` | `storefront`, `on_behalf`, `api_key` or `integration` |
+| `orderId` | The new order's id |
+| `organizationId` | The Organization the order was placed for |
+| `salesChannelId` | The channel the order was placed in |
+| `currency` | ISO-4217 code of the order's currency |
+| `appliedPromotions` | `{ promotionId, couponId }[]` in application order; `couponId` is `null` for an automatic promotion |
+
+**`afterCommit` is delivered through the transactional outbox**, after the
+order committed, in a context pinned to the order's Organization. The row
+holds ids and codes only — no amounts, nothing about the buyer:
+`origin`, `orderId`, `organizationId`, `salesChannelId`, `promotionIds` and
+`couponIds`. The two arrays are index-aligned: of equal length, in application
+order, `couponIds[i]` the coupon that applied `promotionIds[i]` (`null` for an
+automatic promotion). A handler that needs more re-reads the order through
+`orderReadPort`.
+
+What follows the commit is unchanged and runs whether or not a hook is
+registered: `order.created.v1` and one `promotion.used.v1` per applied promotion
+are emitted once the transaction has committed, and the confirmation e-mail is
+sent (best effort).
 
 ## Extension points
 

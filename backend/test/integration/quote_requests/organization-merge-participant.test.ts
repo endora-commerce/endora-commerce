@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
+  composedOrganizationParticipant,
   expectOrganizationParticipantConforms,
   insertOrganizationPair,
 } from '../../helpers/organization-merge-conformance.js';
@@ -88,6 +89,46 @@ describe('Organization merge — the quote_requests participants', () => {
       }),
     });
     expect(outcome.moved).toBe(3);
+  });
+
+  it('bumps the version of each quote request it re-points, so a write with the pre-merge If-Match is refused (#2111)', async () => {
+    const ids = await insertOrganizationPair(h);
+    const id = await quoteRequest(ids.loserId);
+    const patch = (version: number) =>
+      h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/admin/quote-requests/${id}`,
+        cookies: { b2b_session: 'stub-admin-session' },
+        headers: { 'if-match': `"${version}"` },
+        payload: { headerNote: 'Written after the merge' },
+      });
+
+    const read = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/quote-requests/${id}`,
+      cookies: { b2b_session: 'stub-admin-session' },
+    });
+    expect(read.statusCode, read.body).toBe(200);
+    const readVersion = (read.json() as { data: { version: number } }).data.version;
+
+    await composedOrganizationParticipant(h, 'quote_requests', 'organization-records').applyBatch({
+      mergeId: randomUUID(),
+      hostType: 'organization',
+      ...ids,
+      hostContext: {},
+      batchSize: 500,
+    });
+
+    expect(await sql(`select "organization_id","version" from "quote_requests" where "id" = ?`, [id])).toEqual([
+      { organization_id: ids.survivorId, version: readVersion + 1 },
+    ]);
+
+    const stale = await patch(readVersion);
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect((stale.json() as { error: { code: string } }).error.code).toBe('VERSION_CONFLICT');
+
+    const fresh = await patch(readVersion + 1);
+    expect(fresh.statusCode, fresh.body).toBe(200);
   });
 
   it('fills the survivor’s missing negotiation policy from the loser’s (conformance)', async () => {

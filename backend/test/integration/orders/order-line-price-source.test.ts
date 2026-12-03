@@ -15,7 +15,7 @@ import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_met
 import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { createBusinessIdGenerator } from '../../../../packages/modules/orders/dist/backend/services/business-id-generator.js';
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 
 /**
  * Feature 160 (FR-030) — a cart line records which tier priced it
@@ -49,6 +49,7 @@ describe('orders — an order line keeps the price source of its cart line', () 
     const registry = new PaymentAdapterRegistry();
     for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');
     const orders = new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em),
       resolveTaxRate: async () => 0.23,
       paymentAdapters: () => registry,

@@ -22,7 +22,7 @@ import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_me
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 
 
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { Order } from '../../helpers/package-entities.js';
 
 
@@ -60,6 +60,7 @@ describe('placeOrder — failure preserves the cart (feature 036)', () => {
       undefined,
       undefined,
       {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em), paymentAdapters: () => registry, orderStatusRegistry: () => new EnumOrderStatusRegistry() },
     );
 
