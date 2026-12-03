@@ -110,7 +110,9 @@ below is unchanged. What D-297 holds every overlay module to:
   its module id, so `uninstall --hard` reverts it.
 - **In both trees** (OR-3). It holds in a client's instance, whose `mikro-orm.config.ts` hands the
   platform `backend/dist`, and in this repository's `backend/src/apps/`, where
-  `backend/src/db/configured-*.ts` bind `overlay-roots.ts`' deployment root.
+  `backend/src/db/configured-*.ts` bind `overlay-roots.ts`' deployment root. Its `tsx` entry
+  points load overlay entities from source, so `backend/tsconfig.json` must include `src/apps/**`
+  (`building-packages.md`, D-164 paragraph; #2198).
   `apps/example/modules/overlay_notes_fixture/` is the smallest one that owns a table. A backend
   test that needs an overlay table selects the deployment **in-process** and takes that
   deployment's own migration template (`test/helpers/deployment-database.ts`); no suite leg runs

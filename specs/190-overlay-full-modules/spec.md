@@ -574,6 +574,20 @@ OR-9 – OR-13 are the owner's answers of the same day to OQ-190-1 – OQ-190-3 
 questions on the constitution and the origin type. The architect's design choices under it are
 R-1 – R-16 in `research.md`; none reopens an owner clause.
 
+**D-303** — *The backend's runtime configuration and its type-check programs are separate files*
+(architect ruling, 2026-12-03; issue #2198, amending the #1847 split and the #421 two-program
+layout). `tsx` applies `backend/tsconfig.json` only to the files it includes, so excluding
+`src/apps/**` from it (#1847) made every `tsx` entry point run with `DEPLOYMENT=example` lower the
+overlay entities' legacy decorators with standard semantics and die in `initOrm`. Therefore:
+the runtime and editor configuration is `backend/tsconfig.json`, which includes `src/apps/**`
+(overlay admin layers excepted); the backend core's type-check program is `tsconfig.core.json`,
+whose file set is exactly the one `tsconfig.json` had before; CI gates are unchanged — the same
+three programs are type-checked, under the same heap caps; `tsconfig.apps.json` remains the overlay
+gate, with `erasableSyntaxOnly`. An instance keeps `tsconfig.json` as its type-check program
+because it never runs `tsx`, so this repository and an instance name that program differently.
+An editor on a backend `src` file now uses core plus overlays, which is accepted. The rule's
+operational home is `specs/conventions/building-packages.md` (D-164 paragraph).
+
 ### Open questions for the owner
 
 None open. The three questions were closed by the owner on 2026-11-23:

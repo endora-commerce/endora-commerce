@@ -189,10 +189,12 @@ export default [
   // would load the larger test program just to learn that a unit test is not
   // in it, and hold both. Each tree names its own program instead; the two
   // `lint` processes in `backend/package.json` then hold one program each.
+  // Core's program is `backend/tsconfig.core.json` since D-303 (#2198):
+  // `backend/tsconfig.json` is the runtime configuration `tsx` applies.
   {
     files: ['backend/**/*.ts'],
     languageOptions: {
-      parserOptions: { projectService: false, project: ['backend/tsconfig.json'], tsconfigRootDir: ROOT },
+      parserOptions: { projectService: false, project: ['backend/tsconfig.core.json'], tsconfigRootDir: ROOT },
     },
   },
   {
@@ -202,7 +204,7 @@ export default [
     },
   },
   // The third backend program (issue #1847): the overlay modules under
-  // `src/apps/**`, which `backend/tsconfig.json` excludes and
+  // `src/apps/**`, which `backend/tsconfig.core.json` excludes and
   // `backend/tsconfig.apps.json` type-checks with `erasableSyntaxOnly`.
   {
     files: ['backend/src/apps/**/*.ts'],
