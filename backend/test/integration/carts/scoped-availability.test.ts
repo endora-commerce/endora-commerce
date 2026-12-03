@@ -27,9 +27,10 @@ import { clearProductScopes, errorBodyOf, setChannelStatus, setGlobalWindow } fr
  *
  *  - adding a product that is not available at the basket's (channel, language)
  *    — here switched off at the channel scope — is refused with the same 404 an
- *    absent product gets, single add and batch add alike (a batch naming one
- *    is refused whole, as feature 155 refuses an unknown id) (FR-004, F1: the
- *    add path tested no status at all before);
+ *    absent product gets on a single add, and on a batch add (quick order → cart)
+ *    is reported exactly as an absent product's line is, while the rest of the
+ *    batch is added (feature 194; feature 155 refused the whole batch) (FR-004,
+ *    F1: the add path tested no status at all before);
  *  - a line whose product goes off after it was added **stays** in the basket,
  *    reads `unavailable` in the full view, and refuses placement with the
  *    unknown-id 404 and its cart item id (FR-006);
@@ -123,11 +124,13 @@ describe('163 — basket acquisition seams honour scoped availability [integrati
     expect(added.statusCode, added.body).toBeLessThan(300);
   });
 
-  it('batch add (quick order → cart) refuses a batch naming a switched-off product with the same 404 and adds nothing', async () => {
-    // Feature 155 (FR-011 b, threat F1) — every line of a batch is resolved
-    // before any is added, and a line the buyer may not have answers the
-    // unknown id's 404 for the whole batch. Feature 163 keeps that seam's
-    // single not-found (`contracts/consumers.md`, preamble and row 13).
+  it('batch add (quick order → cart) reports a switched-off product exactly as an absent one, and adds the rest (feature 194)', async () => {
+    // Feature 155 (FR-011 b, threat F1) refused the whole batch with the unknown
+    // id's 404, and feature 163 kept that seam's single not-found
+    // (`contracts/consumers.md`, preamble and row 13). Feature 194
+    // (`specs/194-quick-order-partial-add/` FR-003) keeps the property — one
+    // answer for every unavailable cause, nothing disclosed — in report form:
+    // 200, the available line added, one identical `product_not_found` entry.
     const build = (productId: string) =>
       h.app.inject({
         method: 'POST',
@@ -141,12 +144,27 @@ describe('163 — basket acquisition seams honour scoped availability [integrati
           ],
         },
       });
-    const absent = await build(randomUUID());
-    expect(absent.statusCode, absent.body).toBe(404);
+    const entryOf = (res: { json(): unknown }) => {
+      const data = (res.json() as { data: { addedCount?: number; rejected?: Array<Record<string, unknown>> } }).data;
+      expect(data.addedCount).toBe(1);
+      expect(data.rejected).toHaveLength(1);
+      const { productId: _productId, ...entry } = data.rejected?.[0] ?? {};
+      return entry;
+    };
+    const absentId = randomUUID();
+    const absent = await build(absentId);
+    expect(absent.statusCode, absent.body).toBe(200);
+    expect((absent.json() as { data: { rejected: unknown[] } }).data.rejected).toEqual([
+      { index: 0, productId: absentId, variantId: null, quantity: 1, reason: 'product_not_found' },
+    ]);
+    expect((await view()).map((line) => line.productId)).toEqual([on.id]);
+    await completeActiveBaskets();
+
     const res = await build(off.id);
-    expect(res.statusCode, res.body).toBe(404);
-    expect(errorBodyOf(res)).toEqual(errorBodyOf(absent));
-    expect(await view()).toEqual([]);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(entryOf(res)).toEqual(entryOf(absent));
+    expect(res.body).not.toContain('"Off"');
+    expect((await view()).map((line) => line.productId)).toEqual([on.id]);
   });
 
   it('keeps a line whose product went off, marks it unavailable, and refuses placement with its cart item id (FR-006)', async () => {

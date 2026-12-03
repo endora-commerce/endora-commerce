@@ -57,8 +57,10 @@ import { clearProductScopes, errorBodyOf, setChannelStatus } from '../../helpers
  *
  * The ARCHIVED arm (final code review C-m1) — asserted here wherever the seam's refusal
  * is its single not-found or an absence: rows 1, 2, 4, 5, 6, 7–8, 9, 14 (a basket line
- * archived before placement), and every seam that goes through `expectSingleNotFound`
- * (12 add, 13, 16 buyer, 17 save, 21, 22); row 3 answers the archived product's own
+ * archived before placement), every seam that goes through `expectSingleNotFound`
+ * (12 add, 13 single add, 16 buyer, 17 save, 21, 22), and row 13's batch add through
+ * `expectSingleReported` (feature 194: the quick-order build reports the line instead of
+ * refusing the batch, with one identical entry for every cause); row 3 answers the archived product's own
  * `410`; row 26 is archived-only. Not here, and where instead: 11 (the feed's selection
  * — `integration/product_feeds/generation.test.ts` emits no archived product), 18
  * (quick-order import reports `product_archived`, a different reason by design —
@@ -129,6 +131,38 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
     expect(errorBodyOf(gone)).toEqual(errorBodyOf(absent));
     const res = await call(on.id);
     expect(admitted(res), `ON: ${res.statusCode} ${res.body}`).toBe(true);
+  }
+
+  /**
+   * Feature 194 (`specs/194-quick-order-partial-add/` FR-003, SC-002) — the batch seam's form of
+   * the same property. A quick-order build to the basket no longer refuses the batch with the
+   * single not-found: it answers 200, adds what it can and reports each line it could not add.
+   * The property is unchanged — one answer for every unavailable cause, nothing disclosed — so
+   * the build of `[X, ON]` reports X with an entry identical, apart from the echoed `productId`,
+   * for an absent id, OFF and ARCHIVED, and adds ON every time.
+   */
+  async function expectSingleReported(build: (items: ReadonlyArray<{ productId: string; quantity: number }>) => Promise<Res>) {
+    const reported = async (label: string, productId: string) => {
+      await completeActiveBaskets();
+      const res = await build([
+        { productId, quantity: 1 },
+        { productId: on.id, quantity: 1 },
+      ]);
+      expect(res.statusCode, `${label}: ${res.body}`).toBe(200);
+      const data = (res.json() as { data: { addedCount?: number; rejected?: Array<Record<string, unknown>> } }).data;
+      expect(data.addedCount, label).toBe(1);
+      expect(data.rejected, label).toHaveLength(1);
+      expect(data.rejected?.[0], label).toMatchObject({ index: 0, productId, reason: 'product_not_found' });
+      const { productId: _productId, ...entry } = data.rejected?.[0] ?? {};
+      return { entry, body: res.body };
+    };
+    const absent = await reported('ABSENT', randomUUID());
+    const refused = await reported('OFF', off.id);
+    const gone = await reported('ARCHIVED', archived.id);
+    expect(refused.entry).toEqual(absent.entry);
+    expect(gone.entry).toEqual(absent.entry);
+    expect(refused.body).not.toContain(`Sweep off ${RUN}`);
+    expect(gone.body).not.toContain(`Sweep archived ${RUN}`);
   }
 
   const mint = async (payload: Record<string, unknown>): Promise<string> => {
@@ -371,14 +405,14 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
       check: async () => {
         await expectSingleNotFound(addToBasket);
         await completeActiveBaskets();
-        const build = (productId: string) =>
+        const build = (items: ReadonlyArray<{ productId: string; quantity: number }>) =>
           h.app.inject({
             method: 'POST',
             url: '/api/v1/quick-order/build',
             cookies: BUYER,
-            payload: { target: 'cart', items: [{ productId, quantity: 1 }] },
+            payload: { target: 'cart', items },
           });
-        await expectSingleNotFound(build);
+        await expectSingleReported(build);
       },
     },
     {
