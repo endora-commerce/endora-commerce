@@ -1967,10 +1967,12 @@ export class OrderService {
     const commandBus = this.commandBus;
     // Who is acting decides the origin, never the entry point: a placement
     // with no buyer, impersonator or API key acting is `integration`.
+    const tenant = getTenantContext();
     const origin: OrderPlaceOrigin = orderPlaceOrigin({
       apiKeyId: options?.apiKeyId,
       impersonatorAdminUserId: ctx.impersonatorAdminUserId,
-      actor: getTenantContext()?.actor,
+      actor: tenant?.actor,
+      impersonation: tenant?.impersonation,
     });
     // Decided before the write: the Command names its entry, its hook data and
     // its outbox row by it, and the write creates the order with it.

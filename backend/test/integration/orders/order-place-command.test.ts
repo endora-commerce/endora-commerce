@@ -314,6 +314,15 @@ describe('order.place — hooks, rollback and announcements on the placement tra
     expect(await placementActions(order.id)).toEqual([{ action: 'order.place', actorAdminUserId: null }]);
   });
 
+  it('an impersonated session placing with a bare order context (one-click\'s shape) is an on_behalf order', async () => {
+    // quick_order's one-click builds `{ customerAccountId, organizationId }` and
+    // drops the impersonator; the ambient context still carries the
+    // impersonation, and the origin is read off it (review of #2165).
+    const order = await runWithTenantContext(buyerContext(TEST_ADMIN_ID), () => placeOrder('storefront'));
+    expect(handed.map((data) => data.origin)).toEqual(['on_behalf']);
+    expect((await placementActions(order.id)).map((entry) => entry.action)).toEqual(['order.place_on_behalf']);
+  });
+
   it('a placement under a system actor is an integration order, recorded as order.place', async () => {
     const order = await withSystemScope('test: #1887 system placement', () => placeOrder('storefront'));
     expect(handed.map((data) => data.origin)).toEqual(['integration']);

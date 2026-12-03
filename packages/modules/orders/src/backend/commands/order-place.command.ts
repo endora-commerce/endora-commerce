@@ -31,8 +31,10 @@ export const ORDER_PLACE_AUDIT_ACTIONS: Readonly<Record<OrderPlaceOrigin, string
  * Which origin a placement has (issue #1887) — decided by who is acting,
  * never by the entry point or a `source` a caller names:
  *
- *  1. the API key the placement was made with → `api_key`;
- *  2. else an administrator impersonating the buyer → `on_behalf`;
+ *  1. the API key the placement was made with, or an `api_key` actor → `api_key`;
+ *  2. else an administrator impersonating the buyer → `on_behalf` — named by
+ *     the order context or, when a caller built a bare one (one-click), by the
+ *     ambient TenantContext's impersonation;
  *  3. else a `customer` actor in the ambient TenantContext → `storefront`;
  *  4. else → `integration`: a `system` actor, an `admin` actor without an
  *     impersonation (`withSystemScopeActingFor`), or no ambient actor at all.
@@ -44,9 +46,10 @@ export function orderPlaceOrigin(input: {
   readonly apiKeyId?: string | null | undefined;
   readonly impersonatorAdminUserId?: string | null | undefined;
   readonly actor: TenantContext['actor'] | undefined;
+  readonly impersonation?: TenantContext['impersonation'] | undefined;
 }): OrderPlaceOrigin {
-  if (input.apiKeyId) return 'api_key';
-  if (input.impersonatorAdminUserId) return 'on_behalf';
+  if (input.apiKeyId || input.actor?.kind === 'api_key') return 'api_key';
+  if (input.impersonatorAdminUserId || input.impersonation?.realAdminUserId) return 'on_behalf';
   if (input.actor?.kind === 'customer') return 'storefront';
   return 'integration';
 }

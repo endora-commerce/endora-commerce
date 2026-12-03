@@ -173,6 +173,19 @@ describe('order.place (issue #1887)', () => {
       expect(orderPlaceOrigin({ actor: customerActor, impersonatorAdminUserId: ADMIN })).toBe('on_behalf');
     });
 
+    it('reads the impersonation off the ambient context when the caller drops it (one-click builds a bare ctx)', () => {
+      expect(
+        orderPlaceOrigin({
+          actor: customerActor,
+          impersonation: { realAdminUserId: ADMIN, impersonatedCustomerAccountId: 'buyer-1' },
+        }),
+      ).toBe('on_behalf');
+    });
+
+    it('an api_key actor is an api_key order even when the caller named no key', () => {
+      expect(orderPlaceOrigin({ actor: { kind: 'api_key', id: API_KEY } })).toBe('api_key');
+    });
+
     it('a placement naming the API key it was made with is an api_key order, whatever the actor', () => {
       expect(orderPlaceOrigin({ actor: customerActor, apiKeyId: API_KEY })).toBe('api_key');
       expect(orderPlaceOrigin({ actor: systemTenant().actor, apiKeyId: API_KEY, impersonatorAdminUserId: ADMIN })).toBe(
