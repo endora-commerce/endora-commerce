@@ -371,13 +371,16 @@ export function CustomFieldValuesPanel({
       ))}
       {shown.map((d) => {
         if (levelOf(d) === 'read') {
+          // A term and its definition, as a note's value lines show it (issue #2219): `aria-readonly`
+          // is not allowed on plain text, and a value with no input needs no read-only state. The
+          // pairing ties the value to its label; no `aria-labelledby`: the value is text, not a control.
           return (
-            <div key={d.id} className="space-y-1">
-              <Label>{resolveCustomFieldLabel(d.label, d.labelDefault, language)}</Label>
-              <p id={`${fieldIdPrefix}-${d.key}`} aria-readonly="true" className="text-sm">
+            <dl key={d.id} className="space-y-1">
+              <dt className="text-sm font-medium leading-none">{resolveCustomFieldLabel(d.label, d.labelDefault, language)}</dt>
+              <dd id={`${fieldIdPrefix}-${d.key}`} className="text-sm">
                 {formatReadValue(d, current[d.key], language, t)}
-              </p>
-            </div>
+              </dd>
+            </dl>
           );
         }
         const fieldError = refusals[d.key];
