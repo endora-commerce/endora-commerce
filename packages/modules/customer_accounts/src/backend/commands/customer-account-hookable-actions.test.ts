@@ -119,6 +119,8 @@ function harness(hooks: readonly HookRegistration[] = []) {
     roles: { findRole: async () => null, predefinedRoleId: async () => ROLE },
     isPersonal: async () => false,
     personalOrganizations: {} as PersonalOrganizationProvisionApi,
+    // Issue #2146 — the personal-membership rule allows every create here.
+    personalMembership: { assertMembershipAllowed: async () => undefined },
     sessions: { destroyAllForCustomer: async () => undefined },
     afterCommit: async (fn) => fn(),
     hash: async () => 'hashed',

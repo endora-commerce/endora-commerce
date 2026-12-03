@@ -14,6 +14,7 @@ import {
   type CustomerAccountRoleCommandPort,
   type CustomerAccountMemberCommandPort,
   type CustomerRolePort,
+  type PersonalOrganizationPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
@@ -415,6 +416,11 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
+    /**
+     * Issue #2146 — `organizations`' rule on who may join a personal
+     * Organization (#1407), asked before the direct write below.
+     */
+    private readonly personalMembership: Pick<PersonalOrganizationPort, 'assertMembershipAllowed'>,
     private readonly auditLog?: AuditPort,
   ) {}
 
@@ -435,6 +441,12 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     const account = await em.findOne(CustomerAccount, { id: customerAccountId });
     if (!account) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer account not found.');
+    }
+    // Issue #2146 — no Command stands in front of this write, so the
+    // single-owner rule of a personal Organization (#1407) is asked here, for
+    // every caller: only its owner may be bound into one.
+    if (account.organizationId !== organizationId) {
+      await this.personalMembership.assertMembershipAllowed(organizationId, account.id);
     }
     const before = {
       organizationId: account.organizationId ?? null,

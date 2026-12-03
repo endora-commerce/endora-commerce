@@ -470,6 +470,12 @@ export interface CustomerAccountMemberWritePort {
    * statement: the composite foreign key refuses the previous Organization's
    * role (`specs/170-organization-roles/` data-model §2, research R-34).
    *
+   * A personal `organizationId` takes only its own customer: binding any other
+   * account into it is refused `422 ORGANIZATION_PERSONAL`, token
+   * `assign_member`, with `details.organizationId` and `organizationName`,
+   * before anything is written (issue #2146, `PersonalOrganizationPort
+   * .assertMembershipAllowed`).
+   *
    * Its replacement provisions and binds in one recorded Command
    * (`specs/191-membership-join-requests/` `contracts/membership-port.md` §5).
    *
@@ -1100,7 +1106,10 @@ export interface CustomerAccountLifecycleWritePort {
    * is {@link detachToPersonalOrganization} below.
    *
    * Runs the membership Command `customer_account.organization.change` with
-   * `source: 'operator'`, which records its own entry under that action.
+   * `source: 'operator'`, which records its own entry under that action, and
+   * so its refusals: moving the account into another customer's personal
+   * Organization is `422 ORGANIZATION_PERSONAL`, token `assign_member`
+   * (issues #1407, #2146).
    *
    * @deprecated since 0.114.0; use {@link MembershipPort.changeOrganization} instead.
    */
@@ -1202,7 +1211,12 @@ export interface CustomerAccountCommandPort {
   /**
    * `customer_account.create` — an account of `organizationId` holding
    * `organizationRoleId`, the password hashed here, before the transaction.
-   * Refusals: `409 EMAIL_ALREADY_REGISTERED`.
+   * Refusals: `409 EMAIL_ALREADY_REGISTERED`; `422 ORGANIZATION_PERSONAL`,
+   * token `assign_member`, with `details.organizationId` and
+   * `organizationName`, when `organizationId` is a personal Organization —
+   * it belongs to the customer it was created for, and a new account is never
+   * that customer (issue #2146, `PersonalOrganizationPort
+   * .assertMembershipAllowed`). Refused before anything is written.
    */
   create(input: CustomerAccountCreateInput, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
   /**

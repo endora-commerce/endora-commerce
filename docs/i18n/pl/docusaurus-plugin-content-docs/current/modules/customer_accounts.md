@@ -110,7 +110,10 @@ Po zatwierdzeniu zmiany roli ogłaszane jest też zdarzenie
 
 - `customerAccountCommandPort.create(input, options?)` tworzy konto we własnej
   transakcji — korzysta z tego bezpośrednie dodanie członka przez operatora
-  (zob. *Zapisy po stronie serwera* niżej);
+  (zob. *Zapisy po stronie serwera* niżej). Organizacja osobista należy do
+  klienta, dla którego ją utworzono, więc `create` do niej jest odrzucane z
+  `422 ORGANIZATION_PERSONAL`, tokenem `assign_member`, zanim cokolwiek
+  zostanie zapisane;
 - `customerAccountMemberCommandPort.prepareCreate(input)` haszuje hasło
   i zwraca obiekt budujący; `.command({ organizationId, organizationRoleId })`
   to polecenie, które wywołujący uruchamia jako polecenie **podrzędne** swojego
@@ -369,7 +372,10 @@ tam, gdzie był.
 `CustomerAccountLifecycleWritePort.setOrganization` zastępuje
 `membershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization`
 i `CustomerAccountMemberWritePort.attachToOrganization` zastępuje
-`membershipPort.detachToPersonal`. Wycofywane metody już delegują do Commandu.
+`membershipPort.detachToPersonal`. `setOrganization` i `detachToPersonalOrganization` już delegują
+do Commandu. `attachToOrganization` nadal zapisuje bezpośrednio i, tak jak Command, odrzuca
+przypisanie konta do organizacji osobistej, która nie jest jego własną, z
+`422 ORGANIZATION_PERSONAL`, tokenem `assign_member`, zanim cokolwiek zostanie zapisane.
 `CustomerAccountOrganizationMoveInput.actorAdminUserId` jest ignorowane: aktorem jest aktor z
 kontekstu.
 

@@ -301,6 +301,9 @@ export function registerModule(ctx: ModuleContext): void {
           // D-178 — `lazyPort` rather than a captured value: the gate stays
           // live inside this singleton and the seam is resolved per call.
           personalOrganizations: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
+          // Issue #2146 — `organizations`' single-owner rule of a personal
+          // Organization, asked by `create` for every caller.
+          personalMembership: lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
           sessions: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
           // `specs/170-forms-module/` research R-17 — the anonymisation is
@@ -330,7 +333,13 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(
         ({ emFactory, auditLogService }: CustomerAccountsCradle) =>
-          new CustomerAccountMemberWriteService(emFactory, twoFactorEnrolments, auditLogService),
+          new CustomerAccountMemberWriteService(
+            emFactory,
+            twoFactorEnrolments,
+            // Issue #2146 — asked before the direct write, for every caller.
+            lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
+            auditLogService,
+          ),
       )
       .singleton(),
   );

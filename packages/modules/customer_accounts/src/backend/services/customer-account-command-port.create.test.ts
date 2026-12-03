@@ -7,13 +7,19 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { ERROR_CODES, type PersonalOrganizationPort } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { CustomerAccountCommandService } from './customer-account-command-port.js';
 
 /** The aggregate port over a bus alone: what a member write needs, nothing else wired. */
-function memberCommands(em: unknown, commandBus: CommandBus): CustomerAccountCommandService {
+function memberCommands(
+  em: unknown,
+  commandBus: CommandBus,
+  personalMembership: Pick<PersonalOrganizationPort, 'assertMembershipAllowed'> = { assertMembershipAllowed: async () => undefined },
+): CustomerAccountCommandService {
   const unwired = (what: string) => (): never => {
     throw new Error(`test: ${what} is not wired`);
   };
@@ -24,6 +30,7 @@ function memberCommands(em: unknown, commandBus: CommandBus): CustomerAccountCom
     roles: { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
     isPersonal: unwired('the personal-Organization check'),
     personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
+    personalMembership,
     sessions: { destroyAllForCustomer: unwired('the session store') },
     afterCommit: unwired('the after-commit scope'),
   });
@@ -96,5 +103,66 @@ describe('CustomerAccountCommandService.create — runs the Command (176 T003)',
     expect(viaBus.entries.map((entry) => entry.action)).toEqual(['customer_account.create']);
     expect(rows).toHaveLength(1);
     expect(record).toMatchObject({ organizationId: ORG, organizationRoleId: ROLE, email: INPUT.email });
+  });
+});
+
+/**
+ * Issue #2146 — a personal Organization belongs to the person it was made for
+ * (#1407). The rule is `organizations`' (`PersonalOrganizationPort
+ * .assertMembershipAllowed`) and the port asks it for every caller, before the
+ * Command runs, so an integration creating an account straight into someone
+ * else's personal Organization is refused with nothing written.
+ */
+describe('CustomerAccountCommandService.create — a personal Organization takes no other customer (#2146)', () => {
+  const refusingFor = (asked: Array<[string, string]>) => ({
+    assertMembershipAllowed: async (organizationId: string, customerAccountId: string) => {
+      asked.push([organizationId, customerAccountId]);
+      throw new HttpError(422, ERROR_CODES.ORGANIZATION_PERSONAL, 'refused', {
+        code: 'assign_member',
+        organizationId,
+        organizationName: 'Ada Lovelace',
+      });
+    },
+  });
+
+  it('refuses before the Command runs when organizations refuses the membership', async () => {
+    const { em, rows } = fakeEm();
+    const viaBus = recorder();
+    const bus = new CommandBus({ em } as never, viaBus.audit as never, {
+      run: async <T>(fn: () => Promise<T>) => fn(),
+      emit: vi.fn(),
+    } as never);
+    const run = vi.spyOn(bus, 'run');
+    const asked: Array<[string, string]> = [];
+    const service = memberCommands(em, bus, refusingFor(asked));
+
+    await expect(asSystem(() => service.create(INPUT))).rejects.toMatchObject({
+      statusCode: 422,
+      code: ERROR_CODES.ORGANIZATION_PERSONAL,
+      details: { code: 'assign_member', organizationId: ORG },
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]![0]).toBe(ORG);
+    expect(run).not.toHaveBeenCalled();
+    expect(rows).toEqual([]);
+    expect(viaBus.entries).toEqual([]);
+  });
+
+  it('asks for the target and the id the new account is written with', async () => {
+    const { em } = fakeEm();
+    const bus = new CommandBus({ em } as never, recorder().audit as never, {
+      run: async <T>(fn: () => Promise<T>) => fn(),
+      emit: vi.fn(),
+    } as never);
+    const asked: Array<[string, string]> = [];
+    const service = memberCommands(em, bus, {
+      assertMembershipAllowed: async (organizationId, customerAccountId) => {
+        asked.push([organizationId, customerAccountId]);
+      },
+    });
+
+    const record = await asSystem(() => service.create(INPUT));
+
+    expect(asked).toEqual([[ORG, record.id]]);
   });
 });

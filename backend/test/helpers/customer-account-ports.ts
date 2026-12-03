@@ -6,6 +6,7 @@ import type {
   CustomerAccountCommandPort,
   CustomerAccountMemberWritePort,
   CustomerAccountReadPort,
+  PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import type { AuditLogService } from '@endora-commerce/platform/composition';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -47,10 +48,36 @@ export function customerAccountPortsFor(emFactory: () => EntityManager): {
   read: CustomerAccountReadPort;
   write: CustomerAccountMemberWritePort;
 } {
+  const read = new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer'));
   return {
-    read: new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
-    write: new CustomerAccountMemberWriteService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
+    read,
+    write: new CustomerAccountMemberWriteService(
+      emFactory,
+      twoFactorEnrolmentsFor(emFactory, 'customer'),
+      personalMembershipFor(emFactory, read),
+    ),
   };
+}
+
+/**
+ * Issue #2146 — `organizations`' single-owner rule of a personal Organization
+ * (`PersonalOrganizationPort.assertMembershipAllowed`), the real
+ * implementation, for the write ports that ask it. Its legacy arm reads the
+ * members through `read`; it writes nothing, so no write port is handed over.
+ */
+export function personalMembershipFor(
+  emFactory: () => EntityManager,
+  read: CustomerAccountReadPort = new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
+): Pick<PersonalOrganizationPort, 'assertMembershipAllowed'> {
+  const service = new PersonalOrganizationService(emFactory, {
+    read,
+    write: new Proxy({} as CustomerAccountMemberWritePort, {
+      get: () => {
+        throw new Error('assertMembershipAllowed writes through no customer_accounts port');
+      },
+    }),
+  });
+  return { assertMembershipAllowed: (organizationId, customerAccountId) => service.assertMembershipAllowed(organizationId, customerAccountId) };
 }
 
 export interface CustomerAccountCommandsForOptions {
@@ -108,6 +135,7 @@ export function customerAccountCommandsFor(
     roles: { findRole: unwired, predefinedRoleId: (organizationId, kind) => predefinedRoleIdOf(emFactory(), organizationId, kind) },
     isPersonal: async (organizationId) => (await emFactory().findOne(Organization, { id: organizationId }))?.isPersonal === true,
     personalOrganizations: options.personalOrganizations ?? personalOrganizationProvisionFor(emFactory),
+    personalMembership: personalMembershipFor(emFactory),
     sessions: options.sessions ?? { destroyAllForCustomer: async () => undefined },
     afterCommit: (fn) => events.afterScope(fn),
     ...(options.announceAnonymized ? { announceAnonymized: options.announceAnonymized } : {}),

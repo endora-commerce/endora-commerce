@@ -16,6 +16,7 @@ import {
   type CustomerAccountRecord,
   type CustomerAccountStandaloneCreateInput,
   type CustomFieldMerge,
+  type PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -84,6 +85,12 @@ export interface CustomerAccountCommandServiceDeps {
   readonly isPersonal: PersonalOrganizationCheck;
   /** D-178 — `organizations`' co-transactional provisioning seam, for `createStandalone`. */
   readonly personalOrganizations: PersonalOrganizationProvisionApi;
+  /**
+   * Issue #2146 — `organizations`' rule on who may join a personal
+   * Organization (#1407): only the person it was made for. Asked by `create`
+   * for every caller, before its Command runs.
+   */
+  readonly personalMembership: Pick<PersonalOrganizationPort, 'assertMembershipAllowed'>;
   /** `auth`'s session store: a block and a deletion end the account's sessions. */
   readonly sessions: Pick<AuthSessionPort, 'destroyAllForCustomer'>;
   /** Runs `fn` once the enclosing Command has committed — `EventBus.afterScope`. */
@@ -141,6 +148,12 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       toRecord: (account) => toCustomerAccountRecord(account, false),
       ...(this.deps.hash ? { hash: this.deps.hash } : {}),
     });
+    // Issue #2146 — a personal Organization takes no other customer (#1407):
+    // a new account is never its owner, so `organizations` refuses one unless
+    // the Organization is a company, before anything is written. Asked here and
+    // not in the Command, which a registration also runs as the child of the
+    // Command that creates its Organization.
+    await this.deps.personalMembership.assertMembershipAllowed(organizationId, prepared.customerAccountId);
     return this.deps.commandBus.run(withCallerOptions(prepared.command({ organizationId, organizationRoleId }), caller));
   }
 

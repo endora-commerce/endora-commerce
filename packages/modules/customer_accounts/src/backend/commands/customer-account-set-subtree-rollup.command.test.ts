@@ -78,6 +78,7 @@ function harness() {
     roles: { findRole: unwired('the role lookup'), predefinedRoleId: unwired('the role lookup') },
     isPersonal: unwired('the personal-Organization check'),
     personalOrganizations: { provisionFor: unwired('the personal-Organization provisioning') },
+    personalMembership: { assertMembershipAllowed: unwired('the personal-membership rule') },
     sessions: { destroyAllForCustomer: unwired('the session store') },
     afterCommit: unwired('the after-commit scope'),
   });

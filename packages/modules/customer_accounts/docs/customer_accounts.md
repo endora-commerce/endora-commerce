@@ -112,7 +112,10 @@ once it is committed.
 
 - `customerAccountCommandPort.create(input, options?)` creates the account in a
   transaction of its own — the operator's member direct-create uses it (see
-  *Server-side writes* below);
+  *Server-side writes* below). A personal Organization belongs to the customer
+  it was created for, so `create` into one is refused with
+  `422 ORGANIZATION_PERSONAL`, token `assign_member`, before anything is
+  written;
 - `customerAccountMemberCommandPort.prepareCreate(input)` hashes the password
   and returns a builder; `.command({ organizationId, organizationRoleId })`
   is the Command, which a caller runs as a **child** of its own Command through
@@ -381,7 +384,10 @@ next request resolves the new Organization. Their basket in the old Organization
 `CustomerAccountLifecycleWritePort.setOrganization` is replaced by
 `membershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization`
 and `CustomerAccountMemberWritePort.attachToOrganization` are replaced by
-`membershipPort.detachToPersonal`. The deprecated methods already delegate to the Command.
+`membershipPort.detachToPersonal`. `setOrganization` and `detachToPersonalOrganization` already
+delegate to the Command. `attachToOrganization` still writes directly, and like the Command it
+refuses binding an account into a personal Organization that is not its own with
+`422 ORGANIZATION_PERSONAL`, token `assign_member`, before anything is written.
 `CustomerAccountOrganizationMoveInput.actorAdminUserId` is ignored: the actor is the ambient one.
 
 ## When organizations are merged {#when-organizations-are-merged}

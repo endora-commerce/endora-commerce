@@ -90,6 +90,7 @@ function harness(options: { failCommit?: boolean } = {}) {
     roles: { findRole: unwired, predefinedRoleId: unwired },
     isPersonal: unwired,
     personalOrganizations: { provisionFor: unwired },
+    personalMembership: { assertMembershipAllowed: unwired },
     sessions: { destroyAllForCustomer: unwired },
     afterCommit: unwired,
     announceAnonymized: async (payload: CustomerAccountAnonymizedEventV1) => {
