@@ -330,7 +330,13 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(
         ({ emFactory, auditLogService }: CustomerAccountsCradle) =>
-          new CustomerAccountMemberWriteService(emFactory, twoFactorEnrolments, auditLogService),
+          new CustomerAccountMemberWriteService(
+            emFactory,
+            twoFactorEnrolments,
+            // Issue #2146 — asked on the direct write's own transaction, for every caller.
+            lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
+            auditLogService,
+          ),
       )
       .singleton(),
   );
@@ -489,7 +495,15 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<CustomerAccountMemberCommandPort>(
     'customerAccountMemberCommandPort',
-    ctx.asFunction(() => createCustomerAccountMemberCommandPort()).singleton(),
+    ctx
+      .asFunction(() =>
+        createCustomerAccountMemberCommandPort({
+          // Issue #2146 — the single-owner rule of a personal Organization,
+          // asked inside `customer_account.create` on its own transaction.
+          personalMembership: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
+        }),
+      )
+      .singleton(),
   );
 
   /**
