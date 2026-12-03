@@ -387,6 +387,13 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   // transaction; it reads and row-locks a legacy Organization, and writes nothing.
   'PersonalOrganizationProvisionApi.assertMembershipAllowedWithin':
     'Reads the Organization (and locks a legacy one `for update`); no field value is written.',
+  // Issue #1966 — the reads `customer_accounts`' Commands make on their own transaction.
+  'PersonalOrganizationProvisionApi.organizationWithin':
+    'Reads the Organization (and share-locks its row when asked); no field value is written.',
+  'PersonalOrganizationProvisionApi.isOwnPersonalOrganizationWithin':
+    'Reads the Organization’s recorded owner; no field value is written.',
+  'PersonalOrganizationProvisionApi.predefinedRoleIdWithin': 'Reads a role row, another entity; nothing is written.',
+  'PersonalOrganizationProvisionApi.findRoleWithin': 'Reads a role row, another entity; nothing is written.',
   'organization.set_credit_mode': 'Writes `creditInheritanceMode`, which is no field of the set.',
   'organization.allow_lists_replace': 'The product and category allow-list rows, not a field of the set.',
   'organization.allow_list_patch': 'The product and category allow-list rows, not a field of the set.',
@@ -463,7 +470,14 @@ describe('every bus write of organizations is classified against the organizatio
     // Command — collected above as a registered rule-check-only writer (D-300.31). The day a port
     // method takes an `EntityManager` first, it lands here and must be ledgered `foreign` — or,
     // like issue #2146's read-only `assertMembershipAllowedWithin`, placed in `NOT_A_WRITE`.
-    expect(result.portMethods).toEqual(['PersonalOrganizationProvisionApi.assertMembershipAllowedWithin']);
+    // Issue #1966 added four more, all reads on the caller's transaction.
+    expect(result.portMethods).toEqual([
+      'PersonalOrganizationProvisionApi.assertMembershipAllowedWithin',
+      'PersonalOrganizationProvisionApi.findRoleWithin',
+      'PersonalOrganizationProvisionApi.isOwnPersonalOrganizationWithin',
+      'PersonalOrganizationProvisionApi.organizationWithin',
+      'PersonalOrganizationProvisionApi.predefinedRoleIdWithin',
+    ]);
     expect(result.portMethods.every((key) => key in NOT_A_WRITE)).toBe(true);
     expect(result.actions.has('organization.personal.provision')).toBe(true);
   });
