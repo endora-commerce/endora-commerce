@@ -658,6 +658,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.mailer,
       options.getTransactionalEmailSender,
       options.customFieldValues,
+      options.log,
     );
 
     if (options.exposeOrderService) options.exposeOrderService(orderService);
