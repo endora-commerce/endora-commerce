@@ -1,4 +1,5 @@
 import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ERROR_CODES } from '@endora-commerce/contracts';
 import type {
   AddressSnapshot,
   AdminQuoteRequestPartyCandidatesResponse,
@@ -117,6 +118,8 @@ export function contactOptionsFor(
 
 /** A refusal an `ApiError` carries, in the server's own words (already in the operator's language). */
 export interface PartiesRefusal {
+  /** The HTTP status the refusal came with. */
+  status: number;
   code: string;
   /** The `details.code` token, when the route answered one (contracts §3). */
   token: string | null;
@@ -130,5 +133,26 @@ export function partiesRefusalOf(err: unknown): PartiesRefusal | null {
     typeof details === 'object' && details !== null && typeof (details as { code?: unknown }).code === 'string'
       ? (details as { code: string }).code
       : null;
-  return { code, token, message };
+  return { status: err.status, code, token, message };
+}
+
+/**
+ * The refusals `PATCH /api/v1/admin/quote-requests/:id/parties` answers by contract
+ * (contracts/admin-api.md §3), plus `NOT_FOUND`: their sentences are written for the operator and
+ * may be shown as the server words them. Anything else — another code, or any 5xx — may carry
+ * internal detail and is shown as the dialog's generic sentence, its detail logged (checkpoint B
+ * S-should-2).
+ */
+const PARTIES_REFUSAL_CODES: ReadonlySet<string> = new Set<string>([
+  ERROR_CODES.VERSION_CONFLICT,
+  ERROR_CODES.RFQ_PARTY_CHANGE_NOT_ALLOWED,
+  ERROR_CODES.RFQ_PAYER_NOT_CANDIDATE,
+  ERROR_CODES.RFQ_SHARE_CUSTOMER_UNAVAILABLE,
+  ERROR_CODES.RFQ_ASSIGNEE_NOT_ELIGIBLE,
+  ERROR_CODES.NOT_FOUND,
+]);
+
+/** Whether a refusal of the *Change customer* route may be shown in the server's words. */
+export function partiesRefusalShownVerbatim(refusal: PartiesRefusal): boolean {
+  return refusal.status < 500 && PARTIES_REFUSAL_CODES.has(refusal.code);
 }

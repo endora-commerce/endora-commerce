@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { useState, type ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import type { QuoteRequestParties } from '@endora-commerce/contracts';
@@ -237,8 +238,130 @@ describe('Change customer', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe('Somebody changed this quote meanwhile.');
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      q('parties.dialog.reread', { message: 'Somebody changed this quote meanwhile.' }),
+    );
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  // Checkpoint B D-1: the card re-reads the quote on a stale version. When the fresh quote no
+  // longer lets the parties change, the dialog closes and the refusal is said on the page; when it
+  // still does, the dialog starts again from the fresh quote and says it was re-read.
+  function StatefulCard(props: { first: Parameters<typeof PartiesCard>[0]['quote']; next: Parameters<typeof PartiesCard>[0]['quote']; onSavedMessage: (m: string) => void }): ReactNode {
+    const [quote, setQuote] = useState(props.first);
+    return (
+      <PartiesCard
+        quote={quote}
+        onChanged={async (): Promise<void> => {
+          setQuote(props.next);
+        }}
+        onSavedMessage={props.onSavedMessage}
+      />
+    );
+  }
+  const quoteOf = (over: Partial<Parameters<typeof PartiesCard>[0]['quote']>): Parameters<typeof PartiesCard>[0]['quote'] => ({
+    id: RFQ_ID,
+    version: 4,
+    status: 'Created from admin' as never,
+    salesChannelId: ID(90),
+    sharedWithCustomer: false,
+    parties: parties(),
+    ...over,
+  });
+
+  it('a stale version whose re-read closes the parties: the dialog closes and the page says why (D-1)', async () => {
+    const onSavedMessage = vi.fn();
+    patchSpy.mockRejectedValueOnce(refusal(409, 'VERSION_CONFLICT', 'Somebody changed this quote meanwhile.'));
+    renderWithI18n(
+      <StatefulCard
+        first={quoteOf({})}
+        next={quoteOf({ version: 5, status: 'Canceled' as never, sharedWithCustomer: true, parties: parties({ payerChangeable: 'none' }) })}
+        onSavedMessage={onSavedMessage}
+      />,
+      { quote_requests: QUOTE_EN },
+    );
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
+    await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onSavedMessage).toHaveBeenCalledWith(q('parties.dialog.closedAfterReread', { message: 'Somebody changed this quote meanwhile.' }));
+  });
+
+  it('a stale version whose re-read still allows the change: the dialog starts from the fresh quote and says so (D-1)', async () => {
+    patchSpy.mockRejectedValueOnce(refusal(409, 'VERSION_CONFLICT', 'Somebody changed this quote meanwhile.'));
+    renderWithI18n(
+      <StatefulCard first={quoteOf({})} next={quoteOf({ version: 5 })} onSavedMessage={vi.fn()} />,
+      { quote_requests: QUOTE_EN },
+    );
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    let dialog = await screen.findByRole('dialog');
+    await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
+    await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
+    dialog = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe(q('parties.dialog.reread', { message: 'Somebody changed this quote meanwhile.' })),
+    );
+    // Re-seeded from the fresh quote: the stored contact again, not the pick made against version 4.
+    await waitFor(() => expect((within(dialog).getByLabelText(q('parties.contact')) as HTMLSelectElement).value).toBe(CONTACT));
+    patchSpy.mockResolvedValueOnce({ data: {} });
+    await userEvent.selectOptions(within(dialog).getByLabelText(q('parties.contact')), BRANCH_USER);
+    await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenLastCalledWith(`/api/v1/admin/quote-requests/${RFQ_ID}/parties`, { customerAccountId: BRANCH_USER }, { headers: { 'If-Match': '"5"' } }),
+    );
+  });
+
+  // Checkpoint B S-should-2: only the contract's refusals for this route are said in the server's
+  // words; anything else, and any 5xx, is the generic sentence, with the detail logged.
+  it.each([
+    ['a 5xx', () => refusal(500, 'INTERNAL', 'TypeError: cannot read properties of undefined (reading "id") at rfq-admin-service.ts:812')],
+    ['an unlisted code', () => refusal(400, 'VALIDATION_FAILED', 'body/customerAccountId must match format "uuid"')],
+    ['a listed code on a 5xx', () => refusal(503, 'RFQ_PARTY_CHANGE_NOT_ALLOWED', 'upstream connect error')],
+  ])('shows the generic sentence for %s and logs it', async (_label, make) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = make();
+    patchSpy.mockRejectedValueOnce(failure);
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
+    await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(q('parties.dialog.error'));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('[quote_requests]'), expect.objectContaining({ error: failure }));
+  });
+
+  it('says an assignee refusal, a contract refusal of this route, in the server words', async () => {
+    const sentence = 'The assigned representative does not handle this branch. Reassign the quote first.';
+    patchSpy.mockRejectedValueOnce(refusal(422, 'RFQ_ASSIGNEE_NOT_ELIGIBLE', sentence));
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
+    await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(sentence);
+  });
+
+  // Checkpoint B D-2 (US1-11, FR-009a): on a shared quote a new contact is e-mailed the quote and
+  // the previous one loses it, unless an administrator of the Organization. Said before Save.
+  it('on a shared quote names the consequence of a contact change beside Save', async () => {
+    renderCard({ status: 'Pending', sharedWithCustomer: true });
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    const note = q('parties.dialog.contactChangeShared', { name: 'Piotr Lis' });
+    expect(within(dialog).queryByText(note)).toBeNull();
+    await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
+    const said = within(dialog).getByText(note);
+    const save = within(dialog).getByRole('button', { name: q('parties.dialog.save') });
+    expect(save.getAttribute('aria-describedby')).toBe(said.id);
+  });
+
+  it('says no e-mail consequence on a draft the customer does not see', async () => {
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
+    expect(within(dialog).queryByText(q('parties.dialog.contactChangeShared', { name: 'Piotr Lis' }))).toBeNull();
   });
 
   it('a draft whose stored payer is still a candidate keeps it: no payer control (FR-009 a)', async () => {

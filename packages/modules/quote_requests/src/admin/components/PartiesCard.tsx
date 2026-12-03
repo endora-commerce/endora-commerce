@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PencilLine } from 'lucide-react';
 import { Badge, Button, Section } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -47,11 +47,23 @@ export function PartiesCard(props: {
   const { quote } = props;
   const { branch, payer, contact } = quote.parties;
   const [open, setOpen] = useState(false);
+  /** Checkpoint B D-1: the refusal that made the card re-read the quote, until it is said. */
+  const [stale, setStale] = useState<string | null>(null);
   const scope = partiesChangeScope({
     status: quote.status,
     sharedWithCustomer: quote.sharedWithCustomer,
     parties: quote.parties,
   });
+  const scopeClosed = scope === null;
+  const { onSavedMessage } = props;
+  // The fresh quote no longer lets the parties change: the dialog goes, and the refusal is said on
+  // the page rather than vanishing with it.
+  useEffect(() => {
+    if (stale === null || !scopeClosed) return;
+    setOpen(false);
+    setStale(null);
+    onSavedMessage?.(t('parties.dialog.closedAfterReread', { message: stale }));
+  }, [stale, scopeClosed, onSavedMessage, t]);
   const payerIsBranch = payer != null && payer.organizationId === branch.organizationId;
   const branchAddress = addressLine(branch.address);
 
@@ -146,13 +158,23 @@ export function PartiesCard(props: {
       </div>
 
       {open && scope !== null ? (
+        // Keyed by the version: a re-read quote starts the dialog again from what it now holds.
         <ChangePartiesDialog
+          key={quote.version}
           quote={quote}
           scope={scope}
-          onClose={(): void => setOpen(false)}
-          onStale={props.onChanged}
+          staleNotice={stale}
+          onClose={(): void => {
+            setOpen(false);
+            setStale(null);
+          }}
+          onStale={async (message): Promise<void> => {
+            await props.onChanged();
+            setStale(message);
+          }}
           onSaved={async (): Promise<void> => {
             setOpen(false);
+            setStale(null);
             props.onSavedMessage?.(t('parties.dialog.saved'));
             await props.onChanged();
           }}

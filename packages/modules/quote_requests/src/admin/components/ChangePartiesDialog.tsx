@@ -5,7 +5,14 @@ import { Alert, AlertDescription, Button, Label } from '@endora-commerce/admin-k
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ERROR_CODES, type AdminChangeQuoteRequestParties, type QuoteRequestParties } from '@endora-commerce/contracts';
-import { contactChoosable, contactName, contactOptionsFor, partiesRefusalOf, type PartiesChangeScope } from '../parties.js';
+import {
+  contactChoosable,
+  contactName,
+  contactOptionsFor,
+  partiesRefusalOf,
+  partiesRefusalShownVerbatim,
+  type PartiesChangeScope,
+} from '../parties.js';
 import { currentContactNoteLabels } from '../lib/labels.js';
 import { usePartyCandidates } from '../party-candidates.js';
 import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from './PartyFields.js';
@@ -36,8 +43,14 @@ export function ChangePartiesDialog(props: {
   onClose: () => void;
   /** The quote was written: the caller re-reads it and says so. */
   onSaved: () => void | Promise<void>;
-  /** The quote moved on meanwhile (`VERSION_CONFLICT`): the caller re-reads it. */
-  onStale: () => void | Promise<void>;
+  /**
+   * The quote moved on meanwhile (`VERSION_CONFLICT`, in the server's words): the caller re-reads
+   * it and says so — on the page when the fresh quote no longer lets the parties change, else in
+   * the dialog started again from the fresh quote (`staleNotice`).
+   */
+  onStale: (message: string) => void | Promise<void>;
+  /** The refusal that made the caller re-read the quote; said until the operator acts again. */
+  staleNotice?: string | null;
 }): ReactNode {
   const t = useTranslation('quote_requests');
   const { quote, scope } = props;
@@ -45,6 +58,7 @@ export function ChangePartiesDialog(props: {
   const formId = useId();
   const refusalId = `${formId}-refusal`;
   const introId = `${formId}-intro`;
+  const consequenceId = `${formId}-consequence`;
   const [branch, setBranch] = useState<ChosenBranch>({
     organizationId: stored.branch.organizationId,
     name: stored.branch.name,
@@ -113,12 +127,21 @@ export function ChangePartiesDialog(props: {
       await props.onSaved();
     } catch (err) {
       const refused = partiesRefusalOf(err);
-      if (refused === null) {
-        console.error('[quote_requests] change parties failed without an API refusal', { quoteRequestId: quote.id, error: err });
-        setRefusal(t('parties.dialog.error'));
-      } else {
-        if (refused.code === ERROR_CODES.VERSION_CONFLICT) await props.onStale();
+      if (refused !== null && refused.code === ERROR_CODES.VERSION_CONFLICT && partiesRefusalShownVerbatim(refused)) {
+        // The caller re-reads the quote and says so; this dialog may be started again meanwhile.
+        setBusy(false);
+        await props.onStale(refused.message);
+        return;
+      }
+      if (refused !== null && partiesRefusalShownVerbatim(refused)) {
         setRefusal(refused.message);
+      } else {
+        console.error('[quote_requests] change parties failed with an error the contract does not list for this route', {
+          quoteRequestId: quote.id,
+          body,
+          error: err,
+        });
+        setRefusal(t('parties.dialog.error'));
       }
     } finally {
       setBusy(false);
@@ -132,6 +155,14 @@ export function ChangePartiesDialog(props: {
   const storedPayerUnlisted =
     ready !== null && stored.payer != null && !ready.candidates.some((c) => c.organizationId === stored.payer?.organizationId);
   const selectedPayer = ready?.candidates.find((c) => c.organizationId === shownPayerId) ?? null;
+  // Checkpoint B D-2 (US1-11, FR-009a as built): on a quote the customer sees, a new contact is
+  // e-mailed the quote and the previous one loses it unless an administrator of the Organization.
+  // Said before Save, which it describes (Tesler: an outbound e-mail and an access loss in one click).
+  const newContact =
+    shared && body.customerAccountId !== undefined
+      ? (contactOptions.find((c) => c.customerAccountId === body.customerAccountId) ?? null)
+      : null;
+  const contactChangeNote = newContact !== null ? t('parties.dialog.contactChangeShared', { name: contactName(newContact) }) : null;
   const intro =
     scope.contact === 'branchOnly' ? t('parties.dialog.branchOnly') : scope.contact === 'none' ? t('parties.dialog.payerOnly') : null;
 
@@ -148,7 +179,12 @@ export function ChangePartiesDialog(props: {
           <Button variant="outline" onClick={props.onClose} disabled={busy}>
             {t('parties.dialog.cancel')}
           </Button>
-          <Button onClick={(): void => void save()} disabled={!canSave} aria-busy={busy || undefined}>
+          <Button
+            onClick={(): void => void save()}
+            disabled={!canSave}
+            aria-busy={busy || undefined}
+            aria-describedby={contactChangeNote !== null ? consequenceId : undefined}
+          >
             {busy ? <Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> : null}
             {busy ? t('parties.dialog.saving') : t('parties.dialog.save')}
           </Button>
@@ -260,8 +296,14 @@ export function ChangePartiesDialog(props: {
           </p>
         ) : null}
 
+        {contactChangeNote !== null ? (
+          <p id={consequenceId} className="text-sm text-muted-foreground">
+            {contactChangeNote}
+          </p>
+        ) : null}
+
         <p id={refusalId} role="alert" className="text-sm text-destructive empty:hidden">
-          {refusal}
+          {refusal ?? (props.staleNotice ? t('parties.dialog.reread', { message: props.staleNotice }) : null)}
         </p>
       </div>
     </ModalDialog>
