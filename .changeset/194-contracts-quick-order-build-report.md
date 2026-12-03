@@ -1,0 +1,5 @@
+---
+'@endora-commerce/contracts': minor
+---
+
+**Breaking.** `quickOrderBuildResponseSchema.rejected` is now `QuickOrderBuildReportLine[]` (new exports `quickOrderBuildReportLineSchema` and `QuickOrderBuildReportLine`), a union on `reason`: `'below_minimum'` (the old entry, plus `index`), `'product_not_found'` (only `index`, `productId`, `variantId`, `quantity`; `.strict()`), and `'refused'` (plus `code`, the API error code). Before, every entry was a below-minimum entry and carried `productName`, `kind` and `minimum`; now switch on `reason` before you read them, and match an entry to its request line by `index`, not by `productId`. The response also gains `addedCount`. `quickOrderPreviewNotAddedSchema` becomes a union on `reason` (`'below_minimum'` with the old fields, or `'refused'` with a `code` matching the new `QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN`); a verdict without `reason` still parses, as `below_minimum`, and `QuickOrderPreviewNotAdded` is the union type (`specs/194-quick-order-partial-add/`).

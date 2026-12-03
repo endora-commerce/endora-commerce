@@ -1,5 +1,6 @@
 import { apiGetAuthed, apiMutate } from './mutations';
 import type { RequestContext } from './client';
+import type { QuickOrderBuildResponse } from '@endora-commerce/contracts';
 
 /**
  * Quick-order bindings (feature 039). All endpoints require an authenticated
@@ -54,31 +55,12 @@ export interface QuickOrderImportResponse {
 
 export type QuickOrderTarget = 'cart' | 'quote_request';
 
-export interface QuickOrderBuildResponse {
-  target: QuickOrderTarget;
-  cartId?: string;
-  checkoutUrl?: string;
-  quoteRequestId?: string;
-  quoteRequestBusinessId?: string;
-  /**
-   * Feature 155 — target `cart`: the lines not added because they would leave their product
-   * below a minimum. Always present for target `cart`.
-   */
-  rejected?: QuickOrderBuildRejectedLine[];
-}
-
-/** Feature 155 (FR-011 (b)) — one line a cart build left out. */
-export interface QuickOrderBuildRejectedLine {
-  productId: string;
-  variantId: string | null;
-  quantity: number;
-  productName: string;
-  reason: 'below_minimum';
-  kind: 'pieces' | 'packaging_unit';
-  minimum: number;
-  /** On a `packaging_unit` refusal: the unit's name. */
-  packagingUnitName?: string;
-}
+/**
+ * The build's response and one line of its report, from `@endora-commerce/contracts`
+ * (feature 194). Target `cart`: `addedCount` and `rejected` are always present, and every line not
+ * added is in `rejected`, keyed by its request `index`, with a `reason` to switch on.
+ */
+export type { QuickOrderBuildResponse, QuickOrderBuildReportLine } from '@endora-commerce/contracts';
 
 export interface QuickOrderSearchResult {
   productId: string;
