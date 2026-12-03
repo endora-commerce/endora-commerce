@@ -333,7 +333,7 @@ Notes on T065 to T066, as built:
   hosts' `adminForms`, `project.edit` included; `check:action-route-permissions` 0 violations;
   permission inventory 25/25 bare and with `DEPLOYMENT=example`; `test:unit:fast` 9209 passed. The
   remaining spec 193 work landed after it (#2160, #2154, #2168, #2173). `backend-suite.yml` on master:
-  run RUN_ID_PLACEHOLDER (the batch-1 master run, D-198), green.
+  run 47206759809 on `7b78bde32` (the nightly master run after batch 1 and the one-click fix #2196, D-198), all seven jobs green.
 
 ## Phase 2 ruling follow-ups (D-300.9 to D-300.16, R-24)
 
