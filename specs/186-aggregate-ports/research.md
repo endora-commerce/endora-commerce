@@ -1792,6 +1792,23 @@ story's last task. Every story (US1, US3–US10) merged before the signal, and a
 drain tasks (T032, T053, T062, T069, T075, T081, T086, T091, T096) are closed by T042 rather than by
 deleting an entry.
 
+
+### R-24.6 One hook key over three audit actions — `Command.hookAction`
+
+**Decision (architect, 2026-12-02; delivers the owner ruling of R-24.4).** The Command Bus keyed
+hooks, field rules, extension claims, buyer self-service, the cycle check and the outbox row on
+`command.action`, which is also the audit action, so one hookable action over three audit actions
+could not be built. `Command` gains an optional `hookAction`; `hookKey = hookAction ?? action` is
+what those read, while the audit entry, the domain event, middleware admission and `observe` keep
+the audit action. The outbox row stores the hook key, which the drain requires. No manifest change:
+`order.place` is declared once. The test kit compares a ref with the hook key. 176's definition and
+FR-030, and the *Hookable action id* row of `contract-surface.md`, say so. It ships on its own
+(platform, test kit, a contracts doc line) before #1887.
+
+**Rejected.** *Three hookable refs* and *one audit action* — each contradicts the ruling. *A parent
+Command with a child per origin* — the bus writes the parent's entry when a hook notes fields, so a
+placement would carry two entries.
+
 ### R-24.7 The extensible-set amendment (D-302)
 
 **Ruling (owner, 2026-12-02, D-302; text drafted by the architect).** A decision separate from D-301, which sanctions the six #2067 widenings. `specs/conventions/contract-surface.md`

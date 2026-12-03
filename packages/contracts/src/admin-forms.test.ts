@@ -14,6 +14,7 @@ import {
   FIELD_RULE_CODES,
   FIELD_VALUE_TYPES,
   FORM_LAYOUT_CHANGED_CHANNEL,
+  FieldConditionSchema,
   FieldOverrideSchema,
   FieldRuleViolationDetailSchema,
   FormExtensionsFieldSchema,
@@ -45,7 +46,7 @@ import {
   type FormLayoutOverrideSource,
   type SectionKeyOf,
 } from './admin-forms.js';
-import { FIELD_PATTERN_VECTORS } from './admin-forms.vectors.js';
+import { FIELD_PATTERN_VECTORS, REQUIRED_WHEN_CONTRIBUTION_VECTORS } from './admin-forms.vectors.js';
 import type { AdminContributions } from './admin-contributions.js';
 import { ERROR_CODES } from './errors.js';
 import type { FulfilmentStrategy } from './inventory.js';
@@ -532,6 +533,27 @@ describe('EffectiveFormsResponseSchema (193 T013, field-overrides.md §2)', () =
     expect(() => new RegExp(shared.patterns.map((pattern) => `(?=[\\s\\S]*?(?:${pattern}))`).join(''), 'u')).toThrow(SyntaxError);
   });
 
+  it('serves every requiredWhen contribution as a list, beside the deprecated combined key (#2129, D-300.94)', () => {
+    const one = { field: 'firstName', op: 'isNotEmpty' };
+    const two = { field: 'email', op: 'isNotEmpty' };
+    const parsed = EffectiveFieldSchema.parse({ ...field, requiredWhenConditions: [one, two], requiredWhen: { any: [one, two] } });
+    expect(parsed.requiredWhenConditions).toEqual([one, two]);
+    // No de-duplication: one per contribution, as declared.
+    expect(EffectiveFieldSchema.safeParse({ ...field, requiredWhenConditions: [one, one] }).success).toBe(true);
+    expect(EffectiveFieldSchema.safeParse({ ...field, requiredWhenConditions: [] }).success).toBe(false);
+    expect(EffectiveFieldSchema.safeParse({ ...field, requiredWhenConditions: [{ field: 'firstName', op: 'contains' }] }).success).toBe(false);
+    expect(EffectiveFieldSchema.parse(field).requiredWhenConditions).toBeUndefined();
+  });
+
+  it('every requiredWhen contribution vector serves each condition, and the combined one only within the caps (#2129)', () => {
+    for (const vector of REQUIRED_WHEN_CONTRIBUTION_VECTORS) {
+      const conditions = vector.contributions.map((contribution) => contribution.requiredWhen);
+      expect(EffectiveFieldSchema.safeParse({ ...field, requiredWhenConditions: conditions }).success, vector.name).toBe(true);
+      const combined = conditions.length === 1 ? conditions[0] : { any: conditions };
+      expect(FieldConditionSchema.safeParse(combined).success, vector.name).toBe(vector.combinedServed);
+    }
+  });
+
   it('keeps the lists off a declared tightening: one override states one pattern and one format', () => {
     expect(FieldValidationTighteningSchema.safeParse({ patterns: ['^a$'] }).success).toBe(false);
     expect(FieldValidationTighteningSchema.safeParse({ formats: ['email'] }).success).toBe(false);
@@ -595,8 +617,9 @@ describe('fieldSets: server-enforced rules per field set (issue #2115, D-300.90,
   };
 
   it('EffectiveFieldRuleSchema carries the server kinds and nothing presentational', () => {
-    expect(Object.keys(EffectiveFieldRuleSchema.shape).sort()).toEqual(['key', 'overriddenBy', 'requiredWhen', 'validation', 'writePermission']);
+    expect(Object.keys(EffectiveFieldRuleSchema.shape).sort()).toEqual(['key', 'overriddenBy', 'requiredWhen', 'requiredWhenConditions', 'validation', 'writePermission']);
     expect(EffectiveFieldRuleSchema.safeParse(rule).success).toBe(true);
+    expect(EffectiveFieldRuleSchema.parse({ ...rule, requiredWhenConditions: [rule.requiredWhen] }).requiredWhenConditions).toEqual([rule.requiredWhen]);
     expect(EffectiveFieldRuleSchema.safeParse({ key: 'email', writePermission: 'x.y', overriddenBy: [] }).success).toBe(true);
     expect(EffectiveFieldRuleSchema.safeParse({ key: 'email' }).success).toBe(false);
     expect(EffectiveFieldRuleSchema.safeParse({ ...rule, validation: { patterns: [] } }).success).toBe(false);

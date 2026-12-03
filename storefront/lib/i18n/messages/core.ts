@@ -192,6 +192,8 @@ export const core = defineMessages({
     'quickOrder.build.noneAdded': 'No lines were added to your cart.',
     'quickOrder.build.rejectedHeading': 'Not added to the cart',
     'quickOrder.build.rejectedLine': '{product} × {quantity} — {reason}',
+    // Feature 194 — a line the cart refused with a code the storefront has no sentence for.
+    'quickOrder.build.refused': 'Could not be added to the cart',
     'quickOrder.build.openCart': 'Open cart',
     'shoppingList.skip.heading': 'Not added to the cart',
     'shoppingList.skip.rfqHeading': 'Not added to the quote request',
@@ -759,6 +761,7 @@ export const core = defineMessages({
     'quickOrder.build.noneAdded': 'Do koszyka nie dodano żadnej pozycji.',
     'quickOrder.build.rejectedHeading': 'Nie dodano do koszyka',
     'quickOrder.build.rejectedLine': '{product} × {quantity} — {reason}',
+    'quickOrder.build.refused': 'Nie udało się dodać do koszyka',
     'quickOrder.build.openCart': 'Otwórz koszyk',
     'shoppingList.skip.heading': 'Nie dodano do koszyka',
     'shoppingList.skip.rfqHeading': 'Nie dodano do zapytania ofertowego',

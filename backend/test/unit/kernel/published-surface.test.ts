@@ -501,8 +501,12 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
   'actor.js': ['resolveCommandActor', 'actorFromContext'],
   /** Row 5's second-largest symbol (51 reaches), plus its input shape. */
   'audit-from-context.js': ['recordAuditFromContext', 'AuditFromContextInput'],
-  /** Rows 5 and 33 — the class 75 module files name. */
-  'command-bus.js': ['CommandBus'],
+  /**
+   * Rows 5 and 33 — the class 75 module files name — plus `FieldRuleProbe`, the
+   * argument of its `checkFieldRules` (`specs/193-admin-form-extensions/`
+   * D-300.95, issue #2156): an argument shape of a published symbol.
+   */
+  'command-bus.js': ['CommandBus', 'FieldRuleProbe'],
   /** Row 5's "+5" — the undo helper, its parameters and its return. */
   'reversible.js': ['applyUndo', 'RevertRecord', 'RevertHandlers', 'UndoResult'],
   /**

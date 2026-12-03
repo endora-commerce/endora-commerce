@@ -147,16 +147,44 @@ export const QUICK_ORDER_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 export const QUICK_ORDER_PREVIEW_TTL_SECONDS = 60 * 60;
 
 /**
- * After a partial cart build (feature 155, FR-011 (b)): why the cart did not take a line, with
- * the build's product and unit names. The storefront writes it; nothing else reads it.
+ * Feature 194 — the shape of an API error code a kept `refused` line carries. The preview is
+ * buyer-written (`PUT /api/v1/quick-order/preview`), so the code is bounded and shaped rather than
+ * free text.
  */
-export const quickOrderPreviewNotAddedSchema = z.object({
-  kind: z.enum(['pieces', 'packaging_unit']),
-  minimum: z.number().int().positive(),
-  productName: z.string().max(255),
-  packagingUnitName: z.string().max(255).optional(),
-});
-export type QuickOrderPreviewNotAdded = z.infer<typeof quickOrderPreviewNotAddedSchema>;
+export const QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+const previewNotAddedVariantsSchema = z.discriminatedUnion('reason', [
+  z.object({
+    reason: z.literal('below_minimum'),
+    kind: z.enum(['pieces', 'packaging_unit']),
+    minimum: z.number().int().positive(),
+    productName: z.string().max(255),
+    packagingUnitName: z.string().max(255).optional(),
+  }),
+  z.object({
+    reason: z.literal('refused'),
+    code: z.string().max(64).regex(QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN),
+  }),
+]);
+
+/**
+ * After a partial cart build (feature 155, FR-011 (b); widened by feature 194): why the cart did
+ * not take a line that stays buildable. `below_minimum` carries the build's product and unit
+ * names; `refused` carries the API error code the basket refused the line with. A
+ * `product_not_found` line has no verdict: it leaves `recognized` for the preview's `rejected`
+ * rows. The storefront writes it; nothing else reads it.
+ *
+ * A verdict without `reason` was written by 0.113 and earlier, and reads as `below_minimum`
+ * (FR-019). The default can go one release after 0.114.0: the preview's TTL is one hour.
+ */
+export const quickOrderPreviewNotAddedSchema = z.preprocess(
+  (value) =>
+    value !== null && typeof value === 'object' && !('reason' in value)
+      ? { ...value, reason: 'below_minimum' }
+      : value,
+  previewNotAddedVariantsSchema,
+);
+export type QuickOrderPreviewNotAdded = z.infer<typeof previewNotAddedVariantsSchema>;
 
 export const quickOrderPreviewRecognizedItemSchema = recognizedQuickOrderItemSchema
   .omit({ warning: true })
@@ -218,6 +246,46 @@ export const quickOrderBuildRequestSchema = z.object({
 });
 export type QuickOrderBuildRequest = z.infer<typeof quickOrderBuildRequestSchema>;
 
+const reportLineBase = {
+  /** Zero-based position of the line in the request's `items`. */
+  index: z.number().int().nonnegative(),
+  /** Echoed from the request line. */
+  productId: uuidSchema,
+  variantId: uuidSchema.nullable(),
+  quantity: z.number().int().positive(),
+};
+
+/**
+ * Feature 194: one request line a basket build did not add, keyed by its request `index`.
+ *
+ * - `below_minimum` (feature 155, R8): adding it would leave its product below a minimum.
+ * - `product_not_found`: every 404 the basket gave — an unknown id, a product the buyer may not
+ *   see, one the channel does not sell, one outside its publication window, or one switched off
+ *   in the request's language. It carries the caller's own input and nothing else, so those
+ *   causes cannot be told apart (Constitution XII; feature 155 FR-035, threat F1). `.strict()`
+ *   holds that: a field added to it fails the schema test.
+ * - `refused`: the line resolved and the basket would not write it; `code` is the API error code
+ *   it refused the line with (never a 404's).
+ */
+export const quickOrderBuildReportLineSchema = z.discriminatedUnion('reason', [
+  z.object({
+    ...reportLineBase,
+    reason: z.literal('below_minimum'),
+    productName: z.string(),
+    kind: z.enum(['pieces', 'packaging_unit']),
+    minimum: z.number().int().positive(),
+    /** Feature 155 — on a `packaging_unit` refusal: the unit's name, so the report can say which. */
+    packagingUnitName: z.string().optional(),
+  }),
+  z.object({ ...reportLineBase, reason: z.literal('product_not_found') }).strict(),
+  z.object({
+    ...reportLineBase,
+    reason: z.literal('refused'),
+    code: z.string().min(1).max(64),
+  }),
+]);
+export type QuickOrderBuildReportLine = z.infer<typeof quickOrderBuildReportLineSchema>;
+
 export const quickOrderBuildResponseSchema = z.object({
   target: quickOrderTargetSchema,
   cartId: uuidSchema.optional(),
@@ -225,25 +293,15 @@ export const quickOrderBuildResponseSchema = z.object({
   quoteRequestId: uuidSchema.optional(),
   /** Customer-facing business Quote Request ID (shown in confirmations). */
   quoteRequestBusinessId: z.string().optional(),
+  /** Feature 194 — target `cart`: how many request lines were added. Absent otherwise. */
+  addedCount: z.number().int().nonnegative().optional(),
   /**
-   * Feature 155 — target `cart`: the lines not added because they would leave their
-   * product below a minimum (R8). Always present for target `cart`; absent otherwise.
+   * Feature 155, widened by feature 194 — target `cart`: every request line not added, by
+   * `index`, in request order. Always present for target `cart` (empty when every line was
+   * added); absent otherwise. `addedCount + rejected.length === items.length`. A build that
+   * adds nothing still answers 200, with `addedCount: 0`.
    */
-  rejected: z
-    .array(
-      z.object({
-        productId: uuidSchema,
-        variantId: uuidSchema.nullable(),
-        quantity: z.number().int().positive(),
-        productName: z.string(),
-        reason: z.literal('below_minimum'),
-        kind: z.enum(['pieces', 'packaging_unit']),
-        minimum: z.number().int().positive(),
-        /** Feature 155 — on a `packaging_unit` refusal: the unit's name, so the report can say which. */
-        packagingUnitName: z.string().optional(),
-      }),
-    )
-    .optional(),
+  rejected: z.array(quickOrderBuildReportLineSchema).optional(),
 });
 export type QuickOrderBuildResponse = z.infer<typeof quickOrderBuildResponseSchema>;
 

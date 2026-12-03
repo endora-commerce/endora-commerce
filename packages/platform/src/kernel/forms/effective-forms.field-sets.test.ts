@@ -80,6 +80,7 @@ function serverKindsOf(field: EffectiveField) {
   return {
     key: field.key,
     ...(field.validation === undefined ? {} : { validation: field.validation }),
+    ...(field.requiredWhenConditions === undefined ? {} : { requiredWhenConditions: field.requiredWhenConditions }),
     ...(field.requiredWhen === undefined ? {} : { requiredWhen: field.requiredWhen }),
     ...(field.writePermission === undefined ? {} : { writePermission: field.writePermission }),
     overriddenBy: field.overriddenBy
@@ -122,7 +123,7 @@ describe('effective forms — fieldSets (issue #2115, D-300.90)', () => {
     for (const form of response.forms) {
       for (const field of form.fields) {
         const projected = serverKindsOf(field);
-        const hasServerKind = projected.validation !== undefined || projected.requiredWhen !== undefined || projected.writePermission !== undefined;
+        const hasServerKind = projected.validation !== undefined || projected.requiredWhenConditions !== undefined || projected.writePermission !== undefined;
         if (!hasServerKind) {
           expect(rules.has(field.key), `${form.id}.${field.key}`).toBe(false);
           continue;
@@ -137,7 +138,8 @@ describe('effective forms — fieldSets (issue #2115, D-300.90)', () => {
   it('serves no presentation kind and no operator kinds', () => {
     const response = computeEffectiveForms(sealed(), () => true, []);
     const code = response.fieldSets![0]!.fields.find((field) => field.key === 'code')!;
-    expect(Object.keys(code).sort()).toEqual(['key', 'overriddenBy', 'requiredWhen', 'validation', 'writePermission']);
+    expect(Object.keys(code).sort()).toEqual(['key', 'overriddenBy', 'requiredWhen', 'requiredWhenConditions', 'validation', 'writePermission']);
+    expect(code.requiredWhenConditions).toEqual([{ field: 'name', op: 'isNotEmpty' }]);
     expect(code.overriddenBy).toEqual([
       { module: 'acme', origin: 'deployment', kinds: ['validation', 'requiredWhen'] },
       { module: 'acme_two', origin: 'deployment', kinds: ['writePermission'] },

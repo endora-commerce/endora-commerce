@@ -17,6 +17,8 @@ import {
 } from '../commands/provision-personal-organization.command.js';
 import { Organization } from '../entities/organization.entity.js';
 import { anyRowExists } from './scheduled-work-probe.js';
+// Issue #2039 — the scrub's erasure Command.
+import { makeAnonymizePersonalOrganizationCommand } from '../commands/anonymize-personal-organization.command.js';
 
 /**
  * `customer_accounts`' own read and write of the row this service binds to an
@@ -48,7 +50,7 @@ export interface PersonalOrganizationAccountPorts {
 export const ANONYMIZED_ORGANIZATION_NAME = 'Deleted customer';
 
 /** What each blanked line of a scrubbed registered address reads. */
-const ANONYMIZED_ADDRESS_FIELD = '-';
+export const ANONYMIZED_ADDRESS_FIELD = '-';
 
 /**
  * Whether every part of the personal-organisation scrub is already written.
@@ -67,7 +69,7 @@ const ANONYMIZED_ADDRESS_FIELD = '-';
  * `backend/test/integration/customers/customer-deletion-service.test.ts` I-21
  * fails when they do not.
  */
-function isFullyScrubbed(org: Organization): boolean {
+export function isFullyScrubbed(org: Organization): boolean {
   const address = org.registeredAddress;
   return (
     org.name === ANONYMIZED_ORGANIZATION_NAME &&
@@ -148,11 +150,12 @@ export class PersonalOrganizationService {
      */
     private readonly accounts: PersonalOrganizationAccountPorts,
     /**
-     * Feature 075 — `anonymizeIfOrphaned` records the scrub. It used to be
-     * written by `customers`' deletion sweep, on a row that module does not
-     * own; the write and its one audit row moved here together.
+     * Feature 075 — `anonymizeIfOrphaned` recorded the scrub through it. Since
+     * issue #2039 the scrub is a Command and the bus writes its entry, so no
+     * method reads this; the parameter stays so every composition keeps its
+     * shape.
      */
-    private readonly auditLog?: AuditPort,
+    _auditLog?: AuditPort,
     /**
      * Feature 154 — the kernel's audited channel-membership writer. An
      * Organization with no sales channel may shop nowhere, so a created one is
@@ -169,7 +172,9 @@ export class PersonalOrganizationService {
      * detach-to-personal run `organization.personal.provision` on, as a root
      * Command under their caller's actor, so a deployment's field rules hold
      * them. Both production compositions pass it; a unit composition without
-     * one cannot run those two paths.
+     * one cannot run those two paths. Issue #2039: the retention sweep's
+     * scrub runs `organization.anonymized` on it too, under the sweep's
+     * system scope.
      */
     private readonly commandBus?: { run<T>(command: Command<T>): Promise<T> },
   ) {}
@@ -216,7 +221,7 @@ export class PersonalOrganizationService {
   /** The bus the root paths run on, or a refusal naming the composition that forgot it. */
   #bus(): { run<T>(command: Command<T>): Promise<T> } {
     if (!this.commandBus) {
-      throw new Error('[organizations] PersonalOrganizationService was composed without a command bus; the repair and the detach run organization.personal.provision on it (D-300.31).');
+      throw new Error('[organizations] PersonalOrganizationService was composed without a command bus; the repair and the detach run organization.personal.provision on it (D-300.31), and the scrub runs organization.anonymized on it (#2039).');
     }
     return this.commandBus;
   }
@@ -316,7 +321,10 @@ export class PersonalOrganizationService {
    * anything, so a re-run still reaches the saved addresses. An existing
    * `deletedAt` (an operator's soft-delete through the admin screen) is kept.
    * The scrub and its one `organization.anonymized` row commit in one
-   * transaction, and that row is written only when something changed.
+   * transaction, and that row is written only when something changed. Since
+   * issue #2039 both are the bus's: the write is the declared erasure
+   * {@link makeAnonymizePersonalOrganizationCommand}, which no deployment's
+   * narrowed field rule refuses (constitution 4.7.0 XV).
    *
    * **What it clears (issue #802).** Besides the name and the address: the
    * legal name, the order-confirmation recipients — `orders` mails that list,
@@ -353,51 +361,10 @@ export class PersonalOrganizationService {
 
     if (isFullyScrubbed(org)) return org;
 
-    // command-coverage-ignore: the retention sweep's cascade over a
-    // member-less personal organization — a system-initiated scrub on a timer,
-    // audited below with the null actor that fact deserves, not an
-    // operator-initiated write with an actor to attribute it to.
-    return em.transactional(async (txEm) => {
-      const row = await txEm.findOneOrFail(Organization, { id: org.id });
-      if (isFullyScrubbed(row)) return row;
-      const now = new Date();
-      // Non-personal facts only: the row outlives the data it describes.
-      const before = {
-        wasDeleted: row.deletedAt != null,
-        hadLegalName: Boolean(row.legalName),
-        orderConfirmationEmailCount: (row.orderConfirmationEmails ?? []).length,
-        customFieldKeys: Object.keys(row.customFieldValues ?? {}).sort(),
-        hadBlockedReason: row.blockedReason != null,
-        hadRejectedReason: row.rejectedReason != null,
-      };
-      row.name = ANONYMIZED_ORGANIZATION_NAME;
-      row.legalName = null;
-      row.orderConfirmationEmails = [];
-      row.customFieldValues = {};
-      // Issue #843 — the reasons go, the block or rejection stays: its status,
-      // dates and actor are not this person's data, and other flows read them.
-      // `null`, not a marker: it already means "no reason given" to every
-      // reader, and a marker would surface untranslated.
-      row.blockedReason = null;
-      row.rejectedReason = null;
-      row.registeredAddress = {
-        street: ANONYMIZED_ADDRESS_FIELD,
-        city: ANONYMIZED_ADDRESS_FIELD,
-        postalCode: ANONYMIZED_ADDRESS_FIELD,
-        country: row.registeredAddress.country,
-      };
-      row.deletedAt ??= now;
-      this.auditLog?.recordWithin(txEm, {
-        actorAdminUserId: null,
-        action: 'organization.anonymized',
-        objectType: 'organization',
-        objectId: row.id,
-        stateBefore: before,
-        stateAfter: { anonymizedAt: now.toISOString(), isPersonal: true },
-      });
-      await txEm.flush();
-      return row;
-    });
+    // Issue #2039 (`specs/193-admin-form-extensions/` T134) — the write is the
+    // erasure Command `organization.anonymized`, run on the bus under the
+    // sweep's system scope: one entry, the null actor, names-only state.
+    return this.#bus().run(makeAnonymizePersonalOrganizationCommand({ organizationId: org.id }));
   }
 
   /**
@@ -431,23 +398,44 @@ export class PersonalOrganizationService {
   }
 
   /**
-   * Guard: a personal organization is single-member and MUST never gain a second
-   * customer. Call before attaching a customer to an organization.
+   * Guard (issue #1407): a personal organization is permanently tied to the
+   * person it was provisioned for (owner decision), so no **other** customer
+   * may join it — not even after that person is deleted or anonymized. The
+   * owner moving back into their own is allowed.
+   *
+   * The owner is the account link (`personalAccountId`). A legacy personal
+   * organization with no link is refused while an active member other than
+   * this account stands in it. A company organization, and an id that names
+   * no organization, resolve: existence is the caller's check.
+   *
+   * Published as `PersonalOrganizationPort.assertMembershipAllowed`; the
+   * operator's assign (`customers`) and the membership move
+   * (`customer_accounts`) call it before they write.
    */
-  async assertMembershipAllowed(organizationId: string, em = this.emFactory()): Promise<void> {
-    if (!isUuidShape(organizationId)) return; // company orgs are multi-member
+  async assertMembershipAllowed(
+    organizationId: string,
+    customerAccountId: string,
+    em = this.emFactory(),
+  ): Promise<void> {
+    if (!isUuidShape(organizationId)) return;
     const org = await em.findOne(Organization, { id: organizationId });
     if (!org?.isPersonal) return; // company orgs are multi-member
-    const members = await this.#accounts().read.listByOrganization(organizationId, {
-      activeOnly: true,
-    });
-    if (members.length > 0) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.VERSION_CONFLICT,
-        'A personal organization is single-member and cannot take another customer.',
-      );
+    const owner = org.personalAccountId ?? null;
+    if (owner === customerAccountId) return;
+    if (owner === null) {
+      const members = await this.#accounts().read.listByOrganization(organizationId, {
+        activeOnly: true,
+      });
+      if (members.every((member) => member.id === customerAccountId)) return;
     }
+    // Issue #629 (#86) — the organization refuses a well-formed request: a
+    // code of its own, the token naming the action.
+    throw new HttpError(
+      422,
+      ERROR_CODES.ORGANIZATION_PERSONAL,
+      'A personal (individual) organization belongs to its own customer; another customer cannot be moved into it.',
+      { code: 'assign_member', organizationId: org.id, organizationName: org.name },
+    );
   }
 
   #accounts(): PersonalOrganizationAccountPorts {

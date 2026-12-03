@@ -76,14 +76,35 @@ budowania mogą się różnić. Wiersze odrzucone z innego powodu nie liczą si�
 `422 VALIDATION_FAILED`, `details: { code: 'too_many_items', maximum: 200 }`, przed czymkolwiek
 innym, dla obu celów, tak samo dla kupującego i operatora.
 
-- Cel `cart` dodaje pozycje jedną partią ocenianą razem z koszykiem: pozycje spełniające minima są
-  dodawane, pozostałe trafiają do `rejected[]` (`reason: 'below_minimum'`, `kind`, `minimum` oraz
-  `packagingUnitName` dla minimum jednostki opakowania). Produkt, którego klient nie może zobaczyć
-  albo którego kanał nie publikuje, kończy budowanie jako nieznany produkt, zanim cokolwiek
-  zostanie dodane.
+- Cel `cart` dodaje pozycje jedną partią ocenianą razem z koszykiem. Dodaje **każdą pozycję, którą
+  może**, a każdą pozostałą zgłasza w `rejected[]`, w kolejności z żądania, z kluczem `index`
+  (pozycja wiersza w `items`, liczona od zera), z `productId`, `variantId` i `quantity` tej pozycji
+  oraz z przyczyną `reason`:
+  - `below_minimum`: po dodaniu produkt byłby poniżej minimum. Wpis zawiera też `productName`,
+    `kind`, `minimum` oraz `packagingUnitName` dla minimum jednostki opakowania.
+  - `product_not_found`: produkt jest nieznany albo klient nie może go zobaczyć, albo kanał go nie
+    sprzedaje, albo jest poza oknem publikacji lub wyłączony w języku żądania. Wszystkie te
+    przypadki wyglądają tak samo, a wpis zawiera wyłącznie dane podane przez wywołującego, więc nie
+    da się ich rozróżnić. Dla tej trasy zastępuje to pojedynczą odpowiedź „nie znaleziono”, którą
+    funkcja 163 zapisała dla ścieżki partii (`specs/163-product-data-scopes/contracts/consumers.md`,
+    wiersz 13).
+  - `refused`: produkt został rozpoznany, ale koszyk nie przyjął pozycji. Wpis zawiera `code`, kod
+    błędu API: `CART_PRODUCT_QUOTE_ONLY`, `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` albo
+    `LINE_QUANTITY_EXCEEDED`.
+
+  Odpowiedź zawiera też `addedCount`, liczbę dodanych pozycji, więc `addedCount + rejected.length`
+  to liczba wysłanych pozycji. Budowanie, które niczego nie dodaje, również odpowiada `200`, z
+  `addedCount: 0` i wszystkimi pozycjami zgłoszonymi; jeśli klient nie miał koszyka w kanale, powstaje
+  pusty koszyk. Przed wersją 0.114.0 niedostępna pozycja odrzucała całe budowanie z kodem
+  `404 PRODUCT_NOT_FOUND`, a pozycja sprzedawana na zapytanie lub bez ceny odpowiadała swoim `422`
+  dopiero po dodaniu wcześniejszych pozycji. Gdy wyłączony jest moduł, od którego zależy budowanie
+  (`carts`, `catalog`, wyceny), całe żądanie nadal jest odrzucane z kodem `503 MODULE_DISABLED` i
+  żadna pozycja nie jest zgłaszana. Przyczyny są tokenami maszynowymi: sklep i panel administracyjny
+  opisują je słowami.
 - Cel `quote_request` to jedno zapytanie ofertowe, nie partia: budowanie kupującego jest odrzucane
   poniżej minimum jak każde zapytanie ofertowe klienta, a budowanie operatora jest zapisywane z
-  pozycjami oznaczonymi dla działu sprzedaży (strona modułu Quote Requests).
+  pozycjami oznaczonymi dla działu sprzedaży (strona modułu Quote Requests). Nadal jest odrzucane w
+  całości, tak jak zakup jednym kliknięciem (§5).
 
 **Podgląd między importem a budowaniem.** Sklep przechowuje tu podgląd kupującego, gdy ten go
 przegląda i poprawia: `GET /api/v1/quick-order/preview` odpowiada `{ data: preview | null }`, `PUT`
@@ -115,6 +136,14 @@ sesji.
   zabezpieczenie.
 - Podgląd wygasa **godzinę po ostatnim zapisie**. Odczyt tego czasu nie wydłuża. Wygasły podgląd
   odczytuje się jako `null`, a sklep prosi kupującego, by ponownie wkleił listę albo przesłał plik.
+- Po budowaniu koszyka, które nie dodało wszystkich pozycji, sklep zachowuje dokładnie te pozycje,
+  których nie dodano, dopasowane do `rejected[]` po `index`, każdą tam, gdzie kupujący może coś z nią
+  zrobić. Pozycja `below_minimum` lub `refused` zostaje wśród rozpoznanych z werdyktem (`notAdded`),
+  więc kupujący może zmienić jej ilość, usunąć ją albo wysłać jako zapytanie ofertowe. Pozycja
+  `product_not_found` przechodzi do odrzuconych wierszy i brzmi *Nie znaleziono produktu*, tak jak
+  nieznany SKU przy imporcie. Dodane pozycje są usuwane, więc ponowne budowanie nigdy nie wysyła ich
+  drugi raz. Strona podaje, ile pozycji dodano, wymienia każdą niedodaną, a adres zawiera tylko
+  liczby.
 - Sklep usuwa podgląd po udanym budowaniu i przy wylogowaniu. Wygasła sesja nie może go już
   wskazać, więc wygasa on sam.
 - Gdy moduł jest wyłączony, trzy punkty końcowe odpowiadają `503 MODULE_DISABLED`; zapisane podglądy

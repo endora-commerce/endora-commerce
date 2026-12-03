@@ -132,3 +132,6 @@ backend/var/assets/
 # rules apply to a base's descendants relative to that base
 # (`admin-stylesheet-composition.md` §1).
 /admin/.instance-theme-fixture/
+
+# A local test Redis writes its snapshot into the working directory.
+dump.rdb

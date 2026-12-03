@@ -277,6 +277,7 @@ describe('quick-order build', () => {
       cartId: ID1,
       rejected: [
         {
+          index: 0,
           productId: ID2,
           variantId: null,
           quantity: 3,
@@ -298,6 +299,7 @@ describe('quick-order build refusal — packaging unit', () => {
       cartId: ID1,
       rejected: [
         {
+          index: 0,
           productId: ID2,
           variantId: null,
           quantity: 64,
@@ -309,7 +311,8 @@ describe('quick-order build refusal — packaging unit', () => {
         },
       ],
     });
-    expect(parsed.rejected?.[0]?.packagingUnitName).toBe('Pallet');
+    const [line] = parsed.rejected ?? [];
+    expect(line?.reason === 'below_minimum' ? line.packagingUnitName : undefined).toBe('Pallet');
   });
 });
 
