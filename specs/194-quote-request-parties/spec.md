@@ -285,6 +285,53 @@ the plan (performance, observability, concurrency of party changes). No question
   - on a contact change the "quote prepared" notification goes to the new contact only, not to
     the Organization's other viewers (FR-009a).
 
+### Session 2026-12-02 (coordinator decisions D1-D3 and checkpoint A fix round)
+
+Decisions recorded by the coordinator on 2026-12-02. They are platform decisions, not owner
+answers, and none widens the product beyond the requirement it is attached to.
+
+- D1 (coordinator): a customer's conversion of a quote whose sales channel differs from the
+  channel the customer is on seeds the basket on the quote's channel. The absolute `checkoutUrl`
+  comes only from that channel's own validated `sales_channels.storefront_url` (https; see
+  `contracts/admin-api.md` section 7). When the channel has no valid storefront address, the
+  conversion is refused with `409 RFQ_CHANNEL_MISMATCH` and nothing is written. There is no
+  environment-variable fallback (FR-024).
+- D2 (coordinator): the P7 = A hand-over is extended from a head-office contact to any contact who
+  is not a member of the branch: a head-office contact, one who has left the tree, or a deleted
+  one. On an Approved quote the operator may change only the contact, and only to an eligible
+  member of the branch (FR-009a, FR-009b).
+- D3 (coordinator): when the sales channel has no name, the refusal token is `unnamed` and the
+  message uses a sentence that leaves the name out (FR-024).
+- Checkpoint A fix round (coordinator): head-office accounts are offered as contact only when
+  eligible, plus the quote's current contact; a branch change re-checks the quote's assignee and
+  is refused with `RFQ_ASSIGNEE_NOT_ELIGIBLE` when the assignee does not reach the new branch, so
+  the operator reassigns first; personal (B2C) Organizations stay in the branch search, as a
+  branch can be a personal Organization (FR-003, FR-004, FR-009).
+
+### Session 2026-12-03 (owner terminology and checkpoint B outcomes)
+
+- Owner, terminology, 2026-12-03: the UI calls the party the quote is for **Buyer** (pl
+  "Nabywca"): on the admin quote card, the create screen, the PDF, the list headers ("Nabywca /
+  Osoba kontaktowa") and the storefront. "Branch" (pl "oddział") stays in the UI only for tree
+  wording: head office versus branch, the branch picker and branch-only lists. This specification
+  keeps **branch** as the domain term in its requirements; wherever it says branch for the quote's
+  Organization, the UI label is Buyer.
+- Owner, 2026-12-03: customer-facing messages about the channel say "sales channel" (pl "kanał
+  sprzedazy") (FR-024).
+- Checkpoint B outcomes (2026-12-03, reviewers accepted):
+  - the storefront's convert follows the validated, rebuilt absolute URL with a server-side
+    redirect, not a client-side `window.location.assign` (FR-024);
+  - the storefront hides "Place order" up front when the viewer's Organization is not the quote's
+    Organization (P2 fallback B), and the server refusal of FR-009b remains the guard;
+  - D-6 skip: the `head_office_contact` refusal token is read only by the customer, so the
+    operator's surface is not changed for it;
+  - the customer quote detail carries `salesChannelName` in the language of the request, else the
+    channel's default language; a failed channel read gives `null` and the quote still reads
+    (FR-024);
+  - the channel option on the create screen carries the channel's `defaultCurrency` (FR-021);
+  - FR-009a as built: the previous contact keeps the view only as the Organization's
+    administrator.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 — The operator makes a quote for a branch, paid by its head office, for a named person (Priority: P1) — MVP
@@ -414,11 +461,11 @@ the PDF and the customer's view.
 31. **Given** a tree head office → region → branch 1, **When** the operator creates a quote for
     branch 1, **Then** the region is neither a payer candidate nor a source of contacts (FR-001,
     FR-004).
-32. **Given** an Approved branch quote whose contact is a head-office account that is not a member
-    of the branch, **When** the operator uses *Prepare customer basket*, **Then** it is refused
+32. **Given** an Approved branch quote whose contact is not a member of the branch (a head-office
+    account, one who left the tree, or a deleted one), **When** the operator uses *Prepare customer basket*, **Then** it is refused
     with a message that the basket needs a branch user, and no basket is prepared (FR-009b).
-33. **Given** an Approved branch quote whose contact is a head-office account that is not a member
-    of the branch, **When** the operator changes the contact to an eligible member of the branch,
+33. **Given** an Approved branch quote whose contact is not a member of the branch (a head-office
+    account, one who left the tree, or a deleted one), **When** the operator changes the contact to an eligible member of the branch,
     **Then** the change is saved and recorded, the new contact alone receives "quote prepared",
     the quote stays Approved, payer and branch are unchanged, and the new contact can turn it into
     a basket; **When** the operator instead changes it to another head-office account, or changes
@@ -459,7 +506,11 @@ and the basket and order made from the accepted EUR quote.
    **Then** EUR is not offered.
 7. **Given** an accepted EUR quote whose channel has no storefront, **When** the customer converts
    it from the PLN storefront, **Then** the conversion is refused with a message naming the EUR
-   channel, and nothing is written (FR-024).
+   sales channel, and nothing is written (FR-024).
+   - **Given** that EUR channel has no name, **Then** the message is the no-name sentence and
+     still tells the customer to ask their sales representative (D3).
+   - **Given** the EUR channel has a valid https storefront address, **Then** the customer is
+     taken to checkout on that address; no other address is ever used (D1).
 8. **Given** a basket made from an EUR quote, **When** an order is placed with a PLN delivery
    method, **Then** the order is refused and nothing is written (FR-024).
 
@@ -543,10 +594,13 @@ and the basket and order made from the accepted EUR quote.
   branch. The search is available to every operator holding the quote-handling permission
   (`rfqs:handle`), the permission that gates creating a quote; it lists only branches the operator
   may see, also when matched by the name or tax ID of a head office they cannot see (PQ-3).
+  Personal (B2C) Organizations stay in the search, as a branch may be one (checkpoint A).
 - **FR-004**: The contact MUST be an active customer account of the branch or of the root (head
   office) of the branch's tree; accounts of Organizations between them are not contacts (Q3,
   PQ-1). The contact is the quote's
-  platform recipient (its customer account).
+  platform recipient (its customer account). Head-office accounts are offered as contact only
+  when they meet the sharing conditions of FR-004b, plus the quote's current contact, who stays
+  listed (checkpoint A).
 - **FR-004a**: *Reserved, not built here.* A contact person without a login account, in a field of
   its own next to the platform recipient of FR-004, is a later feature (Q3, *Out of Scope*). The
   number is kept for traceability.
@@ -583,7 +637,9 @@ and the basket and order made from the accepted EUR quote.
 - **FR-009**: On a draft the operator MUST be able to change the contact, and the branch to
   another Organization whose candidates include the stored payer; after sharing only the contact
   MAY change (FR-009a). A branch change MUST keep a contact valid for the new branch (FR-004);
-  otherwise the operator picks another contact before the change is saved (R3-R3). Changing the
+  otherwise the operator picks another contact before the change is saved (R3-R3). A branch change
+  MUST also be refused with a message when the quote's assignee does not reach the new branch; the
+  operator reassigns first (`RFQ_ASSIGNEE_NOT_ELIGIBLE`, checkpoint A). Changing the
   payer, or the branch to one outside the stored payer, MUST be refused with a message that a
   different customer needs a new quote, except: (a) on a draft whose stored payer is no longer
   among the branch's current candidates, the operator MUST be able to pick the payer again from
@@ -605,21 +661,26 @@ and the basket and order made from the accepted EUR quote.
   notification of a contact change goes to the new contact only, not to the Organization's other
   viewers. The change MUST be recorded in the quote's history; the customer's history MUST show it
   as "contact person changed", without names (R3-3, hole 5).
-  **Exception (P7 = A)**: on an Approved quote whose current contact is a head-office account
-  that is not a member of the branch, the operator MUST be able to change the contact to an
+  **Exception (P7 = A, extended by D2)**: on an Approved quote whose current contact is not a
+  member of the branch (a head-office account, an account that has left the tree, or a deleted
+  one), the operator MUST be able to change the contact to an
   eligible member of the branch; the change is recorded as above, the new contact alone receives
   "quote prepared", the quote stays Approved, and payer and branch stay unchanged. On an Approved
-  quote, a change to another head-office account, and any contact change when the contact is
-  already a branch member, MUST be refused with a message. No other contact change after the
-  customer's decision is allowed.
-- **FR-009b**: A head-office contact who is not a member of the quote's branch MAY accept or
+  quote, a change to another account that is not a branch member (another head-office account
+  included), and any contact change when the contact is already a branch member, MUST be refused
+  with a message. On an Approved quote the operator may change only the contact; no other change
+  after the customer's decision is allowed.
+- **FR-009b**: A contact who is not a member of the quote's branch (a head-office account; D2
+  extends it to one who has left the tree and a deleted one for the operator's basket and the
+  P7 hand-over) MAY accept or
   reject a branch quote, but turning it into a basket MUST be refused with a message saying that
   a member of the branch converts it (the plan's `head_office_contact` refusal). The branch's
   member converts it, or the operator after changing the contact to a branch member (FR-009a,
   P7). The operator's *Prepare customer basket* for such a quote MUST be refused with its own
   operator message saying the basket needs a branch user (the plan's `head_office_contact_basket`
   refusal), and nothing is prepared; the operator cannot name another branch member for the
-  basket. This is P2 fallback B, built because the feasibility spike showed that P2 = A (basket
+  basket. The storefront MUST NOT offer "Place order" up front when the viewer's Organization is
+  not the quote's Organization; the server refusal remains the guard (checkpoint B). This is P2 fallback B, built because the feasibility spike showed that P2 = A (basket
   and order owned by the branch for a head-office contact) needs order-placement changes this
   feature does not make (*Out of Scope*).
 - **FR-010**: A contact who later becomes inactive, blocked, leaves the branch or is anonymised
@@ -671,7 +732,8 @@ and the basket and order made from the accepted EUR quote.
   its lines, totals and its PDF MUST be in that currency (no per-line currency).
 - **FR-021**: The currency MUST come from the sales channel the operator picks on the create
   screen (its default currency), among the channels the branch is assigned to; the create screen
-  MUST show the currency each channel implies. Which channels and currencies exist is
+  MUST show the currency each channel implies, which each channel option carries as its
+  `defaultCurrency`. Which channels and currencies exist is
   configuration (Q4).
 - **FR-022**: The admin quote list MUST show each quote's currency and be filterable by it; no
   total MUST add amounts of different currencies (R3-R8).
@@ -680,8 +742,14 @@ and the basket and order made from the accepted EUR quote.
 - **FR-024**: A basket and an order made from a quote MUST keep the quote's currency and prices,
   including when the customer's current sales channel has another default currency: the basket
   MUST be created on the quote's sales channel and checked out there; when that channel has no
-  storefront, the customer's conversion MUST be refused with a message naming the channel and
-  nothing written; an order whose delivery method's currency differs from the currency of a basket
+  storefront, the customer's conversion MUST be refused with a message naming the sales channel and
+  nothing written. The absolute checkout address MUST be built only from that channel's own
+  validated storefront address (https); otherwise the conversion is refused (`409
+  RFQ_CHANNEL_MISMATCH`) and there is no fallback to a deployment-wide address (D1). The
+  storefront follows that validated address with a server-side redirect. When the channel has no
+  name, the message uses a sentence without the name (token `unnamed`, D3). The customer's quote
+  detail carries the channel's name (`salesChannelName`) in the request's language, else the
+  channel's default language, and `null` when the channel is unnamed or its read fails; an order whose delivery method's currency differs from the currency of a basket
   made from a quote MUST be refused and nothing written (Q4). Orders from baskets not made from a
   quote are unchanged. The fix is public, in this specification and its pull request, with no
   private advisory (P5). This feature does not add a way to place an order from a quote in the
@@ -697,7 +765,9 @@ and the basket and order made from the accepted EUR quote.
 - **Payer**: the Organization that pays for and is invoiced for what the branch buys — a linked
   payer, the tree's root or the branch itself. Its address on the quote is its default billing
   address, or the one address its link allows (FR-006).
-- **Branch**: the Organization that buys; the quote's Organization.
+- **Branch**: the Organization that buys; the quote's Organization. This is the spec's domain
+  term; the UI labels it **Buyer** (pl "Nabywca"), keeping "branch" only for tree wording
+  (owner, 2026-12-03).
 - **Contact**: a customer account of the branch or of the head office, and the quote's platform
   recipient (a head-office contact needs roll-up visibility, FR-004b).
 
