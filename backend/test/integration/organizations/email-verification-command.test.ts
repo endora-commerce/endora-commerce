@@ -207,7 +207,8 @@ describe('e-mail verification as one Command (issue #2128)', () => {
       void loser.catch(() => undefined);
       for (let i = 0; ; i += 1) {
         const [row] = await sql<Array<{ n: number }>>(
-          `select count(*)::int as "n" from pg_stat_activity where "datname" = current_database() and "wait_event_type" = 'Lock'`,
+          // Only a wait on the token's row opens the gate, never an unrelated lock wait.
+          `select count(*)::int as "n" from pg_stat_activity where "datname" = current_database() and "wait_event_type" = 'Lock' and "query" ilike '%email_verification_tokens%'`,
         );
         if (row!.n > 0) break;
         if (i >= 100) throw new Error('the second click never waited on the token’s row');

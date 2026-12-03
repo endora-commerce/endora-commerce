@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { LockMode } from '@mikro-orm/core';
 import {
   ERROR_CODES,
+  type CustomerAccountEmailVerifiedCommand,
+  type CustomerAccountEmailVerifiedResult,
   type CustomerAccountMemberCommandPort,
 } from '@endora-commerce/contracts';
 import type { Command, CommandContext } from '@endora-commerce/platform/commands';
@@ -71,6 +73,16 @@ export function verificationTokenRefused(message: string): HttpError {
   return new HttpError(400, ERROR_CODES.TOKEN_INVALID_OR_EXPIRED, message);
 }
 
+/**
+ * The stamp, as the bus types it. `@endora-commerce/contracts` names the
+ * Command structurally — `run(ctx: never)`, since it may name no
+ * `EntityManager` — so the platform's `Command<T>` is assignable to it but not
+ * back. The result type is kept; the bus is the only caller of `run`.
+ */
+function asChildCommand(command: CustomerAccountEmailVerifiedCommand): Command<CustomerAccountEmailVerifiedResult> {
+  return command as unknown as Command<CustomerAccountEmailVerifiedResult>;
+}
+
 export function makeVerifyEmailCommand(
   deps: VerifyEmailCommandDeps,
   input: VerifyEmailCommandInput,
@@ -104,9 +116,7 @@ export function makeVerifyEmailCommand(
       // 2.
       token.consumedAt = input.now;
       // 3.
-      await run(
-        deps.stamp.markEmailVerifiedCommand(input.customerAccountId, { verifiedAt: input.now }) as unknown as Command<unknown>,
-      );
+      await run(asChildCommand(deps.stamp.markEmailVerifiedCommand(input.customerAccountId, { verifiedAt: input.now })));
       // 4.
       await deps.joinRequests?.submitOpenWithin({ em, run }, input.customerAccountId);
       await em.flush();
