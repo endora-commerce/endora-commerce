@@ -227,11 +227,11 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
             {ready !== null && !startable ? (
               <span className="text-sm text-muted-foreground">{own('merge.flow.cannotContinue')}</span>
             ) : null}
-            {fieldRefusals?.union || (ready !== null && emailUnionNotice(ready) !== null) ? (
-              // Nothing on this screen changes the combined list, so going on
-              // starts a merge that is refused again until it is fixed elsewhere.
-              // Said before the start too (#2169); Next stays enabled either way:
-              // the start's 403 is the control.
+            {fieldRefusals?.union ? (
+              // After a refused start: nothing on this screen changes the combined
+              // list, so going on starts a merge that is refused again until it is
+              // fixed elsewhere. Before a start (#2169) the union row's own notice
+              // names the remedy, a holder of the permission, so this is not said.
               <span className="text-sm text-muted-foreground">{own('merge.flow.union.notHere')}</span>
             ) : null}
           </div>

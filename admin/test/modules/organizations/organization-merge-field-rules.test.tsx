@@ -326,7 +326,8 @@ describe('combined e-mails the admin may not change, said up front (#2169)', () 
     expect(within(union).getByText(EN['merge.flow.union.needsPermission']!.replace('{permission}', 'Change order recipients'))).toBeInTheDocument();
     // Not a refusal yet: nothing was started, so no refusal summary.
     expect(screen.queryByText(EN['merge.flow.fieldRefused.title']!)).toBeNull();
-    expect(screen.getByText(EN['merge.flow.union.notHere']!)).toBeInTheDocument();
+    // Before a start, the remedy is the permission holder, not fixing the e-mails (#2173 review).
+    expect(screen.queryByText(EN['merge.flow.union.notHere']!)).toBeNull();
     await expectNoAxeViolations(container);
 
     // The start stays the control: Next and Merge are enabled, and its 403 lands on the same row.
