@@ -212,6 +212,17 @@ export function RfqList(): ReactNode {
   // `specs/194-quote-request-parties/` (R3-R8) — payer, contact and currency filters.
   const [payerOrganizationId, setPayerOrganizationId] = useState<string>('');
   const [contactId, setContactId] = useState<string>('');
+  /**
+   * Checkpoint B D-4 — the name each filter value was picked under, by id: a chip names its filter
+   * so even when no loaded row carries it (a saved view, no results). Never an id fragment.
+   */
+  const [pickedLabels, setPickedLabels] = useState<Readonly<Record<string, string>>>({});
+  const rememberLabel = (option: { value: string; label: string } | null): void => {
+    if (option === null) return;
+    setPickedLabels((current) => (current[option.value] === option.label ? current : { ...current, [option.value]: option.label }));
+  };
+  const filterName = (id: string, fromRows: string | null | undefined): string =>
+    pickedLabels[id] ?? fromRows ?? own('list.filter.nameUnavailable');
   /** What the currency box shows; only a well-formed code is sent. */
   const [currencyInput, setCurrencyInput] = useState<string>('');
   const currency = CURRENCY_CODE.test(currencyInput) ? currencyInput : '';
@@ -428,10 +439,10 @@ export function RfqList(): ReactNode {
       ? [
           {
             key: 'org',
-            label: `${t('rfq.list.field.organizationId')}: ${
-              rows.find((r) => r.organizationId === organizationId)?.organizationName ??
-              organizationId.slice(0, 8)
-            }`,
+            label: `${t('rfq.list.field.organizationId')}: ${filterName(
+              organizationId,
+              rows.find((r) => r.organizationId === organizationId)?.organizationName,
+            )}`,
             onRemove: (): void => changeOrganization(''),
           },
         ]
@@ -440,9 +451,10 @@ export function RfqList(): ReactNode {
       ? [
           {
             key: 'payer',
-            label: `${own('list.filter.payer')}: ${
-              rows.find((r) => r.payerOrganizationId === payerOrganizationId)?.payerName ?? payerOrganizationId.slice(0, 8)
-            }`,
+            label: `${own('list.filter.payer')}: ${filterName(
+              payerOrganizationId,
+              rows.find((r) => r.payerOrganizationId === payerOrganizationId)?.payerName,
+            )}`,
             onRemove: (): void => changePayer(''),
           },
         ]
@@ -451,9 +463,10 @@ export function RfqList(): ReactNode {
       ? [
           {
             key: 'contact',
-            label: `${own('list.filter.contact')}: ${
-              rows.find((r) => r.customerAccountId === contactId)?.contactDisplayName ?? contactId.slice(0, 8)
-            }`,
+            label: `${own('list.filter.contact')}: ${filterName(
+              contactId,
+              rows.find((r) => r.customerAccountId === contactId)?.contactDisplayName,
+            )}`,
             onRemove: (): void => changeContact(''),
           },
         ]
@@ -599,7 +612,7 @@ export function RfqList(): ReactNode {
     org: {
       id: 'org',
       header: t('rfq.list.column.organization'),
-      render: (r) => r.organizationName ?? r.organizationId.slice(0, 8),
+      render: (r) => r.organizationName ?? '—',
     },
     // PQ-3: the payer is named, never linked — a scoped representative may not reach its card.
     payer: {
@@ -609,7 +622,7 @@ export function RfqList(): ReactNode {
         r.payerOrganizationId === null ? (
           <Badge variant="outline">{own('parties.payer.notSet')}</Badge>
         ) : (
-          (r.payerName ?? r.payerOrganizationId?.slice(0, 8) ?? '—')
+          (r.payerName ?? '—')
         ),
     },
     customer: {
@@ -787,7 +800,11 @@ export function RfqList(): ReactNode {
                 <OrganizationPicker
                   id={`${filterId}-org`}
                   value={organizationId || null}
+                  // The label above names what is searched; the kit's longer placeholder was clipped.
+                  placeholder={own('list.filter.searchPlaceholder')}
+                  {...(pickedLabels[organizationId] ? { selectedLabel: pickedLabels[organizationId] } : {})}
                   onChange={(v): void => changeOrganization(v ?? '')}
+                  onSelectOption={rememberLabel}
                 />
               </div>
               <div className="space-y-1">
@@ -795,8 +812,12 @@ export function RfqList(): ReactNode {
                 <OrganizationPicker
                   id={`${filterId}-payer`}
                   ariaLabel={own('list.filter.payer')}
+                  // The label above names what is searched; the kit's longer placeholder was clipped.
+                  placeholder={own('list.filter.searchPlaceholder')}
                   value={payerOrganizationId || null}
+                  {...(pickedLabels[payerOrganizationId] ? { selectedLabel: pickedLabels[payerOrganizationId] } : {})}
                   onChange={(v): void => changePayer(v ?? '')}
+                  onSelectOption={rememberLabel}
                 />
               </div>
               <div className="space-y-1">
@@ -804,8 +825,11 @@ export function RfqList(): ReactNode {
                 <CustomerPicker
                   id={`${filterId}-contact`}
                   ariaLabel={own('list.filter.contact')}
+                  // The label above names what is searched; the kit's longer placeholder was clipped.
+                  placeholder={own('list.filter.searchPlaceholder')}
                   value={contactId || null}
                   onChange={(v): void => changeContact(v ?? '')}
+                  onSelectOption={rememberLabel}
                   clearable
                 />
               </div>

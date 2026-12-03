@@ -112,8 +112,9 @@ describe('OrganizationPicker — interaction', () => {
     );
 
     const onChange = vi.fn();
+    const onSelectOption = vi.fn();
     const user = userEvent.setup();
-    renderWithI18n(<OrganizationPicker value={null} onChange={onChange} />, {});
+    renderWithI18n(<OrganizationPicker value={null} onChange={onChange} onSelectOption={onSelectOption} />, {});
 
     const input = screen.getByRole('combobox');
     await user.click(input);
@@ -125,6 +126,8 @@ describe('OrganizationPicker — interaction', () => {
 
     await user.click(screen.getByText('Bauhaus Polska'));
     expect(onChange).toHaveBeenCalledWith('org-1');
+    // `specs/194-quote-request-parties/` checkpoint B D-4: the caller may keep the chosen name.
+    expect(onSelectOption).toHaveBeenCalledWith({ value: 'org-1', label: 'Bauhaus Polska' });
   });
 });
 

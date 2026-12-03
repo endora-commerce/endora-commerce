@@ -394,6 +394,8 @@
   "list.column.currency": "Waluta",
   "list.filter.payer": "Płatnik",
   "list.filter.contact": "Osoba kontaktowa",
+  "list.filter.nameUnavailable": "nazwa niedostępna",
+  "list.filter.searchPlaceholder": "Szukaj…",
   "list.filter.currency": "Waluta",
   "list.filter.currencyHint": "Trzyliterowy kod, na przykład EUR.",
   "list.filter.currencyInvalid": "Wpisz trzyliterowy kod waluty, na przykład EUR.",

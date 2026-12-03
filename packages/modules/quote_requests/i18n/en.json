@@ -386,6 +386,8 @@
   "list.column.currency": "Currency",
   "list.filter.payer": "Payer",
   "list.filter.contact": "Contact",
+  "list.filter.nameUnavailable": "name not available",
+  "list.filter.searchPlaceholder": "Search…",
   "list.filter.currency": "Currency",
   "list.filter.currencyHint": "Three-letter code, for example EUR.",
   "list.filter.currencyInvalid": "Enter a three-letter currency code, for example EUR.",

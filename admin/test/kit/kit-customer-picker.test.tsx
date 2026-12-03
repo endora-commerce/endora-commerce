@@ -103,7 +103,8 @@ describe('CustomerPicker', () => {
       ],
     });
     const onChange = vi.fn();
-    renderPicker(<CustomerPicker value={null} onChange={onChange} />);
+    const onSelectOption = vi.fn();
+    renderPicker(<CustomerPicker value={null} onChange={onChange} onSelectOption={onSelectOption} />);
 
     await search('a');
     const options = await screen.findAllByRole('option');
@@ -114,6 +115,8 @@ describe('CustomerPicker', () => {
 
     await userEvent.setup().click(options[0]!);
     expect(onChange).toHaveBeenCalledWith('c-1');
+    // `specs/194-quote-request-parties/` checkpoint B D-4: the caller may keep the chosen name.
+    expect(onSelectOption).toHaveBeenCalledWith({ value: 'c-1', label: 'Jan Kowalski' });
   });
 
   it('shows the server message when the search fails', async () => {
