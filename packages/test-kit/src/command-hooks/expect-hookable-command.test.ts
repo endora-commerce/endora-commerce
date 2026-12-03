@@ -55,6 +55,20 @@ describe('expectHookableCommand (176 T027)', () => {
     expect(() => expectHookableCommand(widgetCommand({ objectType: 'gadget' }), BOTH)).toThrow(/gadget/);
   });
 
+  it('compares the ref with the hook key: a Command whose hookAction is the ref’s action passes (issue #1887)', () => {
+    expect(() =>
+      expectHookableCommand(widgetCommand({ action: 'widget.create_on_behalf', hookAction: 'widget.create' }), BOTH, {
+        result: { id: 'w-1' },
+      }),
+    ).not.toThrow();
+  });
+
+  it('fails a Command whose hookAction is not the ref’s action, even when its audit action is', () => {
+    expect(() => expectHookableCommand(widgetCommand({ hookAction: 'widget.place' }), BOTH)).toThrow(
+      /hook action is 'widget\.place'/,
+    );
+  });
+
   it('fails outbox data that is not audit-state list 1: a nested object', () => {
     const nested = widgetCommand({ outboxData: () => ({ widgetId: 'w-1', owner: { name: 'x' } }) as never });
     expect(() => expectHookableCommand(nested, BOTH, { result: { id: 'w-1' } })).toThrow(/owner/);

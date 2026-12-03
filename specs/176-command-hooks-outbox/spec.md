@@ -31,7 +31,10 @@ Related work:
   exactly one audit entry and may run **child** Commands through `ctx.run`.
 - **Hookable action**: a Command action that its **owning** module declares open to hooks, and for
   which phases. The declaration is part of the owner's published contract, as an audit action name
-  already is.
+  already is. The action is the Command's **hook key**: its `hookAction` when set, which defaults to
+  its audit action. Several audit actions may therefore share one hookable action — order placement
+  records three and offers one (amended 2026-12-02: issue #1887, `specs/186-aggregate-ports/`
+  research R-24.6).
 - **`beforeCommit` hook**: code from another module that runs inside the Command's transaction,
   after the owner's write and before the commit. It may add its own writes, run child Commands, or
   **veto**, which rolls back the whole Command.
@@ -315,7 +318,9 @@ permission, and that the palette action reaches the screen.
 
 - **FR-030**: For each present `afterCommit` handler on a hookable action, a committed Command MUST
   have written exactly one outbox row **in its own transaction**. A rolled-back Command MUST have
-  written none.
+  written none. The row's action is the Command's hook key — its `hookAction`, defaulting to its
+  audit action — which is the action the handler is registered on (amended 2026-12-02: issue #1887,
+  `specs/186-aggregate-ports/` research R-24.6).
 - **FR-031**: An outbox row's data MUST be the owner's declared outbox data, limited to
   `audit-state.md` list 1 (ids, codes, booleans, counts, dates, field names). It MUST never hold free
   text, money, personal data or custom-field values.
