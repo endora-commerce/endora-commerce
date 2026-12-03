@@ -1,7 +1,7 @@
 ---
 "@endora-commerce/mod-customer-accounts": patch
 "@endora-commerce/mod-customers": patch
-"@endora-commerce/mod-organizations": patch
+"@endora-commerce/mod-organizations": minor
 "@endora-commerce/contracts": patch
 ---
 
@@ -18,7 +18,9 @@ them, **Administrator**, not **Member** (issue #2147). Nobody else gets it by de
 - `PersonalOrganizationPort.isOwnPersonalOrganization(organizationId, customerAccountId)` is new.
   It reads only and answers `true` only for a personal organization whose recorded owner is that
   account. It answers `false` for a company, an unknown id, another account and a personal
-  organization with no recorded owner.
+  organization with no recorded owner. **This is a minor change for implementers:** a class or
+  test fake that implements `PersonalOrganizationPort` no longer type-checks until it adds
+  `isOwnPersonalOrganization`. Callers are unaffected.
 - `POST /api/v1/admin/customers/:id/organization` with a personal organization names no role and
   leaves the default to the Command. The owner returns as its *Administrator*, and assigning the
   owner to the personal organization they already stand in no longer demotes them to *Member*.
