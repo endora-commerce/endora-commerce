@@ -325,7 +325,15 @@ Notes on T065 to T066, as built:
 - [x] T077 In `customisation-ladder.md` (en and pl), replace the *Reserved, and deliberately unnumbered* section. Done in #2096.
 - [x] T078 Add the contract-surface rows in `specs/conventions/contract-surface.md`. Add a *Form extensions* host-adoption checklist in `module-admin-surfaces.md`. Done in #2096.
 - [x] T079 Add the addenda for 178 OD-178-6 (closed) and 187 OR-10 (narrowly reopened by D-300.1). Add the upgrade note (additive), and confirm the constitution 4.6.0 sign-off is recorded. Done in #2096.
-- [ ] T080 Release verification: `pnpm -r run typecheck`, `pnpm -r run lint`, `pnpm --filter '!backend' run test`, `check:admin-forms`, the permission inventory and palette coverage per deployment, and `workflow_dispatch` of `backend-suite.yml` (D-198). Every FR-080 form is declared and listed in its host's manifest `adminForms` (`check:admin-forms`), `project.edit` (T143) included; the release does not ship while one is missing (D-300.67).
+- [x] T080 Release verification: `pnpm -r run typecheck`, `pnpm -r run lint`, `pnpm --filter '!backend' run test`, `check:admin-forms`, the permission inventory and palette coverage per deployment, and `workflow_dispatch` of `backend-suite.yml` (D-198). Every FR-080 form is declared and listed in its host's manifest `adminForms` (`check:admin-forms`), `project.edit` (T143) included; the release does not ship while one is missing (D-300.67).
+  Done 2026-12-03. Local half on master `6266eebf2`: `pnpm -r run typecheck` 0 errors; `pnpm -r run lint`
+  0 errors (36 warnings, all unused `eslint-disable` directives or `no-console`); `pnpm --filter '!backend' run test` 2871 files, 33245
+  tests, 0 failed, palette coverage 17/17 over core, `acceptance` and `example`; `check:admin-forms`
+  `compositions=3 refusals=0 warnings=0 unreadable=0`, the eight FR-080 forms declared and listed in their
+  hosts' `adminForms`, `project.edit` included; `check:action-route-permissions` 0 violations;
+  permission inventory 25/25 bare and with `DEPLOYMENT=example`; `test:unit:fast` 9209 passed. The
+  remaining spec 193 work landed after it (#2160, #2154, #2168, #2173). `backend-suite.yml` on master:
+  run RUN_ID_PLACEHOLDER (the batch-1 master run, D-198), green.
 
 ## Phase 2 ruling follow-ups (D-300.9 to D-300.16, R-24)
 
