@@ -62,13 +62,19 @@ describe('opportunityCommandPort — extensions on the hookable Commands (193 FR
     await port.update(ID, { title: 'T2' }, { extensions, expectedVersion: 3 });
     const merge = async (bag: Record<string, unknown>) => bag;
     await port.setCustomFieldValues(ID, merge, { extensions });
+    await port.setCustomFieldValues(ID, merge, { expectedVersion: 4 });
 
     expect(service.create).toHaveBeenCalledWith(expect.objectContaining({ title: 'T' }), {
       source: 'erp.sync',
       extensions,
     });
     expect(service.update).toHaveBeenCalledWith(ID, { title: 'T2' }, 3, { source: undefined, extensions });
-    expect(service.setCustomFieldValues).toHaveBeenCalledWith(ID, merge, { source: undefined, extensions });
+    expect(service.setCustomFieldValues).toHaveBeenNthCalledWith(1, ID, merge, null, { source: undefined, extensions });
+    // `expectedVersion` is the route's `If-Match`, as on `update` (#1990).
+    expect(service.setCustomFieldValues).toHaveBeenNthCalledWith(2, ID, merge, 4, {
+      source: undefined,
+      extensions: undefined,
+    });
   });
 
   it('still refuses a malformed source on them before anything is read', async () => {
