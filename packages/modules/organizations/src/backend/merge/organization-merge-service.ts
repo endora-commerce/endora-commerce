@@ -16,7 +16,7 @@ import { makeMergeResumeCommand } from '../commands/merge-resume.command.js';
 import { makeMergeStartCommand, mergeRefusalError } from '../commands/merge-start.command.js';
 import { Organization } from '../entities/organization.entity.js';
 import { changedKeys } from '../services/organization-audit-state.js';
-import { resolvedCustomFieldValues } from './organization-merge-rules.js';
+import { emailUnionChanges, resolvedCustomFieldValues } from './organization-merge-rules.js';
 
 /**
  * The Organization merge as an operation (`specs/192-organization-merge/`
@@ -55,6 +55,17 @@ export class OrganizationMergeService {
   /** FR-002 — every refusal, per present participant what would follow, and the values that differ. Writes nothing. */
   preview(survivorId: string, loserId: string): Promise<OrganizationMergePreview> {
     return this.deps.recordMerge().preview('organization', survivorId, loserId);
+  }
+
+  /**
+   * Issue #2169 — does merging `loserId` into `survivorId` change the
+   * survivor's order-confirmation e-mails (the union the start always writes)?
+   * `false` when either is missing: the preview refuses that pair anyway.
+   */
+  async emailUnionChanges(survivorId: string, loserId: string): Promise<boolean> {
+    const em = this.deps.emFactory().fork({ clear: true });
+    const [survivor, loser] = await Promise.all([em.findOne(Organization, { id: survivorId }), em.findOne(Organization, { id: loserId })]);
+    return survivor !== null && loser !== null && emailUnionChanges(survivor, loser);
   }
 
   /**

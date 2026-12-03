@@ -39,23 +39,35 @@ function keysOf(code: string): readonly string[] {
   return Object.hasOwn(MERGE_FIELD_SET_KEYS, code) ? MERGE_FIELD_SET_KEYS[code as OrganizationMergeFieldCode] : [];
 }
 
+/** The field-set key the e-mail union writes: never an offered field, always the union (#2169). */
+const EMAIL_UNION_KEY = 'orderConfirmationEmails' satisfies (typeof MERGE_FIELD_SET_WRITES)[number];
+
 /**
  * The preview with `writable` on every offered field: `false` when a key the
- * duplicate's value would change is one `actor` may not change. With no reader
- * (a composition without a form registry) or no actor, the preview is returned
- * unjudged, and the start remains the one place that answers.
+ * duplicate's value would change is one `actor` may not change. When
+ * `emailUnionChanges` says the union changes the survivor's recipients, the
+ * preview also says whether `actor` may change them (`orderConfirmationEmails`,
+ * issue #2169), asked in the same question. With no reader (a composition
+ * without a form registry) or no actor, the preview is returned unjudged, and
+ * the start remains the one place that answers.
  */
 export async function withWritableFields(
   preview: RecordMergePreview,
   reader: FieldWritePermissionReader | undefined,
   actor: CommandActor | undefined,
+  options: { readonly emailUnionChanges?: boolean } = {},
 ): Promise<OrganizationMergePreview> {
   if (reader === undefined || actor === undefined) return preview;
-  const keys = [...new Set(preview.fields.flatMap((field) => keysOf(field.code)))];
+  const union = options.emailUnionChanges === true;
+  const keys = [...new Set([...preview.fields.flatMap((field) => keysOf(field.code)), ...(union ? [EMAIL_UNION_KEY] : [])])];
   const forbidden =
-    keys.length === 0 ? new Set<string>() : new Set((await reader.forbiddenFields(ORGANIZATION_FIELD_SET.id, keys, actor)).map((entry) => entry.key));
+    keys.length === 0
+      ? new Map<string, string>()
+      : new Map((await reader.forbiddenFields(ORGANIZATION_FIELD_SET.id, keys, actor)).map((entry) => [entry.key, entry.permission]));
+  const unionPermission = forbidden.get(EMAIL_UNION_KEY);
   return {
     ...preview,
     fields: preview.fields.map((field) => ({ ...field, writable: !keysOf(field.code).some((key) => forbidden.has(key)) })),
+    ...(union ? { orderConfirmationEmails: unionPermission === undefined ? { writable: true } : { writable: false, permission: unionPermission } } : {}),
   };
 }
