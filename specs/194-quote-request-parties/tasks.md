@@ -887,6 +887,10 @@ Conditions (none needs new behaviour except, possibly, A-1):
 1. **A-1, owner decision** — the PDF's buyer block prints the registered address; with payer =
    buyer that is also the payer's address on the PDF, against FR-006. Amend FR-006 or change
    `QR/src/backend/document/data-builder.ts` / `blocks/parties.ts`. Decide before the upstream PR.
+   **Done.** Owner 2026-12-03: PDF prints the default billing address (FR-006 as written). The
+   data builder now prints the branch's default billing address (`parties.branch.address`) in
+   the buyer block, whether or not the buyer pays (`document/data-builder.test.ts`,
+   `document/blocks/blocks.test.ts`).
 2. **Rebase (T043)** — `origin/master` moved 259 commits past `033367d36a` (now `83c37ae25f`). A
    trial merge conflicts in `ORD/src/backend/services/order-service.ts` (the FR-024 currency
    guard; upstream made order placement one Command), in
@@ -922,14 +926,17 @@ Follow-ups after the merge (none blocks acceptance):
 - endora-commerce#2151, the order currency of an ordinary basket (T039);
 - the *Change customer* dialog on a draft: the Buyer field shows its placeholder, not the current
   buyer, and its list opens on its own over the Contact label (designer);
-- the storefront still offers *Submit again* to a viewer of another Organization (a head-office
-  contact), where the server answers 404; hide it as *Place order* is hidden (designer);
+- ~~the storefront still offers *Submit again* to a viewer of another Organization (a head-office
+  contact), where the server answers 404; hide it as *Place order* is hidden (designer);~~
+  done 2026-12-03: hidden on the same condition as *Place order*, an unknown viewer keeps it
+  (`storefront/test/rfq/rfq-detail-page.test.tsx`);
 - one price notation on the storefront quote page ("10.00 EUR" beside "20,00 €") (designer);
 - the hint "Only a buyer the quote's payer pays for." reads stiffly (copy);
 - the shared core texts "Customer" / "Klient" on the create screen and in the list search (copy,
   core bundle; touches other screens);
 - docs: `QR/docs/quote_requests.md` and the `0.114.0` note match what is built (D1, P7, the payer
-  on the PDF); they do not say which address the buyer block prints, which follows A-1;
+  on the PDF); they do not say which address the buyer block prints, which follows A-1 (closed
+  2026-12-03: the default billing address);
 - operator docs: a sales channel's name is shown to customers in the FR-024 message, so it must
   be customer-safe (tech-writer);
 - trim the customer reply's `parties` to what the storefront prints (architect; security note).

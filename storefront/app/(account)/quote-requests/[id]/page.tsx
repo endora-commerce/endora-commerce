@@ -109,8 +109,8 @@ export default async function QuoteRequestDetailPage({
   // `specs/194-quote-request-parties/` checkpoint B D-8 (FR-009b) — the server converts only for the
   // quote's own Organization (`head_office_contact`); a viewer of another one is told so up front.
   // An unknown viewer keeps the button: the server's refusal stays the safety net.
-  const convertRefusal =
-    viewer.organizationId !== null && viewer.organizationId !== rfq.organizationId ? ('head_office_contact' as const) : null;
+  const outsideOrganization = viewer.organizationId !== null && viewer.organizationId !== rfq.organizationId;
+  const convertRefusal = outsideOrganization ? ('head_office_contact' as const) : null;
   // The server's clock, taken once so the meta sentence and the gate below it
   // cannot disagree about which side of the deadline this render is on.
   const now = new Date();
@@ -330,7 +330,9 @@ export default async function QuoteRequestDetailPage({
         resubmitAction={resubmitAction}
         canConvert={abilities.editCart}
         convertRefusal={convertRefusal}
-        canResubmit={abilities.requestQuote}
+        // The server answers 404 to a resubmit from another Organization: hidden on the same
+        // condition as Place order, and kept for an unknown viewer.
+        canResubmit={abilities.requestQuote && !outsideOrganization}
       />
 
       {rfq.events.length > 0 ? (

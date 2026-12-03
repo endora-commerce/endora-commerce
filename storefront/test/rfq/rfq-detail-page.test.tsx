@@ -193,3 +193,27 @@ describe('quote page — Place order for the quote organization only (checkpoint
     expect(captured.actions?.['convertRefusal']).toBeNull();
   });
 });
+
+/**
+ * `specs/194-quote-request-parties/` — the server answers 404 to a resubmit from another
+ * Organization, so *Submit again* is hidden on the same condition as *Place order* (D-8): the
+ * viewer's Organization differs from the quote's. An unknown viewer keeps it.
+ */
+describe('quote page — Submit again for the quote organization only', () => {
+  it('offers Submit again to a viewer of the quote organization', async () => {
+    await renderDetail();
+    expect(captured.actions?.['canResubmit']).toBe(true);
+  });
+
+  it('hides Submit again from a viewer of another organization', async () => {
+    viewer.organizationId = 'org-hq';
+    await renderDetail();
+    expect(captured.actions?.['canResubmit']).toBe(false);
+  });
+
+  it('keeps Submit again for an unknown viewer: the server stays the safety net', async () => {
+    viewer.organizationId = null;
+    await renderDetail();
+    expect(captured.actions?.['canResubmit']).toBe(true);
+  });
+});
