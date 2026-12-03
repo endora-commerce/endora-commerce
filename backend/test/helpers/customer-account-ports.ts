@@ -47,9 +47,15 @@ export function customerAccountPortsFor(emFactory: () => EntityManager): {
   read: CustomerAccountReadPort;
   write: CustomerAccountMemberWritePort;
 } {
+  const read = new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer'));
   return {
-    read: new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
-    write: new CustomerAccountMemberWriteService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
+    read,
+    write: new CustomerAccountMemberWriteService(
+      emFactory,
+      twoFactorEnrolmentsFor(emFactory, 'customer'),
+      // Issue #2146 — the real single-owner rule, asked on the write's transaction.
+      personalOrganizationProvisionFor(emFactory, read),
+    ),
   };
 }
 
@@ -68,7 +74,11 @@ export interface CustomerAccountCommandsForOptions {
   readonly actingFor?: string;
   /** `auth`'s sessions, which a block and a deletion end; nothing is ended by default. */
   readonly sessions?: Pick<AuthSessionPort, 'destroyAllForCustomer'>;
-  readonly personalOrganizations?: PersonalOrganizationProvisionApi;
+  /**
+   * A stand-in for the provisioning; the single-owner rule of a personal
+   * Organization (issue #2146) stays the real one.
+   */
+  readonly personalOrganizations?: Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
   readonly announceAnonymized?: (payload: CustomerAccountAnonymizedEventV1) => Promise<void>;
 }
 
@@ -107,7 +117,7 @@ export function customerAccountCommandsFor(
     twoFactorEnrolments: twoFactorEnrolmentsFor(emFactory, 'customer'),
     roles: { findRole: unwired, predefinedRoleId: (organizationId, kind) => predefinedRoleIdOf(emFactory(), organizationId, kind) },
     isPersonal: async (organizationId) => (await emFactory().findOne(Organization, { id: organizationId }))?.isPersonal === true,
-    personalOrganizations: options.personalOrganizations ?? personalOrganizationProvisionFor(emFactory),
+    personalOrganizations: { ...personalOrganizationProvisionFor(emFactory), ...options.personalOrganizations },
     sessions: options.sessions ?? { destroyAllForCustomer: async () => undefined },
     afterCommit: (fn) => events.afterScope(fn),
     ...(options.announceAnonymized ? { announceAnonymized: options.announceAnonymized } : {}),
@@ -115,24 +125,25 @@ export function customerAccountCommandsFor(
 }
 
 /**
- * D-178 — `organizations`' co-transactional provisioning seam, the real
- * implementation, for the same reason the ports above are real: it is what
- * makes `createStandalone` write the account **and** its personal organisation
- * in one transaction, and a stub here would make every assertion about that
- * atomicity vacuous.
+ * D-178 — `organizations`' co-transactional seam, the real implementation, for
+ * the same reason the ports above are real: it is what makes `createStandalone`
+ * write the account **and** its personal organisation in one transaction, and a
+ * stub here would make every assertion about that atomicity vacuous. Issue
+ * #2146 — its single-owner rule is the real one too, asked on the caller's `em`.
  *
- * It needs neither of `customer_accounts`' ports — `provisionFor` reads and
- * writes only `organizations`' own table — so the `PersonalOrganizationService`
- * built here is handed a pair that throws if anything ever reaches for one.
+ * `provisionFor` reads and writes only `organizations`' own table; the rule's
+ * legacy arm counts members through `read`. Nothing reaches for a write port,
+ * so the one built here throws if anything ever does.
  */
 export function personalOrganizationProvisionFor(
   emFactory: () => EntityManager,
+  read: CustomerAccountReadPort = new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
 ): PersonalOrganizationProvisionApi {
   const unreachable = (): never => {
-    throw new Error('provisionFor touches no customer_accounts port');
+    throw new Error('the personal-organization seam writes through no customer_accounts port');
   };
   const service = new PersonalOrganizationService(emFactory, {
-    read: new Proxy({} as CustomerAccountReadPort, { get: unreachable }),
+    read,
     write: new Proxy({} as CustomerAccountMemberWritePort, { get: unreachable }),
   });
   return {
@@ -143,6 +154,8 @@ export function personalOrganizationProvisionFor(
       const org = await run(service.provisionCommand(input, { child: true }));
       return { id: org.id, administratorRoleId: await predefinedRoleIdOn(em, org.id, 'administrator') };
     },
+    assertMembershipAllowedWithin: (em, organizationId, customerAccountId) =>
+      service.assertMembershipAllowed(organizationId, customerAccountId, em),
   };
 }
 

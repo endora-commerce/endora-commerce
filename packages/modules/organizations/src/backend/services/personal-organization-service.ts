@@ -410,7 +410,14 @@ export class PersonalOrganizationService {
    *
    * Published as `PersonalOrganizationPort.assertMembershipAllowed`; the
    * operator's assign (`customers`) and the membership move
-   * (`customer_accounts`) call it before they write.
+   * (`customer_accounts`) call it before they write. Issue #2146 — also as
+   * `PersonalOrganizationProvisionApi.assertMembershipAllowedWithin`, on the
+   * caller's transaction: the account creation and the member attach ask it
+   * there. Inside a transaction a legacy organization's row is locked before
+   * its members are counted, so two writes into it at once cannot both find it
+   * empty; the member count, read through `customer_accounts`' port on another
+   * connection, then sees what the lock holder committed. An owned
+   * organization needs no lock: its owner never changes (#1407).
    */
   async assertMembershipAllowed(
     organizationId: string,
@@ -423,6 +430,9 @@ export class PersonalOrganizationService {
     const owner = org.personalAccountId ?? null;
     if (owner === customerAccountId) return;
     if (owner === null) {
+      if (em.isInTransaction()) {
+        await em.execute('select 1 from "organizations" where "id" = ? for update', [organizationId]);
+      }
       const members = await this.#accounts().read.listByOrganization(organizationId, {
         activeOnly: true,
       });

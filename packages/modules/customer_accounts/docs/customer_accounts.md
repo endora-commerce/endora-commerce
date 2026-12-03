@@ -121,6 +121,13 @@ once it is committed.
   Command runs: the hash is slow by design and must not run inside a
   transaction.
 
+Either way, a personal Organization belongs to the customer it was created
+for. The Command refuses an account in another customer's personal
+Organization with `422 ORGANIZATION_PERSONAL`, token `assign_member`, before
+it writes anything; run as a child, it rolls the parent back. The rule is read
+on the Command's own transaction, so a personal Organization your Command
+provisioned for the prepared account's id takes that account and no other.
+
 Both refuse an address already registered with **409
 `EMAIL_ALREADY_REGISTERED`**, from the pre-check and from the unique index.
 
@@ -394,7 +401,10 @@ next request resolves the new Organization. Their basket in the old Organization
 `CustomerAccountLifecycleWritePort.setOrganization` is replaced by
 `membershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization`
 and `CustomerAccountMemberWritePort.attachToOrganization` are replaced by
-`membershipPort.detachToPersonal`. The deprecated methods already delegate to the Command.
+`membershipPort.detachToPersonal`. `setOrganization` and `detachToPersonalOrganization` already
+delegate to the Command. `attachToOrganization` still writes directly, in a transaction of its own, and like the Command it
+refuses binding an account into a personal Organization that is not its own with
+`422 ORGANIZATION_PERSONAL`, token `assign_member`, before anything is written.
 `CustomerAccountOrganizationMoveInput.actorAdminUserId` is ignored: the actor is the ambient one.
 
 ## When organizations are merged {#when-organizations-are-merged}
