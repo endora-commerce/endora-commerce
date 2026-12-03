@@ -137,7 +137,11 @@ const FIXTURES: Record<string, { props: Record<string, unknown>; expected: strin
         { label: P('topic two'), tagCode: X('tag') },
       ],
       topicsRequired: true,
-      consentLabel: tiptap(P('consent')),
+      // Feature 196 (research R-15): the legacy label is no longer displayed, so no longer prose; a
+      // consent is a definition's code; the footnote and the reload message are the new prose.
+      consentLabel: tiptap(X('legacy consent')),
+      consents: [{ code: X('consent code') }],
+      footnote: tiptap(P('footnote')),
       layout: X('layout'),
       messages: {
         pending: P('pending'),
@@ -146,6 +150,7 @@ const FIXTURES: Record<string, { props: Record<string, unknown>; expected: strin
         email: P('email invalid'),
         topics: P('no topic'),
         unavailable: P('unavailable'),
+        consentReload: P('consents changed'),
       },
     },
     expected: [
@@ -157,13 +162,14 @@ const FIXTURES: Record<string, { props: Record<string, unknown>; expected: strin
       P('topics legend'),
       P('topic one'),
       P('topic two'),
-      P('consent'),
+      P('footnote'),
       P('pending'),
       P('active'),
       P('consent missing'),
       P('email invalid'),
       P('no topic'),
       P('unavailable'),
+      P('consents changed'),
     ],
   },
 };

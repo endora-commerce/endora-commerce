@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { ComponentConfig, Fields, PuckComponent } from '@puckeditor/core';
 import { withHideOn, type ButtonSpec, type InlineRichText } from '@endora-commerce/page-builder-core';
 import { usePreviewBreakpointTier } from '@endora-commerce/page-builder-core/client';
+import { useBlockData } from '../hooks/use-block-data.js';
+import { newsletterConsentsDataRequest, type NewsletterConsentBlockData } from '../utils/block-data.js';
 import type {
   ContactFormChoiceConfig,
   ContactFormFieldConfig,
@@ -48,6 +50,12 @@ import {
  * The look follows the colour scheme of the section it sits in: three field looks, one or two
  * columns, the label above or visually hidden, and the submit button through the button look of
  * every other button (feature 163's presets — no px and no free colour here).
+ *
+ * Feature 196 (`specs/196-newsletter-consents/` OQ-1, owner ruling 2026-12-02): while the newsletter
+ * is on, the newsletter opt-in is the newsletter's own consent definitions (the `newsletter-consents`
+ * block data), one optional checkbox each posting its code, in place of this block's marketing label —
+ * so what a subscriber agreed to is the text the newsletter records. With the newsletter off the
+ * request is skipped, no data arrives, and the block's own label is shown as before.
  */
 
 /** The storefront handler the form posts to (contracts/contact-form-api.md §3). */
@@ -57,9 +65,11 @@ export const CONTACT_FORM_PATH = '/forms/contact';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The query keys the handler puts on this page. */
-const OUTCOME_KEYS = ['contact', 'reason', 'form'] as const;
+const OUTCOME_KEYS = ['contact', 'reason', 'form', 'newsletter'] as const;
 
 type Outcome = 'sent' | 'error' | 'unavailable' | null;
+/** Feature 196 — why a sent message's newsletter signup did not happen. */
+type NewsletterNotice = 'consent' | null;
 type InvalidReason = 'required' | 'email';
 type FieldName = ContactFormFieldKey | 'privacyConsent';
 
@@ -84,6 +94,7 @@ const ENGLISH: Required<Omit<CmsContactFormText, 'field'>> & { field: Record<Con
   required: '(required)',
   fieldRequired: 'This field is required.',
   fieldEmail: 'Enter a valid e-mail address.',
+  newsletterConsentMissing: 'You have not been subscribed to the newsletter: tick every required newsletter consent to subscribe.',
 };
 
 const AUTOCOMPLETE: Partial<Record<ContactFormFieldKey, string>> = {
@@ -120,6 +131,11 @@ function outcomeFromQuery(query: CmsRenderLocation['query'] | undefined, formId:
   if (query['contact'] === 'sent') return 'sent';
   if (query['contact'] !== 'error') return null;
   return query['reason'] === 'unavailable' ? 'unavailable' : 'error';
+}
+
+/** The newsletter notice the handler put on the URL beside a sent message about this block. */
+function noticeFromQuery(query: CmsRenderLocation['query'] | undefined, formId: string): NewsletterNotice {
+  return outcomeFromQuery(query, formId) === 'sent' && query?.['newsletter'] === 'consent' ? 'consent' : null;
 }
 
 /** The select's valid options, at most 30. */
@@ -192,6 +208,7 @@ function ContactFormBody({
     localizePath(location ? returnPathOf(location.path, location.query) : '/'),
   );
   const [outcome, setOutcome] = useState<Outcome>(() => outcomeFromQuery(location?.query, blockId));
+  const [notice, setNotice] = useState<NewsletterNotice>(() => noticeFromQuery(location?.query, blockId));
   const [invalid, setInvalid] = useState<Partial<Record<FieldName, InvalidReason>>>({});
   const [enhanced, setEnhanced] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -211,6 +228,9 @@ function ContactFormBody({
   const choice = fields.find((field) => field.key === 'choice');
   const required = fields.filter((field) => field.required && !CONTACT_FORM_FIXED_KEYS.includes(field.key));
   const marketing = props.marketingConsent?.show === true;
+  // Feature 196 (OQ-1): the newsletter's definitions, while the opt-in is on and the newsletter answers.
+  const { data: newsletterConsents } = useBlockData<NewsletterConsentBlockData>(marketing ? newsletterConsentsDataRequest() : null);
+  const definitions = newsletterConsents?.items ?? [];
   const idOf = (name: FieldName) => `${baseId}-${name}`;
   const errorIdOf = (name: FieldName) => `${baseId}-${name}-error`;
 
@@ -243,6 +263,7 @@ function ContactFormBody({
     setInvalid(Object.fromEntries(found));
     if (found.length > 0) {
       setOutcome(null);
+      setNotice(null);
       const [first] = found[0]!;
       document.getElementById(idOf(first))?.focus();
       return;
@@ -250,15 +271,18 @@ function ContactFormBody({
     setBusy(true);
     try {
       const res = await fetch(action, { method: 'POST', headers: { Accept: 'application/json' }, body: new FormData(form) });
-      const answer = (await res.json().catch(() => null)) as { status?: string; error?: string } | null;
+      const answer = (await res.json().catch(() => null)) as { status?: string; error?: string; newsletter?: string } | null;
       if (answer?.status === 'sent') {
         setOutcome('sent');
+        setNotice(answer.newsletter === 'consent' ? 'consent' : null);
         form.reset();
       } else {
         setOutcome(answer?.error === 'invalid' ? 'error' : 'unavailable');
+        setNotice(null);
       }
     } catch {
       setOutcome('unavailable');
+      setNotice(null);
     } finally {
       setBusy(false);
     }
@@ -388,7 +412,22 @@ function ContactFormBody({
             </label>
             {errorFor('privacyConsent')}
           </div>
-          {marketing ? (
+          {marketing && definitions.length > 0
+            ? definitions.map((definition, index) => (
+                <div key={definition.code} className="cmsc-pb-contact-form__check">
+                  <input
+                    id={`${baseId}-newsletterConsent-${index}`}
+                    type="checkbox"
+                    name="consents"
+                    value={definition.code}
+                  />
+                  <label htmlFor={`${baseId}-newsletterConsent-${index}`}>
+                    <InlineRich value={definition.text as InlineRichText} />
+                  </label>
+                </div>
+              ))
+            : null}
+          {marketing && definitions.length === 0 ? (
             <div className="cmsc-pb-contact-form__check">
               <input id={`${baseId}-marketingConsent`} type="checkbox" name="marketingConsent" value="on" />
               <label htmlFor={`${baseId}-marketingConsent`}>
@@ -412,6 +451,9 @@ function ContactFormBody({
           aria-live="polite"
         >
           {outcomeText}
+          {outcome === 'sent' && notice === 'consent' ? (
+            <span className="cmsc-pb-contact-form__notice">{words.newsletterConsentMissing}</span>
+          ) : null}
         </p>
       </form>
       {editing ? (

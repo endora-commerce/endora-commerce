@@ -17,9 +17,11 @@ import {
  * The population is the rows of `cms_blocks`, `cms_pages` and
  * `cms_templates` the platform writes by itself. On the harness that is what
  * the boot seeders write: the `cms` migrations seed hooks only, the predefined
- * blocks (`newsletter_consent`, `cookieconsent.message`) are boot-time seeds of
- * `newsletter` and `google_analytics` through `cmsBlockSeedPort`, and the demo
- * composition writes no CMS content.
+ * block `cookieconsent.message` is a boot-time seed of `google_analytics` through
+ * `cmsBlockSeedPort`, and the demo composition writes no CMS content. (The
+ * `newsletter_consent` block is no longer seeded — `specs/196-newsletter-consents/`
+ * research R-14: registration renders the newsletter's consent definitions — and a
+ * block an earlier version seeded stays in `cms`' tables.)
  *
  * The blocks are read **by those codes**, not as the whole table (issue #678):
  * the database is the invocation's, not the file's, so a block another file
@@ -38,9 +40,9 @@ import {
  *   per-run page that embeds it (`cms.InsertTemplate`);
  * - every node in every language tree is a block name some registered manifest
  *   declares, so nothing seeded degrades to the missing-block placeholder;
- * - the two consent blocks render their text: `resolveTextContent` is what
- *   `cms.Text`'s published render prints, and the storefront renders both
- *   blocks through it (`NewsletterConsent`, `CookieConsentMessage`).
+ * - the consent block renders its text: `resolveTextContent` is what
+ *   `cms.Text`'s published render prints, and the storefront renders the
+ *   block through it (`CookieConsentMessage`).
  *
  * Postgres-backed; the template probe pages are per-run (`pb163_…`) and removed
  * in `afterAll`.
@@ -52,13 +54,6 @@ type Row = { id: string; code: string; languages: string[]; content: Envelope };
 type Binding = { row_id: string; channel_code: string; address: string };
 
 const CONSENT_BLOCKS: ReadonlyArray<{ code: string; text: Record<string, string> }> = [
-  {
-    code: 'newsletter_consent',
-    text: {
-      'en-US': 'I would like to receive the newsletter',
-      'pl-PL': 'Tak, chcę otrzymywać newsletter',
-    },
-  },
   {
     code: 'cookieconsent.message',
     text: {
@@ -269,7 +264,7 @@ describe('seeded CMS content renders (T104, FR-041, SC-007)', () => {
     expect(failures).toEqual([]);
   });
 
-  it('the two consent blocks render their text in both seeded languages', async () => {
+  it('the consent block renders its text in both seeded languages', async () => {
     for (const consent of CONSENT_BLOCKS) {
       for (const [language, expected] of Object.entries(consent.text)) {
         const res = await h.app.inject({

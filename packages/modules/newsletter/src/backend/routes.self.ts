@@ -5,6 +5,7 @@ import {
   selfUnsubscribeRequestSchema,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { NewsletterSelfService } from './services/self.service.js';
 
 export interface NewsletterSelfDeps {
@@ -36,10 +37,19 @@ export async function registerNewsletterSelfRoutes(
   );
 
   app.post('/api/v1/me/newsletter/subscribe', guard, async (req, reply) => {
+    // Feature 196 — held to the required set of the request's resolved channel
+    // (the explicit one, else the system default), recorded with source
+    // `account` (US6-4).
     const body = selfSubscribeRequestSchema.parse(req.body ?? {});
     const accountId = deps.resolveCustomerAccountId(req);
     const email = await emailOf(req);
-    const result = await deps.self.subscribe(email, accountId, body.tags, body.customFields);
+    const result = await deps.self.subscribe(email, accountId, {
+      ...(body.tags ? { tags: body.tags } : {}),
+      ...(body.customFields ? { customFields: body.customFields } : {}),
+      consents: body.consents ?? [],
+      language: body.language,
+      channelId: getResolvedChannel(req).id,
+    });
     return reply.send({ data: result });
   });
 

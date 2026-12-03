@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { newsletterStatusResponseSchema, newsletterSubscribeResponseSchema } from '@endora-commerce/contracts';
+import {
+  newsletterConsentDefinitionListResponseSchema,
+  newsletterConsentDefinitionSchema,
+  newsletterStatusResponseSchema,
+  newsletterSubscribeResponseSchema,
+  publicNewsletterConsentsResponseSchema,
+  type InlineRichText,
+} from '@endora-commerce/contracts';
+import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -9,6 +17,8 @@ import { channelUrlLanguages } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { NewsletterTokenHelper, clickDestinationHash } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
 
+const ADMIN_COOKIE = { b2b_session: 'stub-admin-session' };
+
 /** The key the test harness pins newsletter links to (`newsletterTokenSecret` in `test-server.ts`). */
 const HARNESS_NEWSLETTER_TOKEN_SECRET = 'test-newsletter-secret';
 
@@ -16,11 +26,15 @@ const HARNESS_NEWSLETTER_TOKEN_SECRET = 'test-newsletter-secret';
  * HTTP-level contract for the public newsletter routes (feature 048, US1),
  * exercised through the real Fastify server + module wiring.
  */
+/** Every public subscribe of this file gives the seeded default, which is required on every channel (feature 196). */
+const MARKETING = ['newsletter_marketing'];
+
 describe('Newsletter storefront routes (feature 048)', () => {
   let h: BackendServerHandle;
+  const mailer = new InMemoryMailer();
 
   beforeAll(async () => {
-    h = await setupBackendServer();
+    h = await setupBackendServer({ organizationsMailer: mailer });
   });
   afterAll(async () => {
     await teardownBackendServer(h);
@@ -38,7 +52,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/newsletter/subscribe',
-      payload: { email: 'contract@example.com', channelCode: 'default' },
+      payload: { email: 'contract@example.com', channelCode: 'default', consents: MARKETING },
     });
     expect(res.statusCode).toBe(200);
     const body = newsletterSubscribeResponseSchema.parse(res.json().data);
@@ -49,7 +63,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/newsletter/subscribe',
-      payload: { email: 'x@example.com', channelCode: 'no-such-channel' },
+      payload: { email: 'x@example.com', channelCode: 'no-such-channel', consents: MARKETING },
     });
     expect(res.statusCode).toBe(400);
   });
@@ -88,23 +102,16 @@ describe('Newsletter storefront routes (feature 048)', () => {
     expect(res.headers.location).toBe(destination);
   });
 
-  it('seeds the predefined newsletter_consent CMS block linking to the privacy policy', async () => {
-    const res = await h.app.inject({
-      method: 'GET',
-      url: '/api/v1/cms/blocks/by-code?code=newsletter_consent',
-    });
-    expect(res.statusCode).toBe(200);
-    const block = res.json().data as { code: string; content: { data: unknown } };
-    expect(block.code).toBe('newsletter_consent');
-    expect(JSON.stringify(block.content.data)).toContain('/privacy-policy');
-  });
-
   // Issue #470 (D-288) — a subscriber is `@CustomerScoped`; the platform audit
   // log is read without that reach, so its entries name, never the address nor a
   // reason typed in free text.
   it('keeps the e-mail address and the unsubscribe reason out of the audit log', async () => {
     const email = `s470-${Date.now()}@example.test`;
-    const subscribed = await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/subscribe', payload: { email, channelCode: 'default' } });
+    const subscribed = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      payload: { email, channelCode: 'default', consents: MARKETING },
+    });
     expect(subscribed.statusCode, subscribed.body).toBeLessThan(300);
     const [subscriber] = (await h.em().getConnection().execute(
       `select id, version from newsletter_subscribers where email = ?`,
@@ -135,6 +142,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
     expect(rows.find((row) => row.action === 'newsletter_subscriber.unsubscribe')?.state_after).toEqual({
       status: 'unsubscribed',
       hasReason: true,
+      withdrawnConsentCount: 1,
     });
   });
 
@@ -143,7 +151,11 @@ describe('Newsletter storefront routes (feature 048)', () => {
   // a subscriber records no language).
   it('redirects confirm and unsubscribe to the prefixed storefront pages of the subscriber channel', async () => {
     const email = `lang-path-${Date.now()}@example.com`;
-    await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/subscribe', payload: { email, channelCode: 'default' } });
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      payload: { email, channelCode: 'default', consents: MARKETING },
+    });
     // Read by SQL: the entity class is the package's, taken from no source path here.
     const [subscriber] = (await h.em().getConnection().execute(
       `select id from newsletter_subscribers where email = ?`,
@@ -197,6 +209,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
       payload: {
         email,
         channelCode: 'default',
+        consents: MARKETING,
         customFields: {
           c169_age: 'abc',
           c169_vip: true,
@@ -214,5 +227,268 @@ describe('Newsletter storefront routes (feature 048)', () => {
     if (!row) throw new Error('the subscribe call stored no subscriber');
     const stored = typeof row.custom_fields === 'string' ? JSON.parse(row.custom_fields) : row.custom_fields;
     expect(stored).toEqual({ c169_vip: true, c169_company: 'Acme' });
+  });
+});
+
+/**
+ * `specs/196-newsletter-consents/` T072 (US1-1 – US1-5, FR-008 – FR-010) — the
+ * public subscribe is held to the channel's required consents and records the
+ * given ones with the text the server showed. The definitions here are bound to
+ * a channel of this file's own, so no other file's subscribe meets them.
+ */
+describe('Newsletter public subscribe — consents (feature 196)', () => {
+  let h: BackendServerHandle;
+  const mailer = new InMemoryMailer();
+  const stamp = Date.now();
+  const channelCode = `s196c-${stamp}`.slice(0, 32);
+  const codes = {
+    marketing: `s196c_mkt_${stamp}`,
+    privacy: `s196c_pp_${stamp}`,
+    inactive: `s196c_off_${stamp}`,
+    elsewhere: `s196c_other_${stamp}`,
+  };
+  const emails: string[] = [];
+  const subscribedEvents: string[] = [];
+  let off: () => void = () => undefined;
+  let channelId: string;
+  let defaultLanguage: string;
+
+  const doc = (words: string): InlineRichText => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }],
+  });
+
+  /**
+   * A subscribe as the storefront sends it: the request's channel in the
+   * `x-sales-channel` header, which is the channel the consents are checked
+   * against, and the same code in `channelCode`, which attributes the subscriber.
+   */
+  async function subscribe(payload: Record<string, unknown>, options: { requestChannel?: string | null } = {}) {
+    const email = `s196c-${emails.length}-${stamp}@example.test`;
+    emails.push(email);
+    const requestChannel = options.requestChannel === undefined ? channelCode : options.requestChannel;
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      ...(requestChannel === null ? {} : { headers: { 'x-sales-channel': requestChannel } }),
+      payload: { email, channelCode, ...payload },
+    });
+    return { email, res };
+  }
+
+  async function count(sql: string, params: unknown[] = []): Promise<number> {
+    const [row] = (await h.em().getConnection().execute(sql, params)) as Array<{ n: number | string }>;
+    if (!row) throw new Error(`a count answered no row: ${sql}`);
+    return Number(row.n);
+  }
+
+  /** The required codes on this file's channel, in the order the server resolves them. */
+  async function requiredInOrder(): Promise<string[]> {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/newsletter/consents',
+      headers: { 'x-sales-channel': channelCode },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return publicNewsletterConsentsResponseSchema
+      .parse(res.json().data)
+      .items.filter((item) => item.required)
+      .map((item) => item.code);
+  }
+
+  beforeAll(async () => {
+    h = await setupBackendServer({ organizationsMailer: mailer });
+    off = h.eventBus.on('newsletter.subscribed.v1' as never, ((payload: { email: string }) => {
+      subscribedEvents.push(payload.email);
+    }) as never);
+    const list = newsletterConsentDefinitionListResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: '/api/v1/admin/newsletter/consents', cookies: ADMIN_COOKIE })).json().data,
+    );
+    defaultLanguage = list.defaultLanguage;
+    const em = h.em();
+    const channel = em.create(SalesChannel, {
+      code: channelCode,
+      name: { en: 'S196 consents' },
+      defaultLanguage: 'en',
+      defaultCurrency: 'EUR',
+      languages: ['en'],
+      currencies: ['EUR'],
+      active: true,
+      systemDefault: false,
+      version: 1,
+    });
+    await em.persist(channel).flush();
+    channelId = channel.id;
+    const create = async (payload: Record<string, unknown>) => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/newsletter/consents',
+        cookies: ADMIN_COOKIE,
+        payload,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return newsletterConsentDefinitionSchema.parse(res.json().data);
+    };
+    const texts = (words: string) => ({ [defaultLanguage]: doc(`${words} EN`), 'pl-PL': doc(`${words} PL`) });
+    await create({ code: codes.marketing, type: 'marketing', required: true, texts: texts('Marketing'), salesChannelIds: [channelId] });
+    await create({ code: codes.privacy, type: 'privacy', required: true, texts: texts('Privacy'), salesChannelIds: [channelId] });
+    await create({ code: codes.inactive, type: 'terms', active: false, texts: texts('Off'), salesChannelIds: [channelId] });
+    const defaultChannel = (await em.findOneOrFail(SalesChannel, { code: 'default' })).id;
+    await create({ code: codes.elsewhere, type: 'terms', texts: texts('Elsewhere'), salesChannelIds: [defaultChannel] });
+  });
+
+  afterAll(async () => {
+    off();
+    const connection = h.em().getConnection();
+    if (emails.length > 0) {
+      await connection.execute(`delete from newsletter_subscribers where email in (${emails.map(() => '?').join(', ')})`, emails);
+    }
+    const all = Object.values(codes);
+    await connection.execute(`delete from newsletter_consent_definitions where code in (${all.map(() => '?').join(', ')})`, all);
+    await connection.execute(`delete from sales_channels where id = ?`, [channelId]);
+    await teardownBackendServer(h);
+  });
+
+  async function nothingWrittenFor(email: string, before: { audit: number; outbox: number }): Promise<void> {
+    expect(await count(`select count(*) as n from newsletter_subscribers where email = ?`, [email])).toBe(0);
+    expect(
+      await count(
+        `select count(*) as n from newsletter_subscriber_consents c join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
+        [email],
+      ),
+    ).toBe(0);
+    expect(await count(`select count(*) as n from audit_log_entries where action like 'newsletter_subscriber.%'`)).toBe(before.audit);
+    expect(await count(`select count(*) as n from command_outbox where action like 'newsletter_subscriber.%'`)).toBe(before.outbox);
+    expect(subscribedEvents).not.toContain(email);
+    expect(mailer.sent.filter((message) => message.to === email)).toEqual([]);
+  }
+
+  async function writes(): Promise<{ audit: number; outbox: number }> {
+    return {
+      audit: await count(`select count(*) as n from audit_log_entries where action like 'newsletter_subscriber.%'`),
+      outbox: await count(`select count(*) as n from command_outbox where action like 'newsletter_subscriber.%'`),
+    };
+  }
+
+  it('refuses a submission with none of the required consents 422, naming every one in definition order (US1-1)', async () => {
+    const required = await requiredInOrder();
+    expect(required).toEqual(expect.arrayContaining(['newsletter_marketing', codes.marketing, codes.privacy]));
+    const before = await writes();
+    const { email, res } = await subscribe({});
+    expect(res.statusCode, res.body).toBe(422);
+    expect(res.json().error).toMatchObject({
+      code: 'NEWSLETTER_CONSENT_REQUIRED',
+      details: { missingConsentCodes: required },
+    });
+    expect(Object.keys(res.json().error.details)).toEqual(['missingConsentCodes']);
+    await nothingWrittenFor(email, before);
+  });
+
+  it('names only the code that is missing (US1-2)', async () => {
+    const before = await writes();
+    const { email, res } = await subscribe({ consents: ['newsletter_marketing', codes.marketing] });
+    expect(res.statusCode, res.body).toBe(422);
+    expect(res.json().error.details).toEqual({ missingConsentCodes: [codes.privacy] });
+    await nothingWrittenFor(email, before);
+  });
+
+  it('checks the consents against the resolved request channel, never the body\u2019s `channelCode` (Principle XII)', async () => {
+    // The body names this file's channel, the request resolves the default one:
+    // the default channel's required set applies, as `GET /consents` shows it.
+    const accepted = await subscribe({ consents: ['newsletter_marketing'] }, { requestChannel: null });
+    expect(accepted.res.statusCode, accepted.res.body).toBe(200);
+
+    // The body names the default channel, the request resolves this file's
+    // channel: its required set applies, whatever the body says.
+    const before = await writes();
+    const email = `s196c-${emails.length}-${stamp}@example.test`;
+    emails.push(email);
+    const refused = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      headers: { 'x-sales-channel': channelCode },
+      payload: { email, channelCode: 'default', consents: ['newsletter_marketing'] },
+    });
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect(refused.json().error.details).toEqual({ missingConsentCodes: [codes.marketing, codes.privacy] });
+    await nothingWrittenFor(email, before);
+  });
+
+  it('records one consent per given applicable code, in the request language, with the server\u2019s text (US1-3, US1-4, US1-5)', async () => {
+    const { email, res } = await subscribe({
+      consents: ['newsletter_marketing', codes.marketing, codes.privacy, codes.privacy, codes.inactive, codes.elsewhere, 'no_such_code', 'Not A Code'],
+      language: 'pl-PL',
+      source: 'cms-block',
+      text: 'I agree to everything',
+      label: 'forged',
+      given: true,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const records = (await h.em().getConnection().execute(
+      `select c.code, c.type, c.text, c.language, c.source, c.granted_at, c.withdrawn_at, s.consent_at
+         from newsletter_subscriber_consents c join newsletter_subscribers s on s.id = c.subscriber_id
+        where s.email = ? order by c.code`,
+      [email],
+    )) as Array<Record<string, unknown>>;
+    expect(records.map((row) => row['code']).sort()).toEqual([codes.marketing, codes.privacy, 'newsletter_marketing'].sort());
+    for (const row of records) {
+      expect(row['language']).toBe('pl-PL');
+      expect(row['source']).toBe('cms-block');
+      expect(row['withdrawn_at']).toBeNull();
+      expect(new Date(row['granted_at'] as string).getTime()).toBe(new Date(row['consent_at'] as string).getTime());
+    }
+    const privacy = records.find((row) => row['code'] === codes.privacy)!;
+    expect(privacy['type']).toBe('privacy');
+    expect(JSON.stringify(privacy['text'])).toContain('Privacy PL');
+    expect(JSON.stringify(records)).not.toContain('I agree to everything');
+    expect(JSON.stringify(records)).not.toContain('forged');
+
+    const granted = (await h.em().getConnection().execute(
+      `select code from newsletter_consent_definitions where code in (?, ?, ?) and first_granted_at is not null order by code`,
+      [codes.marketing, codes.privacy, codes.inactive],
+    )) as Array<{ code: string }>;
+    expect(granted.map((row) => row.code)).toEqual([codes.marketing, codes.privacy].sort());
+
+    const audit = (await h.em().getConnection().execute(
+      `select state_after from audit_log_entries a join newsletter_subscribers s on s.id::text = a.object_id::text
+        where s.email = ? and a.action = 'newsletter_subscriber.subscribe'`,
+      [email],
+    )) as Array<{ state_after: Record<string, unknown> }>;
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.state_after).toMatchObject({
+      consentSource: 'cms-block',
+      consentCodes: [codes.marketing, codes.privacy, 'newsletter_marketing'].sort(),
+    });
+    expect(JSON.stringify(audit)).not.toContain(email);
+    expect(JSON.stringify(audit)).not.toContain('Privacy PL');
+  });
+
+  it('keeps the contact form\u2019s subscriber source and records its consents as `cms-block`', async () => {
+    const { email, res } = await subscribe({
+      consents: ['newsletter_marketing', codes.marketing, codes.privacy],
+      source: 'cms-contact-form',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const rows = (await h.em().getConnection().execute(
+      `select distinct s.source as subscriber_source, c.source as consent_source from newsletter_subscriber_consents c
+         join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
+      [email],
+    )) as Array<{ subscriber_source: string; consent_source: string }>;
+    expect(rows).toEqual([{ subscriber_source: 'cms-contact-form', consent_source: 'cms-block' }]);
+  });
+
+  it('records a signup source outside the first-party set as `storefront`', async () => {
+    const { email, res } = await subscribe({
+      consents: ['newsletter_marketing', codes.marketing, codes.privacy],
+      source: 'partner-widget',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const rows = (await h.em().getConnection().execute(
+      `select distinct c.source, c.language from newsletter_subscriber_consents c
+         join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
+      [email],
+    )) as Array<{ source: string; language: string }>;
+    // No language sent: the platform default's text, and that language recorded.
+    expect(rows).toEqual([{ source: 'storefront', language: defaultLanguage }]);
   });
 });

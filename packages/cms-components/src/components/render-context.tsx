@@ -69,6 +69,8 @@ export interface CmsPageNavigationText {
 export interface CmsNewsletterSignupText {
   /** A required attribute left empty. */
   fields?: string;
+  /** Feature 196 (FR-018): the consents changed since the page was rendered. */
+  consentReload?: string;
 }
 
 /**
@@ -95,6 +97,11 @@ export interface CmsContactFormText {
   fieldRequired?: string;
   /** Under an e-mail field that holds no address (with JavaScript). */
   fieldEmail?: string;
+  /**
+   * Feature 196 — beside the success when the message was sent but the newsletter signup was
+   * refused because a required newsletter consent was left out.
+   */
+  newsletterConsentMissing?: string;
 }
 
 /**

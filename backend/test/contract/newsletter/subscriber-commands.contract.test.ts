@@ -46,7 +46,7 @@ describe('newsletter subscriber writes are Commands (issue #1381)', () => {
     const subscribed = await h.app.inject({
       method: 'POST',
       url: '/api/v1/newsletter/subscribe',
-      payload: { email, channelCode: 'default' },
+      payload: { email, channelCode: 'default', consents: ['newsletter_marketing'] },
     });
     expect(subscribed.statusCode, subscribed.body).toBe(200);
     const id = await subscriberIdOf(email);
@@ -77,7 +77,7 @@ describe('newsletter subscriber writes are Commands (issue #1381)', () => {
       expect(entry.objectType).toBe('newsletter_subscriber');
       expect(entry.actorAdminUserId ?? null).toBeNull();
     }
-    expect(entries.at(-1)!.stateAfter).toEqual({ status: 'unsubscribed', hasReason: true });
+    expect(entries.at(-1)!.stateAfter).toEqual({ status: 'unsubscribed', hasReason: true, withdrawnConsentCount: 1 });
     const text = JSON.stringify(entries.map((entry) => [entry.stateBefore, entry.stateAfter]));
     expect(text).not.toContain(email);
     expect(text).not.toContain('S1381');
@@ -129,7 +129,7 @@ describe('newsletter subscriber writes are Commands (issue #1381)', () => {
     for (const entry of entries) expect(entry.actorAdminUserId).toBe(TEST_ADMIN_ID);
     expect(entries[0]!.stateAfter).toMatchObject({ source: 'api' });
     expect(entries[1]!.stateAfter).toEqual({ status: 'deactivated' });
-    expect(entries[2]!.stateBefore).toEqual({ status: 'deactivated' });
+    expect(entries[2]!.stateBefore).toEqual({ status: 'deactivated', consentRecordCount: 0 });
     expect(entries[2]!.stateAfter ?? null).toBeNull();
     expect(JSON.stringify(entries.map((entry) => [entry.stateBefore, entry.stateAfter]))).not.toContain(email);
   });

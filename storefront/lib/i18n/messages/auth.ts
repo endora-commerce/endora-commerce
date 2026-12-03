@@ -102,6 +102,11 @@ export const auth = defineMessages({
       'Registration without an organization is currently disabled.',
     'auth.registerCustomer.orgRequiredLink': 'Register your organization',
     'auth.registerCustomer.orgRequiredAfter': ' instead.',
+    /** Feature 196: the registration form's newsletter consents (a fieldset legend for screen readers). */
+    'auth.registerCustomer.newsletterLegend': 'Newsletter',
+    /** Feature 196 (US6-2): some newsletter consents ticked, a required one not. */
+    'auth.registerCustomer.newsletterPartial':
+      'To subscribe to the newsletter, tick every required consent — or untick them all to register without the newsletter.',
     // Accepting an invitation to an Organization.
     'auth.invitation.heading': 'Accept invitation',
     'auth.invitation.intro': 'Set your name and password to join the organization.',
@@ -314,6 +319,9 @@ export const auth = defineMessages({
       'Rejestracja bez organizacji jest obecnie wyłączona. Zamiast tego',
     'auth.registerCustomer.orgRequiredLink': 'zarejestruj swoją organizację',
     'auth.registerCustomer.orgRequiredAfter': '.',
+    'auth.registerCustomer.newsletterLegend': 'Newsletter',
+    'auth.registerCustomer.newsletterPartial':
+      'Aby zapisać się do newslettera, zaznacz wszystkie wymagane zgody — albo odznacz wszystkie, aby założyć konto bez newslettera.',
     'auth.invitation.heading': 'Przyjmij zaproszenie',
     'auth.invitation.intro': 'Podaj imię, nazwisko i hasło, aby dołączyć do organizacji.',
     'auth.invitation.wrongLinkBefore':

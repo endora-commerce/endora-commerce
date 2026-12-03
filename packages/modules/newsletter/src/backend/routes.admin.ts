@@ -18,6 +18,10 @@ import {
   putProviderRequestSchema,
   createNewsletterEmailBlockRequestSchema,
   updateNewsletterEmailBlockRequestSchema,
+  createNewsletterConsentDefinitionRequestSchema,
+  updateNewsletterConsentDefinitionRequestSchema,
+  moveNewsletterConsentDefinitionRequestSchema,
+  type SalesChannelOption,
 } from '@endora-commerce/contracts';
 import { z } from 'zod';
 import type { NewsletterCampaignService } from './services/campaign.service.js';
@@ -30,6 +34,7 @@ import type { NewsletterStatsService } from './services/stats.service.js';
 import type { NewsletterProviderAdminService } from './services/provider-admin.service.js';
 import type { AdminAuditContext } from './services/provider-admin.types.js';
 import type { NewsletterEmailBlockService } from './services/email-block.service.js';
+import type { NewsletterConsentDefinitionService } from './services/consent-definition.service.js';
 
 export interface NewsletterAdminDeps {
   campaigns: NewsletterCampaignService;
@@ -41,6 +46,10 @@ export interface NewsletterAdminDeps {
   stats: NewsletterStatsService;
   providerAdmin: NewsletterProviderAdminService;
   blocks: NewsletterEmailBlockService;
+  /** Feature 196 — the consent definitions. */
+  consentDefinitions: NewsletterConsentDefinitionService;
+  /** Feature 196 — every sales channel, for the consent editor's channel field. */
+  salesChannelOptions: () => Promise<SalesChannelOption[]>;
   resolveAuditContext: (req: FastifyRequest) => AdminAuditContext;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
 }
@@ -110,6 +119,9 @@ export async function registerNewsletterAdminRoutes(
     reply.send({ data: await deps.subscriberAdmin.getDetail(idOf(req)) }),
   );
   app.post(`${base}/subscribers`, write, async (req, reply) => {
+    // Feature 196 (FR-023) — the operator attests a consent obtained
+    // elsewhere: the given codes are recorded, in the platform default
+    // language, and the required set is not enforced.
     const body = createSubscriberRequestSchema.parse(req.body);
     const result = await deps.subscribers.subscribe({
       email: body.email,
@@ -117,6 +129,11 @@ export async function registerNewsletterAdminRoutes(
       source: body.source ?? 'api',
       ...(body.tags ? { tags: body.tags } : {}),
       ...(body.customFields ? { customFields: body.customFields } : {}),
+      consents: {
+        codes: body.consents ?? [],
+        source: body.source === 'admin' ? 'admin' : 'api',
+        enforce: false,
+      },
     });
     return reply.status(201).send({ data: result });
   });
@@ -131,6 +148,42 @@ export async function registerNewsletterAdminRoutes(
   });
   app.delete(`${base}/subscribers/:id`, write, async (req, reply) => {
     await deps.subscriberAdmin.remove(idOf(req));
+    return reply.status(204).send();
+  });
+
+  // --- Consent definitions (feature 196) ---------------------------------
+  // The channel field's options under this module's own read code, as the
+  // delivery and payment method screens have theirs: an operator who may manage
+  // consents need not hold `sales_channels:read` to see where one applies.
+  app.get(`${base}/sales-channels`, read, async (_req, reply) =>
+    reply.send({ data: await deps.salesChannelOptions() }),
+  );
+  app.get(`${base}/consents`, read, async (_req, reply) =>
+    reply.send({ data: await deps.consentDefinitions.list() }),
+  );
+  app.get(`${base}/consents/:id`, read, async (req, reply) =>
+    reply.send({ data: await deps.consentDefinitions.get(idOf(req)) }),
+  );
+  app.post(`${base}/consents`, write, async (req, reply) =>
+    reply.status(201).send({
+      data: await deps.consentDefinitions.create(createNewsletterConsentDefinitionRequestSchema.parse(req.body)),
+    }),
+  );
+  app.patch(`${base}/consents/:id`, write, async (req, reply) =>
+    reply.send({
+      data: await deps.consentDefinitions.update(
+        idOf(req),
+        updateNewsletterConsentDefinitionRequestSchema.parse(req.body),
+      ),
+    }),
+  );
+  app.post(`${base}/consents/:id/move`, write, async (req, reply) =>
+    reply.send({
+      data: await deps.consentDefinitions.move(idOf(req), moveNewsletterConsentDefinitionRequestSchema.parse(req.body)),
+    }),
+  );
+  app.delete(`${base}/consents/:id`, write, async (req, reply) => {
+    await deps.consentDefinitions.delete(idOf(req));
     return reply.status(204).send();
   });
 

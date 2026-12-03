@@ -9,7 +9,9 @@ import {
   NEWSLETTER_SETTING_CODES,
   type CustomerAccountReadPort,
   type EmailMailerPort,
+  type LanguageReadPort,
 } from '@endora-commerce/contracts';
+import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -48,6 +50,8 @@ import {
   createAutomationStepWorker,
 } from './services/queues/newsletter-queues.js';
 import { NewsletterSelfService } from './services/self.service.js';
+import { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
+import { NewsletterConsentDefinitionService } from './services/consent-definition.service.js';
 import { registerNewsletterStorefrontRoutes } from './routes.storefront.js';
 import { registerNewsletterAdminRoutes } from './routes.admin.js';
 import { registerNewsletterSelfRoutes } from './routes.self.js';
@@ -158,6 +162,18 @@ export interface NewsletterModuleOptions {
    * render, so a module switched off contributes nothing to the next message.
    */
   blockRendering?: NewsletterBlockRendering;
+  /**
+   * Feature 196 — what the consent definitions need from outside the module:
+   * the platform's membership accessor for their channels (Principle XII), the
+   * languages their texts are keyed by, and the storefront revalidation that
+   * drops the cached public read after a write (FR-005). Ports, resolved per
+   * call by the composition.
+   */
+  consents: {
+    membership: SalesChannelMembershipPort;
+    languages: LanguageReadPort;
+    revalidateStorefront: (tags: string[]) => Promise<void>;
+  };
 }
 
 /**
@@ -236,6 +252,14 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     resolveDefaultChannelId: options.resolveDefaultChannelId,
   });
 
+  // Feature 196 — the consent definitions and the catalog that resolves them
+  // for a request's channel and language; every subscribe asks it first.
+  const consentCatalog = new NewsletterConsentCatalog({
+    emFactory: options.emFactory,
+    membership: options.consents.membership,
+    languages: options.consents.languages,
+  });
+
   const subscribers = new NewsletterSubscriberService({
     emFactory: options.emFactory,
     optIn,
@@ -250,9 +274,22 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     // through this module's own routes, which the lifecycle gates, so a
     // switched-off newsletter enrols nobody.
     enrolAutomations: (transition) => automations.enrolMatching(transition),
+    consentCatalog,
   });
 
   const self = new NewsletterSelfService(options.emFactory, subscribers);
+
+  const consentDefinitions = new NewsletterConsentDefinitionService({
+    emFactory: options.emFactory,
+    commandBus: options.commandBus,
+    membership: options.consents.membership,
+    languages: options.consents.languages,
+    // The kernel's published channel entity, as `delivery_methods` reads it: an
+    // inactive channel is a channel, and a consent may be bound to one.
+    channelExists: async (salesChannelId) =>
+      (await options.emFactory().count(SalesChannel, { id: salesChannelId })) > 0,
+    revalidate: (tags) => options.consents.revalidateStorefront([...tags]),
+  });
 
   const campaigns = new NewsletterCampaignService({
     emFactory: options.emFactory,
@@ -333,6 +370,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         optIn,
         tokens,
         tracking,
+        consentCatalog,
         resolveChannelIdByCode: options.resolveChannelIdByCode,
         resolveDefaultChannelId: options.resolveDefaultChannelId,
         storefrontBaseUrl: options.storefrontBaseUrl,
@@ -355,6 +393,14 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         stats,
         providerAdmin,
         blocks,
+        consentDefinitions,
+        salesChannelOptions: async () =>
+          (await options.emFactory().find(SalesChannel, {}, { orderBy: { code: 'asc' } })).map((channel) => ({
+            id: channel.id,
+            code: channel.code,
+            name: channel.name,
+            active: channel.active,
+          })),
         resolveAuditContext: options.resolveAuditContext,
         requireAdmin: options.requireAdmin,
       });
