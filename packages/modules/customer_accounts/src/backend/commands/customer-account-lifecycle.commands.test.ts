@@ -486,11 +486,19 @@ describe('customer_account.update_profile / .email_verified', () => {
    * entries commit together. `customerAccountMemberCommandPort` publishes the
    * same Command the port above runs top-level.
    */
+  // The e-mail stamp never creates an account, so it never asks the
+  // personal-organization rule (#2146).
+  const NO_CREATE = {
+    personalMembership: () => {
+      throw new Error('test: the e-mail stamp does not create an account');
+    },
+  };
+
   it('publishes the same stamp as a child Command: its own entry, in the caller\'s one transaction', async () => {
     const h = harness();
     const account = seed(h.em);
     const first = new Date('2026-11-01T10:00:00Z');
-    const factory = createCustomerAccountMemberCommandPort();
+    const factory = createCustomerAccountMemberCommandPort(NO_CREATE);
     const parent = (verifiedAt: Date): Command<unknown> => ({
       action: 'organization.email_verified',
       objectType: 'organization',
@@ -522,7 +530,7 @@ describe('customer_account.update_profile / .email_verified', () => {
 
   it('refuses an unknown account inside the caller\'s Command, which then records nothing', async () => {
     const h = harness();
-    const factory = createCustomerAccountMemberCommandPort();
+    const factory = createCustomerAccountMemberCommandPort(NO_CREATE);
     const parent: Command<unknown> = {
       action: 'organization.email_verified',
       objectType: 'organization',
