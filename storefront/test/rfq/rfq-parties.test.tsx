@@ -85,7 +85,8 @@ describe('RfqParties', () => {
   });
 });
 
-describe('every quote price names its currency (FR-023)', () => {
+// The unit prices and the header are asserted on the rendered page in `rfq-detail-page.test.tsx`.
+describe('the comparison and the history name the currency and the contact change (FR-023)', () => {
   it('the comparison with the last revision seen names the currency of its prices', () => {
     const text = describeRfqDiff(
       { kind: 'line_agreed_unit_price', productId: 'p', productName: 'Bolt', before: 1.5, after: 1.25 },

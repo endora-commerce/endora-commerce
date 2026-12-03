@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderToString } from 'react-dom/server';
+import type { ReactElement } from 'react';
+import { unitPriceDisplayText } from '@endora-commerce/contracts';
+import type { RfqDetail } from '../../lib/api/rfq';
+import { tForLocale } from '../../lib/i18n/messages';
+import { format } from '../../lib/i18n/format';
+
+/**
+ * `specs/194-quote-request-parties/` checkpoint B — the buyer's quote page, rendered through the
+ * page component the router calls (the storefront harness is SSR-only):
+ *
+ * - D-9: a refused conversion's banner sits above the parties block, near the action that caused
+ *   it, and is announced (`role="alert"`);
+ * - CR-8 (FR-023): every unit price and the header name the quote's currency;
+ * - CR-8 (T049): *Place order* is wired to `convertQuoteToOrder` with this request's id, its own
+ *   convert call, the buyer's storefront addresses and the configured site address.
+ */
+
+const RFQ_ID = '11111111-2222-4333-8444-555555555555';
+const SESSION = 'session-cookie';
+const t = tForLocale('en-US');
+
+const detail: RfqDetail = {
+  id: RFQ_ID,
+  businessId: 'RFQ-0007',
+  organizationId: 'org-1',
+  customerAccountId: 'acc-1',
+  status: 'Approved',
+  awaitingCustomerRevisionAcceptance: false,
+  currentRevisionNumber: 1,
+  lastCustomerSeenRevisionNumber: 1,
+  headerNote: null,
+  cancellationReason: null,
+  items: [
+    {
+      id: 'l1',
+      productId: 'p1',
+      productName: 'Widget',
+      productSlug: 'widget',
+      variantId: null,
+      variantLabel: null,
+      quantity: 2,
+      desiredUnitPrice: 10.5,
+      agreedUnitPrice: 9.25,
+      lineNote: null,
+      lineCurrency: 'EUR',
+      discountPercent: null,
+    },
+  ],
+  events: [],
+  comparisonAgainstLastSeen: null,
+  submittedAt: '2026-10-01T10:00:00.000Z',
+  approvedAt: '2026-10-02T10:00:00.000Z',
+  canceledAt: null,
+  completedAt: null,
+  expiredAt: null,
+  expiresAt: null,
+  convertedOrderId: null,
+  taxRate: 0,
+  currency: 'EUR',
+  salesChannelName: null,
+  parties: {
+    branch: { organizationId: 'org-1', name: 'Branch North Ltd', taxId: null, address: null, deleted: false },
+    payer: null,
+    contact: { customerAccountId: 'acc-1', name: 'Anna Nowak', email: 'anna@example.test', organizationId: 'org-1', role: 'branch', status: 'active' },
+  },
+  createdAt: '2026-10-01T10:00:00.000Z',
+  updatedAt: '2026-10-02T10:00:00.000Z',
+  version: 3,
+};
+
+const captured = vi.hoisted(() => ({ actions: null as null | Record<string, unknown> }));
+const convertQuoteToOrder = vi.hoisted(() => vi.fn(async () => undefined as never));
+const convertRfqToOrder = vi.hoisted(() => vi.fn(async () => ({ cartId: 'c', checkoutUrl: '/checkout' })));
+const getSalesChannelAccess = vi.hoisted(() => vi.fn());
+
+vi.mock('../../lib/session', () => ({ getSessionCookie: async () => SESSION }));
+vi.mock('../../lib/server-context', () => ({
+  getServerContext: async () => ({ locale: 'en-US', ctx: { locale: 'en-US' } }),
+}));
+vi.mock('../../lib/actions/cart', () => ({
+  getCommerceAbilitiesAction: async () => ({ editCart: true, requestQuote: true }),
+}));
+vi.mock('../../lib/api/rfq', async () => {
+  const actual = await vi.importActual<typeof import('../../lib/api/rfq')>('../../lib/api/rfq');
+  return { ...actual, getRfqById: async () => detail, convertRfqToOrder };
+});
+vi.mock('../../lib/api/sales-channel', () => ({ getSalesChannelAccess }));
+vi.mock('../../lib/quote-requests/convert-action', () => ({ convertQuoteToOrder }));
+vi.mock('../../components/rfq/RfqDetailActions', () => ({
+  RfqDetailActions: (props: Record<string, unknown>): null => {
+    captured.actions = props;
+    return null;
+  },
+}));
+
+async function renderDetail(searchParams: { error?: string } = {}): Promise<string> {
+  const { default: Page } = await import('../../app/(account)/quote-requests/[id]/page');
+  const element = await Page({ params: Promise.resolve({ id: RFQ_ID }), searchParams: Promise.resolve(searchParams) });
+  return renderToString(element as ReactElement);
+}
+
+beforeEach(() => {
+  captured.actions = null;
+  convertQuoteToOrder.mockClear();
+  convertRfqToOrder.mockClear();
+  getSalesChannelAccess.mockReset();
+});
+
+describe('quote page — the refused conversion banner (checkpoint B D-9)', () => {
+  it('renders the banner above the parties block, as an alert', async () => {
+    const html = await renderDetail({ error: 'CHECKOUT_ADDRESS_REFUSED' });
+    const sentence = t('account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED');
+    const banner = html.indexOf(sentence.slice(0, 20));
+    const parties = html.indexOf('Branch North Ltd');
+    expect(banner).toBeGreaterThan(-1);
+    expect(parties).toBeGreaterThan(-1);
+    expect(banner).toBeLessThan(parties);
+    expect(html).toMatch(/<p[^>]*role="alert"[^>]*>[^<]*Your basket is ready/);
+  });
+
+  it('renders no alert when nothing was refused', async () => {
+    expect(await renderDetail()).not.toContain('role="alert"');
+  });
+});
+
+describe('quote page — the currency on every price (checkpoint B CR-8, FR-023)', () => {
+  it('names the currency in the header and beside each unit price', async () => {
+    const html = await renderDetail();
+    expect(html).toContain(format(t('account.quoteRequest.currency'), { currency: 'EUR' }));
+    expect(html).toContain(`${unitPriceDisplayText(10.5)} EUR`);
+    expect(html).toContain(`${unitPriceDisplayText(9.25)} EUR`);
+  });
+});
+
+describe('quote page — Place order wiring (checkpoint B CR-8, T049)', () => {
+  it('hands convertQuoteToOrder this request, its convert call and the buyer storefront addresses', async () => {
+    await renderDetail();
+    const convertAction = captured.actions?.['convertAction'] as ((form: FormData) => Promise<void>) | undefined;
+    expect(convertAction).toBeTypeOf('function');
+    const form = new FormData();
+    form.set('rfqId', RFQ_ID);
+    await convertAction!(form);
+    expect(convertQuoteToOrder).toHaveBeenCalledTimes(1);
+    const [rfqId, deps] = convertQuoteToOrder.mock.calls[0] as unknown as [
+      string,
+      {
+        convert: (id: string) => Promise<unknown>;
+        storefrontAddresses: () => Promise<unknown>;
+        ownAddresses: unknown[];
+        allowHttp: boolean;
+      },
+    ];
+    expect(rfqId).toBe(RFQ_ID);
+    expect(deps.ownAddresses).toEqual([process.env['NEXT_PUBLIC_SITE_URL']]);
+    expect(deps.allowHttp).toBe(process.env['NODE_ENV'] !== 'production');
+
+    await deps.convert(RFQ_ID);
+    expect(convertRfqToOrder).toHaveBeenCalledWith(SESSION, RFQ_ID);
+
+    getSalesChannelAccess.mockResolvedValueOnce({
+      permittedChannels: [{ storefrontUrl: 'https://pl.example.test' }, { storefrontUrl: null }],
+    });
+    expect(await deps.storefrontAddresses()).toEqual(['https://pl.example.test', null]);
+    expect(getSalesChannelAccess).toHaveBeenCalledWith(expect.objectContaining({ viewerSession: SESSION }));
+
+    getSalesChannelAccess.mockResolvedValueOnce(null);
+    expect(await deps.storefrontAddresses()).toBeNull();
+  });
+});

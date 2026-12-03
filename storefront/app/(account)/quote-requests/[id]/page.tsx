@@ -165,11 +165,10 @@ export default async function QuoteRequestDetailPage({
         {` · ${format(t('account.quoteRequest.currency'), { currency })}`}
       </p>
 
-      {/* `specs/194-quote-request-parties/` (FR-007) — who the quote is for, before what it holds. */}
-      <RfqParties parties={rfq.parties} locale={locale} />
-
+      {/* Checkpoint B D-9 — a refused action is said first, above the parties block, and announced. */}
       {errorText !== null ? (
         <p
+          role="alert"
           style={{
             background: 'var(--bad-50)',
             color: 'var(--bad-700)',
@@ -182,6 +181,9 @@ export default async function QuoteRequestDetailPage({
           {errorText}
         </p>
       ) : null}
+
+      {/* `specs/194-quote-request-parties/` (FR-007) — who the quote is for, before what it holds. */}
+      <RfqParties parties={rfq.parties} locale={locale} />
 
       {rfq.cancellationReason ? (
         <p
