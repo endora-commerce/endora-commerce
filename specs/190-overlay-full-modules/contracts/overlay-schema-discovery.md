@@ -72,7 +72,13 @@ closure over the composed graph (core ∪ packages ∪ overlays), source })`. Ev
 generated step at the head of the overlay's block, ledger rows under the overlay id, verifier,
 `module:schema-extensions`, orphan marking on uninstall — is unchanged. This repository's composer
 keeps refusing `schemaExtensions` from **workspace module packages** (first-party modules own tables
-or side tables) and accepts it from overlays (OR-3).
+or side tables) and accepts it from overlays (OR-3) — **only through the module's `backend.ts`**
+(#1946). The platform reads the `schemaExtensions` export of that entry and nothing else, so a
+`defineColumnExtension(…)` call or a `schemaExtensions` export in an overlay module's file is
+accepted iff `backend.ts` exports `schemaExtensions` and evaluates that file: the entry itself, or a
+file it reaches through runtime relative imports (`import type` is erased and does not count). Any
+other declaration is refused, naming `backend.ts` as the entry to export it from, because it would
+pass generation and declare nothing.
 
 ## §6 Tests
 

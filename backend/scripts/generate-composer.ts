@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
@@ -93,7 +93,10 @@ import {
   classifyFindings,
   remedyFor as tenantClassificationRemedy,
 } from '@endora-commerce/cli/rules/entity-tenant-classification.js';
-import { schemaExtensionDeclarationSites } from './lib/schema-extension-declarations.js';
+import {
+  runtimeRelativeSpecifiers,
+  schemaExtensionDeclarationSites,
+} from './lib/schema-extension-declarations.js';
 import { firstPartyBridges, firstPartyDerivedDowns } from './lib/first-party-bridges.js';
 import { declaresRegisterModule } from './lib/module-roots.js';
 import { BASELINE_THROUGH } from '@endora-commerce/platform/db';
@@ -1665,24 +1668,100 @@ function assertOverlayEntityFile(source: string, file: string): void {
  * it adds a column to a table it owns with a migration, or keeps its data on a
  * side table of its own. The application tree is refused on the same terms. An
  * **overlay module** is the exception since D-297 (OR-3): it declares them as an
- * installed package does, read and validated at runtime from the deployment root.
+ * installed package does, read and validated at runtime from the deployment root —
+ * and only through its `backend.ts`, which must export `schemaExtensions` and
+ * evaluate the file each declaration sits in (issue #1946).
  */
-/** A file under one overlay module's directory: `apps/<deployment>/modules/<id>/…`. */
-const OVERLAY_MODULE_FILE = /^apps\/[^/]+\/modules\/[^/]+\//;
+/** One overlay module's directory, `apps/<deployment>/modules/<id>`, off a file under it. */
+const OVERLAY_MODULE_DIR = /^(apps\/[^/]+\/modules\/[^/]+)\//;
+
+/** The application-tree file a relative specifier names, as the overlay build resolves it. */
+function resolveRelativeSource(
+  sources: SourceTree,
+  fromFile: string,
+  specifier: string,
+): string | null {
+  const target = posix.normalize(posix.join(posix.dirname(fromFile), specifier));
+  const stem = target.replace(/\.(?:[cm]?js|[cm]?ts)$/, '');
+  for (const candidate of [target, `${stem}.ts`, `${stem}/index.ts`]) {
+    if (sources.get(candidate)?.owner === null) return candidate;
+  }
+  return null;
+}
+
+/** Every application-tree file `entry` evaluates, itself included (issue #1946). */
+function filesReachedFrom(sources: SourceTree, entry: string): ReadonlySet<string> {
+  const reached = new Set<string>([entry]);
+  const queue = [entry];
+  for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    const text = sources.get(file)?.text ?? '';
+    for (const specifier of runtimeRelativeSpecifiers(text, file)) {
+      const target = resolveRelativeSource(sources, file, specifier);
+      if (target === null || reached.has(target)) continue;
+      reached.add(target);
+      queue.push(target);
+    }
+  }
+  return reached;
+}
+
+/**
+ * Why an overlay module's declaration would declare nothing, or `null` when the
+ * platform will read it (issue #1946). The platform takes `schemaExtensions` off
+ * the module's `backend` export (`overlay/overlay-schema.ts`) and nothing else, so
+ * a declaration counts only when the entry exports that name and evaluates the
+ * file the declaration sits in — the entry itself, or a file it imports at runtime.
+ */
+function overlayDeclarationGap(
+  sources: SourceTree,
+  moduleDir: string,
+  file: string,
+  reachCache: Map<string, ReadonlySet<string>>,
+): string | null {
+  const entry = `${moduleDir}/backend.ts`;
+  const entrySource = sources.get(entry);
+  if (entrySource === undefined || entrySource.owner !== null) {
+    return `the overlay module ${moduleDir} has no backend.ts, which is the only file the platform reads it from`;
+  }
+  const exportsName = schemaExtensionDeclarationSites(entrySource.text, entry).some(
+    (site) => site.kind === 'export',
+  );
+  if (!exportsName) return `${entry} exports no 'schemaExtensions'`;
+  let reached = reachCache.get(entry);
+  if (reached === undefined) {
+    reached = filesReachedFrom(sources, entry);
+    reachCache.set(entry, reached);
+  }
+  if (!reached.has(file)) return `${entry} does not reach this file through a runtime import`;
+  return null;
+}
 
 export function assertNoSchemaExtensionDeclarations(sources: SourceTree): void {
+  const reachCache = new Map<string, ReadonlySet<string>>();
   for (const [file, { text, owner }] of [...sources].sort(([a], [b]) => a.localeCompare(b))) {
-    // An overlay module declares extension columns as an installed package does
-    // (`specs/190-overlay-full-modules/` OR-3, contract §5): the platform reads and
-    // validates them at runtime, and nothing here emits them. Only under a module's
-    // own directory: the platform reads a module's `backend` export, so a declaration
-    // elsewhere under a deployment would pass here and declare nothing (FR-065).
-    if (owner === null && OVERLAY_MODULE_FILE.test(file)) continue;
     const sites = schemaExtensionDeclarationSites(text, file);
     if (sites.length === 0) continue;
     const site = sites[0]!;
     const what =
       site.kind === 'call' ? 'calls defineColumnExtension' : "exports 'schemaExtensions'";
+    // An overlay module declares extension columns as an installed package does
+    // (`specs/190-overlay-full-modules/` OR-3, contract §5): the platform reads and
+    // validates them at runtime, and nothing here emits them. Only through the
+    // module's backend entry: the platform reads that export and nothing else, so a
+    // declaration elsewhere under a deployment, or in a module file the entry never
+    // evaluates, would pass here and declare nothing (FR-065, issue #1946).
+    const moduleDir = owner === null ? OVERLAY_MODULE_DIR.exec(file)?.[1] : undefined;
+    if (moduleDir !== undefined) {
+      const gap = overlayDeclarationGap(sources, moduleDir, file, reachCache);
+      if (gap === null) continue;
+      const entry = `${moduleDir}/backend.ts`;
+      throw new Error(
+        `[composer] ${file}:${String(site.line)} ${what} in an overlay module, but ${gap}. ` +
+          `The platform reads an overlay module's extension columns only from its backend ` +
+          `entry's 'schemaExtensions' export, so this declaration would declare nothing. ` +
+          `Import the declaration into ${entry} and export it as 'schemaExtensions' from ${entry}.`,
+      );
+    }
     const where =
       owner !== null
         ? `the workspace module package ${owner.name} (module "${owner.moduleId}")`
