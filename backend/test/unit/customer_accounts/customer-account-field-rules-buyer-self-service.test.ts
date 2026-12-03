@@ -155,6 +155,8 @@ function harness(
 /** `organizations`' provisioning seam, answering an organisation and writing nothing here. */
 const provisioning: PersonalOrganizationProvisionApi = {
   provisionFor: async () => ({ id: ORG_ID, administratorRoleId: ROLE_ID }) as never,
+  // Issue #2146 — the personal-membership rule allows every write here.
+  assertMembershipAllowedWithin: async () => undefined,
 };
 
 const toRecord = (row: CustomerAccount): CustomerAccountRecord => toCustomerAccountRecord(row, false);
@@ -162,7 +164,8 @@ const toRecord = (row: CustomerAccount): CustomerAccountRecord => toCustomerAcco
 async function create(email: string, buyerSelfService?: true): Promise<Command<CustomerAccountRecord>> {
   const prepared = await prepareCustomerAccountCreate(
     { email, password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace', ...(buyerSelfService ? { buyerSelfService } : {}) },
-    { toRecord, hash: async () => 'hashed' },
+    // Issue #2146 — the personal-membership rule allows the create.
+    { toRecord, hash: async () => 'hashed', personalMembership: () => provisioning },
   );
   return prepared.command({ organizationId: ORG_ID, organizationRoleId: ROLE_ID });
 }

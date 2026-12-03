@@ -36,7 +36,7 @@ export interface RegisterSocialInput {
  * `PersonalOrganizationService.personalName` falls back to.
  */
 export function makeRegisterSocialCommand(
-  deps: { readonly personalOrganizations: PersonalOrganizationProvisionApi },
+  deps: { readonly personalOrganizations: Pick<PersonalOrganizationProvisionApi, 'provisionFor'> },
   input: RegisterSocialInput,
 ): Command<{ id: string; organizationId: string | null }> {
   return {
