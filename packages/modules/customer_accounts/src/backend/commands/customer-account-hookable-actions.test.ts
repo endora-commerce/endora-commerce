@@ -118,9 +118,8 @@ function harness(hooks: readonly HookRegistration[] = []) {
     twoFactorEnrolments: async (ids) => new Set(ids),
     roles: { findRole: async () => null, predefinedRoleId: async () => ROLE },
     isPersonal: async () => false,
-    personalOrganizations: {} as PersonalOrganizationProvisionApi,
     // Issue #2146 — the personal-membership rule allows every create here.
-    personalMembership: { assertMembershipAllowed: async () => undefined },
+    personalOrganizations: { assertMembershipAllowedWithin: async () => undefined } as unknown as PersonalOrganizationProvisionApi,
     sessions: { destroyAllForCustomer: async () => undefined },
     afterCommit: async (fn) => fn(),
     hash: async () => 'hashed',
@@ -186,7 +185,7 @@ describe('customer_account.create is hookable', () => {
   };
 
   it('supplies hookData and list-1 outboxData', async () => {
-    const prepared = await prepareCustomerAccountCreate(input, { toRecord, hash: async () => 'hashed' });
+    const prepared = await prepareCustomerAccountCreate(input, { toRecord, hash: async () => 'hashed', personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }) });
     const command = prepared.command({ organizationId: ORG, organizationRoleId: ROLE });
     const em = new FakeEm();
     const outcome = await command.run({ em } as never);
@@ -404,7 +403,7 @@ describe('none of the three is reversible (176 R-20; 193 hookable-writers.md §4
     const account = seedAccount(em);
     const prepared = await prepareCustomerAccountCreate(
       { email: S.emailNew, password: 'correct horse battery staple', firstName: S.firstName, lastName: S.lastName },
-      { toRecord, hash: async () => 'hashed' },
+      { toRecord, hash: async () => 'hashed', personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }) },
     );
     const commands: Array<Command<unknown>> = [
       prepared.command({ organizationId: ORG, organizationRoleId: ROLE }) as Command<unknown>,

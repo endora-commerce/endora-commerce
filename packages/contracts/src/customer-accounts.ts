@@ -473,8 +473,7 @@ export interface CustomerAccountMemberWritePort {
    * A personal `organizationId` takes only its own customer: binding any other
    * account into it is refused `422 ORGANIZATION_PERSONAL`, token
    * `assign_member`, with `details.organizationId` and `organizationName`,
-   * before anything is written (issue #2146, `PersonalOrganizationPort
-   * .assertMembershipAllowed`).
+   * before anything is written, on the write's own transaction (issue #2146).
    *
    * Its replacement provisions and binds in one recorded Command
    * (`specs/191-membership-join-requests/` `contracts/membership-port.md` §5).
@@ -908,7 +907,15 @@ export interface PreparedCustomerAccountCreate {
    * reads it here. Every Command this preparation builds writes this id.
    */
   readonly customerAccountId: string;
-  /** The `customer_account.create` Command for that Organization and role. */
+  /**
+   * The `customer_account.create` Command for that Organization and role. Run
+   * top-level or as a child, it refuses
+   * `422 ORGANIZATION_PERSONAL`, token `assign_member`, with `details.organizationId` and
+   * `organizationName`, when `organizationId` is a personal Organization that is not the
+   * account's own — it belongs to the customer it was created for (issues #1407, #2146).
+   * Asked first in the Command's run, on its own transaction: nothing is
+   * written, and as a child the whole parent rolls back.
+   */
   command(target: { organizationId: string; organizationRoleId: string }): CustomerAccountCreateCommand;
 }
 
@@ -925,7 +932,13 @@ export interface PreparedCustomerAccountCreate {
  * hash's cost is deliberate and must never run while a transaction holds the
  * caller's rows — and the Command it later builds only writes. The Command
  * refuses `409 EMAIL_ALREADY_REGISTERED` from its pre-check and from the unique
- * index, inside its run.
+ * index, inside its run, and (issue #2146) refuses `422 ORGANIZATION_PERSONAL`,
+ * token `assign_member`, with `details.organizationId` and `organizationName`,
+ * when the target is a personal Organization that is not the account's own — it
+ * belongs to the customer it was created for (#1407). The rule is read on the
+ * Command's own transaction, so an Organization the caller wrote earlier in it
+ * is seen: a join request's personal Organization, provisioned for the
+ * prepared id, takes that account and no other.
  *
  * {@link CustomerAccountCommandPort.create} runs this same Command,
  * top-level, so the creation has one implementation (FR-004).
@@ -1215,8 +1228,8 @@ export interface CustomerAccountCommandPort {
    * token `assign_member`, with `details.organizationId` and
    * `organizationName`, when `organizationId` is a personal Organization —
    * it belongs to the customer it was created for, and a new account is never
-   * that customer (issue #2146, `PersonalOrganizationPort
-   * .assertMembershipAllowed`). Refused before anything is written.
+   * that customer (issue #2146). Refused inside the Command, before anything is
+   * written.
    */
   create(input: CustomerAccountCreateInput, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
   /**

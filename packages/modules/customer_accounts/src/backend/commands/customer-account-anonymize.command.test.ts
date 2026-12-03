@@ -89,8 +89,7 @@ function harness(options: { failCommit?: boolean } = {}) {
     twoFactorEnrolments: async () => new Set<string>(),
     roles: { findRole: unwired, predefinedRoleId: unwired },
     isPersonal: unwired,
-    personalOrganizations: { provisionFor: unwired },
-    personalMembership: { assertMembershipAllowed: unwired },
+    personalOrganizations: { provisionFor: unwired, assertMembershipAllowedWithin: unwired },
     sessions: { destroyAllForCustomer: unwired },
     afterCommit: unwired,
     announceAnonymized: async (payload: CustomerAccountAnonymizedEventV1) => {

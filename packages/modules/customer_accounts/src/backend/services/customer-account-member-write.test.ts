@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ERROR_CODES, type PersonalOrganizationPort } from '@endora-commerce/contracts';
+import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountMemberWriteService } from './customer-account-ports.js';
 
@@ -11,7 +12,9 @@ import { CustomerAccountMemberWriteService } from './customer-account-ports.js';
  * rule of a personal Organization (#1407) has to be asked here: an overlay or
  * an integration calling the port must not bind an account into someone else's
  * personal Organization. The rule is `organizations`'
- * (`PersonalOrganizationPort.assertMembershipAllowed`); this module only asks.
+ * (`PersonalOrganizationProvisionApi.assertMembershipAllowedWithin`); this module
+ * only asks — on the transaction the write runs in, so the check and the write
+ * see the same rows and the rule's lock is held until the write commits.
  * Over an in-memory account; the rule itself is
  * `backend/test/integration/personal_organizations/personal-organization-service.test.ts`.
  */
@@ -35,14 +38,29 @@ function world(options: { refuse?: boolean } = {}) {
   let flushed = 0;
   const audited: string[] = [];
   const asked: Array<[string, string]> = [];
-  const em = {
+  const within: unknown[] = [];
+  let transactions = 0;
+  const tx = {
     findOne: async () => account,
     flush: async () => {
       flushed += 1;
     },
   };
-  const personalMembership: Pick<PersonalOrganizationPort, 'assertMembershipAllowed'> = {
-    assertMembershipAllowed: async (organizationId, customerAccountId) => {
+  const em = {
+    findOne: async () => {
+      throw new Error('test: the write reads on its transaction only');
+    },
+    flush: async () => {
+      throw new Error('test: the write flushes on its transaction only');
+    },
+    transactional: async <T>(fn: (inner: typeof tx) => Promise<T>): Promise<T> => {
+      transactions += 1;
+      return fn(tx);
+    },
+  };
+  const personalMembership: Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'> = {
+    assertMembershipAllowedWithin: async (onEm, organizationId, customerAccountId) => {
+      within.push(onEm);
       asked.push([organizationId, customerAccountId]);
       if (options.refuse) {
         throw new HttpError(422, ERROR_CODES.ORGANIZATION_PERSONAL, 'refused', {
@@ -69,7 +87,7 @@ function world(options: { refuse?: boolean } = {}) {
     personalMembership,
     audit as never,
   );
-  return { account, service, asked, audited, flushed: () => flushed };
+  return { account, service, asked, audited, within, tx, flushed: () => flushed, transactions: () => transactions };
 }
 
 const run = <T>(fn: () => Promise<T>) => withSystemScope('test: attachToOrganization', fn);
@@ -95,6 +113,13 @@ describe('CustomerAccountMemberWritePort.attachToOrganization — a personal Org
     expect(w.flushed()).toBe(1);
     expect(w.audited).toEqual(['customer_account.attach_organization']);
     expect(record).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_ROLE });
+  });
+
+  it('asks on the transaction the write runs in, not on a connection of its own', async () => {
+    const w = world();
+    await run(() => w.service.attachToOrganization(ACCOUNT, TARGET, TARGET_ROLE));
+    expect(w.transactions()).toBe(1);
+    expect(w.within).toEqual([w.tx]);
   });
 
   it('does not ask for an account already in the target, and answers 404 for an unknown account first', async () => {

@@ -112,10 +112,7 @@ once it is committed.
 
 - `customerAccountCommandPort.create(input, options?)` creates the account in a
   transaction of its own — the operator's member direct-create uses it (see
-  *Server-side writes* below). A personal Organization belongs to the customer
-  it was created for, so `create` into one is refused with
-  `422 ORGANIZATION_PERSONAL`, token `assign_member`, before anything is
-  written;
+  *Server-side writes* below);
 - `customerAccountMemberCommandPort.prepareCreate(input)` hashes the password
   and returns a builder; `.command({ organizationId, organizationRoleId })`
   is the Command, which a caller runs as a **child** of its own Command through
@@ -123,6 +120,13 @@ once it is committed.
   `organizations`' self-registration uses it. Prepare it before your own
   Command runs: the hash is slow by design and must not run inside a
   transaction.
+
+Either way, a personal Organization belongs to the customer it was created
+for. The Command refuses an account in another customer's personal
+Organization with `422 ORGANIZATION_PERSONAL`, token `assign_member`, before
+it writes anything; run as a child, it rolls the parent back. The rule is read
+on the Command's own transaction, so a personal Organization your Command
+provisioned for the prepared account's id takes that account and no other.
 
 Both refuse an address already registered with **409
 `EMAIL_ALREADY_REGISTERED`**, from the pre-check and from the unique index.
@@ -385,7 +389,7 @@ next request resolves the new Organization. Their basket in the old Organization
 `membershipPort.changeOrganization`. `CustomerAccountLifecycleWritePort.detachToPersonalOrganization`
 and `CustomerAccountMemberWritePort.attachToOrganization` are replaced by
 `membershipPort.detachToPersonal`. `setOrganization` and `detachToPersonalOrganization` already
-delegate to the Command. `attachToOrganization` still writes directly, and like the Command it
+delegate to the Command. `attachToOrganization` still writes directly, in a transaction of its own, and like the Command it
 refuses binding an account into a personal Organization that is not its own with
 `422 ORGANIZATION_PERSONAL`, token `assign_member`, before anything is written.
 `CustomerAccountOrganizationMoveInput.actorAdminUserId` is ignored: the actor is the ambient one.

@@ -3,7 +3,9 @@ import type { Command } from '@endora-commerce/platform/commands';
 
 /**
  * The one co-transactional seam this module publishes (D-178, under D-78
- * point 2).
+ * point 2): the personal-organisation provisioning a caller's write needs, and
+ * (issue #2146) the single-owner rule of a personal organisation asked on the
+ * caller's own transaction.
  *
  * It is declared here rather than in `@endora-commerce/contracts` for the same
  * reason `credit_limits`' `CreditLimitPort` and `promotions`'
@@ -78,6 +80,22 @@ export interface PersonalOrganizationProvisionApi {
     context: PersonalOrganizationProvisionContext,
     input: PersonalOrganizationProvisionInput,
   ): Promise<PersonalOrganizationProvisioned>;
+
+  /**
+   * Issue #2146 — `PersonalOrganizationPort.assertMembershipAllowed` (#1407)
+   * on the caller's `EntityManager`: may `customerAccountId` become a member of
+   * `organizationId`? A personal organisation belongs to the customer it was
+   * created for, so any other account is refused `422 ORGANIZATION_PERSONAL`,
+   * token `assign_member`, with `details.organizationId` and
+   * `organizationName`. A company organisation and an unknown id resolve.
+   *
+   * Read on `em`, so an organisation written earlier in the caller's
+   * transaction is seen. A legacy personal organisation with no recorded owner
+   * is refused while another active member stands in it; inside a transaction
+   * its row is locked (`for update`) before the members are counted, so two
+   * writes into it at once cannot both find it empty. Writes nothing.
+   */
+  assertMembershipAllowedWithin(em: EntityManager, organizationId: string, customerAccountId: string): Promise<void>;
 }
 
 /**

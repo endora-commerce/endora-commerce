@@ -127,9 +127,9 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
       predefinedRoleId: async (_org, kind) => (kind === 'administrator' ? ADMINISTRATOR : MEMBER),
     },
     isPersonal: async () => options.personal === true,
-    // Issue #2146 — `create` is not run here; the personal-membership rule allows.
-    personalMembership: { assertMembershipAllowed: async () => undefined },
     personalOrganizations: {
+      // Issue #2146 — `create` is not run here; the personal-membership rule allows.
+      assertMembershipAllowedWithin: async () => undefined,
       // D-300.31 — the provisioning runs as the caller's child Command, through its `run`.
       provisionFor: async ({ em: tem, run }, input) => {
         const ran = await run({

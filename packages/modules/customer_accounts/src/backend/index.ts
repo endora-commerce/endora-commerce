@@ -301,9 +301,6 @@ export function registerModule(ctx: ModuleContext): void {
           // D-178 — `lazyPort` rather than a captured value: the gate stays
           // live inside this singleton and the seam is resolved per call.
           personalOrganizations: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
-          // Issue #2146 — `organizations`' single-owner rule of a personal
-          // Organization, asked by `create` for every caller.
-          personalMembership: lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
           sessions: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
           // `specs/170-forms-module/` research R-17 — the anonymisation is
@@ -336,8 +333,8 @@ export function registerModule(ctx: ModuleContext): void {
           new CustomerAccountMemberWriteService(
             emFactory,
             twoFactorEnrolments,
-            // Issue #2146 — asked before the direct write, for every caller.
-            lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
+            // Issue #2146 — asked on the direct write's own transaction, for every caller.
+            lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
             auditLogService,
           ),
       )
@@ -498,7 +495,15 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<CustomerAccountMemberCommandPort>(
     'customerAccountMemberCommandPort',
-    ctx.asFunction(() => createCustomerAccountMemberCommandPort()).singleton(),
+    ctx
+      .asFunction(() =>
+        createCustomerAccountMemberCommandPort({
+          // Issue #2146 — the single-owner rule of a personal Organization,
+          // asked inside `customer_account.create` on its own transaction.
+          personalMembership: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
+        }),
+      )
+      .singleton(),
   );
 
   /**
