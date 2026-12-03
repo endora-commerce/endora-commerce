@@ -6,7 +6,7 @@ import { NewsletterConsentGuard } from './NewsletterConsentGuard';
 import { NewsletterConsentList } from './NewsletterConsentList';
 
 /**
- * The registration form's newsletter consents (feature 048; `specs/194-newsletter-consents/` US6,
+ * The registration form's newsletter consents (feature 048; `specs/196-newsletter-consents/` US6,
  * FR-019): one checkbox per consent definition that applies to the request's channel, with its text
  * in the page language, read from the newsletter (`getNewsletterConsents`) — no longer the
  * `newsletter_consent` CMS block, so the CMS being off changes nothing here.

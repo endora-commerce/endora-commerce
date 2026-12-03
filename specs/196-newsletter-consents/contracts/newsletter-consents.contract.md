@@ -77,7 +77,7 @@ export const publicNewsletterConsentsResponseSchema = z.object({
 Storefront cache tag, in `packages/contracts/src/storefront-cache-tags.ts`:
 
 ```ts
-/** Feature 194 — the public consent-definitions read; dropped after every definition write. */
+/** Feature 196 — the public consent-definitions read; dropped after every definition write. */
 export const NEWSLETTER_STOREFRONT_CACHE_TAGS = { consents: 'newsletter:consents' } as const;
 ```
 
@@ -91,9 +91,9 @@ export const newsletterSubscribeRequestSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
   source: z.string().max(64).optional(),
-  /** Feature 194 — the codes the person ticked. Text is never read (FR-009). */
+  /** Feature 196 — the codes the person ticked. Text is never read (FR-009). */
   consents: newsletterConsentCodesInputSchema.optional(),
-  /** Feature 194 — the language of the page the consents were shown in. */
+  /** Feature 196 — the language of the page the consents were shown in. */
   language: newsletterConsentLanguageSchema.optional(),
 });
 
@@ -237,7 +237,7 @@ export type SubscriberConsentRecord = z.infer<typeof subscriberConsentRecordSche
 
 export const subscriberDetailSchema = subscriberSummarySchema.extend({
   // …existing members unchanged…
-  /** Feature 194 — newest first (US4-1). */
+  /** Feature 196 — newest first (US4-1). */
   consents: z.array(subscriberConsentRecordSchema),
   /**
    * True when `consentAt` is set and no record exists — consent recorded before itemised consents

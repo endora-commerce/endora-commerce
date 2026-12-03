@@ -111,9 +111,27 @@ export const organizationMergePreviewFieldSchema = z.object({
 });
 export type OrganizationMergePreviewField = z.infer<typeof organizationMergePreviewFieldSchema>;
 
-/** The record-merge preview, its offered fields carrying `writable`. */
+/**
+ * The order-confirmation e-mails of an Organization merge preview (issue
+ * #2169). They are never an offered field: the start always writes the union
+ * of both lists. Sent only when that union changes the survivor's list, and
+ * only by the admin preview route, saying whether the administrator who asked
+ * may change the recipients — `false` when the field set's effective
+ * `writePermission` on `orderConfirmationEmails` is one they lack, so the start
+ * would refuse `403 FIELD_WRITE_FORBIDDEN`; `permission` names it then. Absent:
+ * the union leaves the survivor's list as it was, or nothing judged it. Never
+ * the control: the start asks again.
+ */
+export const organizationMergePreviewEmailUnionSchema = z.object({
+  writable: z.boolean(),
+  permission: z.string().optional(),
+});
+export type OrganizationMergePreviewEmailUnion = z.infer<typeof organizationMergePreviewEmailUnionSchema>;
+
+/** The record-merge preview, its offered fields carrying `writable`, and the e-mail union's own (#2169). */
 export const organizationMergePreviewSchema = recordMergePreviewSchema.extend({
   fields: z.array(organizationMergePreviewFieldSchema),
+  orderConfirmationEmails: organizationMergePreviewEmailUnionSchema.optional(),
 });
 
 export const organizationMergePreviewResponseSchema = z.object({ data: organizationMergePreviewSchema });

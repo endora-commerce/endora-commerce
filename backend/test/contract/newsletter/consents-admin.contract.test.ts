@@ -16,7 +16,7 @@ import { AdminRole, AdminUser } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 
 /**
- * `specs/194-newsletter-consents/` T018 — the admin consent-definition routes
+ * `specs/196-newsletter-consents/` T018 — the admin consent-definition routes
  * (`contracts/newsletter-consents.contract.md` §5), through the real server and
  * its permission gates: `newsletter:read` for the reads, `newsletter:write` for
  * every write.
@@ -141,7 +141,7 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
       (await h.app.inject({ method: 'GET', url: '/api/v1/admin/newsletter/sales-channels', cookies: RESTRICTED })).statusCode,
     ).toBe(403);
 
-    const payload = { code: `s194_reader_${stamp}`, type: 'privacy', texts: { [defaultLanguage]: text('x') } };
+    const payload = { code: `s196_reader_${stamp}`, type: 'privacy', texts: { [defaultLanguage]: text('x') } };
     expect((await h.app.inject({ method: 'POST', url: BASE, cookies: READER, payload })).statusCode).toBe(403);
     const anyId = randomUUID();
     expect(
@@ -162,7 +162,7 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
   });
 
   it('creates a definition with its untranslated languages, reviewed and appended', async () => {
-    const created = await create(`s194_create_${stamp}`, { required: true });
+    const created = await create(`s196_create_${stamp}`, { required: true });
     expect(created).toMatchObject({ type: 'privacy', required: true, active: true, reviewed: true, granted: false, version: 1 });
     expect(created.untranslatedLanguages).toEqual(languages.filter((language) => language !== defaultLanguage));
 
@@ -172,7 +172,7 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
   });
 
   it('refuses a taken code 409, an unknown language and an unknown channel 422', async () => {
-    const code = `s194_taken_${stamp}`;
+    const code = `s196_taken_${stamp}`;
     await create(code);
     const again = await h.app.inject({
       method: 'POST',
@@ -187,7 +187,7 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
       method: 'POST',
       url: BASE,
       cookies: ADMIN,
-      payload: { code: `s194_lang_${stamp}`, type: 'privacy', texts: { [defaultLanguage]: text('x'), 'xx-S194': text('y') } },
+      payload: { code: `s196_lang_${stamp}`, type: 'privacy', texts: { [defaultLanguage]: text('x'), 'xx-S196': text('y') } },
     });
     expect(language.statusCode).toBe(422);
     expect(language.json().error).toMatchObject({ code: 'VALIDATION_FAILED' });
@@ -196,7 +196,7 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
       method: 'POST',
       url: BASE,
       cookies: ADMIN,
-      payload: { code: `s194_chan_${stamp}`, type: 'privacy', texts: { [defaultLanguage]: text('x') }, salesChannelIds: [randomUUID()] },
+      payload: { code: `s196_chan_${stamp}`, type: 'privacy', texts: { [defaultLanguage]: text('x') }, salesChannelIds: [randomUUID()] },
     });
     expect(channel.statusCode).toBe(422);
     expect(channel.json().error).toMatchObject({ code: 'VALIDATION_FAILED' });
@@ -205,17 +205,17 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
       method: 'POST',
       url: BASE,
       cookies: ADMIN,
-      payload: { code: `s194_missing_${stamp}`, type: 'privacy', texts: { 'xx-S194': text('y') } },
+      payload: { code: `s196_missing_${stamp}`, type: 'privacy', texts: { 'xx-S196': text('y') } },
     });
     expect([422]).toContain(missing.statusCode);
   });
 
   it('updates flags and channels, refuses a code in the body and a stale version', async () => {
-    const created = await create(`s194_update_${stamp}`);
+    const created = await create(`s196_update_${stamp}`);
     const em = h.em();
     const channel = em.create(SalesChannel, {
-      code: `s194-adm-${stamp}`.slice(0, 32),
-      name: { en: 'S194' },
+      code: `s196-adm-${stamp}`.slice(0, 32),
+      name: { en: 'S196' },
       defaultLanguage: 'en',
       defaultCurrency: 'EUR',
       languages: ['en'],
@@ -282,7 +282,7 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
   });
 
   it('moves a definition and answers the reordered list', async () => {
-    const created = await create(`s194_move_${stamp}`);
+    const created = await create(`s196_move_${stamp}`);
     const moved = await h.app.inject({
       method: 'POST',
       url: `${BASE}/${created.id}/move`,
@@ -296,12 +296,12 @@ describe('newsletter consent definitions — admin routes (T018)', () => {
   });
 
   it('deletes a never-granted definition and refuses a granted one 409', async () => {
-    const plain = await create(`s194_delete_${stamp}`);
+    const plain = await create(`s196_delete_${stamp}`);
     const deleted = await h.app.inject({ method: 'DELETE', url: `${BASE}/${plain.id}`, cookies: ADMIN });
     expect(deleted.statusCode).toBe(204);
     expect((await h.app.inject({ method: 'GET', url: `${BASE}/${plain.id}`, cookies: ADMIN })).statusCode).toBe(404);
 
-    const code = `s194_granted_${stamp}`;
+    const code = `s196_granted_${stamp}`;
     const granted = await create(code);
     await h.em().execute(`update newsletter_consent_definitions set first_granted_at = now() where id = ?`, [granted.id]);
     const refused = await h.app.inject({ method: 'DELETE', url: `${BASE}/${granted.id}`, cookies: ADMIN });

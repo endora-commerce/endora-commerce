@@ -27,7 +27,7 @@ export class NewsletterSelfService {
   }
 
   /**
-   * Feature 194 — the signed-in customer's subscribe is held to the required
+   * Feature 196 — the signed-in customer's subscribe is held to the required
    * consents of `channelId`, the request's resolved channel (FR-008), and its
    * records carry source `account`. The subscriber itself keeps no origin
    * channel, as before.

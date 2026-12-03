@@ -51,7 +51,7 @@ export const content = defineMessages({
     'content.newsletter.subscribed.active': 'You are subscribed. Thank you!',
     'content.newsletter.subscribed.error': 'We could not complete your subscription. Please try again.',
     'content.newsletter.subscribed.pending': 'Almost there — please check your inbox and confirm your subscription.',
-    /** Feature 194: a sign-up refused because a required consent was not ticked. */
+    /** Feature 196: a sign-up refused because a required consent was not ticked. */
     'content.newsletter.subscribed.consent': 'Please accept the required consents to subscribe.',
     'content.newsletter.unsubscribe.heading': 'Unsubscribe',
     'content.newsletter.unsubscribe.intro':
@@ -64,6 +64,8 @@ export const content = defineMessages({
     'content.newsletter.signup.emailLabel': 'Email',
     'content.newsletter.signup.emailPlaceholder': 'you@example.com',
     'content.newsletter.signup.submit': 'Subscribe',
+    'content.newsletter.signup.consentMissing': 'Please accept this consent to subscribe.',
+    'content.newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
   },
   'pl-PL': {
     'content.notFound.title': 'Nie znaleziono',
@@ -111,5 +113,7 @@ export const content = defineMessages({
     'content.newsletter.signup.emailLabel': 'Adres e-mail',
     'content.newsletter.signup.emailPlaceholder': 'adres@firma.pl',
     'content.newsletter.signup.submit': 'Zapisz się',
+    'content.newsletter.signup.consentMissing': 'Zaznacz tę zgodę, aby się zapisać.',
+    'content.newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
   },
 });

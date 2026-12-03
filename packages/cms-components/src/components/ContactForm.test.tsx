@@ -36,7 +36,7 @@ interface RenderOptions {
   text?: CmsContactFormText;
   sectionAnchor?: string | null;
   localizePath?: (path: string) => string;
-  /** The block data a server resolved for the page (feature 194: the newsletter's consents). */
+  /** The block data a server resolved for the page (feature 196: the newsletter's consents). */
   blockData?: BlockData;
 }
 
@@ -243,6 +243,27 @@ describe('cms.ContactForm — server render (T107)', () => {
     expect(dom({ messages: { error: 'Check the form.' } }, { location: invalid }).querySelector('[role="status"]')!.textContent).toBe('Check the form.');
   });
 
+  // Feature 196 — a sent message whose newsletter signup was refused for a missing required consent.
+  it('says the visitor was not subscribed when the URL carries the newsletter notice, beside the success', () => {
+    const refused = { path: '/contact', query: { contact: 'sent', newsletter: 'consent', form: 'contact-1' } };
+    const host = dom({ messages: { success: 'Thanks.' } }, { location: refused });
+    const status = host.querySelector('[role="status"]')!;
+    expect(status.textContent).toContain('Thanks.');
+    expect(host.querySelector('.cmsc-pb-contact-form__notice')!.textContent).toBe(
+      'You have not been subscribed to the newsletter: tick every required newsletter consent to subscribe.',
+    );
+    const polish = dom({}, { location: refused, text: { newsletterConsentMissing: 'Nie zapisano do newslettera.' } });
+    expect(polish.querySelector('.cmsc-pb-contact-form__notice')!.textContent).toBe('Nie zapisano do newslettera.');
+    // Not about this block, or not a sent message: no notice.
+    expect(dom({}, { location: { ...refused, query: { ...refused.query, form: 'another' } } }).querySelector('.cmsc-pb-contact-form__notice')).toBeNull();
+    expect(dom({}, { location: { path: '/contact', query: { contact: 'sent', form: 'contact-1' } } }).querySelector('.cmsc-pb-contact-form__notice')).toBeNull();
+  });
+
+  it('drops an earlier newsletter notice from the returnTo it posts', () => {
+    const host = dom({}, { location: { path: '/contact', query: { ref: 'mail', contact: 'sent', newsletter: 'consent', form: 'contact-1' } } });
+    expect(hidden(host, 'returnTo')).toEqual(['/contact?ref=mail']);
+  });
+
   it("uses the page language's words when the block sets none, and English without them", () => {
     const text: CmsContactFormText = {
       label: 'Formularz kontaktowy',
@@ -361,12 +382,12 @@ describe('cms.ContactForm — editor fields (T110)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T061, OQ-1 (owner ruling 2026-12-02, the recommended option):
+ * `specs/196-newsletter-consents/` T061, OQ-1 (owner ruling 2026-12-02, the recommended option):
  * while the newsletter is on, the contact form's newsletter opt-in shows the newsletter's consent
  * definitions — the `newsletter-consents` block data — instead of its own marketing label, and posts
  * their codes. With the newsletter off (no entry for the request) it keeps its own label.
  */
-describe('cms.ContactForm — the newsletter opt-in shows the newsletter’s consents (feature 194, T061)', () => {
+describe('cms.ContactForm — the newsletter opt-in shows the newsletter’s consents (feature 196, T061)', () => {
   const consent = (code: string, required: boolean, words: string): PublicNewsletterConsent => ({
     code,
     type: 'marketing',

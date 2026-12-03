@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 
 /**
- * The `newsletter.maintenance` clock (`specs/194-newsletter-consents/`
+ * The `newsletter.maintenance` clock (`specs/196-newsletter-consents/`
  * research R-10, Constitution X) — the `forms-maintenance` shape.
  *
  * **BullMQ is the clock and nothing more.** One module-wide Job Scheduler fires

@@ -425,7 +425,7 @@ describe('the form kind (T048)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T039, research R-11 — the `newsletter-consents` kind: the public
+ * `specs/196-newsletter-consents/` T039, research R-11 — the `newsletter-consents` kind: the public
  * consent definitions of the page's channel, in the page language, read once per page for every
  * `newsletter.Signup` and every `cms.ContactForm` whose newsletter opt-in is on (OQ-1).
  */

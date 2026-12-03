@@ -51,11 +51,11 @@ export async function getNewsletterStatus(channelCode: string): Promise<Newslett
   }
 }
 
-/** The public read of the consent definitions (`specs/194-newsletter-consents/` FR-004). */
+/** The public read of the consent definitions (`specs/196-newsletter-consents/` FR-004). */
 export const NEWSLETTER_CONSENTS_API_PATH = '/api/v1/newsletter/consents';
 
 /**
- * Feature 194 (`specs/194-newsletter-consents/` contracts/storefront-and-block.md §4) — the consent
+ * Feature 196 (`specs/196-newsletter-consents/` contracts/storefront-and-block.md §4) — the consent
  * definitions that apply to the request's channel, with their text in the page language (the
  * platform default where a language has none), ordered by position.
  *
@@ -82,7 +82,7 @@ export async function getNewsletterConsents(ctx: RequestContext): Promise<Public
 }
 
 /**
- * Feature 194 (FR-008, FR-017): the backend refused a subscription because required consents were
+ * Feature 196 (FR-008, FR-017): the backend refused a subscription because required consents were
  * not given — `422 NEWSLETTER_CONSENT_REQUIRED`, with the missing codes in definition order.
  */
 export class NewsletterConsentRequiredError extends Error {
@@ -109,9 +109,9 @@ export async function subscribeNewsletter(input: {
   /** Feature 169 (FR-026): the sign-up's subscriber attributes; the newsletter keeps the type-correct ones. */
   customFields?: Record<string, string | number | boolean>;
   source?: string;
-  /** Feature 194 (FR-007): the codes of the consents the person ticked. */
+  /** Feature 196 (FR-007): the codes of the consents the person ticked. */
   consents?: string[];
-  /** Feature 194: the language of the page the consents were shown in. */
+  /** Feature 196: the language of the page the consents were shown in. */
   language?: string;
 }): Promise<NewsletterSubscribeResponse> {
   try {
@@ -139,7 +139,7 @@ export async function getSelfNewsletter(sessionCookie: string): Promise<SelfNews
 }
 
 /**
- * Feature 194 (FR-019): the signed-in customer's subscription, with the codes they ticked and the
+ * Feature 196 (FR-019): the signed-in customer's subscription, with the codes they ticked and the
  * page language, on the request's channel (`ctx`). A refusal for missing required consents is a
  * {@link NewsletterConsentRequiredError}.
  */

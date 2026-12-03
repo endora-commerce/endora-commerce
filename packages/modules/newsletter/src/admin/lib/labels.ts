@@ -57,14 +57,14 @@ export const customFieldTypeLabels = defineEnumLabels<CustomFieldType>({
   date: 'fieldType.date',
 });
 
-/** Feature 194 — a consent's type, in the order the editor offers them. */
+/** Feature 196 — a consent's type, in the order the editor offers them. */
 export const consentTypeLabels = defineEnumLabels<NewsletterConsentType>({
   marketing: 'consentType.marketing',
   privacy: 'consentType.privacy',
   terms: 'consentType.terms',
 });
 
-/** Feature 194 — where a consent was given. */
+/** Feature 196 — where a consent was given. */
 export const consentSourceLabels = defineEnumLabels<NewsletterConsentSource>({
   'cms-block': 'consentSource.cms-block',
   storefront: 'consentSource.storefront',

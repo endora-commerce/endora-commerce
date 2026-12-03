@@ -80,7 +80,7 @@ const SUBJECTS: readonly Subject[] = [
       // screens (Principle XVI).
       'open-newsletter-blocks',
       'open-newsletter-campaigns',
-      // Feature 194 — the Consents screen (FR-025).
+      // Feature 196 — the Consents screen (FR-025).
       'open-newsletter-consents',
       'open-newsletter-provider',
       'open-newsletter-tags',
@@ -222,7 +222,7 @@ describe('batch 11 contributes no palette action while off (Constitution XVII it
     // silently give both routes the same `kind`.
     expect((newsletterAdmin.routes ?? []).map((route) => route.path)).toEqual([
       '/newsletter/subscribers',
-      // Feature 194 — one subscriber and its consent evidence.
+      // Feature 196 — one subscriber and its consent evidence.
       '/newsletter/subscribers/:id',
       '/newsletter/campaigns',
       '/newsletter/campaigns/new',
@@ -234,7 +234,7 @@ describe('batch 11 contributes no palette action while off (Constitution XVII it
       '/newsletter/tags',
       '/newsletter/blocks',
       '/newsletter/provider',
-      // Feature 194 — the consent definitions.
+      // Feature 196 — the consent definitions.
       '/newsletter/consents',
       '/newsletter/consents/new',
       '/newsletter/consents/:id',

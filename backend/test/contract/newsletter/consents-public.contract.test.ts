@@ -15,7 +15,7 @@ import {
 import { withModuleOff } from '../../helpers/off-state.js';
 
 /**
- * `specs/194-newsletter-consents/` T019 — `GET /api/v1/newsletter/consents`
+ * `specs/196-newsletter-consents/` T019 — `GET /api/v1/newsletter/consents`
  * (`contracts/newsletter-consents.contract.md` §2): exactly the FR-004 members,
  * position order, the platform default language when the requested one has no
  * text, inactive definitions hidden, channel narrowing by `x-sales-channel`,
@@ -33,12 +33,12 @@ function text(words: string): InlineRichText {
 describe('newsletter consents — public read (T019)', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
-  const otherChannelCode = `s194-pub-${stamp}`.slice(0, 32);
+  const otherChannelCode = `s196-pub-${stamp}`.slice(0, 32);
   let defaultLanguage: string;
   const codes = {
-    bound: `s194_pub_bound_${stamp}`,
-    inactive: `s194_pub_inactive_${stamp}`,
-    english: `s194_pub_english_${stamp}`,
+    bound: `s196_pub_bound_${stamp}`,
+    inactive: `s196_pub_inactive_${stamp}`,
+    english: `s196_pub_english_${stamp}`,
   };
 
   async function read(headers: Record<string, string>, query = ''): Promise<PublicNewsletterConsent[]> {
@@ -57,7 +57,7 @@ describe('newsletter consents — public read (T019)', () => {
     const em = h.em();
     const other = em.create(SalesChannel, {
       code: otherChannelCode,
-      name: { en: 'S194 public' },
+      name: { en: 'S196 public' },
       defaultLanguage: 'en',
       defaultCurrency: 'EUR',
       languages: ['en'],

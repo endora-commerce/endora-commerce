@@ -105,7 +105,7 @@ export interface NewsletterCradle {
   /** Whether this process runs queue consumers — the platform's answer, as `forms` reads it. */
   readonly processRunsWorkers: boolean;
   /**
-   * Feature 194 (FR-029) — erases the subscribers of an anonymised customer
+   * Feature 196 (FR-029) — erases the subscribers of an anonymised customer
    * account: from the anonymisation event, and from the daily reconciliation.
    */
   readonly newsletterErasureService: NewsletterErasureService;
@@ -132,14 +132,14 @@ export interface NewsletterCradle {
   readonly newsletterEmailBranding: NewsletterModuleOptions['resolveEmailBranding'];
   readonly newsletter: ReturnType<typeof newsletterModule>;
   /**
-   * Feature 194 — drops the storefront's cached public consent read by tag
+   * Feature 196 — drops the storefront's cached public consent read by tag
    * after a definition write (FR-005). A no-op unless `STOREFRONT_BASE_URL` and
    * `REVALIDATE_SECRET` are configured, best effort when they are — the
    * `forms` shape.
    */
   readonly newsletterStorefrontRevalidator: StorefrontRevalidator;
   /**
-   * Feature 194 — the platform's channel-bridge registry, resolved by
+   * Feature 196 — the platform's channel-bridge registry, resolved by
    * container name (the `delivery_methods` shape); the narrow part this module
    * calls.
    */
@@ -155,7 +155,7 @@ export interface NewsletterCradle {
 
 export function registerModule(ctx: ModuleContext): void {
   /**
-   * Feature 194 — the consent definitions' sales-channel bridge, which this
+   * Feature 196 — the consent definitions' sales-channel bridge, which this
    * module's migration creates and so this module declares (feature 120,
    * FR-015). A contribution hook, unprobed like `delivery_methods`': the
    * registration is a statement about the schema, and the rows outlive an
@@ -307,7 +307,7 @@ export function registerModule(ctx: ModuleContext): void {
           },
           // Read per call, so a root may contribute branding at any point in
           // its own ordering.
-          // Feature 194 — the consent definitions' channels go through the
+          // Feature 196 — the consent definitions' channels go through the
           // platform's membership accessor (Principle XII) and their texts are
           // keyed by the platform's languages. `languages` is reached through
           // `customers`' closure and declares `nonDeactivatable`, so it needs
@@ -336,7 +336,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
-   * Feature 194 (FR-029, research R-10) — `customer_account.anonymized.v1`: the
+   * Feature 196 (FR-029, research R-10) — `customer_account.anonymized.v1`: the
    * account's subscribers and their consent records are erased within the sweep
    * step that anonymised it (`customer_accounts` dispatches in a bus scope the
    * sweep awaits; the `forms` precedent). A failure is the bus's to log and never
@@ -397,7 +397,7 @@ export const entities = [
 ];
 
 /**
- * Feature 194 — the sales-channel bridges this module owns, on the `./backend`
+ * Feature 196 — the sales-channel bridges this module owns, on the `./backend`
  * subpath where the platform's declaration reader and the test harness find
  * them (`delivery_methods`' shape). A consent definition bound to no channel is
  * shown in every channel (D1a), which `emptyMeansEveryChannel` declares, so

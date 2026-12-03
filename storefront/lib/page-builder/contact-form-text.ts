@@ -31,5 +31,6 @@ export function cmsContactFormText(language: string): CmsContactFormText {
     required: t('cms.contactForm.required'),
     fieldRequired: t('cms.contactForm.fieldRequired'),
     fieldEmail: t('cms.contactForm.fieldEmail'),
+    newsletterConsentMissing: t('cms.contactForm.newsletterConsentMissing'),
   };
 }

@@ -18,7 +18,7 @@ vi.hoisted(() => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T053, US6, FR-019 — registration offers the newsletter's consent
+ * `specs/196-newsletter-consents/` T053, US6, FR-019 — registration offers the newsletter's consent
  * definitions for the request's channel and language (no `newsletter_consent` CMS block any more),
  * subscribes only when at least one is ticked, never blocks the registration over the newsletter,
  * and says so when a partial selection meant no subscription.

@@ -14,7 +14,7 @@ import { NewsletterSuppression } from '../entities/newsletter-suppression.entity
  * The one entry's `stateBefore` holds the status, never the address (#470,
  * D-288); `stateAfter` is `null`.
  *
- * Feature 194 (FR-028) — the subscriber's consent records go with it, by the
+ * Feature 196 (FR-028) — the subscriber's consent records go with it, by the
  * foreign key's cascade inside this transaction; `stateBefore` counts them.
  */
 export function makeDeleteSubscriberCommand(input: { subscriberId: string }): Command<void> {

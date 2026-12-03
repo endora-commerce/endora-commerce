@@ -1,6 +1,6 @@
 # Quickstart: verifying newsletter consents by hand
 
-**Feature**: `specs/194-newsletter-consents/` — a manual walk-through per user story, for the reviewer
+**Feature**: `specs/196-newsletter-consents/` — a manual walk-through per user story, for the reviewer
 of each merge request. Automated coverage is in `tasks.md`.
 
 ## 0. Setup

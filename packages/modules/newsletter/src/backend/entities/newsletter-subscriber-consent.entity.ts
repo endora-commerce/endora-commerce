@@ -5,7 +5,7 @@ import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
- * NewsletterSubscriberConsent — feature 194 (`specs/194-newsletter-consents/`
+ * NewsletterSubscriberConsent — feature 196 (`specs/196-newsletter-consents/`
  * data-model §3). One consent a subscriber gave in one accepted submission: the
  * code, and the text exactly as it was shown, in the language it was shown in.
  *

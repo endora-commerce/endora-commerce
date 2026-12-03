@@ -19,7 +19,7 @@ export interface UnsubscribeSubscriberResult {
  * neither writes or records anything. The one entry holds the status and
  * whether a reason was given, never its text (#470): that is on the subscriber.
  *
- * Feature 194 (FR-027) — every consent record of the subscriber that is not yet
+ * Feature 196 (FR-027) — every consent record of the subscriber that is not yet
  * withdrawn is withdrawn at the unsubscribe time, in this transaction; the rows
  * stay as history. Every unsubscribe path — the e-mail link, the account page,
  * the admin — runs this Command, so all three withdraw. The entry counts them.

@@ -1,10 +1,10 @@
 ---
-description: "Task list for feature 194 — newsletter signup with multiple consents"
+description: "Task list for feature 196 — newsletter signup with multiple consents"
 ---
 
 # Tasks: Newsletter Signup with Multiple Consents
 
-**Input**: Design documents from `specs/194-newsletter-consents/`
+**Input**: Design documents from `specs/196-newsletter-consents/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
 
 **Tests**: Required — Constitution III (TDD, non-negotiable). Every implementation task is preceded by
@@ -36,7 +36,7 @@ definitions read, the seeded default, and request schemas that accept (and ignor
 `language`. **No subscribe behaviour changes.** Changesets: `@endora-commerce/contracts` minor,
 `@endora-commerce/mod-newsletter` minor.
 
-> **Owner ruling 2026-12-02 — delivered as ONE merge request** (branch `feat/194-newsletter-consents`).
+> **Owner ruling 2026-12-02 — delivered as ONE merge request** (branch `feat/196-newsletter-consents`).
 > The A → B → C slices below remain the *implementation order* inside that MR (B's surfaces must send
 > codes before C's enforcement is switched on), but they are not merged separately: the feature only
 > works once all three are in, and one MR is easier to test end to end. Per-slice branch names and
@@ -176,7 +176,7 @@ minor, `@endora-commerce/mod-cms` patch, `@endora-commerce/mod-newsletter` minor
 
 - [x] T068 [P] [US3] Document the block's consent selection, ordering, footnote, the no-JS behaviour and the upgrade consequence (wording becomes the default definition until reviewed; legacy label conversion) in `packages/modules/newsletter/docs/newsletter.md` and the Polish twin
 - [x] T069 Regenerate `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`; commit artefacts and `pnpm-lock.yaml`
-- [x] T070 Write `.changeset/194-b-cms-components-newsletter-consents.md` (minor: `newsletter.Signup` props, block-data kind, contact-form opt-in), `.changeset/194-b-page-builder-admin-consent-picker.md` (minor), `.changeset/194-b-cms-newsletter-signup-fields.md` (`@endora-commerce/mod-cms` patch), `.changeset/194-b-newsletter-surfaces.md` (`@endora-commerce/mod-newsletter` minor: `cms` dependency dropped, CMS consent block no longer seeded, `translatable` change) — *done per the one-MR ruling as one changeset per package: `194-cms-components-newsletter-consents.md`, `194-page-builder-admin-consent-picker.md`, `194-cms-newsletter-signup-fields.md`, `194-i18n-newsletter-consent-picker.md` (`@endora-commerce/mod-i18n` patch: the picker's `core` strings), and A's two files renamed and extended to `194-contracts-newsletter-consents.md` / `194-newsletter-consents.md`*
+- [x] T070 Write `.changeset/194-b-cms-components-newsletter-consents.md` (minor: `newsletter.Signup` props, block-data kind, contact-form opt-in), `.changeset/194-b-page-builder-admin-consent-picker.md` (minor), `.changeset/194-b-cms-newsletter-signup-fields.md` (`@endora-commerce/mod-cms` patch), `.changeset/194-b-newsletter-surfaces.md` (`@endora-commerce/mod-newsletter` minor: `cms` dependency dropped, CMS consent block no longer seeded, `translatable` change) — *done per the one-MR ruling as one changeset per package: `194-cms-components-newsletter-consents.md`, `194-page-builder-admin-consent-picker.md`, `194-cms-newsletter-signup-fields.md`, `194-i18n-newsletter-consent-picker.md` (`@endora-commerce/mod-i18n` patch: the picker's `core` strings), and A's two files renamed and extended to `194-contracts-newsletter-consents.md` / `196-newsletter-consents.md`*
 - [ ] T071 MR B gate: typecheck, lint, `pnpm --filter '!backend' run test` (cms-components, page-builder-admin, storefront), `pnpm --filter admin exec vitest run test/page-builder-admin`, `test:unit:fast`, T065/T067 backend files locally, `check:port-dependencies`, `check:module-boundary`; walk quickstart § After MR B — *automated half green 2026-12-02 (typecheck, lint, package suites, storefront, admin, `test:unit:fast`, newsletter + cms contract/integration on the test Postgres, every `check:*` of `quality.yml`); the manual quickstart walk is not done yet, so the task stays open*
 
 **Checkpoint (MR B mergeable)**: all first-party surfaces send codes; nothing is refused server-side yet.
@@ -252,6 +252,15 @@ is authoritative (US1), evidence in admin and CSV (US4), withdrawal and erasure 
 - [x] T097 Write `.changeset/194-c-newsletter-consent-enforcement.md` (`@endora-commerce/mod-newsletter` minor) with an upgrade note: public and account subscribe refuse without the required codes (`422 NEWSLETTER_CONSENT_REQUIRED`, `details.missingConsentCodes`); `consentAt` is now the latest recorded grant and stays null without one; the first maintenance tick erases subscribers of accounts anonymised before the upgrade; review the *not yet reviewed* default definition
 - [ ] T098 MR C gate: typecheck, lint, `test:unit:fast`, `pnpm --filter '!backend' run test`, and — because D-198 keeps them off the PR — `pnpm --filter backend exec vitest run test/contract/newsletter test/integration/newsletter test/integration/tenancy test/integration/_admin_surfaces/batch-eleven-palette-off-state.test.ts test/contract/inventory/availability-notification-attribution.test.ts test/contract/kernel/openapi-baseline.test.ts` against `pnpm run dev:infra:test`; walk quickstart § After MR C — *automated half green 2026-12-02 (typecheck, lint, `test:unit:fast`, `pnpm --filter '!backend' --no-bail run test` apart from failures reproduced on the merge base, the full `pnpm --filter backend run test` on the test Postgres apart from the Meilisearch-dependent files and two boot health checks that fail identically on the merge base, every `check:*` of `quality.yml`); the manual quickstart walk is not done yet, so the task stays open*
 
+### Review fixes (PR #2164)
+
+- [x] T099 [US6] Contact form subscribes under its own subscriber source `cms-contact-form` again; `publicConsentSource` records its consents as `cms-block` — `storefront/test/contact-form/contact-form-route.test.ts`, `packages/modules/newsletter/src/backend/routes.storefront.test.ts`, `backend/test/contract/newsletter/routes.storefront.contract.test.ts`
+- [x] T100 [US3] [US6] Required consents carry the visible `*` (aria-hidden) where the form requires them: `newsletter.Signup` and `NewsletterConsentList` (`required: 'browser'`); not on registration or the contact form, which go through without the newsletter — `packages/cms-components/src/components/NewsletterSignupForm.test.tsx`, `storefront/test/components/NewsletterConsentList.test.tsx`
+- [x] T101 [US6] Contact form: a consent refusal leaves the message sent and tells the visitor they were not subscribed (`?contact=sent&newsletter=consent`, `{ status: 'sent', newsletter: 'consent' }`) — `storefront/test/contact-form/contact-form-route.test.ts`, `packages/cms-components/src/components/ContactForm{,.client}.test.tsx`, `storefront/test/lib/contact-form-text.test.ts`
+- [x] T102 [US1] Public subscribe checks the consents against the resolved request channel, never `body.channelCode` (Principle XII) — `backend/test/contract/newsletter/routes.storefront.contract.test.ts`
+- [x] T103 [US2] Consent text falls back to `en-US` before an arbitrary language when neither the requested nor the default language has text — `packages/modules/newsletter/src/backend/services/consent-catalog.service.test.ts`
+- [x] T104 [US6] Reusable signup form: a consent refusal comes back to the form's page with the missing boxes marked — `storefront/test/content/newsletter.test.tsx`
+
 ---
 
 ## Dependencies & execution order
@@ -291,14 +300,14 @@ T072 | T073 | T074 | T075 | T076, then T082–T084 with T087–T091
 | --- | --- |
 | FR-001 | T002, T012, T017, T018, T029 |
 | FR-002 | T005, T017, T028, T075 |
-| FR-003 | T014, T016, T019 |
-| FR-004 | T019 |
+| FR-003 | T014, T016, T019, T102 |
+| FR-004 | T019, T103 |
 | FR-005 | T021, T051 (tag), T039 |
 | FR-006 | T005, T028 |
 | FR-007 | T002, T020, T043 |
 | FR-008 | T014, T072, T073 |
 | FR-009 | T002, T014, T072 |
-| FR-010 | T072, T075 |
+| FR-010 | T072, T075, T099 |
 | FR-011 | T076 |
 | FR-012 | T074, T075 |
 | FR-013 | T075 |
@@ -307,7 +316,7 @@ T072 | T073 | T074 | T075 | T076, then T082–T084 with T087–T091
 | FR-016 | T040 |
 | FR-017 | T040, T042, T043 |
 | FR-018 | T040 |
-| FR-019 | T053, T054, T055, T061 |
+| FR-019 | T053, T054, T055, T061, T100, T101, T104 |
 | FR-020 | T041 |
 | FR-021 | T029, T040, T044 |
 | FR-022 | T082, T084 |

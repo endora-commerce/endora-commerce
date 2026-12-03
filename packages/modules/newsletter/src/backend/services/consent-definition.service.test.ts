@@ -6,7 +6,7 @@ import { NewsletterConsentDefinition } from '../entities/newsletter-consent-defi
 import { NewsletterConsentDefinitionService } from './consent-definition.service.js';
 
 /**
- * `specs/194-newsletter-consents/` T021 — every committed definition write
+ * `specs/196-newsletter-consents/` T021 — every committed definition write
  * drops the storefront's cached public read (`newsletter:consents`, FR-005),
  * best effort: a storefront that cannot be told never fails the write, and a
  * write that failed tells it nothing.

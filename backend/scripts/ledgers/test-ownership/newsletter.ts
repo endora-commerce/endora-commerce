@@ -20,7 +20,7 @@ import type { TestOwnershipLedgerEntry } from '../../check-test-ownership.js';
  *
  * One constant, kept from when it served two entries: the reason is the
  * batch's, not the file's. The second entry went with its subject
- * (`specs/194-newsletter-consents/` T067: the consent CMS block is no longer seeded).
+ * (`specs/196-newsletter-consents/` T067: the consent CMS block is no longer seeded).
  */
 const SCHEDULED: TestOwnershipLedgerEntry = {
   scheduled: true,

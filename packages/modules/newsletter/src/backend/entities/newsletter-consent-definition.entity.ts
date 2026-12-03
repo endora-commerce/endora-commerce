@@ -5,7 +5,7 @@ import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
- * NewsletterConsentDefinition — feature 194 (`specs/194-newsletter-consents/`
+ * NewsletterConsentDefinition — feature 196 (`specs/196-newsletter-consents/`
  * data-model §1). An operator-managed consent the signup surfaces render and
  * the subscribe path checks: its code, its type, its text per language, and
  * whether it is required.

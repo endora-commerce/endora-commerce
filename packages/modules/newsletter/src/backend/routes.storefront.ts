@@ -25,7 +25,7 @@ export interface NewsletterStorefrontDeps {
   optIn: NewsletterOptInService;
   tokens: NewsletterTokenHelper;
   tracking: NewsletterTrackingService;
-  /** Feature 194 — the consent definitions applicable to a channel. */
+  /** Feature 196 — the consent definitions applicable to a channel. */
   consentCatalog: NewsletterConsentCatalog;
   /** Resolve a sales-channel code to its id; null when unknown. */
   resolveChannelIdByCode: (code: string) => Promise<string | null>;
@@ -60,7 +60,7 @@ export async function registerNewsletterStorefrontRoutes(
     return reply.send({ data: { enabled: true, optInMode } });
   });
 
-  // Feature 194 — the consents a signup surface renders, for the request's
+  // Feature 196 — the consents a signup surface renders, for the request's
   // resolved channel (the explicit one, else the system default) in the page
   // language, falling back to the platform default (FR-004).
   app.get('/api/v1/newsletter/consents', async (request, reply) => {
@@ -70,10 +70,12 @@ export async function registerNewsletterStorefrontRoutes(
   });
 
   app.post('/api/v1/newsletter/subscribe', async (request, reply) => {
-    // Feature 194 — the ticked codes and the page language; the server holds
+    // Feature 196 — the ticked codes and the page language; the server holds
     // the submission to the channel's required set (FR-008) and records the
     // given ones with the text it showed. Any client-sent text was stripped
-    // by the schema (FR-009).
+    // by the schema (FR-009). The applicable set is the resolved request
+    // channel's, the one `GET /consents` answers for (Principle XII), never the
+    // body's `channelCode`, which only attributes the subscriber.
     const body = newsletterSubscribeRequestSchema.parse(request.body);
     const channelId = await deps.resolveChannelIdByCode(body.channelCode);
     if (!channelId) {
@@ -91,6 +93,7 @@ export async function registerNewsletterStorefrontRoutes(
         codes: body.consents ?? [],
         language: body.language,
         source: publicConsentSource(body.source),
+        channelId: getResolvedChannel(request).id,
         enforce: true,
       },
     });
@@ -167,6 +170,15 @@ export async function registerNewsletterStorefrontRoutes(
 /** The first-party surfaces a public signup's consent record may name; anything else is `storefront` (research R-7). */
 const PUBLIC_CONSENT_SOURCES: ReadonlySet<string> = new Set<NewsletterConsentSource>(['cms-block', 'storefront', 'registration']);
 
+/**
+ * Signup sources recorded under another consent source: the contact form is a
+ * CMS block, and keeps its own subscriber source so its signups stay apart.
+ */
+const PUBLIC_CONSENT_SOURCE_ALIASES: ReadonlyMap<string, NewsletterConsentSource> = new Map([['cms-contact-form', 'cms-block']]);
+
 export function publicConsentSource(source: string | undefined): NewsletterConsentSource {
-  return source !== undefined && PUBLIC_CONSENT_SOURCES.has(source) ? (source as NewsletterConsentSource) : 'storefront';
+  if (source === undefined) return 'storefront';
+  const alias = PUBLIC_CONSENT_SOURCE_ALIASES.get(source);
+  if (alias !== undefined) return alias;
+  return PUBLIC_CONSENT_SOURCES.has(source) ? (source as NewsletterConsentSource) : 'storefront';
 }

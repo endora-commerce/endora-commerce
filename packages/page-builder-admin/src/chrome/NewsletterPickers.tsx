@@ -25,7 +25,7 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
  * attribute); a stored value the list lacks stays selected, so nothing is lost
  * by opening the block.
  *
- * Feature 194 (`specs/194-newsletter-consents/` FR-014, FR-015, FR-021, research R-15): a consent's
+ * Feature 196 (`specs/196-newsletter-consents/` FR-014, FR-015, FR-021, research R-15): a consent's
  * code is picked from the newsletter's consent definitions (`GET /api/v1/admin/newsletter/consents`),
  * the block's settings name the required definitions it does not select (they are shown anyway), and
  * a stored legacy consent label is shown read-only with an action that turns it into a definition.
@@ -349,7 +349,7 @@ export function createNewsletterCustomFieldField(label = 'Custom field'): Custom
   };
 }
 
-/** A consent definition of `newsletter.Signup`, by code (feature 194, FR-014). */
+/** A consent definition of `newsletter.Signup`, by code (feature 196, FR-014). */
 export function NewsletterConsentCodeControl({
   value,
   onChange,
@@ -408,7 +408,7 @@ export function NewsletterConsentCodeControl({
   );
 }
 
-/** A selected consent's code of `newsletter.Signup` (feature 194, FR-014). */
+/** A selected consent's code of `newsletter.Signup` (feature 196, FR-014). */
 export function createNewsletterConsentCodeField(label: string): CustomField<string | undefined> {
   return {
     type: 'custom',
@@ -420,7 +420,7 @@ export function createNewsletterConsentCodeField(label: string): CustomField<str
 }
 
 /**
- * Feature 194 (FR-015, US3-2): the active required definitions the block does not select, which the
+ * Feature 196 (FR-015, US3-2): the active required definitions the block does not select, which the
  * storefront shows after the selected ones anyway. Nothing while every one is selected, or while the
  * list cannot be read.
  */
@@ -460,7 +460,7 @@ function legacyDocument(value: unknown): InlineRichText | null {
 }
 
 /**
- * Feature 194 (FR-021): a block's stored legacy consent label, read-only — no longer shown on the
+ * Feature 196 (FR-021): a block's stored legacy consent label, read-only — no longer shown on the
  * storefront — with the action that opens the Consents editor prefilled with it (`onCreate`; absent:
  * no action). The stored prop is never written.
  */

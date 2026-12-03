@@ -1,4 +1,4 @@
-// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 194
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
@@ -355,7 +355,7 @@ describe('newsletter refusals carry their own code and sentence (issue #626)', (
     });
   });
 
-  // `specs/194-newsletter-consents/` T080 — the public subscribe's refusal of a
+  // `specs/196-newsletter-consents/` T080 — the public subscribe's refusal of a
   // submission without a required consent (FR-008) is rendered in the visitor's
   // language, from `Accept-Language`, with the missing codes in `details`.
   it.each(LANGUAGES)('refuses a public subscribe without a required consent (%s)', async (language) => {

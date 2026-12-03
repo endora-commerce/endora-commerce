@@ -29,7 +29,7 @@ import {
 } from './newsletter.js';
 
 /**
- * `specs/194-newsletter-consents/` T002 — the consent vocabulary and shapes of
+ * `specs/196-newsletter-consents/` T002 — the consent vocabulary and shapes of
  * `contracts/newsletter-consents.contract.md` §1–§5 and §7.
  */
 

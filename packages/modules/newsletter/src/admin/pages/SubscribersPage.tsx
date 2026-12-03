@@ -29,7 +29,7 @@ const MAX_PAGE_SIZE = 200;
  * (one request per pause), the subscriber count is the list's count, and the
  * pager pages the whole list — the screen used to show the first 50 and stop.
  *
- * Feature 194 — each row opens the subscriber's detail, where the consent
+ * Feature 196 — each row opens the subscriber's detail, where the consent
  * evidence is (FR-022), and the "Missing consent" filter lists the subscribers
  * with no current record of a definition (FR-024): a definition made required
  * applies to new signups only, and this is how an operator finds the rest. The

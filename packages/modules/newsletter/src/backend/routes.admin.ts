@@ -46,9 +46,9 @@ export interface NewsletterAdminDeps {
   stats: NewsletterStatsService;
   providerAdmin: NewsletterProviderAdminService;
   blocks: NewsletterEmailBlockService;
-  /** Feature 194 — the consent definitions. */
+  /** Feature 196 — the consent definitions. */
   consentDefinitions: NewsletterConsentDefinitionService;
-  /** Feature 194 — every sales channel, for the consent editor's channel field. */
+  /** Feature 196 — every sales channel, for the consent editor's channel field. */
   salesChannelOptions: () => Promise<SalesChannelOption[]>;
   resolveAuditContext: (req: FastifyRequest) => AdminAuditContext;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -119,7 +119,7 @@ export async function registerNewsletterAdminRoutes(
     reply.send({ data: await deps.subscriberAdmin.getDetail(idOf(req)) }),
   );
   app.post(`${base}/subscribers`, write, async (req, reply) => {
-    // Feature 194 (FR-023) — the operator attests a consent obtained
+    // Feature 196 (FR-023) — the operator attests a consent obtained
     // elsewhere: the given codes are recorded, in the platform default
     // language, and the required set is not enforced.
     const body = createSubscriberRequestSchema.parse(req.body);
@@ -151,7 +151,7 @@ export async function registerNewsletterAdminRoutes(
     return reply.status(204).send();
   });
 
-  // --- Consent definitions (feature 194) ---------------------------------
+  // --- Consent definitions (feature 196) ---------------------------------
   // The channel field's options under this module's own read code, as the
   // delivery and payment method screens have theirs: an operator who may manage
   // consents need not hold `sales_channels:read` to see where one applies.

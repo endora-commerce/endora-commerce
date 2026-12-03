@@ -68,7 +68,7 @@ export type CustomFieldValue = z.infer<typeof customFieldValueSchema>;
 
 const emailSchema = z.string().trim().toLowerCase().email().max(320);
 
-// Feature 194 — the consent vocabulary the subscribe requests below already
+// Feature 196 — the consent vocabulary the subscribe requests below already
 // name; the rest of the consent surface is section (11).
 
 /** The same set as the forms module's consent kinds (FR-001). */
@@ -166,7 +166,7 @@ export const subscriberSummarySchema = z.object({
 });
 export type SubscriberSummary = z.infer<typeof subscriberSummarySchema>;
 
-/** One consent a subscriber gave in one accepted submission (feature 194, FR-010, FR-022). */
+/** One consent a subscriber gave in one accepted submission (feature 196, FR-010, FR-022). */
 export const subscriberConsentRecordSchema = z.object({
   id: z.string().uuid(),
   code: newsletterConsentCodeSchema,
@@ -189,10 +189,10 @@ export const subscriberDetailSchema = subscriberSummarySchema.extend({
   deactivatedAt: z.string().datetime().nullable(),
   version: z.number().int(),
   updatedAt: z.string().datetime(),
-  /** Feature 194 — every consent record of the subscriber, newest first (US4-1). */
+  /** Feature 196 — every consent record of the subscriber, newest first (US4-1). */
   consents: z.array(subscriberConsentRecordSchema),
   /**
-   * Feature 194 — `consentAt` is set and no record exists: consent recorded
+   * Feature 196 — `consentAt` is set and no record exists: consent recorded
    * before itemised consents (US4-2). The screen says so and invents nothing.
    */
   consentWithoutRecords: z.boolean(),
@@ -214,7 +214,7 @@ export const createSubscriberRequestSchema = z.object({
   source: z.string().max(64).optional(),
   salesChannelId: z.string().uuid().optional(),
   /**
-   * Feature 194 — the codes the operator attests (FR-023): recorded with source
+   * Feature 196 — the codes the operator attests (FR-023): recorded with source
    * `admin` or `api` in the platform default language, never enforced.
    */
   consents: newsletterConsentCodesInputSchema.optional(),
@@ -239,7 +239,7 @@ export const subscriberListQuerySchema = z.object({
   tag: z.string().optional(),
   channel: z.string().optional(),
   q: z.string().optional(),
-  /** Feature 194 (FR-024) — subscribers with no non-withdrawn record of this code. */
+  /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
   missingConsent: newsletterConsentCodeSchema.optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(200).default(50),
@@ -502,9 +502,9 @@ export const newsletterSubscribeRequestSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
   source: z.string().max(64).optional(),
-  /** Feature 194 — the codes the person ticked. Text is never read (FR-009). */
+  /** Feature 196 — the codes the person ticked. Text is never read (FR-009). */
   consents: newsletterConsentCodesInputSchema.optional(),
-  /** Feature 194 — the language of the page the consents were shown in. */
+  /** Feature 196 — the language of the page the consents were shown in. */
   language: newsletterConsentLanguageSchema.optional(),
 });
 export type NewsletterSubscribeRequest = z.infer<typeof newsletterSubscribeRequestSchema>;
@@ -531,9 +531,9 @@ export type SelfNewsletterStatus = z.infer<typeof selfNewsletterStatusSchema>;
 export const selfSubscribeRequestSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
-  /** Feature 194 — the codes the person ticked (FR-007). */
+  /** Feature 196 — the codes the person ticked (FR-007). */
   consents: newsletterConsentCodesInputSchema.optional(),
-  /** Feature 194 — the language of the page the consents were shown in. */
+  /** Feature 196 — the language of the page the consents were shown in. */
   language: newsletterConsentLanguageSchema.optional(),
 });
 export type SelfSubscribeRequest = z.infer<typeof selfSubscribeRequestSchema>;
@@ -584,7 +584,7 @@ export const NEWSLETTER_SETTING_CODES = {
 } as const;
 
 // ---------------------------------------------------------------------------
-// (11) Consents — feature 194 (`specs/194-newsletter-consents/`)
+// (11) Consents — feature 196 (`specs/196-newsletter-consents/`)
 // ---------------------------------------------------------------------------
 
 export const newsletterConsentTextsSchema = z

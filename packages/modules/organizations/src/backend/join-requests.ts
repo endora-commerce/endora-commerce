@@ -346,7 +346,7 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
           { child: true },
         ),
     },
-    verification: { submitOpenFor: (customerAccountId) => service.submitOpenFor(customerAccountId) },
+    verification: { submitOpenWithin: (within, customerAccountId) => service.submitOpenWithin(within, customerAccountId) },
     offered: async () => (await conflictPolicySetting().catch(() => null)) === 'join_request',
     pendingCount: (organizationId) => pendingJoinRequestCount(cradle().emFactory(), organizationId),
   };

@@ -1,6 +1,6 @@
 # Feature Specification: Newsletter Signup with Multiple Consents
 
-**Feature Branch**: `feat/194-newsletter-consents`
+**Feature Branch**: `feat/196-newsletter-consents`
 **Created**: 2026-12-02
 **Status**: Draft
 **Input**: User description: "Newsletter signup with multiple consents — a signup form with several

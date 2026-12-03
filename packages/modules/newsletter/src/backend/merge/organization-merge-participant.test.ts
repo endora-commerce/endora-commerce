@@ -47,7 +47,7 @@ describe('newsletter — Organization merge participant', () => {
     expect(w.rows(NewsletterSubscriber).find((row) => row.id === 'x-0')?.organizationId).toBe('another-organization');
   });
 
-  // `specs/194-newsletter-consents/` T091 (US5-5, FR-030) — a consent record has no
+  // `specs/196-newsletter-consents/` T091 (US5-5, FR-030) — a consent record has no
   // organisation of its own: it hangs off its subscriber, so the re-point moves it
   // with the subscriber and changes nothing on it, and the merge declares no
   // reference for it.

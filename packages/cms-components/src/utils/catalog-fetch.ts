@@ -96,7 +96,7 @@ export async function fetchForm(formId: string): Promise<FormBlockData> {
 }
 
 /**
- * The editor's read of the newsletter consent definitions (`specs/194-newsletter-consents/`
+ * The editor's read of the newsletter consent definitions (`specs/196-newsletter-consents/`
  * research R-11): through the preview API when the admin registered one, else the public read.
  */
 export async function fetchNewsletterConsents(): Promise<NewsletterConsentBlockData> {

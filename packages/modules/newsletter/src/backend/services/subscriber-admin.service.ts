@@ -27,7 +27,7 @@ export interface SubscriberFilter {
   tag?: string | undefined;
   channel?: string | undefined;
   q?: string | undefined;
-  /** Feature 194 (FR-024) — subscribers with no non-withdrawn record of this code. */
+  /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
   missingConsent?: string | undefined;
 }
 
@@ -69,7 +69,7 @@ export class NewsletterSubscriberAdminService {
         ? { ...where }
         : {
             ...where,
-            // Feature 194 (FR-024) — this module's own table, correlated with
+            // Feature 196 (FR-024) — this module's own table, correlated with
             // the subscriber rows the scoped read already filters.
             [raw(
               (alias: string) =>
@@ -167,7 +167,7 @@ export class NewsletterSubscriberAdminService {
     const consentMap = await this.consentsFor(em, rows.map((r) => r.id));
     const lines = [NEWSLETTER_SUBSCRIBER_CSV_COLUMNS.join(',')];
     for (const r of rows) {
-      // Feature 194 (FR-022) — appended after the eight existing columns, newest
+      // Feature 196 (FR-022) — appended after the eight existing columns, newest
       // first, and without the text (shown on the detail instead).
       const consents: SubscriberConsentCsvEntry[] = (consentMap.get(r.id) ?? []).map((record) => ({
         code: record.code,

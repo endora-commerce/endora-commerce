@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -89,22 +90,25 @@ export class JoinRequestService implements OrganizationJoinRequestPort {
 
   /**
    * Research R-11 — the registrant confirmed their address: their request
-   * awaiting confirmation, if any, is submitted and routed. A request decided
-   * meanwhile (withdrawn, expired) is a lost race and is skipped. Runs under a
-   * system scope narrowed to that one account's row: the verification is
-   * anonymous, and the request is the target's record (R-13).
+   * awaiting confirmation, if any, is submitted and routed, as a **child** of
+   * the verification's `organization.email_verified` (issue #2128) — on its
+   * `em`, through its `run`, so the submit commits or rolls back with the
+   * stamp and the token. The waiting request is read under a row lock, so a
+   * withdrawal or an expiry racing it has either committed — and the request
+   * is no longer waiting, so nothing is submitted — or waits for this one.
+   * Runs under a system scope narrowed to that one account's row: the
+   * verification is anonymous, and the request is the target's record (R-13).
    */
-  async submitOpenFor(customerAccountId: string): Promise<void> {
+  async submitOpenWithin(ctx: { readonly em: EntityManager; readonly run: <T>(command: Command<T>) => Promise<T> }, customerAccountId: string): Promise<void> {
     if (!isUuidShape(customerAccountId)) return;
     await withSystemScope(JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON, async () => {
-      const row = await this.deps.emFactory().findOne(OrganizationJoinRequest, { customerAccountId, state: 'awaiting_email_confirmation' }, { fields: ['id'] });
+      const row = await ctx.em.findOne(
+        OrganizationJoinRequest,
+        { customerAccountId, state: 'awaiting_email_confirmation' },
+        { lockMode: LockMode.PESSIMISTIC_WRITE },
+      );
       if (!row) return;
-      try {
-        await this.deps.commandBus().run(makeSubmitJoinRequestCommand(this.deps, { requestId: row.id }));
-      } catch (error) {
-        rethrowIfModuleDisabled(error);
-        if ((error as { code?: unknown }).code !== ERROR_CODES.ORGANIZATION_JOIN_REQUEST_DECIDED) throw error;
-      }
+      await ctx.run(makeSubmitJoinRequestCommand(this.deps, { requestId: row.id }));
     });
   }
 

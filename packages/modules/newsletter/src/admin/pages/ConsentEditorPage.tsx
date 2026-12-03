@@ -89,7 +89,7 @@ function prefillFrom(state: unknown): InlineRichText | null {
 }
 
 /**
- * One newsletter consent (`specs/194-newsletter-consents/` FR-001, FR-021).
+ * One newsletter consent (`specs/196-newsletter-consents/` FR-001, FR-021).
  *
  * Its code is fixed once created — records and signup blocks name it. Its text
  * is one rich paragraph per storefront language: the platform's default

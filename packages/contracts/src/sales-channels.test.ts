@@ -196,7 +196,7 @@ describe('channel-side membership list exports (issue #1162)', () => {
   });
 });
 
-describe('channel member entity types (specs/194-newsletter-consents/ T003)', () => {
+describe('channel member entity types (specs/196-newsletter-consents/ T003)', () => {
   it('accepts a newsletter consent definition as a channel member', () => {
     expect(ChannelMemberEntityTypeSchema.safeParse('newsletter-consent-definition').success).toBe(true);
   });

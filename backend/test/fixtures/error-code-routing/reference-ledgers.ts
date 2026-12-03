@@ -2763,26 +2763,26 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
   NEWSLETTER_CONSENT_REQUIRED: {
     to: 'newsletter',
     reason:
-      'Minted by `specs/194-newsletter-consents/` (research R-17) for a public or self subscribe that ' +
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for a public or self subscribe that ' +
       'left out a required consent (422); every missing code travels as `details.missingConsentCodes`. ' +
       'The consent definitions and the subscribe path are `newsletter`\'s own.',
   },
   NEWSLETTER_CONSENT_CODE_TAKEN: {
     to: 'newsletter',
     reason:
-      'Minted by `specs/194-newsletter-consents/` (research R-17) for creating a consent definition ' +
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for creating a consent definition ' +
       'whose code exists (409), carried as `consentCode` because `details.code` is the token slot.',
   },
   NEWSLETTER_CONSENT_GRANTED: {
     to: 'newsletter',
     reason:
-      'Minted by `specs/194-newsletter-consents/` (research R-17) for deleting a consent definition ' +
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for deleting a consent definition ' +
       'somebody has given (409, FR-002); the operator deactivates it instead.',
   },
   NEWSLETTER_CONSENT_TEXT_MISSING: {
     to: 'newsletter',
     reason:
-      'Minted by `specs/194-newsletter-consents/` (research R-17) for saving a consent definition ' +
+      'Minted by `specs/196-newsletter-consents/` (research R-17) for saving a consent definition ' +
       'without text in the platform default language (422), named as `details.language`.',
   },
   PREFERRED_LANGUAGE_NOT_OFFERED: {

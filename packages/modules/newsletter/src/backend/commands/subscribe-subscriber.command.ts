@@ -40,7 +40,7 @@ export interface SubscribeSubscriberPlan {
   readonly tags?: readonly string[] | undefined;
   readonly customFields?: Readonly<Record<string, CustomFieldValue>> | undefined;
   /**
-   * Feature 194 — the consents this submission gave, resolved by
+   * Feature 196 — the consents this submission gave, resolved by
    * `NewsletterConsentCatalog.resolveSubmission` before the write: the given
    * applicable codes, each with the text and language it was shown in. Empty
    * `grants` records nothing and leaves `consentAt` alone (FR-012).
@@ -78,7 +78,7 @@ export type SubscribeSubscriberResult = NewsletterSubscriberHookData;
  * `newsletter_subscribe` and `newsletter_resubscribe`, which the hook
  * mechanism's dotted action grammar refuses; entries recorded before keep them.
  *
- * Feature 194 (FR-010 – FR-013) — the submission's consent records are written
+ * Feature 196 (FR-010 – FR-013) — the submission's consent records are written
  * here, in the same transaction as the subscriber: one row per grant, the text
  * snapshot and language as shown. `consentAt` becomes the grant time iff at
  * least one record is written, and each granted definition's
@@ -155,7 +155,7 @@ export function makeSubscribeSubscriberCommand(
         result: await subscriberHookData(em, subscriber, previousStatus),
         // No address (#470, D-288): the subscriber is the customer's, and the
         // audit log is read without that reach. The entry names it by id.
-        // Feature 194 — the codes granted, never their text or language.
+        // Feature 196 — the codes granted, never their text or language.
         after: {
           status: subscriber.status,
           source: plan.source,

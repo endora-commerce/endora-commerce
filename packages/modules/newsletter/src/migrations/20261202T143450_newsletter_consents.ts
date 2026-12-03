@@ -1,7 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * Newsletter consents (`specs/194-newsletter-consents/`, data-model §1–§3).
+ * Newsletter consents (`specs/196-newsletter-consents/`, data-model §1–§3).
  *
  * Three tables, all this module's own:
  *

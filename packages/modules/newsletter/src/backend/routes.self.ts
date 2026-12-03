@@ -37,7 +37,7 @@ export async function registerNewsletterSelfRoutes(
   );
 
   app.post('/api/v1/me/newsletter/subscribe', guard, async (req, reply) => {
-    // Feature 194 — held to the required set of the request's resolved channel
+    // Feature 196 — held to the required set of the request's resolved channel
     // (the explicit one, else the system default), recorded with source
     // `account` (US6-4).
     const body = selfSubscribeRequestSchema.parse(req.body ?? {});

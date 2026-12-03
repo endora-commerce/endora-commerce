@@ -17,7 +17,7 @@ describe('newsletter sign-up text in the page language (T179)', () => {
     expect(text.fields).not.toBe(newsletterSignupText('en-US').fields);
   });
 
-  it('carries the reload message of feature 194 in the page language (FR-018)', () => {
+  it('carries the reload message of feature 196 in the page language (FR-018)', () => {
     expect(newsletterSignupText('en-US').consentReload).toBe('The consents have changed. Please reload the page and try again.');
     expect(newsletterSignupText('pl-PL').consentReload).toBe('Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.');
   });

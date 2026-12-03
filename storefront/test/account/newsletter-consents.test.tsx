@@ -4,7 +4,7 @@ import type { PublicNewsletterConsent } from '@endora-commerce/contracts';
 import { actionsOf, form, redirectOf } from '../url-errors/actions';
 
 /**
- * `specs/194-newsletter-consents/` T054, US6-4, FR-019 — the account newsletter page offers the
+ * `specs/196-newsletter-consents/` T054, US6-4, FR-019 — the account newsletter page offers the
  * newsletter's consent definitions for the request's channel and language, required ones marked
  * `required`; subscribing sends the ticked codes and the page language with the request context (the
  * channel header); a refusal comes back as `/newsletter?error=consent&missing=…` with an error at

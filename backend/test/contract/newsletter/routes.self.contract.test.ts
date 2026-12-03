@@ -62,14 +62,14 @@ describe('Newsletter self-service routes (feature 048)', () => {
     expect(unsub.statusCode).toBe(200);
   });
 
-  // `specs/194-newsletter-consents/` T073 (US6-4, FR-008) — the account page's
+  // `specs/196-newsletter-consents/` T073 (US6-4, FR-008) — the account page's
   // subscribe is held to the required consents of the request's resolved channel
   // (no header: the system default) and records them with source `account`.
-  describe('consents (feature 194)', () => {
+  describe('consents (feature 196)', () => {
     const stamp = Date.now();
-    const channelCode = `s194s-${stamp}`.slice(0, 32);
-    const here = `s194s_here_${stamp}`;
-    const elsewhere = `s194s_elsewhere_${stamp}`;
+    const channelCode = `s196s-${stamp}`.slice(0, 32);
+    const here = `s196s_here_${stamp}`;
+    const elsewhere = `s196s_elsewhere_${stamp}`;
     let otherChannelId: string;
 
     const doc = (words: string): InlineRichText => ({
@@ -85,7 +85,7 @@ describe('Newsletter self-service routes (feature 048)', () => {
       const systemDefault = await em.findOneOrFail(SalesChannel, { systemDefault: true });
       const other = em.create(SalesChannel, {
         code: channelCode,
-        name: { en: 'S194 self' },
+        name: { en: 'S196 self' },
         defaultLanguage: 'en',
         defaultCurrency: 'EUR',
         languages: ['en'],

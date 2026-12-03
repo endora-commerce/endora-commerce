@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * `specs/194-newsletter-consents/` contracts/storefront-and-block.md §1 *Editor* — the canvas of
+ * `specs/196-newsletter-consents/` contracts/storefront-and-block.md §1 *Editor* — the canvas of
  * `newsletter.Signup` (and of a contact form's newsletter opt-in) shows the consents the storefront
  * would show: the editor reads the newsletter's public consent read through the admin's API client.
  * A failed read (the newsletter off) answers nothing, and the block shows a neutral line per code.
@@ -31,7 +31,7 @@ const ITEM = {
   language: 'en-US',
 };
 
-describe('the editor’s read of the newsletter consents (feature 194)', () => {
+describe('the editor’s read of the newsletter consents (feature 196)', () => {
   it('reads the public consent read, in the editor’s content language when one is given', async () => {
     get.mockResolvedValue({ data: { items: [ITEM] } });
     expect(await fetchAdminNewsletterConsents('pl-PL')).toEqual({ items: [ITEM] });

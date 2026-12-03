@@ -133,7 +133,7 @@ const SUBJECTS: readonly Subject[] = [
     section: 'newsletter',
     routes: [
       '/newsletter/subscribers',
-      // Feature 194 — one subscriber and its consent evidence.
+      // Feature 196 — one subscriber and its consent evidence.
       '/newsletter/subscribers/:id',
       '/newsletter/campaigns',
       '/newsletter/campaigns/new',
@@ -145,7 +145,7 @@ const SUBJECTS: readonly Subject[] = [
       '/newsletter/tags',
       '/newsletter/blocks',
       '/newsletter/provider',
-      // Feature 194 — the consent definitions.
+      // Feature 196 — the consent definitions.
       '/newsletter/consents',
       '/newsletter/consents/new',
       '/newsletter/consents/:id',

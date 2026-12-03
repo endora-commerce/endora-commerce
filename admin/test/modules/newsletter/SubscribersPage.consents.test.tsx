@@ -9,7 +9,7 @@ import { installOffsetParentShim } from '../../helpers/layout-shim';
 import { adminSession, withSession } from '../../helpers/render-with-session';
 
 /**
- * `specs/194-newsletter-consents/` T084 (FR-024, FR-022) — each subscriber row
+ * `specs/196-newsletter-consents/` T084 (FR-024, FR-022) — each subscriber row
  * opens its detail, where the consent evidence is, and the "Missing consent"
  * filter narrows the list to subscribers with no current record of a
  * definition's code; the export link carries the same filter.

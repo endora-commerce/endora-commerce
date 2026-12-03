@@ -56,7 +56,7 @@ vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client
     deleteTag: (id: string) => deleteTag(id),
     deleteCustomField: (id: string) => deleteCustomField(id),
     subscribersExportUrl: () => '/export.csv',
-    // Feature 194 — the subscriber list's "Missing consent" filter options.
+    // Feature 196 — the subscriber list's "Missing consent" filter options.
     listConsents: async () => ({ items: [], defaultLanguage: 'en-US', languages: ['en-US'] }),
   },
 }));
@@ -125,7 +125,7 @@ describe('newsletter deletes ask first (#1464)', () => {
 
   it('subscriber: names the address and says it stays unmailable', async () => {
     // Under the real session provider: the list remembers the admin's page size (#1749).
-    // Inside a router: each row links to the subscriber's detail (feature 194).
+    // Inside a router: each row links to the subscriber's detail (feature 196).
     renderWithI18n(
       withSession(
         <MemoryRouter>

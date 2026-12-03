@@ -15,7 +15,7 @@
  * sign-up apart from the others. While the newsletter module is absent the
  * handler answers `404`, as the block is already gone from every page.
  *
- * Feature 194 (`specs/194-newsletter-consents/` contracts/storefront-and-block.md §3, FR-017): the
+ * Feature 196 (`specs/196-newsletter-consents/` contracts/storefront-and-block.md §3, FR-017): the
  * block posts the codes of the consents ticked (`consents`) and its id (`blockId`); the handler
  * forwards the codes with the page language and checks no consent itself — the newsletter resolves
  * which consents apply and which are required. Its refusal, `422 NEWSLETTER_CONSENT_REQUIRED`, comes
@@ -47,7 +47,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ATTRIBUTE_TYPES = ['text', 'number', 'boolean', 'date'] as const;
 type AttributeType = (typeof ATTRIBUTE_TYPES)[number];
 
-/** Feature 194: a consent definition's code; anything else is dropped, not refused. */
+/** Feature 196: a consent definition's code; anything else is dropped, not refused. */
 const CONSENT_CODE_RE = /^[a-z][a-z0-9_]{0,63}$/;
 /** The most consent codes one sign-up carries, and one refusal names. */
 const MAX_CONSENTS = 32;
@@ -187,7 +187,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const email = emailRule.safeParse(field(form, 'email'));
   if (!email.success) return answer({ error: 'email' });
-  // Feature 194: no consent check here — which consents apply, and which are required, is the newsletter's.
+  // Feature 196: no consent check here — which consents apply, and which are required, is the newsletter's.
   const consents = consentCodes(form.getAll('consents'));
 
   const topics = [

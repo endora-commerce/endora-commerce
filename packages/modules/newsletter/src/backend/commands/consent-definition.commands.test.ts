@@ -17,13 +17,13 @@ import {
 } from './consent-definition.commands.js';
 
 /**
- * `specs/194-newsletter-consents/` T017 — the four definition Commands of
+ * `specs/196-newsletter-consents/` T017 — the four definition Commands of
  * `contracts/commands-and-audit.md` §1, on the real {@link CommandBus} with a
  * recording audit port. The entry names codes, flags, channel ids, positions,
  * languages and changed fields — never a text document (FR-026).
  */
 
-const SENTINEL = 'S194-CONSENT-TEXT';
+const SENTINEL = 'S196-CONSENT-TEXT';
 const CHANNEL_A = '19400000-0000-4000-8000-00000000a017';
 const CHANNEL_B = '19400000-0000-4000-8000-00000000b017';
 const ID_1 = '19400000-0000-4000-8000-000000001701';
@@ -222,7 +222,7 @@ describe('newsletter_consent_definition.create (T017)', () => {
       asSystem(() =>
         h.bus.run(
           makeCreateConsentDefinitionCommand(
-            { id: NEW_ID, code: 'a', type: 'privacy', texts: { 'en-US': text('x'), 'xx-S194': text('y') }, required: false, active: true, salesChannelIds: [] },
+            { id: NEW_ID, code: 'a', type: 'privacy', texts: { 'en-US': text('x'), 'xx-S196': text('y') }, required: false, active: true, salesChannelIds: [] },
             h.deps,
           ),
         ),
@@ -230,7 +230,7 @@ describe('newsletter_consent_definition.create (T017)', () => {
     ).rejects.toMatchObject({
       statusCode: 422,
       code: 'VALIDATION_FAILED',
-      details: [{ path: 'texts.xx-S194', issue: 'unknown_language' }],
+      details: [{ path: 'texts.xx-S196', issue: 'unknown_language' }],
     });
   });
 

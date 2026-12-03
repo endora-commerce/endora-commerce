@@ -53,7 +53,7 @@ import { resolveCmsIcon } from './icon-catalog.js';
  * checks the e-mail and the consents itself, posts with `fetch` and shows the
  * outcome inline; the typed address is never lost.
  *
- * Feature 194 (`specs/194-newsletter-consents/` FR-014 – FR-018, contracts/storefront-and-block.md
+ * Feature 196 (`specs/196-newsletter-consents/` FR-014 – FR-018, contracts/storefront-and-block.md
  * §1): the consents are the newsletter's **definitions**, read as `newsletter-consents` block data
  * (narrowed to the page's channel, in the page language) — one checkbox per definition, posting its
  * code. The block holds no consent text of its own: it selects and orders definitions, and every
@@ -91,19 +91,19 @@ type Outcome = { status: 'pending' | 'active' } | { error: SignupError } | null;
 
 const ERRORS: readonly SignupError[] = ['consent', 'email', 'topics', 'fields', 'unavailable'];
 
-/** The query keys the handler puts on the page (feature 194 adds `missing` and `nlBlock`). */
+/** The query keys the handler puts on the page (feature 196 adds `missing` and `nlBlock`). */
 const OUTCOME_KEYS: readonly string[] = ['newsletter', 'reason', 'missing', 'nlBlock'];
 
-/** Feature 194: a consent definition's code, as the handler forwards it. */
+/** Feature 196: a consent definition's code, as the handler forwards it. */
 const CONSENT_CODE_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
-/** Feature 194: the most consents one block selects (contracts/storefront-and-block.md §2). */
+/** Feature 196: the most consents one block selects (contracts/storefront-and-block.md §2). */
 export const NEWSLETTER_SIGNUP_MAX_CONSENTS = 20;
 
 /** The most missing codes one refusal carries. */
 const MAX_MISSING = 32;
 
-/** The outcome the handler put on the URL, if any — none when it names another block (feature 194). */
+/** The outcome the handler put on the URL, if any — none when it names another block (feature 196). */
 function outcomeFromQuery(query: CmsRenderLocation['query'] | undefined, blockId: string): Outcome {
   const target = query?.['nlBlock'];
   if (target !== undefined && target !== blockId) return null;
@@ -122,14 +122,14 @@ function consentCodes(values: readonly unknown[]): string[] {
   );
 }
 
-/** Feature 194 (FR-017): the missing codes of a refusal the handler put on the URL for this block. */
+/** Feature 196 (FR-017): the missing codes of a refusal the handler put on the URL for this block. */
 function missingFromQuery(query: CmsRenderLocation['query'] | undefined, blockId: string): string[] {
   if (!query || query['nlBlock'] !== blockId || query['reason'] !== 'consent') return [];
   return consentCodes((query['missing'] ?? '').split(','));
 }
 
 /**
- * Feature 194 (FR-015): the consents a block renders — its selection in the editor's order, then
+ * Feature 196 (FR-015): the consents a block renders — its selection in the editor's order, then
  * every required definition it did not select, in definition order. A selected code the
  * definitions do not hold (inactive, bound to other channels, unknown) is skipped.
  */
@@ -209,7 +209,7 @@ function validAttributes(attributes: NewsletterSignupAttribute[] | undefined): V
 /** Feature 169: the `fields` message when neither the block nor the page language has one. */
 const DEFAULT_FIELDS_MESSAGE = 'Please fill in the required fields.';
 
-/** Feature 194 (FR-018): the `consentReload` message when neither the block nor the page language has one. */
+/** Feature 196 (FR-018): the `consentReload` message when neither the block nor the page language has one. */
 const DEFAULT_CONSENT_RELOAD_MESSAGE = 'The consents have changed. Please reload the page and try again.';
 
 type PageLanguageMessage = 'fields' | 'consentReload';
@@ -236,7 +236,7 @@ function plainTextOf(value: unknown): string {
   return `${typeof text === 'string' ? text : ''}${Array.isArray(content) ? content.map(plainTextOf).join('') : ''}`;
 }
 
-/** Feature 194 (FR-021): whether a stored block still carries a legacy consent label. */
+/** Feature 196 (FR-021): whether a stored block still carries a legacy consent label. */
 export function hasLegacyConsentLabel(props: unknown): boolean {
   return plainTextOf((props as { consentLabel?: unknown } | null | undefined)?.consentLabel).trim() !== '';
 }
@@ -255,7 +255,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
   const subscribePath = localizePath(NEWSLETTER_SUBSCRIBE_PATH);
   // The block's id, not `useId()` alone: the same on the server and on hydration (T149).
   const baseId = useBlockDomId('pb-signup', (props as { id?: unknown }).id);
-  // Feature 194 (FR-017): the id a no-JS refusal names, so only this block shows it.
+  // Feature 196 (FR-017): the id a no-JS refusal names, so only this block shows it.
   const blockId = baseId.length > 64 ? baseId.slice(-64) : baseId;
   const [returnTo, setReturnTo] = useState(() =>
     localizePath(location ? returnPathOf(location.path, location.query) : '/'),
@@ -266,7 +266,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
   const emailRef = useRef<HTMLInputElement>(null);
   // Feature 169: the required attributes the last submit found empty.
   const [missing, setMissing] = useState<readonly string[]>([]);
-  // Feature 194: the consent codes the last refusal named.
+  // Feature 196: the consent codes the last refusal named.
   const [missingConsents, setMissingConsents] = useState<readonly string[]>(() => missingFromQuery(location?.query, blockId));
   const signupText = useCmsRenderNewsletterSignupText();
   const { data: consentData } = useBlockData<NewsletterConsentBlockData>(newsletterConsentsDataRequest());
@@ -326,7 +326,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
       return;
     }
     const body = new FormData(form);
-    // Feature 194 (FR-016): every required consent shown must be ticked; the error is at each unticked one.
+    // Feature 196 (FR-016): every required consent shown must be ticked; the error is at each unticked one.
     const ticked = new Set(body.getAll('consents'));
     const unticked = consents.filter((consent) => consent.required && !ticked.has(consent.code)).map((consent) => consent.code);
     if (unticked.length > 0) {
@@ -365,7 +365,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
         | null;
       if (answer?.status === 'pending' || answer?.status === 'active') setOutcome({ status: answer.status });
       else if (answer?.error === 'consent') {
-        // Feature 194 (FR-017): the server named the missing codes; each shown one is marked.
+        // Feature 196 (FR-017): the server named the missing codes; each shown one is marked.
         const codes = consentCodes(Array.isArray(answer.missingConsents) ? answer.missingConsents : []);
         setMissingConsents(codes);
         setOutcome({ error: 'consent' });
@@ -388,7 +388,7 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
   };
   const fieldsText = (): string => pageLanguageText('fields', DEFAULT_FIELDS_MESSAGE);
   const attributeInvalid = (key: string): boolean => error === 'fields' && missing.includes(key);
-  // Feature 194: a refusal without codes (a URL of before) marks every required consent shown.
+  // Feature 196: a refusal without codes (a URL of before) marks every required consent shown.
   const consentInvalid = (consent: PublicNewsletterConsent): boolean =>
     error === 'consent' && (missingConsents.length === 0 ? consent.required : missingConsents.includes(consent.code));
   // FR-018: a missing code this page does not show — or nothing marked at all — asks to reload.
@@ -558,6 +558,11 @@ function SignupBody({ props, editing }: { props: NewsletterSignupFormProps; edit
               />
               <label htmlFor={id}>
                 <InlineRich value={consent.text as InlineRichText} />
+                {consent.required ? (
+                  <span className="cmsc-pb-signup__required" aria-hidden="true">
+                    {' *'}
+                  </span>
+                ) : null}
               </label>
               {invalid ? (
                 <p id={`${id}-error`} className="cmsc-pb-signup__error">
@@ -723,7 +728,7 @@ const SIGNUP_FIELDS = {
     getItemSummary: (item: NewsletterSignupAttribute) =>
       item?.label?.trim() || item?.fieldLabel?.trim() || item?.key?.trim() || 'Attribute',
   },
-  // Feature 194 (FR-014): the consent definitions the block shows, by code, in order. The admin picks
+  // Feature 196 (FR-014): the consent definitions the block shows, by code, in order. The admin picks
   // the code from the newsletter's definitions; here it is typed.
   consents: {
     type: 'array' as const,
@@ -787,7 +792,7 @@ const SIGNUP_FIELDS = {
       unavailable: { type: 'textarea' as const, label: 'Sign-up unavailable' },
       // Feature 169: shown only with attributes (`resolveFields`).
       fields: { type: 'text' as const, label: 'Required field missing' },
-      // Feature 194 (FR-018).
+      // Feature 196 (FR-018).
       consentReload: { type: 'text' as const, label: 'Consents changed' },
     },
   },
@@ -807,7 +812,7 @@ function LegacyConsentLabelControl({ label }: { label: string }): ReactNode {
 }
 
 /**
- * Feature 194 (FR-021): a stored legacy consent label, read-only — only in the settings of a block
+ * Feature 196 (FR-021): a stored legacy consent label, read-only — only in the settings of a block
  * that still carries one (`resolveFields`). The admin replaces it with a notice that converts the
  * text into a consent definition. Never written.
  */
@@ -858,7 +863,7 @@ const signupConfig: ComponentConfig<{ props: NewsletterSignupFormProps }> = {
     const source: Record<string, unknown> = (params?.fields as Record<string, unknown> | undefined) ?? SIGNUP_FIELDS;
     const legacy = hasLegacyConsentLabel(props);
     for (const [key, field] of Object.entries(source)) {
-      // Feature 194 (FR-021): the legacy label sits after the consents, and only while one is stored.
+      // Feature 196 (FR-021): the legacy label sits after the consents, and only while one is stored.
       if (key === 'legacyConsentLabel') continue;
       if (key === 'consents') {
         fields[key] = field;

@@ -535,11 +535,11 @@ export const account = defineMessages({
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
     'account.newsletter.subscribe': 'Subscribe',
-    /** Feature 194: at a required consent the subscription was refused without. */
+    /** Feature 196: at a required consent the subscription was refused without. */
     'account.newsletter.consentMissing': 'Please accept this consent to subscribe.',
-    /** Feature 194: the refusal named a consent this page does not show. */
+    /** Feature 196: the refusal named a consent this page does not show. */
     'account.newsletter.consentReload': 'The consents have changed. Please reload the page and try again.',
-    /** Feature 194 (US6-2): registration created the account; partial consents meant no subscription. */
+    /** Feature 196 (US6-2): registration created the account; partial consents meant no subscription. */
     'account.newsletter.notSubscribedAfterRegistration':
       'Your account has been created, but the newsletter subscription was not made because not every required consent was given. You can subscribe on the Newsletter page.',
 

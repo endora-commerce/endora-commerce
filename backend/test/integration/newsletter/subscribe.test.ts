@@ -1,4 +1,4 @@
-// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 194
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
@@ -134,9 +134,9 @@ describe('newsletter subscribe/confirm (US1)', () => {
     expect(after.unsubscribeReason).toBe('too many emails');
   });
 
-  // `specs/194-newsletter-consents/` T075 — the records, `consentAt` and
+  // `specs/196-newsletter-consents/` T075 — the records, `consentAt` and
   // `first_granted_at` (FR-002, FR-010, FR-012, FR-013).
-  describe('consent records (feature 194)', () => {
+  describe('consent records (feature 196)', () => {
     type RecordRow = { code: string; language: string; source: string; granted_at: Date; withdrawn_at: Date | null; text: unknown };
 
     async function records(email: string): Promise<RecordRow[]> {

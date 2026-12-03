@@ -73,7 +73,7 @@ export const FORMS_STOREFRONT_CACHE_TAGS = {
 } as const;
 
 /**
- * Feature 194 — the storefront's public read of the newsletter consent definitions. `newsletter`
+ * Feature 196 — the storefront's public read of the newsletter consent definitions. `newsletter`
  * drops it after every committed definition write; the storefront's 60 s revalidation bounds
  * staleness when the drop is lost.
  */

@@ -99,7 +99,7 @@ const CAMPAIGN = {
 };
 const AUTOMATION = { id: 'aut-1', name: 'Welcome', triggerType: 'tag', status: 'paused', stepCount: 2 };
 const SUBSCRIBER = { id: 's1', email: 'ann@example.test', status: 'unsubscribed', tags: [], source: null };
-// Feature 194 — the seeded default, unreviewed and untranslated in Polish.
+// Feature 196 — the seeded default, unreviewed and untranslated in Polish.
 const CONSENT = {
   id: 'con-1',
   code: 'newsletter_marketing',
@@ -281,7 +281,7 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     expect(screen.getByRole('link', { name: key('subscribers.export') })).toBeInTheDocument();
   });
 
-  // `specs/194-newsletter-consents/` — the subscriber detail and the list's consent filter, in both languages.
+  // `specs/196-newsletter-consents/` — the subscriber detail and the list's consent filter, in both languages.
   it('the subscriber detail names each consent record\u2019s type, source and dates, and the list labels the consent filter', async () => {
     mount('/newsletter/subscribers/s1', '/newsletter/subscribers/:id', <SubscriberDetailPage />);
     const region = await screen.findByRole('region', { name: key('subscriber.consents.title') });
@@ -375,7 +375,7 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     expect(screen.getByRole('heading', { level: 1, name: key('provider.title') })).toBeInTheDocument();
   });
 
-  // Feature 194 (T033) — the Consents list and editor, with no key missing in either language.
+  // Feature 196 (T033) — the Consents list and editor, with no key missing in either language.
   it('the consent list names each consent’s type, state and channels, and badges what needs attention', async () => {
     mount('/newsletter/consents', '/newsletter/consents', <ConsentsPage />);
     const row = (await screen.findByRole('link', { name: 'newsletter_marketing' })).closest('tr')!;

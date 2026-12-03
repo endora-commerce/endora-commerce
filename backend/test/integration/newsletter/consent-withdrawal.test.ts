@@ -15,7 +15,7 @@ import type { SettingsService } from '../../../src/kernel/settings/settings.serv
 import { NewsletterSubscriber, NewsletterSuppression } from '../../helpers/package-entities.js';
 
 /**
- * `specs/194-newsletter-consents/` T087 (US5-1 – US5-3, FR-027, FR-028) —
+ * `specs/196-newsletter-consents/` T087 (US5-1 – US5-3, FR-027, FR-028) —
  * unsubscribing withdraws every open consent record of the subscriber at one
  * moment and keeps the rows as history; a repeat changes nothing; a bounce,
  * complaint or deactivation is not an unsubscribe and withdraws nothing; a
@@ -61,7 +61,7 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
     // A second definition, so a subscriber holds two open records.
     await db.em().execute(
       `insert into newsletter_consent_definitions (id, code, type, texts, required, active, position, version, created_at, updated_at)
-       select gen_random_uuid(), 's194w_terms', 'terms', texts, false, true, 99, 1, now(), now()
+       select gen_random_uuid(), 's196w_terms', 'terms', texts, false, true, 99, 1, now(), now()
          from newsletter_consent_definitions where code = 'newsletter_marketing'`,
     );
   });
@@ -73,7 +73,7 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
     await service.subscribe({
       email,
       salesChannelId: null,
-      consents: { ...GIVES_MARKETING_CONSENT, codes: ['newsletter_marketing', 's194w_terms'] },
+      consents: { ...GIVES_MARKETING_CONSENT, codes: ['newsletter_marketing', 's196w_terms'] },
     });
     db.em().clear();
     return db.em().findOneOrFail(NewsletterSubscriber, { email });
@@ -92,54 +92,54 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
   }
 
   it('the link and admin path (one Command) withdraw both records at the unsubscribe time, keeping them', async () => {
-    const subscriber = await subscribed('w1@s194.test');
+    const subscriber = await subscribed('w1@s196.test');
     expect((await records(subscriber.id)).every((row) => row.withdrawn_at === null)).toBe(true);
 
     await service.unsubscribe(subscriber.id, 'enough');
     const rows = await records(subscriber.id);
     expect(rows).toHaveLength(2);
-    const at = await unsubscribedAt('w1@s194.test');
+    const at = await unsubscribedAt('w1@s196.test');
     expect(rows.map((row) => new Date(row.withdrawn_at!).getTime())).toEqual([at, at]);
   });
 
   it('the account path withdraws too', async () => {
-    const subscriber = await subscribed('w2@s194.test');
-    await self.unsubscribe('w2@s194.test');
-    const at = await unsubscribedAt('w2@s194.test');
+    const subscriber = await subscribed('w2@s196.test');
+    await self.unsubscribe('w2@s196.test');
+    const at = await unsubscribedAt('w2@s196.test');
     expect((await records(subscriber.id)).map((row) => new Date(row.withdrawn_at!).getTime())).toEqual([at, at]);
   });
 
   it('a repeated unsubscribe changes no record (US5-2)', async () => {
-    const subscriber = await subscribed('w3@s194.test');
+    const subscriber = await subscribed('w3@s196.test');
     await service.unsubscribe(subscriber.id);
     const first = await records(subscriber.id);
     await new Promise((resolve) => setTimeout(resolve, 5));
     await service.unsubscribe(subscriber.id);
-    await self.unsubscribe('w3@s194.test');
+    await self.unsubscribe('w3@s196.test');
     expect(await records(subscriber.id)).toEqual(first);
   });
 
   it('a bounce, a complaint and a deactivation withdraw nothing', async () => {
-    const bounced = await subscribed('w4@s194.test');
-    await service.suppress('w4@s194.test', 'bounce');
+    const bounced = await subscribed('w4@s196.test');
+    await service.suppress('w4@s196.test', 'bounce');
     expect((await records(bounced.id)).every((row) => row.withdrawn_at === null)).toBe(true);
 
-    const complained = await subscribed('w5@s194.test');
-    await service.suppress('w5@s194.test', 'complaint');
+    const complained = await subscribed('w5@s196.test');
+    await service.suppress('w5@s196.test', 'complaint');
     expect((await records(complained.id)).every((row) => row.withdrawn_at === null)).toBe(true);
 
-    const deactivated = await subscribed('w6@s194.test');
+    const deactivated = await subscribed('w6@s196.test');
     await admin.deactivate(deactivated.id, deactivated.version);
     expect((await records(deactivated.id)).every((row) => row.withdrawn_at === null)).toBe(true);
   });
 
   it('a delete leaves no record and keeps the address suppressed (US5-3)', async () => {
-    const subscriber = await subscribed('w7@s194.test');
+    const subscriber = await subscribed('w7@s196.test');
     expect(await records(subscriber.id)).toHaveLength(2);
     await admin.remove(subscriber.id);
     expect(await records(subscriber.id)).toEqual([]);
     db.em().clear();
-    expect(await db.em().count(NewsletterSubscriber, { email: 'w7@s194.test' })).toBe(0);
-    expect(await db.em().findOne(NewsletterSuppression, { email: 'w7@s194.test' })).toMatchObject({ reason: 'unsubscribe' });
+    expect(await db.em().count(NewsletterSubscriber, { email: 'w7@s196.test' })).toBe(0);
+    expect(await db.em().findOne(NewsletterSuppression, { email: 'w7@s196.test' })).toMatchObject({ reason: 'unsubscribe' });
   });
 });

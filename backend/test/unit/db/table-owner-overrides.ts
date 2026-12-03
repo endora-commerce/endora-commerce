@@ -85,7 +85,7 @@ export const TABLE_OWNER_OVERRIDES: Readonly<Record<string, string>> = {
   // `sales_channel_price_lists` joined them with feature 160 (a price book's
   // channel set), on the same footing: registered by its owner, created by its
   // owner's migration. `sales_channel_newsletter_consent_definitions` likewise,
-  // with feature 194 (a newsletter consent's channel set).
+  // with feature 196 (a newsletter consent's channel set).
   sales_channel_categories: 'catalog',
   sales_channel_cms_pages: 'cms',
   sales_channel_customer_accounts: 'customer_accounts',

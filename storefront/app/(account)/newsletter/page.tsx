@@ -27,7 +27,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * signed-in customer is subscribed and which tags they hold, and lets them
  * subscribe / unsubscribe (with an optional reason).
  *
- * Feature 194 (`specs/194-newsletter-consents/` US6-4, FR-019): subscribing offers the newsletter's
+ * Feature 196 (`specs/196-newsletter-consents/` US6-4, FR-019): subscribing offers the newsletter's
  * consent definitions for the request's channel, in the page language — the required ones required —
  * and sends the ticked codes with the page language on the request's context. A refusal for missing
  * required consents comes back as `?error=consent&missing=<codes>`, shown at each.

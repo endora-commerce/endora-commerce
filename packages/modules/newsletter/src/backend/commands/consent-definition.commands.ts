@@ -15,7 +15,7 @@ import { normaliseConsentText } from '../services/consent-text.js';
 import { consentDefinitionSnapshot } from './consent-audit-state.js';
 
 /**
- * The four consent-definition Commands (`specs/194-newsletter-consents/`
+ * The four consent-definition Commands (`specs/196-newsletter-consents/`
  * `contracts/commands-and-audit.md` §1, Principle XIII). objectType
  * `newsletter_consent_definition`, objectId the definition id; one entry each.
  *

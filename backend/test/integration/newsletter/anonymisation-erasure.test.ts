@@ -20,7 +20,7 @@ interface SweepHandle {
 }
 
 /**
- * `specs/194-newsletter-consents/` T089 (US5-4, FR-029, research R-10) — the
+ * `specs/196-newsletter-consents/` T089 (US5-4, FR-029, research R-10) — the
  * subscribers an anonymised customer account owns are erased with their consent
  * records, and the address stays suppressed.
  *

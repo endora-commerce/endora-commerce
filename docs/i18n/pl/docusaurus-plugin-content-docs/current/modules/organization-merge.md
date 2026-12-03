@@ -41,7 +41,10 @@ Scalanie ma trzy kroki:
    wybierzesz inaczej, a wartość, której nie miała, przejmuje od duplikatu. Adresy e-mail do
    potwierdzeń zamówień są zawsze łączone. Pole, do którego zmiany nie masz uprawnień, jest
    zablokowane na wartości organizacji, która zostaje, a wiersz to mówi: *Nie masz uprawnień do
-   zmiany tego pola.*
+   zmiany tego pola.* Gdy łączenie e-maili dodaje odbiorców, których nie masz uprawnień zmieniać,
+   mówi o tym jeszcze przed rozpoczęciem wiersz tylko do odczytu **E-maile potwierdzeń zamówień
+   (połączone)**, wymieniając uprawnienie, którego administrator potrzebuje, by rozpocząć
+   scalanie. Nadal możesz przejść dalej, ale rozpoczęcie zostanie odrzucone.
 3. **Potwierdź.** Zaznacz *Rozumiem, że scalenia nie można cofnąć* i wybierz **Rozpocznij
    scalanie**. Otworzy się ekran postępu scalania.
 

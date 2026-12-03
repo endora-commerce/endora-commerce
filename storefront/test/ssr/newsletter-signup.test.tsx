@@ -18,7 +18,7 @@ import { cmsRenderLocation } from '../../lib/page-builder/render-location';
  *
  * Harness: `renderToString`, as `blog-latest-posts.test.tsx`.
  *
- * Feature 194 (`specs/194-newsletter-consents/` T042, FR-015, FR-017): the consents are the
+ * Feature 196 (`specs/196-newsletter-consents/` T042, FR-015, FR-017): the consents are the
  * newsletter's definitions, resolved on the server as block data through the storefront's own
  * reader (`getNewsletterConsents`, stubbed here), so the server HTML — what a visitor without
  * JavaScript gets — holds one checkbox per applicable definition; the block's legacy
@@ -101,7 +101,7 @@ describe('newsletter.Signup on a storefront page', () => {
     expect(html).toContain('name="anchor" value="newsletter"');
     expect(html).toContain('name="topics" value="offers"');
     expect(html).toContain('name="blockId" value="pb-signup-signup"');
-    // Feature 194 (FR-021): the legacy label is kept in storage and never shown.
+    // Feature 196 (FR-021): the legacy label is kept in storage and never shown.
     expect(html).not.toContain('I accept the newsletter terms.');
     expect(html).toContain('id="newsletter"');
   });

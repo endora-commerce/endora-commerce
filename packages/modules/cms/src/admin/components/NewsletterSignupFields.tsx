@@ -22,7 +22,7 @@ import {
  * the package's own type select leaves the item; every other field, and the
  * order of the fields, is the block's own.
  *
- * `specs/194-newsletter-consents/` FR-014, FR-015, FR-021, research R-15 — a
+ * `specs/196-newsletter-consents/` FR-014, FR-015, FR-021, research R-15 — a
  * consent's code is picked from the newsletter's consent definitions, a notice
  * after the consents names the required definitions the block does not select
  * (shown anyway), and a stored legacy consent label is shown read-only with an

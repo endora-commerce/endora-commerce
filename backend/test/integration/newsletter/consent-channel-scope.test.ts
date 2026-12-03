@@ -9,7 +9,7 @@ import { NewsletterConsentCatalog } from '../../../../packages/modules/newslette
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
- * `specs/194-newsletter-consents/` T016 — the applicable set is narrowed by
+ * `specs/196-newsletter-consents/` T016 — the applicable set is narrowed by
  * the platform's membership accessor over the real bridge (Principle XII,
  * US2-4): a definition bound to channel A is offered on A and not on B, an
  * unbound one on both, and a request with no explicit channel is answered for
@@ -72,34 +72,34 @@ describe('newsletter consent channel scope (T016)', () => {
   }
 
   it('offers a channel-bound definition on its channel only, and an unbound one on every channel', async () => {
-    const a = await channel('s194-scope-a');
-    const b = await channel('s194-scope-b');
-    const bound = await definition('s194_bound', 10);
-    await definition('s194_unbound', 11);
+    const a = await channel('s196-scope-a');
+    const b = await channel('s196-scope-b');
+    const bound = await definition('s196_bound', 10);
+    await definition('s196_unbound', 11);
     const { catalog: subject, membership } = catalog();
     await membership.replaceChannelsForEntity('newsletter-consent-definition', bound, [a.id]);
 
     const onA = (await subject.applicable(a.id)).map((d) => d.code);
     const onB = (await subject.applicable(b.id)).map((d) => d.code);
-    expect(onA).toEqual(expect.arrayContaining(['s194_bound', 's194_unbound']));
-    expect(onB).toContain('s194_unbound');
-    expect(onB).not.toContain('s194_bound');
+    expect(onA).toEqual(expect.arrayContaining(['s196_bound', 's196_unbound']));
+    expect(onB).toContain('s196_unbound');
+    expect(onB).not.toContain('s196_bound');
 
     const missingOnB = await subject.resolveSubmission({ channelId: b.id, language: 'en-US', codes: [], enforce: true });
-    expect(missingOnB.missing).not.toContain('s194_bound');
-    expect(missingOnB.missing).toContain('s194_unbound');
+    expect(missingOnB.missing).not.toContain('s196_bound');
+    expect(missingOnB.missing).toContain('s196_unbound');
   });
 
   it('answers the system-default channel when the request names none', async () => {
     const em = db.em();
     await new DefaultChannelReconciler(() => em).run();
     const fallback = await em.findOneOrFail(SalesChannel, { systemDefault: true });
-    const other = await channel('s194-scope-other');
-    const bound = await definition('s194_default_only', 12);
+    const other = await channel('s196-scope-other');
+    const bound = await definition('s196_default_only', 12);
     const { catalog: subject, membership } = catalog();
     await membership.replaceChannelsForEntity('newsletter-consent-definition', bound, [fallback.id]);
 
-    expect((await subject.applicable(fallback.id)).map((d) => d.code)).toContain('s194_default_only');
-    expect((await subject.applicable(other.id)).map((d) => d.code)).not.toContain('s194_default_only');
+    expect((await subject.applicable(fallback.id)).map((d) => d.code)).toContain('s196_default_only');
+    expect((await subject.applicable(other.id)).map((d) => d.code)).not.toContain('s196_default_only');
   });
 });

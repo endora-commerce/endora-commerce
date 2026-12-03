@@ -26,7 +26,7 @@ const HARNESS_NEWSLETTER_TOKEN_SECRET = 'test-newsletter-secret';
  * HTTP-level contract for the public newsletter routes (feature 048, US1),
  * exercised through the real Fastify server + module wiring.
  */
-/** Every public subscribe of this file gives the seeded default, which is required on every channel (feature 194). */
+/** Every public subscribe of this file gives the seeded default, which is required on every channel (feature 196). */
 const MARKETING = ['newsletter_marketing'];
 
 describe('Newsletter storefront routes (feature 048)', () => {
@@ -231,21 +231,21 @@ describe('Newsletter storefront routes (feature 048)', () => {
 });
 
 /**
- * `specs/194-newsletter-consents/` T072 (US1-1 – US1-5, FR-008 – FR-010) — the
+ * `specs/196-newsletter-consents/` T072 (US1-1 – US1-5, FR-008 – FR-010) — the
  * public subscribe is held to the channel's required consents and records the
  * given ones with the text the server showed. The definitions here are bound to
  * a channel of this file's own, so no other file's subscribe meets them.
  */
-describe('Newsletter public subscribe — consents (feature 194)', () => {
+describe('Newsletter public subscribe — consents (feature 196)', () => {
   let h: BackendServerHandle;
   const mailer = new InMemoryMailer();
   const stamp = Date.now();
-  const channelCode = `s194c-${stamp}`.slice(0, 32);
+  const channelCode = `s196c-${stamp}`.slice(0, 32);
   const codes = {
-    marketing: `s194c_mkt_${stamp}`,
-    privacy: `s194c_pp_${stamp}`,
-    inactive: `s194c_off_${stamp}`,
-    elsewhere: `s194c_other_${stamp}`,
+    marketing: `s196c_mkt_${stamp}`,
+    privacy: `s196c_pp_${stamp}`,
+    inactive: `s196c_off_${stamp}`,
+    elsewhere: `s196c_other_${stamp}`,
   };
   const emails: string[] = [];
   const subscribedEvents: string[] = [];
@@ -258,12 +258,19 @@ describe('Newsletter public subscribe — consents (feature 194)', () => {
     content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }],
   });
 
-  async function subscribe(payload: Record<string, unknown>) {
-    const email = `s194c-${emails.length}-${stamp}@example.test`;
+  /**
+   * A subscribe as the storefront sends it: the request's channel in the
+   * `x-sales-channel` header, which is the channel the consents are checked
+   * against, and the same code in `channelCode`, which attributes the subscriber.
+   */
+  async function subscribe(payload: Record<string, unknown>, options: { requestChannel?: string | null } = {}) {
+    const email = `s196c-${emails.length}-${stamp}@example.test`;
     emails.push(email);
+    const requestChannel = options.requestChannel === undefined ? channelCode : options.requestChannel;
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/newsletter/subscribe',
+      ...(requestChannel === null ? {} : { headers: { 'x-sales-channel': requestChannel } }),
       payload: { email, channelCode, ...payload },
     });
     return { email, res };
@@ -301,7 +308,7 @@ describe('Newsletter public subscribe — consents (feature 194)', () => {
     const em = h.em();
     const channel = em.create(SalesChannel, {
       code: channelCode,
-      name: { en: 'S194 consents' },
+      name: { en: 'S196 consents' },
       defaultLanguage: 'en',
       defaultCurrency: 'EUR',
       languages: ['en'],
@@ -385,6 +392,28 @@ describe('Newsletter public subscribe — consents (feature 194)', () => {
     await nothingWrittenFor(email, before);
   });
 
+  it('checks the consents against the resolved request channel, never the body\u2019s `channelCode` (Principle XII)', async () => {
+    // The body names this file's channel, the request resolves the default one:
+    // the default channel's required set applies, as `GET /consents` shows it.
+    const accepted = await subscribe({ consents: ['newsletter_marketing'] }, { requestChannel: null });
+    expect(accepted.res.statusCode, accepted.res.body).toBe(200);
+
+    // The body names the default channel, the request resolves this file's
+    // channel: its required set applies, whatever the body says.
+    const before = await writes();
+    const email = `s196c-${emails.length}-${stamp}@example.test`;
+    emails.push(email);
+    const refused = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      headers: { 'x-sales-channel': channelCode },
+      payload: { email, channelCode: 'default', consents: ['newsletter_marketing'] },
+    });
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect(refused.json().error.details).toEqual({ missingConsentCodes: [codes.marketing, codes.privacy] });
+    await nothingWrittenFor(email, before);
+  });
+
   it('records one consent per given applicable code, in the request language, with the server\u2019s text (US1-3, US1-4, US1-5)', async () => {
     const { email, res } = await subscribe({
       consents: ['newsletter_marketing', codes.marketing, codes.privacy, codes.privacy, codes.inactive, codes.elsewhere, 'no_such_code', 'Not A Code'],
@@ -432,6 +461,20 @@ describe('Newsletter public subscribe — consents (feature 194)', () => {
     });
     expect(JSON.stringify(audit)).not.toContain(email);
     expect(JSON.stringify(audit)).not.toContain('Privacy PL');
+  });
+
+  it('keeps the contact form\u2019s subscriber source and records its consents as `cms-block`', async () => {
+    const { email, res } = await subscribe({
+      consents: ['newsletter_marketing', codes.marketing, codes.privacy],
+      source: 'cms-contact-form',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const rows = (await h.em().getConnection().execute(
+      `select distinct s.source as subscriber_source, c.source as consent_source from newsletter_subscriber_consents c
+         join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
+      [email],
+    )) as Array<{ subscriber_source: string; consent_source: string }>;
+    expect(rows).toEqual([{ subscriber_source: 'cms-contact-form', consent_source: 'cms-block' }]);
   });
 
   it('records a signup source outside the first-party set as `storefront`', async () => {

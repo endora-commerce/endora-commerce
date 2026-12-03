@@ -16,7 +16,7 @@ type Load =
 
 /**
  * One newsletter subscriber and the evidence of what they consented to
- * (`specs/194-newsletter-consents/` US4, FR-022). Each consent record shows the
+ * (`specs/196-newsletter-consents/` US4, FR-022). Each consent record shows the
  * definition's code and type, the text exactly as it was shown — rendered, so a
  * link reads as one — the language, when and through which surface it was
  * given, and when it was withdrawn; newest first, as the server orders them. A

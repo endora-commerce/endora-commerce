@@ -2887,6 +2887,12 @@ textarea.cmsc-pb-contact-form__control {
 .cmsc-pb-contact-form__outcome--error {
   color: #b91c1c;
 }
+/* Feature 196 — the message was sent, the newsletter signup was not. */
+.cmsc-pb-contact-form__notice {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+}
 .cmsc-pb-contact-form__hp {
   position: absolute;
   left: -10000px;
@@ -7412,7 +7418,7 @@ ul.cmsc-list--none {
 .cmsc-pb-signup__message--error {
   color: #b91c1c;
 }
-/* Feature 194: the information clause under the consents, and the editor's line for a consent it cannot preview. */
+/* Feature 196: the information clause under the consents, and the editor's line for a consent it cannot preview. */
 .cmsc-pb-signup__footnote {
   margin: 0;
   color: var(--cmsb-fg-muted, #64748b);
