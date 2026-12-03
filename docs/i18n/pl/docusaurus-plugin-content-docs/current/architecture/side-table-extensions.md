@@ -186,9 +186,9 @@ katalogu głównym instancji. W klonie repozytorium Endora Commerce to samo pole
 
 **Zadeklaruj każdą tabelę poboczną, którą już masz.** To samo zapytanie znajduje też tabele o
 kształcie tabeli pobocznej, których nikt nie zadeklarował. Tabela mapowana przez encję modułu
-jest zgłaszana jako `undeclared-entity-extension`. W tym wydaniu to ostrzeżenie przy `migrate` i
-przy starcie, a w następnym wydaniu stanie się odmową. Ostrzeżenie podaje wpis `extends`, który
-trzeba dodać. Tabela, której nie mapuje już żaden moduł, to `unowned-entity-extension` i zawsze
+jest zgłaszana jako `undeclared-entity-extension`. Od wydania 0.114.0 jest odrzucana przy
+`migrate` i przy starcie, tak jak naruszenie; w 0.113.0 było to ostrzeżenie. Zgłoszenie podaje
+wpis `extends`, który trzeba dodać. Tabela, której nie mapuje już żaden moduł, to `unowned-entity-extension` i zawsze
 daje tylko ostrzeżenie.
 
 ## Zapis, atomowo z wierszem rdzenia

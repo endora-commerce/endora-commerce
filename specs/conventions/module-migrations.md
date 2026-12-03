@@ -166,10 +166,11 @@ number", never pick a number, never edit an execution list.
      once (`EntityExtensionDriftError`). `table-missing` is waived only for a package whose
      schema is gone by design: no registration row, and none of its migrations recorded.
    - **An undeclared side table is reported.** The same query finds tables nobody declared. One
-     that a composed module's entity maps is `undeclared-entity-extension`: a `warn` line while
-     `ENTITY_EXTENSION_UNDECLARED_POLICY` (`packages/platform/src/db/entity-extension-verifier.ts`)
-     is `'warn'`, and a refusal once the constant becomes `'refuse'` in the following release
-     (OR-8). One that no composed module maps is `unowned-entity-extension`, which is always a
+     that a composed module's entity maps is `undeclared-entity-extension`, and it is refused at
+     `migrate` and at boot: `ENTITY_EXTENSION_UNDECLARED_POLICY`
+     (`packages/platform/src/db/entity-extension-verifier.ts`) is `'refuse'` from 0.114.0, after
+     one release at `'warn'` (OR-8). Declare the table in `extends`; there is no switch back to
+     `warn` outside a test's injected `policy`. One that no composed module maps is `unowned-entity-extension`, which is always a
      `warn`, because no author can fix residue by declaring it. A table the host's own module
      maps is neither. `module:schema-extensions list` prints every side table as an
      `entity-extension` row (`verified`, `violation:<rule>`, `undeclared` or `unowned`). The rows
