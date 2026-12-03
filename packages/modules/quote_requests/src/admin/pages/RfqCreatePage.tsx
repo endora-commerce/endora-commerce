@@ -328,16 +328,49 @@ export function RfqCreatePage(): ReactNode {
   // channel only). Until they are in, nothing can be sent: the payer rule cannot be judged.
   const candidates = usePartyCandidates({ organizationId, salesChannelId: chosenChannelId });
   const ready = candidates.status === 'ready' && candidates.organizationId === organizationId ? candidates.data : null;
-  // A new answer keeps the contact and the payer while it still offers them; otherwise the contact
-  // is chosen again and the payer starts from the preset — none with several payer links (R3-R1).
+  // Checkpoint B D-5: while the next answer is read (a channel was chosen), the fields keep the last
+  // answer for this branch, marked busy, so nothing jumps under the pointer. Only `ready` is judged
+  // and sent.
+  const shown =
+    ready ??
+    (candidates.status === 'loading' && candidates.last !== null && candidates.last.organizationId === organizationId
+      ? candidates.last.data
+      : null);
+  // Checkpoint B CR-2: whether the operator chose the contact and the payer, or the screen did. Each
+  // answer has its own preset (R3-R1, US1-3, US1-3a): a payer the screen preset follows the next
+  // answer; one the operator picked stays while it is still offered. A pick the answer drops is
+  // said in the status line, never dropped in silence.
+  const contactPickedRef = useRef(false);
+  const payerPickedRef = useRef(false);
+  const partiesRef = useRef({ contactId, payerId });
+  useEffect(() => {
+    partiesRef.current = { contactId, payerId };
+  });
+  /** Catalogue keys of the picks the last answer dropped (D-5). */
+  const [partiesNotices, setPartiesNotices] = useState<Array<'parties.contact.reset' | 'parties.payer.reset'>>([]);
+  const pickContact = (next: string): void => {
+    contactPickedRef.current = true;
+    setContactId(next);
+  };
+  const pickPayer = (next: string): void => {
+    payerPickedRef.current = true;
+    setPayerId(next);
+  };
   useEffect(() => {
     if (ready === null) return;
-    setContactId((current) =>
-      ready.contacts.some((c) => c.customerAccountId === current && contactChoosable(c.eligibility, false)) ? current : '',
-    );
-    setPayerId((current) =>
-      ready.candidates.some((c) => c.organizationId === current) ? current : (ready.preset ?? ''),
-    );
+    const current = partiesRef.current;
+    const notices: Array<'parties.contact.reset' | 'parties.payer.reset'> = [];
+    if (!ready.contacts.some((c) => c.customerAccountId === current.contactId && contactChoosable(c.eligibility, false))) {
+      if (contactPickedRef.current && current.contactId !== '') notices.push('parties.contact.reset');
+      contactPickedRef.current = false;
+      setContactId('');
+    }
+    if (!(payerPickedRef.current && ready.candidates.some((c) => c.organizationId === current.payerId))) {
+      if (payerPickedRef.current && current.payerId !== '') notices.push('parties.payer.reset');
+      payerPickedRef.current = false;
+      setPayerId(ready.preset ?? '');
+    }
+    setPartiesNotices(notices);
     // A branch opened by id is named once its candidates are in.
     setBranch((current) =>
       current !== null && current.organizationId === ready.branch.organizationId && (current.name === '' || current.rootName === null)
@@ -352,6 +385,9 @@ export function RfqCreatePage(): ReactNode {
   }, [ready]);
   const chosenContact = ready?.contacts.find((c) => c.customerAccountId === contactId) ?? null;
   const chosenPayer = ready?.candidates.find((c) => c.organizationId === payerId) ?? null;
+  /** What the fields show: the fresh answer, or the last one while the next is read. */
+  const shownContact = shown?.contacts.find((c) => c.customerAccountId === contactId) ?? null;
+  const shownPayer = shown?.candidates.find((c) => c.organizationId === payerId) ?? null;
   /** The buyer the prices and the share question are for: the branch and its chosen contact. */
   const customer = useMemo(
     () =>
@@ -370,6 +406,9 @@ export function RfqCreatePage(): ReactNode {
     setBranch(next);
     setContactId('');
     setPayerId('');
+    contactPickedRef.current = false;
+    payerPickedRef.current = false;
+    setPartiesNotices([]);
   };
 
   // After a create the answer warned about: the request exists, the operator reads the warning.
@@ -810,7 +849,13 @@ export function RfqCreatePage(): ReactNode {
           ) : null}
           {/* Mounted before it has text, so the read is announced (WCAG 4.1.3). */}
           <p role="status" className="text-sm text-muted-foreground empty:hidden">
-            {candidates.status === 'loading' ? tGroups('parties.candidates.loading') : null}
+            {candidates.status === 'loading'
+              ? tGroups('parties.candidates.loading')
+              : partiesNotices.map((key) => (
+                  <span key={key} className="block">
+                    {tGroups(key)}
+                  </span>
+                ))}
           </p>
           {candidates.status === 'failed' ? (
             // Not read, so no payer rule to judge and nothing sent: said, with a way back.
@@ -823,22 +868,22 @@ export function RfqCreatePage(): ReactNode {
               </AlertDescription>
             </Alert>
           ) : null}
-          {ready !== null ? (
-            <div className="grid gap-4 pt-2 md:grid-cols-2">
+          {shown !== null ? (
+            <div className="grid gap-4 pt-2 md:grid-cols-2" aria-busy={ready === null || undefined}>
               <div className="space-y-1">
                 <Label htmlFor="customerAccountId">{tGroups('parties.contact')}</Label>
                 <ContactSelect
                   id="customerAccountId"
-                  candidates={ready}
+                  candidates={shown}
                   value={contactId}
-                  onChange={setContactId}
+                  onChange={pickContact}
                   mode="create"
                   shared={false}
                   ariaDescribedBy={`${partiesId}-contact-hint`}
                   disabled={busy !== null || created !== null}
                 />
                 <p id={`${partiesId}-contact-hint`} className="text-xs text-muted-foreground">
-                  {chosenContact?.eligibility === 'no_rollup'
+                  {shownContact?.eligibility === 'no_rollup'
                     ? tGroups('parties.contact.noRollupHint')
                     : contactId === ''
                       ? tGroups('parties.contact.required')
@@ -849,20 +894,20 @@ export function RfqCreatePage(): ReactNode {
                 <Label htmlFor={`${partiesId}-payer`}>{tGroups('parties.payer')}</Label>
                 <PayerSelect
                   id={`${partiesId}-payer`}
-                  candidates={ready}
+                  candidates={shown}
                   value={payerId}
-                  onChange={setPayerId}
+                  onChange={pickPayer}
                   ariaDescribedBy={`${partiesId}-payer-hint`}
-                  invalid={chosenPayer === null}
+                  invalid={shownPayer === null}
                   disabled={busy !== null || created !== null}
                 />
-                {chosenPayer === null ? (
+                {shownPayer === null ? (
                   // R3-R1: several payer links and no preset — said at the field, not only by a disabled save.
                   <p id={`${partiesId}-payer-hint`} className="text-xs text-destructive">
                     {tGroups('parties.payer.required')}
                   </p>
                 ) : (
-                  <PayerSummary id={`${partiesId}-payer-hint`} payer={chosenPayer} />
+                  <PayerSummary id={`${partiesId}-payer-hint`} payer={shownPayer} />
                 )}
               </div>
             </div>

@@ -70,8 +70,28 @@ const SEARCH = {
 
 let preset: string | null = null;
 let candidatesFail = false;
+/** When set, the candidates answer depends on the channel read (CR-2): see `channelCandidates`. */
+let byChannel: ((salesChannelId: string) => { candidates: unknown[]; preset: string | null }) | null = null;
+/** Holds the next candidates answer for this channel until released (D-5: a re-read in flight). */
+let holdChannel: { id: string; release: () => void } | null = null;
+const LINKED_2 = ID(13);
 
-function candidates(): unknown {
+const PAYER = {
+  linked: { organizationId: LINKED, name: 'Linked Payer', taxId: '3333333333', kind: 'linked', address: ADDRESS },
+  linked2: { organizationId: LINKED_2, name: 'Second Payer', taxId: '4444444444', kind: 'linked', address: ADDRESS },
+  root: { organizationId: ROOT, name: 'Head Office SA', taxId: '2222222222', kind: 'root', address: null },
+  self: { organizationId: BRANCH, name: 'Branch North', taxId: '1111111111', kind: 'self', address: ADDRESS },
+};
+
+function candidates(salesChannelId = ''): unknown {
+  if (byChannel !== null) {
+    const answer = byChannel(salesChannelId);
+    return { ...(base() as object), candidates: answer.candidates, preset: answer.preset };
+  }
+  return base();
+}
+
+function base(): unknown {
   return {
     branch: { organizationId: BRANCH, name: 'Branch North', taxId: '1111111111', isRoot: false },
     root: { organizationId: ROOT, name: 'Head Office SA', taxId: '2222222222' },
@@ -104,15 +124,26 @@ const PRODUCT = { id: 'prod-1', sku: 'SKU-1', slug: 'p1', status: 'active', type
 beforeEach(() => {
   preset = null;
   candidatesFail = false;
+  byChannel = null;
+  holdChannel = null;
   getSpy.mockReset();
   postSpy.mockReset();
   navigateSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
     if (path.startsWith('/api/v1/admin/quote-requests/branch-search')) return Promise.resolve({ data: SEARCH });
     if (path.startsWith('/api/v1/admin/quote-requests/party-candidates')) {
-      return candidatesFail ? Promise.reject(new Error('network')) : Promise.resolve({ data: candidates() });
+      if (candidatesFail) return Promise.reject(new Error('network'));
+      const channel = new URLSearchParams(path.split('?')[1]).get('salesChannelId') ?? '';
+      if (holdChannel !== null && holdChannel.id === channel) {
+        return new Promise((resolveRead) => {
+          holdChannel!.release = (): void => resolveRead({ data: candidates(channel) });
+        });
+      }
+      return Promise.resolve({ data: candidates(channel) });
     }
-    if (path === `/api/v1/admin/organizations/${BRANCH}/sales-channels`) return Promise.resolve({ data: CHANNELS });
+    if (path === `/api/v1/admin/organizations/${BRANCH}/sales-channels`) {
+      return Promise.resolve({ data: byChannel !== null ? { ...CHANNELS, assignedSalesChannelIds: [PLN, EUR] } : CHANNELS });
+    }
     if (path === `/api/v1/admin/customers/${BRANCH_USER}`) {
       return Promise.resolve({
         data: { id: BRANCH_USER, email: 'piotr@example.test', firstName: 'Piotr', lastName: 'Lis', organizationId: BRANCH, organizationName: 'Branch North' },
@@ -251,5 +282,110 @@ describe('RfqCreatePage — the customer branch first (194 T044)', () => {
     const branch = screen.getByRole('combobox', { name: q('parties.branch') }) as HTMLInputElement;
     await waitFor(() => expect(branch.value).toBe(q('parties.branch.option', { name: 'Branch North', root: 'Head Office SA' })));
     expect((screen.getByLabelText(q('parties.payer')) as HTMLSelectElement).value).toBe(BRANCH);
+  });
+});
+
+/**
+ * CR-2 (checkpoint B): the candidates are read again on each channel, and each answer has its own
+ * preset (R3-R1, US1-3, US1-3a). A payer the operator never picked follows the answer; one they
+ * picked stays while it is offered, and when it is dropped the screen says so (D-5). The fixture
+ * answers differently per `salesChannelId`, so a kept stale preset is visible.
+ */
+describe('RfqCreatePage — the payer follows each channel answer (CR-2, D-5)', () => {
+  async function chooseChannel(name: RegExp): Promise<void> {
+    await userEvent.click(await screen.findByLabelText('rfqCreate.field.salesChannel'));
+    await userEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name }));
+  }
+  const payerSelect = (): HTMLSelectElement => screen.getByLabelText(q('parties.payer')) as HTMLSelectElement;
+  const lastCandidatesRead = (channel: string): Promise<void> =>
+    waitFor(() =>
+      expect(getSpy).toHaveBeenCalledWith(`/api/v1/admin/quote-requests/party-candidates?organizationId=${BRANCH}&salesChannelId=${channel}`),
+    );
+
+  it('a root preset on one channel is not kept on a channel with several links: nothing is preset and Save waits', async () => {
+    byChannel = (channel) =>
+      channel === EUR
+        ? { candidates: [PAYER.linked, PAYER.linked2, PAYER.root, PAYER.self], preset: null }
+        : { candidates: [PAYER.root, PAYER.self], preset: ROOT };
+    renderPage();
+    await chooseBranch();
+    await userEvent.selectOptions(await screen.findByLabelText(q('parties.contact')), BRANCH_USER);
+    await addLine();
+    await chooseChannel(/Poland/);
+    await lastCandidatesRead(PLN);
+    await waitFor(() => expect(payerSelect().value).toBe(ROOT));
+    await chooseChannel(/Euro zone/);
+    await lastCandidatesRead(EUR);
+    await waitFor(() => expect(payerSelect().value).toBe(''));
+    expect(payerSelect().getAttribute('aria-invalid')).toBe('true');
+    await waitFor(() => expect(saveButton().disabled).toBe(true));
+  });
+
+  it('a channel with one link presets that linked payer, not the earlier root (US1-3)', async () => {
+    byChannel = (channel) =>
+      channel === EUR ? { candidates: [PAYER.linked, PAYER.root, PAYER.self], preset: LINKED } : { candidates: [PAYER.root, PAYER.self], preset: ROOT };
+    renderPage();
+    await chooseBranch();
+    await chooseChannel(/Poland/);
+    await lastCandidatesRead(PLN);
+    await waitFor(() => expect(payerSelect().value).toBe(ROOT));
+    await chooseChannel(/Euro zone/);
+    await lastCandidatesRead(EUR);
+    await waitFor(() => expect(payerSelect().value).toBe(LINKED));
+  });
+
+  it('keeps a payer the operator picked while the new channel still offers it', async () => {
+    byChannel = (channel) =>
+      channel === EUR
+        ? { candidates: [PAYER.linked, PAYER.linked2, PAYER.root, PAYER.self], preset: null }
+        : { candidates: [PAYER.root, PAYER.self], preset: ROOT };
+    renderPage();
+    await chooseBranch();
+    await chooseChannel(/Poland/);
+    await lastCandidatesRead(PLN);
+    await waitFor(() => expect(payerSelect().value).toBe(ROOT));
+    await userEvent.selectOptions(payerSelect(), BRANCH);
+    await chooseChannel(/Euro zone/);
+    await lastCandidatesRead(EUR);
+    await waitFor(() => expect(payerSelect().value).toBe(BRANCH));
+    expect(screen.queryByText(q('parties.payer.reset'))).toBeNull();
+  });
+
+  it('says so when a payer the operator picked is dropped by the new channel, and starts from that answer preset', async () => {
+    byChannel = (channel) =>
+      channel === EUR
+        ? { candidates: [PAYER.linked, PAYER.linked2, PAYER.root, PAYER.self], preset: null }
+        : { candidates: [PAYER.root, PAYER.self], preset: ROOT };
+    renderPage();
+    await chooseBranch();
+    await chooseChannel(/Euro zone/);
+    await lastCandidatesRead(EUR);
+    await waitFor(() => expect(payerSelect().value).toBe(''));
+    await userEvent.selectOptions(payerSelect(), LINKED_2);
+    await chooseChannel(/Poland/);
+    await lastCandidatesRead(PLN);
+    await waitFor(() => expect(payerSelect().value).toBe(ROOT));
+    const said = screen.getByText(q('parties.payer.reset'));
+    expect(said.closest('[role="status"]')).not.toBeNull();
+  });
+
+  it('keeps the contact and payer fields on screen while the new channel is read, marked busy (D-5)', async () => {
+    byChannel = () => ({ candidates: [PAYER.root, PAYER.self], preset: ROOT });
+    renderPage();
+    await chooseBranch();
+    await chooseChannel(/Poland/);
+    await lastCandidatesRead(PLN);
+    await userEvent.selectOptions(await screen.findByLabelText(q('parties.contact')), BRANCH_USER);
+    holdChannel = { id: EUR, release: () => undefined };
+    await chooseChannel(/Euro zone/);
+    await lastCandidatesRead(EUR);
+    const contact = screen.getByLabelText(q('parties.contact')) as HTMLSelectElement;
+    expect(contact.value).toBe(BRANCH_USER);
+    expect(contact.closest('[aria-busy="true"]')).not.toBeNull();
+    // Nothing is sent on the earlier channel's answer.
+    expect(saveButton().disabled).toBe(true);
+    holdChannel.release();
+    await waitFor(() => expect(contact.closest('[aria-busy="true"]')).toBeNull());
+    expect((screen.getByLabelText(q('parties.contact')) as HTMLSelectElement).value).toBe(BRANCH_USER);
   });
 });

@@ -18,21 +18,32 @@ export type PartyCandidatesState =
   | { status: 'failed' }
   | { status: 'ready'; data: PartyCandidates; organizationId: string };
 
+/**
+ * The last answer read for a branch: a screen may keep showing it while the next question is in
+ * flight (checkpoint B D-5, no layout shift under the pointer), but never judges or sends on it.
+ */
+export interface PartyCandidatesLast {
+  data: PartyCandidates;
+  organizationId: string;
+}
+
 export function usePartyCandidates(query: {
   organizationId: string;
   salesChannelId?: string | null | undefined;
   quoteRequestId?: string | undefined;
-}): PartyCandidatesState & { retry: () => void } {
+}): PartyCandidatesState & { retry: () => void; last: PartyCandidatesLast | null } {
   const { organizationId } = query;
   const salesChannelId = query.salesChannelId ?? '';
   const quoteRequestId = query.quoteRequestId ?? '';
   const [state, setState] = useState<PartyCandidatesState>({ status: 'idle' });
+  const [last, setLast] = useState<PartyCandidatesLast | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback((): void => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     if (organizationId === '') {
       setState({ status: 'idle' });
+      setLast(null);
       return undefined;
     }
     let alive = true;
@@ -47,6 +58,7 @@ export function usePartyCandidates(query: {
         const parsed = adminQuoteRequestPartyCandidatesResponseSchema.safeParse(res?.data);
         if (parsed.success) {
           setState({ status: 'ready', data: parsed.data, organizationId });
+          setLast({ data: parsed.data, organizationId });
         } else {
           console.error('[quote_requests] party candidates answered a shape the contract does not describe', {
             organizationId,
@@ -65,5 +77,5 @@ export function usePartyCandidates(query: {
     };
   }, [organizationId, salesChannelId, quoteRequestId, attempt]);
 
-  return { ...state, retry };
+  return { ...state, retry, last };
 }
