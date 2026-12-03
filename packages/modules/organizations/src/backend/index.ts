@@ -57,7 +57,7 @@ import type {
 } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { FieldWritePermissionReader, ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyEntityExtensionReads, lazyPort } from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type {
@@ -1164,6 +1164,12 @@ export function registerModule(ctx: ModuleContext): void {
       // request per row from the Admin UI.
       organizationNames: (ids) => organizationNames(cradle().emFactory(), ids),
       adminNames: (ids) => adminDisplayNames(lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'), ids),
+      // T107 — the root's form registry, which asks the composition's
+      // permission checker exactly as the start's field-rule check does.
+      fieldWritePermissions: () => {
+        const registry = ctx.cradle<{ formRegistry?: FieldWritePermissionReader }>();
+        return 'formRegistry' in registry ? registry.formRegistry : undefined;
+      },
     });
   });
   /**
