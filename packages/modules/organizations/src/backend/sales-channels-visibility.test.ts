@@ -44,7 +44,9 @@ describe('admin Organization sales channels — Organization visibility (#515)',
     replaceChannelsForEntity.mockClear();
     const em = {
       findOne,
-      find: async () => [{ id: CHANNEL, code: 'b2b', name: { en: 'B2B' }, active: true, systemDefault: true }],
+      find: async () => [
+        { id: CHANNEL, code: 'b2b', name: { en: 'B2B' }, active: true, systemDefault: true, defaultCurrency: 'EUR' },
+      ],
       count: async () => 1,
     };
     const passThrough = () => async () => {};
@@ -82,6 +84,13 @@ describe('admin Organization sales channels — Organization visibility (#515)',
     const res = await app.inject({ method: 'GET', url: url(OWN) });
     expect(res.statusCode, res.body).toBe(200);
     expect(listChannelsForEntity).toHaveBeenCalledWith('organization', OWN);
+  });
+
+  it('GET names each option\'s default currency (issue #2001)', async () => {
+    const res = await app.inject({ method: 'GET', url: url(OWN) });
+    expect(res.statusCode, res.body).toBe(200);
+    const options = (res.json() as { data: { options: Array<{ id: string; defaultCurrency?: string }> } }).data.options;
+    expect(options).toEqual([expect.objectContaining({ id: CHANNEL, defaultCurrency: 'EUR' })]);
   });
 
   it('GET answers 404 NOT_FOUND outside reach, reading nothing', async () => {

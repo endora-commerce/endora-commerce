@@ -22,7 +22,14 @@ export function organizationSalesChannelsAnswer(path: string): Promise<unknown> 
       organizationId: match[1],
       assignedSalesChannelIds: [ORGANIZATION_CHANNEL_ID],
       options: [
-        { id: ORGANIZATION_CHANNEL_ID, code: 'b2b', name: { 'en-US': 'Wholesale' }, active: true, systemDefault: true },
+        {
+          id: ORGANIZATION_CHANNEL_ID,
+          code: 'b2b',
+          name: { 'en-US': 'Wholesale' },
+          active: true,
+          systemDefault: true,
+          defaultCurrency: 'PLN',
+        },
       ],
     },
   });

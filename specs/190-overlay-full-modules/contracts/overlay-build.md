@@ -31,6 +31,9 @@ a third program `backend/tsconfig.apps.json` (`erasableSyntaxOnly: true`), exclu
 `tsconfig.json`; `backend/package.json`'s `typecheck` names all three; the
 `workspace-resolution.test.ts` "exactly one program per file" rule is widened from two programs to
 three. `tsconfig.build.json` (the image build) keeps emitting `src/apps` → `dist/apps` as today.
+*Amended by D-303 (#2198):* the program that excludes `src/apps/**` is `backend/tsconfig.core.json`;
+`backend/tsconfig.json` is the runtime and editor configuration `tsx` applies, and includes it.
+The instance side above is unchanged — an instance never runs `tsx`.
 
 ## §2 Build (#1848 — after §1; may precede the MikroORM 7 switch)
 
