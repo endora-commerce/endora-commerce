@@ -100,11 +100,14 @@ export async function registerOrganizationMergeRoutes(
       await assertLoser(request, loserId);
       const preview = await deps.merges().preview(request.params.id, loserId);
       // T107 — per offered field, whether this administrator may change it, as
-      // the start's field-rule check would answer; never the control.
+      // the start's field-rule check would answer; never the control. #2169 —
+      // and the e-mail union's, when it changes the survivor's recipients.
       const context = getTenantContext();
-      return {
-        data: await withWritableFields(preview, deps.fieldWritePermissions?.(), context === undefined ? undefined : actorFromContext(context)),
-      };
+      const reader = deps.fieldWritePermissions?.();
+      const actor = context === undefined ? undefined : actorFromContext(context);
+      const emailUnionChanges =
+        reader !== undefined && actor !== undefined && (await deps.merges().emailUnionChanges(request.params.id, loserId));
+      return { data: await withWritableFields(preview, reader, actor, { emailUnionChanges }) };
     },
   );
 
