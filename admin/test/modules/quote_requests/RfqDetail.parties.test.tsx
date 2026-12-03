@@ -318,7 +318,7 @@ describe('Change customer', () => {
     await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
     const dialog = await screen.findByRole('dialog');
     const contact = await within(dialog).findByLabelText(q('parties.contact'));
-    const note = q('parties.dialog.currentContactGone', { name: 'Old Contact', status: q('parties.contact.status.left') });
+    const note = q('parties.dialog.currentContact.left', { name: 'Old Contact' });
     expect(within(dialog).getByText(note)).toBeTruthy();
     expect(contact.getAttribute('aria-describedby')).toBe(within(dialog).getByText(note).id);
     expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(true);
@@ -326,6 +326,94 @@ describe('Change customer', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
     await waitFor(() =>
       expect(patchSpy).toHaveBeenCalledWith(`/api/v1/admin/quote-requests/${RFQ_ID}/parties`, { customerAccountId: BRANCH_USER }, { headers: { 'If-Match': '"4"' } }),
+    );
+  });
+
+  // CR-1 (checkpoint B): a native select whose value matches no option shows its first enabled
+  // option as chosen. With one option that is a choice the operator cannot make again, so the
+  // dialog starts from the placeholder and names the current party in words instead.
+  it('P7 with one branch account: the select starts blank, names the head-office contact, and saves the pick (US1-33)', async () => {
+    getSpy.mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          ...CANDIDATES,
+          contacts: [
+            { customerAccountId: BRANCH_USER, name: 'Piotr Lis', email: 'piotr@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'eligible' },
+            { customerAccountId: HQ_CONTACT, name: 'Jan HQ', email: 'jan@hq.test', organizationId: ROOT, role: 'head_office', eligibility: 'eligible' },
+          ],
+        },
+      }),
+    );
+    renderCard({
+      status: 'Approved',
+      sharedWithCustomer: true,
+      parties: parties({
+        payerFixedAt: '2026-12-01T10:00:00.000Z',
+        payerChangeable: 'none',
+        contact: { customerAccountId: HQ_CONTACT, name: 'Jan HQ', email: 'jan@hq.test', organizationId: ROOT, role: 'head_office', status: 'active' },
+      }),
+    });
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    const contact = (await within(dialog).findByLabelText(q('parties.contact'))) as HTMLSelectElement;
+    expect(contact.value).toBe('');
+    expect(within(dialog).getByText(q('parties.dialog.currentContact.notOffered', { name: 'Jan HQ' }))).toBeTruthy();
+    const save = within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await userEvent.selectOptions(contact, BRANCH_USER);
+    expect(contact.value).toBe(BRANCH_USER);
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(`/api/v1/admin/quote-requests/${RFQ_ID}/parties`, { customerAccountId: BRANCH_USER }, { headers: { 'If-Match': '"4"' } }),
+    );
+  });
+
+  it('a contact who left, with one account left in the branch: the select starts blank, not on that account', async () => {
+    const GONE = ID(29);
+    getSpy.mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          ...CANDIDATES,
+          contacts: [{ customerAccountId: BRANCH_USER, name: 'Piotr Lis', email: 'piotr@example.test', organizationId: BRANCH, role: 'branch', eligibility: 'eligible' }],
+        },
+      }),
+    );
+    renderCard({
+      parties: parties({ contact: { customerAccountId: GONE, name: 'Old Contact', email: 'old@example.test', organizationId: ID(98), role: null, status: 'inactive' } }),
+    });
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    const contact = (await within(dialog).findByLabelText(q('parties.contact'))) as HTMLSelectElement;
+    expect(contact.value).toBe('');
+    expect(within(dialog).getByText(q('parties.dialog.currentContact.inactive', { name: 'Old Contact' }))).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.selectOptions(contact, BRANCH_USER);
+    expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a stale payer with one current candidate: the payer select starts blank and the stored payer is named (US1-12, FR-009 a)', async () => {
+    getSpy.mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          ...CANDIDATES,
+          candidates: [{ organizationId: LINKED, name: 'Linked Payer', taxId: '3333333333', kind: 'linked', address: ADDRESS }],
+          storedPayerIsCandidate: false,
+        },
+      }),
+    );
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    const payer = (await within(dialog).findByLabelText(q('parties.payer'))) as HTMLSelectElement;
+    expect(payer.value).toBe('');
+    expect(within(dialog).getByText(q('parties.dialog.currentPayerGone', { name: 'Head Office SA' }))).toBeTruthy();
+    const save = within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await userEvent.selectOptions(payer, LINKED);
+    expect(payer.value).toBe(LINKED);
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(`/api/v1/admin/quote-requests/${RFQ_ID}/parties`, { payerOrganizationId: LINKED }, { headers: { 'If-Match': '"4"' } }),
     );
   });
 

@@ -5,7 +5,8 @@ import { Alert, AlertDescription, Button, Label } from '@endora-commerce/admin-k
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ERROR_CODES, type AdminChangeQuoteRequestParties, type QuoteRequestParties } from '@endora-commerce/contracts';
-import { contactChoosable, contactName, partiesRefusalOf, type PartiesChangeScope } from '../parties.js';
+import { contactChoosable, contactName, contactOptionsFor, partiesRefusalOf, type PartiesChangeScope } from '../parties.js';
+import { currentContactNoteLabels } from '../lib/labels.js';
 import { usePartyCandidates } from '../party-candidates.js';
 import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from './PartyFields.js';
 
@@ -63,6 +64,14 @@ export function ChangePartiesDialog(props: {
     quoteRequestId: quote.id,
   });
   const ready = candidates.status === 'ready' && candidates.organizationId === branch.organizationId ? candidates.data : null;
+  // CR-1 (checkpoint B): a native select whose value is none of its options shows its first enabled
+  // option as if chosen, a choice the operator never made and, with one option, cannot make again.
+  // What the selects show, what is sent and what Save waits for are therefore read from the options
+  // actually offered: a stored party that is not among them starts from the placeholder and is
+  // named in words beside it instead.
+  const contactOptions = ready !== null ? contactOptionsFor(ready.contacts, scope.contact) : [];
+  const shownContactId = contactOptions.some((c) => c.customerAccountId === contactId) ? contactId : '';
+  const shownPayerId = ready?.candidates.some((c) => c.organizationId === payerId) === true ? payerId : '';
 
   // A new branch keeps the contact only while it is still one the new branch offers (R3-R3); the
   // operator otherwise picks again before the change can be saved.
@@ -81,11 +90,13 @@ export function ChangePartiesDialog(props: {
     branchChanged && ready !== null && stored.payer != null && !ready.candidates.some((c) => c.organizationId === stored.payer?.organizationId);
 
   const body: AdminChangeQuoteRequestParties = {
-    ...(scope.contact !== 'none' && contactId !== '' && contactId !== stored.contact.customerAccountId
-      ? { customerAccountId: contactId }
+    ...(scope.contact !== 'none' && shownContactId !== '' && shownContactId !== stored.contact.customerAccountId
+      ? { customerAccountId: shownContactId }
       : {}),
     ...(scope.branch && branchChanged ? { organizationId: branch.organizationId } : {}),
-    ...(payerPickable && payerId !== '' && payerId !== (stored.payer?.organizationId ?? '') ? { payerOrganizationId: payerId } : {}),
+    ...(payerPickable && shownPayerId !== '' && shownPayerId !== (stored.payer?.organizationId ?? '')
+      ? { payerOrganizationId: shownPayerId }
+      : {}),
   };
   const changed = Object.keys(body).length > 0;
   const contactMissing = scope.contact !== 'none' && contactId === '';
@@ -114,9 +125,13 @@ export function ChangePartiesDialog(props: {
     }
   };
 
+  // The stored contact is not among the offered accounts: it left the tree (FR-010), or P7 offers
+  // only the branch's accounts. Named, so a blank select does not read as "no contact".
   const currentUnlisted =
-    ready !== null && !branchChanged && !ready.contacts.some((c) => c.customerAccountId === stored.contact.customerAccountId);
-  const selectedPayer = ready?.candidates.find((c) => c.organizationId === payerId) ?? null;
+    ready !== null && !branchChanged && !contactOptions.some((c) => c.customerAccountId === stored.contact.customerAccountId);
+  const storedPayerUnlisted =
+    ready !== null && stored.payer != null && !ready.candidates.some((c) => c.organizationId === stored.payer?.organizationId);
+  const selectedPayer = ready?.candidates.find((c) => c.organizationId === shownPayerId) ?? null;
   const intro =
     scope.contact === 'branchOnly' ? t('parties.dialog.branchOnly') : scope.contact === 'none' ? t('parties.dialog.payerOnly') : null;
 
@@ -181,20 +196,15 @@ export function ChangePartiesDialog(props: {
           <div className="space-y-1">
             <Label htmlFor={`${formId}-contact`}>{t('parties.contact')}</Label>
             {currentUnlisted ? (
-              // The stored contact is not among the branch's listed accounts (it left the tree, FR-010):
-              // named, so a blank select does not read as "no contact".
               <p id={`${formId}-current`} className="text-xs text-muted-foreground">
-                {t('parties.dialog.currentContactGone', {
-                  name: contactName(stored.contact),
-                  status: t(`parties.contact.status.${stored.contact.status}`),
-                })}
+                {currentContactNoteLabels.label((key) => t(key, { name: contactName(stored.contact) }), stored.contact.status)}
               </p>
             ) : null}
             <ContactSelect
               ariaDescribedBy={currentUnlisted ? `${formId}-current` : undefined}
               id={`${formId}-contact`}
               candidates={ready}
-              value={contactId}
+              value={shownContactId}
               onChange={setContactId}
               mode={scope.contact}
               shared={shared}
@@ -212,12 +222,19 @@ export function ChangePartiesDialog(props: {
             {payerPickable ? (
               <>
                 <Label htmlFor={`${formId}-payer`}>{t('parties.payer')}</Label>
+                {storedPayerUnlisted && stored.payer != null ? (
+                  <p id={`${formId}-payer-current`} className="text-xs text-muted-foreground">
+                    {t('parties.dialog.currentPayerGone', { name: stored.payer.name })}
+                  </p>
+                ) : null}
                 <PayerSelect
                   id={`${formId}-payer`}
                   candidates={ready}
-                  value={payerId}
+                  value={shownPayerId}
                   onChange={setPayerId}
-                  ariaDescribedBy={`${formId}-payer-summary`}
+                  ariaDescribedBy={
+                    storedPayerUnlisted ? `${formId}-payer-current ${formId}-payer-summary` : `${formId}-payer-summary`
+                  }
                   disabled={busy}
                 />
                 <PayerSummary id={`${formId}-payer-summary`} payer={selectedPayer} />

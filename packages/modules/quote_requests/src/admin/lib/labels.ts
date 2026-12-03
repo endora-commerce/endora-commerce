@@ -1,5 +1,5 @@
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
-import type { AdminQuoteRequestListQuery, RfqStatus } from '@endora-commerce/contracts';
+import type { AdminQuoteRequestListQuery, QuoteRequestContactStatus, RfqStatus } from '@endora-commerce/contracts';
 
 /**
  * A quote request status's name in the admin's language (issues #1434, #1476).
@@ -26,4 +26,18 @@ export const rfqStatusLabels = defineEnumLabels<RfqStatus>({
 export const rfqSharingLabels = defineEnumLabels<NonNullable<AdminQuoteRequestListQuery['sharing']>>({
   unshared: 'list.sharing.unshared',
   shared: 'list.sharing.shared',
+});
+
+/**
+ * `specs/194-quote-request-parties/` — the *Change customer* dialog's note when the quote's stored
+ * contact is not among the accounts it offers, by the contact's standing (FR-010): one who left
+ * the tree, an inactive or blocked account, or an active one the scope does not offer (P7 = A).
+ * Each sentence takes `{name}`: read with `label((key) => t(key, { name }), status)` on the
+ * `quote_requests` bundle.
+ */
+export const currentContactNoteLabels = defineEnumLabels<QuoteRequestContactStatus>({
+  left: 'parties.dialog.currentContact.left',
+  inactive: 'parties.dialog.currentContact.inactive',
+  blocked: 'parties.dialog.currentContact.blocked',
+  active: 'parties.dialog.currentContact.notOffered',
 });
