@@ -92,8 +92,42 @@ const context = (
 ): EntityExtensionContext => ({ extensions, tables: new Map(tables) });
 
 describe('the policy constant (OR-8)', () => {
-  it("is 'warn' in the release that ships the declaration — flipping it is its own reviewed change", () => {
-    expect(ENTITY_EXTENSION_UNDECLARED_POLICY).toBe('warn');
+  it("is 'refuse' from 0.114.0, the release after the one that shipped the declaration — a reviewed change", () => {
+    expect(ENTITY_EXTENSION_UNDECLARED_POLICY).toBe('refuse');
+  });
+
+  it('refuses an undeclared side table a composed module maps when no policy is injected (FR-031)', async () => {
+    const db = fakeDatabase([row('legacy_order_flags', 'orders')]);
+    const lines: string[] = [];
+    const refusal = verifyEntityExtensions(
+      db.exec,
+      context([], [['legacy_order_flags', owner('legacy_flags', 'LegacyOrderFlag', 'overlay')]]),
+      (line) => lines.push(line),
+    );
+    await expect(refusal).rejects.toBeInstanceOf(EntityExtensionDriftError);
+    await expect(refusal).rejects.toMatchObject({
+      findings: [
+        expect.objectContaining({
+          rule: 'undeclared-entity-extension',
+          moduleId: 'legacy_flags',
+          table: 'legacy_order_flags',
+          host: 'orders.Order',
+          detail: expect.stringContaining("add extends: [{ entity: 'orders.Order', table: 'legacy_order_flags' }]"),
+        }),
+      ],
+    });
+    await expect(refusal).rejects.toMatchObject({
+      findings: [expect.objectContaining({ detail: expect.not.stringContaining('from the next release') })],
+    });
+    expect(lines).toEqual([]);
+  });
+
+  it('still only warns about an unowned side table when no policy is injected', async () => {
+    const db = fakeDatabase([row('legacy_order_flags', 'orders')]);
+    const lines: string[] = [];
+    const report = await verifyEntityExtensions(db.exec, context([]), (line) => lines.push(line));
+    expect(report.findings).toEqual([]);
+    expect(lines).toEqual([expect.stringContaining('unowned-entity-extension')]);
   });
 });
 

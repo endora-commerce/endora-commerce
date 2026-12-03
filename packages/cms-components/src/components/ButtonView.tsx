@@ -34,6 +34,16 @@ function appearanceClasses(button: Pick<ButtonSpec, 'style' | 'fill'>): string[]
 }
 
 /**
+ * Feature 195 (R-11): the classes of a button's look — style, fill and size — for
+ * a block that draws its own `<button>` (the newsletter signup) and wants it to
+ * read as every other page-builder button. Unset parts are `ButtonSpec`'s
+ * defaults: primary, solid, medium.
+ */
+export function buttonLookClasses(look: Partial<Pick<ButtonSpec, 'style' | 'fill' | 'size'>>): string[] {
+  return ['cmsc-btn', ...appearanceClasses({ style: look.style ?? 'primary', fill: look.fill ?? 'solid' }), `cmsc-btn--${look.size ?? 'medium'}`];
+}
+
+/**
  * Today's per-button `backgroundColor` / `textColor` overrides: they replace the
  * style's colour and its label colour (and the hover colour, so an overridden
  * button keeps its colour under the pointer, as today's does).

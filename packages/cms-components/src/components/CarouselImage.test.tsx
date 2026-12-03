@@ -264,3 +264,45 @@ describe('cms.CarouselImage — caption weight per breakpoint (T188)', () => {
     expect(text.getAttribute('style')).toBe('--pb-item-weight:initial;--pb-item-weight-md:700;--pb-item-weight-lg:700');
   });
 });
+
+/**
+ * `specs/195-page-builder-styling-gaps/` US5, FR-031 (research R-13): the
+ * read-more label's own colour, an accent like the hero's eyebrow colour
+ * (R23 T436: "accents stay"). Unset, it takes the caption's colour as before.
+ */
+describe('cms.CarouselImage — read-more label colour (feature 195)', () => {
+  const more = (props: Record<string, unknown>) =>
+    dom({ ...withImage, caption: doc('A quiet lake'), moreLabel: 'More', moreLabelIcon: 'plus', ...props }).querySelector<HTMLElement>(
+      '.cmsc-pb-carousel-image__more',
+    )!;
+
+  it('takes the caption colour when unset, as before', () => {
+    expect(more({ captionStyle: { color: '#222222' } }).style.color).toBe('rgb(34, 34, 34)');
+  });
+
+  it('takes its own colour over the caption\'s, a brand token included; the caption keeps its own', () => {
+    const own = more({ captionStyle: { color: '#222222' }, moreLabelColor: '#1261a6' });
+    expect(own.style.color).toBe('rgb(18, 97, 166)');
+    expect(more({ moreLabelColor: 'token:primary' }).style.color).toContain('var(--cmsb-color-primary');
+    const host = dom({ ...withImage, caption: doc('A quiet lake'), captionStyle: { color: '#222222' }, moreLabel: 'More', moreLabelColor: '#1261a6' });
+    expect(host.querySelector<HTMLElement>('.cmsc-pb-carousel-image__caption')!.style.color).toBe('rgb(34, 34, 34)');
+  });
+
+  it('offers the colour only once the label has text', async () => {
+    const block = config.components['cms.CarouselImage']!;
+    const resolve = async (props: Record<string, unknown>) =>
+      Object.keys(
+        (await block.resolveFields!({ props: { ...defaults, id: 'i', ...props } } as never, {
+          fields: block.fields,
+          lastFields: block.fields,
+          changed: {},
+          lastData: null,
+          metadata: {},
+          appState: {},
+          parent: null,
+        } as never)) as Record<string, unknown>,
+      );
+    expect(await resolve({ moreLabel: 'More' })).toContain('moreLabelColor');
+    expect(await resolve({ moreLabel: '  ' })).not.toContain('moreLabelColor');
+  });
+});

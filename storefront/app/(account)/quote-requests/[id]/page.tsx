@@ -17,7 +17,7 @@ import { formatMoney } from '../../../../lib/i18n/money';
 import { rfqValidity, rfqValidityGate } from '../../../../lib/quote-requests/validity';
 import { RfqValidityMeta } from '../../../../components/rfq/RfqValidityMeta';
 import { RfqDetailActions } from '../../../../components/rfq/RfqDetailActions';
-import { lineAmountHalfUp, unitPriceDisplayText } from '@endora-commerce/contracts';
+import { lineAmountHalfUp } from '@endora-commerce/contracts';
 import { GroupedLineRows, quoteSectionTotals } from '../../../../components/line-groups/GroupedLineRows';
 import { describeRfqDiff } from '../../../../lib/quote-requests/describe-diff';
 import type { Metadata } from 'next';
@@ -26,7 +26,11 @@ import { QUOTE_REQUEST_ERRORS } from '../../../../lib/quote-requests/quote-reque
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { format } from '../../../../lib/i18n/format';
-import { quoteRequestEventLabel, quoteRequestStatusLabel } from '../../../../lib/account/labels';
+import {
+  quoteRequestActorRoleLabel,
+  quoteRequestEventLabel,
+  quoteRequestStatusLabel,
+} from '../../../../lib/account/labels';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -115,6 +119,10 @@ export default async function QuoteRequestDetailPage({
   const taxTotal = totals.vat;
   const grossTotal = totals.gross;
   const fmt = (n: number): string => formatMoney(n, currency);
+  // A unit price as money like the totals (issue #2000): its significant places,
+  // up to four (owner ruling of 2026-10-25).
+  const fmtUnit = (n: number, lineCurrency: string): string =>
+    formatMoney(n, lineCurrency, undefined, { unitPrice: true });
 
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]" style={{ paddingTop: 24, paddingBottom: 48 }}>
@@ -188,7 +196,7 @@ export default async function QuoteRequestDetailPage({
       ) : null}
 
       {rfq.awaitingCustomerRevisionAcceptance && rfq.comparisonAgainstLastSeen ? (
-        <ComparisonBlock comparison={rfq.comparisonAgainstLastSeen} locale={locale} />
+        <ComparisonBlock comparison={rfq.comparisonAgainstLastSeen} locale={locale} currency={currency} />
       ) : null}
 
       <div
@@ -237,9 +245,8 @@ export default async function QuoteRequestDetailPage({
                       {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
                     </td>
                     <td>{it.quantity}</td>
-                    {/* Unit prices: their significant places, up to four (owner ruling of 2026-10-25). */}
-                    <td>{it.desiredUnitPrice !== null ? unitPriceDisplayText(it.desiredUnitPrice) : '—'}</td>
-                    <td>{it.agreedUnitPrice !== null ? unitPriceDisplayText(it.agreedUnitPrice) : '—'}</td>
+                    <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
+                    <td>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
                     <td style={{ fontWeight: 600 }}>
                       {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency) : '—'}
                     </td>
@@ -323,7 +330,7 @@ export default async function QuoteRequestDetailPage({
               >
                 <div style={{ fontSize: 12, color: 'var(--ink-500)' }}>
                   {new Date(e.createdAt).toLocaleString(locale)}
-                  {e.actorRoleLabel ? ` · ${e.actorRoleLabel}` : null}
+                  {e.actorRoleLabel ? ` · ${quoteRequestActorRoleLabel(t, e.actorRoleLabel)}` : null}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{quoteRequestEventLabel(t, e.eventType)}</div>
               </li>
@@ -338,9 +345,11 @@ export default async function QuoteRequestDetailPage({
 function ComparisonBlock({
   comparison,
   locale,
+  currency,
 }: {
   comparison: NonNullable<RfqDetail['comparisonAgainstLastSeen']>;
   locale: string;
+  currency: string;
 }): ReactNode {
   if (comparison.diff.length === 0) return null;
   return (
@@ -358,7 +367,7 @@ function ComparisonBlock({
       </strong>
       <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
         {comparison.diff.map((d, i) => (
-          <li key={i}>{describeRfqDiff(d, locale)}</li>
+          <li key={i}>{describeRfqDiff(d, locale, currency)}</li>
         ))}
       </ul>
     </div>

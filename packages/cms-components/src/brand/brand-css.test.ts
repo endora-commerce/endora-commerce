@@ -461,3 +461,31 @@ describe('brandTokensToCss: fluid desktop and buttons (R21H)', () => {
     expect(brandTokensToCss(brand({ tablet: 1.15 })).css).not.toMatch(/1023\.98px\)\{:root\{[^}]*btn-h/);
   });
 });
+
+/**
+ * `specs/195-page-builder-styling-gaps/` FR-027 – FR-029 (research R-10): the
+ * brand's button hover style. `invert` writes one rule per breakpoint tier for
+ * the primary and secondary solid buttons; `shade` (or none) writes nothing.
+ */
+describe('brandTokensToCss — button hover style (feature 195)', () => {
+  const withHover = (hoverStyle: 'shade' | 'invert' | undefined): CmsBrandTokens => ({
+    ...DEFAULT_BRAND_TOKENS,
+    buttons: { ...DEFAULT_BRAND_TOKENS.buttons, ...(hoverStyle ? { hoverStyle } : {}) },
+  });
+
+  it('writes no hover rule for shade or no hover style', () => {
+    for (const style of [undefined, 'shade'] as const) expect(brandTokensToCss(withHover(style)).css).not.toContain(':hover');
+  });
+
+  it('inverts a primary or secondary solid button on hover, never a disabled or busy one', () => {
+    const { css } = brandTokensToCss(withHover('invert'));
+    const base = css.match(/(^|\n)(\.cmsc-btn:is\(\.cmsc-btn--primary-solid,\.cmsc-btn--secondary-solid\)[^{]*)\{([^}]*)\}/);
+    expect(base).not.toBeNull();
+    expect(base![2]).toContain(':hover:not(:disabled):not([aria-busy="true"])');
+    expect(base![2]).toContain(':not([class*="cmsc-btn--md-"]):not([class*="cmsc-btn--lg-"])');
+    expect(base![3]).toBe('--cmsc-btn-bg:var(--cmsb-bg,#ffffff);--cmsc-btn-fg:var(--cmsc-btn-c);--cmsc-btn-border:var(--cmsc-btn-c);');
+    expect(css).toContain('@media (min-width: 768px){.cmsc-btn:is(.cmsc-btn--md-primary-solid,.cmsc-btn--md-secondary-solid):not([class*="cmsc-btn--lg-"]):hover');
+    expect(css).toContain('@media (min-width: 1024px){.cmsc-btn:is(.cmsc-btn--lg-primary-solid,.cmsc-btn--lg-secondary-solid):hover');
+    expect(css).not.toMatch(/light-solid|dark-solid/);
+  });
+});

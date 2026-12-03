@@ -1299,21 +1299,75 @@ behaves alike wherever it appears:
   settings every block shares (name, **Hide on**, spacing, border, background,
   corners, shadow, typography), which are translated once for all blocks.
 
+### Custom CSS {#custom-css}
+
+Every block has a **Custom CSS** field on its **Advanced** tab, for a look its
+options do not offer. What you write applies to that block only: declarations
+style the block itself, and you may nest rules (`& .class { … }`, `h2 { … }`)
+and `@media`, `@supports` or `@container` conditions. Nothing outside the block
+is affected, and the canvas shows the result as you type.
+
+The text names nothing that belongs to the block, so copying it into another
+block — on any page — gives the same look there. Duplicating a block copies it
+too.
+
+For example, to keep a hero's title on the first screen of a short laptop
+window, cap the height of the image above the text:
+
+```css
+@media (min-width: 768px) {
+  --cmsc-hero-media-max-h: max(200px, 96svh - 21rem);
+}
+```
+
+The image keeps its full width and is cropped around its focal point once it
+reaches the cap; on a taller window it keeps its own height.
+
+Saving refuses CSS that does not parse, CSS that would load something or paint
+another element (`url()`, `image()`, `image-set()`, `element()`, `@import`,
+`@font-face`), `position: fixed`, `@keyframes`, `@layer` and other rules that
+reach the whole page, and the characters `<` and `\`; the message names what was
+refused and where. Up to 4,000 characters.
+
+Anyone who may edit the content may write custom CSS, so treat it like the
+content itself: it can make its own block unreadable, and an absolutely
+positioned element can still be placed over the blocks around it. Review custom
+CSS as you review the rest of a page before you publish it.
+
+Class names inside blocks (`.cmsc-pb-…`) may change between releases. The
+custom properties in [Per-block custom CSS](./extending-page-builder.md#per-block-custom-css)
+are kept stable, so prefer them.
+
+### Social links in circles and the read-more colour {#social-circles-and-read-more-colour}
+
+- **Social links** have an **Icons in circles** layout: each icon sits in a
+  filled circle 2.2 times its size (48 px for the default 22 px icon), in the
+  **Circle color** you choose. Pointing at a link, or reaching it with the
+  keyboard, turns the circle to the brand's primary colour and the icon white
+  (the brand's text colour on primary).
+- **Carousel image**: the read-more label in the image's corner takes a
+  **Read-more label color** of its own, as the hero's eyebrow does; left empty,
+  it keeps the caption's colour.
+
 ### Motion
 
 Motion is opt-in and restrained:
 
 - **Entrance reveal** of a Section (none or fade-up), and a block-level
-  reveal on the hero and the statement (none, fade-up, or words appearing one
-  by one); each can be limited to desktop.
+  reveal on the hero and the statement (none, fade-up, words appearing one
+  by one, or **Words rise**, where each word also moves up into place); each
+  can be limited to desktop. On the hero, **Reveal applies to** chooses the
+  statement, the body or both; each of them animates on its own when it comes
+  into view, its words counted from its first.
 - **Hover zoom** on carousel images, carousel split slides and link tiles.
 - Carousel autoplay is off unless switched on, pauses on hover and focus, and
   has a pause button.
 
 Nothing moves for a visitor who prefers reduced motion, and every text is in
-the server-rendered HTML and visible before any script runs: the hidden
-starting state is applied by a script only after the page has loaded, and
-content already on screen is left as it is. The one exception the page cannot
+the server-rendered HTML and is never left hidden: content on screen when the
+page opens animates in from the first paint, with no script and without first
+showing and then hiding it, and content further down animates when it is
+scrolled to. Nothing animates in the editor. The one exception the page cannot
 control is an animated SVG chosen as the dark scheme's decorative backdrop: it
 stops under reduced motion only if the SVG itself says so (see
 [The decorative backdrop](./brand.md#the-decorative-backdrop)).

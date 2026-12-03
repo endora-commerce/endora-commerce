@@ -207,7 +207,14 @@ function deps(overrides: Partial<ChannelAdapterDeps> = {}) {
     channels: {
       getById: vi.fn(async (id: string) =>
         id === CHANNEL_ID
-          ? ({ id, code: 'b2b', name: { 'pl-PL': 'Sklep B2B', 'en-US': 'B2B store' }, defaultLanguage: 'pl-PL' } as never)
+          ? ({
+              id,
+              code: 'b2b',
+              name: { 'pl-PL': 'Sklep B2B', 'en-US': 'B2B store' },
+              defaultLanguage: 'pl-PL',
+              languages: ['pl-PL', 'en-US'],
+              prefixDefaultLanguage: true,
+            } as never)
           : null,
       ),
       getSystemDefault: vi.fn(
@@ -337,13 +344,40 @@ describe('customer_email (FR-020 – FR-022, FR-024, T042)', () => {
     expect(input!.variables).toMatchObject({
       quote: {
         number: 'QR-000153',
-        url: `https://shop.example.com/quote-requests/${RFQ_ID}`,
+        // Issue #2003 — in the e-mail's language, as every storefront link a message carries.
+        url: `https://shop.example.com/pl/quote-requests/${RFQ_ID}`,
         validUntil: new Intl.DateTimeFormat('pl-PL', { dateStyle: 'long' }).format(new Date('2026-12-01T12:00:00.000Z')),
       },
       customer: { name: 'Anna Buyer' },
       organization: { name: 'Acme Sp. z o.o.' },
       channel: { name: 'Sklep B2B' },
     });
+  });
+
+  it('links in the e-mail language through the channel’s URL prefixes (issue #2003)', async () => {
+    const channel = (overrides: Record<string, unknown>) => ({
+      getById: vi.fn(async (id: string) =>
+        ({
+          id,
+          code: 'b2b',
+          name: { 'pl-PL': 'Sklep B2B', 'en-US': 'B2B store' },
+          defaultLanguage: 'pl-PL',
+          languages: ['pl-PL', 'en-US'],
+          prefixDefaultLanguage: true,
+          ...overrides,
+        }) as never,
+      ),
+      getSystemDefault: vi.fn(),
+    });
+    const urlFor = async (overrides: Record<string, unknown>): Promise<string> => {
+      const d = deps({ channels: channel(overrides) });
+      await createChannelAdapters(d.value).customer_email.deliver(context('approved', 'customer_email'));
+      return (d.sent[0]!.variables['quote'] as Record<string, string>)['url']!;
+    };
+    // An English channel: its own prefix, and the e-mail is English.
+    expect(await urlFor({ defaultLanguage: 'en-US' })).toBe(`https://shop.example.com/en/quote-requests/${RFQ_ID}`);
+    // The default language unprefixed by the channel's setting: no prefix.
+    expect(await urlFor({ prefixDefaultLanguage: false })).toBe(`https://shop.example.com/quote-requests/${RFQ_ID}`);
   });
 
   it('the approval e-mail carries no attachment (FR-022, Q2)', async () => {
@@ -640,7 +674,7 @@ describe('customer_in_app — the customer notification centre (FR-040 – FR-04
     },
   );
 
-  it('links to the request’s storefront page, without a locale prefix', () => {
+  it('links the centre entry to the request’s logical storefront page; the storefront localises it', () => {
     expect(quoteRequestStorefrontLinkPath(RFQ_ID)).toBe(`/quote-requests/${RFQ_ID}`);
   });
 

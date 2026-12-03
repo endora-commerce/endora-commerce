@@ -672,7 +672,8 @@ describe('forms.Form in the Page Builder (T049, US2-9)', () => {
 
   it('offers only the form and presets — no pixel, colour, text or field option', () => {
     const fields = config!.fields as Record<string, { type: string; options?: { value: unknown }[] }>;
-    const own = Object.keys(fields).filter((key) => key !== 'hideOn' && key !== 'editorName');
+    // `hideOn`, `editorName` and (feature 195) `customCss` are every block's, not the form's own.
+    const own = Object.keys(fields).filter((key) => key !== 'hideOn' && key !== 'editorName' && key !== 'customCss');
     expect(own.sort()).toEqual(['align', 'buttonLook', 'fieldLook', 'formId', 'showDescription', 'showTitle', 'size']);
     expect(fields['fieldLook']!.options!.map((option) => option.value)).toEqual(['boxed', 'underline', 'pill']);
     expect(fields['size']!.options!.map((option) => option.value)).toEqual(['s', 'm', 'l']);

@@ -171,6 +171,10 @@
         "A20": {
           "status": "pass",
           "reason": "MEASURED, AS THE RUN PRINTED IT: \"the admin built with DEPLOYMENT=instance ships 'instance_acceptance_screens's screen, rendered through the kit it resolves from outside the admin member; the admin built for bare core ships none of it; `generate` passed over it; the admin `typecheck` exited 2 (reported, not judged: the admin member installs no React types)\". The fixture is written after A19: an overlay module with `admin/index.tsx` (one landing route), its palette action in `manifest.ts`, and a screen rendering a marker through `@endora-commerce/admin-kit/ui`. `generate` renders `admin/src/deployments/instance.generated.ts`; the admin member's own `build` runs twice, into directories of its own, so `admin/dist` stays what A5, A7 and A13 read (specs/190-overlay-full-modules/ T049, FR-080 - FR-084, SC-004; #1855). The `typecheck` exit is reported rather than judged because the created admin member installs no `@types/react`, so its own `src/main.tsx` fails the same check with TS7016 (measured on the kept tree, 2026-11-26)."
+        },
+        "A21": {
+          "status": "pass",
+          "reason": "MEASURED, AS THE RUN PRINTED IT: \"`endora new module instance_acceptance_scaffold --entities` scaffolded it in the created instance; the backend member's own `build` compiled it, the instance's own `setup` applied 'Migration<stamp>InstanceAcceptanceScaffoldInit', and GET /api/v1/instance-acceptance-scaffold answered 200 naming the module\" (the stamp is the run's clock, so it is elided here). Contract §5 of specs/190-overlay-full-modules/contracts/overlay-cli.md — scaffold, build, setup, route — which T103 left unmeasured (#1944). Nothing is written by this harness: the instance's own `pnpm exec endora new module … --entities` writes the module, and A21 runs after A19 and before A20, because its `setup` rebuilds `admin/dist`, which A5 reads, and A20's module carries an admin layer."
         }
       }
     },
@@ -533,6 +537,14 @@
     "Measured in `tarball` mode: 19 pass, 0 fail, 1 unmeasured (A12) of 20. The admin `typecheck` is",
     "reported beside it: a created admin member installs no React types, so it fails over",
     "`src/main.tsx` as well. `registry` is left without a state for A20, so its first run after the",
-    "next publish drifts and records it."
+    "next publish drifts and records it.",
+    "",
+    "2026-12-03 — A21. The criterion gains contract §5 of `endora new module --entities` (#1944, the",
+    "path T103 left unmeasured): the instance's own CLI scaffolds an overlay module that owns a table,",
+    "the backend member's `build` compiles it, `setup` applies its first migration and the route the",
+    "emitted `backend.ts` registers answers. It runs between A19 and A20: placed after A20, its `setup`",
+    "rebuilt `admin/dist` with A20's overlay screen in the tree and A5 went red naming it (measured).",
+    "Measured in `tarball` mode: 20 pass, 0 fail, 1 unmeasured (A12) of 21. `registry` is left without",
+    "a state for A21, so its first run after the next publish drifts and records it."
   ]
 }

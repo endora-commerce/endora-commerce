@@ -75,10 +75,14 @@ export class CustomerOrgAssignmentService {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
     }
 
+    // Issue #2147 — into a personal Organization no role is named, and this
+    // route grants none: the membership Command gives its recorded owner the
+    // role provisioning gave (Administrator), and anyone else its Member.
+    const organizationRoleId = org.isPersonal ? undefined : await this.roleInTarget(customer, organizationId);
     const moved = await this.membership.changeOrganization({
       customerAccountId: customer.id,
       organizationId,
-      organizationRoleId: await this.roleInTarget(customer, organizationId),
+      ...(organizationRoleId === undefined ? {} : { organizationRoleId }),
       source: MEMBERSHIP_CHANGE_SOURCES.operator,
     });
     return moved.customerAccount;

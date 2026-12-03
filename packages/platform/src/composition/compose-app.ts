@@ -622,7 +622,8 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   // `specs/187-side-table-extensions/` FR-022, FR-023 — and the declared side
   // tables, read-only, in one catalog query: a cascade dropped by hand, or a
   // side table lost to an upgrade, fails the boot naming the module and the
-  // table; an undeclared or unowned one is a `warn` (OR-8).
+  // table; an undeclared one a composed module maps is refused (OR-8, from
+  // 0.114.0), and an unowned one is a `warn`.
   await verifyEntityExtensions(
     (sql, params = []) =>
       orm.em.getConnection().execute(sql, params, 'all') as Promise<Record<string, unknown>[]>,

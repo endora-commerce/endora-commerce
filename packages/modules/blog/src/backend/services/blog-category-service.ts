@@ -16,6 +16,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertCategoryLanguagesComplete } from './blog-language-completeness.js';
 import { forgetEntityUrls, redirectFormerSlug } from './blog-url-keys.js';
 import { assertLinkableAsset, assertLinkableContentAssets, type LinkableAssetReader } from './linkable-asset.js';
+import { assertContentBlockCss } from './block-css-guard.js';
 import { assertSlugAvailable } from './blog-slug-collision.js';
 import type { BlogCacheService } from './blog-cache.js';
 
@@ -319,6 +320,8 @@ export class BlogCategoryService {
       this.assertVersion(existing.version, input.version);
       // Issue #544 — an asset the description newly embeds must be one the caller may see.
       await assertLinkableContentAssets(this.assets, input.description, existing.description);
+      // Feature 195 (R-05) — every block's custom CSS parses and loads nothing.
+      assertContentBlockCss(input.description);
       await tx.execute(
         `update blog_categories
             set description = ?::jsonb,

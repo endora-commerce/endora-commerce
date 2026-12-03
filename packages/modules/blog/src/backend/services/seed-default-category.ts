@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import { randomUUID } from 'crypto';
+import { DEFAULT_BLOG_CATEGORY_ID } from '../entities/blog-category.entity.js';
+import { findSystemCategoryId } from './system-category.js';
 
 /**
  * SeedDefaultCategory — feature 016 / R11.
@@ -17,6 +18,17 @@ import { randomUUID } from 'crypto';
  * matches the spec's R11 decision and avoids re-attaching a channel an
  * admin has intentionally detached.
  *
+ * **Safe to run in two processes at once (issue #2130).** The API and the
+ * worker both run this at boot, and on a fresh database both find no system
+ * row. `blog_categories` has no unique key for that row, so the category is
+ * created under the well-known {@link DEFAULT_BLOG_CATEGORY_ID} and the
+ * primary key arbitrates: `on conflict ("id") do nothing`. The process whose
+ * insert returns the row writes the channel bindings in the same transaction,
+ * so the other process, whose insert waited for that commit, reads back a
+ * category already bound to its channels. A live system row found first is
+ * kept, so an instance whose `Default` predates the fixed id never gets a
+ * second one.
+ *
  * The reconciler runs all reads + writes through the caller's single
  * EntityManager so its behaviour is consistent across MikroORM transaction
  * boundaries (tests + production share the same path).
@@ -26,39 +38,59 @@ export async function seedDefaultCategory(
 ): Promise<{ categoryId: string; created: boolean }> {
   const em = emFactory();
 
-  const existingRows = (await em.execute(
-    'select id::text as id from blog_categories where is_system = true and deleted_at is null limit 1',
-  )) as Array<{ id: string }>;
-  if (existingRows.length > 0) {
-    return { categoryId: existingRows[0]!.id, created: false };
-  }
+  const existing = await findSystemCategoryId(em);
+  if (existing !== null) return { categoryId: existing, created: false };
 
-  const categoryId = randomUUID();
-  await em.execute(
-    `insert into blog_categories
-       (id, slug, name, enabled, is_system, position, version, created_at, updated_at)
-       values
-       (?, 'default', '{"en-US":"Default"}'::jsonb, true, true, 0, 1, now(), now())`,
-    [categoryId],
-  );
+  return em.transactional(async (tx) => {
+    const inserted = (await tx.execute(
+      `insert into blog_categories
+         (id, slug, name, enabled, is_system, position, version, created_at, updated_at)
+         values
+         (?, 'default', '{"en-US":"Default"}'::jsonb, true, true, 0, 1, now(), now())
+       on conflict ("id") do nothing
+       returning id::text as id`,
+      [DEFAULT_BLOG_CATEGORY_ID],
+    )) as Array<{ id: string }>;
 
-  /**
-   * The kernel's own entity, not `select id from sales_channels` (feature 075,
-   * D-87). `sales_channels` is the kernel's table since feature 072 moved the
-   * resolution machinery there, and a module relating into the kernel by ORM is
-   * the sanctioned access. It reads through the same `em` as the inserts below,
-   * so the enumeration and the bindings still share one connection.
-   */
-  const channels = await em.find(SalesChannel, {}, { fields: ['id'] });
+    if (inserted.length === 0) {
+      // Another process booting beside this one created it first; its insert
+      // and its bindings committed together before this insert returned.
+      // Read once, never retried: a row under the fixed id that is not a live
+      // system category is an operator's or a repair's to settle.
+      const winner = await findSystemCategoryId(tx);
+      if (winner === null) {
+        throw new Error(
+          `blog: the default category ${DEFAULT_BLOG_CATEGORY_ID} exists but is not a live ` +
+            'system category (is_system = false or soft-deleted), so the boot seed will not ' +
+            'create a second one. Restore that row or remove it.',
+        );
+      }
+      return { categoryId: winner, created: false };
+    }
 
-  for (const channel of channels) {
-    await em.execute(
-      `insert into blog_category_sales_channels
-         (blog_category_id, sales_channel_id, slug)
-         values (?, ?, 'default')`,
-      [categoryId, channel.id],
-    );
-  }
+    /**
+     * The kernel's own entity, not `select id from sales_channels` (feature 075,
+     * D-87). `sales_channels` is the kernel's table since feature 072 moved the
+     * resolution machinery there, and a module relating into the kernel by ORM is
+     * the sanctioned access. It reads through the same transaction as the inserts
+     * around it, so the enumeration and the bindings share one connection.
+     */
+    const channels = await tx.find(SalesChannel, {}, { fields: ['id'] });
+    if (channels.length > 0) {
+      // No conflict target. The category is new, so its primary-key pairs are
+      // free; the clause is for the live-slug index, where a channel may already
+      // hold another category at the slug `default`. That channel is left
+      // unbound, for the admin to settle, rather than failing the boot.
+      await tx.execute(
+        `insert into blog_category_sales_channels
+           (blog_category_id, sales_channel_id, slug)
+         select ?, c.id::uuid, 'default'
+           from jsonb_array_elements_text(?::jsonb) as c(id)
+         on conflict do nothing`,
+        [DEFAULT_BLOG_CATEGORY_ID, JSON.stringify(channels.map((c) => c.id).sort())],
+      );
+    }
 
-  return { categoryId, created: true };
+    return { categoryId: DEFAULT_BLOG_CATEGORY_ID, created: true };
+  });
 }

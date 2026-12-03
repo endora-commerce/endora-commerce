@@ -40,6 +40,8 @@ export const PAGE_BUILDER_SHARED_FIELD_KEYS = [
   'buttonTransparentOutline',
   'buttonBorderColor',
   'buttonIconOnlyShape',
+  // Feature 195: every block's custom CSS.
+  'customCss',
 ] as const;
 
 export type PageBuilderSharedFieldKey = (typeof PAGE_BUILDER_SHARED_FIELD_KEYS)[number];
