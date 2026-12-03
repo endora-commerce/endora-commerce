@@ -330,7 +330,7 @@
   "parties.payer.kind.self": "The branch itself",
   "parties.payer.kind.stored": "No longer a payer of this branch",
   "parties.payer.placeholder": "Choose the payer",
-  "parties.payer.required": "This branch has several payers: choose who pays.",
+  "parties.payer.required": "This customer has several payers. Choose the payer to save the quote.",
   "parties.payer.reset": "The payer was reset: the chosen channel does not offer it.",
   "parties.contact.placeholder": "Choose the contact",
   "parties.contact.none": "This branch has no account to send the quote to",
