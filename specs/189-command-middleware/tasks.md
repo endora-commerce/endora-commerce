@@ -306,7 +306,7 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
 
 **Precondition**: 0.113.0 published, and 190's ladder and upgrade page merged.
 
-- [ ] T080 [US6] RED: flip the P2 guard-seam cases in `decoration-drain.test.ts` and
+- [x] T080 [US6] RED: flip the P2 guard-seam cases in `decoration-drain.test.ts` and
   `module-context.test.ts` (including the `client.di.decorate('commandBus', …)` case and its comment
   block) to expect `GuardSeamDecorationError` with the container left unwrapped. Flip the
   guard-seam case in `packages/cli/test/divergence.test.ts` to severity `error`. Leave the `redis`
@@ -314,14 +314,31 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
   over each of the four names, flip `backend/test/integration/kernel/decoration.test.ts` where it
   wraps one, add one integration case that an overlay wrap of a non-guard root name still composes,
   and run that suite by hand. [FR-052, FR-053]
-- [ ] T081 [US6] GREEN: add `GuardSeamDecorationError` to `module-context.ts` and to
+  *Status: 10 platform, 2 CLI and 5 `check-divergence.test.ts` cases RED. The FR-003 lifetime cases
+  in `decoration-drain.test.ts`, which wrapped `commandBus`/`auditLogService` to test the `asValue`
+  repair rather than the permission, moved to `redis` so the repair stays covered; the refusal is
+  the `189 T080` block. The `endora generate` case now asserts the refusal, and the warning path is
+  held on a stated warning in `check-divergence.test.ts`, since no kind raises one any more. No
+  `decorate(` of a guard seam in `backend/test/**` or `backend/src/apps/**` (example and acceptance
+  overlays wrap `pricingService` and `acceptanceProbeGreeter`), so nothing to move;
+  `decoration.test.ts` wrapped none and gains the `redis` case, green before and after.*
+- [x] T081 [US6] GREEN: add `GuardSeamDecorationError` to `module-context.ts` and to
   `alreadyNamesTheModule` in `compose.ts`. Set the finding severity to `error`. [FR-052]
-- [ ] T082 [US6] Update the 0.114.0 column of `contracts/guard-seam-narrowing.md` §5. Rewrite the A8
+  *Status: step 4 throws before `record`, so the 0.113.0 warning is gone with it.
+  `DecorationRecord.deprecated` and `record`'s `flags` stay, never set: the type is published on
+  `./composition` and nothing here retires the field. The error is not added to the `./composition`
+  barrel, which is held to its consumers and has none for it.*
+- [x] T082 [US6] Update the 0.114.0 column of `contracts/guard-seam-narrowing.md` §5. Rewrite the A8
   sentence in `backend/acceptance/instance-expected-state.json` that calls the `commandBus` family
   a target the fixture "could take". [FR-054]
-- [ ] T083 Write a changeset labelled `breaking change` for `platform` and `cli`, with the body from
+  *Status: all six §5 rows, `specs/conventions/overlay-modules.md` rewritten to D-296.6, and the
+  `module-context.ts` / `compose.ts` comments in the present tense.*
+- [x] T083 Write a changeset labelled `breaking change` for `platform` and `cli`, with the body from
   `contracts/guard-seam-narrowing.md` §7. Label the pull request `breaking change`. Then run the
   verification set from T060. [FR-061]
+  *Status: `.changeset/189-p3-guard-seam-refusal.md` (platform, cli; minor, D-225), plus the
+  `#after-0-114-0-guard-seams` section of the 0.114.0 upgrade page, EN and PL, re-pinned. The
+  `breaking change` label is the pull request's. Verification in the merge-request report.*
 
 ---
 
