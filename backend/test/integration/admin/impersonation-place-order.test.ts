@@ -95,5 +95,14 @@ describe('Impersonated place-order tagging', () => {
     expect(entry).not.toBeNull();
     expect(entry!.actorAdminUserId).toBe('00000000-0000-4000-8000-0000000000b1');
     expect(entry!.impersonatedCustomerAccountId).toBe(customerId);
+
+    // Issue #1887 — the entry is the `order.place` Command's, recorded once in
+    // the placement's transaction under the impersonation's actor: no second
+    // entry, and not the buyer's own `order.place` as well.
+    const placements = await h.em().find(AuditLogEntry, {
+      objectId: order.id,
+      action: { $in: ['order.place', 'order.place_on_behalf', 'order.place_via_api_key'] },
+    });
+    expect(placements.map((row) => row.action)).toEqual(['order.place_on_behalf']);
   });
 });
