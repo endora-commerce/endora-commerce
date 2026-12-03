@@ -709,6 +709,9 @@ Gate: T003 is done.
       `mod-orders` `src/backend/services` 28 / 182;
     - every contract and integration file this branch touched, one at a time on the final build:
       39 files, all green (summary `tmp/194/t043.summary` plus the three Phase 9 – 10 files).
+  - **Left unticked at acceptance (2026-12-03).** What remains: the drift re-run and the rebase
+    onto `origin/master` (see *Product-owner acceptance*, condition 2), then the repository-wide
+    typecheck and lint and the contract and integration files on the rebased tip.
 
 **Verification**: T041's file and T043's list, all green.
 
@@ -857,6 +860,80 @@ PC in parallel, on a model other than the author's, and walk US1 and US2 on the 
 After checkpoint B's findings are closed: `product-owner` accepts FR-001 – FR-025 and US1 / US2
 against the dev stack. Phase 13 starts only after acceptance.
 
+**Acceptance record (2026-12-03, code commit `a8a251fc9f`): accepted with conditions.**
+
+Run or read for this record:
+- fork CI on `a8a251fc9f`: every check green except `dco` (the job cannot resolve its base ref;
+  all 66 commits of `033367d36a..db06dc33b0` carry a `Signed-off-by`);
+- the Postgres-backed run on `a8a251fc9f`: 41 contract and integration files, 0 failed, 314 tests;
+  it includes the 17 contract and integration files this feature added or that the *FR → task →
+  test* table names (`parties-*`, `share-parties`, `first-response-payer`, `change-parties`,
+  `head-office-contact`, `admin-prepare-customer-basket`, `scoped-rep-head-office`,
+  `list-parties-filters`, `cross-channel-conversion`, `command-port-parties`,
+  `place-order-currency-guard`, contract `party-candidates`, `branch-search`, `change-parties`,
+  `detail-parties`);
+- run again here, one invocation per package: admin `RfqDetail.parties`, `RfqCreatePage.parties`,
+  `RfqCreatePage.sales-channel`, `RfqList.parties`, `RfqDetail.validity` (91 tests); storefront
+  `checkout-url`, `checkout-url.lookalikes`, `convert-action`, `rfq-error-notice`, `rfq-parties`,
+  `rfq-detail-page`, `rfq-detail-actions` (116 tests); module unit `payer-candidates`,
+  `recipient-eligibility`, `party-rules`, `customer-projection`, `party-projection`,
+  `document/blocks/blocks`, `document/data-builder`, `line-currency`,
+  `quote-request-merge-reassign.command` (117 tests). All green;
+- the two dev-stack walks of checkpoint B (the second on `a8a251fc9f`) and the four reviews.
+
+Per requirement: spec.md, *Clarifications*, session 2026-12-03 (product-owner acceptance).
+
+Conditions (none needs new behaviour except, possibly, A-1):
+1. **A-1, owner decision** — the PDF's buyer block prints the registered address; with payer =
+   buyer that is also the payer's address on the PDF, against FR-006. Amend FR-006 or change
+   `QR/src/backend/document/data-builder.ts` / `blocks/parties.ts`. Decide before the upstream PR.
+2. **Rebase (T043)** — `origin/master` moved 259 commits past `033367d36a` (now `83c37ae25f`). A
+   trial merge conflicts in `ORD/src/backend/services/order-service.ts` (the FR-024 currency
+   guard; upstream made order placement one Command), in
+   `QR/src/backend/commands/quote-request-merge-reassign.command.ts` (FR-015), in
+   `ORG/src/backend/index.ts` and in the `0.114.0` upgrade note (en, pl, translation cache).
+   After the rebase FR-015 and FR-024 are accepted only on a green re-run of
+   `place-order-currency-guard`, `cross-channel-conversion`, `organization-merge-participant`
+   and the merge-reassign unit test.
+3. **Spec number** — upstream now has `specs/194-quick-order-partial-add`. Upstream already
+   carries two `192-*` directories, so a shared number has a precedent; whether this directory,
+   the changeset names and the upgrade-note anchor keep 194 is the maintainer's call (human).
+4. **Owner's manual test** (T051) covers what no walk reached: an order placed from a quote
+   basket (US2-5, US2-8), a checkout completed on a second storefront origin with the buyer's
+   session there, a scoped representative (US1-30), a UI create submit, and the one-time fill.
+
+Notes on status honesty:
+- T049 names the customer **list**; the list shows the currency and no parties. FR-007 is about
+  the opened quote, so this is recorded in the spec as scope, not as a gap.
+- Two titles in `parties-create.test.ts` carry the wrong scenario tag: the several-links submit
+  (scenario 18) is tagged US1-13/14, and *Clone to quote* (scenario 14) is tagged US1-18. The
+  assertions are right; a title fix can ride any later commit.
+- Scenarios whose test does not name them: US1-22 (`head-office-contact.test.ts`, "accepts the
+  quote, and converting it is refused"), US1-23 (`data-builder.test.ts`, "a shared request before
+  its first response carries no payer"), US1-26 (`customer-projection.test.ts` and
+  `change-parties.test.ts` US1-11), US1-32 (`admin-prepare-customer-basket.test.ts`), US2-4
+  (`party-rules.test.ts` token `channel`, `line-currency.test.ts`; the strict
+  `adminPatchQuoteRequestSchema` and `adminChangeQuoteRequestPartiesSchema` have no quote-level
+  currency or sales-channel key).
+
+Follow-ups after the merge (none blocks acceptance):
+- a separate specification: placing an order from a quote in the Admin UI (P6);
+- a possible specification: a head-office contact ordering for a branch (P2 = A, orders module);
+- endora-commerce#2151, the order currency of an ordinary basket (T039);
+- the *Change customer* dialog on a draft: the Buyer field shows its placeholder, not the current
+  buyer, and its list opens on its own over the Contact label (designer);
+- the storefront still offers *Submit again* to a viewer of another Organization (a head-office
+  contact), where the server answers 404; hide it as *Place order* is hidden (designer);
+- one price notation on the storefront quote page ("10.00 EUR" beside "20,00 €") (designer);
+- the hint "Only a buyer the quote's payer pays for." reads stiffly (copy);
+- the shared core texts "Customer" / "Klient" on the create screen and in the list search (copy,
+  core bundle; touches other screens);
+- docs: `QR/docs/quote_requests.md` and the `0.114.0` note match what is built (D1, P7, the payer
+  on the PDF); they do not say which address the buyer block prints, which follows A-1;
+- operator docs: a sales channel's name is shown to customers in the FR-024 message, so it must
+  be customer-safe (tech-writer);
+- trim the customer reply's `parties` to what the storefront prints (architect; security note).
+
 ## Phase 13 — Release (PA)
 
 - [ ] T051 [PA] Remaining changesets (`mod-quote-requests` admin, `mod-related-payers`,
@@ -864,6 +941,14 @@ against the dev stack. Phase 13 starts only after acceptance.
   - Push to `fork` and open a fork-internal draft PR as the CI gate. Run the `ci-pg` run for the
     named contract and integration files.
   - The upstream PR opens after the owner's manual test. No merge without the owner.
+  - **State at acceptance (2026-12-03), left unticked.** Done: the changesets for
+    `mod-quote-requests` (admin screens included), `mod-related-payers`, `mod-organizations`,
+    `mod-orders`, `contracts`, `mod-i18n` and `admin-kit`; the storefront is a private package and
+    takes none; the fork draft PR and the Postgres-backed run, both green on `a8a251fc9f`.
+    Remains: the owner's answer to A-1; the rebase of T043 and green fork CI and a green
+    Postgres-backed run on the **rebased tip** (the commits after `a8a251fc9f` are documents
+    only, but the rebase changes code); the spec-number call; the owner's manual test; the
+    upstream PR, where `dco` must pass against the real base.
 
 **Verification**: green fork CI on the exact tip, and a green `ci-pg` run.
 

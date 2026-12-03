@@ -4,8 +4,9 @@
 **Created**: 2026-12-02
 **Status**: Draft — every decision of the originating specification is carried below as a platform
 decision (*Clarifications*, carried decisions); platform clarify round 1 (2026-12-02) raised
-PQ-1 – PQ-3, answered by the owner in round 2 (2026-12-02); round 3 found nothing further. No
-question open
+PQ-1 – PQ-3, answered by the owner in round 2 (2026-12-02); round 3 found nothing further.
+Product-owner acceptance on 2026-12-03: accepted with conditions (*Clarifications*, session
+2026-12-03 acceptance); one question open for the owner (A-1, *Open Questions*)
 **Input**: A B2B customer is often three parties at once: the Organization that **pays** and is
 invoiced, the Organization that **buys** (a branch of a head office, or the head office itself),
 and the **person** at the customer the operator deals with. A quote today names one Organization
@@ -318,7 +319,7 @@ answers, and none widens the product beyond the requirement it is attached to.
   keeps **branch** as the domain term in its requirements; wherever it says branch for the quote's
   Organization, the UI label is Buyer.
 - Owner, 2026-12-03: customer-facing messages about the channel say "sales channel" (pl "kanał
-  sprzedazy") (FR-024).
+  sprzedaży") (FR-024).
 - Checkpoint B outcomes (2026-12-03, reviewers accepted):
   - the storefront's convert follows the validated, rebuilt absolute URL with a server-side
     redirect, not a client-side `window.location.assign` (FR-024);
@@ -332,6 +333,38 @@ answers, and none widens the product beyond the requirement it is attached to.
   - the channel option on the create screen carries the channel's `defaultCurrency` (FR-021);
   - FR-009a as built: the previous contact keeps the view only as the Organization's
     administrator.
+
+### Session 2026-12-03 (product-owner acceptance)
+
+Acceptance of FR-001 – FR-025 and of User Stories 1 and 2 on code commit `a8a251fc9f`, against the
+tests (fork CI and the Postgres-backed run of the branch's contract and integration files, both
+green on that commit), the two dev-stack walks and the checkpoint A and B reviews. The record,
+with what was run, is in `tasks.md` § *Product-owner acceptance*. **Accepted with conditions.**
+
+- Accepted: FR-001 – FR-005, FR-007 – FR-016 and FR-020 – FR-025. FR-004a is reserved and not
+  built. FR-002 and FR-006 are accepted except for the one point of A-1.
+- A-1 (open, for the owner): the PDF's buyer block prints the buyer Organization's registered
+  address, as it did before this feature, while the quote card and the storefront print the
+  buyer's billing address. When the payer is the buyer, the PDF prints that one block (FR-002),
+  so the payer's address on the PDF is then the registered address, not the default billing
+  address FR-006 requires. When they differ, the payer block prints the FR-006 address. Either
+  FR-006 is amended (the buyer block keeps the registered address, also when the buyer pays) or
+  the PDF is changed; not decided here.
+- Scope notes, no requirement changed:
+  - FR-007 is met on the opened quote. The customer's quote **list** shows the currency and no
+    parties; the list is not in FR-007.
+  - The owner's terminology (Buyer / "Nabywca") is applied to the party's label on every surface
+    named. The create screen's section heading "Customer" / "Klient" over buyer, contact and
+    payer, and the list's search placeholder, are shared core texts and are left as they are.
+  - FR-005: the list's payer and contact filters search only the Organizations and customers the
+    operator reaches, so a scoped representative cannot filter by an out-of-scope payer shown in
+    the column (PQ-3: no widened access).
+  - FR-023: the storefront names the currency next to every price; unit prices read "10.00 EUR"
+    and totals "20,00 €". One notation is a follow-up, not a requirement of this feature.
+- Evidence that is test-only (not walked on a stack), for the owner's manual test: an order
+  placed from a quote basket (User Story 2 scenarios 5 and 8), a checkout completed on a second
+  storefront origin, a scoped sales representative (scenario 30), the one-time fill on a real
+  upgrade (scenarios 15 and 19), and Organization merge and deletion (scenario 28).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -827,4 +860,8 @@ edited.
 
 ## Open Questions
 
-None. PQ-1 – PQ-3 were answered by the owner on 2026-12-02 (*Clarifications*, round 2).
+PQ-1 – PQ-3 were answered by the owner on 2026-12-02 (*Clarifications*, round 2).
+
+- **A-1** (raised at acceptance, 2026-12-03; owner): which address does the PDF print for the
+  buyer, and for a payer that is the buyer — the registered address, as built, or the default
+  billing address of FR-006? (FR-002, FR-006; *Clarifications*, session 2026-12-03 acceptance.)
