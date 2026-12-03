@@ -196,7 +196,9 @@ odrzucany przy kompozycji (`CommandMiddlewareOriginError`) i żadne przyznanie t
 `observe`: każdy, przy czym zainstalowany pakiet widzi identyfikator żądania, ale nie adres IP ani
 user agenta. Dwa moduły `admit` z nakładającymi się filtrami i bez ścieżki zależności porządkuje
 się w `divergence.ts` (`commandMiddlewareOrder`), w przeciwnym razie kompozycja odmawia. Obie fazy
-są pomijane, gdy ich moduł jest wyłączony.
+są pomijane, gdy ich moduł jest wyłączony. Od 0.114.0 `admit` z `'*'` albo z prefiksem nigdy nie
+odrzuca zadeklarowanego usunięcia danych; aby je wstrzymać, wymień jego akcję dokładnie
+([Middleware poleceń](./command-bus.md#command-middleware)).
 
 **Kiedy to jest odpowiedź.** Pomiar zapisów, dodatkowy odbiorca audytu, ograniczenie
 częstotliwości, zamrożenie na czas prac serwisowych, blokada prawna — zachowanie przekrojowe dla

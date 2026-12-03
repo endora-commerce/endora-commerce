@@ -83,7 +83,9 @@ import type { OutboxWakePort } from './outbox/wake.js';
  * filter matches any attempted Command receives a names-only summary,
  * detached from the caller. A middleware that runs a Command is refused
  * (`COMMAND_MIDDLEWARE_REENTRY`). With no middleware composed, none of this
- * allocates or awaits anything (FR-035).
+ * allocates or awaits anything (FR-035). A declared erasure, and every Command
+ * under one, is admitted only by an `admit` that lists its action exactly —
+ * never by `'*'` or a prefix (D-296.11, FR-063); `observe` still sees it.
  *
  * **Hook key and audit action** (issue #1887). Everything hook-facing above —
  * the hooks, the projection step, the field-rule check, `extensions` claims,
@@ -192,9 +194,16 @@ interface Lineage {
    * (`specs/193-admin-form-extensions/` D-300.10): the flag reaches every child.
    */
   readonly buyerSelfService: boolean;
+  /**
+   * A Command at or above this point is a declared erasure
+   * (`specs/189-command-middleware/` D-296.11): only an `admit` that lists a
+   * child's action exactly may refuse it, since a refused child fails the
+   * erasure. Internal, like `hookKeys`: never handed to middleware.
+   */
+  readonly underErasure: boolean;
 }
 
-const ROOT_LINEAGE: Lineage = { ancestors: [], hookKeys: [], viaHook: false, buyerSelfService: false };
+const ROOT_LINEAGE: Lineage = { ancestors: [], hookKeys: [], viaHook: false, buyerSelfService: false, underErasure: false };
 
 /**
  * The action a Command's hooks are keyed on: its `hookAction` when set, else
@@ -341,7 +350,7 @@ export class CommandBus {
       : undefined;
     if (entry) state.record!.entries.push(entry);
     if (!middleware.hasAdmit || EXEMPT.has(command.action)) return entry;
-    const answer = middleware.admit(typeof meta === 'function' ? meta() : meta);
+    const answer = middleware.admit(typeof meta === 'function' ? meta() : meta, lineage.underErasure);
     const refusal = answer instanceof Promise ? await answer : answer;
     if (refusal === null) return entry;
     if (entry) entry.refused = true;
@@ -405,6 +414,8 @@ export class CommandBus {
       hookKeys: [...lineage.hookKeys, key],
       viaHook: lineage.viaHook,
       buyerSelfService: lineage.buyerSelfService || command.buyerSelfService === true,
+      // D-296.11 — asked only on a run with middleware composed.
+      underErasure: lineage.underErasure || (state.middleware?.isErasure(command.action) ?? false),
     };
     const ctx: CommandContext = {
       em,

@@ -560,6 +560,11 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
     'UnorderedCommandMiddlewareError',
     'CommandMiddlewareOrderContradictionError',
     'StaleCommandMiddlewareOrderError',
+    /**
+     * `specs/189-command-middleware/` D-296.11 (issue #2161) — what the
+     * retention sweep tells an admission refusal of an erasure apart by.
+     */
+    'isCommandAdmissionRefusal',
   ],
   /** The running middleware, for the re-entry guard's readers. */
   'middleware/origin.js': ['currentCommandMiddlewareOrigin'],

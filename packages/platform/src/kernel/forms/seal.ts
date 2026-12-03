@@ -218,6 +218,12 @@ export interface SealedForms {
    * operator row may name (`operator-form-layout.md` §2, D-300.17).
    */
   readonly modules: ReadonlySet<string>;
+  /**
+   * Every validated erasure action (D-300.54), in code-point order. The
+   * command-middleware seal reads it, so a catch-all or prefix `admit` never
+   * refuses one (`specs/189-command-middleware/` D-296.11).
+   */
+  readonly erasureActions: ReadonlySet<string>;
 }
 
 const byModule = <T extends { readonly moduleId: string }>(a: T, b: T): number => byCodePoint(a.moduleId, b.moduleId);
@@ -650,6 +656,7 @@ export function sealForms(input: FormSealInput): SealedForms {
   const declarations = new Map(input.hookableActions.map((declaration) => [declaration.action, declaration]));
   const actionOwner = actionOwnership(input.hookableActions, input.ruleCheckActions ?? []);
   const registered = new Map<string, readonly FieldSetWriter[]>();
+  const erasureActions: string[] = [];
   for (const { moduleId, set, writers, erasures, familyMembers } of input.writers) {
     const declared = sets.get(set.id);
     if (declared === undefined) {
@@ -775,6 +782,7 @@ export function sealForms(input: FormSealInput): SealedForms {
           'An erasure is never held to a narrowed rule (constitution XV): list it in erasures only, or drop it from erasures if it is not an erasure.',
         );
       }
+      erasureActions.push(erasure.action);
     }
     // D-300.86: a member source names a family the set declares, never a plain key.
     for (const key of Object.keys(familyMembers ?? {}).sort(byCodePoint)) {
@@ -1320,6 +1328,7 @@ export function sealForms(input: FormSealInput): SealedForms {
     formats,
     warnings,
     modules: new Set(Object.keys(input.origins)),
+    erasureActions: new Set([...new Set(erasureActions)].sort(byCodePoint)),
   };
 }
 

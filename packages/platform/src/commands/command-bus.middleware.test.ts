@@ -63,7 +63,12 @@ interface Contribution {
 
 function makeHarness(
   contributions: readonly Contribution[],
-  options: { present?: (moduleId: string) => boolean; hooks?: CommandHookRegistry; calls?: string[] } = {},
+  options: {
+    present?: (moduleId: string) => boolean;
+    hooks?: CommandHookRegistry;
+    calls?: string[];
+    erasures?: ReadonlySet<string>;
+  } = {},
 ) {
   const calls: string[] = options.calls ?? [];
   const committedRows: Row[] = [];
@@ -113,6 +118,7 @@ function makeHarness(
     declarations,
     moduleDependencies: {},
     origins,
+    ...(options.erasures ? { erasureActions: options.erasures } : {}),
     ...(moduleIds.filter((id) => contributions.some((c) => c.moduleId === id && c.entries.some((e) => e.phase === 'admit'))).length > 1
       ? { commandMiddlewareOrder: moduleIds.filter((id) => contributions.some((c) => c.moduleId === id && c.entries.some((e) => e.phase === 'admit'))) }
       : {}),
@@ -368,6 +374,122 @@ describe('CommandBus — admit (189 T012)', () => {
   });
 });
 
+
+describe('CommandBus — declared erasures pass catch-all admission (189 D-296.11, FR-063; issue #2161)', () => {
+  const ERASURES: ReadonlySet<string> = new Set(['customer_account.anonymized', 'organization.anonymized']);
+
+  function refuseEverything(seen: CommandRunOutcome[] = [], actions: CommandMiddlewareDeclaration['actions'] = '*') {
+    return makeHarness(
+      [
+        { moduleId: 'acme_hold', actions, entries: [{ id: 'hold', phase: 'admit', admit: admitWhen(() => true) }] },
+        {
+          moduleId: 'acme_metrics',
+          entries: [{ id: 'timing', phase: 'observe', observe: (outcome) => void seen.push(outcome) }],
+        },
+      ],
+      { erasures: ERASURES },
+    );
+  }
+
+  it.each(['customer_account.anonymized', 'organization.anonymized'])(
+    "commits %s under a '*' admit that refuses everything, with exactly one audit entry, observed as admitted",
+    async (action) => {
+      const seen: CommandRunOutcome[] = [];
+      const h = refuseEverything(seen);
+      await expect(asAdmin(() => h.bus.run(write(action, 'x-1', [])))).resolves.toBe('x-1');
+      expect(h.committedAudit.map((entry) => entry.action)).toEqual([action]);
+      await h.middleware.settled();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({
+        committed: true,
+        refusal: null,
+        commands: [{ action, refused: false, audited: true }],
+      });
+    },
+  );
+
+  it('still refuses a Command that is not an erasure', async () => {
+    const h = refuseEverything();
+    await expect(asAdmin(() => h.bus.run(write('customer_account.update', 'x-1', [])))).rejects.toMatchObject({ code: REFUSED });
+    expect(h.committedAudit).toEqual([]);
+  });
+
+  it('lets every Command under an erasure through — children and grandchildren — since a refused child fails its parent', async () => {
+    const seen: CommandRunOutcome[] = [];
+    const h = refuseEverything(seen);
+    const grandchild = write('address.anonymized', 'a-1', []);
+    const child = write('organization.anonymized', 'org-1', [], [grandchild]);
+    const sibling = write('cart.anonymized', 'c-1', []);
+    await asAdmin(() => h.bus.run(write('customer_account.anonymized', 'x-1', [], [child, sibling])));
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual([
+      'address.anonymized',
+      'organization.anonymized',
+      'cart.anonymized',
+      'customer_account.anonymized',
+    ]);
+    await h.middleware.settled();
+    expect(seen[0]!.commands.map((entry) => [entry.action, entry.refused, entry.audited])).toEqual([
+      ['customer_account.anonymized', false, true],
+      ['organization.anonymized', false, true],
+      ['address.anonymized', false, true],
+      ['cart.anonymized', false, true],
+    ]);
+  });
+
+  it('lets an erasure and its child through a prefix admit that refuses everything else under the prefix, and observes both', async () => {
+    const seen: CommandRunOutcome[] = [];
+    const h = refuseEverything(seen, ['customer_account.', 'organization.']);
+    const child = write('organization.anonymized', 'org-1', [], [write('organization.address_blanked', 'org-1', [])]);
+    await asAdmin(() => h.bus.run(write('customer_account.anonymized', 'x-1', [], [child])));
+    expect(h.committedAudit.map((entry) => entry.action)).toEqual([
+      'organization.address_blanked',
+      'organization.anonymized',
+      'customer_account.anonymized',
+    ]);
+    await h.middleware.settled();
+    expect(seen[0]).toMatchObject({ committed: true, refusal: null });
+    expect(seen[0]!.commands.map((entry) => [entry.action, entry.refused, entry.audited])).toEqual([
+      ['customer_account.anonymized', false, true],
+      ['organization.anonymized', false, true],
+      ['organization.address_blanked', false, true],
+    ]);
+    // The same child action run outside an erasure is still the prefix's to refuse.
+    await expect(asAdmin(() => h.bus.run(write('organization.address_blanked', 'org-1', [])))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+  });
+
+  it('refuses an erasure an admit names exactly — a legal hold — writing nothing, and observes the refusal', async () => {
+    const seen: CommandRunOutcome[] = [];
+    const h = refuseEverything(seen, ['customer_account.anonymized']);
+    await expect(asAdmin(() => h.bus.run(write('customer_account.anonymized', 'x-1', [])))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+    expect(h.committedAudit).toEqual([]);
+    await h.middleware.settled();
+    expect(seen[0]).toMatchObject({
+      committed: false,
+      refusal: { middleware: 'acme_hold#hold', code: REFUSED },
+      commands: [{ action: 'customer_account.anonymized', refused: true, audited: false }],
+    });
+  });
+
+  it('refuses an erasure an admit names exactly — a legal hold — writing no row', async () => {
+    const h = refuseEverything([], ['customer_account.anonymized']);
+    await expect(asAdmin(() => h.bus.run(write('customer_account.anonymized', 'x-1', [])))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+    expect(h.committedAudit).toEqual([]);
+    expect(h.committedRows).toEqual([]);
+  });
+
+  it('refuses the same action on a bus whose composition declares no erasure, as before', async () => {
+    const h = makeHarness([{ moduleId: 'acme_hold', entries: [{ id: 'hold', phase: 'admit', admit: admitWhen(() => true) }] }]);
+    await expect(asAdmin(() => h.bus.run(write('customer_account.anonymized', 'x-1', [])))).rejects.toMatchObject({
+      code: REFUSED,
+    });
+  });
+});
 
 describe('CommandBus — observe (189 T020)', () => {
   function recorder(seen: CommandRunOutcome[]) {

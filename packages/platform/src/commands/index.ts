@@ -130,6 +130,8 @@ export type {
 export {
   CommandRefusedError,
   type CommandRefusalStatus,
+  /** D-296.11 — what the retention sweep logs a refused erasure by. */
+  isCommandAdmissionRefusal,
   UndeclaredCommandMiddlewareError,
   UnregisteredCommandMiddlewareError,
   CommandMiddlewarePhaseMismatchError,

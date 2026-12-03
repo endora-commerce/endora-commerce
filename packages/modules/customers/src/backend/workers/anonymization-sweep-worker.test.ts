@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { ErrorCode } from '@endora-commerce/contracts';
+import { CommandRefusedError } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
+import { AnonymizationSweepError } from '../services/customer-deletion-service.js';
 import {
   ANONYMIZATION_SWEEP_EVERY_MS,
   ANONYMIZATION_SWEEP_QUEUE,
@@ -160,6 +164,57 @@ describe('customers anonymization sweep schedule (#677)', () => {
       await expect(tick()).rejects.toThrow('Anonymization sweep failed');
       expect(log.warn).toHaveBeenCalledTimes(1);
       expect(log.warn.mock.calls[0]?.[0]).toEqual({ error: 'Anonymization sweep failed for 1 of 2 account(s): a' });
+    });
+
+    it('logs every admission refusal inside the sweep’s error at error level, ids only, and still fails the job (#2161)', async () => {
+      const log = logger();
+      const refused = new CommandRefusedError('ACME_LEGAL_HOLD' as ErrorCode);
+      const failed = new HttpError(503, 'COMMAND_ADMISSION_FAILED', 'The admission rule failed.');
+      const timedOut = new HttpError(503, 'COMMAND_ADMISSION_TIMEOUT', 'The admission rule did not answer.');
+      const other = new Error('connection reset');
+      const error = new AnonymizationSweepError(
+        [
+          { customerAccountId: 'acc-1', error: refused },
+          { customerAccountId: 'acc-2', error: other },
+          { customerAccountId: 'acc-3', error: failed },
+          { customerAccountId: 'acc-4', error: timedOut },
+        ],
+        5,
+      );
+      const tick = runAnonymizationSweepTick({
+        sweeper: {
+          hasDue: async () => true,
+          sweep: async () => {
+            throw error;
+          },
+        },
+        log,
+      });
+      await expect(tick).rejects.toBe(error);
+      expect(log.error.mock.calls).toEqual([
+        [{ customerAccountId: 'acc-1', code: 'ACME_LEGAL_HOLD' }, 'customers.anonymization.admission_refused'],
+        [{ customerAccountId: 'acc-3', code: 'COMMAND_ADMISSION_FAILED' }, 'customers.anonymization.admission_refused'],
+        [{ customerAccountId: 'acc-4', code: 'COMMAND_ADMISSION_TIMEOUT' }, 'customers.anonymization.admission_refused'],
+      ]);
+      // The failure line the tick always wrote stays.
+      expect(log.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs no admission line for a sweep that failed for any other reason', async () => {
+      const log = logger();
+      const error = new AnonymizationSweepError([{ customerAccountId: 'acc-1', error: new Error('boom') }], 1);
+      await expect(
+        runAnonymizationSweepTick({
+          sweeper: {
+            hasDue: async () => true,
+            sweep: async () => {
+              throw error;
+            },
+          },
+          log,
+        }),
+      ).rejects.toBe(error);
+      expect(log.error).not.toHaveBeenCalled();
     });
 
     it('a module switched off underneath the sweep is rethrown as it is', async () => {
