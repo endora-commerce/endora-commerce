@@ -34,7 +34,7 @@ function rig(run: (quoteRequestId: string) => Promise<unknown>) {
     eventService: {},
     revisionService: {},
   } as unknown as PartiesFillServiceDeps;
-  return new PartiesFillService(deps);
+  return Object.assign(new PartiesFillService(deps), { resolve });
 }
 
 describe('PartiesFillService — failures and skip reasons (194 checkpoint A)', () => {
@@ -78,9 +78,10 @@ describe('PartiesFillService — failures and skip reasons (194 checkpoint A)', 
   });
 
   it('a dry run lets a ModuleDisabledError from the candidates read propagate too', async () => {
+    // Checkpoint B CR-8: the stub the rig hands in is driven directly, not reached through the
+    // service's private `deps`.
     const service = rig(async () => ({}) as never);
-    const deps = (service as unknown as { deps: { partyCandidates: { resolve: ReturnType<typeof vi.fn> } } }).deps;
-    deps.partyCandidates.resolve.mockRejectedValueOnce(new ModuleDisabledError('organizations'));
+    service.resolve.mockRejectedValueOnce(new ModuleDisabledError('organizations'));
     await expect(service.run({ apply: false })).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });
