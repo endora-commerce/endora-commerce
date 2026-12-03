@@ -213,6 +213,43 @@ describe('PersonalOrganizationService', () => {
       const member = await memberOf(org);
       await expect(svc.assertMembershipAllowed(org.id, member.id, em)).resolves.toBeUndefined();
     });
+
+    /**
+     * Review of PR #2186 — being let in is not being the owner: with no
+     * recorded owner, nobody is, so nobody gets the owner's Administrator
+     * default.
+     */
+    it('is nobody’s own, not even its only active member’s', async () => {
+      const org = await legacyOrg();
+      const member = await memberOf(org);
+      await expect(svc.isOwnPersonalOrganization(org.id, member.id, em)).resolves.toBe(false);
+    });
+  });
+
+  /**
+   * Review of PR #2186 — `isOwnPersonalOrganization` answers whether the
+   * account is the one the personal organisation records (`personalAccountId`),
+   * which is what `customer_account.organization.change` grants the
+   * Administrator default to.
+   */
+  describe('isOwnPersonalOrganization', () => {
+    it('is true for the recorded owner', async () => {
+      const owner = await makePersonalAccount();
+      await expect(svc.isOwnPersonalOrganization(owner.organizationId, owner.id, em)).resolves.toBe(true);
+    });
+
+    it('is false for another customer, member or not', async () => {
+      const owner = await makePersonalAccount();
+      const stranger = await makePersonalAccount();
+      await expect(svc.isOwnPersonalOrganization(owner.organizationId, stranger.id, em)).resolves.toBe(false);
+    });
+
+    it('is false for a company and for an id that is not a uuid', async () => {
+      const company = await seedAdHocOrganization(em, 'Ownership company');
+      const stranger = await makePersonalAccount();
+      await expect(svc.isOwnPersonalOrganization(company.id, stranger.id, em)).resolves.toBe(false);
+      await expect(svc.isOwnPersonalOrganization('not-a-uuid', stranger.id, em)).resolves.toBe(false);
+    });
   });
 
   it('allows membership on a company org', async () => {

@@ -33,16 +33,23 @@ const TARGET_ADMIN = '00000000-0000-4000-8000-000000140708';
 const COMPANY = '00000000-0000-4000-8000-000000140709';
 const COMPANY_MEMBER = '00000000-0000-4000-8000-000000140710';
 const COMPANY_ADMIN = '00000000-0000-4000-8000-000000140711';
+const SOMEONE_ELSE = '00000000-0000-4000-8000-000000140712';
 
 function organization(id: string, isPersonal: boolean): OrganizationRecord {
   return { id, name: `Org ${id.slice(-2)}`, isPersonal, deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord;
 }
 
-function world(options: { refuse?: boolean } = {}) {
+/**
+ * `owner`: the account `TARGET` records as its own (`personalAccountId`);
+ * `null` for a legacy personal Organization with none. Default: `ACCOUNT`.
+ * `inTarget`: the account already stands in `TARGET` with its Member role.
+ */
+function world(options: { refuse?: boolean; owner?: string | null; inTarget?: boolean } = {}) {
+  const owner = options.owner === undefined ? ACCOUNT : options.owner;
   const account = {
     id: ACCOUNT,
-    organizationId: FROM,
-    organizationRoleId: FROM_MEMBER,
+    organizationId: options.inTarget ? TARGET : FROM,
+    organizationRoleId: options.inTarget ? TARGET_MEMBER : FROM_MEMBER,
     deletedAt: null,
   } as unknown as CustomerAccount;
   let flushed = 0;
@@ -84,6 +91,8 @@ function world(options: { refuse?: boolean } = {}) {
           });
         }
       },
+      isOwnPersonalOrganization: async (organizationId: string, customerAccountId: string) =>
+        organizationId === TARGET && owner !== null && owner === customerAccountId,
     }),
     recordMerge: () => ({ getWithin: async () => null }),
     // 191 WP-1 — the detach's destination: the account's own personal Organization.
@@ -151,6 +160,35 @@ describe('customer_account.organization.change — the mode move into a personal
     await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx));
     expect(w.asked).toEqual([[COMPANY, ACCOUNT]]);
     expect(w.account).toMatchObject({ organizationId: COMPANY, organizationRoleId: COMPANY_MEMBER });
+  });
+
+  /**
+   * Review of PR #2186 — the Administrator default is the **recorded owner's**,
+   * not anyone's who stands in a personal Organization. A member another
+   * customer's personal Organization took before #1407, re-assigned to it with
+   * no role named, skips step 6 (same Organization) and must not be promoted.
+   */
+  it('keeps a non-owner already in a personal Organization its Member when no role is named', async () => {
+    const w = world({ owner: SOMEONE_ELSE, inTarget: true });
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
+    expect(w.account).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_MEMBER });
+    expect(w.account.organizationRoleId).not.toBe(TARGET_ADMIN);
+    expect(outcome.result).toMatchObject({ changed: false, organizationRoleId: TARGET_MEMBER });
+    expect(w.flushed()).toBe(0);
+  });
+
+  it('never defaults to Administrator in a legacy personal Organization with no recorded owner', async () => {
+    const w = world({ owner: null, inTarget: true });
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
+    expect(w.account).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_MEMBER });
+    expect(outcome.result).toMatchObject({ changed: false, organizationRoleId: TARGET_MEMBER });
+  });
+
+  it('gives the recorded owner standing in its own personal Organization as Member its Administrator back', async () => {
+    const w = world({ inTarget: true });
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
+    expect(w.account).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_ADMIN });
+    expect(outcome.result).toMatchObject({ changed: true, organizationRoleId: TARGET_ADMIN });
   });
 
   it('does not ask for a role change inside the Organization the account already belongs to', async () => {

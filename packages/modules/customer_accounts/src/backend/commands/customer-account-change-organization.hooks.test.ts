@@ -76,7 +76,7 @@ function harness(entries: readonly CommandHookEntry[]) {
       findById: async (id: string) =>
         ({ id, isPersonal: id === PERSONAL, deletedAt: null, mergedIntoOrganizationId: null }) as unknown as OrganizationRecord,
     }),
-    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
+    personalMembership: () => ({ assertMembershipAllowed: async () => undefined, isOwnPersonalOrganization: async () => false }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({
       provisionFor: async () => ({ id: PERSONAL, administratorRoleId: PERSONAL_ADMIN }),

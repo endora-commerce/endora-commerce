@@ -45,9 +45,11 @@ export interface MembershipChangeInput {
   readonly organizationId: string;
   /**
    * Absent: the target's predefined *Member* role, or its *Administrator*
-   * when the target is a personal Organization — only its owner may join one,
-   * and provisioning made the owner its Administrator (issue #2147). Must be
-   * a role of `organizationId`. Required with `merge`: the role map's value.
+   * when the account is the recorded owner of the personal Organization it
+   * moves to — provisioning made the owner its Administrator (issue #2147).
+   * Anyone else, a legacy personal Organization with no recorded owner
+   * included, gets *Member*. Must be a role of `organizationId`. Required
+   * with `merge`: the role map's value.
    */
   readonly organizationRoleId?: string;
   readonly source: MembershipChangeSource;

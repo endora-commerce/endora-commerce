@@ -73,7 +73,7 @@ function world(options: { organizationId?: string; roleId?: string; otherAdminis
     }),
     // Issue #1407 — the move's personal-membership rule allows every move here
     // (`customer-account-change-organization.move.test.ts` refuses).
-    personalMembership: () => ({ assertMembershipAllowed: async () => undefined }),
+    personalMembership: () => ({ assertMembershipAllowed: async () => undefined, isOwnPersonalOrganization: async () => false }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({
       provisionFor: async (_context, input) => {

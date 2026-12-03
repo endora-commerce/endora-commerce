@@ -91,11 +91,11 @@ describe('CustomerOrgAssignmentService runs membershipPort (191 T027)', () => {
   });
 
   /**
-   * Issue #2147 — only the owner may join a personal Organization (#1407), so
-   * an assign into one is the owner coming back: the role is the membership
-   * Command's default for it (the provisioned Administrator), not Member.
+   * Issue #2147 — an assign into a personal Organization names no role and
+   * grants none: the membership Command's default decides, Administrator for
+   * its recorded owner and Member for anyone else (review of PR #2186).
    */
-  it('assign into a personal Organization names no role, so the owner gets the provisioned one back', async () => {
+  it('assign into a personal Organization names no role, leaving the owner-only default to the Command', async () => {
     const h = harness({ roleId: 'company-member' });
     await h.service.assign(ACCOUNT, PERSONAL, ADMIN);
     expect(h.calls).toEqual([

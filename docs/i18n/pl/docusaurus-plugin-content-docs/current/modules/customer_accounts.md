@@ -82,8 +82,11 @@ także zablokowane lub usunięte — nie da się usunąć.
   klient zostaje jej *Administratorem*, jeśli administrował firmą, z której
   przychodzi, a w przeciwnym razie jej *Członkiem*; rola niestandardowa nie
   przechodzi. Klient przenoszony z własnej osobistej Organizacji zostaje
-  *Członkiem*. Odłączenie klienta od firmy lub ponowne przypisanie go do jego
-  własnej osobistej Organizacji przywraca go jako jej *Administratora*.
+  *Członkiem*. Odłączenie klienta od firmy lub ponowne przypisanie go do
+  osobistej Organizacji, która wskazuje go jako właściciela, przywraca go jako
+  jej *Administratora*. Każdy inny klient przypisany do osobistej Organizacji
+  zachowuje rolę *Członka*, podobnie jak każdy członek starszej osobistej
+  Organizacji, która nie wskazuje właściciela.
 - **Ostatni administrator.** Organizacja zachowuje co najmniej jednego
   aktywnego administratora: degradacja lub usunięcie ostatniego jest odrzucane
   z **409 `CANNOT_DEMOTE_LAST_ADMIN`** / **409 `CANNOT_REMOVE_LAST_ADMIN`**.
@@ -357,8 +360,10 @@ organizacji, do której należy konto. Każde wywołanie uruchamia Command
 zdarzenie `customer_account.organization_changed.v1`:
 
 - `changeOrganization({ customerAccountId, organizationId, organizationRoleId?, source })`
-  przenosi konto do innej organizacji. Bez roli konto dostaje rolę *Członek* tej organizacji,
-  a przeniesione z powrotem do własnej osobistej organizacji — rolę *Administrator*.
+  przenosi konto do innej organizacji. Bez roli konto dostaje rolę *Członek* tej organizacji.
+  Jedynym wyjątkiem jest zapisany właściciel wracający do własnej osobistej organizacji, który
+  dostaje rolę *Administrator*. Inne konto, które już jest w tej organizacji, dostaje rolę
+  *Członek*, podobnie jak członek osobistej organizacji bez zapisanego właściciela.
   Rola innej organizacji daje odpowiedź `404`. Przeniesienie ostatniego aktywnego
   Administratora z firmy daje odpowiedź `409 ORG_OWNER_DEPLETION`. Prywatna organizacja
   źródłowa nigdy nie jest powodem odmowy. Przeniesienie konta do organizacji prywatnej innego

@@ -9,6 +9,7 @@ import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconc
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { moveAccountToOrganization, predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 
 /**
  * Feature 040, US5 — admin customer-detail actions: org assign/unassign,
@@ -173,6 +174,37 @@ describe('Admin customer detail actions (US5)', () => {
     expect(again.statusCode, again.body).toBe(200);
     h.em().clear();
     expect((await h.em().findOne(CustomerAccount, { id: owner }))!.organizationRoleId).toBe(administratorRoleId);
+  });
+
+  /**
+   * Review of PR #2186 — the Administrator default is the recorded owner's
+   * alone. A customer another customer's personal organization took as Member
+   * before #1407 (which shipped no data repair), assigned to it again, does
+   * not move, so the #1407 refusal is not asked: an operator holding
+   * `customers:manage` alone must not make them its Administrator, which
+   * `organizations:manage-roles` gates.
+   */
+  it('keeps a non-owner already in another customer’s personal organization its Member when assigned to it again', async () => {
+    const owner = await newCustomer();
+    const stranger = await newCustomer();
+    const ownerPersonalId = (await h.em().findOne(CustomerAccount, { id: owner }))!.organizationId;
+    await moveAccountToOrganization(h.em(), stranger, ownerPersonalId, 'member');
+    const memberRoleId = await predefinedRoleIdOf(h.em(), ownerPersonalId, 'member');
+    const administratorRoleId = await predefinedRoleIdOf(h.em(), ownerPersonalId, 'administrator');
+
+    const again = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${stranger}/organization`,
+      cookies: admin,
+      payload: { organizationId: ownerPersonalId },
+    });
+    expect(again.statusCode, again.body).toBe(200);
+
+    h.em().clear();
+    const after = (await h.em().findOne(CustomerAccount, { id: stranger }))!;
+    expect(after.organizationId).toBe(ownerPersonalId);
+    expect(after.organizationRoleId).toBe(memberRoleId);
+    expect(after.organizationRoleId).not.toBe(administratorRoleId);
   });
 
   /**

@@ -107,6 +107,8 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
       hasIncompletelyScrubbed: () => orgs.hasIncompletelyScrubbed(),
       assertMembershipAllowed: (organizationId, customerAccountId) =>
         orgs.assertMembershipAllowed(organizationId, customerAccountId),
+      isOwnPersonalOrganization: (organizationId, customerAccountId) =>
+        orgs.isOwnPersonalOrganization(organizationId, customerAccountId),
     };
   }
 

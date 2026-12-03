@@ -85,8 +85,10 @@ deleted.
   administered the company they came from, and its *Member* otherwise; a custom
   role does not travel. A customer coming from their own personal Organization
   becomes a *Member*. Detaching a customer from a company, or assigning them
-  back to their own personal Organization, makes them its *Administrator*
-  again.
+  back to the personal Organization that records them as its owner, makes them
+  its *Administrator* again. Anyone else assigned to a personal Organization
+  keeps its *Member* role, and so does every member of an older personal
+  Organization that records no owner.
 - **The last administrator.** An Organization keeps at least one active
   administrator: demoting or removing the last one is refused with **409
   `CANNOT_DEMOTE_LAST_ADMIN`** / **409 `CANNOT_REMOVE_LAST_ADMIN`**. A blocked
@@ -370,8 +372,10 @@ which Organization an account belongs to. Each call runs the Command
 `customer_account.organization_changed.v1`:
 
 - `changeOrganization({ customerAccountId, organizationId, organizationRoleId?, source })` moves
-  the account into another Organization. Without a role it gets that Organization's *Member*,
-  or the *Administrator* when it is moved back into its own personal Organization.
+  the account into another Organization. Without a role it gets that Organization's *Member*.
+  The one exception is the recorded owner returning to their own personal Organization, who
+  gets its *Administrator*. Another account already in that Organization gets its *Member*,
+  and so does a member of a personal Organization that records no owner.
   A role of another Organization answers `404`. Moving the last active Administrator out of a
   company answers `409 ORG_OWNER_DEPLETION`. A personal source Organization is never refused.
   Moving the account into another customer's personal Organization answers
