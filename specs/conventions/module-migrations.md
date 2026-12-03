@@ -165,7 +165,10 @@ number", never pick a number, never edit an execution list.
      after D2's boot check, and a finding stops the start. Every finding of a run is reported at
      once (`EntityExtensionDriftError`). `table-missing` is waived only for a package whose
      schema is gone by design: no registration row, and none of its migrations recorded.
-   - **An undeclared side table is reported.** The same query finds tables nobody declared. One
+   - **An undeclared side table is reported.** The same query finds tables nobody declared: any
+     table whose whole primary key is also a foreign key into a host table, whatever its on-delete
+     action (`cascade`, `restrict`, `set null`…); the cascade is judged only once it is declared
+     (`foreign-key-not-cascade`). One
      that a composed module's entity maps is `undeclared-entity-extension`, and it is refused at
      `migrate` and at boot: `ENTITY_EXTENSION_UNDECLARED_POLICY`
      (`packages/platform/src/db/entity-extension-verifier.ts`) is `'refuse'` from 0.114.0, after

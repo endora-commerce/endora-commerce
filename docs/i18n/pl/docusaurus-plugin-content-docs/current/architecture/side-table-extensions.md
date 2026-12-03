@@ -185,8 +185,10 @@ katalogu głównym instancji. W klonie repozytorium Endora Commerce to samo pole
 `--json` i `--module <id>` działają tak samo jak dla kolumn.
 
 **Zadeklaruj każdą tabelę poboczną, którą już masz.** To samo zapytanie znajduje też tabele o
-kształcie tabeli pobocznej, których nikt nie zadeklarował. Tabela mapowana przez encję modułu
-jest zgłaszana jako `undeclared-entity-extension`. Od wydania 0.114.0 jest odrzucana przy
+kształcie tabeli pobocznej, których nikt nie zadeklarował: każdą tabelę, której cały klucz główny
+jest jednocześnie kluczem obcym do hosta, z dowolną akcją przy usuwaniu (`cascade`, `restrict`,
+`set null`…). Po zadeklarowaniu jej klucz musi mieć `on delete cascade`, jak w każdej innej
+tabeli pobocznej. Tabela mapowana przez encję modułu jest zgłaszana jako `undeclared-entity-extension`. Od wydania 0.114.0 jest odrzucana przy
 `migrate` i przy starcie, tak jak naruszenie; w 0.113.0 było to ostrzeżenie. Zgłoszenie podaje
 wpis `extends`, który trzeba dodać. Tabela, której nie mapuje już żaden moduł, to `unowned-entity-extension` i zawsze
 daje tylko ostrzeżenie.
