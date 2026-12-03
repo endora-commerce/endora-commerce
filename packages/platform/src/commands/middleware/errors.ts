@@ -195,6 +195,22 @@ export function admissionFailed(label: string, action: string): HttpError {
   );
 }
 
+/**
+ * Whether `error` is an admission refusal (`specs/189-command-middleware/`
+ * D-296.11): a {@link CommandRefusedError}, or the bus's fail-closed answer
+ * for an `admit` that threw something else (`COMMAND_ADMISSION_FAILED`) or
+ * overran its budget (`COMMAND_ADMISSION_TIMEOUT`). A caller that must surface
+ * a refused write loudly — the retention sweep refused an erasure by a legal
+ * hold — tells one apart from any other failure with this.
+ */
+export function isCommandAdmissionRefusal(error: unknown): error is HttpError {
+  if (error instanceof CommandRefusedError) return true;
+  return (
+    error instanceof HttpError &&
+    (error.code === ERROR_CODES.COMMAND_ADMISSION_FAILED || error.code === ERROR_CODES.COMMAND_ADMISSION_TIMEOUT)
+  );
+}
+
 export function middlewareReentry(label: string, action: string): HttpError {
   return new HttpError(
     500,

@@ -102,6 +102,8 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       hasIncompletelyScrubbed: () => orgs.hasIncompletelyScrubbed(),
       assertMembershipAllowed: (organizationId, customerAccountId) =>
         orgs.assertMembershipAllowed(organizationId, customerAccountId),
+      isOwnPersonalOrganization: (organizationId, customerAccountId) =>
+        orgs.isOwnPersonalOrganization(organizationId, customerAccountId),
     };
   }
 

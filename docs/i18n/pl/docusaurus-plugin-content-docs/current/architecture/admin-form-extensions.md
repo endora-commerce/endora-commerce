@@ -583,6 +583,10 @@ audytowane; a polecenie, które przywraca stan dopuszczony przez regułę (cofni
 zapisane wartości pod nowy klucz bez zmian (zmiana klucza), jest **odwróceniem**, a nie zapisem
 nowych wartości.
 
+Od 0.114.0 zadeklarowanego usunięcia danych nie odrzuca też middleware poleceń `admit` obejmujące
+wszystko ani prefiksowe; wstrzymać je może tylko `admit`, które wymienia jego akcję dokładnie
+([Middleware poleceń](./command-bus.md#command-middleware)).
+
 ## Wzorzec zastąpienia {#replacement-pattern}
 
 Wdrożenie czasem potrzebuje, by pole rdzenia przechowywało wartość innego **typu** — wybór z

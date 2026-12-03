@@ -91,7 +91,11 @@
 // at their application paths and build the runtime. They were the first names
 // here that no shim ever yielded — the host names them through this specifier —
 // and since Phase 7 that is the only way any name earns its place.
+// `migrationCatalogueFor` (#1940) earns it the same way: the host's
+// `module:status` script builds its catalogue with it, as the instance's entry
+// point does, so the two runtimes cannot answer one overlay module differently.
 export {
+  migrationCatalogueFor,
   type OperatorResources,
   type OperatorRuntime,
 } from './commands/operator-runtime.js';
