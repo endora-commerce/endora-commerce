@@ -864,7 +864,7 @@ export function generateReport(result: GenerateResult): readonly string[] {
       lines.push(`  [${finding.kind}] ${finding.where}: ${finding.detail}`);
     }
     // 189 FR-051 — a warning is printed under its own heading and refuses
-    // nothing: `deprecated-decoration` in 0.113.0, an error from 0.114.0.
+    // nothing. `deprecated-decoration` was the one, in 0.113.0; it is an error since 0.114.0.
     const warnings = report.findings.filter((finding) => !isDivergenceError(finding));
     if (warnings.length > 0) {
       lines.push('warnings:');

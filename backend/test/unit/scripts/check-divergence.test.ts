@@ -221,14 +221,16 @@ describe('the findings — one red proof per shape it refuses', () => {
 });
 
 /**
- * 189 T072 (FR-051, FR-053; `specs/189-command-middleware/contracts/guard-seam-narrowing.md` §3).
+ * 189 T072, flipped by T080 (FR-051, FR-052, FR-053;
+ * `specs/189-command-middleware/contracts/guard-seam-narrowing.md` §3, §4).
  *
  * D-296 narrows D-156.4 for the four guard seams only. An overlay's decoration of one is a
- * `deprecated-decoration` finding of severity `warning` in 0.113.0 (P3 makes it an error in
- * 0.114.0); a decoration of any other root-supplied name raises nothing new. A finding with no
- * severity is an error, so every existing kind keeps failing the check.
+ * `deprecated-decoration` finding: severity `warning` in 0.113.0, `error` since 0.114.0, when
+ * composition refuses it with `GuardSeamDecorationError`. A decoration of any other root-supplied
+ * name raises nothing. A finding with no severity is an error, so every other kind keeps failing
+ * the check, and the warning path stays for a later kind that needs one.
  */
-describe('deprecated-decoration — a warning, and only over a guard seam (189 T072)', () => {
+describe('deprecated-decoration — an error, and only over a guard seam (189 T080)', () => {
   function decorating(name: string): ReturnType<typeof fixtureDivergence> {
     return fixtureDivergence({
       rootSupplied: new Set(['commandBus', 'auditLogService', 'eventBus', 'emFactory', 'redis']),
@@ -250,13 +252,13 @@ describe('deprecated-decoration — a warning, and only over a guard seam (189 T
   }
 
   it.each(['commandBus', 'auditLogService', 'eventBus', 'emFactory'])(
-    'raises a warning for an overlay decorating %s',
+    'raises an error for an overlay decorating %s',
     (name) => {
       const { findings } = decorating(name);
       expect(findings).toEqual([
         expect.objectContaining({
           kind: 'deprecated-decoration',
-          severity: 'warning',
+          severity: 'error',
           where: 'backend/src/apps/acme/modules/acme_overlay/backend.ts',
         }),
       ]);
@@ -274,8 +276,22 @@ describe('deprecated-decoration — a warning, and only over a guard seam (189 T
     for (const finding of findings) expect(finding.severity).toBeUndefined();
   });
 
+  it('fails the check over a guard-seam decoration', () => {
+    expect(divergenceExitCode(decorating('commandBus').findings)).toBe(1);
+    expect(divergenceFindingCounts(decorating('commandBus').findings)).toEqual({ errors: 1, warnings: 0 });
+  });
+
   it('exits 0 over warnings alone and 1 over any error, counting each apart', () => {
-    const warning = decorating('commandBus').findings;
+    // No kind raises a warning since 0.114.0; the severity path is held on a stated one.
+    const warning: DivergenceFinding[] = [
+      {
+        kind: 'deprecated-decoration',
+        deployment: 'acme',
+        where: 'backend/src/apps/acme/modules/acme_overlay/backend.ts',
+        detail: 'a warning',
+        severity: 'warning',
+      },
+    ];
     const error: DivergenceFinding = {
       kind: 'undeclared-divergence',
       deployment: 'acme',
