@@ -150,6 +150,7 @@ import {
   evaluateA18,
   evaluateA19,
   evaluateA20,
+  evaluateA21,
   type ActorScopeObservation,
   type AdminStylesheetObservation,
   type DivergenceReportEntry,
@@ -157,6 +158,7 @@ import {
   type OverlayBuildCase,
   type OverlayBuildObservation,
   type OverlaySchemaObservation,
+  type OverlayScaffoldObservation,
   type TenancyGuardObservation,
   type DocsSiteObservation,
   evaluateA14,
@@ -244,6 +246,15 @@ const SCHEMA_PROBE_PATH = '/api/v1/storefront/instance-acceptance-notes/list';
  * layer — one landing route, its palette action, and a screen rendering {@link ADMIN_MARKER}
  * through the kit — so the admin built for the deployment can be searched for it.
  */
+/**
+ * A21's subject (`specs/190-overlay-full-modules/contracts/overlay-cli.md` §5, #1944): the module
+ * the instance's own `endora new module --entities` writes. No fixture: what it emits is what is
+ * measured, so the only things this harness chooses are the three answers the command requires.
+ * The route is the one the emitted `backend.ts` registers, `/api/v1/<slug>`.
+ */
+const SCAFFOLD_MODULE_ID = 'instance_acceptance_scaffold';
+const SCAFFOLD_PROBE_PATH = '/api/v1/instance-acceptance-scaffold';
+
 const ADMIN_MODULE_ID = 'instance_acceptance_screens';
 const ADMIN_ROUTE = '/instance-acceptance-screens';
 const ADMIN_MARKER = 'a20-overlay-screen';
@@ -2013,6 +2024,73 @@ async function measureOverlaySchema(
   return { ...base, built, migrated, applied, probe };
 }
 
+/**
+ * The class the one migration file under `migrationsDir` exports, or `null` when it holds none,
+ * several, or one exporting no class — the name `mikro_orm_migrations` records once it is applied.
+ */
+function scaffoldedMigrationName(migrationsDir: string): string | null {
+  if (!existsSync(migrationsDir)) return null;
+  const files = readdirSync(migrationsDir).filter((file) => file.endsWith('.ts'));
+  if (files.length !== 1) return null;
+  const match = /export class (\w+) extends Migration\b/.exec(readFileSync(join(migrationsDir, files[0]!), 'utf8'));
+  return match?.[1] ?? null;
+}
+
+/**
+ * A21's probe (`specs/190-overlay-full-modules/contracts/overlay-cli.md` §5, #1944): contract §5's
+ * path, end to end, with nothing written by this harness — scaffold with the instance's own
+ * `endora new module --entities`, then the backend member's own `build` (asked on its own, so code
+ * the scaffold emitted that does not compile is reported as that), the instance's own `setup`,
+ * and a boot whose route is the one the emitted `backend.ts` registers. Run after A19 and before
+ * A20: `setup` rebuilds `admin/dist`, which A5 reads, and the module A20 writes has an admin layer
+ * that bundle must not carry. The scaffolded module has none.
+ */
+async function measureOverlayScaffold(
+  target: string,
+  deployment: string,
+  environment: NodeJS.ProcessEnv,
+  databaseUrl: string,
+): Promise<OverlayScaffoldObservation> {
+  const base = { moduleId: SCAFFOLD_MODULE_ID, route: SCAFFOLD_PROBE_PATH };
+  const scaffolded = run(
+    'pnpm',
+    [
+      'exec',
+      'endora',
+      'new',
+      'module',
+      SCAFFOLD_MODULE_ID,
+      '--name',
+      'Instance acceptance scaffold',
+      '--description',
+      "The acceptance criterion's module, as `endora new module --entities` writes it.",
+      '--entities',
+    ],
+    { cwd: target, env: environment },
+  );
+  const none = { migrationName: null, built: null, migrated: null, applied: null, probe: null };
+  if (scaffolded.code !== 0) return { ...base, ...none, scaffolded };
+  notes.push(
+    `scaffolded apps/${deployment}/modules/${SCAFFOLD_MODULE_ID}/ with the instance's own ` +
+      '`endora new module --entities` — A21\'s subject, written by the CLI rather than by this harness',
+  );
+  const migrationName = scaffoldedMigrationName(
+    join(target, 'apps', deployment, 'modules', SCAFFOLD_MODULE_ID, 'migrations'),
+  );
+  if (migrationName === null) return { ...base, ...none, scaffolded };
+  const built = run('pnpm', ['-C', 'backend', 'run', 'build'], { cwd: target, env: environment });
+  if (built.code !== 0) return { ...base, ...none, scaffolded, migrationName, built };
+  const migrated = run('pnpm', ['run', 'setup'], { cwd: target, env: environment });
+  const read = migrated.code === 0 ? await appliedMigrations(databaseUrl) : null;
+  const applied = read?.kind === 'read' ? read.names : null;
+  if (migrated.code !== 0 || applied === null) {
+    return { ...base, scaffolded, migrationName, built, migrated, applied, probe: null };
+  }
+  const boot = await bootOnce(target, environment, false, [SCAFFOLD_PROBE_PATH]);
+  const probe = boot.healthStatus === null ? null : (boot.probes.get(SCAFFOLD_PROBE_PATH) ?? null);
+  return { ...base, scaffolded, migrationName, built, migrated, applied, probe };
+}
+
 async function measureOverlay(
   target: string,
   deployment: string,
@@ -2723,6 +2801,7 @@ async function main(): Promise<void> {
           results.push({ id: 'A18', state: 'unmeasured', detail: 'there is no deployment to build an overlay in' });
           results.push({ id: 'A19', state: 'unmeasured', detail: 'there is no deployment to write an overlay module into' });
           results.push({ id: 'A20', state: 'unmeasured', detail: 'there is no deployment to write an overlay admin layer into' });
+          results.push({ id: 'A21', state: 'unmeasured', detail: 'there is no deployment to scaffold an overlay module into' });
         } else {
           overlayEnvironment = { ...environment, DEPLOYMENT: deployment };
           notes.push(
@@ -2735,6 +2814,14 @@ async function main(): Promise<void> {
           results.push(
             evaluateA19(
               await measureOverlaySchema(target, deployment, overlayEnvironment, database.databaseUrl),
+            ),
+          );
+          // A21 before A20, not after: its `setup` builds every member, `admin/dist` among them,
+          // and A5 reads that bundle — after A20 the tree holds an overlay admin layer, which the
+          // rebuild would put into it (measured: A5 went red naming `instance_acceptance_screens`).
+          results.push(
+            evaluateA21(
+              await measureOverlayScaffold(target, deployment, overlayEnvironment, database.databaseUrl),
             ),
           );
           results.push(evaluateA20(measureOverlayAdmin(target, deployment, overlayEnvironment)));
@@ -2757,6 +2844,7 @@ async function main(): Promise<void> {
         results.push({ id: 'A18', state: 'unmeasured', detail: 'the instance did not migrate, so there is no overlay build to break' });
         results.push({ id: 'A19', state: 'unmeasured', detail: 'the instance did not migrate, so there is no schema to add an overlay table to' });
         results.push({ id: 'A20', state: 'unmeasured', detail: 'the instance did not migrate, so the overlay steps before A20 did not run' });
+        results.push({ id: 'A21', state: 'unmeasured', detail: 'the instance did not migrate, so there is no schema for a scaffolded module to migrate' });
         results.push({
           id: 'A9',
           state: 'unmeasured',
@@ -2789,6 +2877,7 @@ async function main(): Promise<void> {
       results.push({ id: 'A18', state: 'unmeasured', detail: 'there is no install to build an overlay in' });
       results.push({ id: 'A19', state: 'unmeasured', detail: 'there is no install to migrate an overlay module in' });
       results.push({ id: 'A20', state: 'unmeasured', detail: 'there is no install to build an admin in' });
+      results.push({ id: 'A21', state: 'unmeasured', detail: 'there is no install to scaffold a module in' });
       results.push({
         id: 'A9',
         state: 'unmeasured',
