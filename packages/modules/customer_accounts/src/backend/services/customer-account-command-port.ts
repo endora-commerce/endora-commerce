@@ -82,7 +82,11 @@ export interface CustomerAccountCommandServiceDeps {
   readonly roles: OrganizationRoleLookup;
   /** `organizations`' answer to "is this a personal Organization?" — the depletion guard's exemption. */
   readonly isPersonal: PersonalOrganizationCheck;
-  /** D-178 — `organizations`' co-transactional provisioning seam, for `createStandalone`. */
+  /**
+   * D-178 — `organizations`' co-transactional seam: the provisioning for
+   * `createStandalone`, and (issue #2146) the single-owner rule of a personal
+   * Organization that `customer_account.create` asks on its own transaction.
+   */
   readonly personalOrganizations: PersonalOrganizationProvisionApi;
   /** `auth`'s session store: a block and a deletion end the account's sessions. */
   readonly sessions: Pick<AuthSessionPort, 'destroyAllForCustomer'>;
@@ -139,6 +143,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
     // A brand-new account holds no second factor: the record says so without asking `mfa`.
     const prepared = await prepareCustomerAccountCreate(rest, {
       toRecord: (account) => toCustomerAccountRecord(account, false),
+      // Issue #2146 — the Command asks the single-owner rule of a personal
+      // Organization on its own transaction.
+      personalMembership: () => this.deps.personalOrganizations,
       ...(this.deps.hash ? { hash: this.deps.hash } : {}),
     });
     return this.deps.commandBus.run(withCallerOptions(prepared.command({ organizationId, organizationRoleId }), caller));
