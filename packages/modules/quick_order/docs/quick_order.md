@@ -84,16 +84,39 @@ rejected for another reason count toward no total.
 `422 VALIDATION_FAILED`, `details: { code: 'too_many_items', maximum: 200 }`,
 before anything else, for both targets and for buyer and operator alike.
 
-- Target `cart` adds the items as one batch judged together with the cart: the
-  lines that meet their minimums are added, the others are listed in
-  `rejected[]` (`reason: 'below_minimum'`, the `kind`, the `minimum`, and
-  `packagingUnitName` for a packaging-unit minimum). A product the customer
-  may not see, or that the channel does not publish, fails the build as an
-  unknown product before anything is added.
+- Target `cart` adds the items as one batch judged together with the cart. It
+  adds **every line it can** and reports each other line in `rejected[]`, in
+  request order, keyed by `index` (the line's zero-based position in `items`),
+  with the line's `productId`, `variantId` and `quantity` and a `reason`:
+  - `below_minimum`: adding it would leave its product below a minimum. The
+    entry also has `productName`, the `kind`, the `minimum`, and
+    `packagingUnitName` for a packaging-unit minimum.
+  - `product_not_found`: the product is unknown, or the customer may not see
+    it, or the channel does not sell it, or it is outside its publication
+    window or switched off in the request's language. All of these read the
+    same, and the entry carries nothing but the caller's own input, so they
+    cannot be told apart. For this route this replaces the single not-found
+    answer feature 163 recorded for the batch seam
+    (`specs/163-product-data-scopes/contracts/consumers.md` row 13).
+  - `refused`: the product resolved but the cart would not take the line. The
+    entry has `code`, the API error code: `CART_PRODUCT_QUOTE_ONLY`,
+    `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` or
+    `LINE_QUANTITY_EXCEEDED`.
+
+  The response also has `addedCount`, the number of lines added, so
+  `addedCount + rejected.length` is the number of items sent. A build that adds
+  nothing still answers `200`, with `addedCount: 0` and every line reported; if
+  the customer had no cart on the channel, an empty one now exists. Before
+  0.114.0 an unavailable line refused the whole build with
+  `404 PRODUCT_NOT_FOUND`, and a quote-only or unpriced line answered its `422`
+  after the earlier lines had been added. A module the build depends on being
+  switched off (`carts`, `catalog`, pricing) still refuses the whole request
+  with `503 MODULE_DISABLED`, and no line is reported. The reasons are machine
+  tokens: the storefront and the Admin UI word them.
 - Target `quote_request` is one quote request, not a batch: a buyer's build is
   refused below a minimum like any customer quote request, an operator's build
   is written with the lines flagged for the sales team (the Quote Requests
-  module's page).
+  module's page). It is still refused as a whole, as is one-click buy (§5).
 
 **The preview between the import and the build.** The storefront keeps the
 buyer's preview here while the buyer reviews and edits it:
@@ -129,6 +152,15 @@ preview need only the session.
 - It expires **one hour after its last write**. A read does not extend it. An
   expired preview reads as `null`, and the storefront tells the buyer to paste or
   upload the list again.
+- After a cart build that did not add every line, the storefront keeps exactly
+  the lines it did not add, matched to `rejected[]` by `index`, each where the
+  buyer can act on it. A `below_minimum` or `refused` line stays among the
+  recognised lines with its verdict (`notAdded`), so the buyer can change its
+  quantity, remove it or send it as a quote request. A `product_not_found` line
+  moves to the rejected rows and reads *Product not found*, as an unknown SKU
+  does at import. The lines that were added are dropped, so building again never
+  sends them twice. The page says how many lines were added, lists every line
+  that was not, and the address carries only the counts.
 - The storefront drops it after a successful build and on sign-out. An expired
   session can no longer name it, so it expires on its own.
 - While the module is switched off the three endpoints answer

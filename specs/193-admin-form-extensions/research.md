@@ -3451,3 +3451,86 @@ keys have no rule here; their write permission is per form (D-300.91).
 **Rejected.** *Listing it in `fieldErrors`*, which says the row's other cells applied, while a rule
 refusal writes nothing for the row; *a follow-up issue*, which would leave SC-002 and US scenario 4
 unmet on the import path.
+
+## R-38: Each `requiredWhen` contribution served and held on its own (D-300.94, architect ruling, 2026-12-02)
+
+Issue #2129, raised in the review of #2127. It changes no owner answer. D-300.93 and R-37 are taken
+by #2154.
+
+**Measured.** The server's field-rule check holds each module's `requiredWhen` on its own changed
+fields (`field-rule-check.ts`, D-300.11, FR-045): a contribution is held when the write touched the
+field or changed a field that contribution reads, and the field is required when any held one is
+true. The effective forms served one contribution as declared and several as one
+`{ any: [c1, c2] }`, and the admin kit held that whole condition as soon as any of its leaves
+changed. With two modules on `lastName`, c1 reading `firstName` and c2 reading `email`, an edit that
+changes only `firstName` while c1 is false and c2 is true was accepted by the server and blocked by
+the client, on a record whose `lastName` was stored empty. From the served shape the kit could not
+do better: a combined `{ any }` is indistinguishable from one module's own top-level `any`, which
+the server holds as one condition.
+
+The combination also broke the condition caps: wrapping two contributions adds a level and sums
+their leaves, so two depth-4 contributions, or two of 9 and 8 leaves, make a combined condition
+`FieldConditionSchema` refuses. On master that did not reach the endpoint: composition refused such
+a pair at boot as `override-conflict` (`seal.ts`), so a deployment whose two modules were each
+within the caps did not start. With the contributions served apart, that refusal is lifted.
+
+**Decision.** Option (a) of the issue, exact. `EffectiveFieldSchema` gains
+`requiredWhenConditions`, every present module's `requiredWhen`, one per contribution, in module
+order, each as declared and without de-duplication, and `EffectiveFieldRuleSchema` picks it, so
+`fieldSets[].fields` carries it too. The combined `requiredWhen` stays one release, deprecated since
+0.114.0, served as before and left out only when the combination breaks the caps. The kit reads the
+list, falling back to the combined key as one condition, as it does for `patterns`; it holds each
+condition whose own leaves changed, or all of them when the field was touched, and requires the
+field when any held one is true. `isEffectivelyRequired` is true when any condition is. A D-300.90
+surface applies "every leaf is a held key" to each condition on its own. The shared vectors
+(`REQUIRED_WHEN_CONTRIBUTION_VECTORS`) pin the two-module case, a single module's top-level `any`,
+and two contributions that only fit the caps apart, for the server's check, the effective forms and
+the kit.
+
+**Rejected.**
+- *(b) Split a top-level `any` in the kit and hold each element on its own.* Exact for several
+  modules, but knowingly more lenient than the server when one module writes a top-level `any`,
+  whose refusal then shows only on save. It also leaves the size-bound failure in place: the
+  combined condition still has to fit the caps to be served at all.
+- *Tell the contributions apart by `overriddenBy`.* One module may declare `requiredWhen` on a key
+  in two overrides, so the number of modules naming the kind is not the number of contributions,
+  and the served condition still cannot be split back into them.
+- *Make the server hold the combined condition as one.* Stricter than today, and it would change
+  D-300.11: a write changing a field that only one module's condition reads would hold every
+  module's condition, refusing edits of records stored before a rule existed.
+
+## R-39: The import dry run holds field rules (D-300.95; architect ruling, 2026-12-03, issue #2156)
+
+**Question.** The products import's *Check file* step (`importProducts` with `dryRun`) plans each
+row with `planScopedImport` and never runs `product.scoped_values.import`. Field rules (FR-113) are
+enforced only on the Command Bus, in `beforeCommit`, so the dry run passes a row that the real
+import then refuses with `FIELD_RULE_VIOLATION`. D-300.93 recorded this as a known limit.
+
+**Decision.** Option (1): the dry run runs the platform's field-rule check itself. The public
+`CommandBus` gains `checkFieldRules(probe)`, exported with `FieldRuleProbe` from the
+`@endora-commerce/platform/commands` barrel. It repeats `execute`'s order up to the check and does
+nothing else: the actor (fail closed), `hookAction`, the `buyerSelfService` declaration, the
+projection step's `derive` and agreement check (on a non-transactional read fork), then the
+check. It does not run `admit`, module hooks, the audit entry, the outbox or events. A refusal is
+the same `HttpError` the real run throws, so `ruleRefusalOf` reports the row as it does on import.
+Catalog builds the hook data for both paths with one builder, `planImport` (plan, drop unchanged
+cells, hook scopes). Without it, a dry run would refuse an unchanged re-import of a value stored
+before the rule, which breaks D-300.11 and FR-114. The stated limits: other modules' `beforeCommit`
+hooks are not run, `admit` middleware is not asked, and URL-key availability is not checked.
+
+**Rejected.**
+- *(2) The real Command in a transaction that is always rolled back.* `CommandBus.run` always
+  commits on its own fork: there is no caller-held transaction for it to join, so the bus would
+  need a "roll back" mode on its write path. Even then, `observe` and `admit` middleware run
+  outside the transaction and would escape the rollback. Module `beforeCommit` hooks may enqueue
+  to BullMQ or call HTTP, and nothing rolls those back. The run also takes write locks (the scope
+  version bump, `lockAndCheck` on URL keys), so a dry run would block real imports.
+- *Exposing the registry or `fieldRuleCheck` through the kernel or `ModuleContext`.* A module
+  would hold the check without the actor resolution, the `hookAction` and `buyerSelfService`
+  guards and the projection step that the bus applies in front of it. Every caller would have to
+  repeat that order, and each repetition could drift from the bus.
+- *A DI port.* It adds a published contract, a registration and an off-state for what is one
+  method on a class every module already resolves (`commandBus`). The ruling adds no new port.
+- *Catalog re-implementing the rules.* The rules are deployment data, merged across modules by the
+  platform's form registry. A copy in catalog would drift from the real check on the first rule
+  kind it did not know.
