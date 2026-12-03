@@ -845,6 +845,13 @@ PC in parallel, on a model other than the author's, and walk US1 and US2 on the 
 - the new admin dialogs (`ChangePartiesDialog`, the create page's branch search): output encoding
   of foreign Organization names and e-mails, and no client-side bypass of the refusals.
 
+**Fix round (checkpoint B findings)** — notes:
+- D-6 skipped, no code change: `head_office_contact` is raised only on the customer convert route,
+  so the customer reads it and the admin needs no operator copy for it.
+- [x] D-8 — the storefront offers *Place order* only to a viewer of the quote's Organization
+  (viewer's `organizationId` against the quote's); another one reads the refusal sentence instead,
+  and the server's `409` stays the safety net.
+
 ### Product-owner acceptance
 
 After checkpoint B's findings are closed: `product-owner` accepts FR-001 – FR-025 and US1 / US2
