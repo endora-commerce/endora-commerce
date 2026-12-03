@@ -74,13 +74,17 @@ const captured = vi.hoisted(() => ({ actions: null as null | Record<string, unkn
 const convertQuoteToOrder = vi.hoisted(() => vi.fn(async () => undefined as never));
 const convertRfqToOrder = vi.hoisted(() => vi.fn(async () => ({ cartId: 'c', checkoutUrl: '/checkout' })));
 const getSalesChannelAccess = vi.hoisted(() => vi.fn());
+const viewer = vi.hoisted(() => ({ organizationId: 'org-1' as string | null }));
 
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => SESSION }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({ locale: 'en-US', ctx: { locale: 'en-US' } }),
 }));
 vi.mock('../../lib/actions/cart', () => ({
-  getCommerceAbilitiesAction: async () => ({ editCart: true, requestQuote: true }),
+  getCommerceViewerAction: async () => ({
+    abilities: { editCart: true, requestQuote: true },
+    organizationId: viewer.organizationId,
+  }),
 }));
 vi.mock('../../lib/api/rfq', async () => {
   const actual = await vi.importActual<typeof import('../../lib/api/rfq')>('../../lib/api/rfq');
@@ -103,6 +107,7 @@ async function renderDetail(searchParams: { error?: string } = {}): Promise<stri
 
 beforeEach(() => {
   captured.actions = null;
+  viewer.organizationId = 'org-1';
   convertQuoteToOrder.mockClear();
   convertRfqToOrder.mockClear();
   getSalesChannelAccess.mockReset();
@@ -167,5 +172,24 @@ describe('quote page — Place order wiring (checkpoint B CR-8, T049)', () => {
 
     getSalesChannelAccess.mockResolvedValueOnce(null);
     expect(await deps.storefrontAddresses()).toBeNull();
+  });
+});
+
+describe('quote page — Place order for the quote organization only (checkpoint B D-8)', () => {
+  it('lets a viewer of the quote organization (the branch) place the order', async () => {
+    await renderDetail();
+    expect(captured.actions?.['convertRefusal']).toBeNull();
+  });
+
+  it('tells a viewer of another organization (the head office) that the branch places it', async () => {
+    viewer.organizationId = 'org-hq';
+    await renderDetail();
+    expect(captured.actions?.['convertRefusal']).toBe('head_office_contact');
+  });
+
+  it('leaves the button to the server when the viewer is unknown', async () => {
+    viewer.organizationId = null;
+    await renderDetail();
+    expect(captured.actions?.['convertRefusal']).toBeNull();
   });
 });

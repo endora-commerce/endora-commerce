@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { RfqDetailActions } from '../../components/rfq/RfqDetailActions';
 import { rfqValidity, rfqValidityGate } from '../../lib/quote-requests/validity';
 import type { RfqStatus } from '../../lib/api/rfq';
+import { tForLocale } from '../../lib/i18n/messages';
 
 /**
  * The second half of the owner's decision of 2026-08-29: once the date is on
@@ -23,6 +24,7 @@ function render(input: {
   awaiting: boolean;
   expiresAt: string | null;
   locale?: string;
+  convertRefusal?: 'head_office_contact' | null;
 }): string {
   const gate = rfqValidityGate({
     status: input.status,
@@ -41,6 +43,7 @@ function render(input: {
       rejectAction={noop}
       convertAction={noop}
       resubmitAction={noop}
+      convertRefusal={input.convertRefusal ?? null}
     />,
   );
 }
@@ -173,5 +176,34 @@ describe('the action row speaks the page language', () => {
     const approved = render({ status: 'Approved', awaiting: false, expiresAt: FUTURE, locale: 'pl-PL' });
     expect(approved).toContain('>Złóż zamówienie z tej oferty<');
     expect(approved).not.toContain('Place order from this quote');
+  });
+});
+
+/**
+ * `specs/194-quote-request-parties/` checkpoint B D-8 — the server refuses to convert a quote of
+ * another Organization (a head-office contact on a branch's quote, `head_office_contact`). The
+ * page says so up front, in place of a button that could only be refused.
+ */
+describe('Place order for a quote of another organization (194 D-8)', () => {
+  const sentence = (locale: string): string =>
+    tForLocale(locale)('account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact');
+
+  it('offers Place order to a viewer of the quote organization (a branch user)', () => {
+    const html = render({ status: 'Approved', awaiting: false, expiresAt: FUTURE });
+    expect(html).toContain('>Place order from this quote<');
+    expect(html).not.toContain(sentence('en-US'));
+  });
+
+  it('shows the sentence instead of the button to a head-office viewer', () => {
+    const html = render({ status: 'Approved', awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
+    expect(html).not.toContain('Place order from this quote');
+    expect(html).toContain(sentence('en-US'));
+    const pl = render({ status: 'Approved', awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact', locale: 'pl-PL' });
+    expect(pl).toContain(sentence('pl-PL'));
+  });
+
+  it('says nothing about it while the quote is not approved', () => {
+    const html = render({ status: 'Pending', awaiting: true, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
+    expect(html).not.toContain(sentence('en-US'));
   });
 });

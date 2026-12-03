@@ -9,7 +9,7 @@ import {
   type RfqStatus,
 } from '../../../../lib/api/rfq';
 import { getSessionCookie } from '../../../../lib/session';
-import { getCommerceAbilitiesAction } from '../../../../lib/actions/cart';
+import { getCommerceViewerAction } from '../../../../lib/actions/cart';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
@@ -104,7 +104,13 @@ export default async function QuoteRequestDetailPage({
   const errorText = quoteRequestErrorText(sp, rfq, locale);
   // 170 (FR-030, FR-040, FR-057) — "place order" fills the basket (`carts.create`);
   // "resubmit" raises a new quote request (`quote_requests.create`).
-  const abilities = await getCommerceAbilitiesAction();
+  const viewer = await getCommerceViewerAction();
+  const abilities = viewer.abilities;
+  // `specs/194-quote-request-parties/` checkpoint B D-8 (FR-009b) — the server converts only for the
+  // quote's own Organization (`head_office_contact`); a viewer of another one is told so up front.
+  // An unknown viewer keeps the button: the server's refusal stays the safety net.
+  const convertRefusal =
+    viewer.organizationId !== null && viewer.organizationId !== rfq.organizationId ? ('head_office_contact' as const) : null;
   // The server's clock, taken once so the meta sentence and the gate below it
   // cannot disagree about which side of the deadline this render is on.
   const now = new Date();
@@ -323,6 +329,7 @@ export default async function QuoteRequestDetailPage({
         convertAction={convertAction}
         resubmitAction={resubmitAction}
         canConvert={abilities.editCart}
+        convertRefusal={convertRefusal}
         canResubmit={abilities.requestQuote}
       />
 

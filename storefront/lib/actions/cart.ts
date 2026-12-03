@@ -77,8 +77,21 @@ export async function addProductToCartAction(input: {
  * flags (owner ruling PR-4): the backend's guards stay the boundary.
  */
 export async function getCommerceAbilitiesAction(): Promise<CommerceAbilities> {
+  return (await getCommerceViewerAction()).abilities;
+}
+
+/**
+ * The abilities above and the buyer's own Organization, from one `/api/v1/me` read — for a page
+ * that also compares the buyer with a record's Organization (`specs/194-quote-request-parties/`
+ * checkpoint B D-8: only the quote's Organization places its order). `organizationId` is `null`
+ * when there is no session or `/api/v1/me` did not answer: the page then leaves it to the server.
+ */
+export async function getCommerceViewerAction(): Promise<{
+  abilities: CommerceAbilities;
+  organizationId: string | null;
+}> {
   const session = await getSessionCookie();
-  if (!session) return commerceAbilities(null);
+  if (!session) return { abilities: commerceAbilities(null), organizationId: null };
   const me = await getMe(session).catch(() => null);
-  return commerceAbilities(memberSession(me));
+  return { abilities: commerceAbilities(memberSession(me)), organizationId: me?.customerAccount.organizationId ?? null };
 }
