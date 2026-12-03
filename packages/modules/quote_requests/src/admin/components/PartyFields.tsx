@@ -50,12 +50,29 @@ const SEARCH_MIN = 2;
  * same name in different trees are told apart; the tax ID is the description, where it is read in
  * passing (Miller: chunked, not run together with the name).
  */
-export function branchOptionLabel(t: (key: string, params?: Record<string, string | number>) => string, item: BranchSearchItem): ComboboxOption<string> {
+export function branchOptionLabel(
+  t: Translate,
+  item: BranchSearchItem,
+  /** The whole answer: a root with none of its tree listed is a standalone company (checkpoint B nit). */
+  items: readonly BranchSearchItem[] = [item],
+): ComboboxOption<string> {
   const label = item.isRoot ? item.name : t('parties.branch.option', { name: item.name, root: item.root.name });
-  const parts = [item.isRoot ? t('parties.branch.headOffice') : null, item.taxId ? t('parties.taxIdValue', { taxId: item.taxId }) : null].filter(
-    (part): part is string => part !== null,
-  );
-  return { value: item.organizationId, label, ...(parts.length > 0 ? { description: parts.join(' · ') } : {}) };
+  const hasTree = items.some((other) => other.organizationId !== item.organizationId && other.root.organizationId === item.organizationId);
+  const role = item.isRoot ? (hasTree ? t('parties.branch.headOffice') : t('parties.branch.standalone')) : null;
+  const description = joinParts(t, [role, item.taxId ? t('parties.taxIdValue', { taxId: item.taxId }) : null]);
+  return { value: item.organizationId, label, ...(description !== null ? { description } : {}) };
+}
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/**
+ * Two short facts on one line, through the catalogue's `parties.pair` ("{first} · {second}"), so
+ * the separator is translated with the words (checkpoint B nit); one fact alone; none is `null`.
+ */
+export function joinParts(t: Translate, parts: readonly (string | null)[]): string | null {
+  const present = parts.filter((part): part is string => part !== null);
+  if (present.length === 0) return null;
+  return present.reduce((first, second) => t('parties.pair', { first, second }));
 }
 
 export function BranchPicker(props: {
@@ -123,7 +140,7 @@ export function BranchPicker(props: {
     [runSearch],
   );
 
-  const options = items.map((item) => branchOptionLabel(t, item));
+  const options = items.map((item) => branchOptionLabel(t, item, items));
   const emptyMessage = failed
     ? t('parties.branch.searchError')
     : query.length < SEARCH_MIN
@@ -160,9 +177,12 @@ export function BranchPicker(props: {
 }
 
 /** A contact's option text: name, e-mail, and why it cannot be chosen, in words (never colour alone). */
-function contactOptionText(t: (key: string) => string, contact: PartyContactOption): string {
-  const base = contact.name !== null && contact.name.trim() !== '' ? `${contact.name} · ${contact.email}` : contact.email;
-  return contact.eligibility === 'eligible' ? base : `${base} — ${contactEligibilityLabels.label(t, contact.eligibility)}`;
+function contactOptionText(t: Translate, contact: PartyContactOption): string {
+  const base =
+    contact.name !== null && contact.name.trim() !== '' ? (joinParts(t, [contact.name, contact.email]) ?? contact.email) : contact.email;
+  return contact.eligibility === 'eligible'
+    ? base
+    : t('parties.option.withNote', { option: base, note: contactEligibilityLabels.label(t, contact.eligibility) });
 }
 
 export function ContactSelect(props: {
@@ -247,7 +267,7 @@ export function PayerSelect(props: {
       </option>
       {props.candidates.candidates.map((c) => (
         <option key={c.organizationId} value={c.organizationId}>
-          {`${c.name} — ${payerKindLabels.label(t, c.kind)}`}
+          {t('parties.option.withNote', { option: c.name, note: payerKindLabels.label(t, c.kind) })}
         </option>
       ))}
     </Select>
@@ -261,9 +281,7 @@ export function PayerSummary(props: { payer: PartyPayerOption | null; id?: strin
   const address = addressLine(props.payer.address);
   return (
     <p id={props.id} className="text-xs text-muted-foreground">
-      {[props.payer.taxId ? t('parties.taxIdValue', { taxId: props.payer.taxId }) : null, address ?? t('parties.noAddress')]
-        .filter((part): part is string => part !== null)
-        .join(' · ')}
+      {joinParts(t, [props.payer.taxId ? t('parties.taxIdValue', { taxId: props.payer.taxId }) : null, address ?? t('parties.noAddress')])}
     </p>
   );
 }

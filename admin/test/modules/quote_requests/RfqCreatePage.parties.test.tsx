@@ -72,6 +72,9 @@ let preset: string | null = null;
 let candidatesFail = false;
 /** Every account the branch lists is inactive or blocked (D-3). */
 let noEligibleContacts = false;
+/** The branch search also finds a company with no tree under it (checkpoint B nit). */
+let standaloneInSearch = false;
+const SOLO = ID(14);
 /** When set, the candidates answer depends on the channel read (CR-2): see `channelCandidates`. */
 let byChannel: ((salesChannelId: string) => { candidates: unknown[]; preset: string | null }) | null = null;
 /** Holds the next candidates answer for this channel until released (D-5: a re-read in flight). */
@@ -140,13 +143,25 @@ beforeEach(() => {
   preset = null;
   candidatesFail = false;
   noEligibleContacts = false;
+  standaloneInSearch = false;
   byChannel = null;
   holdChannel = null;
   getSpy.mockReset();
   postSpy.mockReset();
   navigateSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
-    if (path.startsWith('/api/v1/admin/quote-requests/branch-search')) return Promise.resolve({ data: SEARCH });
+    if (path.startsWith('/api/v1/admin/quote-requests/branch-search')) {
+      return Promise.resolve({
+        data: standaloneInSearch
+          ? {
+              items: [
+                ...SEARCH.items,
+                { organizationId: SOLO, name: 'Solo Company', taxId: '5555555555', depth: 0, isRoot: true, root: { organizationId: SOLO, name: 'Solo Company', taxId: '5555555555' } },
+              ],
+            }
+          : SEARCH,
+      });
+    }
     if (path.startsWith('/api/v1/admin/quote-requests/party-candidates')) {
       if (candidatesFail) return Promise.reject(new Error('network'));
       const channel = new URLSearchParams(path.split('?')[1]).get('salesChannelId') ?? '';
@@ -298,6 +313,29 @@ describe('RfqCreatePage — the customer branch first (194 T044)', () => {
     const branch = screen.getByRole('combobox', { name: q('parties.branch') }) as HTMLInputElement;
     await waitFor(() => expect(branch.value).toBe(q('parties.branch.option', { name: 'Branch North', root: 'Head Office SA' })));
     expect((screen.getByLabelText(q('parties.payer')) as HTMLSelectElement).value).toBe(BRANCH);
+  });
+});
+
+// Checkpoint B nits: the gate says why Save waits before any branch is chosen, and the branch
+// search calls a company with no tree under it a customer, not a head office.
+describe('RfqCreatePage — before a branch, and a company with no tree (checkpoint B nits)', () => {
+  it('says beside Save that the branch is to be chosen first', async () => {
+    renderPage();
+    expect(await screen.findByText(q('parties.branch.required'))).toBeTruthy();
+    await chooseBranch();
+    await waitFor(() => expect(screen.queryByText(q('parties.branch.required'))).toBeNull());
+  });
+
+  it('labels a head office with branches as such, and a standalone company as a customer', async () => {
+    standaloneInSearch = true;
+    renderPage();
+    const search = screen.getByRole('combobox', { name: q('parties.branch') });
+    await userEvent.type(search, 'Com');
+    const standalone = await screen.findByRole('option', { name: /Solo Company/ });
+    expect(standalone.textContent).toContain(q('parties.branch.standalone'));
+    expect(standalone.textContent).not.toContain(q('parties.branch.headOffice'));
+    const headOffice = screen.getByRole('option', { name: /^Head Office SA/ });
+    expect(headOffice.textContent).toContain(q('parties.branch.headOffice'));
   });
 });
 

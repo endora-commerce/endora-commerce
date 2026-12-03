@@ -1261,7 +1261,10 @@ export function RfqCreatePage(): ReactNode {
         note={
           created
             ? null
-            : !channelChosen && (channelOptions?.length ?? 0) > 0
+            : // Checkpoint B nit: before any branch, the gate says what comes first.
+              branch === null
+              ? tGroups('parties.branch.required')
+              : !channelChosen && (channelOptions?.length ?? 0) > 0
               ? t('rfqCreate.gate.missingChannel')
               : // `specs/194-quote-request-parties/` — why Save waits on the parties, beside it too.
                 candidates.status === 'failed'
