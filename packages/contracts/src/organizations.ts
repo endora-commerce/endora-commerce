@@ -1731,6 +1731,25 @@ export interface PersonalOrganizationPort {
    * is the list's own row source; no id, row or count leaves it.
    */
   hasIncompletelyScrubbed(): Promise<boolean>;
+
+  /**
+   * Issue #1407 — may this account become a member of this organisation?
+   * Resolves for a company organisation and refuses only a personal one that
+   * is not the account's own: a personal organisation is permanently tied to
+   * the person it was provisioned for (owner decision), so **any other**
+   * customer is refused, even after that person is deleted or anonymised.
+   *
+   * "Its own" is the account link (`personalAccountId`,
+   * `specs/177-tax-id-scope/` FR-003). A legacy personal organisation with no
+   * link is refused while an active member other than this account exists.
+   *
+   * The refusal is `422 ORGANIZATION_PERSONAL`, token `assign_member`, with
+   * `details.organizationId` and `organizationName`. An unknown id resolves:
+   * whether the organisation exists is the caller's own check. Reads only;
+   * writes nothing. A caller moving an account calls it inside its own
+   * Command, before the write.
+   */
+  assertMembershipAllowed(organizationId: string, customerAccountId: string): Promise<void>;
 }
 
 /** One sales-rep ↔ organisation assignment row. */

@@ -5,6 +5,7 @@ import type { AdminModulePresenceResponse, EffectiveFormsResponse } from '@endor
 import {
   EffectiveFormsProvider,
   ModulePresenceProvider,
+  useEffectiveFieldRules,
   useEffectiveForm,
   useEffectiveForms,
   useModulePresence,
@@ -176,5 +177,64 @@ describe('EffectiveFormsProvider fetching for itself', () => {
     // One failed first fetch, one first fetch, one failed refresh.
     expect(formRequests()).toBe(3);
     await waitFor(() => expect(screen.getByTestId('declared')).toHaveTextContent('ready:Kept'));
+  });
+});
+
+describe('useEffectiveFieldRules (issue #2115, D-300.90)', () => {
+  const withRules = (permission: string): EffectiveFormsResponse => ({
+    forms: [],
+    fieldSets: [{ id: 'customer_account', fields: [{ key: 'email', writePermission: permission, overriddenBy: [] }] }],
+  });
+
+  function Rules({ fieldSetId }: { fieldSetId: string }): ReactNode {
+    const { rules, status } = useEffectiveFieldRules(fieldSetId);
+    return <p data-testid={`rules-${fieldSetId}`}>{`${status}:${rules === undefined ? 'none' : rules.map((rule) => `${rule.key}=${rule.writePermission ?? ''}`).join(',')}`}</p>;
+  }
+
+  function mountRules() {
+    return render(
+      <ModulePresenceProvider initial={modulePresence({ present: ['organizations'] })}>
+        <EffectiveFormsProvider>
+          <Probe />
+          <Rules fieldSetId="customer_account" />
+          <Rules fieldSetId="organization" />
+        </EffectiveFormsProvider>
+      </ModulePresenceProvider>,
+    );
+  }
+
+  it('asks for the first fetch on mount and reads the field set’s rules, undefined for a set with none', async () => {
+    server.forms = withRules('customers.accounts.write');
+    mountRules();
+    expect(await screen.findByText('ready:email=customers.accounts.write')).toBeInTheDocument();
+    expect(screen.getByTestId('rules-organization')).toHaveTextContent('ready:none');
+    expect(formRequests()).toBe(1);
+  });
+
+  it('reads undefined from a server that serves no fieldSets, and follows a refresh', async () => {
+    server.forms = formsWith('No rules');
+    mountRules();
+    expect(await screen.findByText('ready:none', { selector: '[data-testid="rules-customer_account"]' })).toBeInTheDocument();
+    server.forms = withRules('acme.email');
+    // Started in one act and awaited in the next, as above.
+    let pending: Promise<void> = Promise.resolve();
+    await act(async () => {
+      pending = context!.refresh();
+    });
+    await act(async () => {
+      await pending;
+    });
+    await waitFor(() => expect(screen.getByTestId('rules-customer_account')).toHaveTextContent('ready:email=acme.email'));
+  });
+
+  it('reads undefined, idle, with no provider mounted', () => {
+    render(<Rules fieldSetId="customer_account" />);
+    expect(screen.getByTestId('rules-customer_account')).toHaveTextContent('idle:none');
+  });
+
+  it('a failed first fetch leaves no rules: the server still enforces them', async () => {
+    server.forms = 'fail';
+    mountRules();
+    expect(await screen.findByText('error:none', { selector: '[data-testid="rules-customer_account"]' })).toBeInTheDocument();
   });
 });

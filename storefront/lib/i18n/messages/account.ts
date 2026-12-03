@@ -373,6 +373,8 @@ export const account = defineMessages({
       'Your organization has no active administrator, so its only pending administrator invitation cannot be revoked.',
     'account.members.error.NOT_FOUND': 'This member, invitation or role no longer exists. Reload the page and try again.',
     'account.members.error.VALIDATION_FAILED': 'Check the e-mail address and try again.',
+    'account.members.error.ORGANIZATION_PERSONAL':
+      'Your account is a personal (individual) one, so it cannot invite members.',
     'account.members.error.FAILED': 'Something went wrong. Try again.',
 
     // Roles (`/organization/roles`, feature 170).
@@ -1304,6 +1306,8 @@ export const account = defineMessages({
       'Twoja organizacja nie ma aktywnego administratora, więc nie można cofnąć jej jedynego oczekującego zaproszenia dla administratora.',
     'account.members.error.NOT_FOUND': 'Ten członek, zaproszenie lub rola już nie istnieje. Odśwież stronę i spróbuj ponownie.',
     'account.members.error.VALIDATION_FAILED': 'Sprawdź adres e-mail i spróbuj ponownie.',
+    'account.members.error.ORGANIZATION_PERSONAL':
+      'Twoje konto jest osobiste (indywidualne), dlatego nie może zapraszać członków.',
     'account.members.error.FAILED': 'Coś poszło nie tak. Spróbuj ponownie.',
 
     'account.roles.heading': 'Role',

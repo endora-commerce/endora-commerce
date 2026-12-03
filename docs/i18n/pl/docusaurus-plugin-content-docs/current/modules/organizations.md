@@ -63,18 +63,20 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | administrator | Usunięcie miękkie członka (z ochroną ostatniego administratora) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | administrator | Procedura awaryjna — nadanie istniejącemu członkowi roli Administrator |
 
-**Edycja profilu członka: luka w ekranie, nie w egzekwowaniu reguł.** Okna *Dodaj członka*
-(utworzenie konta od razu) i *Edytuj członka* na stronie organizacji edytują `email`, `firstName` i
-`lastName` ze zbioru pól `customer_account`. Te okna nie są formularzem deklarowanym, więc nie
-pokazują efektywnych reguł pól, które ustawia wdrożenie albo warstwa operatora: pole z
-`writePermission`, którego operator nie ma, pozostaje edytowalne, a walidacja zawężona przez
-wdrożenie nie jest sprawdzana przed zapisem. Serwer nadal egzekwuje każdą regułę przy zapisie, a
-okno pokazuje odmowę pod polem, którego dotyczy — `403 FIELD_WRITE_FORBIDDEN`,
-`422 FIELD_RULE_VIOLATION` albo szczegół walidacji żądania — z komunikatem odpowiedzi pod
-formularzem. Nadpisania prezentacji na tych kluczach (etykieta, pomoc, kolejność, tylko do odczytu)
-nie działają w tych oknach, a `hidden` nigdy ich nie dotyczy, bo wszystkie trzy pola są wymagane.
-Pokazanie tam efektywnych reguł to
-[zgłoszenie #2115](https://github.com/endora-commerce/endora-commerce/issues/2115).
+**Edycja profilu członka: reguły egzekwowane przez serwer.** Okna *Dodaj członka* (utworzenie konta
+od razu) i *Edytuj członka* na stronie organizacji edytują `email`, `firstName` i `lastName` ze
+zbioru pól `customer_account`. Nie są formularzem deklarowanym, więc reguły, które wdrożenie ustawia
+na tych polach, odczytują z reguł zbiorów pól w efektywnych formularzach (zgłoszenie #2115). Pole,
+którego `writePermission` operator nie ma, jest pokazywane tylko do odczytu. Walidacja zawężona
+przez wdrożenie oraz `requiredWhen`, który czyta tylko te trzy pola, są sprawdzane przed zapisem, z
+tymi samymi zdaniami co odmowa serwera. Utworzenie konta zapisuje wszystkie trzy pola, więc gdy
+któreś z nich jest tylko do odczytu, okno odmawia utworzenia i mówi dlaczego pod tym polem.
+Wysłanie zaproszenia nie tworzy konta i te reguły go nie dotyczą. Serwer nadal egzekwuje każdą
+regułę przy zapisie, także `requiredWhen` czytający inne pole. Odmowa jest pokazywana pod polem,
+którego dotyczy (`403 FIELD_WRITE_FORBIDDEN`, `422 FIELD_RULE_VIOLATION` albo szczegół walidacji
+żądania), a komunikat odpowiedzi pod formularzem. Nadpisania prezentacji, które wdrożenie albo
+układ formularzy operatora ustawia na formularzach (etykieta, pomoc, kolejność, tylko do odczytu,
+ukrycie), nie dotyczą tych okien.
 
 **Do których organizacji sięga przedstawiciel handlowy.** Reguła jest jedna i stosuje ją każdy ekran panelu: przedstawiciel handlowy sięga do każdej organizacji, której **nie prowadzi inny przedstawiciel**. O tym, kto prowadzi organizację, decydują jej własne przypisania; z `organizations:rollup` — najbliższa organizacja w łańcuchu „ona sama i jej organizacje nadrzędne”, która ma jakiekolwiek przypisanie. Przedstawiciel sięga więc do organizacji przypisanych do niego (z roll-upem także do poddrzewa poniżej, bez gałęzi przypisanych komuś innemu) i do każdej organizacji, do której nie przypisano żadnego przedstawiciela — rejestracji oczekującej na zatwierdzenie oraz każdej organizacji osobistej (B2C), do której nie można nikogo przypisać.
 
@@ -1275,8 +1277,16 @@ Operator dodający członka bezpośrednio do organizacji osobistej
 `422 ORGANIZATION_PERSONAL` (token `add_member`, `details.organizationId`,
 `organizationName`).
 
-Organizacje firmowe (B2B) pozostają bez zmian — reguła jednoosobowości (`assertMembershipAllowed`)
-odrzuca tylko dodanie drugiego członka do organizacji osobistej.
+Organizacja osobista jest na stałe związana z klientem, dla którego ją utworzono. Przeniesienie do
+niej **każdego innego** klienta jest odrzucane `422 ORGANIZATION_PERSONAL` (token `assign_member`,
+`details.organizationId`, `organizationName`) — zarówno z ekranu klienta w panelu administracyjnym
+(`POST /api/v1/admin/customers/:id/organization`), jak i przy przeniesieniu członkostwa — także po
+usunięciu lub zanonimizowaniu właściciela. Właściciela zawsze można przenieść z powrotem do jego
+własnej organizacji. Organizacja osobista utworzona, zanim istniało powiązanie z kontem (bez
+`personalAccountId`), odrzuca klienta, dopóki aktywnym członkiem jest w niej inny klient.
+
+Organizacje firmowe (B2B) pozostają bez zmian — reguła
+(`PersonalOrganizationPort.assertMembershipAllowed`) odrzuca tylko organizację osobistą.
 
 ### Zamiana organizacji osobistej na firmową
 

@@ -69,8 +69,11 @@ Still in progress, and not on this page as working behaviour:
    override, control and grant against those declarations and refuses the boot on the first
    problem, naming the module, the field and the remedy.
 3. `GET /api/v1/admin/effective-forms` serves the result — every declared form with its
-   overrides, filtered by which modules are switched on, with the operator layer on top. The
-   admin fetches it once, beside module presence, and never bundles a copy.
+   overrides, filtered by which modules are switched on, with the operator layer on top. Beside
+   the forms it serves `fieldSets`: for each field set whose owner is switched on, the
+   validation, `requiredWhen` and `writePermission` in force on each core key, with the values a
+   form carries for that key. The admin fetches it once, beside module presence, and never
+   bundles a copy.
 4. The host screen renders through the admin kit (`useDeclaredForm`, `DeclaredFormProvider`,
    `DeclaredFormSection`), which applies the overrides, places the slot fields, evaluates
    conditions and checks the tightened rules before it submits.
@@ -81,15 +84,27 @@ Still in progress, and not on this page as working behaviour:
    hook writes its own value. One audit entry records the write, naming the slot fields that
    changed.
 
+A screen can edit some core keys of a field set without being a declared form. The organization
+member dialog is one: it edits `email`, `firstName` and `lastName` of `customer_account`. Such a
+screen reads the set's rules with the admin kit's `useEffectiveFieldRules(fieldSetId)`, which
+returns `{ rules, status }` from the same provider as `useEffectiveForm`. It makes a field
+read-only when the field's `writePermission` is one the signed-in operator lacks, and it runs
+`clientFieldViolations` over the keys it holds before it submits. It evaluates a `requiredWhen`
+only when every field the condition reads is one of those keys; any other condition is left to
+the server. Only the server-enforced kinds reach such a screen. Labels, help, positions, hiding
+and read-only overrides belong to forms. While `rules` is `undefined` (the owner is off, or no
+rule is set), the screen behaves as it did before, and the server still enforces every rule
+(`specs/193-admin-form-extensions/` D-300.90).
+
 ## The worked example {#the-worked-example}
 
 `backend/src/apps/example/modules/form_extension_fixture/` is an overlay module of the `example`
 deployment that uses each seam on the organization forms, with no edit to the `organizations`
-module:
+module, and holds one rule on the product field set, with no edit to `catalog`:
 
 | File | What it holds |
 | --- | --- |
-| `manifest.ts` | five overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page, `vatStatus` writable only with `organizations:change-tax-id`), the side table it owns, the activation control |
+| `manifest.ts` | six overrides (the tax ID relabelled *NIP* with a mask, `name` capped at 80 characters, the order-confirmation e-mails required for a VAT-exempt organization, `fulfilmentStrategy` hidden on the Organization page, `vatStatus` writable only with `organizations:change-tax-id`, a product's `name` capped at 120 characters at every scope), the side table it owns, the activation control |
 | `backend.ts` | the slot fields' write hook with the replacement pattern's projection, the loader that serves the slot values to the form |
 | `hooks/profile.ts` | the slot schema, the write, and the stored-policy reader the projection's agreement check uses |
 | `admin/index.tsx` | two slot fields and one behaviour |
@@ -97,10 +112,12 @@ module:
 | `i18n/en.json`, `i18n/pl.json` | the labels and help its overrides and slots name |
 
 **It ships switched off** (setting `form_extension_fixture.enabled`): a rule binds every write of
-its field, so a fixture switched on would refuse a long organization name in any `example`
-instance. Its tests, which you can copy, are under `backend/test/integration/overlay/`:
-`form-extension-fixture-parity.test.ts` (every rule refused alike through the form, the admin API,
-an import and a port call), `-off-state.test.ts` (switched off, responses and audit rows are
+its field, so a fixture switched on would refuse a long organization or product name in any
+`example` instance. Its tests, which you can copy, are under `backend/test/integration/overlay/`:
+`form-extension-fixture-parity.test.ts` (every organization rule refused alike through the form,
+the admin API, an import and a port call), `-product-parity.test.ts` (the product name refused
+alike by `product.update` at Global and the scoped save at Channel × language, through the product
+editor's save, the admin API, a products-import row and the catalog command port), `-off-state.test.ts` (switched off, responses and audit rows are
 byte-identical to core), `-replacement.test.ts` and `-merge.test.ts`.
 
 It does not show a replaced input control: no organization field that accepts `control` has a
@@ -272,6 +289,13 @@ optionally narrowed to some forms, and carries a required `reason` for your dive
       hidden: true,
       reason: 'Replaced on the Organization page by the dispatch policy, which projects onto it.',
     },
+    {
+      // A rule on a product field (T072): `product.update`, the scoped save and
+      // every other writer of a product name, at every scope.
+      target: 'product.name',
+      validation: { maxLength: FORM_EXTENSION_FIXTURE_PRODUCT_NAME_MAX },
+      reason: 'The ERP holds 120 characters of a product name, in every channel and language; a longer one would be cut on export.',
+    },
   ],
 ```
 
@@ -433,6 +457,12 @@ which wins when both apply — and `details: [{ path, code, params, message }]`,
 worded in the request's language. `code` is one of `FIELD_RULE_CODES`: `required`, `too_short`,
 `too_long`, `below_min`, `above_max`, `not_an_option`, `pattern` or `format`. A refused Command
 writes nothing, records no audit entry and enqueues nothing.
+
+A products-import row is refused the same way and names the field too: `catalogBulkImportPort`
+reports it as a row error with `code: 'FIELD_RULE_VIOLATION'` and the same `details` (`path`,
+`code`, `params`), each with the CSV `column` where one cell of the row maps to the path. It is
+not a refused cell under `fieldErrors`: the rule discards the whole row, so nothing of it is
+written.
 
 On the product editor's scoped values the rules hold at every scope a value is saved at, and a
 tightened `required` binds the global value only, because an absent channel or language value means

@@ -117,6 +117,8 @@ describe('CustomerDeletionService', () => {
       },
       listIncompletelyScrubbed: () => orgs.listIncompletelyScrubbed(),
       hasIncompletelyScrubbed: () => orgs.hasIncompletelyScrubbed(),
+      assertMembershipAllowed: (organizationId, customerAccountId) =>
+        orgs.assertMembershipAllowed(organizationId, customerAccountId),
     };
   }
 

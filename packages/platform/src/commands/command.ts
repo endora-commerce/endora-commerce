@@ -108,6 +108,22 @@ export interface CommandOutcome<TResult> {
 export interface Command<TResult = unknown> {
   /** Stable dot-namespaced action, e.g. `product.update`, `credit_limit.adjust`. */
   readonly action: string;
+  /**
+   * The hookable action this Command runs as, when it differs from its audit
+   * `action` (issue #1887; `specs/186-aggregate-ports/` research R-24.6). One
+   * write reachable through several audit actions — `order.place`,
+   * `order.place_on_behalf`, `order.place_via_api_key` — declares one hookable
+   * action, and each of those Commands sets `hookAction: 'order.place'`; the
+   * hook data says which path it was.
+   *
+   * The hook key (`hookAction ?? action`) is what `beforeCommit` hooks,
+   * `afterCommit` handlers and their outbox rows, the field-rule check, the
+   * projection step, `extensions` claims, the buyer-self-service declaration
+   * and the hook-cycle bound key on. The audit entry, the domain event and
+   * command middleware (`admit`, `observe`, the action filters) keep `action`.
+   * Omit it when the two are the same, which is almost always.
+   */
+  readonly hookAction?: string;
   /** Polymorphic type of the affected object, e.g. `product`. */
   readonly objectType: string;
   /** Id of the affected object (or the operation id for a composite/bulk command). */

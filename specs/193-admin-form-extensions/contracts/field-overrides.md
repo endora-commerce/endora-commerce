@@ -119,6 +119,12 @@ export const EffectiveMemberSchema = z.object({
   overriddenBy: z.array(z.object({ module: z.string(), origin: z.enum(MODULE_ORIGINS), kinds: z.array(z.string()) })),
   operatorKinds: z.array(z.string()),
 });
+
+/** Issue #2115, D-300.90: the server-enforced kinds on one core key, valued as `forms[].fields` values them. */
+export const EffectiveFieldRuleSchema = EffectiveFieldSchema.pick({
+  key: true, validation: true, requiredWhen: true, writePermission: true, overriddenBy: true,
+});
+export const EffectiveFieldSetRulesSchema = z.object({ id: z.string(), fields: z.array(EffectiveFieldRuleSchema) });
 export const EffectiveFormsResponseSchema = z.object({
   forms: z.array(z.object({
     id: z.string(), fieldSet: z.string(), fields: z.array(EffectiveFieldSchema),
@@ -131,6 +137,8 @@ export const EffectiveFormsResponseSchema = z.object({
     /** Issue #2099, D-300.91. Absent: no slot of this form has a write permission. */
     slotPermissions: z.array(z.object({ key: z.string() /* '<moduleId>.<localKey>' */, writePermission: z.string() })).optional(),
   })),
+  /** Absent: no field set has a server-enforced rule (D-300.90). */
+  fieldSets: z.array(EffectiveFieldSetRulesSchema).optional(),
 });
 ```
 
@@ -149,7 +157,8 @@ export const EffectiveFormsResponseSchema = z.object({
   only element when it has exactly one and absent otherwise.
 - Only forms for which the owner of the form's field set and the module that renders the form are
   effectively present; only overrides of **present** declaring modules (FR-052); a `control` of an
-  absent module resolves to `null`.
+  absent module resolves to `null`. A `fieldSets` entry requires only its set's owner to be
+  effectively present: no form over the set need be served.
 - `behaviourModules` (issue #2098): every `deployment` module and every package granted the field
   set (§4), the owner excluded, in code-point order, with presence applied — an off module is
   absent (R-14). The admin kit applies a `fieldBehaviours` entry of no other module but on that
@@ -185,6 +194,21 @@ export const EffectiveFormsResponseSchema = z.object({
   the field-rule check, so the derived value meets the `validation`, `requiredWhen` and
   `writePermission` served here for that key. A violation on it is reported at the slot's path,
   the field the operator sees (D-300.74).
+- **Field-set rules (issue #2115, D-300.90).** `fieldSets` holds one entry `{ id, fields }` per
+  field set whose owner is effectively present, listing each core key on which at least one
+  server-enforced kind is in force. Its values are exactly the ones `forms[].fields` carries for the
+  same key: the merged conjunction of present modules' tightenings, the disjunction of their
+  `requiredWhen` (several are served as one `{ any: [...] }`, so the field is required when any of
+  them holds), and the owner's or else the deployment's `writePermission`. `overriddenBy` lists
+  only the server kinds. The operator layer adds nothing (D-300.6), and presentation kinds are never
+  served here. A set with no such key has no entry, and the key is absent when no set has one. Slot
+  keys are never listed: a slot's write permission is the per-form `slotPermissions` (D-300.91). It
+  is computed in the same build as `forms`, under the same memo, `ETag` and provider; sets come in
+  id order and keys in code-point order. The admin kit serves it as
+  `useEffectiveFieldRules(fieldSetId)` to a surface that edits a field set's core keys without
+  being a declared form, such as the organization member dialog for `customer_account`. That
+  surface works out read-only from its own session permissions, as a form does, and checks the
+  client rules over the keys it holds (field-rules.md §6).
 - **Caching (D-300.21).** `Cache-Control: private, no-cache`: the browser stores the response and
   revalidates it against the `ETag` on every request, and no shared cache stores it. The admin-kit
   provider (`packages/admin-kit/src/lib/forms/`) does a plain GET beside `getModulePresence()` and

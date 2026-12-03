@@ -436,6 +436,22 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
       "reason": "Core lets any administrator who may manage organizations change the VAT status. This deployment treats it as part of the tax identity, so only an administrator who may change the tax ID changes it; anyone else is refused and nothing is written. The ERP customer number its slot adds is guarded by the same permission."
     },
     {
+      "key": "form-override:form_extension_fixture:product.name",
+      "kind": "form-override",
+      "module": "form_extension_fixture",
+      "subject": "product.name",
+      "owner": "catalog",
+      "rung": 2,
+      "detail": {
+        "kind": "form-override",
+        "kinds": [
+          "validation"
+        ],
+        "presentationOnly": false
+      },
+      "reason": "Core accepts a product name of up to 255 characters, at Global and in every channel and language. The ERP this deployment exports to holds 120, so every write of a product name — the product editor, the admin API, the integration port, the products import, a duplicate and a copy to other channels — is refused above 120, at every scope, rather than cut on export."
+    },
+    {
       "key": "interceptor:example_overlay:GET /api/v1/admin/example-overlay/ping#post",
       "kind": "interceptor",
       "module": "example_overlay",
