@@ -1,6 +1,6 @@
 import type { CmsBlogPostCard } from '../schema/blog-types.js';
 import type { CmsCategoryNode, CmsProductSummary } from '../schema/catalog-types.js';
-import { getCatalogPreviewApi, type FormBlockData } from './catalog-preview-bridge.js';
+import { getCatalogPreviewApi, type FormBlockData, type NewsletterConsentBlockData } from './catalog-preview-bridge.js';
 
 function apiBase(): string {
   if (typeof window !== 'undefined') {
@@ -93,6 +93,17 @@ export async function fetchForm(formId: string): Promise<FormBlockData> {
   if (preview?.fetchForm) return preview.fetchForm(formId);
   const res = await fetchJson<{ data: FormBlockData }>(`/api/v1/storefront/forms/${encodeURIComponent(formId)}`);
   return res.data;
+}
+
+/**
+ * The editor's read of the newsletter consent definitions (`specs/196-newsletter-consents/`
+ * research R-11): through the preview API when the admin registered one, else the public read.
+ */
+export async function fetchNewsletterConsents(): Promise<NewsletterConsentBlockData> {
+  const preview = getCatalogPreviewApi();
+  if (preview?.fetchNewsletterConsents) return preview.fetchNewsletterConsents();
+  const res = await fetchJson<{ data: NewsletterConsentBlockData }>('/api/v1/newsletter/consents');
+  return { items: res.data.items };
 }
 
 export function flattenCategories(

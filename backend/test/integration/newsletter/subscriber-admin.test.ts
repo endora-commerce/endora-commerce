@@ -1,9 +1,13 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
-import { NewsletterTagService } from '../../../../packages/modules/newsletter/src/backend/services/tag.service.js';
-import { NewsletterCustomFieldService } from '../../../../packages/modules/newsletter/src/backend/services/custom-field.service.js';
-import { NewsletterSubscriberAdminService } from '../../../../packages/modules/newsletter/src/backend/services/subscriber-admin.service.js';
+import { NewsletterTagService } from '../../../../packages/modules/newsletter/dist/backend/services/tag.service.js';
+import { NewsletterCustomFieldService } from '../../../../packages/modules/newsletter/dist/backend/services/custom-field.service.js';
+import { NewsletterSubscriberAdminService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber-admin.service.js';
 import { NewsletterSubscriber, NewsletterSubscriberTag, NewsletterSuppression } from '../../helpers/package-entities.js';
 
 describe('newsletter subscriber admin (US3)', () => {

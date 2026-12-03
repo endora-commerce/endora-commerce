@@ -1,10 +1,14 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
-import { NewsletterOptInService } from '../../../../packages/modules/newsletter/src/backend/services/opt-in.service.js';
-import { NewsletterContentService } from '../../../../packages/modules/newsletter/src/backend/services/content.service.js';
-import { NewsletterAutomationService } from '../../../../packages/modules/newsletter/src/backend/services/automation.service.js';
-import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/src/backend/services/provider/console-provider.js';
+import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
+import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
+import { NewsletterAutomationService } from '../../../../packages/modules/newsletter/dist/backend/services/automation.service.js';
+import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { SettingsService as KernelSettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { BrandingService } from '../../../../packages/modules/transactional_emails/src/backend/services/branding.service.js';

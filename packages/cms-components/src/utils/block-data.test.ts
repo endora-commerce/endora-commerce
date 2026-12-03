@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { CmsBlogPostCard } from '../schema/blog-types.js';
 import type { CmsCategoryNode, CmsProductSummary } from '../schema/catalog-types.js';
-import type { PublicFormDefinition } from '@endora-commerce/contracts';
+import type { PublicFormDefinition, PublicNewsletterConsent } from '@endora-commerce/contracts';
 import {
   blockDataKey,
   blockDataOwnerOf,
   blockDataRequestOf,
   collectBlockDataRequests,
   formBlockDataRequest,
+  newsletterConsentsDataRequest,
   resolveBlockData,
   type BlockDataSource,
 } from './block-data.js';
@@ -416,6 +417,95 @@ describe('the form kind (T048)', () => {
         sourceOf({
           fetchForm: async () => {
             throw new Error('forms is down');
+          },
+        }),
+      ),
+    ).toEqual({});
+  });
+});
+
+/**
+ * `specs/196-newsletter-consents/` T039, research R-11 — the `newsletter-consents` kind: the public
+ * consent definitions of the page's channel, in the page language, read once per page for every
+ * `newsletter.Signup` and every `cms.ContactForm` whose newsletter opt-in is on (OQ-1).
+ */
+describe('the newsletter-consents kind (T039)', () => {
+  const MARKETING: PublicNewsletterConsent = {
+    code: 'newsletter_marketing',
+    type: 'marketing',
+    required: true,
+    position: 0,
+    text: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Yes' }] }] },
+    language: 'en-US',
+  };
+  const CONSENTS = { items: [MARKETING] };
+
+  it('is declared for every newsletter.Signup, whatever its props', () => {
+    expect(blockDataRequestOf('newsletter.Signup', {})).toEqual({ kind: 'newsletter-consents' });
+    expect(blockDataRequestOf('newsletter.Signup', { consents: [{ code: 'a' }] })).toEqual(newsletterConsentsDataRequest());
+  });
+
+  it('is declared for a cms.ContactForm only while its newsletter opt-in is on', () => {
+    expect(blockDataRequestOf('cms.ContactForm', { marketingConsent: { show: true } })).toEqual({ kind: 'newsletter-consents' });
+    expect(blockDataRequestOf('cms.ContactForm', { marketingConsent: { show: false } })).toBeNull();
+    expect(blockDataRequestOf('cms.ContactForm', {})).toBeNull();
+  });
+
+  it('is owned by newsletter', () => {
+    expect(blockDataOwnerOf({ kind: 'newsletter-consents' })).toBe('newsletter');
+  });
+
+  it('is read once per page however many blocks ask, under the key the blocks read', async () => {
+    let reads = 0;
+    const requests = collectBlockDataRequests([
+      {
+        content: [
+          { type: 'newsletter.Signup', props: { id: 'a' } },
+          { type: 'cms.Section', props: { content: [{ type: 'newsletter.Signup', props: { id: 'b', consents: [{ code: 'x' }] } }] } },
+          { type: 'cms.ContactForm', props: { id: 'c', marketingConsent: { show: true } } },
+        ],
+      },
+    ]);
+    expect(requests).toEqual([{ kind: 'newsletter-consents' }]);
+    const data = await resolveBlockData(
+      requests,
+      sourceOf({
+        fetchNewsletterConsents: async () => {
+          reads += 1;
+          return CONSENTS;
+        },
+      }),
+    );
+    expect(reads).toBe(1);
+    expect(data[blockDataKey(newsletterConsentsDataRequest())]).toEqual(CONSENTS);
+  });
+
+  it('skips the read while newsletter is absent, and asks it nothing', async () => {
+    let reads = 0;
+    const requests = collectBlockDataRequests([{ content: [{ type: 'newsletter.Signup', props: {} }] }]);
+    const data = await resolveBlockData(
+      requests,
+      sourceOf({
+        isModulePresent: (moduleId) => moduleId !== 'newsletter',
+        fetchNewsletterConsents: async () => {
+          reads += 1;
+          return CONSENTS;
+        },
+      }),
+    );
+    expect(reads).toBe(0);
+    expect(data).toEqual({});
+  });
+
+  it('skips the read when the source has no consent reader, and leaves a failed read out', async () => {
+    const requests = collectBlockDataRequests([{ content: [{ type: 'newsletter.Signup', props: {} }] }]);
+    expect(await resolveBlockData(requests, sourceOf())).toEqual({});
+    expect(
+      await resolveBlockData(
+        requests,
+        sourceOf({
+          fetchNewsletterConsents: async () => {
+            throw new Error('newsletter is down');
           },
         }),
       ),

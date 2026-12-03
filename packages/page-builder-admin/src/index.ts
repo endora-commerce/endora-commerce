@@ -112,10 +112,17 @@ export { listPageBuilderLinkPages } from './chrome/cms-page-builder-api.js';
 // Feature 163, R17 (T220): a post listing's blog category, picked from the blog's categories.
 export { BlogCategoryFieldControl, createBlogCategorySlugField, flattenBlogCategories } from './chrome/BlogCategoryPicker.js';
 // Feature 169 (US7): `newsletter.Signup`'s topic tag and subscriber attribute, picked from the newsletter's lists.
+// Feature 196: its consents, picked from the newsletter's consent definitions, and the legacy label's notice.
 export {
+  NewsletterConsentCodeControl,
   NewsletterCustomFieldControl,
+  NewsletterLegacyConsentLabelNotice,
+  NewsletterLegacyConsentLabelPuckControl,
+  NewsletterRequiredConsentsNotice,
   NewsletterTagCodeControl,
+  createNewsletterConsentCodeField,
   createNewsletterCustomFieldField,
+  createNewsletterRequiredConsentsNoticeField,
   createNewsletterTagCodeField,
   withNewsletterAttributePick,
 } from './chrome/NewsletterPickers.js';

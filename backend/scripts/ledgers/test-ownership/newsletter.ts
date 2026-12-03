@@ -18,9 +18,9 @@ import type { TestOwnershipLedgerEntry } from '../../check-test-ownership.js';
 /**
  * The batch that retires every entry below.
  *
- * One constant rather than 2 copies of one sentence: the files differ, the
- * reason does not, and a per-file paraphrase would be 2 chances to write a
- * different one.
+ * One constant, kept from when it served two entries: the reason is the
+ * batch's, not the file's. The second entry went with its subject
+ * (`specs/196-newsletter-consents/` T067: the consent CMS block is no longer seeded).
  */
 const SCHEDULED: TestOwnershipLedgerEntry = {
   scheduled: true,
@@ -44,5 +44,4 @@ const SCHEDULED: TestOwnershipLedgerEntry = {
  */
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
   'backend/test/integration/newsletter/send-worker-runtime.test.ts': SCHEDULED,
-  'backend/test/unit/newsletter/consent-block-seeder.test.ts': SCHEDULED,
 };

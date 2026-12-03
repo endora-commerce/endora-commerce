@@ -1,3 +1,7 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -7,7 +11,7 @@ import {
 import { AdminUser, NewsletterCampaign, NewsletterEmailBlock } from '../../helpers/package-entities.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { DECLARED_ERROR_TRANSLATION_TARGETS } from '../../helpers/error-code-targets.js';
-import { NewsletterCampaignService } from '../../../../packages/modules/newsletter/src/backend/services/campaign.service.js';
+import { NewsletterCampaignService } from '../../../../packages/modules/newsletter/dist/backend/services/campaign.service.js';
 
 /**
  * Issue #626 (#86) — the `newsletter` admin refusals that were raised as
@@ -102,6 +106,7 @@ const ALL_CODES = [
   'NEWSLETTER_EMAIL_BLOCK_SYSTEM',
   'NEWSLETTER_TAG_CODE_TAKEN',
   'NEWSLETTER_TAG_IN_USE',
+  'NEWSLETTER_CONSENT_REQUIRED',
 ] as const;
 
 describe('newsletter refusals carry their own code and sentence (issue #626)', () => {
@@ -347,6 +352,24 @@ describe('newsletter refusals carry their own code and sentence (issue #626)', (
         en: SENTENCES.tagInUse.en(tag.code),
         pl: SENTENCES.tagInUse.pl(tag.code),
       });
+    });
+  });
+
+  // `specs/196-newsletter-consents/` T080 — the public subscribe's refusal of a
+  // submission without a required consent (FR-008) is rendered in the visitor's
+  // language, from `Accept-Language`, with the missing codes in `details`.
+  it.each(LANGUAGES)('refuses a public subscribe without a required consent (%s)', async (language) => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      headers: { 'accept-language': language },
+      payload: { email: `${RUN}-${language}@example.test`, channelCode: 'default', consents: [] },
+    });
+    const error = refusal(res, 422, 'NEWSLETTER_CONSENT_REQUIRED');
+    expect(error.details).toEqual({ missingConsentCodes: expect.arrayContaining(['newsletter_marketing']) });
+    expectSentence(error, language, {
+      en: 'Tick every required consent to subscribe to the newsletter.',
+      pl: 'Zaznacz wszystkie wymagane zgody, aby zapisać się do newslettera.',
     });
   });
 

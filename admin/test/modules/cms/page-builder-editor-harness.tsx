@@ -96,21 +96,32 @@ export interface MountedEditor extends RenderResult {
  */
 export async function mountPageBuilderEditor(
   data: Data,
-  { language = 'en', activeLanguage }: { language?: 'en' | 'pl'; activeLanguage?: string } = {},
+  {
+    language = 'en',
+    activeLanguage,
+    wrap,
+  }: {
+    language?: 'en' | 'pl';
+    activeLanguage?: string;
+    /** Wraps the editor, e.g. in a router for a field that navigates (feature 196). */
+    wrap?: (editor: ReactElement) => ReactElement;
+  } = {},
 ): Promise<MountedEditor> {
   let latest: Data | null = null;
   const ui: ReactElement = (
     <StrictMode>
       <TranslationProvider language={language} initialBundle={shippedBundles(language)}>
         {withSession(
-          <PageBuilderEditor
-            data={data}
-            contentKey="pb163-harness"
-            {...(activeLanguage === undefined ? {} : { activeLanguage })}
-            onChange={(next): void => {
-              latest = next;
-            }}
-          />,
+          (wrap ?? ((editor: ReactElement): ReactElement => editor))(
+            <PageBuilderEditor
+              data={data}
+              contentKey="pb163-harness"
+              {...(activeLanguage === undefined ? {} : { activeLanguage })}
+              onChange={(next): void => {
+                latest = next;
+              }}
+            />,
+          ),
           {
             session: adminSession({ permissions: ['*'], preferredLanguage: language }),
             presence: modulePresence({ present: ['cms', 'catalog', 'blog', 'newsletter'] }),

@@ -4,6 +4,8 @@ import type {
   CampaignStatus,
   CampaignTargetType,
   CustomFieldType,
+  NewsletterConsentSource,
+  NewsletterConsentType,
   SubscriberStatus,
 } from '@endora-commerce/contracts';
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
@@ -53,4 +55,21 @@ export const customFieldTypeLabels = defineEnumLabels<CustomFieldType>({
   number: 'fieldType.number',
   boolean: 'fieldType.boolean',
   date: 'fieldType.date',
+});
+
+/** Feature 196 — a consent's type, in the order the editor offers them. */
+export const consentTypeLabels = defineEnumLabels<NewsletterConsentType>({
+  marketing: 'consentType.marketing',
+  privacy: 'consentType.privacy',
+  terms: 'consentType.terms',
+});
+
+/** Feature 196 — where a consent was given. */
+export const consentSourceLabels = defineEnumLabels<NewsletterConsentSource>({
+  'cms-block': 'consentSource.cms-block',
+  storefront: 'consentSource.storefront',
+  registration: 'consentSource.registration',
+  account: 'consentSource.account',
+  admin: 'consentSource.admin',
+  api: 'consentSource.api',
 });

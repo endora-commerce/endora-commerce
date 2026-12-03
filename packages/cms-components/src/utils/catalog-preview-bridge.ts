@@ -1,4 +1,4 @@
-import type { PublicFormDefinition } from '@endora-commerce/contracts';
+import type { PublicFormDefinition, PublicNewsletterConsent } from '@endora-commerce/contracts';
 import type { CmsBlogPostCard } from '../schema/blog-types.js';
 import type { CmsCategoryNode, CmsProductSummary } from '../schema/catalog-types.js';
 
@@ -23,6 +23,12 @@ export interface CatalogPreviewApi {
    * Optional: an editor without it previews the block through the public read.
    */
   fetchForm?: (formId: string) => Promise<FormBlockData>;
+  /**
+   * The editor's read of the newsletter consent definitions a `newsletter.Signup` or a
+   * `cms.ContactForm` opt-in renders (`specs/196-newsletter-consents/` research R-11). Optional:
+   * an editor without it previews them through the public read.
+   */
+  fetchNewsletterConsents?: () => Promise<NewsletterConsentBlockData>;
 }
 
 /** Why the editor's canvas shows a note over a `forms.Form` block (US2-3). */
@@ -36,6 +42,15 @@ export type FormBlockData = PublicFormDefinition & {
   /** The canvas note and its words in the editor's language (the admin translates it). */
   readonly editorNote?: { readonly code: FormEditorNote; readonly message: string };
 };
+
+/**
+ * The public consent definitions of the page's channel, in the page language, as the
+ * `newsletter-consents` block data holds them (`GET /api/v1/newsletter/consents`): already
+ * narrowed to the channel and ordered by position. The text is the backend's, never the block's.
+ */
+export interface NewsletterConsentBlockData {
+  readonly items: readonly PublicNewsletterConsent[];
+}
 
 let previewApiGetter: (() => CatalogPreviewApi | null) | null = null;
 

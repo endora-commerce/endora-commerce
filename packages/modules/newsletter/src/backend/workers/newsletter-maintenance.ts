@@ -1,0 +1,117 @@
+import { Queue, Worker } from 'bullmq';
+import type { Redis } from 'ioredis';
+import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+
+/**
+ * The `newsletter.maintenance` clock (`specs/196-newsletter-consents/`
+ * research R-10, Constitution X) — the `forms-maintenance` shape.
+ *
+ * **BullMQ is the clock and nothing more.** One module-wide Job Scheduler fires
+ * once a day and its job carries no data: what is due is read from the tables
+ * on every tick, so a flushed Redis loses a tick and never an erasure. The one
+ * pass is the **erasure reconciliation**: the subscribers of customer accounts
+ * that were anonymised — or no longer resolve — while the event subscriber
+ * could not hear it, because the newsletter was off (FR-029). It is
+ * idempotent, so two worker processes ticking at once cost a little work and
+ * change nothing.
+ */
+
+export const NEWSLETTER_MAINTENANCE_QUEUE = 'newsletter.maintenance';
+export const NEWSLETTER_MAINTENANCE_SCHEDULER_ID = NEWSLETTER_MAINTENANCE_QUEUE;
+/** Once a day. */
+export const NEWSLETTER_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
+
+export const NEWSLETTER_ERASURE_SCOPE_REASON =
+  'newsletter: erase the subscribers of anonymised customer accounts';
+
+export type NewsletterMaintenanceJobData = Record<string, never>;
+
+export interface NewsletterMaintenanceJobDeps {
+  /** Whether this module is present — the platform's one answer, on both axes. */
+  readonly isPresent: () => boolean;
+  readonly erasure: {
+    /** Whether the reconciliation could find anything — yes or no, outside any scope. */
+    hasWork(): Promise<boolean>;
+    /** One reconciliation pass, inside the system scope the tick enters. */
+    reconcile(): Promise<unknown>;
+  };
+  readonly log: { warn(context: Record<string, unknown>, message: string): void };
+}
+
+/**
+ * One tick. **Presence first** (Constitution XVII — a module that is off asks
+ * its tables nothing; the pass is state-based, so the first tick after the
+ * return finds what accumulated), then the probe outside any scope — a question
+ * that cannot be answered counts as yes — and only then the system scope, whose
+ * entry writes the `tenant.escape_hatch` audit row: an idle installation writes
+ * none. A failed pass is logged and not re-thrown (the next tick is the retry);
+ * a module switched off underneath it is the exception.
+ */
+export async function runNewsletterMaintenanceJob(deps: NewsletterMaintenanceJobDeps): Promise<void> {
+  if (!deps.isPresent()) return;
+  let hasWork = true;
+  try {
+    hasWork = await deps.erasure.hasWork();
+  } catch (error) {
+    rethrowIfModuleDisabled(error);
+    hasWork = true;
+  }
+  if (!hasWork) return;
+  try {
+    // There is no request behind a tick, and the pass is platform-wide by design.
+    await enterSystemScope(NEWSLETTER_ERASURE_SCOPE_REASON, () => deps.erasure.reconcile());
+  } catch (error) {
+    rethrowIfModuleDisabled(error);
+    deps.log.warn(
+      { pass: NEWSLETTER_ERASURE_SCOPE_REASON, error: error instanceof Error ? error.message : String(error) },
+      'newsletter: a maintenance pass failed; the next tick retries',
+    );
+  }
+}
+
+export function createNewsletterMaintenanceQueue(redis: Redis): Queue<NewsletterMaintenanceJobData> {
+  return new Queue<NewsletterMaintenanceJobData>(NEWSLETTER_MAINTENANCE_QUEUE, {
+    connection: redis,
+    // A tick is worth nothing once it has run: a short tail, and no history beyond it.
+    defaultJobOptions: { removeOnComplete: { count: 20 }, removeOnFail: { count: 100 } },
+  });
+}
+
+/**
+ * Build and start the consumer — where the host says this process runs one
+ * **and** offers a connection. The shared test server says neither, builds
+ * nothing, and its tests drive {@link runNewsletterMaintenanceJob} or the
+ * erasure service directly.
+ *
+ * `attach` is the platform's worker seam — `ctx.worker` — which stops the
+ * consumer with the module; `onClose` registers the queue's own shutdown.
+ * Installing the schedule is idempotent by scheduler id, so safe on every boot
+ * of every worker process. Answers whether a consumer was started.
+ */
+export async function startNewsletterMaintenance(input: {
+  readonly deps: NewsletterMaintenanceJobDeps;
+  readonly processRunsWorkers: boolean;
+  readonly moduleQueueRedis: Redis | undefined;
+  readonly attach: (worker: Worker<NewsletterMaintenanceJobData>) => void;
+  readonly onClose: (close: () => Promise<void>) => void;
+}): Promise<boolean> {
+  const { processRunsWorkers, moduleQueueRedis } = input;
+  if (!processRunsWorkers || moduleQueueRedis === undefined) return false;
+  const queue = createNewsletterMaintenanceQueue(moduleQueueRedis);
+  input.onClose(async () => {
+    await queue.close();
+  });
+  input.attach(
+    // One tick at a time per process: a second concurrent pass would only find the first's work done.
+    new Worker<NewsletterMaintenanceJobData>(NEWSLETTER_MAINTENANCE_QUEUE, () => runNewsletterMaintenanceJob(input.deps), {
+      connection: moduleQueueRedis,
+      concurrency: 1,
+    }),
+  );
+  await queue.upsertJobScheduler(
+    NEWSLETTER_MAINTENANCE_SCHEDULER_ID,
+    { every: NEWSLETTER_MAINTENANCE_EVERY_MS },
+    { name: 'tick', data: {} },
+  );
+  return true;
+}

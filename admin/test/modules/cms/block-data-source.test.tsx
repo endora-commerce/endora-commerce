@@ -65,6 +65,8 @@ function previewApi(): CatalogPreviewApi & Record<keyof CatalogPreviewApi, Retur
     fetchBlogPosts: vi.fn(async () => []),
     // Feature 170 — the form block's read; no block of this document asks for it.
     fetchForm: vi.fn(async (formId: string) => ({ formId, availability: 'unavailable' as const })),
+    // Feature 196 — the newsletter consents' read; no block of this document asks for it.
+    fetchNewsletterConsents: vi.fn(async () => ({ items: [] })),
   };
 }
 

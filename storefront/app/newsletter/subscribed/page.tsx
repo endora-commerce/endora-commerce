@@ -14,16 +14,17 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export default async function NewsletterSubscribedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; reason?: string }>;
 }): Promise<ReactNode> {
-  const { status } = await searchParams;
+  const { status, reason } = await searchParams;
   const { locale } = await getServerContext();
   const t = tForLocale(locale);
   const message =
     status === 'active'
       ? t('content.newsletter.subscribed.active')
       : status === 'error'
-        ? t('content.newsletter.subscribed.error')
+        ? // Feature 196: the required consents were not all given.
+          t(reason === 'consent' ? 'content.newsletter.subscribed.consent' : 'content.newsletter.subscribed.error')
         : t('content.newsletter.subscribed.pending');
   return (
     <main className="mx-auto max-w-lg px-4 py-16 text-center">

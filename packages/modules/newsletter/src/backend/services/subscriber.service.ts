@@ -3,6 +3,7 @@ import {
   isUuidShape,
   type CustomerAccountReadPort,
   type EmailMailerPort,
+  type NewsletterConsentSource,
   type NewsletterSubscriberHookData,
 } from '@endora-commerce/contracts';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +19,7 @@ import {
 } from '../commands/suppress-subscriber.command.js';
 import { makeUnsubscribeSubscriberCommand } from '../commands/unsubscribe-subscriber.command.js';
 import type { SubscriberEnrolmentTransition } from './automation.service.js';
+import { assertConsentsGiven, type NewsletterConsentCatalog } from './consent-catalog.service.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
 import type { ResolvedSubscriberOwner } from './subscriber-fields.js';
 
@@ -28,6 +30,28 @@ export interface NewsletterLinkBuilder {
   unsubscribe(token: string): string;
 }
 
+/**
+ * Feature 196 — what a submission says about consent, and whether the required
+ * set is enforced on it. Required on every subscribe, so no path can subscribe
+ * without having decided (research R-7).
+ */
+export interface SubscribeConsentsInput {
+  /** The ticked codes as the client sent them; filtered to the applicable set (FR-009). */
+  readonly codes: readonly string[];
+  /** The page language; absent or untranslated, the platform default (FR-023 for admin creates). */
+  readonly language?: string | undefined;
+  /** The record source (FR-010). */
+  readonly source: NewsletterConsentSource;
+  /**
+   * The channel the applicable set is resolved for when it is not the
+   * subscriber's own (`salesChannelId`): the self-subscribe's resolved request
+   * channel. Absent, the subscriber's channel, else the system default (FR-003).
+   */
+  readonly channelId?: string | null | undefined;
+  /** True for the public and self paths (FR-008); false for an operator-created subscriber (FR-023). */
+  readonly enforce: boolean;
+}
+
 export interface SubscribeInput {
   email: string;
   salesChannelId: string | null;
@@ -35,6 +59,7 @@ export interface SubscribeInput {
   customFields?: Record<string, string | number | boolean | null>;
   source?: string;
   customerAccountId?: string | null;
+  consents: SubscribeConsentsInput;
 }
 
 export interface SubscriberServiceDeps {
@@ -88,6 +113,12 @@ export interface SubscriberServiceDeps {
    * Absent, nothing is enrolled.
    */
   enrolAutomations?: (transition: SubscriberEnrolmentTransition) => Promise<unknown>;
+  /**
+   * Feature 196 — resolves a submission's consents for its channel and
+   * language (`specs/196-newsletter-consents/` research R-6). Required: a
+   * subscribe that could not check the required set must not happen.
+   */
+  consentCatalog: Pick<NewsletterConsentCatalog, 'resolveSubmission'>;
 }
 
 /**
@@ -145,12 +176,35 @@ export class NewsletterSubscriberService {
    * the address already has a subscriber, which fixes the action and the
    * `objectId` the entry carries. The confirmation e-mail and the
    * observability event follow the commit.
+   *
+   * Feature 196 — the consents are resolved first of all, for a concrete
+   * channel (FR-003), and a missing required one is refused
+   * `422 NEWSLETTER_CONSENT_REQUIRED` before anything is read or written
+   * (FR-008): no subscriber, record, audit entry, e-mail or event.
    */
   async subscribe(input: SubscribeInput): Promise<{ status: 'pending' | 'active' }> {
     const email = input.email.trim().toLowerCase();
+    // The submission time (D8): the records' grant time and `consentAt`.
+    const grantedAt = new Date();
 
     const channelId = input.salesChannelId;
-    const settingsChannelId = channelId ?? (await this.deps.resolveDefaultChannelId());
+    let defaultChannelId: Promise<string | null> | undefined;
+    const systemDefault = (): Promise<string | null> => (defaultChannelId ??= this.deps.resolveDefaultChannelId());
+    const consentChannelId = input.consents.channelId ?? channelId ?? (await systemDefault());
+    if (consentChannelId === null) {
+      // FR-003 — a request always resolves a concrete channel; a composition
+      // with no system-default channel cannot say which consents apply.
+      throw new Error('NewsletterSubscriberService: no sales channel resolves, so the applicable consents are unknown.');
+    }
+    const { missing, grants } = await this.deps.consentCatalog.resolveSubmission({
+      channelId: consentChannelId,
+      language: input.consents.language,
+      codes: input.consents.codes,
+      enforce: input.consents.enforce,
+    });
+    assertConsentsGiven(missing);
+
+    const settingsChannelId = channelId ?? (await systemDefault());
     const mode = await this.deps.optIn.resolveMode(settingsChannelId);
 
     // D-187 — resolved **before** the write, so a refusal leaves no owned,
@@ -175,6 +229,7 @@ export class NewsletterSubscriberService {
         source: input.source ?? null,
         tags: input.tags,
         customFields: input.customFields,
+        consents: { source: input.consents.source, grantedAt, grants },
       }),
     );
 
