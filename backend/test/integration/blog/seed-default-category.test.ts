@@ -1,6 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { seedDefaultCategory } from '../../../../packages/modules/blog/src/backend/services/seed-default-category.js';
+import { BlogPostService } from '../../../../packages/modules/blog/src/backend/services/blog-post-service.js';
+import { findSystemCategoryId } from '../../../../packages/modules/blog/src/backend/services/system-category.js';
+import { DEFAULT_BLOG_CATEGORY_ID } from '../../../../packages/modules/blog/src/backend/entities/blog-category.entity.js';
 
 const CHANNEL_X = '55555555-5555-5555-5555-555555555555';
 const CHANNEL_Y = '66666666-6666-6666-6666-666666666666';
@@ -69,6 +72,66 @@ describe('seedDefaultCategory (T022 — idempotent + admin-edit-safe)', () => {
     const second = await seedDefaultCategory(() => db.em());
     expect(second.created).toBe(false);
     expect(second.categoryId).toBe(first.categoryId);
+  });
+
+  /** A live system category under an id of the test's choosing. */
+  async function insertSystemRow(id: string, createdAt: string): Promise<void> {
+    await db.em().execute(
+      `insert into blog_categories
+         (id, slug, name, enabled, is_system, position, version, created_at, updated_at)
+       values (?, 'default', '{"en-US":"Default"}'::jsonb, true, true, 0, 1, ?::timestamptz, now())`,
+      [id, createdAt],
+    );
+  }
+
+  it('keeps a system row that predates the well-known id, and adds none beside it (issue #2130)', async () => {
+    const legacy = 'aaaaaaaa-0000-4000-8000-000000000001';
+    await insertSystemRow(legacy, '2026-01-01T00:00:00Z');
+
+    const r = await seedDefaultCategory(() => db.em());
+
+    expect(r).toEqual({ categoryId: legacy, created: false });
+    const rows = (await db.em().execute(
+      'select id::text as id from blog_categories where is_system = true',
+    )) as Array<{ id: string }>;
+    expect(rows).toEqual([{ id: legacy }]);
+    expect(rows.some((row) => row.id === DEFAULT_BLOG_CATEGORY_ID)).toBe(false);
+  });
+
+  it('picks the bound row over an orphan when two system rows exist (issue #2130)', async () => {
+    // What a concurrent first boot before #2130 could leave behind: the orphan
+    // is the older row and has the lower id, so an order by age or by id alone
+    // would pick it.
+    const orphan = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const bound = 'bbbbbbbb-0000-4000-8000-000000000002';
+    await insertSystemRow(orphan, '2026-01-01T00:00:00Z');
+    await insertSystemRow(bound, '2026-01-02T00:00:00Z');
+    await db.em().execute(
+      `insert into blog_category_sales_channels (blog_category_id, sales_channel_id, slug)
+       values (?, ?, 'default')`,
+      [bound, CHANNEL_X],
+    );
+
+    const r = await seedDefaultCategory(() => db.em());
+    expect(r).toEqual({ categoryId: bound, created: false });
+    expect(await findSystemCategoryId(db.em())).toBe(bound);
+
+    // And the post fallback itself: a post created with no category lands in
+    // the bound row, not the orphan.
+    const post = await new BlogPostService(() => db.em()).create({
+      name: { 'en-US': 'Fallback post' },
+      slug: 'issue-2130-fallback-post',
+      salesChannelIds: [CHANNEL_X],
+      languages: ['en-US'],
+      categoryIds: [],
+      tagIds: [],
+      active: true,
+    } as Parameters<BlogPostService['create']>[0]);
+    const categories = (await db.em().execute(
+      'select blog_category_id::text as id from blog_post_categories where blog_post_id = ?',
+      [post.id],
+    )) as Array<{ id: string }>;
+    expect(categories).toEqual([{ id: bound }]);
   });
 
   it('preserves admin edits to name/slug across reruns', async () => {

@@ -245,11 +245,12 @@ export interface ComposeModulesOptions {
   /**
    * The command-middleware registry the root also handed its `CommandBus`
    * (`specs/189-command-middleware/` P1). Every module's `ctx.commandMiddleware`
-   * registers into it, and this call seals it after the command-hook registry
-   * and before the boot phase, with the origin of each entry — which the
-   * composer derives and nothing else may supply (`contracts/module-origin.md`
-   * §2). Absent in a root that wires no middleware; `ctx.commandMiddleware`
-   * then refuses.
+   * registers into it, and this call seals it after the command-hook and form
+   * registries and before the boot phase, with the origin of each entry and
+   * the declared erasures the form seal validated — which the composer derives
+   * and nothing else may supply (`contracts/module-origin.md` §2, D-296.11).
+   * Absent in a root that wires no middleware; `ctx.commandMiddleware` then
+   * refuses.
    */
   readonly commandMiddlewareRegistry?: CommandMiddlewareRegistry | undefined;
   /**
@@ -258,7 +259,7 @@ export interface ComposeModulesOptions {
    * and the deployment's `commandMiddlewareOrder`. Omitted with a registry
    * present, nothing is declared, so any registered middleware refuses.
    */
-  readonly commandMiddleware?: Omit<CommandMiddlewareCompositionInput, 'origins'> | undefined;
+  readonly commandMiddleware?: Omit<CommandMiddlewareCompositionInput, 'origins' | 'erasureActions'> | undefined;
   /**
    * The side-table loader registry the root also hands `entityExtensionReads`
    * (`specs/187-side-table-extensions/` B1). Every module's
@@ -600,9 +601,8 @@ export function composeModules(
     });
   }
 
-  // ---- Sealing the command-middleware registry (189 P1) -------------------
+  // ---- The origin map -------------------------------------------------------
   //
-  // After the hook seal, before the boot phase, for the hook seal's reasons.
   // The origin map is the composer's to build: from each entry's loader-stamped
   // `origin`, or — for an entry no loader stamped — from the two flags by the
   // same table (`contracts/module-origin.md` §2). One map, handed to every
@@ -612,32 +612,6 @@ export function composeModules(
     origins[entry.id] =
       entry.origin ??
       moduleOriginOf(entry.overlay === true ? 'overlay' : entry.installedPackage === true ? 'package' : 'core', false);
-  }
-  if (options.commandMiddlewareRegistry) {
-    options.commandMiddlewareRegistry.seal({
-      declarations: options.commandMiddleware?.declarations ?? [],
-      moduleDependencies: options.commandMiddleware?.moduleDependencies ?? {},
-      commandMiddlewareOrder: options.commandMiddleware?.commandMiddlewareOrder,
-      origins,
-    });
-    // FR-034 — once at boot, beside `kernel.decorations`: what runs on every
-    // Command should be readable from the build.
-    const plan = options.commandMiddlewareRegistry.plan();
-    if (plan.length > 0) {
-      options.log.info(
-        {
-          middleware: plan.map((entry) => ({
-            module: entry.moduleId,
-            id: entry.id,
-            phase: entry.phase,
-            origin: entry.origin,
-            position: entry.position,
-            actions: entry.actions,
-          })),
-        },
-        'kernel.command-middleware',
-      );
-    }
   }
 
   // ---- Sealing the side-table loader registry (187 B1) --------------------
@@ -677,6 +651,42 @@ export function composeModules(
     }
     options.commandHookRegistry?.useFieldRuleCheck(options.formRegistry);
     options.commandHookRegistry?.useFieldProjections(options.formRegistry);
+  }
+
+  // ---- Sealing the command-middleware registry (189 P1) -------------------
+  //
+  // After the hook seal, before the boot phase, for the hook seal's reasons —
+  // and after the form seal (`specs/189-command-middleware/` D-296.11): the
+  // declared erasures a catch-all or prefix `admit` must never match are the
+  // ones the form seal validated, read from it as data. A composition without
+  // a form registry declares none.
+  if (options.commandMiddlewareRegistry) {
+    options.commandMiddlewareRegistry.seal({
+      declarations: options.commandMiddleware?.declarations ?? [],
+      moduleDependencies: options.commandMiddleware?.moduleDependencies ?? {},
+      commandMiddlewareOrder: options.commandMiddleware?.commandMiddlewareOrder,
+      origins,
+      erasureActions: options.formRegistry?.erasureActions() ?? new Set<string>(),
+    });
+    // FR-034 — once at boot, beside `kernel.decorations`: what runs on every
+    // Command should be readable from the build.
+    const plan = options.commandMiddlewareRegistry.plan();
+    if (plan.length > 0) {
+      options.log.info(
+        {
+          middleware: plan.map((entry) => ({
+            module: entry.moduleId,
+            id: entry.id,
+            phase: entry.phase,
+            origin: entry.origin,
+            position: entry.position,
+            actions: entry.actions,
+            erasures: entry.erasures,
+          })),
+        },
+        'kernel.command-middleware',
+      );
+    }
   }
 
   // ---- Sealing the policy registry (`specs/188-policy-points/` WP-A) ------

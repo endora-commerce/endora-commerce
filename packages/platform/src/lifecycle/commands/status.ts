@@ -71,6 +71,12 @@ export type ModuleStatusRow = ModuleListItem & {
   readonly migrations?: readonly ModuleMigrationStatus[] | null;
 };
 
+/** The rows, and why their migrations are missing when the catalogue could not be read (#1939). */
+interface StatusRows {
+  readonly rows: ModuleStatusRow[];
+  readonly migrationsError?: string;
+}
+
 /**
  * The migrations `moduleId` owns, in execution order, each with its origin and
  * whether `executed` holds it.
@@ -98,7 +104,8 @@ export function moduleMigrationsOf(
     }));
 }
 
-function formatMigrations(row: ModuleStatusRow): string {
+function formatMigrations(row: ModuleStatusRow, error: string | undefined): string {
+  if (error !== undefined) return `\nMIGRATIONS  (could not be read: ${error})\n`;
   if (row.migrations === undefined) return '';
   if (row.migrations === null) return `\nMIGRATIONS  (not known to this platform's migration order)\n`;
   if (row.migrations.length === 0) return `\nMIGRATIONS  (no migrations)\n`;
@@ -130,18 +137,32 @@ function formatTable(rows: ModuleListItem[]): string {
 
 /**
  * Each row with its migrations (190, FR-045), when the host supplied a
- * catalogue; the rows unchanged otherwise. The applied set is the migrator's
- * own executed list — read once, through the resources `orchestratorFor`
- * already opened.
+ * catalogue and the output shows them; the rows unchanged otherwise. The
+ * applied set is the migrator's own executed list — read once, through the
+ * resources `orchestratorFor` already opened.
+ *
+ * Only one module by id and `--json` render migrations, so the whole table
+ * builds no catalogue (#1939): building it discovers every installed package
+ * and the deployment's overlay schema, for a column nobody sees. And the
+ * catalogue is a second question beside the module overview, so a failure to
+ * answer it — a discovery refusal, an unreadable executed list — costs the
+ * migrations and is reported, never the rows.
  */
 async function withMigrations(
   rt: OperatorRuntime,
   rows: readonly ModuleListItem[],
-): Promise<ModuleStatusRow[]> {
-  if (rt.migrations === undefined || rows.length === 0) return [...rows];
-  const [catalogue, resources] = await Promise.all([rt.migrations(), rt.resources()]);
-  const executed = new Set((await resources.orm.migrator.getExecuted()).map((row) => row.name));
-  return rows.map((row) => ({ ...row, migrations: moduleMigrationsOf(catalogue, row.id, executed) }));
+  shown: boolean,
+): Promise<StatusRows> {
+  if (!shown || rt.migrations === undefined || rows.length === 0) return { rows: [...rows] };
+  try {
+    const [catalogue, resources] = await Promise.all([rt.migrations(), rt.resources()]);
+    const executed = new Set((await resources.orm.migrator.getExecuted()).map((row) => row.name));
+    return { rows: rows.map((row) => ({ ...row, migrations: moduleMigrationsOf(catalogue, row.id, executed) })) };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    rt.err(`[migrations] ${message}\n`);
+    return { rows: [...rows], migrationsError: message };
+  }
 }
 
 // ---- Policy points (`specs/188-policy-points/` FR-017) -----------------------
@@ -243,7 +264,7 @@ export async function runStatusCommand(
     let listed = await orchestrator.status();
     if (args.id) listed = listed.filter((r) => r.id === args.id);
     listed = applyFilter(listed, args.filter);
-    const rows = await withMigrations(rt, listed);
+    const { rows, migrationsError } = await withMigrations(rt, listed, args.json || args.id !== undefined);
 
     // FR-017 — one module asked for by id carries its policy declarations, as
     // its migrations; the whole table does not.
@@ -267,7 +288,7 @@ export async function runStatusCommand(
       // the whole table does not, because core alone owns hundreds of them.
       rt.out(
         formatTable(rows) +
-          (args.id && rows.length === 1 ? formatMigrations(rows[0]!) : '') +
+          (args.id && rows.length === 1 ? formatMigrations(rows[0]!, migrationsError) : '') +
           (single === undefined ? '' : formatPolicies(single.manifest, rt.entries)),
       );
     }

@@ -2,8 +2,10 @@ import { CommandRefusedError, type CommandRunOutcome } from '@endora-commerce/pl
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import {
+  COMMAND_MIDDLEWARE_FIXTURE_ERASURE_HOLD,
   COMMAND_MIDDLEWARE_FIXTURE_HOLD,
   COMMAND_MIDDLEWARE_FIXTURE_MARKER,
+  COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL,
   commandMiddlewareFixtureErrorCodes,
 } from './manifest.js';
 
@@ -15,6 +17,12 @@ import {
  * inside a bigger write included — that refuses with the module's own code
  * when the request id carries the hold marker. It reads metadata only, which
  * is all an `admit` ever gets.
+ *
+ * `refuse-all-marked` (`'*'`) and `erasure-hold-marked` (the two declared
+ * erasures, listed exactly) hold `specs/189-command-middleware/` D-296.11
+ * (issue #2161): for a request whose id carries the first marker every Command
+ * is refused except a declared erasure and what runs under one; for the second,
+ * exactly the erasures are. Neither acts on any other request.
  *
  * `record-marked` is an `observe` that keeps, for a marked request, what the
  * run's outcome said and which tenant context the observer ran in, so a test
@@ -44,6 +52,28 @@ export function registerModule(ctx: ModuleContext): void {
       phase: 'admit',
       admit: (meta) => {
         if (meta.requestMeta.requestId?.startsWith(COMMAND_MIDDLEWARE_FIXTURE_HOLD) === true) {
+          throw new CommandRefusedError(commandMiddlewareFixtureErrorCodes.COMMAND_MIDDLEWARE_FIXTURE_REFUSED, {
+            status: 403,
+          });
+        }
+      },
+    },
+    {
+      id: 'refuse-all-marked',
+      phase: 'admit',
+      admit: (meta) => {
+        if (meta.requestMeta.requestId?.startsWith(COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL) === true) {
+          throw new CommandRefusedError(commandMiddlewareFixtureErrorCodes.COMMAND_MIDDLEWARE_FIXTURE_REFUSED, {
+            status: 403,
+          });
+        }
+      },
+    },
+    {
+      id: 'erasure-hold-marked',
+      phase: 'admit',
+      admit: (meta) => {
+        if (meta.requestMeta.requestId?.startsWith(COMMAND_MIDDLEWARE_FIXTURE_ERASURE_HOLD) === true) {
           throw new CommandRefusedError(commandMiddlewareFixtureErrorCodes.COMMAND_MIDDLEWARE_FIXTURE_REFUSED, {
             status: 403,
           });

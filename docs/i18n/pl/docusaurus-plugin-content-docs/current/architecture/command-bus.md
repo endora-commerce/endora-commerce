@@ -353,6 +353,21 @@ middleware, więc jego polecenia nie uruchamiają ani `admit`, ani `observe`, an
 audytowane. `admit` to biznesowa bramka reguł dla ścieżek aplikacji: nie polegaj na nim, aby
 zatrzymać polecenie serwisowe uruchomione przez kogoś z dostępem do powłoki i bazy danych.
 
+**`admit` obejmujące wszystko nigdy nie odrzuca usunięcia danych** (od 0.114.0). Zadeklarowane
+usunięcie danych (erasure) — polecenie, które właściciel wymienia w `erasures` swojego zestawu pól,
+dziś `customer_account.anonymized` i `organization.anonymized` — to zapis, który platforma jest
+winna osobie, której dane dotyczą, niezależnie od reguł wdrożenia. `admit` zadeklarowane z `'*'`
+albo z prefiksem, np. `'customer_account.'`, nie pasuje do niego ani do żadnego polecenia
+uruchomionego pod nim, więc przełącznik prac serwisowych ani limit częstotliwości nie zatrzyma
+przeglądu retencyjnego. `observe` nadal je widzi. Odrzucić usunięcie danych może tylko `admit`,
+które wymienia jego akcję dokładnie — tak wdrożenie utrzymuje wstrzymanie, np. blokadę prawną. Taka
+reguła jest wymieniona w `erasures` swojego wpisu w linii startowej `kernel.command-middleware`, a
+przy starcie pojawia się dla niej ostrzeżenie `kernel.command-middleware.erasure-admission`. Przegląd
+retencyjny zapisuje każdy odrzucony podmiot jako `customers.anonymization.admission_refused` na
+poziomie `error`, z identyfikatorem konta i kodem odmowy; podmiot pozostaje do przetworzenia, a
+codzienny przebieg ponawia próbę. To co innego niż polecenie aktywacji, którego żadne `admit` nie
+może odrzucić, nawet wymieniając je dokładnie.
+
 ## Cofanie zmian
 
 Polecenie może zapisać stan przed zmianą i po niej dla każdego rekordu, aby operator mógł je

@@ -207,7 +207,9 @@ lifts that. `observe`: everyone, an installed package seeing the request id but
 not the IP address or user agent. Two `admit` modules with overlapping filters
 and no dependency path are ordered in your `divergence.ts`
 (`commandMiddlewareOrder`), or composition refuses. Both phases are skipped while
-their module is off.
+their module is off. Since 0.114.0 an `admit` with `'*'` or a prefix never
+refuses a declared erasure; to hold one, name its action exactly
+([Command middleware](./command-bus.md#command-middleware)).
 
 **When it is the answer.** Measuring writes, an extra audit sink, a rate limit, a
 maintenance freeze, a legal hold — cross-cutting behaviour on Commands, the things

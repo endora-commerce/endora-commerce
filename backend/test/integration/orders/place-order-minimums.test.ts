@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ERROR_CODES, type CartWritePort, type OrderPlacementPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CartWritePort, type OrderCommandPort } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -92,7 +92,7 @@ describe('155 — placement and the checkout preview refuse below-minimum lines 
 
   const cradle = () =>
     h.container.cradle as unknown as {
-      orderPlacementPort: OrderPlacementPort;
+      orderCommandPort: OrderCommandPort;
       inventoryReservationApplyPort: ReservationWrites;
       cartWritePort: CartWritePort;
       quickOrderOneClickService: object;
@@ -398,12 +398,12 @@ describe('155 — placement and the checkout preview refuse below-minimum lines 
     expect(order.sourceQuoteRequestId).toBe(quoteOf101x5);
   });
 
-  it('the port entry point — a direct OrderPlacementPort.placeOrder of a below-minimum basket is refused [F3]', async () => {
+  it('the port entry point — a direct OrderCommandPort.place of a below-minimum basket is refused [F3]', async () => {
     await seed([{ productId: A.id, quantity: 5 }]);
     const ordersBefore = await orderCount();
     await expect(
       enterSystemScope('test: a direct placement through the port', () =>
-        cradle().orderPlacementPort.placeOrder(CTX, PLACEMENT),
+        cradle().orderCommandPort.place(CTX, PLACEMENT),
       ),
     ).rejects.toMatchObject({ statusCode: 422, code: ERROR_CODES.PRODUCT_BELOW_MINIMUM_QUANTITY });
     expect(await orderCount()).toBe(ordersBefore);
@@ -442,7 +442,7 @@ describe('155 — placement and the checkout preview refuse below-minimum lines 
     const oneClick = new OneClickService(
       preferences,
       uncheckedCart,
-      cradle().orderPlacementPort,
+      cradle().orderCommandPort,
       async () => true,
       // Phase 9 (T071) — the default-quantity read; unused here, the quantity is explicit.
       (h.container.cradle as unknown as { catalogProductReadPort: unknown }).catalogProductReadPort,

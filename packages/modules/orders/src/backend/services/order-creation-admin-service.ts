@@ -19,7 +19,7 @@ import {
   orderEmailNotSent,
   sendOrderTransactionalEmail,
 } from './transactional-email-helper.js';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import {
   assertChannelAllowedForOrganization,
   type OrganizationChannelsRead,
@@ -103,6 +103,11 @@ export class OrderCreationAdminService {
      * order is created with no values, as before.
      */
     private readonly customFieldValues?: Pick<CustomFieldValuePort, 'validateAndMerge'>,
+    /**
+     * Issue #1949 — where a failed inline-address cleanup is reported. Without
+     * it the failure is still tolerated, and not reported.
+     */
+    private readonly log?: PlatformLogger,
   ) {}
 
   /**
@@ -237,7 +242,10 @@ export class OrderCreationAdminService {
       return created.id;
     };
 
-    const removeAddresses = async (addressIds: readonly string[]): Promise<void> => {
+    const removeAddresses = async (
+      addressIds: readonly string[],
+      reason: 'order_refused' | 'one_time_address',
+    ): Promise<void> => {
       for (const addressId of addressIds) {
         try {
           await this.addressService.deleteAddress(organizationId, addressId);
@@ -245,7 +253,18 @@ export class OrderCreationAdminService {
           // `addresses` being absent is not a cleanup failure — it is the port's
           // fail-closed answer, and it travels on (issue #197).
           rethrowIfModuleDisabled(error);
-          // best-effort cleanup; a leftover soft-deletable row is harmless.
+          // Best-effort cleanup: the order's outcome stands either way. A
+          // leftover row is still visible in the Organization's book, so the
+          // failure is reported rather than absorbed (issue #1949).
+          this.log?.warn(
+            {
+              organizationId,
+              addressId,
+              reason,
+              error: error instanceof Error ? error.message : String(error),
+            },
+            '[orders] an inline address of an admin-created order could not be removed from the address book',
+          );
         }
       }
     };
@@ -327,12 +346,12 @@ export class OrderCreationAdminService {
         },
       );
     } catch (err) {
-      await removeAddresses(inlineAddressIds);
+      await removeAddresses(inlineAddressIds, 'order_refused');
       throw err;
     }
     // Placement succeeded and snapshotted the addresses onto the order; drop any
     // one-time addresses from the reusable org address book.
-    await removeAddresses(transientAddressIds);
+    await removeAddresses(transientAddressIds, 'one_time_address');
 
     // Optional initial comment captured on the create form.
     if (input.comment) {

@@ -175,6 +175,18 @@ observe(outcome) (detached)                 (also after a refused root)
 `admit(command)`:
 
 1. When `command.action` is in `ADMISSION_EXEMPT_ACTIONS`, return.
+
+   1a. **Declared erasures** (D-296.11, FR-063). When `command.action` is a declared erasure — an
+   action in the sealed form registry's `erasures` (`FormRegistry.erasureActions()`, handed to the
+   middleware seal as `CommandMiddlewareCompositionInput.erasureActions`) — or the Command runs
+   under one (a declared erasure in its ancestor chain, carried by the bus as an internal lineage
+   flag, not on `CommandAdmissionMeta`), an `admit` entry matches it **only when its `actions`
+   list holds `command.action` exactly**. `'*'` and a prefix never do. `observe` is unaffected.
+   Unlike `ADMISSION_EXEMPT_ACTIONS`, which no `admit` may refuse even by naming it, an exact
+   listing is how a deployment keeps a hold (a legal hold) on an erasure. The guard is compiled at
+   seal, into the matchers that would otherwise hit an erasure; each `kernel.command-middleware`
+   plan entry lists in `erasures` the erasures it names exactly, and every `admit` that names one
+   logs one boot line, `kernel.command-middleware.erasure-admission` (`warn`, ids only).
 2. For each `admit` entry in composed order whose filter matches `command.action` and whose module
    is present (`isPresent`, asked now), run the handler under `runWithCommandMiddlewareOrigin`,
    raced against its budget, with an `AbortSignal`:
@@ -186,8 +198,9 @@ observe(outcome) (detached)                 (also after a refused root)
      `COMMAND_ADMISSION_TIMEOUT` (503).
 3. Append a `CommandRunEntry` with `refused` set as the outcome dictates.
 
-The filter matches when it is `'*'`, or when the list holds `command.action` itself, or a prefix
-ending in `.` that `command.action` starts with.
+The filter matches when the list holds `command.action` itself; otherwise — and never for a declared
+erasure or a Command under one (step 1a) — when it is `'*'`, or a prefix ending in `.` that
+`command.action` starts with.
 
 `observe(outcome)` runs every present `observe` entry whose filter matches **any** entry in
 `outcome.commands`. Each runs concurrently under `runWithCommandMiddlewareOrigin` and is raced

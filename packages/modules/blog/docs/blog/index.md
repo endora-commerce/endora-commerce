@@ -124,6 +124,14 @@ Categories carry a single `enabled` flag (no draft / publish). The seeded
 `Default` row is system-protected — admins can rename it, change its
 metadata, or detach it from channels, but it cannot be deleted.
 
+The boot seed creates `Default` under a fixed, well-known id, so the API and
+the worker booting together on a fresh database create one row rather than
+two. An installation whose `Default` predates the fixed id keeps its own row.
+
+- `DEFAULT_BLOG_CATEGORY_ID` = `00000000-0000-4000-8000-0000000b1016`
+
+The blog module exports it as `DEFAULT_BLOG_CATEGORY_ID`.
+
 ## Reference protection
 
 Five guards block destructive operations:

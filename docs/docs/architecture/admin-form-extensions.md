@@ -568,6 +568,10 @@ runs through the Command Bus and is audited; and a Command that restores a state
 (an undo) or moves stored values to a new key unchanged (a re-key) is a **reversal**, not a write of
 new values.
 
+Since 0.114.0 a declared erasure is not refused by a catch-all or prefix `admit` command middleware
+either; only an `admit` that names its action exactly can hold it
+([Command middleware](./command-bus.md#command-middleware)).
+
 ## The replacement pattern {#replacement-pattern}
 
 A deployment sometimes needs a core field to hold a different **type** of value — a choice from its

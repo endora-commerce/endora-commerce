@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { OrderPlacementPort } from '@endora-commerce/contracts';
+import type { OrderCommandPort } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { createMinimumProduct, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
@@ -16,7 +16,7 @@ import { Cart, CartItem, Order, OrderItem, Product } from '../../helpers/package
 /**
  * Issue #1308 — one-click buy adds its line and places its order in the channel language the
  * request's `Accept-Language` asks for, as `POST /cart/items` judges a line of the same request
- * (issue #1011). Before, neither `CartWritePort.addItems` nor `OrderPlacementPort.placeOrder`
+ * (issue #1011). Before, neither `CartWritePort.addItems` nor `OrderCommandPort.place`
  * carried the request's scope language, so the product was asked about at the channel's default
  * language whatever the buyer browsed in.
  *
@@ -43,7 +43,7 @@ describe('One-click buy in the request language (issue #1308)', () => {
   }
 
   const placement = () =>
-    (h.container.cradle as unknown as { orderPlacementPort: OrderPlacementPort }).orderPlacementPort;
+    (h.container.cradle as unknown as { orderCommandPort: OrderCommandPort }).orderCommandPort;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -161,7 +161,7 @@ describe('One-click buy in the request language (issue #1308)', () => {
     expect(await workingBaskets()).toBe(0);
   });
 
-  describe('OrderPlacementPort.placeOrder — the scope language, apart from the message language', () => {
+  describe('OrderCommandPort.place — the scope language, apart from the message language', () => {
     /** A working basket of the buyer's on the run's channel holding the product at its base price. */
     async function workingBasket(): Promise<string> {
       const em = h.em().fork();
@@ -184,7 +184,7 @@ describe('One-click buy in the request language (issue #1308)', () => {
     }
 
     function place(workingBasketId: string, languageTag?: string) {
-      return placement().placeOrder(
+      return placement().place(
         { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID },
         {
           deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
