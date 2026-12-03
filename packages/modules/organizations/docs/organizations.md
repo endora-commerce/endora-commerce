@@ -1411,6 +1411,7 @@ VAT validation panel.
 | `409 ORGANIZATION_CONVERSION_REFUSED` `not_personal` | The organization is already a company |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `deleted` | The organization is deleted, or its customer was erased by the retention sweep |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `owner_not_administrator` | The member does not hold *Administrator* — a data fault to report, not an operator's error |
+| `409 ORGANIZATION_CONVERSION_REFUSED` `no_active_administrator` | The organization has no active, unblocked *Administrator*: its member is blocked or deleted. Unblock or restore the member, then convert |
 | `409 ORGANIZATION_WRITE_CONTENDED` | A concurrent change to organizations (for example a tax-ID scope switch) held the lock; try again |
 | `404 NOT_FOUND` | Unknown, or outside a sales representative's reach |
 

@@ -268,7 +268,8 @@ export const ERROR_CODES = {
   // tax ID is on more than one organization (409, `details.code = 'shared_tax_ids'`).
   ORGANIZATION_TAX_ID_SCOPE_DUPLICATES: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES',
   // `specs/177-tax-id-scope/` — a personal → company conversion refused (409,
-  // `details.code` = `not_personal` | `deleted` | `owner_not_administrator`).
+  // `details.code` = `not_personal` | `deleted` | `owner_not_administrator` |
+  // `no_active_administrator`, issue #1966).
   ORGANIZATION_CONVERSION_REFUSED: 'ORGANIZATION_CONVERSION_REFUSED',
   // Issue #1040 — an operator's tax-ID correction refused (409, `details.code` =
   // `not_company` | `deleted`).

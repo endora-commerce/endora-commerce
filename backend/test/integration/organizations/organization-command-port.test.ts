@@ -19,13 +19,24 @@ describe('organizationCommandPort.convertToCompany', () => {
   let h: BackendServerHandle;
   let port: OrganizationCommandPort;
 
+  /**
+   * A personal organization with its one member, as provisioning leaves it —
+   * since issue #1966 one with no active Administrator is refused conversion.
+   */
   async function personal(): Promise<string> {
     const id = randomUUID();
+    const accountId = randomUUID();
     await h.em().execute(
       `insert into "organizations"
          ("id","name","tax_id","status","vat_status","is_personal","personal_account_id","registered_address","path","created_at","updated_at")
        values (?, 'Port Person', null, 'active', 'vat_exempt', true, ?, '{}'::jsonb, ?, now(), now())`,
-      [id, randomUUID(), `/${id}/`],
+      [id, accountId, `/${id}/`],
+    );
+    await h.em().execute(
+      `insert into "customer_accounts"
+         ("id","organization_id","email","password_hash","first_name","last_name","created_at","updated_at")
+       values (?, ?, ?, 'x', 'Port', 'Person', now(), now())`,
+      [accountId, id, `${accountId.slice(0, 8)}@port-convert.example`],
     );
     return id;
   }

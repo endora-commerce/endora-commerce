@@ -26,6 +26,7 @@
   "errors.ORGANIZATION_CONVERSION_REFUSED.not_personal": "Ta organizacja jest już firmowa.",
   "errors.ORGANIZATION_CONVERSION_REFUSED.deleted": "Usuniętej organizacji nie można zamienić na firmową.",
   "errors.ORGANIZATION_CONVERSION_REFUSED.owner_not_administrator": "Członek tej organizacji nie jest jej administratorem, więc nie można jej zamienić na firmową. Skontaktuj się z pomocą techniczną.",
+  "errors.ORGANIZATION_CONVERSION_REFUSED.no_active_administrator": "Organizacja nie ma aktywnego, niezablokowanego administratora, więc nie można jej zamienić na firmową. Najpierw odblokuj lub przywróć jej członka.",
   "errors.ORGANIZATION_TAX_ID_CHANGE_REFUSED": "Nie można zmienić numeru podatkowego tej organizacji.",
   "errors.ORGANIZATION_TAX_ID_CHANGE_REFUSED.not_company": "Organizacja osobista nie ma numeru podatkowego do zmiany. Zamień ją najpierw na firmową.",
   "errors.ORGANIZATION_TAX_ID_CHANGE_REFUSED.deleted": "Nie można zmienić numeru podatkowego usuniętej organizacji.",

@@ -1101,7 +1101,8 @@ export const manifest = defineModuleManifest({
     { code: 'ORGANIZATION_WRITE_CONTENDED' },
     {
       code: 'ORGANIZATION_CONVERSION_REFUSED',
-      tokens: ['not_personal', 'deleted', 'owner_not_administrator'],
+      // Issue #1966 — `no_active_administrator`: the member is blocked or removed.
+      tokens: ['not_personal', 'deleted', 'owner_not_administrator', 'no_active_administrator'],
     },
     // Issue #1040 — every raise carries one of the two tokens.
     { code: 'ORGANIZATION_TAX_ID_CHANGE_REFUSED', tokens: ['not_company', 'deleted'] },
