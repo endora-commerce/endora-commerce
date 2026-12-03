@@ -6,7 +6,8 @@
 answered the three open questions the same day (D-296.8 to D-296.10, and D-296.5/D-296.6 as
 amended). This document does not reopen those decisions, and no owner question is open.
 Amended by the owner ruling of 2026-12-03, **D-296.11** (declared erasures pass catch-all admission,
-issue #2161, FR-063), and by **D-296.12** (an erasure carries its grant, issue #2171, FR-064).
+issue #2161, FR-063), by **D-296.12** (an erasure carries its grant, issue #2171, FR-064), and by
+**D-296.13** (erasures declared outside a field set, issue #2189, FR-065).
 **Input**: issues #1840 (declared command middleware: `admit` and `observe` phases on the Command
 Bus) and #1841 (narrow D-156.4: stop overlays decorating `commandBus`, `auditLogService`,
 `eventBus` and `emFactory`). #1842 (documentation) was absorbed by #1857, which
@@ -170,7 +171,8 @@ The owner answered this specification's three questions and one cross-specificat
     the sweep's `customers.anonymization.admission_refused` (`error`) per refused subject. No
     audit entry, no metric, no admin notice.
 
-  The erasure set is the sealed form registry's, never a hand-kept list, so the composer seals the
+  The erasure set is the sealed form registry's, from field-set `erasures` and manifest
+  `erasureActions` (D-296.13), never a hand-kept list, so the composer seals the
   form registry before this one (`contracts/command-middleware-api.md` §4 step 1a, FR-063). Ships in
   0.114.0 as the fix of a released defect.
 - **D-296.12: an erasure carries its grant** *(owner ruling of 2026-12-03, issue #2171; research R-23)*. D-296.11
@@ -200,6 +202,14 @@ The owner answered this specification's three questions and one cross-specificat
   `ctx.erasureGrant(action)`. The Command Bus refuses a declared erasure without its grant, or with
   any other grant, `500 COMMAND_ERASURE_UNBOUND`, before admission. Only a bound erasure, and the
   Commands it runs as children, pass a catch-all or prefix `admit` (D-296.11). Ships in 0.114.0."
+- **D-296.13: erasures declared outside a field set** *(architect ruling reviewed by the
+  coordinator, recorded 2026-12-03, issue #2189; research R-24)*. A module declares an erasure that
+  no field set of its own carries in its manifest's `erasureActions`; the form seal resolves each
+  listed action through the same ownership rules as a field-set erasure and adds it to the same
+  sealed erasure set, so D-296.11 admission and the D-296.12 grant apply to it unchanged. No new
+  accessor and no bus change. `newsletter_subscriber.erase_for_account`,
+  `forms.entries.erase_for_account` and `return_case.erase_personal_data` adopt it (T098, T099).
+  Ships in 0.114.0 by the owner's decision of 2026-12-03.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -570,6 +580,11 @@ roots pass the same registry wiring.
   minted for the Command's own action, before root admission and before a child's admission, with
   or without middleware composed; only a bound erasure MAY start the lineage under which children
   pass catch-all admission. The code MUST be declared and translated in pl and en.
+- **FR-065** *(0.114.0, D-296.13)*: A module MUST be able to declare an erasure Command without a
+  field set through manifest `erasureActions`. Each listed action MUST join the sealed erasure set
+  and receive the D-296.12 grant. The refusals of R-24 MUST hold at manifest definition or form seal.
+  Every module Command that discharges a personal-data erasure on the bus MUST be declared by one of
+  the two paths.
 
 ### Key Entities
 

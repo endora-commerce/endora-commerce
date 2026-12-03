@@ -2,7 +2,7 @@
 "@endora-commerce/platform": minor
 ---
 
-The form seal reads every composed manifest's `erasureActions` (owner-reviewed ruling D-296.13,
+The form seal reads every composed manifest's `erasureActions` (ruling D-296.13,
 issue #2189) and adds each to the sealed erasure set beside the field sets' `erasures`, so
 `ctx.erasureGrant(action)` mints its grant and the command-middleware seal shields it from
 catch-all and prefix `admit`s. `formDeclarationsFrom` carries the lists as
