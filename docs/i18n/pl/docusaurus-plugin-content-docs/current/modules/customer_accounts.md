@@ -346,7 +346,9 @@ zdarzenie `customer_account.organization_changed.v1`:
   przenosi konto do innej organizacji. Bez roli konto dostaje rolę *Członek* tej organizacji.
   Rola innej organizacji daje odpowiedź `404`. Przeniesienie ostatniego aktywnego
   Administratora z firmy daje odpowiedź `409 ORG_OWNER_DEPLETION`. Prywatna organizacja
-  źródłowa nigdy nie jest powodem odmowy. Przeniesienie tam, gdzie konto już jest, niczego nie
+  źródłowa nigdy nie jest powodem odmowy. Przeniesienie konta do organizacji prywatnej innego
+  klienta daje odpowiedź `422 ORGANIZATION_PERSONAL`, token `assign_member`, niezależnie od
+  `source`; właściciela zawsze można przenieść z powrotem do jego własnej. Przeniesienie tam, gdzie konto już jest, niczego nie
   zmienia, nie zapisuje wpisu i nie emituje zdarzenia.
 - `detachToPersonal({ customerAccountId, source })` przenosi konto z powrotem do jego własnej
   organizacji prywatnej i tworzy ją, jeśli nie istnieje.

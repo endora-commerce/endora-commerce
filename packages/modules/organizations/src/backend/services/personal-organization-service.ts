@@ -431,23 +431,44 @@ export class PersonalOrganizationService {
   }
 
   /**
-   * Guard: a personal organization is single-member and MUST never gain a second
-   * customer. Call before attaching a customer to an organization.
+   * Guard (issue #1407): a personal organization is permanently tied to the
+   * person it was provisioned for (owner decision), so no **other** customer
+   * may join it — not even after that person is deleted or anonymized. The
+   * owner moving back into their own is allowed.
+   *
+   * The owner is the account link (`personalAccountId`). A legacy personal
+   * organization with no link is refused while an active member other than
+   * this account stands in it. A company organization, and an id that names
+   * no organization, resolve: existence is the caller's check.
+   *
+   * Published as `PersonalOrganizationPort.assertMembershipAllowed`; the
+   * operator's assign (`customers`) and the membership move
+   * (`customer_accounts`) call it before they write.
    */
-  async assertMembershipAllowed(organizationId: string, em = this.emFactory()): Promise<void> {
-    if (!isUuidShape(organizationId)) return; // company orgs are multi-member
+  async assertMembershipAllowed(
+    organizationId: string,
+    customerAccountId: string,
+    em = this.emFactory(),
+  ): Promise<void> {
+    if (!isUuidShape(organizationId)) return;
     const org = await em.findOne(Organization, { id: organizationId });
     if (!org?.isPersonal) return; // company orgs are multi-member
-    const members = await this.#accounts().read.listByOrganization(organizationId, {
-      activeOnly: true,
-    });
-    if (members.length > 0) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.VERSION_CONFLICT,
-        'A personal organization is single-member and cannot take another customer.',
-      );
+    const owner = org.personalAccountId ?? null;
+    if (owner === customerAccountId) return;
+    if (owner === null) {
+      const members = await this.#accounts().read.listByOrganization(organizationId, {
+        activeOnly: true,
+      });
+      if (members.every((member) => member.id === customerAccountId)) return;
     }
+    // Issue #629 (#86) — the organization refuses a well-formed request: a
+    // code of its own, the token naming the action.
+    throw new HttpError(
+      422,
+      ERROR_CODES.ORGANIZATION_PERSONAL,
+      'A personal (individual) organization belongs to its own customer; another customer cannot be moved into it.',
+      { code: 'assign_member', organizationId: org.id, organizationName: org.name },
+    );
   }
 
   #accounts(): PersonalOrganizationAccountPorts {
