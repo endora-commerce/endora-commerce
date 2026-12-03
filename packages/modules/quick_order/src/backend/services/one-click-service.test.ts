@@ -3,12 +3,11 @@ import {
   ERROR_CODES,
   type CartWritePort,
   type CatalogProductReadPort,
-  type OrderPlacementPort,
   type OrganizationPermissionPort,
   type PlacedOrderRecord,
   type QuickOrderResolvedDefaults,
 } from '@endora-commerce/contracts';
-import { OneClickService } from './one-click-service.js';
+import { OneClickService, type OrderPlacer } from './one-click-service.js';
 import type { DefaultPreferenceService } from './default-preference-service.js';
 
 /**
@@ -32,8 +31,8 @@ function prefStub(defaults: QuickOrderResolvedDefaults): DefaultPreferenceServic
 }
 
 /** A placement port nothing may reach — the eligibility cases must not place. */
-const REFUSING_PLACEMENT: OrderPlacementPort = {
-  placeOrder: async () => {
+const REFUSING_PLACEMENT: OrderPlacer = {
+  place: async () => {
     throw new Error('placeOrder must not be reached when the buy is not eligible');
   },
 };
@@ -183,7 +182,7 @@ describe('OneClickService.place', () => {
       async () => ({ id: 'o-1', status: 'new', nextAction: null }) as unknown as PlacedOrderRecord,
     );
     const cart = { replaceItemsForCustomer, addItems } as unknown as CartWritePort;
-    const placement = { placeOrder } as unknown as OrderPlacementPort;
+    const placement = { place: placeOrder } as unknown as OrderPlacer;
 
     const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL);
     const order = await svc.place(
@@ -225,7 +224,8 @@ describe('OneClickService.place', () => {
   });
 
   /**
-   * The payment routing survives the port (feature 075). `OrderPlacementPort`
+   * The payment routing survives the port (feature 075). `OrderPlacementPort`, the port this
+   * used before `orderCommandPort.place` (`specs/186-aggregate-ports/` US11),
    * was published returning `OrderRecord`, which has no `nextAction` — a read
    * of an order never has one, because the column is virtual — so cutting onto
    * it as published would have dropped the gateway redirect from the one-click
@@ -235,9 +235,9 @@ describe('OneClickService.place', () => {
   it('carries the placement nextAction back to the caller', async () => {
     const nextAction = { kind: 'redirect', url: 'https://gateway.example/pay/abc' };
     const placement = {
-      placeOrder: async () =>
+      place: async () =>
         ({ id: 'o-3', status: 'new', nextAction }) as unknown as PlacedOrderRecord,
-    } as unknown as OrderPlacementPort;
+    } as unknown as OrderPlacer;
     const cart = {
       addItems: vi.fn(async () => ({ cart: {}, items: [], outcomes: [] })),
     } as unknown as CartWritePort;
@@ -263,7 +263,7 @@ describe('OneClickService.place', () => {
     const cart = {
       addItems,
     } as unknown as CartWritePort;
-    const placement = { placeOrder } as unknown as OrderPlacementPort;
+    const placement = { place: placeOrder } as unknown as OrderPlacer;
 
     const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL);
     await svc.place(ctx, { productId: 'p-1' }, CHANNEL_ID);
@@ -287,7 +287,7 @@ describe('OneClickService.place', () => {
       async () => ({ id: 'o-1', status: 'new', nextAction: null }) as unknown as PlacedOrderRecord,
     );
     const cart = { addItems } as unknown as CartWritePort;
-    const placement = { placeOrder } as unknown as OrderPlacementPort;
+    const placement = { place: placeOrder } as unknown as OrderPlacer;
 
     const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL);
     await svc.place(ctx, { productId: 'p-1', quantity: 1 }, CHANNEL_ID, { language: 'en', languageTag: 'pl-PL' });
@@ -314,7 +314,7 @@ describe('OneClickService.place', () => {
     const svc = new OneClickService(
       prefStub(FULL_DEFAULTS),
       { addItems } as unknown as CartWritePort,
-      { placeOrder } as unknown as OrderPlacementPort,
+      { place: placeOrder } as unknown as OrderPlacer,
       async () => true,
       catalogOf(),
       ALLOW_ALL,
@@ -337,8 +337,8 @@ describe('OneClickService.place', () => {
       const addItems = vi.fn(async () => ({ cart: {}, items: [], outcomes: [] }));
       const cart = { addItems } as unknown as CartWritePort;
       const placement = {
-        placeOrder: async () => ({ id: 'o-1', status: 'new', nextAction: null }) as unknown as PlacedOrderRecord,
-      } as unknown as OrderPlacementPort;
+        place: async () => ({ id: 'o-1', status: 'new', nextAction: null }) as unknown as PlacedOrderRecord,
+      } as unknown as OrderPlacer;
       const svc = new OneClickService(
         prefStub(FULL_DEFAULTS),
         cart,
@@ -393,7 +393,7 @@ describe('OneClickService.place', () => {
 describe('OneClickService — organization permissions (FR-050)', () => {
   function service(
     permissions: OrganizationPermissionPort,
-    overrides: { cart?: CartWritePort; placement?: OrderPlacementPort; enabled?: () => Promise<boolean> } = {},
+    overrides: { cart?: CartWritePort; placement?: OrderPlacer; enabled?: () => Promise<boolean> } = {},
   ): OneClickService {
     return new OneClickService(
       prefStub(FULL_DEFAULTS),
@@ -473,7 +473,7 @@ describe('OneClickService — organization permissions (FR-050)', () => {
     );
     const svc = service(permissionsHolding([ONE_CLICK, ORDER_WITHOUT_APPROVAL]), {
       cart: { addItems } as unknown as CartWritePort,
-      placement: { placeOrder } as unknown as OrderPlacementPort,
+      placement: { place: placeOrder } as unknown as OrderPlacer,
     });
     const order = await svc.place(ctx, { productId: 'p-1', quantity: 1 }, CHANNEL_ID);
     expect(order.id).toBe('o-1');

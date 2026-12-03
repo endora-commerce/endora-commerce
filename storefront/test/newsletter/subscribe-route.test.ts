@@ -13,9 +13,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const subscribeNewsletter = vi.fn();
 const present = vi.fn((_id: string) => true);
+const page = { locale: 'en-US' };
+
+const { NewsletterConsentRequiredError } = vi.hoisted(() => ({
+  NewsletterConsentRequiredError: class NewsletterConsentRequiredError extends Error {
+    constructor(readonly missingConsentCodes: readonly string[]) {
+      super('NEWSLETTER_CONSENT_REQUIRED');
+    }
+  },
+}));
 
 vi.mock('../../lib/api/newsletter', () => ({
   subscribeNewsletter: (input: unknown) => subscribeNewsletter(input),
+  NewsletterConsentRequiredError,
+}));
+
+vi.mock('../../lib/server-context', () => ({
+  getServerContext: async () => ({ locale: page.locale, ctx: { locale: page.locale } }),
 }));
 
 vi.mock('../../lib/api/module-presence', () => ({
@@ -41,9 +55,10 @@ async function post(
   return POST(new Request('http://shop.test/newsletter/subscribe', { method: 'POST', headers, body }));
 }
 
-const VALID = { email: 'buyer@example.com', consent: 'on', returnTo: '/landing', anchor: 'signup' };
+const VALID = { email: 'buyer@example.com', returnTo: '/landing', anchor: 'signup' };
 
 beforeEach(() => {
+  page.locale = 'en-US';
   subscribeNewsletter.mockReset();
   subscribeNewsletter.mockResolvedValue({ status: 'pending' });
   present.mockReset();
@@ -55,21 +70,6 @@ afterEach(() => {
 });
 
 describe('POST /newsletter/subscribe', () => {
-  it('without consent, redirects back with reason=consent and the anchor, and subscribes nobody', async () => {
-    const res = await post({ ...VALID, consent: '' });
-    expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('/landing?newsletter=error&reason=consent#signup');
-    expect(subscribeNewsletter).not.toHaveBeenCalled();
-  });
-
-  it('without consent, answers 400 JSON when the caller asks for JSON', async () => {
-    const { consent: _omit, ...withoutConsent } = VALID;
-    const res = await post(withoutConsent, { json: true });
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'consent' });
-    expect(subscribeNewsletter).not.toHaveBeenCalled();
-  });
-
   it('refuses an invalid e-mail with reason=email', async () => {
     const res = await post({ ...VALID, email: 'not-an-address' });
     expect(res.status).toBe(303);
@@ -88,6 +88,7 @@ describe('POST /newsletter/subscribe', () => {
       channelCode: 'b2c',
       tags: ['offers', 'events'],
       source: 'cms-block',
+      language: 'en-US',
     });
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/landing?newsletter=pending#signup');
@@ -223,7 +224,55 @@ describe('POST /newsletter/subscribe', () => {
         channelCode: 'default',
         tags: ['offers'],
         source: 'cms-block',
+        language: 'en-US',
       });
+    });
+  });
+
+  // Feature 196 (`specs/196-newsletter-consents/` T043, contracts/storefront-and-block.md §3).
+  describe('consents (feature 196)', () => {
+    it('forwards the ticked codes, filtered, de-duplicated and at most 32, with the page language', async () => {
+      page.locale = 'pl-PL';
+      const many = Array.from({ length: 40 }, (_, i) => `c${i}`);
+      await post({ ...VALID, consents: ['privacy_policy', 'Bad Code', 'newsletter_marketing', 'privacy_policy', '', ...many] });
+      const sent = subscribeNewsletter.mock.calls[0]?.[0] as { consents: string[]; language: string };
+      expect(sent.language).toBe('pl-PL');
+      expect(sent.consents.slice(0, 3)).toEqual(['privacy_policy', 'newsletter_marketing', 'c0']);
+      expect(sent.consents).toHaveLength(32);
+    });
+
+    it('sends no consents key when none was ticked, and refuses nothing itself — the server decides', async () => {
+      const res = await post(VALID);
+      expect(subscribeNewsletter).toHaveBeenCalledTimes(1);
+      expect(subscribeNewsletter.mock.calls[0]?.[0]).not.toHaveProperty('consents');
+      expect(res.headers.get('location')).toBe('/landing?newsletter=pending#signup');
+    });
+
+    it('answers the backend’s consent refusal as 422 JSON with the missing codes', async () => {
+      subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['privacy_policy', 'terms']));
+      const res = await post({ ...VALID, blockId: 'pb-signup-1' }, { json: true });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({ error: 'consent', missingConsents: ['privacy_policy', 'terms'] });
+    });
+
+    it('without JavaScript, redirects back with the missing codes and the block that asked', async () => {
+      subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['privacy_policy', 'terms']));
+      const res = await post({ ...VALID, blockId: 'pb-signup-1' });
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe(
+        '/landing?newsletter=error&reason=consent&missing=privacy_policy%2Cterms&nlBlock=pb-signup-1#signup',
+      );
+    });
+
+    it('drops a block id outside the pattern', async () => {
+      subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['terms']));
+      const res = await post({ ...VALID, blockId: 'bad id"><' });
+      expect(res.headers.get('location')).toBe('/landing?newsletter=error&reason=consent&missing=terms#signup');
+    });
+
+    it('clears an earlier refusal’s missing codes and block on the next redirect', async () => {
+      const res = await post({ ...VALID, returnTo: '/landing?ref=mail&newsletter=error&reason=consent&missing=terms&nlBlock=pb-signup-1' });
+      expect(res.headers.get('location')).toBe('/landing?ref=mail&newsletter=pending#signup');
     });
   });
 

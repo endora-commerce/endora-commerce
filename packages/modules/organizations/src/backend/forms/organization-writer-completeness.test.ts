@@ -383,6 +383,10 @@ const LEDGERED: Readonly<Record<string, { readonly writes: readonly Organization
 /** 3. Commands that write no field of the organization field set, each with why. */
 const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization.delete': 'Soft-deletes the Organization (`deletedAt`); no field value is written.',
+  // Issue #2146 — the single-owner rule of a personal Organization, read on the caller's
+  // transaction; it reads and row-locks a legacy Organization, and writes nothing.
+  'PersonalOrganizationProvisionApi.assertMembershipAllowedWithin':
+    'Reads the Organization (and locks a legacy one `for update`); no field value is written.',
   'organization.set_credit_mode': 'Writes `creditInheritanceMode`, which is no field of the set.',
   'organization.allow_lists_replace': 'The product and category allow-list rows, not a field of the set.',
   'organization.allow_list_patch': 'The product and category allow-list rows, not a field of the set.',
@@ -399,6 +403,8 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'organization.join_request.withdraw': 'The join request’s state.',
   'organization.join_request.expire': 'The join request’s state.',
   'organization.join_request.erase_texts': 'The join request’s free texts (191 R-19).',
+  'organization.email_verified':
+    'The verification token’s consumption; the account’s stamp and the join request’s submit are child Commands, and the Organization is only read (#2128).',
   'organization.merge.resume': 'The merge record’s state and its failed step; nothing on either Organization changes (192 FR-008).',
   'organization.moderation.record_evaluation':
     'A moderation evaluation row, another entity; the approval it may apply is its child `organization.approved`, ledgered above (188).',
@@ -451,12 +457,14 @@ describe('every bus write of organizations is classified against the organizatio
     expect([...result.refFactoriesFound].sort()).toEqual([...ACTION_REF_FACTORIES].sort());
   });
 
-  it('collects no EntityManager-first port method: the one co-transactional port runs its write on the bus', () => {
+  it('collects no EntityManager-first port method that writes: the one co-transactional port runs its write on the bus', () => {
     // `PersonalOrganizationProvisionApi.provisionFor` takes the caller's Command context, not a
     // bare `EntityManager`, and writes through `organization.personal.provision` as a child
     // Command — collected above as a registered rule-check-only writer (D-300.31). The day a port
-    // method takes an `EntityManager` first, it lands here and must be ledgered `foreign`.
-    expect(result.portMethods).toEqual([]);
+    // method takes an `EntityManager` first, it lands here and must be ledgered `foreign` — or,
+    // like issue #2146's read-only `assertMembershipAllowedWithin`, placed in `NOT_A_WRITE`.
+    expect(result.portMethods).toEqual(['PersonalOrganizationProvisionApi.assertMembershipAllowedWithin']);
+    expect(result.portMethods.every((key) => key in NOT_A_WRITE)).toBe(true);
     expect(result.actions.has('organization.personal.provision')).toBe(true);
   });
 

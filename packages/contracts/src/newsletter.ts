@@ -7,6 +7,8 @@
 // shared `@endora-commerce/email-components` renderer can render both identically.
 
 import { z } from 'zod';
+import { FORM_CONSENT_KINDS } from './forms.js';
+import { inlineRichTextDocSchema } from './page-builder-props.js';
 import { puckDataTreeSchema } from './transactional-emails.js';
 
 // ---------------------------------------------------------------------------
@@ -65,6 +67,39 @@ export const customFieldValueSchema = z.union([z.string(), z.number(), z.boolean
 export type CustomFieldValue = z.infer<typeof customFieldValueSchema>;
 
 const emailSchema = z.string().trim().toLowerCase().email().max(320);
+
+// Feature 196 — the consent vocabulary the subscribe requests below already
+// name; the rest of the consent surface is section (11).
+
+/** The same set as the forms module's consent kinds (FR-001). */
+export const NEWSLETTER_CONSENT_TYPES = FORM_CONSENT_KINDS;
+export const newsletterConsentTypeSchema = z.enum(NEWSLETTER_CONSENT_TYPES);
+export type NewsletterConsentType = z.infer<typeof newsletterConsentTypeSchema>;
+
+/** Tag-code rules (FR-001). */
+export const NEWSLETTER_CONSENT_CODE_RE = /^[a-z][a-z0-9_]*$/;
+export const newsletterConsentCodeSchema = z.string().min(1).max(64).regex(NEWSLETTER_CONSENT_CODE_RE);
+
+/** A language code as the `languages` table keys it (`en-US`, `pl-PL`). */
+export const newsletterConsentLanguageSchema = z.string().min(2).max(16);
+
+/**
+ * Ticked codes as a client sends them. Lenient on purpose: a malformed or
+ * unknown code is ignored by the server (FR-009), never a 400; at most 32 are
+ * read.
+ */
+export const newsletterConsentCodesInputSchema = z.array(z.string().max(64)).max(32);
+
+/** Where a consent was given (FR-010). */
+export const NEWSLETTER_CONSENT_SOURCES = ['cms-block', 'storefront', 'registration', 'account', 'admin', 'api'] as const;
+export const newsletterConsentSourceSchema = z.enum(NEWSLETTER_CONSENT_SOURCES);
+export type NewsletterConsentSource = z.infer<typeof newsletterConsentSourceSchema>;
+
+/**
+ * One consent's text in one language: one paragraph, links allowed (normalised
+ * by the server before it is stored).
+ */
+export const newsletterConsentTextSchema = inlineRichTextDocSchema;
 
 // ---------------------------------------------------------------------------
 // (2) Tags & custom fields
@@ -131,6 +166,20 @@ export const subscriberSummarySchema = z.object({
 });
 export type SubscriberSummary = z.infer<typeof subscriberSummarySchema>;
 
+/** One consent a subscriber gave in one accepted submission (feature 196, FR-010, FR-022). */
+export const subscriberConsentRecordSchema = z.object({
+  id: z.string().uuid(),
+  code: newsletterConsentCodeSchema,
+  type: newsletterConsentTypeSchema,
+  /** The text exactly as shown (FR-010). */
+  text: newsletterConsentTextSchema,
+  language: newsletterConsentLanguageSchema,
+  grantedAt: z.string().datetime(),
+  source: newsletterConsentSourceSchema,
+  withdrawnAt: z.string().datetime().nullable(),
+});
+export type SubscriberConsentRecord = z.infer<typeof subscriberConsentRecordSchema>;
+
 export const subscriberDetailSchema = subscriberSummarySchema.extend({
   customerAccountId: z.string().uuid().nullable(),
   customFields: z.record(z.string(), customFieldValueSchema),
@@ -140,6 +189,13 @@ export const subscriberDetailSchema = subscriberSummarySchema.extend({
   deactivatedAt: z.string().datetime().nullable(),
   version: z.number().int(),
   updatedAt: z.string().datetime(),
+  /** Feature 196 — every consent record of the subscriber, newest first (US4-1). */
+  consents: z.array(subscriberConsentRecordSchema),
+  /**
+   * Feature 196 — `consentAt` is set and no record exists: consent recorded
+   * before itemised consents (US4-2). The screen says so and invents nothing.
+   */
+  consentWithoutRecords: z.boolean(),
 });
 export type SubscriberDetail = z.infer<typeof subscriberDetailSchema>;
 
@@ -157,6 +213,11 @@ export const createSubscriberRequestSchema = z.object({
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
   source: z.string().max(64).optional(),
   salesChannelId: z.string().uuid().optional(),
+  /**
+   * Feature 196 — the codes the operator attests (FR-023): recorded with source
+   * `admin` or `api` in the platform default language, never enforced.
+   */
+  consents: newsletterConsentCodesInputSchema.optional(),
 });
 export type CreateSubscriberRequest = z.infer<typeof createSubscriberRequestSchema>;
 
@@ -178,6 +239,8 @@ export const subscriberListQuerySchema = z.object({
   tag: z.string().optional(),
   channel: z.string().optional(),
   q: z.string().optional(),
+  /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
+  missingConsent: newsletterConsentCodeSchema.optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(200).default(50),
 });
@@ -439,6 +502,10 @@ export const newsletterSubscribeRequestSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
   source: z.string().max(64).optional(),
+  /** Feature 196 — the codes the person ticked. Text is never read (FR-009). */
+  consents: newsletterConsentCodesInputSchema.optional(),
+  /** Feature 196 — the language of the page the consents were shown in. */
+  language: newsletterConsentLanguageSchema.optional(),
 });
 export type NewsletterSubscribeRequest = z.infer<typeof newsletterSubscribeRequestSchema>;
 
@@ -464,6 +531,10 @@ export type SelfNewsletterStatus = z.infer<typeof selfNewsletterStatusSchema>;
 export const selfSubscribeRequestSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
+  /** Feature 196 — the codes the person ticked (FR-007). */
+  consents: newsletterConsentCodesInputSchema.optional(),
+  /** Feature 196 — the language of the page the consents were shown in. */
+  language: newsletterConsentLanguageSchema.optional(),
 });
 export type SelfSubscribeRequest = z.infer<typeof selfSubscribeRequestSchema>;
 
@@ -511,3 +582,148 @@ export const NEWSLETTER_SETTING_CODES = {
   TRACKING_OPENS_ENABLED: 'newsletter.tracking.opens_enabled',
   TRACKING_CLICKS_ENABLED: 'newsletter.tracking.clicks_enabled',
 } as const;
+
+// ---------------------------------------------------------------------------
+// (11) Consents — feature 196 (`specs/196-newsletter-consents/`)
+// ---------------------------------------------------------------------------
+
+export const newsletterConsentTextsSchema = z
+  .record(newsletterConsentLanguageSchema, newsletterConsentTextSchema)
+  .refine((texts) => Object.keys(texts).length > 0, 'at least one language');
+export type NewsletterConsentTexts = z.infer<typeof newsletterConsentTextsSchema>;
+
+/** The definition the platform seeds on install and upgrade (FR-006). */
+export const NEWSLETTER_DEFAULT_CONSENT_CODE = 'newsletter_marketing';
+
+// — Public read — `GET /api/v1/newsletter/consents` ————————————————————————
+
+export const publicNewsletterConsentsQuerySchema = z.object({
+  language: newsletterConsentLanguageSchema.optional(),
+});
+export type PublicNewsletterConsentsQuery = z.infer<typeof publicNewsletterConsentsQuerySchema>;
+
+/** FR-004 — exactly these members and nothing else. */
+export const publicNewsletterConsentSchema = z
+  .object({
+    code: newsletterConsentCodeSchema,
+    type: newsletterConsentTypeSchema,
+    required: z.boolean(),
+    position: z.number().int().nonnegative(),
+    text: newsletterConsentTextSchema,
+    /** The language `text` is in: the requested one, else the platform default. */
+    language: newsletterConsentLanguageSchema,
+  })
+  .strict();
+export type PublicNewsletterConsent = z.infer<typeof publicNewsletterConsentSchema>;
+
+/** Ordered by position, then code. Envelope: `{ data: PublicNewsletterConsentsResponse }`. */
+export const publicNewsletterConsentsResponseSchema = z.object({
+  items: z.array(publicNewsletterConsentSchema),
+});
+export type PublicNewsletterConsentsResponse = z.infer<typeof publicNewsletterConsentsResponseSchema>;
+
+// — Refusal — `422 NEWSLETTER_CONSENT_REQUIRED` (FR-008) ———————————————————
+
+/** `error.details` of `422 NEWSLETTER_CONSENT_REQUIRED`: every missing code, in definition order. */
+export const newsletterConsentRequiredDetailsSchema = z
+  .object({ missingConsentCodes: z.array(newsletterConsentCodeSchema).min(1) })
+  .strict();
+export type NewsletterConsentRequiredDetails = z.infer<typeof newsletterConsentRequiredDetailsSchema>;
+
+// — Admin — consent definitions CRUD (`newsletter:read` / `newsletter:write`) ——
+
+export const newsletterConsentDefinitionSchema = z.object({
+  id: z.string().uuid(),
+  code: newsletterConsentCodeSchema,
+  type: newsletterConsentTypeSchema,
+  texts: newsletterConsentTextsSchema,
+  required: z.boolean(),
+  active: z.boolean(),
+  position: z.number().int().nonnegative(),
+  /** Empty = every channel. */
+  salesChannelIds: z.array(z.string().uuid()),
+  /** False while the seeded default text has not been saved by an operator (FR-006). */
+  reviewed: z.boolean(),
+  /** True once granted at least once: not deletable, code never reused (FR-002). */
+  granted: z.boolean(),
+  /** Active storefront languages with no text. */
+  untranslatedLanguages: z.array(newsletterConsentLanguageSchema),
+  version: z.number().int(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type NewsletterConsentDefinition = z.infer<typeof newsletterConsentDefinitionSchema>;
+
+export const newsletterConsentDefinitionListResponseSchema = z.object({
+  /** By position. */
+  items: z.array(newsletterConsentDefinitionSchema),
+  /** The platform default language, whose text is required. */
+  defaultLanguage: newsletterConsentLanguageSchema,
+  /** Active storefront languages, in sort order — the editor's tabs. */
+  languages: z.array(newsletterConsentLanguageSchema),
+});
+export type NewsletterConsentDefinitionListResponse = z.infer<typeof newsletterConsentDefinitionListResponseSchema>;
+
+export const createNewsletterConsentDefinitionRequestSchema = z
+  .object({
+    code: newsletterConsentCodeSchema,
+    type: newsletterConsentTypeSchema,
+    texts: newsletterConsentTextsSchema,
+    required: z.boolean().default(false),
+    active: z.boolean().default(true),
+    salesChannelIds: z.array(z.string().uuid()).max(100).default([]),
+  })
+  .strict();
+export type CreateNewsletterConsentDefinitionRequest = z.infer<typeof createNewsletterConsentDefinitionRequestSchema>;
+
+/**
+ * `code` is absent: immutable (FR-001), and `.strict()` refuses an attempt to
+ * send it. `texts` replaces the whole map.
+ */
+export const updateNewsletterConsentDefinitionRequestSchema = z
+  .object({
+    type: newsletterConsentTypeSchema.optional(),
+    texts: newsletterConsentTextsSchema.optional(),
+    required: z.boolean().optional(),
+    active: z.boolean().optional(),
+    salesChannelIds: z.array(z.string().uuid()).max(100).optional(),
+    expectedVersion: z.number().int(),
+  })
+  .strict();
+export type UpdateNewsletterConsentDefinitionRequest = z.infer<typeof updateNewsletterConsentDefinitionRequestSchema>;
+
+export const moveNewsletterConsentDefinitionRequestSchema = z
+  .object({ position: z.number().int().nonnegative(), expectedVersion: z.number().int() })
+  .strict();
+export type MoveNewsletterConsentDefinitionRequest = z.infer<typeof moveNewsletterConsentDefinitionRequestSchema>;
+
+// — Admin — subscriber evidence (FR-022) ——————————————————————————————————
+
+
+/**
+ * The subscriber export's columns, in order. The first eight are unchanged in
+ * name and order (FR-022).
+ */
+export const NEWSLETTER_SUBSCRIBER_CSV_COLUMNS = [
+  'email',
+  'status',
+  'tags',
+  'source',
+  'consentAt',
+  'unsubscribedAt',
+  'unsubscribeReason',
+  'customFields',
+  'consents',
+] as const;
+
+/** One element of the export's `consents` cell, newest first. No text (FR-022). */
+export const subscriberConsentCsvEntrySchema = z
+  .object({
+    code: newsletterConsentCodeSchema,
+    type: newsletterConsentTypeSchema,
+    language: newsletterConsentLanguageSchema,
+    grantedAt: z.string().datetime(),
+    withdrawnAt: z.string().datetime().nullable(),
+  })
+  .strict();
+export type SubscriberConsentCsvEntry = z.infer<typeof subscriberConsentCsvEntrySchema>;

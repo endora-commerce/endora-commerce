@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { registerNewsletterStorefrontRoutes, type NewsletterStorefrontDeps } from './routes.storefront.js';
+import { publicConsentSource, registerNewsletterStorefrontRoutes, type NewsletterStorefrontDeps } from './routes.storefront.js';
 import { NewsletterTokenHelper, clickDestinationHash } from './services/token.helper.js';
 import { applyEngagementTracking, newsletterTrackingLinks } from './services/engagement-tracking.js';
 import type { NewsletterTrackingService } from './services/tracking.service.js';
@@ -44,6 +44,7 @@ async function appWith(clicks: RecordedClick[], opens: string[] = []): Promise<F
     optIn: {} as NewsletterStorefrontDeps['optIn'],
     tokens,
     tracking,
+    consentCatalog: {} as NewsletterStorefrontDeps['consentCatalog'],
     resolveChannelIdByCode: async () => null,
     resolveDefaultChannelId: async () => null,
     storefrontBaseUrl: STOREFRONT,
@@ -170,5 +171,28 @@ describe('newsletter trackers reached from a sent e-mail', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('image/gif');
     expect(opens).toEqual([]);
+  });
+});
+
+/**
+ * `specs/196-newsletter-consents/` research R-7 — the consent record source a
+ * public signup's `source` maps to. The contact form keeps its own subscriber
+ * source (`cms-contact-form`), and its consents are a CMS block's.
+ */
+describe('publicConsentSource', () => {
+  it('keeps the first-party surfaces', () => {
+    expect(publicConsentSource('cms-block')).toBe('cms-block');
+    expect(publicConsentSource('storefront')).toBe('storefront');
+    expect(publicConsentSource('registration')).toBe('registration');
+  });
+
+  it('records the contact form block\u2019s consents as `cms-block`', () => {
+    expect(publicConsentSource('cms-contact-form')).toBe('cms-block');
+  });
+
+  it('records anything else, or nothing, as `storefront`', () => {
+    expect(publicConsentSource(undefined)).toBe('storefront');
+    expect(publicConsentSource('partner-widget')).toBe('storefront');
+    expect(publicConsentSource('admin')).toBe('storefront');
   });
 });

@@ -124,7 +124,7 @@ function harness(options: { failAccount?: Error; failToken?: Error } = {}): Harn
     });
   }
   const commandBus = new CommandBus(orm, audit, events, buyerSelfService);
-  const accounts: CustomerAccountMemberCommandPort = {
+  const accounts: Pick<CustomerAccountMemberCommandPort, 'prepareCreate'> = {
     prepareCreate: async (input: CustomerAccountCreatePreparation) => {
       steps.push('hash');
       return {

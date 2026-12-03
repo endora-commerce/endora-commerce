@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, type OrderPlacementPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type OrderCommandPort } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -306,9 +306,9 @@ describe('order placement on the customer’s behalf keeps the active basket (#1
     });
     await em.flush();
 
-    const placement = (h.container.cradle as unknown as { orderPlacementPort: OrderPlacementPort }).orderPlacementPort;
+    const placement = (h.container.cradle as unknown as { orderCommandPort: OrderCommandPort }).orderCommandPort;
     await expect(
-      placement.placeOrder(
+      placement.place(
         { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID },
         {
           deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,

@@ -7,6 +7,7 @@ import {
 import { listBlogPosts } from '../api/blog';
 import { getCategoryTree, getProductBySlug, listProducts } from '../api/catalog';
 import { getPublicForm } from '../api/forms';
+import { getNewsletterConsents } from '../api/newsletter';
 import { StorefrontApiError, type RequestContext } from '../api/client';
 import type { ModulePresenceSet } from '../api/module-presence';
 
@@ -16,7 +17,8 @@ import type { ModulePresenceSet } from '../api/module-presence';
  * (Constitution VII).
  *
  * `ProductGrid`, `ProductSlider`, `ProductCard`, `CategoryList`,
- * `CategoryGrid`, `blog.LatestPosts` and `forms.Form` each declare what they need
+ * `CategoryGrid`, `blog.LatestPosts`, `forms.Form`, `newsletter.Signup` and a
+ * `cms.ContactForm` with its newsletter opt-in on each declare what they need
  * (`@endora-commerce/cms-components/utils/block-data`); this is the
  * storefront's half — where the answers come from, and **as whom**.
  *
@@ -87,5 +89,7 @@ function blockDataSource(ctx: RequestContext, modules: ModulePresenceSet | undef
     fetchBlogPosts: async (query) => await listBlogPosts(query, ctx),
     // Feature 170 — a form's public read is the same for every viewer: anonymous, shared, tagged.
     fetchForm: async (formId) => await getPublicForm(formId, ctx),
+    // Feature 196 — the newsletter's consent definitions of the channel, in the page language: anonymous, shared, tagged.
+    fetchNewsletterConsents: async () => ({ items: await getNewsletterConsents(ctx) }),
   };
 }

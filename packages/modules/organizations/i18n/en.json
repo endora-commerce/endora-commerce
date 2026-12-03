@@ -459,7 +459,7 @@
   "merge.flow.union.label": "Order confirmation e-mails (combined)",
   "merge.flow.union.hint": "The surviving organization always takes both lists of recipients.",
   "merge.flow.union.fixRecipients": "Correct the recipient list on the organization's own page, then start the merge again.",
-  "merge.flow.union.needsPermission": "This merge adds recipients you may not change. An administrator who holds {permission} can start it.",
+  "merge.flow.union.needsPermission": "This merge adds recipients you may not change, so a merge you start is refused. An administrator who holds {permission} can start it.",
   "merge.flow.union.notHere": "Nothing on this screen changes the combined e-mails: the merge is refused again until they are fixed.",
   "merge.flow.refused.title": "These organizations cannot be merged",
   "merge.flow.incomplete.title": "Merging is not available yet",

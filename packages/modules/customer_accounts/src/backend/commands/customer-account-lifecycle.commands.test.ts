@@ -15,13 +15,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { CommandBus } from '@endora-commerce/platform/commands';
+import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
+import { createCustomerAccountMemberCommandPort } from '../services/customer-account-ports.js';
 
 const ADMIN = '00000000-0000-4000-8000-000000182201';
 const ORG = randomUUID();
@@ -128,6 +129,8 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     },
     isPersonal: async () => options.personal === true,
     personalOrganizations: {
+      // Issue #2146 — `create` is not run here; the personal-membership rule allows.
+      assertMembershipAllowedWithin: async () => undefined,
       // D-300.31 — the provisioning runs as the caller's child Command, through its `run`.
       provisionFor: async ({ em: tem, run }, input) => {
         const ran = await run({
@@ -151,7 +154,7 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     },
     hash: async (password) => `hashed:${password}`,
   });
-  return { em, entries, handAudits, ended, steps, port, provisioned };
+  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus };
 }
 
 function seed(em: FakeEm, overrides: Partial<CustomerAccount> = {}): CustomerAccount {
@@ -475,5 +478,70 @@ describe('customer_account.update_profile / .email_verified', () => {
       statusCode: 404,
       code: 'NOT_FOUND',
     });
+  });
+
+  /**
+   * Issue #2128 — `organizations`' verification link runs the stamp as a child
+   * of its own `organization.email_verified`, so the stamp, the token and both
+   * entries commit together. `customerAccountMemberCommandPort` publishes the
+   * same Command the port above runs top-level.
+   */
+  // The e-mail stamp never creates an account, so it never asks the
+  // personal-organization rule (#2146).
+  const NO_CREATE = {
+    personalMembership: () => {
+      throw new Error('test: the e-mail stamp does not create an account');
+    },
+  };
+
+  it('publishes the same stamp as a child Command: its own entry, in the caller\'s one transaction', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    const first = new Date('2026-11-01T10:00:00Z');
+    const factory = createCustomerAccountMemberCommandPort(NO_CREATE);
+    const parent = (verifiedAt: Date): Command<unknown> => ({
+      action: 'organization.email_verified',
+      objectType: 'organization',
+      objectId: ORG,
+      run: async ({ run }) => ({
+        result: await run!(factory.markEmailVerifiedCommand(account.id, { verifiedAt }) as unknown as Command<unknown>),
+        after: { customerAccountId: account.id },
+      }),
+    });
+
+    const stamped = await asWorker(() => h.commandBus.run(parent(first)));
+    const repeated = await asWorker(() => h.commandBus.run(parent(new Date())));
+
+    expect(stamped).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    // A repeat keeps the first stamp and records nothing of its own.
+    expect(repeated).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    expect(h.em.committed).toBe(2);
+    expect(h.entries.map((e) => [e.action, e.objectId, e.stateBefore, e.stateAfter])).toEqual([
+      ['customer_account.email_verified', account.id, { emailVerifiedAt: null }, { emailVerifiedAt: first.toISOString() }],
+      ['organization.email_verified', ORG, null, { customerAccountId: account.id }],
+      ['organization.email_verified', ORG, null, { customerAccountId: account.id }],
+    ]);
+    expect(factory.markEmailVerifiedCommand(account.id, { verifiedAt: first })).toMatchObject({
+      action: 'customer_account.email_verified',
+      objectType: 'customer_account',
+      objectId: account.id,
+    });
+  });
+
+  it('refuses an unknown account inside the caller\'s Command, which then records nothing', async () => {
+    const h = harness();
+    const factory = createCustomerAccountMemberCommandPort(NO_CREATE);
+    const parent: Command<unknown> = {
+      action: 'organization.email_verified',
+      objectType: 'organization',
+      objectId: ORG,
+      run: async ({ run }) => ({
+        result: await run!(factory.markEmailVerifiedCommand(randomUUID(), { verifiedAt: new Date() }) as unknown as Command<unknown>),
+      }),
+    };
+
+    expect(await refusal(asWorker(() => h.commandBus.run(parent)))).toEqual({ statusCode: 404, code: 'NOT_FOUND' });
+    expect(h.entries).toEqual([]);
+    expect(h.em.committed).toBe(0);
   });
 });

@@ -3,9 +3,10 @@ import { registerStandaloneCustomer } from '../../../lib/api/auth';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { setSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
-import { subscribeNewsletter } from '../../../lib/api/newsletter';
+import { NewsletterConsentRequiredError, subscribeNewsletter } from '../../../lib/api/newsletter';
 import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
 import { NewsletterConsent } from '../../../components/newsletter/NewsletterConsent';
+import { newsletterConsentCodes } from '../../../components/newsletter/consent-codes';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { REGISTER_CUSTOMER_ERRORS } from '../../../lib/auth/auth-errors';
@@ -151,21 +152,27 @@ async function registerCustomerAction(formData: FormData): Promise<void> {
     }
     return await localeRedirect(`/register-customer?error=${REGISTER_CUSTOMER_ERRORS.failureCode(err, 'REGISTER_FAILED')}`);
   }
-  // Newsletter consent (feature 048): subscribe the new account's email when the
-  // consent checkbox was ticked. Never block registration on a subscribe failure.
-  if (formData.get('newsletterConsent') === 'on' && result.customerAccount?.email) {
+  // Newsletter consents (feature 048; `specs/196-newsletter-consents/` US6, FR-019): subscribe the new
+  // account's e-mail only when at least one newsletter consent was ticked, with those codes and the
+  // page language. Never block registration on the newsletter: a refusal for missing required
+  // consents is told on the account page; any other failure is ignored, as before.
+  const consents = newsletterConsentCodes(formData.getAll('newsletterConsents'));
+  let notSubscribed = false;
+  if (consents.length > 0 && result.customerAccount?.email) {
     try {
       await subscribeNewsletter({
         email: result.customerAccount.email,
         channelCode: ctx.salesChannelCode ?? 'default',
         source: 'registration',
+        consents,
+        ...(ctx.locale ? { language: ctx.locale } : {}),
       });
-    } catch {
-      // ignore — consent subscription is best-effort
+    } catch (err) {
+      notSubscribed = err instanceof NewsletterConsentRequiredError;
     }
   }
   if (result.sessionCookieValue) {
     await setSessionCookie(result.sessionCookieValue);
   }
-  return await localeRedirect('/account');
+  return await localeRedirect(notSubscribed ? '/account?newsletter=not-subscribed' : '/account');
 }

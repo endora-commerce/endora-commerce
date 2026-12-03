@@ -735,7 +735,7 @@ describe('G5 — a bridge table is the platform’s or its creator contributes i
     // function the real walk calls.
     const invented = CHANNEL_VOCABULARY.map(
       (member) =>
-        `  '${member}': { table: 'sc_${member.replace('-', '_')}', entityIdColumn: 'x_id' },`,
+        `  '${member}': { table: 'sc_${member.replaceAll('-', '_')}', entityIdColumn: 'x_id' },`,
     ).join('\n');
     const declarations = parseChannelBridgeDeclarations(
       `const SOMEONES_LOOKUP = {\n${invented}\n};\n`,

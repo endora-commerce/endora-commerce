@@ -11,6 +11,7 @@ import {
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
+import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { accountCreatedAuditState } from '../services/customer-account-audit-state.js';
 
@@ -36,10 +37,21 @@ import { accountCreatedAuditState } from '../services/customer-account-audit-sta
  * entry recorded before, so an account's audit history is continuous: the names
  * of the fields it was created with, its role by id and whether its address was
  * confirmed (`specs/conventions/audit-state.md`, D-288).
+ *
+ * Issue #2146 — a personal Organization belongs to the customer it was created
+ * for (#1407). The Command asks `organizations`' rule first, on its own `em`, so
+ * however it is run — through the port, or from `prepareCreate(...).command`,
+ * top-level or as a child — an account is never written into another customer's
+ * personal Organization (`422 ORGANIZATION_PERSONAL`, token `assign_member`).
+ * On a child's `em` the rule sees an Organization the parent wrote earlier in
+ * the same transaction: the join request's personal Organization, provisioned
+ * for this account's prepared id, passes; any other account is refused.
  */
 export interface CustomerAccountCreateDeps {
   /** The published record of the account just written. */
   toRecord(account: CustomerAccount): CustomerAccountRecord;
+  /** Issue #2146 — `organizations`' single-owner rule of a personal Organization, on the Command's `em`. */
+  personalMembership: () => Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>;
   /** The hasher; the platform's argon2 unless a test supplies one. */
   hash?: (password: string) => Promise<string>;
 }
@@ -94,6 +106,7 @@ function makeCreateCustomerAccountCommand(
       changedCustomFields: [],
     }),
     run: async ({ em }) => {
+      await deps.personalMembership().assertMembershipAllowedWithin(em, input.organizationId, customerAccountId);
       const email = normalizeEmailAddress(input.email);
       if (await em.findOne(CustomerAccount, { email })) throw emailTaken();
       const account = em.create(CustomerAccount, {

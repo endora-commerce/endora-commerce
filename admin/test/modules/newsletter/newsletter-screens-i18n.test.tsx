@@ -61,6 +61,11 @@ vi.mock('@endora-commerce/page-builder-admin/email', () => ({
   mergeEmailVariables: () => [],
 }));
 
+// The TipTap editor is the page builder's; the consent editor's own labels are under test.
+vi.mock('@endora-commerce/cms-components/components/InlineRichTextEditor', () => ({
+  InlineRichTextEditor: ({ label }: { label: string }): ReactNode => <textarea aria-label={label} />,
+}));
+
 const { newsletterClient } = await import('../../../../packages/modules/newsletter/src/admin/api/newsletter-client');
 const { CampaignsPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/CampaignsPage');
 const { CampaignEditor } = await import('../../../../packages/modules/newsletter/src/admin/pages/CampaignEditor');
@@ -71,6 +76,9 @@ const { SubscribersPage } = await import('../../../../packages/modules/newslette
 const { TagsPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/TagsPage');
 const { BlocksPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/BlocksPage');
 const { ProviderSettingsPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/ProviderSettingsPage');
+const { ConsentsPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/ConsentsPage');
+const { ConsentEditorPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/ConsentEditorPage');
+const { SubscriberDetailPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/SubscriberDetailPage');
 
 const CHANNELS = {
   items: [{ id: 'c1', code: 'b2c', name: { 'en-US': 'Shop' }, defaultLanguage: 'en-US' }],
@@ -91,11 +99,31 @@ const CAMPAIGN = {
 };
 const AUTOMATION = { id: 'aut-1', name: 'Welcome', triggerType: 'tag', status: 'paused', stepCount: 2 };
 const SUBSCRIBER = { id: 's1', email: 'ann@example.test', status: 'unsubscribed', tags: [], source: null };
+// Feature 196 — the seeded default, unreviewed and untranslated in Polish.
+const CONSENT = {
+  id: 'con-1',
+  code: 'newsletter_marketing',
+  type: 'marketing',
+  texts: { 'en-US': { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Yes' }] }] } },
+  required: true,
+  active: true,
+  position: 0,
+  salesChannelIds: [],
+  reviewed: false,
+  granted: false,
+  untranslatedLanguages: ['pl-PL'],
+  version: 1,
+  createdAt: '2026-12-02T10:00:00.000Z',
+  updatedAt: '2026-12-02T10:00:00.000Z',
+};
 
 beforeEach(() => {
   get.mockReset().mockImplementation(async (url: string) => {
     if (url.startsWith('/api/v1/admin/sales-channels?')) return CHANNELS;
     if (url.startsWith('/api/v1/admin/sales-channels/b2c')) return CHANNEL_DETAIL;
+    if (url === '/api/v1/admin/newsletter/sales-channels') {
+      return { data: [{ id: 'c1', code: 'b2c', name: { 'en-US': 'Shop' }, active: true }] };
+    }
     throw new Error(`unexpected GET ${url}`);
   });
   vi.spyOn(newsletterClient, 'listCampaigns').mockResolvedValue({ items: [CAMPAIGN], total: 1 } as never);
@@ -108,6 +136,39 @@ beforeEach(() => {
   vi.spyOn(newsletterClient, 'listTags').mockResolvedValue({ items: [] } as never);
   vi.spyOn(newsletterClient, 'listCustomFields').mockResolvedValue({ items: [] } as never);
   vi.spyOn(newsletterClient, 'listBlocks').mockResolvedValue({ items: [] } as never);
+  vi.spyOn(newsletterClient, 'listConsents').mockResolvedValue({
+    items: [CONSENT],
+    defaultLanguage: 'en-US',
+    languages: ['en-US', 'pl-PL'],
+  } as never);
+  vi.spyOn(newsletterClient, 'getConsent').mockResolvedValue(CONSENT as never);
+  vi.spyOn(newsletterClient, 'getSubscriber').mockResolvedValue({
+    ...SUBSCRIBER,
+    salesChannelId: null,
+    consentAt: '2026-12-02T10:00:00.000Z',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    customerAccountId: null,
+    customFields: {},
+    confirmedAt: null,
+    unsubscribedAt: '2026-12-03T10:00:00.000Z',
+    unsubscribeReason: null,
+    deactivatedAt: null,
+    version: 2,
+    updatedAt: '2026-12-03T10:00:00.000Z',
+    consents: [
+      {
+        id: 'r1',
+        code: 'newsletter_marketing',
+        type: 'marketing',
+        text: CONSENT.texts['en-US'],
+        language: 'en-US',
+        grantedAt: '2026-12-02T10:00:00.000Z',
+        source: 'registration',
+        withdrawnAt: '2026-12-03T10:00:00.000Z',
+      },
+    ],
+    consentWithoutRecords: false,
+  } as never);
   vi.spyOn(newsletterClient, 'getProvider').mockResolvedValue({
     sender: { fromEmail: 'shop@example.test', fromName: 'Shop' },
     rateLimitPerSecond: 5,
@@ -220,6 +281,24 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     expect(screen.getByRole('link', { name: key('subscribers.export') })).toBeInTheDocument();
   });
 
+  // `specs/196-newsletter-consents/` — the subscriber detail and the list's consent filter, in both languages.
+  it('the subscriber detail names each consent record\u2019s type, source and dates, and the list labels the consent filter', async () => {
+    mount('/newsletter/subscribers/s1', '/newsletter/subscribers/:id', <SubscriberDetailPage />);
+    const region = await screen.findByRole('region', { name: key('subscriber.consents.title') });
+    const item = within(region).getByRole('listitem');
+    expect(within(item).getByText(key('consentType.marketing'))).toBeInTheDocument();
+    expect(within(item).getByText(key('consentSource.registration'))).toBeInTheDocument();
+    for (const k of ['subscriber.consents.language', 'subscriber.consents.grantedAt', 'subscriber.consents.withdrawnAt']) {
+      expect(within(item).getByText(key(k))).toBeInTheDocument();
+    }
+    expect(screen.getByText(key('subscriber.field.status'))).toBeInTheDocument();
+    cleanup();
+
+    mount('/newsletter/subscribers', '/newsletter/subscribers', <SubscribersPage />);
+    const filter = await screen.findByRole('combobox', { name: key('subscribers.missingConsentFilter') });
+    expect(within(filter).getByRole('option', { name: key('subscribers.missingConsentFilter.any') })).toBeInTheDocument();
+  });
+
   // Issue #1808 (item 5) — the search box was an empty field: its name reached
   // a screen reader, but a sighted operator saw nothing saying what it searches.
   it('the subscriber search shows what it searches by', async () => {
@@ -294,5 +373,37 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     expect(screen.getByRole('textbox', { name: key('provider.field.fromName') })).toHaveValue('Shop');
     expect(screen.getByRole('spinbutton', { name: key('provider.field.rateLimit') })).toHaveValue(5);
     expect(screen.getByRole('heading', { level: 1, name: key('provider.title') })).toBeInTheDocument();
+  });
+
+  // Feature 196 (T033) — the Consents list and editor, with no key missing in either language.
+  it('the consent list names each consent’s type, state and channels, and badges what needs attention', async () => {
+    mount('/newsletter/consents', '/newsletter/consents', <ConsentsPage />);
+    const row = (await screen.findByRole('link', { name: 'newsletter_marketing' })).closest('tr')!;
+    expect(screen.getByRole('heading', { level: 1, name: key('consents.title') })).toBeInTheDocument();
+    expect(within(row).getByText(key('consentType.marketing'))).toBeInTheDocument();
+    expect(within(row).getByText(key('consents.required.yes'))).toBeInTheDocument();
+    expect(within(row).getByText(key('consents.status.active'))).toBeInTheDocument();
+    expect(within(row).getByText(key('consents.channels.all'))).toBeInTheDocument();
+    expect(within(row).getByText(key('consents.badge.notReviewed'))).toBeInTheDocument();
+    expect(within(row).getByText(key('consents.badge.untranslated').replace('{languages}', 'pl-PL'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: key('consents.new') })).toBeInTheDocument();
+  });
+
+  it('the consent editor labels every field and names each consent type', async () => {
+    const container = mount('/newsletter/consents/con-1', '/newsletter/consents/:id', <ConsentEditorPage />);
+    expect(await screen.findByText(key('consents.notReviewedNotice'))).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: key('consents.field.code') })).toHaveValue('newsletter_marketing');
+    const type = screen.getByRole('combobox', { name: key('consents.field.type') });
+    for (const value of ['marketing', 'privacy', 'terms']) {
+      expect(within(type).getByRole('option', { name: key(`consentType.${value}`) })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('checkbox', { name: key('consents.field.required') })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: key('consents.field.active') })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: key('consents.text.defaultTab').replace('{language}', 'en-US') })).toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: key('consents.field.text').replace('{language}', 'en-US') }),
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/newsletter\.consents?\./);
+    expect(orphanLabels(container)).toEqual([]);
   });
 });

@@ -15,6 +15,7 @@ import {
   type InventoryStockReadPort,
   type NextAction,
   type OrderCreatedEventPayload,
+  type OrderPlaceOrigin,
   type OriginReference,
   type PlaceOrderRequest,
   type PromotionApplication,
@@ -43,7 +44,7 @@ import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { makeOrderPaymentStatusTransitionCommand } from '../commands/order-payment-status-transition.command.js';
-import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NoSystemDefaultChannel } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { Order } from '../entities/order.entity.js';
@@ -147,7 +148,8 @@ import {
 } from './placement-minimums.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { orderTotalsMoney } from './order-money.js';
-import { placeOnBehalfAuditState } from './order-audit-state.js';
+import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
+import { makeOrderPlaceCommand, orderPlaceOrigin } from '../commands/order-place.command.js';
 import type { InvoicePlacementApplyPort } from '@endora-commerce/mod-invoices/ports';
 import type { PaymentPlacementApplyPort } from '../../ports/index.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
@@ -642,7 +644,10 @@ export class OrderService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly events: OrderEventBus,
-    private readonly auditLog?: AuditPort,
+    // Unread since issue #1887: the on-behalf placement's entry is the
+    // `order.place` Command's, recorded by the bus. The position stays, so the
+    // constructor's callers do not move.
+    _auditLog?: AuditPort,
     private readonly creditLimit?: CreditLimitPort,
     accessService?: OrderAccessService,
     paymentDeps?: {
@@ -1898,6 +1903,28 @@ export class OrderService {
     return { sourceQuoteRequestId: null, quoteRequest, honoursExemptions, quoteRequestLines: [] };
   }
 
+  /**
+   * Issue #169 — a refused placement leaves no working basket behind: the
+   * placement's own refusal path calls this, and so does a caller that refuses
+   * the request before the placement runs (`orderCommandPort.place`'s
+   * `422 VALIDATION_FAILED`, `specs/186-aggregate-ports/` US11). Never throws:
+   * the refusal travels whatever happens here, and a leftover working basket is
+   * nobody's basket and is read by nothing.
+   */
+  async discardRefusedWorkingBasket(ctx: CustomerContext, workingBasketId: string): Promise<void> {
+    try {
+      await this.neighbours.cartPlacementApply.discardWorkingBasket({
+        cartId: workingBasketId,
+        customerAccountId: ctx.customerAccountId,
+      });
+    } catch (discardError) {
+      this.log?.warn(
+        { err: discardError, cartId: workingBasketId },
+        '[orders] could not remove the working basket of a refused placement',
+      );
+    }
+  }
+
   async placeOrder(
     ctx: CustomerContext,
     req: PlaceOrderRequest,
@@ -1943,9 +1970,42 @@ export class OrderService {
        * path only.
        */
       customFieldValues?: Record<string, unknown> | undefined;
+      /**
+       * Issue #1887 — the API key an integration placed this order with. Set,
+       * the placement records `order.place_via_api_key` (its `apiKeyId` and
+       * the order's number) and its hook data says `origin: 'api_key'`. This
+       * module's own external intake only.
+       */
+      apiKeyId?: string | undefined;
+      /**
+       * `specs/186-aggregate-ports/` US11 — what `orderCommandPort.place` adds
+       * to the placement's Command: the caller's `source`, recorded in the
+       * entry, and the extension input for the `order.place` command hooks.
+       * Validated by the port before this method is called.
+       */
+      caller?: CallerOptions | undefined;
     },
   ): Promise<Order> {
-    const em = this.emFactory();
+    // Issue #1887 (`specs/186-aggregate-ports/` T099) — the placement is one
+    // Command, run through the Command Bus whatever the path: its audit entry,
+    // its `order.place` hooks and its outbox rows commit with the order or not
+    // at all. The actor is the bus's, from the ambient TenantContext.
+    if (!this.commandBus) {
+      throw new Error('OrderService: an order placement runs on the Command Bus, and none was supplied.');
+    }
+    const commandBus = this.commandBus;
+    // Who is acting decides the origin, never the entry point: a placement
+    // with no buyer, impersonator or API key acting is `integration`.
+    const tenant = getTenantContext();
+    const origin: OrderPlaceOrigin = orderPlaceOrigin({
+      apiKeyId: options?.apiKeyId,
+      impersonatorAdminUserId: ctx.impersonatorAdminUserId,
+      actor: tenant?.actor,
+      impersonation: tenant?.impersonation,
+    });
+    // Decided before the write: the Command names its entry, its hook data and
+    // its outbox row by it, and the write creates the order with it.
+    const orderId = randomUUID();
     const workingBasketId = options?.workingBasketId;
     // What this placement announces, emitted once the transaction below has
     // returned (issue #171). The storefront checkout, one-click, external
@@ -1957,1172 +2017,1183 @@ export class OrderService {
     // the webhook bridge among others. Collected rather than wrapped in
     // `EventBus.run`: a nested scope dispatches when it ends, which under a
     // caller's own scope would be earlier than the caller asked for; emitted
-    // after the commit, the events join that scope's buffer as before.
+    // after the commit, the events join that scope's buffer as before. Since
+    // issue #1887 the write runs inside the placement Command's own event
+    // scope; these stay out of it, collected here and emitted once
+    // `CommandBus.run` returned, so their order and timing are unchanged and
+    // `promotion.used.v1` still goes out after the commit.
     const announce: Array<() => void> = [];
     // The basket a placement refused for stale line prices — brought up to date
     // once the transaction has rolled back, below.
     let repriceCartId: string | null = null;
-    const order = await em.transactional(async (tx) => {
-      const org = await this.neighbours.organizationDetails.findById(ctx.organizationId);
-      if (!org) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
-      // **The service-seam guard. Not dead code — do not delete it.**
-      //
-      // `POST /api/v1/orders` and the external intake route both refuse a
-      // suspended Organization before reaching this method, with
-      // `FORBIDDEN` + `organization_cannot_transact` (the code the 062
-      // contract and the published integration docs specify). This check is
-      // for the callers that reach `placeOrder` *without* passing a route
-      // gate, and there are three:
-      //
-      //   - `quick_order/services/one-click-service.ts` — a live,
-      //     storefront-reachable placement endpoint with no transact guard of
-      //     its own, so this is the only thing standing between a suspended
-      //     Organization and a one-click order;
-      //   - `orders/services/order-api-intake-service.ts`;
-      //   - `orders/services/order-creation-admin-service.ts`.
-      //
-      // It keeps `ORGANIZATION_SUSPENDED` deliberately: at this seam the
-      // refusal is a statement about the Organization's status, not about the
-      // caller's permission — which is also the right reading for an
-      // admin-created order, where "forbidden" would be actively misleading.
-      //
-      // Feature 072 (T141) is what made this worth writing down: until then
-      // the test harness never wired the route gate, so the suite reached this
-      // branch on the ordinary checkout path and it looked like the main
-      // implementation rather than the fallback. It then had no coverage at
-      // all, which is issue #64; the branch is exercised by
-      // `test/contract/quick_order/one-click-place.test.ts`, through the one
-      // caller that can reach it from the storefront.
-      if (org.status !== 'active') {
-        throw new HttpError(
-          423,
-          ERROR_CODES.ORGANIZATION_SUSPENDED,
-          'Organization is not active; orders cannot be placed.',
-        );
-      }
-
-      // Resolve the order's sales channel once. Prefer the channel carried on
-      // the request (Checkout / admin create); otherwise the platform's
-      // **system-default** channel. Used for the basket the order is placed
-      // from, candidate warehouses, the channel-level fulfilment setting, and
-      // the stamped order channel below, so all four agree. Resolved before the
-      // basket is read, because the basket is the one of this channel
-      // (`specs/154-sales-channel-access/`).
-      //
-      // Issue #85 — the fallback used to be `findOne(SalesChannel, { status:
-      // 'active' })`: an arbitrary active row, ordered by nothing, read from
-      // the legacy `status` column rather than from the flag that actually
-      // names the default. Which channel an order recorded therefore depended
-      // on Postgres' row order, and moving the flag changed nothing. The flag
-      // is the platform's one answer to "which channel, when nobody said"
-      // (D-47), and since D-51 an operator can move it, so the lookup has to
-      // follow it. Read inside the transaction rather than through the
-      // resolver's cache so the three uses below see one consistent snapshot.
-      //
-      // The fallback is not an existence check on a named id. Admin create
-      // refuses an unknown channel upstream (`order-creation-admin-service.ts`);
-      // the storefront route and one-click pass the request's resolved channel,
-      // and the API-key intake the key's bound one. So it is reached by a
-      // caller that names no channel, or by one that resolves its channel
-      // itself.
-      const orderChannel =
-        (req.salesChannelId
-          ? await tx.findOne(SalesChannel, { id: req.salesChannelId })
-          : null) ?? (await tx.findOne(SalesChannel, { systemDefault: true }));
-      // An order records the channel it was placed through; there is no honest
-      // value for "none" in a `not null` column other code joins on. D-47's
-      // invariant says this cannot happen after boot — so say so, rather than
-      // persisting the `randomUUID()` that used to stand here (issue #85).
-      if (orderChannel === null) throw new NoSystemDefaultChannel();
-
-      // The basket, read on **this** transaction through the port `carts`
-      // publishes for placement (feature 080, T048). It is the same
-      // `EntityManager` the completion below writes on, which is the whole
-      // content of the seam: a read on a second one would put a commit boundary
-      // between the totals this method quotes and the basket it clears.
-      //
-      // The basket is the customer's basket **of this order's channel**: a
-      // customer holds one per channel, created and priced on the channel it is
-      // used on (`specs/154-sales-channel-access/`, contracts/basket-attribution.md
-      // §4).
-      //
-      // Issue #169 — or the working basket the caller wrote this order's lines
-      // into, when it names one: the customer's active basket is then not read,
-      // and so not completed either.
-      const basketCtx = {
-        customerAccountId: ctx.customerAccountId,
-        // `null` for the reason `previewTotal` states above: the query this
-        // replaces filtered on the customer account and the status alone.
-        organizationId: null,
-        salesChannelId: orderChannel.id,
-      };
-      const basket = workingBasketId
-        ? await this.neighbours.cartPlacementApply.readWorkingForPlacement(tx, { ...basketCtx, cartId: workingBasketId })
-        : await this.neighbours.cartPlacementApply.readActiveForPlacement(tx, basketCtx);
-      const cart = basket?.cart ?? null;
-      const items = basket?.items ?? [];
-      if (!cart || items.length === 0) {
-        throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
-      }
-      // Defence in depth: by construction the read above answers this channel's
-      // basket, so this refuses only a basket handed over from elsewhere. Its
-      // assortment, its line prices and its promotions were all answered for
-      // the channel it records; placed on another one it would carry them as
-      // they are. Refused rather than repriced — a silent price change at
-      // placement is what the price check below refuses as well — inside the
-      // transaction and before anything is reserved or written, so the basket
-      // survives.
-      if (cart.salesChannelId !== orderChannel.id) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.ORDER_SALES_CHANNEL_MISMATCH,
-          'The basket belongs to a different sales channel than this order.',
-          { cartSalesChannelId: cart.salesChannelId, requestSalesChannelId: orderChannel.id },
-        );
-      }
-
-      // Issue #648 — a basket its Organization's cart-approval policy applies to
-      // is ordered only once approved. `carts` judges it (the policy, the
-      // self-approval exemption of the Organization administrator, the basket's
-      // approval state); a refusal lands here, before anything is reserved or
-      // written, so the basket survives as it was. A working basket is exempt:
-      // its lines are an administrator's, an API client's or a one-click buy's,
-      // never the member's basket the approval was asked for.
-      if (
-        !workingBasketId &&
-        (await this.neighbours.cartPlacementApply.awaitsApproval({
-          cart,
-          organizationId: ctx.organizationId,
-          // The placer's own role, only for the placer's own basket (FR-080).
-          ...(ctx.organizationRoleId && cart.customerAccountId === ctx.customerAccountId
-            ? { organizationRoleId: ctx.organizationRoleId }
-            : {}),
-        }))
-      ) {
-        throw cartApprovalRequired(cart);
-      }
-
-      // Feature 155 (FR-008, FR-036, FR-037; research R19; threats F2, F3) —
-      // the basket's order minimums, judged here, inside the transaction and
-      // **before the first side effect**: before the value gate, the business
-      // id, any stock reservation and the credit reservation. Every caller of
-      // this method — checkout, one-click, admin create, API intake and a
-      // direct `OrderPlacementPort` call — passes through it, so no path can
-      // place a basket another path let below a minimum.
-      //
-      // One read of the basket's products (and their packaging units), reused
-      // below for the totals and the line snapshots; then the quote source,
-      // vouched under its lock (lock order: see `#vouchedQuoteRequestSource`),
-      // whose answer is both the exemption decision here and the stamp below;
-      // then the evaluation. A line whose product record is gone refuses the
-      // placement (FR-037, fail-closed). Nothing has been written, so the
-      // rollback releases the lock and leaves the basket as it was.
-      //
-      // Issue #1308 — at the request's scope language when the caller hands it
-      // over (one-click: the language its basket add judged the line in), so a
-      // line admitted there is not refused here for being off in the channel's
-      // default; otherwise at the one the message language names, as before.
-      // Issue #1320 — admin create asks for the channel's default (N2), the
-      // language its basket add judged the lines in.
-      const orderLanguage = resolveScopeLanguage(
-        {
-          id: orderChannel.id,
-          languages: orderChannel.languages,
-          defaultLanguage: orderChannel.defaultLanguage,
-        },
-        options?.languageTag ?? (options?.atChannelDefaultLanguage ? undefined : options?.language),
-      );
-      const catalogue = await readBasketCatalogue(this.neighbours.catalogProductRead, items, (products) =>
-        availableOnly(this.neighbours.catalogProductAvailability, products, {
-          channelId: orderChannel.id,
-          languageCode: orderLanguage,
-          organizationId: ctx.organizationId,
-        }),
-      );
-      const productById = new Map(catalogue.products.map((p) => [p.id, p]));
-      // Feature 174 (FR-030, FR-032) — the names the order's lines snapshot, at the order's
-      // (channel, language): C×L → C → Global. Read once, never re-resolved afterwards.
-      const namesAtOrder = await this.#namesAt(
-        catalogue.products.map((p) => p.id),
-        orderChannel.id,
-        orderLanguage,
-      );
-      const quoteSource = await this.#vouchedQuoteRequestSource(
-        tx,
-        ctx.organizationId,
-        cart.sourceQuoteRequestId,
-        items,
-      );
-      // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
-      // whose validity has ended cannot be ordered; a new quote must be issued.
-      // Before the minimums, because it is the buyer's real obstacle: a lapsed
-      // quote also costs its lines their exemption, and "below the minimum"
-      // would send them to fix a quantity rather than ask for a new quote.
-      // Still before the first side effect, so the basket survives as it was.
-      const quoteCommitment = await this.#quoteCommitmentRefusal(
-        ctx.organizationId,
-        cart,
-        items,
-        quoteSource.quoteRequest,
-      );
-      if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
-      assertBasketMeetsMinimums(
-        evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
-        (productId) => this.#productName(productById, productId, namesAtOrder),
-      );
-
-      // A cart line is ordered at its stored unit price — copied onto the order
-      // line below, and the figure every total here is computed from. So the
-      // stored price has to be the price the line may be ordered at **now**: the
-      // price list's bracket for its current quantity, for this Organization, or
-      // the agreed price of an accepted quote at the agreed quantity. `carts`
-      // gives that answer, on this transaction, from the chain it stores prices
-      // from; a line it does not confirm refuses the placement before anything
-      // is reserved or written. The buyer is not charged a price they were not
-      // shown: the basket is brought up to date after the rollback and they
-      // review it before placing again.
-      const priceDrift = await this.neighbours.cartPlacementApply.findPriceDrift(tx, {
-        cartId: cart.id,
-        organizationId: ctx.organizationId,
-      });
-      if (priceDrift.length > 0) {
-        // A working basket is removed below rather than brought up to date:
-        // nobody goes back to review it.
-        if (!workingBasketId) repriceCartId = cart.id;
-        throw new HttpError(
-          409,
-          ERROR_CODES.CART_PRICE_CHANGED,
-          'The prices in the cart have changed; review the cart and place the order again.',
-          {
-            lines: priceDrift.map((line) => ({
-              productId: line.productId,
-              variantId: line.variantId,
-              quantity: line.quantity,
-              previousUnitPrice: line.storedUnitPrice,
-              currentUnitPrice: line.currentUnitPrice,
-              currency: line.currentCurrency ?? line.storedCurrency,
-            })),
-          },
-        );
-      }
-
-      // Feature 038 (FR-035) — minimum order value gate (Checkout + admin
-      // create both reach here). 0 ⇒ no minimum; resolver failures ⇒ no gate.
-      if (this.resolveMinOrderValue) {
-        const min = await this.resolveMinOrderValue(req.salesChannelId ?? null).catch(() => 0);
-        if (min > 0) {
-          const cartSubtotal = moneySum(items.map((it) => lineAmountHalfUp(it.unitPrice, it.quantity)));
-          if (compareDecimals(cartSubtotal, min) < 0) {
-            // Issue #86 — its own code, not `VALIDATION_FAILED` with the token
-            // `order_below_minimum` in `details.code`: the envelope never
-            // replaces that code's message, so the buyer read this sentence
-            // in English. Two-decimal strings rather than numbers, as for
-            // `LIMIT_INSUFFICIENT`: the envelope substitutes a placeholder with
-            // `String(value)`, so `99.5` is what the buyer would read. The
-            // currency is the basket's, which is what the subtotal is in.
-            const minimum = roundHalfUp(min);
-            throw new HttpError(
-              422,
-              ERROR_CODES.ORDER_BELOW_MINIMUM_VALUE,
-              `Order total ${cartSubtotal} is below the minimum ${minimum} for this sales channel.`,
-              { minimum, subtotal: cartSubtotal, currency: items[0]!.currency },
-            );
-          }
-        }
-      }
-
-      // `specs/182-related-payers/` — a named payer is vouched for inside this
-      // transaction (FR-068: nothing is reserved or written before), and its billing
-      // address comes from the payer, through the policy port (FR-063).
-      const payer = req.payerOrganizationId
-        ? await this.#vouchPayer(ctx, req.payerOrganizationId, req.billingAddressId, orderChannel.id, cart, tx)
-        : null;
-      assertCartContextNamed(cart, req.payerOrganizationId);
-      const [delivery, ownBilling] = await Promise.all([
-        this.neighbours.addressRead.findById(ctx.organizationId, req.deliveryAddressId, {
-          liveOnly: true,
-        }),
-        payer
-          ? Promise.resolve(null)
-          : this.neighbours.addressRead.findById(ctx.organizationId, req.billingAddressId, {
-              liveOnly: true,
-            }),
-      ]);
-      const billing = payer ? payer.billing : ownBilling;
-      if (!delivery || !billing) {
-        throw new HttpError(403, ERROR_CODES.ADDRESS_NOT_OWNED, 'Address does not belong to the caller organization.');
-      }
-
-      // The Organization's method allow-lists. The storefront catalogues list
-      // only the allowed methods; this is the refusal behind that listing, for
-      // every surface that places through here, against the Organization in
-      // `ctx` — the one the caller resolved, never one a request named. Before
-      // anything is written: the basket has only been read so far. No caller
-      // is exempt — an administrator placing on a customer's behalf included.
-      // With a payer, the payment method is the payer's to allow (FR-066).
-      if (payer) {
-        await this.#assertMethodsAllowedForPayer(ctx, payer, req);
-      } else {
-        await this.assertMethodsAllowedForOrganization({
-          organizationId: ctx.organizationId,
-          deliveryMethodId: req.deliveryMethodId,
-          paymentMethodId: req.paymentMethodId,
-        });
-      }
-
-      const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
-      if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
-      const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
-      if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
-      // Feature 034 (US4/FR-015) — re-validate the selected method's adapter at
-      // submit using the surface-appropriate validator. Admin (impersonated)
-      // submissions use validateUseOnAdmin; customer submissions use
-      // validateUseOnStorefront. A stale/ineligible selection is rejected.
-      await this.assertPaymentMethodUsable(ctx, paymentMethod, req.salesChannelId ?? null);
-      // Feature 035 (FR-014/FR-015) — same re-validation for the shipping method.
-      await this.assertShippingMethodUsable(ctx, deliveryMethod, req.salesChannelId ?? null);
-
-
-      // Both chosen methods must be offered in the channel this order records.
-      // The storefront catalogues list only such methods; this is the refusal
-      // behind the listing, for a client that sends an id the catalogue never
-      // showed it. Before any stock is reserved — see `method-channel-gate.ts`.
-      await assertMethodsOfferedInChannel(this.neighbours, {
-        salesChannelId: orderChannel.id,
-        deliveryMethodId: deliveryMethod.id,
-        paymentMethodId: paymentMethod.id,
-      });
-
-      // Reserve stock — feature 010 / US7 strategy-driven multi-warehouse
-      // allocation (T079). Replaces the foundation 001 single-bucket
-      // reserve.
-      //
-      // Pipeline per line:
-      //   1. Resolve the effective fulfilment strategy through
-      //      `inventoryFulfilmentPlanningPort`: product override
-      //      (`product.fulfilmentStrategy`) wins over the organization's,
-      //      which wins over the channel setting and the platform default.
-      //   2. Snapshot `available = onHand - reserved` for every
-      //      candidate warehouse for the channel under PESSIMISTIC_WRITE
-      //      so concurrent placers can't double-allocate.
-      //   3. Ask the same port for the allocation plan.
-      //   4. If `ok=false`, raise 409 STOCK_UNAVAILABLE unless the
-      //      product allows backorder.
-      //   5. Increment `reserved` per allocation and stash the plan;
-      //      `stock_allocations` rows are written after order items
-      //      are persisted (stock_allocations_order_item_fk).
-      //
-      // **Presence is decided here, once, and the block is skipped whole**
-      // (D-94.4, issue #188). `inventory` is declared `degrades-without` with
-      // `whenAbsent: 'orders are placed without reserving stock'`, and this is
-      // the check that declaration obliges. Until it existed, `inventory`
-      // appeared nowhere in this module's manifest while every placement
-      // locked `stock_levels`, incremented `reserved` and inserted
-      // `stock_allocations` rows — so an operator who switched the module off
-      // lost the stock screens and the storefront figure and kept every write
-      // underneath them. Asked at the placement rather than at composition,
-      // because an operator may flip the module between two orders.
-      const inventory = this.neighbours.inventory();
-
-      // One entry per item index, lining up with the OrderItems array created
-      // below. `null` means the item is unmanaged and skips the
-      // `stock_allocations` write entirely; a **short** array — which is what
-      // an absent `inventory` leaves — means no line reserves anything, and
-      // the write loop below reads `undefined` for every index and skips.
-      const allocationPlan: Array<
-        | null
-        | Array<{ warehouseId: string; quantity: number; isBackorder: boolean }>
-      > = [];
-
-      if (inventory !== null) {
-        const channelForStock = orderChannel;
-
-        // Sales-channel + platform-default layer of the fulfilment-strategy
-        // precedence chain, resolved once (org + product layers are applied
-        // per-line below). Resolver failures degrade to the manifest default.
-        const channelStrategyId = channelForStock.id;
-        const channelDefault = {
-          strategy: this.resolveChannelFulfilmentStrategy
-            ? await this.resolveChannelFulfilmentStrategy(channelStrategyId).catch(
-                () => 'default_first' as FulfilmentStrategy,
-              )
-            : ('default_first' as FulfilmentStrategy),
-          warehouseOrder: this.resolveChannelFulfilmentWarehouseOrder
-            ? await this.resolveChannelFulfilmentWarehouseOrder(channelStrategyId).catch(() => [])
-            : [],
-        };
-
-        // Global backorder gate (inventory.allow_negative_stock). When off, a
-        // product's per-product backorder flag is ignored below. Resolver
-        // failures degrade to off (safest: never silently oversell).
-        const allowNegativeStock = this.resolveChannelAllowNegativeStock
-          ? await this.resolveChannelAllowNegativeStock(channelStrategyId).catch(() => false)
-          : false;
-
-        // Candidate warehouses for the channel, from their owner (D-94.4).
-        // This was a knex join over `warehouse_channel_assignments` and
-        // `warehouses` written here, plus a default-warehouse fallback spelled
-        // out of a UUID constant imported from `inventory`'s entity file. Both
-        // are inside `listChannelWarehouses` now, where the tables live.
+    // The Command's transaction **is** the placement's: `write` runs on the
+    // bus's transactional `em`, the `order.place` `beforeCommit` hooks run
+    // after it — so they see the usage rows, and a refusal removes them too —
+    // and the refusal path below cleans up after a hook's refusal as after any
+    // other.
+    const placeCommand = withCallerOptions(makeOrderPlaceCommand({
+      origin,
+      orderId,
+      write: async (tx) => {
+        const org = await this.neighbours.organizationDetails.findById(ctx.organizationId);
+        if (!org) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+        // **The service-seam guard. Not dead code — do not delete it.**
         //
-        // Note which port method this is **not**: `candidatesFor` answers the
-        // richer question, and answers it through `inventory`'s own
-        // `EntityManager` — so it neither takes nor holds the
-        // `PESSIMISTIC_WRITE` below, which is the whole reason the reservation
-        // stays here (test/contract/orders/place-stock-race.test.ts).
-        const candidateWarehouses = await inventory.stockRead.listChannelWarehouses(
-          channelForStock.id,
-        );
-
-        // Load product flags + strategy overrides.
-        const orderProductIds = Array.from(new Set(items.map((i) => i.productId)));
-        const orderProducts = orderProductIds.length
-          ? await this.neighbours.catalogProductRead.findByIds(orderProductIds)
-          : [];
-        const productFlagsById = new Map(
-          orderProducts.map((p) => [
-            p.id,
-            {
-              manageStock: p.manageStock ?? true,
-              backorderEnabled: p.backorderEnabled ?? false,
-              fulfilmentStrategy: p.fulfilmentStrategy ?? null,
-              fulfilmentStrategyWarehouseOrder: p.fulfilmentStrategyWarehouseOrder ?? null,
-              sku: p.sku,
-              // Feature 174 (FR-030) — a stock refusal names the product as the order does.
-              name: namesAtOrder.get(p.id) || p.name,
-            },
-          ]),
-        );
-
-        for (const item of items) {
-          const flags = productFlagsById.get(item.productId);
-          if (flags && !flags.manageStock) {
-            // FR-022 — unmanaged stock: never reserve, never reject.
-            allocationPlan.push(null);
-            continue;
-          }
-
-          // Snapshot per-candidate availability under a write lock, taken by
-          // the module that owns `stock_levels` and on **this** transaction's
-          // `EntityManager`, so it is held until the order commits (feature
-          // 080, T048; D-169). What comes back is a record per warehouse — no
-          // managed row crosses the seam, which is what stops this module
-          // moving a column of somebody else's aggregate on a transaction it
-          // happens to hold (D-77's first narrowing).
-          const snapshot = await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
-            productId: item.productId,
-            variantId: item.variantId ?? null,
-            warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
-          });
-          const availableByWarehouseId = new Map(
-            snapshot.map((row) => [row.warehouseId, row.available]),
+        // `POST /api/v1/orders` and the external intake route both refuse a
+        // suspended Organization before reaching this method, with
+        // `FORBIDDEN` + `organization_cannot_transact` (the code the 062
+        // contract and the published integration docs specify). This check is
+        // for the callers that reach `placeOrder` *without* passing a route
+        // gate, and there are three:
+        //
+        //   - `quick_order/services/one-click-service.ts` — a live,
+        //     storefront-reachable placement endpoint with no transact guard of
+        //     its own, so this is the only thing standing between a suspended
+        //     Organization and a one-click order;
+        //   - `orders/services/order-api-intake-service.ts`;
+        //   - `orders/services/order-creation-admin-service.ts`.
+        //
+        // It keeps `ORGANIZATION_SUSPENDED` deliberately: at this seam the
+        // refusal is a statement about the Organization's status, not about the
+        // caller's permission — which is also the right reading for an
+        // admin-created order, where "forbidden" would be actively misleading.
+        //
+        // Feature 072 (T141) is what made this worth writing down: until then
+        // the test harness never wired the route gate, so the suite reached this
+        // branch on the ordinary checkout path and it looked like the main
+        // implementation rather than the fallback. It then had no coverage at
+        // all, which is issue #64; the branch is exercised by
+        // `test/contract/quick_order/one-click-place.test.ts`, through the one
+        // caller that can reach it from the storefront.
+        if (org.status !== 'active') {
+          throw new HttpError(
+            423,
+            ERROR_CODES.ORGANIZATION_SUSPENDED,
+            'Organization is not active; orders cannot be placed.',
           );
-          const candidates = candidateWarehouses.map((row) => ({
-            warehouseId: row.warehouseId,
-            warehouseCode: row.warehouseCode,
-            isDefault: row.isDefault,
-            available: availableByWarehouseId.get(row.warehouseId) ?? 0,
-          }));
-
-          // Precedence: Product → Organization → Sales Channel → platform default.
-          const { strategy, warehouseOrder } = inventory.planning.resolveEffectiveStrategy(
-            {
-              strategy: flags?.fulfilmentStrategy ?? null,
-              warehouseOrder: flags?.fulfilmentStrategyWarehouseOrder ?? null,
-            },
-            {
-              strategy: org.fulfilmentStrategy ?? null,
-              warehouseOrder: org.fulfilmentStrategyWarehouseOrder ?? null,
-            },
-            channelDefault,
-          );
-
-          const outcome = inventory.planning.planAllocations({
-            quantity: item.quantity,
-            candidateWarehouses: candidates.map((c) => ({
-              warehouseId: c.warehouseId,
-              warehouseCode: c.warehouseCode,
-              available: c.available,
-              isDefault: c.isDefault,
-            })),
-            strategy,
-            warehouseOrder,
-            backorderEnabled: allowNegativeStock && (flags?.backorderEnabled ?? false),
-          });
-
-          if (!outcome.ok) {
-            throw new HttpError(
-              409,
-              ERROR_CODES.STOCK_UNAVAILABLE,
-              `Insufficient stock for product ${item.productId}.`,
-              // Issue #86 — which line to change, in the terms the buyer
-              // ordered it in: the product as the order line would have
-              // snapshotted it, and the quantity asked for. `productId` is the
-              // message's own figure, kept for a client.
-              //
-              // **How many are left is deliberately not here.** The storefront
-              // shows an exact figure only in the `exact` stock display mode
-              // (`exactOnHand` is `null` in `band` and `available_or_not`), and
-              // a refusal naming the available quantity would hand every buyer
-              // the number those modes withhold — one order of 100000 pieces
-              // would read a competitor's stock level out of any shop.
-              {
-                productId: item.productId,
-                sku: flags?.sku ?? '',
-                productName: flags?.name || flags?.sku || item.productId,
-                requestedQuantity: item.quantity,
-              },
-            );
-          }
-
-          // Apply the plan, on the same transaction that took the lock: the
-          // `reserved` increment, and a fresh row where the line had none in a
-          // warehouse it is being allocated to. Both statements are written by
-          // the module that owns `stock_levels` (feature 080, T048) — this one
-          // used to reach for `StockLevel` and do them itself.
-          const allocationsForLine = outcome.allocations
-            .filter((allocation) =>
-              candidates.some((c) => c.warehouseId === allocation.warehouseId),
-            )
-            .map((allocation) => ({
-              warehouseId: allocation.warehouseId,
-              quantity: allocation.quantity,
-              isBackorder: allocation.isBackorder,
-            }));
-          await inventory.reservationApply.reserveForPlacement(tx, {
-            productId: item.productId,
-            variantId: item.variantId ?? null,
-            allocations: allocationsForLine,
-          });
-          allocationPlan.push(allocationsForLine);
         }
-      }
 
-      // Resolved once and used twice: the promotion engine's audience filter
-      // inside the totals below, and the redemption row `finalizeUsage` writes.
-      // FR-112 — on the payer's terms, the payer and its group (`specs/182-related-payers/`).
-      const promotionBuyer = await this.#promotionBuyer(ctx, org, payer);
-      const customerGroupId = promotionBuyer.customerGroupId;
+        // Resolve the order's sales channel once. Prefer the channel carried on
+        // the request (Checkout / admin create); otherwise the platform's
+        // **system-default** channel. Used for the basket the order is placed
+        // from, candidate warehouses, the channel-level fulfilment setting, and
+        // the stamped order channel below, so all four agree. Resolved before the
+        // basket is read, because the basket is the one of this channel
+        // (`specs/154-sales-channel-access/`).
+        //
+        // Issue #85 — the fallback used to be `findOne(SalesChannel, { status:
+        // 'active' })`: an arbitrary active row, ordered by nothing, read from
+        // the legacy `status` column rather than from the flag that actually
+        // names the default. Which channel an order recorded therefore depended
+        // on Postgres' row order, and moving the flag changed nothing. The flag
+        // is the platform's one answer to "which channel, when nobody said"
+        // (D-47), and since D-51 an operator can move it, so the lookup has to
+        // follow it. Read inside the transaction rather than through the
+        // resolver's cache so the three uses below see one consistent snapshot.
+        //
+        // The fallback is not an existence check on a named id. Admin create
+        // refuses an unknown channel upstream (`order-creation-admin-service.ts`);
+        // the storefront route and one-click pass the request's resolved channel,
+        // and the API-key intake the key's bound one. So it is reached by a
+        // caller that names no channel, or by one that resolves its channel
+        // itself.
+        const orderChannel =
+          (req.salesChannelId
+            ? await tx.findOne(SalesChannel, { id: req.salesChannelId })
+            : null) ?? (await tx.findOne(SalesChannel, { systemDefault: true }));
+        // An order records the channel it was placed through; there is no honest
+        // value for "none" in a `not null` column other code joins on. D-47's
+        // invariant says this cannot happen after boot — so say so, rather than
+        // persisting the `randomUUID()` that used to stand here (issue #85).
+        if (orderChannel === null) throw new NoSystemDefaultChannel();
 
-      // All monetary math (subtotal, per-product VAT, delivery, surcharge,
-      // promotion discount) runs through one shared computation so the storefront
-      // preview endpoint and order placement can never drift.
-      const {
-        money,
-        paymentSurcharge,
-        currency,
-        total,
-        appliedPromotionCode,
-        appliedPromotions,
-      } = await this.computeMonetaryTotals({
-        items,
-        productById,
-        // FR-064 — with a payer, its VAT status and its billing address's country.
-        vatStatus: (payer?.organization ?? org).vatStatus ?? 'vat_payer',
-        taxCountry: billing.country ?? delivery.country ?? null,
-        deliveryCost: deliveryMethod.cost,
-        paymentSurcharge: paymentMethod.additionalPrice ?? '0',
-        currency: deliveryMethod.currency,
-        appliedPromotionCode: cart.appliedPromotionCode ?? null,
-        salesChannelId: cart.salesChannelId ?? null,
-        organizationId: promotionBuyer.organizationId,
-        customerGroupId,
-      });
+        // The basket, read on **this** transaction through the port `carts`
+        // publishes for placement (feature 080, T048). It is the same
+        // `EntityManager` the completion below writes on, which is the whole
+        // content of the seam: a read on a second one would put a commit boundary
+        // between the totals this method quotes and the basket it clears.
+        //
+        // The basket is the customer's basket **of this order's channel**: a
+        // customer holds one per channel, created and priced on the channel it is
+        // used on (`specs/154-sales-channel-access/`, contracts/basket-attribution.md
+        // §4).
+        //
+        // Issue #169 — or the working basket the caller wrote this order's lines
+        // into, when it names one: the customer's active basket is then not read,
+        // and so not completed either.
+        const basketCtx = {
+          customerAccountId: ctx.customerAccountId,
+          // `null` for the reason `previewTotal` states above: the query this
+          // replaces filtered on the customer account and the status alone.
+          organizationId: null,
+          salesChannelId: orderChannel.id,
+        };
+        const basket = workingBasketId
+          ? await this.neighbours.cartPlacementApply.readWorkingForPlacement(tx, { ...basketCtx, cartId: workingBasketId })
+          : await this.neighbours.cartPlacementApply.readActiveForPlacement(tx, basketCtx);
+        const cart = basket?.cart ?? null;
+        const items = basket?.items ?? [];
+        if (!cart || items.length === 0) {
+          throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
+        }
+        // Defence in depth: by construction the read above answers this channel's
+        // basket, so this refuses only a basket handed over from elsewhere. Its
+        // assortment, its line prices and its promotions were all answered for
+        // the channel it records; placed on another one it would carry them as
+        // they are. Refused rather than repriced — a silent price change at
+        // placement is what the price check below refuses as well — inside the
+        // transaction and before anything is reserved or written, so the basket
+        // survives.
+        if (cart.salesChannelId !== orderChannel.id) {
+          throw new HttpError(
+            422,
+            ERROR_CODES.ORDER_SALES_CHANNEL_MISMATCH,
+            'The basket belongs to a different sales channel than this order.',
+            { cartSalesChannelId: cart.salesChannelId, requestSalesChannelId: orderChannel.id },
+          );
+        }
 
-      // Sales channel — resolved once above (request channel preferred, the
-      // system default otherwise) so the stamped channel matches the one used
-      // for stock candidates and the channel-level fulfilment setting.
-      const channel = orderChannel;
+        // Issue #648 — a basket its Organization's cart-approval policy applies to
+        // is ordered only once approved. `carts` judges it (the policy, the
+        // self-approval exemption of the Organization administrator, the basket's
+        // approval state); a refusal lands here, before anything is reserved or
+        // written, so the basket survives as it was. A working basket is exempt:
+        // its lines are an administrator's, an API client's or a one-click buy's,
+        // never the member's basket the approval was asked for.
+        if (
+          !workingBasketId &&
+          (await this.neighbours.cartPlacementApply.awaitsApproval({
+            cart,
+            organizationId: ctx.organizationId,
+            // The placer's own role, only for the placer's own basket (FR-080).
+            ...(ctx.organizationRoleId && cart.customerAccountId === ctx.customerAccountId
+              ? { organizationRoleId: ctx.organizationRoleId }
+              : {}),
+          }))
+        ) {
+          throw cartApprovalRequired(cart);
+        }
 
-      // Feature 036 — customer-facing business Order ID, generated from the
-      // monotonic sequence + the channel-scoped prefix/suffix settings. Falls
-      // back to the entity's placeholder default when the generator is not
-      // wired (legacy compositions / unit tests). Always a real channel id
-      // now: an order placed without an explicit channel gets the default
-      // channel's configured numbering rather than the platform-wide one.
-      const businessId = this.businessId
-        ? await this.businessId.generate(tx, channel.id)
-        : undefined;
-
-      // Vouched once, at the top of the transaction under the request's lock.
-      const { sourceQuoteRequestId } = quoteSource;
-
-      // Feature 162 (US1; research R-7) — the vouched request's custom-field
-      // values its definitions carry to Orders, read now, under the same lock.
-      // Only empty fields are filled (a new Order has none) and nothing here can
-      // refuse the placement: a value that cannot be carried is skipped and
-      // named in a system note below. The carried bag is not run through
-      // `validateAndMerge` — an unrelated required field must not fail checkout.
-      const carry =
-        sourceQuoteRequestId !== null && quoteSource.quoteRequest !== null
-          ? await this.neighbours.customFieldCarry().plan({
-              sourceType: 'quote_request',
-              targetType: 'order',
-              sourceValues: quoteSource.quoteRequest.customFieldValues,
-              targetValues: {},
-            })
-          : null;
-
-      const order = tx.create(Order, {
-        organizationId: ctx.organizationId,
-        placedByCustomerAccountId: ctx.customerAccountId,
-        salesChannelId: channel.id,
-        // In the row the transaction commits, so every subscriber of
-        // `order.created.v1` that re-reads the Order after the commit — the
-        // quote desk's completion and CRM's linking both do — sees it at the
-        // moment it first sees the Order at all.
-        ...(sourceQuoteRequestId ? { sourceQuoteRequestId } : {}),
-        ...(businessId ? { businessId } : {}),
-        deliveryAddress: {
-          recipientName: delivery.recipientName,
-          street: delivery.street,
-          city: delivery.city,
-          postalCode: delivery.postalCode,
-          country: delivery.country,
-          phone: delivery.phone ?? null,
-        },
-        billingAddress: {
-          recipientName: billing.recipientName,
-          street: billing.street,
-          city: billing.city,
-          postalCode: billing.postalCode,
-          country: billing.country,
-          phone: billing.phone ?? null,
-          // Default the billing company + tax-id from the Organization; the
-          // buyer may override either at checkout for this order only. A
-          // personal Organization contributes no default (issue #759).
-          ...billingCompanyData(
-            org,
-            req,
-            payer ? { name: payer.usable.payerName, taxId: payer.usable.payerTaxId } : null,
-          ),
-        },
-        // `specs/182-related-payers/` (FR-067) — the payer, as order data.
-        ...(payer
-          ? {
-              payerOrganizationId: payer.usable.payerOrganizationId,
-              payerLinkId: payer.usable.linkId,
-              payerTerms: payer.usable.commercialTerms,
-              payerSnapshot: {
-                organizationId: payer.usable.payerOrganizationId,
-                name: payer.usable.payerName,
-                taxId: payer.usable.payerTaxId,
-                vatStatus: payer.organization.vatStatus,
-                billingAddress: {
-                  recipientName: billing.recipientName,
-                  street: billing.street,
-                  city: billing.city,
-                  postalCode: billing.postalCode,
-                  country: billing.country,
-                  phone: billing.phone ?? null,
-                },
-              },
-            }
-          : {}),
-        ...(req.deliveryPoint
-          ? {
-              deliveryPointSnapshot: {
-                provider: req.deliveryPoint.provider,
-                pointId: req.deliveryPoint.pointId,
-                ...(req.deliveryPoint.label ? { label: req.deliveryPoint.label } : {}),
-                ...(req.deliveryPoint.address ? { address: req.deliveryPoint.address } : {}),
-              },
-            }
-          : {}),
-        deliveryMethodId: deliveryMethod.id,
-        deliveryMethodSnapshot: {
-          code: deliveryMethod.code,
-          name: this.anyValue(deliveryMethod.name),
-          cost: Number(deliveryMethod.cost),
-        },
-        paymentMethodId: paymentMethod.id,
-        paymentMethodSnapshot: {
-          code: paymentMethod.code,
-          name: this.anyValue(paymentMethod.name),
-          kind: paymentMethod.kind,
-          adapter: paymentMethod.adapter,
-          additionalPrice: paymentSurcharge,
-        },
-        // Feature 034 — the method's statusOnPending drives the initial order
-        // status (validated against the OrderStatusRegistry when wired; falls
-        // back to the entity default 'new' otherwise).
-        ...(this.resolvePendingStatus(paymentMethod.statusOnPending)
-          ? { status: this.resolvePendingStatus(paymentMethod.statusOnPending)! }
-          : {}),
-        subtotal: money.subtotal,
-        taxTotal: money.taxTotal,
-        deliveryTotal: money.deliveryTotal,
-        // Feature 036 (US3) — coupon discount recomputed above.
-        discountTotal: money.discountTotal,
-        ...(appliedPromotionCode ? { promotionCode: appliedPromotionCode } : {}),
-        total: money.total,
-        currency,
-        ...(req.customerNote ? { customerNote: req.customerNote } : {}),
-        ...(req.shippingAdapterData
-          ? { shippingAdapterData: req.shippingAdapterData }
-          : {}),
-        ...(ctx.impersonatorAdminUserId
-          ? { placedOnBehalfByAdminUserId: ctx.impersonatorAdminUserId }
-          : {}),
-        placedAt: new Date(),
-        // Issue #277 — this order owes exactly one GA4 `purchase` conversion,
-        // from the moment it exists. Set inside the placement transaction
-        // rather than from a listener afterwards, so a placement that rolls
-        // back leaves no order owing a conversion nobody can report, and so
-        // the flag cannot be lost to a failure between the commit and a
-        // second write. The column's `false` default is the opposite answer
-        // on purpose, and only for rows that predate it — see the migration.
-        purchaseConversionOwed: true,
-        // Issue #417 — placed under the per-rate VAT method.
-        vatMethod: 'per_rate',
-        ...(carry && carry.carried.length > 0 ? { customFieldValues: { ...carry.values } } : {}),
-        ...(options?.customFieldValues
-          ? { customFieldValues: { ...(carry?.values ?? {}), ...options.customFieldValues } }
-          : {}),
-      });
-      await tx.persist(order).flush();
-
-      // Feature 162 (FR-010a) — what could not be carried, as one internal,
-      // author-less, non-notifying note in this transaction.
-      if (carry && carry.skipped.length > 0 && quoteSource.quoteRequest) {
-        buildCarrySkipNote(tx, {
-          orderId: order.id,
-          source: {
-            entityType: 'quote_request',
-            recordId: quoteSource.quoteRequest.id,
-            reference: quoteSource.quoteRequest.businessId,
+        // Feature 155 (FR-008, FR-036, FR-037; research R19; threats F2, F3) —
+        // the basket's order minimums, judged here, inside the transaction and
+        // **before the first side effect**: before the value gate, the business
+        // id, any stock reservation and the credit reservation. Every caller of
+        // this method — checkout, one-click, admin create, API intake and a
+        // direct `OrderPlacementPort` call — passes through it, so no path can
+        // place a basket another path let below a minimum.
+        //
+        // One read of the basket's products (and their packaging units), reused
+        // below for the totals and the line snapshots; then the quote source,
+        // vouched under its lock (lock order: see `#vouchedQuoteRequestSource`),
+        // whose answer is both the exemption decision here and the stamp below;
+        // then the evaluation. A line whose product record is gone refuses the
+        // placement (FR-037, fail-closed). Nothing has been written, so the
+        // rollback releases the lock and leaves the basket as it was.
+        //
+        // Issue #1308 — at the request's scope language when the caller hands it
+        // over (one-click: the language its basket add judged the line in), so a
+        // line admitted there is not refused here for being off in the channel's
+        // default; otherwise at the one the message language names, as before.
+        // Issue #1320 — admin create asks for the channel's default (N2), the
+        // language its basket add judged the lines in.
+        const orderLanguage = resolveScopeLanguage(
+          {
+            id: orderChannel.id,
+            languages: orderChannel.languages,
+            defaultLanguage: orderChannel.defaultLanguage,
           },
-          skipped: carry.skipped,
-        });
-        await tx.flush();
-      }
-
-      // Feature 045 (US2) — stamp the per-promotion discount breakdown.
-      for (const ap of appliedPromotions) {
-        tx.persist(
-          tx.create(OrderAppliedPromotion, {
-            orderId: order.id,
-            promotionId: ap.promotionId,
-            couponId: ap.couponId ?? null,
-            amount: roundHalfUp(ap.amount),
-            currency,
+          options?.languageTag ?? (options?.atChannelDefaultLanguage ? undefined : options?.language),
+        );
+        const catalogue = await readBasketCatalogue(this.neighbours.catalogProductRead, items, (products) =>
+          availableOnly(this.neighbours.catalogProductAvailability, products, {
+            channelId: orderChannel.id,
+            languageCode: orderLanguage,
+            organizationId: ctx.organizationId,
           }),
         );
-      }
-      if (appliedPromotions.length > 0) await tx.flush();
+        const productById = new Map(catalogue.products.map((p) => [p.id, p]));
+        // Feature 174 (FR-030, FR-032) — the names the order's lines snapshot, at the order's
+        // (channel, language): C×L → C → Global. Read once, never re-resolved afterwards.
+        const namesAtOrder = await this.#namesAt(
+          catalogue.products.map((p) => p.id),
+          orderChannel.id,
+          orderLanguage,
+        );
+        const quoteSource = await this.#vouchedQuoteRequestSource(
+          tx,
+          ctx.organizationId,
+          cart.sourceQuoteRequestId,
+          items,
+        );
+        // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
+        // whose validity has ended cannot be ordered; a new quote must be issued.
+        // Before the minimums, because it is the buyer's real obstacle: a lapsed
+        // quote also costs its lines their exemption, and "below the minimum"
+        // would send them to fix a quantity rather than ask for a new quote.
+        // Still before the first side effect, so the basket survives as it was.
+        const quoteCommitment = await this.#quoteCommitmentRefusal(
+          ctx.organizationId,
+          cart,
+          items,
+          quoteSource.quoteRequest,
+        );
+        if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
+        assertBasketMeetsMinimums(
+          evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
+          (productId) => this.#productName(productById, productId, namesAtOrder),
+        );
 
-      // Feature 045 (US5) — atomically finalize usage inside this tx; a cap hit
-      // throws 409 and rolls the whole placement back (race-safe, SC-005).
-      if (this.promotionUsageFinalizer && appliedPromotions.length > 0) {
-        await this.promotionUsageFinalizer.finalizeUsage(tx, {
-          orderId: order.id,
-          currency,
-          ctx: {
-            organizationId: promotionBuyer.organizationId,
-            customerAccountId: ctx.customerAccountId,
-            customerGroupId,
-            salesChannelId: channel.id,
-          },
-          applied: appliedPromotions.map((ap) => ({
-            promotionId: ap.promotionId,
-            couponId: ap.couponId ?? null,
-            amount: ap.amount,
-          })),
+        // A cart line is ordered at its stored unit price — copied onto the order
+        // line below, and the figure every total here is computed from. So the
+        // stored price has to be the price the line may be ordered at **now**: the
+        // price list's bracket for its current quantity, for this Organization, or
+        // the agreed price of an accepted quote at the agreed quantity. `carts`
+        // gives that answer, on this transaction, from the chain it stores prices
+        // from; a line it does not confirm refuses the placement before anything
+        // is reserved or written. The buyer is not charged a price they were not
+        // shown: the basket is brought up to date after the rollback and they
+        // review it before placing again.
+        const priceDrift = await this.neighbours.cartPlacementApply.findPriceDrift(tx, {
+          cartId: cart.id,
+          organizationId: ctx.organizationId,
         });
-      }
-
-      // Feature 159 (contracts/orders-api.md §2; I-O1 … I-O3) — the layout of
-      // the order's lines, decided once: an administrator's grouping, else the
-      // grouping of the quote this order is vouched to be (from the lines the
-      // judgement above already read — the port is not asked again), else the
-      // basket's own order. The groups are written first and flushed: a line
-      // references its group by a plain column and the unit of work orders
-      // inserts by relations, which there are none of.
-      const placedLines = items.map((item, index) => ({
-        key: String(index),
-        productId: item.productId,
-        variantId: item.variantId ?? null,
-        unitPrice: item.unitPrice,
-        quantity: item.quantity,
-      }));
-      const lineLayout = options?.lineGrouping
-        ? adminLayout(placedLines, options.lineGrouping)
-        : quoteSource.sourceQuoteRequestId !== null
-          ? carryQuoteGrouping(quoteSource.quoteRequestLines, placedLines)
-          : basketLayout(placedLines);
-      const orderGroupIdBySource = new Map<string, string>();
-      if (lineLayout.groups.length > 0) {
-        for (const group of lineLayout.groups) {
-          const row = tx.create(OrderItemGroup, { orderId: order.id, name: group.name, position: group.position });
-          orderGroupIdBySource.set(group.sourceId, row.id);
+        if (priceDrift.length > 0) {
+          // A working basket is removed below rather than brought up to date:
+          // nobody goes back to review it.
+          if (!workingBasketId) repriceCartId = cart.id;
+          throw new HttpError(
+            409,
+            ERROR_CODES.CART_PRICE_CHANGED,
+            'The prices in the cart have changed; review the cart and place the order again.',
+            {
+              lines: priceDrift.map((line) => ({
+                productId: line.productId,
+                variantId: line.variantId,
+                quantity: line.quantity,
+                previousUnitPrice: line.storedUnitPrice,
+                currentUnitPrice: line.currentUnitPrice,
+                currency: line.currentCurrency ?? line.storedCurrency,
+              })),
+            },
+          );
         }
-        await tx.flush();
-      }
 
-      const orderItems = items.map((item, index) => {
-        const product = productById.get(item.productId);
-        const laidOut = lineLayout.lines.get(String(index));
-        const groupId = laidOut?.groupSourceId ? (orderGroupIdBySource.get(laidOut.groupSourceId) ?? null) : null;
-        // Feature 043 — when the line was ordered as a packaging unit, append
-        // the unit name to the snapshot name so every order-derived document
-        // shows it, and keep a structured snapshot for programmatic use.
-        const baseName = product ? namesAtOrder.get(product.id) || product.name : '';
-        const snapshotName = item.packagingUnitName
-          ? `${baseName} (${item.packagingUnitName})`
-          : baseName;
-        // The line's stored gross: its net plus its share of its rate's VAT under
-        // the one VAT method (issue #417), from the totals computed above, so the
-        // order's line grosses add up to its products' gross.
-        const lineMoney = money.lines[index]!;
-        return tx.create(OrderItem, {
-          orderId: order.id,
-          productId: item.productId,
-          productSnapshot: {
-            sku: product?.sku ?? '',
-            name: snapshotName,
-            primaryAssetUrl: null,
+        // Feature 038 (FR-035) — minimum order value gate (Checkout + admin
+        // create both reach here). 0 ⇒ no minimum; resolver failures ⇒ no gate.
+        if (this.resolveMinOrderValue) {
+          const min = await this.resolveMinOrderValue(req.salesChannelId ?? null).catch(() => 0);
+          if (min > 0) {
+            const cartSubtotal = moneySum(items.map((it) => lineAmountHalfUp(it.unitPrice, it.quantity)));
+            if (compareDecimals(cartSubtotal, min) < 0) {
+              // Issue #86 — its own code, not `VALIDATION_FAILED` with the token
+              // `order_below_minimum` in `details.code`: the envelope never
+              // replaces that code's message, so the buyer read this sentence
+              // in English. Two-decimal strings rather than numbers, as for
+              // `LIMIT_INSUFFICIENT`: the envelope substitutes a placeholder with
+              // `String(value)`, so `99.5` is what the buyer would read. The
+              // currency is the basket's, which is what the subtotal is in.
+              const minimum = roundHalfUp(min);
+              throw new HttpError(
+                422,
+                ERROR_CODES.ORDER_BELOW_MINIMUM_VALUE,
+                `Order total ${cartSubtotal} is below the minimum ${minimum} for this sales channel.`,
+                { minimum, subtotal: cartSubtotal, currency: items[0]!.currency },
+              );
+            }
+          }
+        }
+
+        // `specs/182-related-payers/` — a named payer is vouched for inside this
+        // transaction (FR-068: nothing is reserved or written before), and its billing
+        // address comes from the payer, through the policy port (FR-063).
+        const payer = req.payerOrganizationId
+          ? await this.#vouchPayer(ctx, req.payerOrganizationId, req.billingAddressId, orderChannel.id, cart, tx)
+          : null;
+        assertCartContextNamed(cart, req.payerOrganizationId);
+        const [delivery, ownBilling] = await Promise.all([
+          this.neighbours.addressRead.findById(ctx.organizationId, req.deliveryAddressId, {
+            liveOnly: true,
+          }),
+          payer
+            ? Promise.resolve(null)
+            : this.neighbours.addressRead.findById(ctx.organizationId, req.billingAddressId, {
+                liveOnly: true,
+              }),
+        ]);
+        const billing = payer ? payer.billing : ownBilling;
+        if (!delivery || !billing) {
+          throw new HttpError(403, ERROR_CODES.ADDRESS_NOT_OWNED, 'Address does not belong to the caller organization.');
+        }
+
+        // The Organization's method allow-lists. The storefront catalogues list
+        // only the allowed methods; this is the refusal behind that listing, for
+        // every surface that places through here, against the Organization in
+        // `ctx` — the one the caller resolved, never one a request named. Before
+        // anything is written: the basket has only been read so far. No caller
+        // is exempt — an administrator placing on a customer's behalf included.
+        // With a payer, the payment method is the payer's to allow (FR-066).
+        if (payer) {
+          await this.#assertMethodsAllowedForPayer(ctx, payer, req);
+        } else {
+          await this.assertMethodsAllowedForOrganization({
+            organizationId: ctx.organizationId,
+            deliveryMethodId: req.deliveryMethodId,
+            paymentMethodId: req.paymentMethodId,
+          });
+        }
+
+        const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
+        if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
+        const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
+        if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
+        // Feature 034 (US4/FR-015) — re-validate the selected method's adapter at
+        // submit using the surface-appropriate validator. Admin (impersonated)
+        // submissions use validateUseOnAdmin; customer submissions use
+        // validateUseOnStorefront. A stale/ineligible selection is rejected.
+        await this.assertPaymentMethodUsable(ctx, paymentMethod, req.salesChannelId ?? null);
+        // Feature 035 (FR-014/FR-015) — same re-validation for the shipping method.
+        await this.assertShippingMethodUsable(ctx, deliveryMethod, req.salesChannelId ?? null);
+
+
+        // Both chosen methods must be offered in the channel this order records.
+        // The storefront catalogues list only such methods; this is the refusal
+        // behind the listing, for a client that sends an id the catalogue never
+        // showed it. Before any stock is reserved — see `method-channel-gate.ts`.
+        await assertMethodsOfferedInChannel(this.neighbours, {
+          salesChannelId: orderChannel.id,
+          deliveryMethodId: deliveryMethod.id,
+          paymentMethodId: paymentMethod.id,
+        });
+
+        // Reserve stock — feature 010 / US7 strategy-driven multi-warehouse
+        // allocation (T079). Replaces the foundation 001 single-bucket
+        // reserve.
+        //
+        // Pipeline per line:
+        //   1. Resolve the effective fulfilment strategy through
+        //      `inventoryFulfilmentPlanningPort`: product override
+        //      (`product.fulfilmentStrategy`) wins over the organization's,
+        //      which wins over the channel setting and the platform default.
+        //   2. Snapshot `available = onHand - reserved` for every
+        //      candidate warehouse for the channel under PESSIMISTIC_WRITE
+        //      so concurrent placers can't double-allocate.
+        //   3. Ask the same port for the allocation plan.
+        //   4. If `ok=false`, raise 409 STOCK_UNAVAILABLE unless the
+        //      product allows backorder.
+        //   5. Increment `reserved` per allocation and stash the plan;
+        //      `stock_allocations` rows are written after order items
+        //      are persisted (stock_allocations_order_item_fk).
+        //
+        // **Presence is decided here, once, and the block is skipped whole**
+        // (D-94.4, issue #188). `inventory` is declared `degrades-without` with
+        // `whenAbsent: 'orders are placed without reserving stock'`, and this is
+        // the check that declaration obliges. Until it existed, `inventory`
+        // appeared nowhere in this module's manifest while every placement
+        // locked `stock_levels`, incremented `reserved` and inserted
+        // `stock_allocations` rows — so an operator who switched the module off
+        // lost the stock screens and the storefront figure and kept every write
+        // underneath them. Asked at the placement rather than at composition,
+        // because an operator may flip the module between two orders.
+        const inventory = this.neighbours.inventory();
+
+        // One entry per item index, lining up with the OrderItems array created
+        // below. `null` means the item is unmanaged and skips the
+        // `stock_allocations` write entirely; a **short** array — which is what
+        // an absent `inventory` leaves — means no line reserves anything, and
+        // the write loop below reads `undefined` for every index and skips.
+        const allocationPlan: Array<
+          | null
+          | Array<{ warehouseId: string; quantity: number; isBackorder: boolean }>
+        > = [];
+
+        if (inventory !== null) {
+          const channelForStock = orderChannel;
+
+          // Sales-channel + platform-default layer of the fulfilment-strategy
+          // precedence chain, resolved once (org + product layers are applied
+          // per-line below). Resolver failures degrade to the manifest default.
+          const channelStrategyId = channelForStock.id;
+          const channelDefault = {
+            strategy: this.resolveChannelFulfilmentStrategy
+              ? await this.resolveChannelFulfilmentStrategy(channelStrategyId).catch(
+                  () => 'default_first' as FulfilmentStrategy,
+                )
+              : ('default_first' as FulfilmentStrategy),
+            warehouseOrder: this.resolveChannelFulfilmentWarehouseOrder
+              ? await this.resolveChannelFulfilmentWarehouseOrder(channelStrategyId).catch(() => [])
+              : [],
+          };
+
+          // Global backorder gate (inventory.allow_negative_stock). When off, a
+          // product's per-product backorder flag is ignored below. Resolver
+          // failures degrade to off (safest: never silently oversell).
+          const allowNegativeStock = this.resolveChannelAllowNegativeStock
+            ? await this.resolveChannelAllowNegativeStock(channelStrategyId).catch(() => false)
+            : false;
+
+          // Candidate warehouses for the channel, from their owner (D-94.4).
+          // This was a knex join over `warehouse_channel_assignments` and
+          // `warehouses` written here, plus a default-warehouse fallback spelled
+          // out of a UUID constant imported from `inventory`'s entity file. Both
+          // are inside `listChannelWarehouses` now, where the tables live.
+          //
+          // Note which port method this is **not**: `candidatesFor` answers the
+          // richer question, and answers it through `inventory`'s own
+          // `EntityManager` — so it neither takes nor holds the
+          // `PESSIMISTIC_WRITE` below, which is the whole reason the reservation
+          // stays here (test/contract/orders/place-stock-race.test.ts).
+          const candidateWarehouses = await inventory.stockRead.listChannelWarehouses(
+            channelForStock.id,
+          );
+
+          // Load product flags + strategy overrides.
+          const orderProductIds = Array.from(new Set(items.map((i) => i.productId)));
+          const orderProducts = orderProductIds.length
+            ? await this.neighbours.catalogProductRead.findByIds(orderProductIds)
+            : [];
+          const productFlagsById = new Map(
+            orderProducts.map((p) => [
+              p.id,
+              {
+                manageStock: p.manageStock ?? true,
+                backorderEnabled: p.backorderEnabled ?? false,
+                fulfilmentStrategy: p.fulfilmentStrategy ?? null,
+                fulfilmentStrategyWarehouseOrder: p.fulfilmentStrategyWarehouseOrder ?? null,
+                sku: p.sku,
+                // Feature 174 (FR-030) — a stock refusal names the product as the order does.
+                name: namesAtOrder.get(p.id) || p.name,
+              },
+            ]),
+          );
+
+          for (const item of items) {
+            const flags = productFlagsById.get(item.productId);
+            if (flags && !flags.manageStock) {
+              // FR-022 — unmanaged stock: never reserve, never reject.
+              allocationPlan.push(null);
+              continue;
+            }
+
+            // Snapshot per-candidate availability under a write lock, taken by
+            // the module that owns `stock_levels` and on **this** transaction's
+            // `EntityManager`, so it is held until the order commits (feature
+            // 080, T048; D-169). What comes back is a record per warehouse — no
+            // managed row crosses the seam, which is what stops this module
+            // moving a column of somebody else's aggregate on a transaction it
+            // happens to hold (D-77's first narrowing).
+            const snapshot = await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
+              productId: item.productId,
+              variantId: item.variantId ?? null,
+              warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
+            });
+            const availableByWarehouseId = new Map(
+              snapshot.map((row) => [row.warehouseId, row.available]),
+            );
+            const candidates = candidateWarehouses.map((row) => ({
+              warehouseId: row.warehouseId,
+              warehouseCode: row.warehouseCode,
+              isDefault: row.isDefault,
+              available: availableByWarehouseId.get(row.warehouseId) ?? 0,
+            }));
+
+            // Precedence: Product → Organization → Sales Channel → platform default.
+            const { strategy, warehouseOrder } = inventory.planning.resolveEffectiveStrategy(
+              {
+                strategy: flags?.fulfilmentStrategy ?? null,
+                warehouseOrder: flags?.fulfilmentStrategyWarehouseOrder ?? null,
+              },
+              {
+                strategy: org.fulfilmentStrategy ?? null,
+                warehouseOrder: org.fulfilmentStrategyWarehouseOrder ?? null,
+              },
+              channelDefault,
+            );
+
+            const outcome = inventory.planning.planAllocations({
+              quantity: item.quantity,
+              candidateWarehouses: candidates.map((c) => ({
+                warehouseId: c.warehouseId,
+                warehouseCode: c.warehouseCode,
+                available: c.available,
+                isDefault: c.isDefault,
+              })),
+              strategy,
+              warehouseOrder,
+              backorderEnabled: allowNegativeStock && (flags?.backorderEnabled ?? false),
+            });
+
+            if (!outcome.ok) {
+              throw new HttpError(
+                409,
+                ERROR_CODES.STOCK_UNAVAILABLE,
+                `Insufficient stock for product ${item.productId}.`,
+                // Issue #86 — which line to change, in the terms the buyer
+                // ordered it in: the product as the order line would have
+                // snapshotted it, and the quantity asked for. `productId` is the
+                // message's own figure, kept for a client.
+                //
+                // **How many are left is deliberately not here.** The storefront
+                // shows an exact figure only in the `exact` stock display mode
+                // (`exactOnHand` is `null` in `band` and `available_or_not`), and
+                // a refusal naming the available quantity would hand every buyer
+                // the number those modes withhold — one order of 100000 pieces
+                // would read a competitor's stock level out of any shop.
+                {
+                  productId: item.productId,
+                  sku: flags?.sku ?? '',
+                  productName: flags?.name || flags?.sku || item.productId,
+                  requestedQuantity: item.quantity,
+                },
+              );
+            }
+
+            // Apply the plan, on the same transaction that took the lock: the
+            // `reserved` increment, and a fresh row where the line had none in a
+            // warehouse it is being allocated to. Both statements are written by
+            // the module that owns `stock_levels` (feature 080, T048) — this one
+            // used to reach for `StockLevel` and do them itself.
+            const allocationsForLine = outcome.allocations
+              .filter((allocation) =>
+                candidates.some((c) => c.warehouseId === allocation.warehouseId),
+              )
+              .map((allocation) => ({
+                warehouseId: allocation.warehouseId,
+                quantity: allocation.quantity,
+                isBackorder: allocation.isBackorder,
+              }));
+            await inventory.reservationApply.reserveForPlacement(tx, {
+              productId: item.productId,
+              variantId: item.variantId ?? null,
+              allocations: allocationsForLine,
+            });
+            allocationPlan.push(allocationsForLine);
+          }
+        }
+
+        // Resolved once and used twice: the promotion engine's audience filter
+        // inside the totals below, and the redemption row `finalizeUsage` writes.
+        // FR-112 — on the payer's terms, the payer and its group (`specs/182-related-payers/`).
+        const promotionBuyer = await this.#promotionBuyer(ctx, org, payer);
+        const customerGroupId = promotionBuyer.customerGroupId;
+
+        // All monetary math (subtotal, per-product VAT, delivery, surcharge,
+        // promotion discount) runs through one shared computation so the storefront
+        // preview endpoint and order placement can never drift.
+        const {
+          money,
+          paymentSurcharge,
+          currency,
+          total,
+          appliedPromotionCode,
+          appliedPromotions,
+        } = await this.computeMonetaryTotals({
+          items,
+          productById,
+          // FR-064 — with a payer, its VAT status and its billing address's country.
+          vatStatus: (payer?.organization ?? org).vatStatus ?? 'vat_payer',
+          taxCountry: billing.country ?? delivery.country ?? null,
+          deliveryCost: deliveryMethod.cost,
+          paymentSurcharge: paymentMethod.additionalPrice ?? '0',
+          currency: deliveryMethod.currency,
+          appliedPromotionCode: cart.appliedPromotionCode ?? null,
+          salesChannelId: cart.salesChannelId ?? null,
+          organizationId: promotionBuyer.organizationId,
+          customerGroupId,
+        });
+
+        // Sales channel — resolved once above (request channel preferred, the
+        // system default otherwise) so the stamped channel matches the one used
+        // for stock candidates and the channel-level fulfilment setting.
+        const channel = orderChannel;
+
+        // Feature 036 — customer-facing business Order ID, generated from the
+        // monotonic sequence + the channel-scoped prefix/suffix settings. Falls
+        // back to the entity's placeholder default when the generator is not
+        // wired (legacy compositions / unit tests). Always a real channel id
+        // now: an order placed without an explicit channel gets the default
+        // channel's configured numbering rather than the platform-wide one.
+        const businessId = this.businessId
+          ? await this.businessId.generate(tx, channel.id)
+          : undefined;
+
+        // Vouched once, at the top of the transaction under the request's lock.
+        const { sourceQuoteRequestId } = quoteSource;
+
+        // Feature 162 (US1; research R-7) — the vouched request's custom-field
+        // values its definitions carry to Orders, read now, under the same lock.
+        // Only empty fields are filled (a new Order has none) and nothing here can
+        // refuse the placement: a value that cannot be carried is skipped and
+        // named in a system note below. The carried bag is not run through
+        // `validateAndMerge` — an unrelated required field must not fail checkout.
+        const carry =
+          sourceQuoteRequestId !== null && quoteSource.quoteRequest !== null
+            ? await this.neighbours.customFieldCarry().plan({
+                sourceType: 'quote_request',
+                targetType: 'order',
+                sourceValues: quoteSource.quoteRequest.customFieldValues,
+                targetValues: {},
+              })
+            : null;
+
+        const order = tx.create(Order, {
+          id: orderId,
+          organizationId: ctx.organizationId,
+          placedByCustomerAccountId: ctx.customerAccountId,
+          salesChannelId: channel.id,
+          // In the row the transaction commits, so every subscriber of
+          // `order.created.v1` that re-reads the Order after the commit — the
+          // quote desk's completion and CRM's linking both do — sees it at the
+          // moment it first sees the Order at all.
+          ...(sourceQuoteRequestId ? { sourceQuoteRequestId } : {}),
+          ...(businessId ? { businessId } : {}),
+          deliveryAddress: {
+            recipientName: delivery.recipientName,
+            street: delivery.street,
+            city: delivery.city,
+            postalCode: delivery.postalCode,
+            country: delivery.country,
+            phone: delivery.phone ?? null,
           },
-          ...(item.packagingUnitName && item.packagingUnitBaseQuantity != null
+          billingAddress: {
+            recipientName: billing.recipientName,
+            street: billing.street,
+            city: billing.city,
+            postalCode: billing.postalCode,
+            country: billing.country,
+            phone: billing.phone ?? null,
+            // Default the billing company + tax-id from the Organization; the
+            // buyer may override either at checkout for this order only. A
+            // personal Organization contributes no default (issue #759).
+            ...billingCompanyData(
+              org,
+              req,
+              payer ? { name: payer.usable.payerName, taxId: payer.usable.payerTaxId } : null,
+            ),
+          },
+          // `specs/182-related-payers/` (FR-067) — the payer, as order data.
+          ...(payer
             ? {
-                packagingUnitSnapshot: {
-                  name: item.packagingUnitName,
-                  baseQuantity: item.packagingUnitBaseQuantity,
+                payerOrganizationId: payer.usable.payerOrganizationId,
+                payerLinkId: payer.usable.linkId,
+                payerTerms: payer.usable.commercialTerms,
+                payerSnapshot: {
+                  organizationId: payer.usable.payerOrganizationId,
+                  name: payer.usable.payerName,
+                  taxId: payer.usable.payerTaxId,
+                  vatStatus: payer.organization.vatStatus,
+                  billingAddress: {
+                    recipientName: billing.recipientName,
+                    street: billing.street,
+                    city: billing.city,
+                    postalCode: billing.postalCode,
+                    country: billing.country,
+                    phone: billing.phone ?? null,
+                  },
                 },
               }
             : {}),
-          ...(item.variantId ? { variantId: item.variantId } : {}),
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          // Feature 160 (FR-030) — the tier that priced the cart line, copied.
-          priceSource: item.priceSource ?? null,
-          // Feature 155 (FR-016a, D-44) — the product's returnable flag as it
-          // stands now, from the one basket read above; copied once and never
-          // updated. Always an explicit boolean (fail-closed): `null` is kept
-          // for lines placed before the feature.
-          returnableAtPurchase: returnableAtPurchase(product),
-          // Feature 159 (I-O3) — the line's group and its place in its section.
-          groupId,
-          position: laidOut?.position ?? index,
-          taxRate: lineMoney.taxRate,
-          lineTotal: lineMoney.gross,
-        });
-      });
-      await tx.persist(orderItems).flush();
-
-      // US7 / T079 — persist one stock_allocations row per
-      // (orderItem, warehouse) pair from the plan `inventory` returned, so
-      // admins can trace fulfilment provenance and cancellation releases
-      // reservations cleanly. Splits a single line across warehouses when the
-      // plan emits multiple allocations (only the `default_first` strategy
-      // does this today).
-      //
-      // After `persist(orderItems).flush()` and required to be:
-      // `stock_allocations_order_item_fk` (`on delete restrict`) means this
-      // row cannot exist before its order item does. See the import.
-      // `allocationPlan` is empty when `inventory` is not effectively present,
-      // so this loop reads `undefined` at every index and writes nothing.
-      const allocationRows: Array<{
-        orderItemId: string;
-        warehouseId: string;
-        quantity: number;
-        isBackorder: boolean;
-      }> = [];
-      for (let i = 0; i < orderItems.length; i++) {
-        const plan = allocationPlan[i];
-        if (!plan) continue;
-        const oi = orderItems[i]!;
-        for (const allocation of plan) {
-          allocationRows.push({
-            orderItemId: oi.id,
-            warehouseId: allocation.warehouseId,
-            quantity: allocation.quantity,
-            isBackorder: allocation.isBackorder,
-          });
-        }
-      }
-      // The same `inventory` the reservation ran against, not a second call to
-      // the accessor: presence is decided **once** per placement, at the top of
-      // the block above, so a flip landing between the reservation and this
-      // write cannot leave half a reservation behind. `allocationRows` is empty
-      // whenever that answer was `null`, because the plan it is built from is.
-      if (inventory !== null && allocationRows.length > 0) {
-        await inventory.reservationApply.recordAllocationsForOrderItems(tx, {
-          allocations: allocationRows,
-        });
-      }
-      await tx.flush();
-
-      // Inside the placement transaction, and required to be: `payments_order_fk`
-      // (`on delete restrict`) means this row cannot exist before the order does,
-      // and the order does not commit until this method returns. See the import.
-      //
-      // Written by `payments`, on **this** transaction (feature 080, T048;
-      // D-169, D-179). The constraint is untouched — a foreign key needs the
-      // table and never the class — and what moved is the statement, to the
-      // module that owns the table. Unconditional, above the credit-limit
-      // branch, for every payment-method kind: the row is the order's record of
-      // what is owed, which a bank transfer and a collection on delivery have
-      // exactly as a card does.
-      //
-      // **No presence question here, unlike `invoices` and `inventory` below**
-      // (D-179). There is no order without that record, so this module has no
-      // degrade to offer and the gate on the owner's registration refuses the
-      // placement — the `refuses-without` entry in this module's manifest. The
-      // refusal is barely reachable and the entry's sentence says why: with
-      // `payments` off there is no payment adapter, so `assertPaymentMethodUsable`
-      // has already refused every method whose adapter that module contributes.
-      // What it deliberately tolerates is a method whose adapter *no* module
-      // registered, and that placement wrote this row into a switched-off
-      // module's own table until the port was gated (issue #188's shape).
-      const payment = await this.neighbours.paymentPlacementApply.openForOrder(tx, {
-        orderId: order.id,
-        paymentMethodId: paymentMethod.id,
-        amount: money.total,
-        currency,
-      });
-
-      // Feature 034 — invoke the adapter's storefront_order_created handler
-      // (FR-021). Feature 036 — capture the returned StartPaymentResult and map
-      // it to the response NextAction so the Success Page can route the buyer
-      // (transfer details / gateway redirect / nothing). The bundled offline
-      // adapters are side-effect-free here; credit_limit reserves inline below.
-      // Gateway adapters fork a separate EM and often cannot see just-flushed
-      // Order/Payment/Customer rows until this transaction commits — pass
-      // everything the adapter needs to start payment (esp. TPay payer fields).
-      const placer = await this.neighbours.customerAccountRead.findById(ctx.customerAccountId);
-      const payerName =
-        [placer?.firstName, placer?.lastName].filter(Boolean).join(' ').trim() ||
-        billing.recipientName ||
-        placer?.email ||
-        null;
-      const adapter = this.paymentAdapters?.get(paymentMethod.adapter);
-      const startResult = adapter
-        ? await adapter.onStorefrontOrderCreated({
-            orderId: order.id,
-            paymentId: payment.id,
-            amount: total,
-            currency,
-            paymentMethodCode: paymentMethod.code,
-            paymentMethodId: paymentMethod.id,
-            salesChannelId: order.salesChannelId,
-            payerEmail: placer?.email ?? null,
-            payerName,
-            billingCountry: billing.country ?? null,
-            orderBusinessId: order.businessId ?? null,
-          })
-        : ({ kind: 'none' } as const);
-      order.nextAction = this.mapNextAction(startResult, { total, currency });
-
-      // Feature 035 (FR-020) — fire the shipping adapter's order_created hook.
-      // Offline adapters are no-ops; a Shipment is opened later by the explicit
-      // shipment_created trigger, not here.
-      const shippingAdapter = this.shippingAdapters?.get(deliveryMethod.adapter);
-      if (shippingAdapter) {
-        await shippingAdapter.onOrderCreated({
-          orderId: order.id,
+          ...(req.deliveryPoint
+            ? {
+                deliveryPointSnapshot: {
+                  provider: req.deliveryPoint.provider,
+                  pointId: req.deliveryPoint.pointId,
+                  ...(req.deliveryPoint.label ? { label: req.deliveryPoint.label } : {}),
+                  ...(req.deliveryPoint.address ? { address: req.deliveryPoint.address } : {}),
+                },
+              }
+            : {}),
           deliveryMethodId: deliveryMethod.id,
-          salesChannelId: order.salesChannelId,
-          organizationId: ctx.organizationId,
-          shippingAdapterData: order.shippingAdapterData ?? null,
-          deliveryPhone:
-            order.deliveryAddress.phone ?? order.billingAddress.phone ?? null,
-          customerEmail: placer?.email ?? null,
+          deliveryMethodSnapshot: {
+            code: deliveryMethod.code,
+            name: this.anyValue(deliveryMethod.name),
+            cost: Number(deliveryMethod.cost),
+          },
+          paymentMethodId: paymentMethod.id,
+          paymentMethodSnapshot: {
+            code: paymentMethod.code,
+            name: this.anyValue(paymentMethod.name),
+            kind: paymentMethod.kind,
+            adapter: paymentMethod.adapter,
+            additionalPrice: paymentSurcharge,
+          },
+          // Feature 034 — the method's statusOnPending drives the initial order
+          // status (validated against the OrderStatusRegistry when wired; falls
+          // back to the entity default 'new' otherwise).
+          ...(this.resolvePendingStatus(paymentMethod.statusOnPending)
+            ? { status: this.resolvePendingStatus(paymentMethod.statusOnPending)! }
+            : {}),
+          subtotal: money.subtotal,
+          taxTotal: money.taxTotal,
+          deliveryTotal: money.deliveryTotal,
+          // Feature 036 (US3) — coupon discount recomputed above.
+          discountTotal: money.discountTotal,
+          ...(appliedPromotionCode ? { promotionCode: appliedPromotionCode } : {}),
+          total: money.total,
+          currency,
+          ...(req.customerNote ? { customerNote: req.customerNote } : {}),
+          ...(req.shippingAdapterData
+            ? { shippingAdapterData: req.shippingAdapterData }
+            : {}),
+          ...(ctx.impersonatorAdminUserId
+            ? { placedOnBehalfByAdminUserId: ctx.impersonatorAdminUserId }
+            : {}),
+          placedAt: new Date(),
+          // Issue #277 — this order owes exactly one GA4 `purchase` conversion,
+          // from the moment it exists. Set inside the placement transaction
+          // rather than from a listener afterwards, so a placement that rolls
+          // back leaves no order owing a conversion nobody can report, and so
+          // the flag cannot be lost to a failure between the commit and a
+          // second write. The column's `false` default is the opposite answer
+          // on purpose, and only for rows that predate it — see the migration.
+          purchaseConversionOwed: true,
+          // Issue #417 — placed under the per-rate VAT method.
+          vatMethod: 'per_rate',
+          ...(carry && carry.carried.length > 0 ? { customFieldValues: { ...carry.values } } : {}),
+          ...(options?.customFieldValues
+            ? { customFieldValues: { ...(carry?.values ?? {}), ...options.customFieldValues } }
+            : {}),
         });
-      }
+        await tx.persist(order).flush();
 
-      // Reserve credit limit when this order pays via the credit_limit driver.
-      // Reservation runs INSIDE the order-placement transaction so a failure
-      // (LIMIT_INSUFFICIENT, CURRENCY_MISMATCH, …) rolls back the Order row
-      // and no dangling state remains (SC-011).
-      if (paymentMethod.kind === 'credit_limit') {
-        if (!this.creditLimit) {
-          throw new HttpError(
-            500,
-            ERROR_CODES.INTERNAL,
-            'Credit-limit driver is not wired into the order service.',
+        // Feature 162 (FR-010a) — what could not be carried, as one internal,
+        // author-less, non-notifying note in this transaction.
+        if (carry && carry.skipped.length > 0 && quoteSource.quoteRequest) {
+          buildCarrySkipNote(tx, {
+            orderId: order.id,
+            source: {
+              entityType: 'quote_request',
+              recordId: quoteSource.quoteRequest.id,
+              reference: quoteSource.quoteRequest.businessId,
+            },
+            skipped: carry.skipped,
+          });
+          await tx.flush();
+        }
+
+        // Feature 045 (US2) — stamp the per-promotion discount breakdown.
+        for (const ap of appliedPromotions) {
+          tx.persist(
+            tx.create(OrderAppliedPromotion, {
+              orderId: order.id,
+              promotionId: ap.promotionId,
+              couponId: ap.couponId ?? null,
+              amount: roundHalfUp(ap.amount),
+              currency,
+            }),
           );
         }
-        // `specs/182-related-payers/` FR-065 — with a payer, the payer's credit (under
-        // the inheritance rule), read under a system scope with the payer id from the
-        // validated link: under the buyer's context the payer's grant reads as absent.
-        const creditLimit = this.creditLimit;
-        const reserveFor = (organizationId: string) =>
-          creditLimit.reserve({ organizationId, orderId: order.id, amount: total, currency, tx });
-        const result = payer
-          ? await withSystemScope('orders: credit of the related payer', () =>
-              reserveFor(payer.usable.payerOrganizationId),
-            )
-          : await reserveFor(ctx.organizationId);
-        if (!result.ok) {
-          if (result.code === 'LIMIT_INSUFFICIENT') {
-            throw new HttpError(
-              409,
-              ERROR_CODES.LIMIT_INSUFFICIENT,
-              `Available credit limit (${result.availableAmount}) is below order total (${total}).`,
-              // Issue #86 — the figures the sentence above carried and the
-              // bundle sentence that replaces it did not. Two-decimal strings
-              // rather than numbers: the envelope substitutes a placeholder
-              // with `String(value)` and formats nothing, so `999.5` would be
-              // what the buyer read. The currency travels beside them so the
-              // sentence is never a bare number. Both amounts are the placing
-              // organization's own — what `GET /me/credit-limit` already tells
-              // the same buyer, and the total of the order they are placing.
-              {
-                availableAmount: roundHalfUp(result.availableAmount),
-                orderTotal: money.total,
-                currency,
-              },
-            );
+        if (appliedPromotions.length > 0) await tx.flush();
+
+        // Feature 045 (US5) — atomically finalize usage inside this tx; a cap hit
+        // throws 409 and rolls the whole placement back (race-safe, SC-005).
+        if (this.promotionUsageFinalizer && appliedPromotions.length > 0) {
+          await this.promotionUsageFinalizer.finalizeUsage(tx, {
+            orderId: order.id,
+            currency,
+            ctx: {
+              organizationId: promotionBuyer.organizationId,
+              customerAccountId: ctx.customerAccountId,
+              customerGroupId,
+              salesChannelId: channel.id,
+            },
+            applied: appliedPromotions.map((ap) => ({
+              promotionId: ap.promotionId,
+              couponId: ap.couponId ?? null,
+              amount: ap.amount,
+            })),
+          });
+        }
+
+        // Feature 159 (contracts/orders-api.md §2; I-O1 … I-O3) — the layout of
+        // the order's lines, decided once: an administrator's grouping, else the
+        // grouping of the quote this order is vouched to be (from the lines the
+        // judgement above already read — the port is not asked again), else the
+        // basket's own order. The groups are written first and flushed: a line
+        // references its group by a plain column and the unit of work orders
+        // inserts by relations, which there are none of.
+        const placedLines = items.map((item, index) => ({
+          key: String(index),
+          productId: item.productId,
+          variantId: item.variantId ?? null,
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+        }));
+        const lineLayout = options?.lineGrouping
+          ? adminLayout(placedLines, options.lineGrouping)
+          : quoteSource.sourceQuoteRequestId !== null
+            ? carryQuoteGrouping(quoteSource.quoteRequestLines, placedLines)
+            : basketLayout(placedLines);
+        const orderGroupIdBySource = new Map<string, string>();
+        if (lineLayout.groups.length > 0) {
+          for (const group of lineLayout.groups) {
+            const row = tx.create(OrderItemGroup, { orderId: order.id, name: group.name, position: group.position });
+            orderGroupIdBySource.set(group.sourceId, row.id);
           }
-          if (result.code === 'CREDIT_LIMIT_NOT_GRANTED') {
-            throw new HttpError(
-              409,
-              ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
-              'Organization has no credit limit; pick a different payment method.',
-            );
-          }
-          if (result.code === 'CURRENCY_MISMATCH') {
-            throw new HttpError(
-              422,
-              ERROR_CODES.CURRENCY_MISMATCH,
-              'Order currency does not match the credit limit currency.',
-            );
+          await tx.flush();
+        }
+
+        const orderItems = items.map((item, index) => {
+          const product = productById.get(item.productId);
+          const laidOut = lineLayout.lines.get(String(index));
+          const groupId = laidOut?.groupSourceId ? (orderGroupIdBySource.get(laidOut.groupSourceId) ?? null) : null;
+          // Feature 043 — when the line was ordered as a packaging unit, append
+          // the unit name to the snapshot name so every order-derived document
+          // shows it, and keep a structured snapshot for programmatic use.
+          const baseName = product ? namesAtOrder.get(product.id) || product.name : '';
+          const snapshotName = item.packagingUnitName
+            ? `${baseName} (${item.packagingUnitName})`
+            : baseName;
+          // The line's stored gross: its net plus its share of its rate's VAT under
+          // the one VAT method (issue #417), from the totals computed above, so the
+          // order's line grosses add up to its products' gross.
+          const lineMoney = money.lines[index]!;
+          return tx.create(OrderItem, {
+            orderId: order.id,
+            productId: item.productId,
+            productSnapshot: {
+              sku: product?.sku ?? '',
+              name: snapshotName,
+              primaryAssetUrl: null,
+            },
+            ...(item.packagingUnitName && item.packagingUnitBaseQuantity != null
+              ? {
+                  packagingUnitSnapshot: {
+                    name: item.packagingUnitName,
+                    baseQuantity: item.packagingUnitBaseQuantity,
+                  },
+                }
+              : {}),
+            ...(item.variantId ? { variantId: item.variantId } : {}),
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            // Feature 160 (FR-030) — the tier that priced the cart line, copied.
+            priceSource: item.priceSource ?? null,
+            // Feature 155 (FR-016a, D-44) — the product's returnable flag as it
+            // stands now, from the one basket read above; copied once and never
+            // updated. Always an explicit boolean (fail-closed): `null` is kept
+            // for lines placed before the feature.
+            returnableAtPurchase: returnableAtPurchase(product),
+            // Feature 159 (I-O3) — the line's group and its place in its section.
+            groupId,
+            position: laidOut?.position ?? index,
+            taxRate: lineMoney.taxRate,
+            lineTotal: lineMoney.gross,
+          });
+        });
+        await tx.persist(orderItems).flush();
+
+        // US7 / T079 — persist one stock_allocations row per
+        // (orderItem, warehouse) pair from the plan `inventory` returned, so
+        // admins can trace fulfilment provenance and cancellation releases
+        // reservations cleanly. Splits a single line across warehouses when the
+        // plan emits multiple allocations (only the `default_first` strategy
+        // does this today).
+        //
+        // After `persist(orderItems).flush()` and required to be:
+        // `stock_allocations_order_item_fk` (`on delete restrict`) means this
+        // row cannot exist before its order item does. See the import.
+        // `allocationPlan` is empty when `inventory` is not effectively present,
+        // so this loop reads `undefined` at every index and writes nothing.
+        const allocationRows: Array<{
+          orderItemId: string;
+          warehouseId: string;
+          quantity: number;
+          isBackorder: boolean;
+        }> = [];
+        for (let i = 0; i < orderItems.length; i++) {
+          const plan = allocationPlan[i];
+          if (!plan) continue;
+          const oi = orderItems[i]!;
+          for (const allocation of plan) {
+            allocationRows.push({
+              orderItemId: oi.id,
+              warehouseId: allocation.warehouseId,
+              quantity: allocation.quantity,
+              isBackorder: allocation.isBackorder,
+            });
           }
         }
-        // Credit-limit-paid orders: the payment status is `deferred` until the
-        // invoice is paid out-of-band; admin marks it paid via
-        // POST /admin/orders/:id/payment-status which releases the reservation.
+        // The same `inventory` the reservation ran against, not a second call to
+        // the accessor: presence is decided **once** per placement, at the top of
+        // the block above, so a flip landing between the reservation and this
+        // write cannot leave half a reservation behind. `allocationRows` is empty
+        // whenever that answer was `null`, because the plan it is built from is.
+        if (inventory !== null && allocationRows.length > 0) {
+          await inventory.reservationApply.recordAllocationsForOrderItems(tx, {
+            allocations: allocationRows,
+          });
+        }
+        await tx.flush();
+
+        // Inside the placement transaction, and required to be: `payments_order_fk`
+        // (`on delete restrict`) means this row cannot exist before the order does,
+        // and the order does not commit until this method returns. See the import.
         //
-        // The order's own column is this module's, and stays an assignment. The
-        // payment row's is `payments`', and is now that module's own named
-        // operation on this same transaction (feature 080, T048): the port hands
-        // back a record rather than the managed entity, so there is nothing here
-        // to assign to — which is the point of D-77's narrowing, and the reason
-        // `deferred` is no longer a string this module spells about somebody
-        // else's aggregate.
-        order.paymentStatus = 'deferred';
-        await this.neighbours.paymentPlacementApply.markDeferred(tx, { paymentId: payment.id });
-      }
-
-      // Kick off the proforma — status stays `pending` for the unit test that
-      // hits the "not ready" contract; fixtures transition it to `ready` for
-      // the download test.
-      //
-      // Written by `invoices`, on **this** transaction, for the reason the
-      // `payments` note above gives about `invoices_order_fk` (feature 080,
-      // T048; D-169). The constraint is untouched — a foreign key needs the
-      // table and never the class — and what moved is the statement, to the
-      // module that owns the table.
-      //
-      // **Presence is decided here, and the call is skipped whole.** `invoices`
-      // is switchable and this module is not, so the edge is declared
-      // `degrades-without` with `whenAbsent: 'an order is placed without a
-      // proforma document'`, and this is the check that declaration obliges.
-      // Until it existed, an operator who switched invoicing off went on having
-      // a row written into `invoices`' own table by every placement — the shape
-      // issue #188 names, one table over — while `invoices.enabled`'s
-      // description promised them the opposite.
-      const invoicePlacement = this.neighbours.invoicePlacementApply();
-      if (invoicePlacement !== null) {
-        await invoicePlacement.createProformaForOrder(tx, {
+        // Written by `payments`, on **this** transaction (feature 080, T048;
+        // D-169, D-179). The constraint is untouched — a foreign key needs the
+        // table and never the class — and what moved is the statement, to the
+        // module that owns the table. Unconditional, above the credit-limit
+        // branch, for every payment-method kind: the row is the order's record of
+        // what is owed, which a bank transfer and a collection on delivery have
+        // exactly as a card does.
+        //
+        // **No presence question here, unlike `invoices` and `inventory` below**
+        // (D-179). There is no order without that record, so this module has no
+        // degrade to offer and the gate on the owner's registration refuses the
+        // placement — the `refuses-without` entry in this module's manifest. The
+        // refusal is barely reachable and the entry's sentence says why: with
+        // `payments` off there is no payment adapter, so `assertPaymentMethodUsable`
+        // has already refused every method whose adapter that module contributes.
+        // What it deliberately tolerates is a method whose adapter *no* module
+        // registered, and that placement wrote this row into a switched-off
+        // module's own table until the port was gated (issue #188's shape).
+        const payment = await this.neighbours.paymentPlacementApply.openForOrder(tx, {
           orderId: order.id,
+          paymentMethodId: paymentMethod.id,
+          amount: money.total,
           currency,
-          total: money.total,
         });
-      }
 
-      // Clear cart — the cart produced an Order, so its lifecycle terminates
-      // in `completed` per feature 027's renamed status vocabulary. Also
-      // release the anonymous-cart token (always null on an authenticated
-      // checkout today, but defensively cleared for future edge cases
-      // where a customer might check out from an anon-derived cart that
-      // still carries the token).
-      // Written by `carts`, on **this** transaction, and held by
-      // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
-      // `on delete set null`): the pointer cannot be written before the order
-      // exists, and a second transaction would commit the completion for a
-      // placement that then failed — which is the property
-      // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
-      // asserts. The cart-side column is the direction that forces that;
-      // `orders.cart_id` would have been satisfiable by a split.
-      //
-      // It was four statements written here against `carts`' two tables until
-      // feature 080's T048. The transaction is unchanged and so is the
-      // constraint — a foreign key needs the table and never the class (D-169)
-      // — and what moved is the statements, to the module that owns them. Not a
-      // `cartWritePort` call even now: that port opens its own transaction, and
-      // this one may not.
-      await this.neighbours.cartPlacementApply.completeForOrder(tx, {
-        cartId: cart.id,
-        orderId: order.id,
-      });
-      await tx.flush();
+        // Feature 034 — invoke the adapter's storefront_order_created handler
+        // (FR-021). Feature 036 — capture the returned StartPaymentResult and map
+        // it to the response NextAction so the Success Page can route the buyer
+        // (transfer details / gateway redirect / nothing). The bundled offline
+        // adapters are side-effect-free here; credit_limit reserves inline below.
+        // Gateway adapters fork a separate EM and often cannot see just-flushed
+        // Order/Payment/Customer rows until this transaction commits — pass
+        // everything the adapter needs to start payment (esp. TPay payer fields).
+        const placer = await this.neighbours.customerAccountRead.findById(ctx.customerAccountId);
+        const payerName =
+          [placer?.firstName, placer?.lastName].filter(Boolean).join(' ').trim() ||
+          billing.recipientName ||
+          placer?.email ||
+          null;
+        const adapter = this.paymentAdapters?.get(paymentMethod.adapter);
+        const startResult = adapter
+          ? await adapter.onStorefrontOrderCreated({
+              orderId: order.id,
+              paymentId: payment.id,
+              amount: total,
+              currency,
+              paymentMethodCode: paymentMethod.code,
+              paymentMethodId: paymentMethod.id,
+              salesChannelId: order.salesChannelId,
+              payerEmail: placer?.email ?? null,
+              payerName,
+              billingCountry: billing.country ?? null,
+              orderBusinessId: order.businessId ?? null,
+            })
+          : ({ kind: 'none' } as const);
+        order.nextAction = this.mapNextAction(startResult, { total, currency });
 
-      const occurredAt = new Date().toISOString();
-      announce.push(() =>
-        this.events.emit('order.created.v1', {
-          eventId: randomUUID(),
-          occurredAt,
+        // Feature 035 (FR-020) — fire the shipping adapter's order_created hook.
+        // Offline adapters are no-ops; a Shipment is opened later by the explicit
+        // shipment_created trigger, not here.
+        const shippingAdapter = this.shippingAdapters?.get(deliveryMethod.adapter);
+        if (shippingAdapter) {
+          await shippingAdapter.onOrderCreated({
+            orderId: order.id,
+            deliveryMethodId: deliveryMethod.id,
+            salesChannelId: order.salesChannelId,
+            organizationId: ctx.organizationId,
+            shippingAdapterData: order.shippingAdapterData ?? null,
+            deliveryPhone:
+              order.deliveryAddress.phone ?? order.billingAddress.phone ?? null,
+            customerEmail: placer?.email ?? null,
+          });
+        }
+
+        // Reserve credit limit when this order pays via the credit_limit driver.
+        // Reservation runs INSIDE the order-placement transaction so a failure
+        // (LIMIT_INSUFFICIENT, CURRENCY_MISMATCH, …) rolls back the Order row
+        // and no dangling state remains (SC-011).
+        if (paymentMethod.kind === 'credit_limit') {
+          if (!this.creditLimit) {
+            throw new HttpError(
+              500,
+              ERROR_CODES.INTERNAL,
+              'Credit-limit driver is not wired into the order service.',
+            );
+          }
+          // `specs/182-related-payers/` FR-065 — with a payer, the payer's credit (under
+          // the inheritance rule), read under a system scope with the payer id from the
+          // validated link: under the buyer's context the payer's grant reads as absent.
+          const creditLimit = this.creditLimit;
+          const reserveFor = (organizationId: string) =>
+            creditLimit.reserve({ organizationId, orderId: order.id, amount: total, currency, tx });
+          const result = payer
+            ? await withSystemScope('orders: credit of the related payer', () =>
+                reserveFor(payer.usable.payerOrganizationId),
+              )
+            : await reserveFor(ctx.organizationId);
+          if (!result.ok) {
+            if (result.code === 'LIMIT_INSUFFICIENT') {
+              throw new HttpError(
+                409,
+                ERROR_CODES.LIMIT_INSUFFICIENT,
+                `Available credit limit (${result.availableAmount}) is below order total (${total}).`,
+                // Issue #86 — the figures the sentence above carried and the
+                // bundle sentence that replaces it did not. Two-decimal strings
+                // rather than numbers: the envelope substitutes a placeholder
+                // with `String(value)` and formats nothing, so `999.5` would be
+                // what the buyer read. The currency travels beside them so the
+                // sentence is never a bare number. Both amounts are the placing
+                // organization's own — what `GET /me/credit-limit` already tells
+                // the same buyer, and the total of the order they are placing.
+                {
+                  availableAmount: roundHalfUp(result.availableAmount),
+                  orderTotal: money.total,
+                  currency,
+                },
+              );
+            }
+            if (result.code === 'CREDIT_LIMIT_NOT_GRANTED') {
+              throw new HttpError(
+                409,
+                ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
+                'Organization has no credit limit; pick a different payment method.',
+              );
+            }
+            if (result.code === 'CURRENCY_MISMATCH') {
+              throw new HttpError(
+                422,
+                ERROR_CODES.CURRENCY_MISMATCH,
+                'Order currency does not match the credit limit currency.',
+              );
+            }
+          }
+          // Credit-limit-paid orders: the payment status is `deferred` until the
+          // invoice is paid out-of-band; admin marks it paid via
+          // POST /admin/orders/:id/payment-status which releases the reservation.
+          //
+          // The order's own column is this module's, and stays an assignment. The
+          // payment row's is `payments`', and is now that module's own named
+          // operation on this same transaction (feature 080, T048): the port hands
+          // back a record rather than the managed entity, so there is nothing here
+          // to assign to — which is the point of D-77's narrowing, and the reason
+          // `deferred` is no longer a string this module spells about somebody
+          // else's aggregate.
+          order.paymentStatus = 'deferred';
+          await this.neighbours.paymentPlacementApply.markDeferred(tx, { paymentId: payment.id });
+        }
+
+        // Kick off the proforma — status stays `pending` for the unit test that
+        // hits the "not ready" contract; fixtures transition it to `ready` for
+        // the download test.
+        //
+        // Written by `invoices`, on **this** transaction, for the reason the
+        // `payments` note above gives about `invoices_order_fk` (feature 080,
+        // T048; D-169). The constraint is untouched — a foreign key needs the
+        // table and never the class — and what moved is the statement, to the
+        // module that owns the table.
+        //
+        // **Presence is decided here, and the call is skipped whole.** `invoices`
+        // is switchable and this module is not, so the edge is declared
+        // `degrades-without` with `whenAbsent: 'an order is placed without a
+        // proforma document'`, and this is the check that declaration obliges.
+        // Until it existed, an operator who switched invoicing off went on having
+        // a row written into `invoices`' own table by every placement — the shape
+        // issue #188 names, one table over — while `invoices.enabled`'s
+        // description promised them the opposite.
+        const invoicePlacement = this.neighbours.invoicePlacementApply();
+        if (invoicePlacement !== null) {
+          await invoicePlacement.createProformaForOrder(tx, {
+            orderId: order.id,
+            currency,
+            total: money.total,
+          });
+        }
+
+        // Clear cart — the cart produced an Order, so its lifecycle terminates
+        // in `completed` per feature 027's renamed status vocabulary. Also
+        // release the anonymous-cart token (always null on an authenticated
+        // checkout today, but defensively cleared for future edge cases
+        // where a customer might check out from an anon-derived cart that
+        // still carries the token).
+        // Written by `carts`, on **this** transaction, and held by
+        // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
+        // `on delete set null`): the pointer cannot be written before the order
+        // exists, and a second transaction would commit the completion for a
+        // placement that then failed — which is the property
+        // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
+        // asserts. The cart-side column is the direction that forces that;
+        // `orders.cart_id` would have been satisfiable by a split.
+        //
+        // It was four statements written here against `carts`' two tables until
+        // feature 080's T048. The transaction is unchanged and so is the
+        // constraint — a foreign key needs the table and never the class (D-169)
+        // — and what moved is the statements, to the module that owns them. Not a
+        // `cartWritePort` call even now: that port opens its own transaction, and
+        // this one may not.
+        await this.neighbours.cartPlacementApply.completeForOrder(tx, {
+          cartId: cart.id,
           orderId: order.id,
-          organizationId: ctx.organizationId,
-          ...(options?.origin ? { origin: options.origin } : {}),
-        }),
-      );
+        });
+        await tx.flush();
 
-      // Feature 045 (T092) — one fire-and-forget event per finalized redemption
-      // for downstream consumers (analytics / webhooks). Not the enforcement
-      // path — usage was already finalized atomically above.
-      for (const ap of appliedPromotions) {
+        const occurredAt = new Date().toISOString();
         announce.push(() =>
-          this.events.emit('promotion.used.v1', {
+          this.events.emit('order.created.v1', {
             eventId: randomUUID(),
             occurredAt,
             orderId: order.id,
-            promotionId: ap.promotionId,
-            couponId: ap.couponId ?? null,
-            amount: ap.amount,
+            organizationId: ctx.organizationId,
+            ...(options?.origin ? { origin: options.origin } : {}),
           }),
         );
-      }
 
-      // Impersonated order placement → audit row tying the Admin User to the
-      // action on behalf of the Customer (R-12, T183).
-      if (ctx.impersonatorAdminUserId && this.auditLog) {
-        await this.auditLog.record({
-          actorAdminUserId: ctx.impersonatorAdminUserId,
-          impersonatedCustomerAccountId: ctx.customerAccountId,
-          action: 'order.place_on_behalf',
-          objectType: 'order',
-          objectId: order.id,
-          stateBefore: null,
-          stateAfter: placeOnBehalfAuditState({
-            order,
-            layout: lineLayout,
-            carriedCustomFieldKeys: carry?.carried ?? [],
-            // Feature 175 (FR-021) — the keys the administrator set on the create.
-            adminCustomFieldValues: options?.customFieldValues,
-          }),
-        });
-      }
-
-      return order;
-    }).catch(async (error: unknown) => {
-      if (workingBasketId) {
-        // Issue #169 — a refused placement leaves no working basket behind. The
-        // refusal travels whatever happens here: a leftover working basket is
-        // nobody's basket and is read by nothing.
-        try {
-          await this.neighbours.cartPlacementApply.discardWorkingBasket({
-            cartId: workingBasketId,
-            customerAccountId: ctx.customerAccountId,
-          });
-        } catch (discardError) {
-          this.log?.warn(
-            { err: discardError, cartId: workingBasketId },
-            '[orders] could not remove the working basket of a refused placement',
+        // Feature 045 (T092) — one fire-and-forget event per finalized redemption
+        // for downstream consumers (analytics / webhooks). Not the enforcement
+        // path — usage was already finalized atomically above.
+        for (const ap of appliedPromotions) {
+          announce.push(() =>
+            this.events.emit('promotion.used.v1', {
+              eventId: randomUUID(),
+              occurredAt,
+              orderId: order.id,
+              promotionId: ap.promotionId,
+              couponId: ap.couponId ?? null,
+              amount: ap.amount,
+            }),
           );
         }
-      }
+
+        // The entry the bus records with the order (R-12, T183; issue #1887).
+        // Names and structure only (`specs/conventions/audit-state.md`).
+        // `storefront` and `integration` record the same entry, `order.place`.
+        const layoutState = {
+          order,
+          layout: lineLayout,
+          carriedCustomFieldKeys: carry?.carried ?? [],
+        };
+        const after =
+          origin === 'api_key'
+            ? apiKeyPlacementAuditState({ apiKeyId: options!.apiKeyId! }, order)
+            : origin === 'on_behalf'
+              ? placeOnBehalfAuditState({
+                  ...layoutState,
+                  // Feature 175 (FR-021) — the keys the administrator set on the create.
+                  adminCustomFieldValues: options?.customFieldValues,
+                })
+              : placeAuditState(layoutState);
+
+        return {
+          placed: {
+            order,
+            organizationId: order.organizationId,
+            salesChannelId: channel.id,
+            currency,
+            appliedPromotions: appliedPromotions.map((ap) => ({
+              promotionId: ap.promotionId,
+              couponId: ap.couponId ?? null,
+            })),
+          },
+          after,
+        };
+      },
+    }), options?.caller ?? {});
+    const { order } = await commandBus.run(placeCommand).catch(async (error: unknown) => {
+      if (workingBasketId) await this.discardRefusedWorkingBasket(ctx, workingBasketId);
       if (repriceCartId !== null) {
         // The refusal travels whatever happens here: a basket left stale is
         // refused again, and brought up to date again, on the next attempt.

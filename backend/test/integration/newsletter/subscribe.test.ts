@@ -1,12 +1,20 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
+import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { SalesChannelMembershipService } from '../../../src/kernel/sales-channels/sales-channel-membership.service.js';
+import { EventBus } from '@endora-commerce/platform/events';
+import { makeDeleteConsentDefinitionCommand } from '../../../../packages/modules/newsletter/dist/backend/commands/consent-definition.commands.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
-import { NewsletterOptInService } from '../../../../packages/modules/newsletter/src/backend/services/opt-in.service.js';
-import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/src/backend/services/subscriber.service.js';
+import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
+import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { NewsletterCustomField, NewsletterSubscriber, NewsletterSubscriberTag, NewsletterTag } from '../../helpers/package-entities.js';
 
@@ -41,7 +49,6 @@ describe('newsletter subscribe/confirm (US1)', () => {
     service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
       optIn,
-      resolveDefaultChannelId: async () => null,
       // Feature 087 Group B / D-187 — the real read port, over this
       // transaction's own `customer_accounts`. Every subscribe in this file is
       // anonymous, so the port is never asked anything; wiring the real one
@@ -54,6 +61,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
       },
       mailer,
       commandBus: newsletterTestCommandBus(() => db.em()),
+      ...newsletterConsentDeps(() => db.em()),
     });
   });
   afterEach(async () => {
@@ -62,7 +70,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
 
   it('double opt-in creates a pending subscriber and sends a confirmation email', async () => {
     settings.mode = 'double';
-    const res = await service.subscribe({ email: 'a@example.com', salesChannelId: null });
+    const res = await service.subscribe({ email: 'a@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
     expect(res.status).toBe('pending');
     expect(mailer.sent).toHaveLength(1);
     expect(mailer.sent[0]?.to).toBe('a@example.com');
@@ -79,7 +87,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
 
   it('single opt-in activates immediately with no confirmation email', async () => {
     settings.mode = 'single';
-    const res = await service.subscribe({ email: 'b@example.com', salesChannelId: null });
+    const res = await service.subscribe({ email: 'b@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
     expect(res.status).toBe('active');
     expect(mailer.sent).toHaveLength(0);
   });
@@ -91,11 +99,17 @@ describe('newsletter subscribe/confirm (US1)', () => {
     em.create(NewsletterCustomField, { key: 'city', label: 'City', type: 'text' });
     await em.flush();
 
-    await service.subscribe({ email: 'c@example.com', salesChannelId: null, tags: ['promotions'] });
+    await service.subscribe({
+      email: 'c@example.com',
+      salesChannelId: null,
+      tags: ['promotions'],
+      consents: GIVES_MARKETING_CONSENT,
+    });
     await service.subscribe({
       email: 'c@example.com',
       salesChannelId: null,
       customFields: { city: 'Kraków', unknown: 'ignored' },
+      consents: GIVES_MARKETING_CONSENT,
     });
 
     db.em().clear();
@@ -108,7 +122,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
 
   it('unsubscribe sets status + writes a suppression and is idempotent', async () => {
     settings.mode = 'single';
-    await service.subscribe({ email: 'd@example.com', salesChannelId: null });
+    await service.subscribe({ email: 'd@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
     const sub = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'd@example.com' });
 
     await service.unsubscribe(sub.id, 'too many emails');
@@ -118,5 +132,135 @@ describe('newsletter subscribe/confirm (US1)', () => {
     const after = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'd@example.com' });
     expect(after.status).toBe('unsubscribed');
     expect(after.unsubscribeReason).toBe('too many emails');
+  });
+
+  // `specs/196-newsletter-consents/` T075 — the records, `consentAt` and
+  // `first_granted_at` (FR-002, FR-010, FR-012, FR-013).
+  describe('consent records (feature 196)', () => {
+    type RecordRow = { code: string; language: string; source: string; granted_at: Date; withdrawn_at: Date | null; text: unknown };
+
+    async function records(email: string): Promise<RecordRow[]> {
+      const rows = (await db.em().execute(
+        `select c.code, c.language, c.source, c.granted_at, c.withdrawn_at, c.text
+           from newsletter_subscriber_consents c join newsletter_subscribers s on s.id = c.subscriber_id
+          where s.email = ? order by c.granted_at, c.code`,
+        [email],
+      )) as RecordRow[];
+      // A raw read answers timestamps as text.
+      return rows.map((row) => ({
+        ...row,
+        granted_at: new Date(row.granted_at),
+        withdrawn_at: row.withdrawn_at === null ? null : new Date(row.withdrawn_at),
+      }));
+    }
+
+    async function subscriberRow(email: string): Promise<NewsletterSubscriber> {
+      db.em().clear();
+      return db.em().findOneOrFail(NewsletterSubscriber, { email });
+    }
+
+    /** Within this test's transaction only: the seeded default stops being required. */
+    async function requireNothing(): Promise<void> {
+      await db.em().execute(`update newsletter_consent_definitions set required = false where required = true`);
+    }
+
+    it('refuses a submission missing the seeded required default and writes no subscriber (FR-008)', async () => {
+      await expect(
+        service.subscribe({ email: 'r194@example.com', salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, codes: [] } }),
+      ).rejects.toMatchObject({
+        statusCode: 422,
+        code: 'NEWSLETTER_CONSENT_REQUIRED',
+        details: { missingConsentCodes: ['newsletter_marketing'] },
+      });
+      expect(await db.em().count(NewsletterSubscriber, { email: 'r194@example.com' })).toBe(0);
+      expect(mailer.sent).toHaveLength(0);
+    });
+
+    it('accepts and records nothing when no required definition applies (US1-6)', async () => {
+      await requireNothing();
+      settings.mode = 'single';
+      expect(
+        await service.subscribe({ email: 'n194@example.com', salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, codes: [] } }),
+      ).toEqual({ status: 'active' });
+      expect(await records('n194@example.com')).toEqual([]);
+      expect((await subscriberRow('n194@example.com')).consentAt ?? null).toBeNull();
+    });
+
+    it('keeps consentAt at the latest recorded grant, untouched by a submission that records none, and appends records (FR-012)', async () => {
+      await requireNothing();
+      settings.mode = 'single';
+      const email = 'k194@example.com';
+      await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      const first = (await records(email))[0]!.granted_at;
+      expect((await subscriberRow(email)).consentAt).toEqual(first);
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await service.subscribe({ email, salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, codes: [] } });
+      expect((await subscriberRow(email)).consentAt).toEqual(first);
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      const all = await records(email);
+      expect(all).toHaveLength(2);
+      expect(all[1]!.granted_at.getTime()).toBeGreaterThan(first.getTime());
+      expect((await subscriberRow(email)).consentAt).toEqual(all[1]!.granted_at);
+    });
+
+    it('writes the records while pending under double opt-in; confirming changes neither them nor consentAt (FR-013)', async () => {
+      settings.mode = 'double';
+      const email = 'd194@example.com';
+      await service.subscribe({ email, salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, language: 'pl-PL', source: 'cms-block' } });
+      const pending = await subscriberRow(email);
+      expect(pending.status).toBe('pending');
+      const before = await records(email);
+      expect(before).toMatchObject([{ code: 'newsletter_marketing', language: 'pl-PL', source: 'cms-block', withdrawn_at: null }]);
+      expect(pending.consentAt).toEqual(before[0]!.granted_at);
+
+      await service.confirm(pending.id);
+      const confirmed = await subscriberRow(email);
+      expect(confirmed.status).toBe('active');
+      expect(confirmed.confirmedAt).not.toBeNull();
+      expect(confirmed.consentAt).toEqual(before[0]!.granted_at);
+      expect(await records(email)).toEqual(before);
+    });
+
+    it('stores the default-language text and language when the requested language has none', async () => {
+      settings.mode = 'single';
+      const email = 'l194@example.com';
+      await service.subscribe({ email, salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, language: 'de-DE' } });
+      const [row] = await records(email);
+      expect(row!.language).toBe('en-US');
+      const [definition] = (await db.em().execute(
+        `select texts -> 'en-US' as text from newsletter_consent_definitions where code = 'newsletter_marketing'`,
+      )) as Array<{ text: unknown }>;
+      expect(row!.text).toEqual(definition!.text);
+    });
+
+    it('stamps first_granted_at once and a granted definition can no longer be deleted (FR-002)', async () => {
+      settings.mode = 'single';
+      await db.em().execute(`update newsletter_consent_definitions set first_granted_at = null where code = 'newsletter_marketing'`);
+      await service.subscribe({ email: 'g194@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      const [stamped] = (await db.em().execute(
+        `select id, first_granted_at from newsletter_consent_definitions where code = 'newsletter_marketing'`,
+      )) as Array<{ id: string; first_granted_at: Date | null }>;
+      expect(stamped!.first_granted_at).not.toBeNull();
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await service.subscribe({ email: 'g194-2@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      const [again] = (await db.em().execute(
+        `select first_granted_at from newsletter_consent_definitions where code = 'newsletter_marketing'`,
+      )) as Array<{ first_granted_at: Date }>;
+      expect(again!.first_granted_at).toEqual(stamped!.first_granted_at);
+
+      const membership = new SalesChannelMembershipService(() => db.em(), new EventBus());
+      await expect(
+        newsletterTestCommandBus(() => db.em()).run(
+          makeDeleteConsentDefinitionCommand(
+            { id: stamped!.id },
+            { membership, defaultLanguage: 'en-US', knownLanguages: ['en-US', 'pl-PL'] },
+          ),
+        ),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'NEWSLETTER_CONSENT_GRANTED' });
+    });
   });
 });

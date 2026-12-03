@@ -1,7 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { NEWSLETTER_HOOKABLE_ACTIONS, type NewsletterSubscriberHookData } from '@endora-commerce/contracts';
+import {
+  NEWSLETTER_HOOKABLE_ACTIONS,
+  type NewsletterConsentSource,
+  type NewsletterSubscriberHookData,
+} from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { NewsletterConsentDefinition } from '../entities/newsletter-consent-definition.entity.js';
 import { NewsletterCustomField } from '../entities/newsletter-custom-field.entity.js';
+import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
@@ -12,6 +18,7 @@ import {
   type CustomFieldValue,
   type ResolvedSubscriberOwner,
 } from '../services/subscriber-fields.js';
+import type { ConsentGrant } from '../services/consent-catalog.service.js';
 import { subscriberHookData, subscriberOutboxData } from './subscriber-hook-data.js';
 import { subscriberPlanConflict } from './subscriber-plan.js';
 
@@ -32,6 +39,18 @@ export interface SubscribeSubscriberPlan {
   readonly source: string | null;
   readonly tags?: readonly string[] | undefined;
   readonly customFields?: Readonly<Record<string, CustomFieldValue>> | undefined;
+  /**
+   * Feature 196 — the consents this submission gave, resolved by
+   * `NewsletterConsentCatalog.resolveSubmission` before the write: the given
+   * applicable codes, each with the text and language it was shown in. Empty
+   * `grants` records nothing and leaves `consentAt` alone (FR-012).
+   */
+  readonly consents: {
+    readonly source: NewsletterConsentSource;
+    /** The submission time (D8): every record's `grantedAt`, and `consentAt` when one is written. */
+    readonly grantedAt: Date;
+    readonly grants: readonly ConsentGrant[];
+  };
 }
 
 /**
@@ -58,6 +77,14 @@ export type SubscribeSubscriberResult = NewsletterSubscriberHookData;
  * delivered through the outbox. Before that issue the two actions were
  * `newsletter_subscribe` and `newsletter_resubscribe`, which the hook
  * mechanism's dotted action grammar refuses; entries recorded before keep them.
+ *
+ * Feature 196 (FR-010 – FR-013) — the submission's consent records are written
+ * here, in the same transaction as the subscriber: one row per grant, the text
+ * snapshot and language as shown. `consentAt` becomes the grant time iff at
+ * least one record is written, and each granted definition's
+ * `first_granted_at` is stamped once (FR-002, research R-5). The entry adds the
+ * consent source and the granted codes — never a text, a language or the
+ * address (FR-011). Hook and outbox data are unchanged.
  */
 export function makeSubscribeSubscriberCommand(
   plan: SubscribeSubscriberPlan,
@@ -102,12 +129,15 @@ export function makeSubscribeSubscriberCommand(
       const wasActive = subscriber.status === 'active';
       if (plan.mode === 'single' || subscriber.confirmedAt) {
         subscriber.status = 'active';
-        subscriber.consentAt ??= new Date();
         if (plan.mode === 'single') subscriber.confirmedAt ??= new Date();
       } else if (!wasActive) {
         subscriber.status = 'pending';
-        subscriber.consentAt ??= new Date();
       }
+      // FR-012 — the grant time of the latest submission that recorded a
+      // consent; a submission that records none leaves it as it was. Double
+      // opt-in writes it here, while pending, and confirming leaves it (FR-013).
+      const grants = plan.consents.grants;
+      if (grants.length > 0) subscriber.consentAt = plan.consents.grantedAt;
       // An explicit re-subscribe lifts a prior self-unsubscribe suppression; a
       // bounce or complaint suppression stays.
       if (suppressed && subscriber.status === 'active' && suppressed.reason === 'unsubscribe') {
@@ -119,12 +149,19 @@ export function makeSubscribeSubscriberCommand(
       // so the unit of work has no relation to order the two inserts by.
       await em.flush();
       await mergeTags(em, subscriber.id, plan.tags);
+      await recordConsents(em, subscriber.id, plan.consents);
 
       return {
         result: await subscriberHookData(em, subscriber, previousStatus),
         // No address (#470, D-288): the subscriber is the customer's, and the
         // audit log is read without that reach. The entry names it by id.
-        after: { status: subscriber.status, source: plan.source },
+        // Feature 196 — the codes granted, never their text or language.
+        after: {
+          status: subscriber.status,
+          source: plan.source,
+          consentSource: plan.consents.source,
+          consentCodes: grants.map((grant) => grant.code).sort(),
+        },
       };
     },
   };
@@ -147,5 +184,37 @@ async function mergeTags(em: EntityManager, subscriberId: string, codes: readonl
     const existing = await em.findOne(NewsletterSubscriberTag, { subscriberId, tagId: tag.id });
     if (!existing) em.create(NewsletterSubscriberTag, { subscriberId, tagId: tag.id });
   }
+  await em.flush();
+}
+
+/**
+ * One record per grant — appended, never replacing an earlier one (a
+ * re-subscribe keeps its history) — and `first_granted_at` stamped on each
+ * granted definition that has none yet. After the subscriber's own flush: the
+ * record references it by a plain column, so the unit of work has no relation
+ * to order the inserts by.
+ */
+async function recordConsents(
+  em: EntityManager,
+  subscriberId: string,
+  consents: SubscribeSubscriberPlan['consents'],
+): Promise<void> {
+  if (consents.grants.length === 0) return;
+  for (const grant of consents.grants) {
+    em.create(NewsletterSubscriberConsent, {
+      subscriberId,
+      code: grant.code,
+      type: grant.type,
+      text: grant.text,
+      language: grant.language,
+      grantedAt: consents.grantedAt,
+      source: consents.source,
+    });
+  }
+  const firstGrants = await em.find(NewsletterConsentDefinition, {
+    code: { $in: consents.grants.map((grant) => grant.code) },
+    firstGrantedAt: null,
+  });
+  for (const definition of firstGrants) definition.firstGrantedAt = consents.grantedAt;
   await em.flush();
 }

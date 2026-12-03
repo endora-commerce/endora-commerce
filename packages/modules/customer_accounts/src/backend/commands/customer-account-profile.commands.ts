@@ -98,11 +98,18 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
  * `customer_account.email_verified` — idempotent: a retried verification keeps
  * the first timestamp and records nothing, since an entry per retry would say a
  * change happened that did not. Any account, removed ones included, as before.
+ *
+ * `toResult` maps the stamped account to what the caller receives: the account
+ * itself for `customerAccountCommandPort.markEmailVerified`, the published
+ * result for the child Command of `customerAccountMemberCommandPort` (#2128).
  */
-export function makeMarkCustomerAccountEmailVerifiedCommand(input: {
-  readonly customerAccountId: string;
-  readonly verifiedAt: Date;
-}): Command<CustomerAccount> {
+export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
+  input: {
+    readonly customerAccountId: string;
+    readonly verifiedAt: Date;
+  },
+  toResult: (account: CustomerAccount) => TResult,
+): Command<TResult> {
   return {
     action: 'customer_account.email_verified',
     objectType: 'customer_account',
@@ -112,11 +119,11 @@ export function makeMarkCustomerAccountEmailVerifiedCommand(input: {
         ? await em.findOne(CustomerAccount, { id: input.customerAccountId })
         : null;
       if (!account) throw accountNotFound();
-      if (account.emailVerifiedAt) return { result: account, skipAudit: true };
+      if (account.emailVerifiedAt) return { result: toResult(account), skipAudit: true };
       account.emailVerifiedAt = input.verifiedAt;
       await em.flush();
       return {
-        result: account,
+        result: toResult(account),
         before: { emailVerifiedAt: null },
         after: { emailVerifiedAt: input.verifiedAt.toISOString() },
       };

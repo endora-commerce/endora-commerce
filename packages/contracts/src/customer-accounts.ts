@@ -470,6 +470,11 @@ export interface CustomerAccountMemberWritePort {
    * statement: the composite foreign key refuses the previous Organization's
    * role (`specs/170-organization-roles/` data-model §2, research R-34).
    *
+   * A personal `organizationId` takes only its own customer: binding any other
+   * account into it is refused `422 ORGANIZATION_PERSONAL`, token
+   * `assign_member`, with `details.organizationId` and `organizationName`,
+   * before anything is written, on the write's own transaction (issue #2146).
+   *
    * Its replacement provisions and binds in one recorded Command
    * (`specs/191-membership-join-requests/` `contracts/membership-port.md` §5).
    *
@@ -902,32 +907,88 @@ export interface PreparedCustomerAccountCreate {
    * reads it here. Every Command this preparation builds writes this id.
    */
   readonly customerAccountId: string;
-  /** The `customer_account.create` Command for that Organization and role. */
+  /**
+   * The `customer_account.create` Command for that Organization and role. Run
+   * top-level or as a child, it refuses
+   * `422 ORGANIZATION_PERSONAL`, token `assign_member`, with `details.organizationId` and
+   * `organizationName`, when `organizationId` is a personal Organization that is not the
+   * account's own — it belongs to the customer it was created for (issues #1407, #2146).
+   * Asked first in the Command's run, on its own transaction: nothing is
+   * written, and as a child the whole parent rolls back.
+   */
   command(target: { organizationId: string; organizationRoleId: string }): CustomerAccountCreateCommand;
+}
+
+/** What {@link CustomerAccountEmailVerifiedCommand} answers. */
+export interface CustomerAccountEmailVerifiedResult {
+  readonly customerAccountId: string;
+  /** The account's stamp: the first verification's, which a repeat keeps. */
+  readonly emailVerifiedAt: Date;
+}
+
+/**
+ * `customer_account.email_verified` as the platform's Command Bus runs it,
+ * named structurally for the reason {@link CustomerAccountRoleChangeCommand}
+ * is: a caller hands it, as a child, to `ctx.run` unchanged. Its `run` belongs
+ * to the bus.
+ */
+export interface CustomerAccountEmailVerifiedCommand {
+  readonly action: string;
+  readonly objectType: string;
+  readonly objectId: string;
+  run(ctx: never): Promise<{ readonly result: CustomerAccountEmailVerifiedResult }>;
 }
 
 /**
  * Container name: `customerAccountMemberCommandPort`. Owner: `customer_accounts`.
  *
- * The account creation as a **Command factory** (`specs/176-command-hooks-outbox/`
- * FR-002, FR-005, `contracts/registration-command.md`): `organizations` creates
- * a registration's first account as a **child** of `organization.register`
- * through `ctx.run`, so the Organization and its administrator commit together
- * or not at all, each with its own audit entry. No `EntityManager` crosses.
+ * The account's writes another module's Command runs as its **child**, as
+ * **Command factories** — the capability `module-composition.md` item 2a.9
+ * allows beside {@link CustomerAccountCommandPort}, whose every call is a
+ * transaction of its own. No `EntityManager` crosses.
  *
- * `prepareCreate` hashes the password **now**, outside any transaction — the
- * hash's cost is deliberate and must never run while a transaction holds the
- * caller's rows — and the Command it later builds only writes. The Command
- * refuses `409 EMAIL_ALREADY_REGISTERED` from its pre-check and from the unique
- * index, inside its run.
+ * - The account creation (`specs/176-command-hooks-outbox/` FR-002, FR-005,
+ *   `contracts/registration-command.md`): `organizations` creates a
+ *   registration's first account as a child of `organization.register`
+ *   through `ctx.run`, so the Organization and its administrator commit
+ *   together or not at all, each with its own audit entry.
  *
- * {@link CustomerAccountCommandPort.create} runs this same Command,
- * top-level, so the creation has one implementation (FR-004).
+ *   `prepareCreate` hashes the password **now**, outside any transaction — the
+ *   hash's cost is deliberate and must never run while a transaction holds the
+ *   caller's rows — and the Command it later builds only writes. The Command
+ *   refuses `409 EMAIL_ALREADY_REGISTERED` from its pre-check and from the
+ *   unique index, inside its run, and (issue #2146) refuses
+ *   `422 ORGANIZATION_PERSONAL`, token `assign_member`, with
+ *   `details.organizationId` and `organizationName`, when the target is a
+ *   personal Organization that is not the account's own — it belongs to the
+ *   customer it was created for (#1407). The rule is read on the Command's own
+ *   transaction, so an Organization the caller wrote earlier in it is seen: a
+ *   join request's personal Organization, provisioned for the prepared id,
+ *   takes that account and no other. {@link CustomerAccountCommandPort.create}
+ *   runs this same Command, top-level, so the creation has one implementation
+ *   (FR-004).
+ * - The e-mail verification stamp (issue #2128): `organizations`' verification
+ *   link runs it as a child of `organization.email_verified`, so the stamp, the
+ *   token's consumption and both entries commit together.
+ *   {@link CustomerAccountCommandPort.markEmailVerified} runs this same
+ *   Command, top-level.
  *
  * **Owner off:** the seam fails closed, as {@link CustomerAccountRoleCommandPort} does.
  */
 export interface CustomerAccountMemberCommandPort {
   prepareCreate(input: CustomerAccountCreatePreparation): Promise<PreparedCustomerAccountCreate>;
+  /**
+   * `customer_account.email_verified` for `customerAccountId`, for the caller
+   * to run as a child through `ctx.run`. It stamps `verifiedAt` and records one
+   * entry (`{ emailVerifiedAt: null }` → the stamp); an account already
+   * verified keeps its first stamp and records nothing. Refuses `404
+   * NOT_FOUND` for an id no account has, inside its run, which fails the
+   * caller's Command.
+   */
+  markEmailVerifiedCommand(
+    customerAccountId: string,
+    input: { readonly verifiedAt: Date },
+  ): CustomerAccountEmailVerifiedCommand;
 }
 
 // --- the lifecycle surface `customers` runs ----------------------------------
@@ -1100,7 +1161,10 @@ export interface CustomerAccountLifecycleWritePort {
    * is {@link detachToPersonalOrganization} below.
    *
    * Runs the membership Command `customer_account.organization.change` with
-   * `source: 'operator'`, which records its own entry under that action.
+   * `source: 'operator'`, which records its own entry under that action, and
+   * so its refusals: moving the account into another customer's personal
+   * Organization is `422 ORGANIZATION_PERSONAL`, token `assign_member`
+   * (issues #1407, #2146).
    *
    * @deprecated since 0.114.0; use {@link MembershipPort.changeOrganization} instead.
    */
@@ -1202,7 +1266,12 @@ export interface CustomerAccountCommandPort {
   /**
    * `customer_account.create` — an account of `organizationId` holding
    * `organizationRoleId`, the password hashed here, before the transaction.
-   * Refusals: `409 EMAIL_ALREADY_REGISTERED`.
+   * Refusals: `409 EMAIL_ALREADY_REGISTERED`; `422 ORGANIZATION_PERSONAL`,
+   * token `assign_member`, with `details.organizationId` and
+   * `organizationName`, when `organizationId` is a personal Organization —
+   * it belongs to the customer it was created for, and a new account is never
+   * that customer (issue #2146). Refused inside the Command, before anything is
+   * written.
    */
   create(input: CustomerAccountCreateInput, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
   /**

@@ -1,3 +1,7 @@
+// `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
+// (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
+// name, so a second copy of the class loaded from source is refused at ORM init. The services
+// below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -8,10 +12,11 @@ import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { CustomerAccount, NewsletterSubscriber } from '../../helpers/package-entities.js';
+import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
-import { NewsletterOptInService } from '../../../../packages/modules/newsletter/src/backend/services/opt-in.service.js';
-import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/src/backend/services/subscriber.service.js';
-import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
+import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
+import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
+import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 
 /**
  * A newsletter subscriber written through the customer's own route carries the
@@ -71,7 +76,7 @@ describe('a newsletter subscriber carries the organisation of the account that o
       method: 'POST',
       url: '/api/v1/me/newsletter/subscribe',
       cookies: { b2b_session: 'stub-customer-session' },
-      payload: {},
+      payload: { consents: ['newsletter_marketing'] },
     });
     expect(res.statusCode).toBe(200);
 
@@ -91,7 +96,7 @@ describe('a newsletter subscriber carries the organisation of the account that o
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/newsletter/subscribe',
-      payload: { email, channelCode: 'default' },
+      payload: { email, channelCode: 'default', consents: ['newsletter_marketing'] },
     });
     expect(res.statusCode).toBe(200);
 
@@ -143,19 +148,19 @@ describe('a newsletter subscriber carries the organisation of the account that o
         cradle.settingsReadPort,
         new NewsletterTokenHelper('attribution-probe-secret'),
       ),
-      resolveDefaultChannelId: async () => null,
+      ...newsletterConsentDeps(h.em),
       customerAccounts: cradle.customerAccountReadPort,
       links: { confirm: (t) => `confirm?${t}`, unsubscribe: (t) => `unsubscribe?${t}` },
       commandBus: cradle.commandBus,
     });
 
     const email = `attribution-adopted-${Date.now()}@example.com`;
-    await service.subscribe({ email, salesChannelId: null });
+    await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
     const before = await rowFor(email);
     expect(before.customerAccountId ?? null).toBeNull();
     expect(before.organizationId ?? null).toBeNull();
 
-    await service.subscribe({ email, salesChannelId: null, customerAccountId: TEST_CUSTOMER_ID });
+    await service.subscribe({ email, salesChannelId: null, customerAccountId: TEST_CUSTOMER_ID, consents: GIVES_MARKETING_CONSENT });
 
     const adopted = await rowFor(email);
     expect(adopted.customerAccountId).toBe(TEST_CUSTOMER_ID);

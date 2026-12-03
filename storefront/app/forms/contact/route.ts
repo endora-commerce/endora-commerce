@@ -7,6 +7,9 @@
  * handler answers `303` back to the page it came from, with the outcome in
  * `?contact=sent|error&reason=…&form=<block id>` and the section's anchor as the fragment. With
  * JavaScript the block submits with `Accept: application/json` and gets `{status}` or `{error}`.
+ * A sent message whose newsletter signup was refused for a missing required consent also carries
+ * `newsletter=consent` (`{status, newsletter}` in JSON), so the block can say the visitor was not
+ * subscribed.
  *
  * The handler checks the block's own "required" switches (the backend knows only its minimum —
  * an e-mail, a message and the privacy consent) and the shared contract, then calls the `cms`
@@ -15,6 +18,13 @@
  * through the newsletter's existing public endpoint (`source: 'cms-contact-form'`), so the
  * channel's opt-in mode applies; that step never changes the answer. While `cms` is absent the
  * handler answers `404`, as the block is already gone from every page.
+ *
+ * Feature 196 (`specs/196-newsletter-consents/` OQ-1, owner ruling 2026-12-02): while the newsletter
+ * is on, the block's opt-in is the newsletter's consent definitions, posted as `consents` codes; the
+ * subscription forwards them with the page language under the subscriber source `cms-contact-form`
+ * (the newsletter records the consents themselves as `cms-block`), and the newsletter decides which
+ * are required. A refusal leaves the message sent, is logged, and is reported back as the
+ * `newsletter: 'consent'` notice.
  */
 
 import {
@@ -24,13 +34,16 @@ import {
 } from '@endora-commerce/contracts';
 import { getModulePresence } from '../../../lib/api/module-presence';
 import { submitContactForm, type ContactFormOutcome } from '../../../lib/api/contact-form';
-import { subscribeNewsletter } from '../../../lib/api/newsletter';
+import { NewsletterConsentRequiredError, subscribeNewsletter } from '../../../lib/api/newsletter';
 import { SALES_CHANNEL_REQUEST_HEADER } from '../../../lib/channel/channel-header';
+import { getServerContext } from '../../../lib/server-context';
 
 export const dynamic = 'force-dynamic';
 
 type ContactError = Exclude<ContactFormOutcome, 'sent'>;
-type Outcome = { status: 'sent' } | { error: ContactError };
+/** Why a sent message's newsletter signup did not happen, when the visitor should be told. */
+type NewsletterNotice = 'consent';
+type Outcome = { status: 'sent'; newsletter?: NewsletterNotice } | { error: ContactError };
 
 /** The fields a block may mark as required beyond the backend's minimum. */
 const OPTIONAL_KEYS = ['name', 'phone', 'company', 'subject', 'choice'] as const;
@@ -39,8 +52,13 @@ type OptionalKey = (typeof OPTIONAL_KEYS)[number];
 /** A block id as the Page Builder writes it. */
 const FORM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** Feature 196: a newsletter consent definition's code; anything else is dropped. */
+const CONSENT_CODE_RE = /^[a-z][a-z0-9_]{0,63}$/;
+/** The most consent codes one submission carries. */
+const MAX_CONSENTS = 32;
+
 /** The query keys this handler owns on the page it returns to. */
-const OUTCOME_KEYS = ['contact', 'reason', 'form'] as const;
+const OUTCOME_KEYS = ['contact', 'reason', 'form', 'newsletter'] as const;
 
 /**
  * A same-origin path, or `/`. Anything that could leave the storefront — an absolute URL,
@@ -75,6 +93,7 @@ function redirectTo(returnTo: URL, formId: string | null, anchor: string | null,
     target.searchParams.set('reason', outcome.error);
   } else {
     target.searchParams.set('contact', 'sent');
+    if (outcome.newsletter === 'consent') target.searchParams.set('newsletter', 'consent');
   }
   if (formId) target.searchParams.set('form', formId);
   // A relative `Location`: the storefront may sit behind a proxy whose public origin this
@@ -126,7 +145,12 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const choice = field(form, 'choice');
-  const marketingConsent = field(form, 'marketingConsent') === 'on';
+  // Feature 196 (OQ-1): the newsletter's consents ticked in the opt-in, by code.
+  const consents = [
+    ...new Set(form.getAll('consents').filter((value): value is string => typeof value === 'string' && CONSENT_CODE_RE.test(value))),
+  ].slice(0, MAX_CONSENTS);
+  // The block's own opt-in box (the newsletter off), or any of the newsletter's consents ticked.
+  const marketingConsent = field(form, 'marketingConsent') === 'on' || consents.length > 0;
   const parsed = contactFormSubmissionSchema.safeParse({
     email: field(form, 'email'),
     message: field(form, 'message'),
@@ -162,14 +186,25 @@ export async function POST(request: Request): Promise<Response> {
 
   // FR-021 — the decoupled newsletter opt-in. A filled honeypot was answered `sent` without a
   // message, and is not subscribed either.
+  let newsletter: NewsletterNotice | null = null;
   if (marketingConsent && !submission.website && modules.isPresent('newsletter')) {
+    const { locale } = await getServerContext();
     try {
-      await subscribeNewsletter({ email: submission.email, channelCode, source: 'cms-contact-form' });
+      await subscribeNewsletter({
+        email: submission.email,
+        channelCode,
+        source: 'cms-contact-form',
+        ...(consents.length > 0 ? { consents } : {}),
+        language: locale,
+      });
     } catch (err) {
       console.warn('[forms/contact] newsletter subscription failed', err instanceof Error ? err.message : err);
+      // Feature 196 — a required consent left out is the visitor's to fix, so they are told;
+      // any other failure stays the operator's.
+      if (err instanceof NewsletterConsentRequiredError) newsletter = 'consent';
     }
   }
-  return answer({ status: 'sent' });
+  return answer(newsletter ? { status: 'sent', newsletter } : { status: 'sent' });
 }
 
 /** The parsed submission without the keys an empty field left `undefined`. */

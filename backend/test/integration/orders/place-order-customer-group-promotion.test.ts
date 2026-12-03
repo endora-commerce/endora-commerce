@@ -10,7 +10,7 @@ import {
 
 import { seedCartForStubCustomer, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
-import { orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
+import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 
 import {
   TEST_CUSTOMER_ID,
@@ -130,6 +130,7 @@ describe('placeOrder — customer-group targeted promotion (issue #177)', () => 
     const registry = new PaymentAdapterRegistry();
     for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');
     return new OrderService(h.em, new EventBus() as OrderEventBus, undefined, undefined, undefined, {
+      commandBus: orderPlacementCommandBus(h),
       neighbours: orderServiceNeighbours(h.em),
       // Issue #124 — a rig states its own tax authority.
       resolveTaxRate: async () => 0.23,

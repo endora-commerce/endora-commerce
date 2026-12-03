@@ -17,7 +17,7 @@ import { accountCreatedAuditState } from '../services/customer-account-audit-sta
 import type { CustomerAccountRegistrationHookData } from './customer-account-registration.rule-check.js';
 
 export interface RegisterStandaloneDeps {
-  readonly personalOrganizations: PersonalOrganizationProvisionApi;
+  readonly personalOrganizations: Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
 }
 
 /**

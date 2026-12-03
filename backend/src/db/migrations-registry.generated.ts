@@ -304,6 +304,7 @@ import { Migration20260629T200954NewsletterInit } from '@endora-commerce/mod-new
 import { Migration20260830T212736NewsletterOrganizationAttribution } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20260903T101752NewsletterNamespaceBlockNames } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20260912T125702NewsletterSubscriberTenantScopeIndex } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261202T143450NewsletterConsents } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -773,6 +774,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20260830T212736NewsletterOrganizationAttribution),
   migration('newsletter', Migration20260903T101752NewsletterNamespaceBlockNames),
   migration('newsletter', Migration20260912T125702NewsletterSubscriberTenantScopeIndex),
+  migration('newsletter', Migration20261202T143450NewsletterConsents),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),
