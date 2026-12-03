@@ -122,8 +122,17 @@ const STATUS_VARIANT: Record<
 const COLUMN_IDS = ['rfq', 'updated', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'] as const;
 type ColumnId = (typeof COLUMN_IDS)[number];
 const DEFAULT_VISIBLE: ColumnId[] = ['rfq', 'org', 'payer', 'customer', 'status', 'lines', 'currency', 'total'];
-/** The columns this module names itself; the rest keep their `core` labels. */
-const OWN_COLUMN_LABEL: Partial<Record<ColumnId, string>> = { payer: 'list.column.payer', currency: 'list.column.currency' };
+/**
+ * The columns this module names itself; the rest keep their `core` labels. The quote's
+ * Organization is its buyer and the account its contact (`specs/194-quote-request-parties/`,
+ * owner decision on the terminology, checkpoint B item 20): named here, not in the shared keys.
+ */
+const OWN_COLUMN_LABEL: Partial<Record<ColumnId, string>> = {
+  org: 'list.column.buyer',
+  payer: 'list.column.payer',
+  customer: 'list.column.contact',
+  currency: 'list.column.currency',
+};
 /** A document currency as the list filter takes it (ISO 4217, contracts §5). */
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
@@ -439,7 +448,7 @@ export function RfqList(): ReactNode {
       ? [
           {
             key: 'org',
-            label: `${t('rfq.list.field.organizationId')}: ${filterName(
+            label: `${own('list.filter.buyer')}: ${filterName(
               organizationId,
               rows.find((r) => r.organizationId === organizationId)?.organizationName,
             )}`,
@@ -611,7 +620,7 @@ export function RfqList(): ReactNode {
     },
     org: {
       id: 'org',
-      header: t('rfq.list.column.organization'),
+      header: columnLabel('org'),
       render: (r) => r.organizationName ?? '—',
     },
     // PQ-3: the payer is named, never linked — a scoped representative may not reach its card.
@@ -627,7 +636,7 @@ export function RfqList(): ReactNode {
     },
     customer: {
       id: 'customer',
-      header: t('rfq.list.column.customer'),
+      header: columnLabel('customer'),
       render: (r) => r.contactDisplayName ?? r.customerDisplayName ?? '—',
     },
     status: {
@@ -796,9 +805,10 @@ export function RfqList(): ReactNode {
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label htmlFor={`${filterId}-org`}>{t('rfq.list.field.organizationId')}</Label>
+                <Label htmlFor={`${filterId}-org`}>{own('list.filter.buyer')}</Label>
                 <OrganizationPicker
                   id={`${filterId}-org`}
+                  ariaLabel={own('list.filter.buyer')}
                   value={organizationId || null}
                   // The label above names what is searched; the kit's longer placeholder was clipped.
                   placeholder={own('list.filter.searchPlaceholder')}

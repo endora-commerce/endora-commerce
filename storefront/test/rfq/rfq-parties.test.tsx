@@ -75,7 +75,7 @@ describe('RfqParties', () => {
     expect(render(undefined)).toBe('');
     const html = render(parties(), 'pl-PL');
     expect(html).toContain('Płatnik');
-    expect(html).toContain('Oddział');
+    expect(html).toContain('Nabywca');
     expect(html).toContain('NIP 2222222222');
   });
 

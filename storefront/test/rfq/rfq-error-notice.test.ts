@@ -4,7 +4,7 @@ import { tForLocale } from '../../lib/i18n/messages';
 
 /**
  * `specs/194-quote-request-parties/` FR-024 — a conversion refused because the quote's store has no
- * online shop names that store. The URL carries only the code (`?error=RFQ_CHANNEL_MISMATCH`, issue
+ * online store names that sales channel. The URL carries only the code (`?error=RFQ_CHANNEL_MISMATCH`, issue
  * #745); the name comes from the buyer's own quote detail (`salesChannelName`), never from the URL.
  */
 
@@ -64,6 +64,24 @@ describe('quoteRequestErrorText — the channel refusal names the quote store (1
     const t = tForLocale('en-US');
     expect(quoteRequestErrorText({ error: 'CONVERT_FAILED' }, { salesChannelName: STORE }, 'en-US')).toBe(
       t('account.quoteRequest.convertFailed'),
+    );
+  });
+});
+
+// Checkpoint B item 20 (owner decision): one word, "sales channel", and the base sentence is the
+// unnamed one, so a code without a name reads the same whichever spelling the URL carried.
+describe('the channel mismatch wording (owner decision)', () => {
+  it.each(['en-US', 'pl-PL'])('says "sales channel" and keeps the base and unnamed sentences one (%s)', (locale) => {
+    const t = tForLocale(locale);
+    expect(t('account.quoteRequest.error.RFQ_CHANNEL_MISMATCH')).toBe(t('account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed'));
+  });
+
+  it('uses the decided sentences', () => {
+    expect(tForLocale('en-US')('account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named')).toBe(
+      'This quote was prepared for the “{channel}” sales channel, which has no online store to order from. Ask your sales representative to place the order.',
+    );
+    expect(tForLocale('pl-PL')('account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed')).toBe(
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
     );
   });
 });

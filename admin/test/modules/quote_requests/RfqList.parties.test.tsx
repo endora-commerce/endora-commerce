@@ -244,7 +244,7 @@ describe('RfqList — payer, contact and currency (194 T046)', () => {
   it('gives the organization, payer and contact filters a placeholder that fits', async () => {
     const user = await renderList();
     await user.click(screen.getByRole('button', { name: /^More filters/ }));
-    for (const name of [CORE['organizationPicker.label']!, OWN['list.filter.payer']!, OWN['list.filter.contact']!]) {
+    for (const name of [OWN['list.filter.buyer']!, OWN['list.filter.payer']!, OWN['list.filter.contact']!]) {
       expect(screen.getByRole('combobox', { name })).toHaveAttribute('placeholder', OWN['list.filter.searchPlaceholder']!);
     }
   });

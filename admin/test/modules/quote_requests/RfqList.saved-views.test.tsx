@@ -8,6 +8,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 import en from '../../../../packages/modules/_i18n/i18n/en.json';
+import own from '../../../../packages/modules/quote_requests/i18n/en.json';
 
 /**
  * Feature 147 (T050, US3; FR-010 – FR-012, FR-016, FR-017) — saved views on the
@@ -221,7 +222,7 @@ async function renderList(): Promise<ReturnType<typeof userEvent.setup>> {
       { session: adminSession({ permissions: ['*'] }) },
     )}
     </StrictMode>,
-    { core: en as Record<string, string> },
+    { core: en as Record<string, string>, quote_requests: own as Record<string, string> },
   );
   await screen.findByText('#RFQ-25');
   // StrictMode requests the views twice; only the option proves they arrived.
@@ -293,7 +294,7 @@ describe('RfqList — saved views (feature 147, #290)', () => {
 
     await user.click(screen.getByRole('button', { name: /^More filters/ }));
     await user.selectOptions(screen.getByLabelText('Visibility'), 'unassigned');
-    await user.click(screen.getByRole('combobox', { name: 'Select organization' }));
+    await user.click(screen.getByRole('combobox', { name: (own as Record<string, string>)['list.filter.buyer']! }));
     await user.click(await screen.findByRole('option', { name: /^Acme/ }));
 
     const statuses = await openMultiSelect(user, 'Status');
@@ -416,7 +417,7 @@ describe('RfqList — saved views (feature 147, #290)', () => {
     await waitFor(() =>
       expect(getPaths().filter((p) => p.startsWith(ORGANIZATIONS)).length).toBeGreaterThan(organizationCalls),
     );
-    await user.click(screen.getByRole('combobox', { name: 'Select organization' }));
+    await user.click(screen.getByRole('combobox', { name: (own as Record<string, string>)['list.filter.buyer']! }));
     await screen.findByRole('option', { name: /^Acme/ });
 
     expect(document.body.textContent ?? '').not.toContain(FOREIGN_NAME);

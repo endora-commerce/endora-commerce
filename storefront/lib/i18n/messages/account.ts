@@ -963,13 +963,14 @@ export const account = defineMessages({
     'account.quoteRequest.error.FAILED': 'Something went wrong with this quote request. Please try again.',
     // `specs/194-quote-request-parties/` (FR-024, fallback B) — the convert refusals. The channel's
     // name cannot travel in `?error=` (issue #745): `.named` takes it from the buyer's quote detail
-    // (`lib/quote-requests/error-notice.ts`); the two others leave it out, for when there is none.
+    // (`lib/quote-requests/error-notice.ts`); the two others leave it out, for when there is none, and
+    // say the same sentence (owner decision: "sales channel" throughout, checkpoint B item 20).
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
-      'This quote was prepared for another of our stores, which has no online shop to order it in. Ask your sales representative to place the order.',
+      'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
-      'This quote was prepared for our store “{channel}”, which has no online shop to order it in. Ask your sales representative to place the order.',
+      'This quote was prepared for the “{channel}” sales channel, which has no online store to order from. Ask your sales representative to place the order.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
-      'This quote was prepared for a store that has no online shop to order it in. Ask your sales representative to place the order.',
+      'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
     'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
       'This quote was prepared for a branch of your organization. A user of that branch, or your sales representative, places the order.',
     'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
@@ -977,8 +978,8 @@ export const account = defineMessages({
     // `specs/194-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
     'account.quoteRequest.parties.heading': 'Customer',
     'account.quoteRequest.parties.payer': 'Payer',
-    'account.quoteRequest.parties.branch': 'Branch',
-    'account.quoteRequest.parties.branchAndPayer': 'Branch and payer',
+    'account.quoteRequest.parties.branch': 'Buyer',
+    'account.quoteRequest.parties.branchAndPayer': 'Buyer and payer',
     'account.quoteRequest.parties.contact': 'Contact person',
     'account.quoteRequest.parties.taxId': 'Tax ID {taxId}',
     'account.quoteRequest.currency': 'Currency: {currency}',
@@ -1919,19 +1920,19 @@ export const account = defineMessages({
       'To zapytanie ofertowe zostało w międzyczasie zmienione. Odśwież stronę i spróbuj ponownie.',
     'account.quoteRequest.error.FAILED': 'Coś poszło nie tak z tym zapytaniem ofertowym. Spróbuj ponownie.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
-      'Ta oferta została przygotowana dla innego z naszych sklepów, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
-      'Ta oferta została przygotowana dla naszego sklepu „{channel}”, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+      'Ta oferta została przygotowana dla kanału sprzedaży „{channel}”, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
-      'Ta oferta została przygotowana dla sklepu, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
     'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
       'Ta oferta została przygotowana dla oddziału Twojej organizacji. Zamówienie składa użytkownik tego oddziału albo Twój opiekun handlowy.',
     'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
       'Koszyk jest gotowy, ale nie udało się otworzyć jego kasy. Otwórz koszyk w sklepie, dla którego przygotowano ofertę, albo poproś opiekuna handlowego.',
     'account.quoteRequest.parties.heading': 'Klient',
     'account.quoteRequest.parties.payer': 'Płatnik',
-    'account.quoteRequest.parties.branch': 'Oddział',
-    'account.quoteRequest.parties.branchAndPayer': 'Oddział i płatnik',
+    'account.quoteRequest.parties.branch': 'Nabywca',
+    'account.quoteRequest.parties.branchAndPayer': 'Nabywca i płatnik',
     'account.quoteRequest.parties.contact': 'Osoba kontaktowa',
     'account.quoteRequest.parties.taxId': 'NIP {taxId}',
     'account.quoteRequest.currency': 'Waluta: {currency}',
