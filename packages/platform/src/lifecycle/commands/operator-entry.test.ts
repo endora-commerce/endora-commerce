@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { currentPlatformLogger, platformLogger } from '../../kernel/logging.js';
 import { instanceOperatorRuntime, runInstanceOperatorCommand } from './operator-entry.js';
+import { runStatusCommand } from './status.js';
 
 /**
  * The half of an instance's `module:*` entry point that answers with no
@@ -182,6 +183,35 @@ describe('instanceOperatorRuntime', () => {
     // An empty list, not `null`: this overlay module ships no migration, so
     // there is nothing to revert and the hard uninstall may proceed to its hook.
     expect(ownership.migrationNamesFor('proof_notice')).toEqual([]);
+  });
+
+  it('#1940 — `module:status <id>` says "(no migrations)" for an overlay module that ships none', async () => {
+    const deploymentRoot = emptyDeploymentRoot();
+    const moduleDir = join(deploymentRoot, 'apps', 'shop', 'modules', 'proof_notice');
+    mkdirSync(moduleDir, { recursive: true });
+    writeFileSync(
+      join(moduleDir, 'manifest.js'),
+      "export const manifest = { id: 'proof_notice', version: '1.0.0', dependencies: [] };\n",
+      'utf8',
+    );
+    const out: string[] = [];
+    const { runtime } = await instanceOperatorRuntime({
+      deploymentRoot,
+      ormConfig: refusingConfig,
+      env: { DEPLOYMENT: 'shop' },
+      out: (line) => out.push(line),
+      err: () => undefined,
+    });
+    // The database is the one stub: no registration rows, nothing applied.
+    // What is under test is the catalogue this runtime builds.
+    const resources = (): Promise<never> =>
+      Promise.resolve({
+        orm: { migrator: { getExecuted: () => Promise.resolve([]) } },
+        em: () => ({ find: () => Promise.resolve([]) }),
+        redis: {},
+      } as never);
+    expect(await runStatusCommand(['proof_notice'], { ...runtime, resources })).toBe(0);
+    expect(out.join('')).toContain('MIGRATIONS  (no migrations)');
   });
 
   it('enumerates an overlay module\'s own migrations, so `--hard` can revert its chain (FR-036)', async () => {
