@@ -27,11 +27,12 @@ import type { SchemaExtensionExec } from './schema-extension-verifier.js';
  */
 
 /**
- * OR-8: `'warn'` in the release that ships the declaration (0.113.0);
- * `'refuse'` from the release after. The flip is its own changeset, with the
- * test that asserts this value edited beside it.
+ * OR-8: `'warn'` in the release that shipped the declaration (0.113.0);
+ * `'refuse'` from 0.114.0, the release after. The flip was its own changeset,
+ * with the test that asserts this value edited beside it. An unowned side
+ * table (U2) stays a `warn` under either value.
  */
-export const ENTITY_EXTENSION_UNDECLARED_POLICY: 'warn' | 'refuse' = 'warn';
+export const ENTITY_EXTENSION_UNDECLARED_POLICY: 'warn' | 'refuse' = 'refuse';
 
 export type EntityExtensionUndeclaredPolicy = 'warn' | 'refuse';
 
