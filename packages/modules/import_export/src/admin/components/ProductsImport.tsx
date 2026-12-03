@@ -18,7 +18,7 @@ import {
   TableRow,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { errorMessage } from './import-profiles-api.js';
 
 /**
@@ -432,7 +432,10 @@ export function ProductsImport({
 
 function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode {
   const t = useTranslation('import_export');
-  const tLifecycle = useTranslation('_lifecycle');
+  // The rule sentences are the platform's own bundle (`_lifecycle`, which no module ships), read
+  // the way the declared form and the organization member dialog read them.
+  const { t: tScoped } = useTranslationContext();
+  const tLifecycle: Translate = (key, params) => tScoped('_lifecycle', key, params);
   const cellCounts = report.cellCounts ?? [];
   const warnings = report.warnings ?? [];
   const fieldErrors = report.fieldErrors ?? [];
