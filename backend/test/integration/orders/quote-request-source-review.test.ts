@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { OrderPlacementPort } from '@endora-commerce/contracts';
+import type { OrderCommandPort } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -230,7 +230,7 @@ describe('orders — the quote-request source, under review', () => {
     const placeInSystemScope = () =>
       whenOrderCreatedSettled(h, () =>
         enterSystemScope('test: a placement in a system scope', () =>
-          (h.container.cradle as unknown as { orderPlacementPort: OrderPlacementPort }).orderPlacementPort.placeOrder(
+          (h.container.cradle as unknown as { orderCommandPort: OrderCommandPort }).orderCommandPort.place(
             { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID },
             PLACEMENT,
           ),
