@@ -167,6 +167,12 @@ describe('quote request item — admin additions', () => {
     expect(quoteRequestSchema.parse({ ...QUOTE, salesChannelId: null }).salesChannelId).toBeNull();
     expect(quoteRequestSchema.parse({ ...QUOTE, salesChannelId: ID(13) }).salesChannelId).toBe(ID(13));
   });
+
+  it('carries salesChannelName, the quote store\'s name, as an optional, nullable key (194 FR-024)', () => {
+    expect(quoteRequestSchema.parse(QUOTE)).not.toHaveProperty('salesChannelName');
+    expect(quoteRequestSchema.parse({ ...QUOTE, salesChannelName: null }).salesChannelName).toBeNull();
+    expect(quoteRequestSchema.parse({ ...QUOTE, salesChannelName: 'EU store' }).salesChannelName).toBe('EU store');
+  });
 });
 
 describe('quote request history — changes', () => {

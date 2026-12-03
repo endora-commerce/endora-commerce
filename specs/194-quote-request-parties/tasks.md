@@ -822,9 +822,13 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
   origins (`lib/quote-requests/checkout-url.ts`, followed by a server-side `redirect()`),
   `RFQ_CHANNEL_MISMATCH` and the `head_office_contact` refusal. Gaps: the customer **list**
   shows no parties, because `quoteRequestSummarySchema` carries payer and contact for the
-  admin list only (its prices already carry `currency`); the `RFQ_CHANNEL_MISMATCH` sentence
-  names no channel, because the storefront error vocabulary passes a code in `?error=`, never
-  a name (FR-024).
+  admin list only (its prices already carry `currency`).
+
+  Closed after block 4: the `RFQ_CHANNEL_MISMATCH` sentence names the channel (FR-024). The URL
+  still carries only the code; the name comes from the buyer's quote detail, whose customer reply
+  now carries `salesChannelName` (the name the `409` gives, `quoteChannelName`), through
+  `lib/quote-requests/error-notice.ts`. No name (none recorded, an unnamed channel, an older
+  backend) says the sentence without one, and the `unnamed` token keeps its own sentence.
 - [x] T050 [PC] Storefront i18n (pl + en) and typecheck.
 
 **Verification**: `pnpm --filter storefront exec vitest run <the quote test files>`;

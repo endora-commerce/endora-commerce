@@ -633,6 +633,13 @@ export const quoteRequestSchema = z.object({
    */
   salesChannelId: uuidSchema.nullable().optional(),
   /**
+   * `specs/194-quote-request-parties/` (FR-024) — the name of the store the quote is ordered in,
+   * as `409 RFQ_CHANNEL_MISMATCH` gives it, so the buyer's quote page can name that store when its
+   * conversion is refused. **Customer detail replies only**; `null` = no channel recorded, or a
+   * channel with no name (the refusal's `unnamed` case). Absent on an older backend.
+   */
+  salesChannelName: z.string().nullable().optional(),
+  /**
    * The administrator who created the quote on the customer's behalf, and the
    * one it is assigned to. **Admin replies only** — a customer reply carries
    * neither key: an administrator's identifier is not the customer's to read.

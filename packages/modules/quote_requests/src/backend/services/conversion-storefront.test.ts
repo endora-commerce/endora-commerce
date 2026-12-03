@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { channelMismatchError, conversionStorefrontOrigin } from './conversion-storefront.js';
+import { channelMismatchError, conversionStorefrontOrigin, quoteChannelName } from './conversion-storefront.js';
 
 /**
  * `specs/194-quote-request-parties/` checkpoint A, decision D1 — the storefront a cross-channel
@@ -63,5 +63,22 @@ describe('channelMismatchError (194 D3)', () => {
       details: { code: 'unnamed', salesChannelId: CHANNEL, salesChannelName: null },
     });
     expect(channelMismatchError(CHANNEL, '  ').details).toMatchObject({ code: 'unnamed' });
+  });
+});
+
+/**
+ * FR-024 — the one name the refusal and the buyer's quote detail give the quote's store: its name
+ * in the channel's default language, else its first one; blank or none is `null` (D3 `unnamed`).
+ */
+describe('quoteChannelName (194 FR-024)', () => {
+  it('names the store in its default language, else its first name', () => {
+    expect(quoteChannelName({ name: { en: 'EU store', pl: 'Sklep UE' }, defaultLanguage: 'pl' })).toBe('Sklep UE');
+    expect(quoteChannelName({ name: { en: 'EU store' }, defaultLanguage: 'pl' })).toBe('EU store');
+  });
+
+  it('is null for no channel, no name or a blank one', () => {
+    expect(quoteChannelName(null)).toBeNull();
+    expect(quoteChannelName({ name: {}, defaultLanguage: 'en' })).toBeNull();
+    expect(quoteChannelName({ name: { en: '   ' }, defaultLanguage: 'en' })).toBeNull();
   });
 });

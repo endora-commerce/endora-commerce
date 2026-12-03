@@ -117,6 +117,12 @@ describe('quote conversion across sales channels (194 T037)', () => {
     expect(error.code).toBe('RFQ_CHANNEL_MISMATCH');
     expect(error.details).toEqual({ salesChannelId: probe.id, salesChannelName: `Assortment probe ${probe.code}` });
     expect((await probeBaskets()).length).toBe(before);
+    // FR-024 — the buyer's quote detail names the same store, so the page the refusal lands on can
+    // say it without the name travelling in the URL; the channel id stays admin-only.
+    const detail = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: BUYER });
+    const data = (detail.json() as { data: Record<string, unknown> }).data;
+    expect(data['salesChannelName']).toBe(`Assortment probe ${probe.code}`);
+    expect(data).not.toHaveProperty('salesChannelId');
   });
 
   it('the platform-wide STOREFRONT_BASE_URL is not the quote channel\'s address: 409 (D1)', async () => {

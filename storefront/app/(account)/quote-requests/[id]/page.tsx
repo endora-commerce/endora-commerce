@@ -27,6 +27,7 @@ import { describeRfqDiff } from '../../../../lib/quote-requests/describe-diff';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { QUOTE_REQUEST_ERRORS } from '../../../../lib/quote-requests/quote-request-errors';
+import { quoteRequestErrorText } from '../../../../lib/quote-requests/error-notice';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { format } from '../../../../lib/i18n/format';
@@ -99,6 +100,8 @@ export default async function QuoteRequestDetailPage({
     throw err;
   }
   const sp = await searchParams;
+  // `specs/194-quote-request-parties/` FR-024 — the code from the URL; a store's name only from the quote.
+  const errorText = quoteRequestErrorText(sp, rfq, locale);
   // 170 (FR-030, FR-040, FR-057) — "place order" fills the basket (`carts.create`);
   // "resubmit" raises a new quote request (`quote_requests.create`).
   const abilities = await getCommerceAbilitiesAction();
@@ -165,7 +168,7 @@ export default async function QuoteRequestDetailPage({
       {/* `specs/194-quote-request-parties/` (FR-007) — who the quote is for, before what it holds. */}
       <RfqParties parties={rfq.parties} locale={locale} />
 
-      {sp.error ? (
+      {errorText !== null ? (
         <p
           style={{
             background: 'var(--bad-50)',
@@ -176,7 +179,7 @@ export default async function QuoteRequestDetailPage({
             marginBottom: 18,
           }}
         >
-          {t(QUOTE_REQUEST_ERRORS.errorKey(sp.error)!)}
+          {errorText}
         </p>
       ) : null}
 

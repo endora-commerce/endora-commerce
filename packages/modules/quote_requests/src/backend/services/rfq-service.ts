@@ -55,7 +55,7 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { raisedInScopeLanguage, raisedOnChannelId } from './raised-on-channel.js';
 import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from './agreed-price.js';
 import { underRowLock } from './transition-lock.js';
-import { channelMismatchError, conversionStorefrontOrigin } from './conversion-storefront.js';
+import { channelMismatchError, conversionStorefrontOrigin, quoteChannelName } from './conversion-storefront.js';
 import type { NotificationKick } from './notifications/kick.js';
 import { summarize } from './summarize.js';
 import { assertLineCurrencies, channelCurrency } from './line-currency.js';
@@ -581,6 +581,11 @@ export class RfqService {
     // saw, which is the value as-of-this-read; bumping first would always
     // produce an empty diff.
     const dto = await this.serializeFull(em, rfq, /* includeFullActorIdentity */ false);
+    // 194 FR-024 — the store the quote is ordered in, named as `409 RFQ_CHANNEL_MISMATCH` names
+    // it, so the page can say which store a refused conversion needs (the URL carries only a code).
+    dto.salesChannelName = rfq.salesChannelId
+      ? quoteChannelName(await this.deps.conversionChannels.getById(rfq.salesChannelId))
+      : null;
 
     // Side-effect on read: advance last_customer_seen so the next visit
     // reflects what the customer has now seen (FR-035 + US3).
@@ -1289,11 +1294,7 @@ export class RfqService {
       allowHttp: this.deps.conversionChannels.allowHttp,
     });
     if (origin !== null) return origin;
-    const channel = await this.deps.conversionChannels.getById(salesChannelId);
-    throw channelMismatchError(
-      salesChannelId,
-      channel ? (channel.name[channel.defaultLanguage] ?? Object.values(channel.name)[0] ?? null) : null,
-    );
+    throw channelMismatchError(salesChannelId, quoteChannelName(await this.deps.conversionChannels.getById(salesChannelId)));
   }
 
   /**

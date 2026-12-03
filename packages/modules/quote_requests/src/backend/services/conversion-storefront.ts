@@ -30,6 +30,19 @@ export function conversionStorefrontOrigin(raw: string | null, options: { allowH
 }
 
 /**
+ * FR-024 — the name the buyer is given for the quote's store, by the refusal below and by the
+ * buyer's quote detail (`salesChannelName`): its name in the channel's default language, else its
+ * first one. No channel, or no or a blank name, is `null` — the D3 `unnamed` case.
+ */
+export function quoteChannelName(
+  channel: { name: Record<string, string>; defaultLanguage: string } | null | undefined,
+): string | null {
+  if (!channel) return null;
+  const name = channel.name[channel.defaultLanguage] ?? Object.values(channel.name)[0] ?? null;
+  return name?.trim() ? name : null;
+}
+
+/**
  * Decision D3 — `409 RFQ_CHANNEL_MISMATCH` for a cross-channel conversion with no address to send
  * the buyer to. It names the quote's store; a channel with no readable name answers the token
  * `unnamed`, whose sentence leaves the name out. Both ask the buyer to have the sales

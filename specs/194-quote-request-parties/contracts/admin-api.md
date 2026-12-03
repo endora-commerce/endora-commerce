@@ -201,7 +201,8 @@ Saved views store them (`quote-request-list-saved-view`). The summary gains
 
 ## 6. Detail DTOs
 
-- `quoteRequestSchema` gains `currency` and `parties` (data-model §4).
+- `quoteRequestSchema` gains `currency` and `parties` (data-model §4), and `salesChannelName`
+  (customer detail only, §7).
 - `parties.payer` is omitted from customer replies until the payer is frozen (I-5).
 - A payer or branch Organization deleted after it was stored stays named. It is served with
   `deleted: true`, and the UI marks it (FR-015).
@@ -221,6 +222,11 @@ Saved views store them (`quote-request-list-saved-view`). The summary gains
   channel has no valid storefront address; nothing is written. A channel with no name answers the
   token `unnamed` (`{ code: 'unnamed', salesChannelId, salesChannelName: null }`, D3), whose
   sentence leaves out the name and still says to ask the sales representative.
+- **Naming the channel on the storefront**: the storefront's `?error=` carries a code, never a name
+  (issue #745). The customer detail reply (`GET /api/v1/quote-requests/:id`) carries
+  `salesChannelName`, the same name the refusal gives (`null` for no channel or an unnamed one).
+  The quote page reads the name from there for `RFQ_CHANNEL_MISMATCH`. The customer reply still
+  carries no `salesChannelId`.
 - **Basket owner Organization**: P2 = A: `rfq.organizationId`, so the basket and the order
   belong to the quote's branch (FR-009b). **Fallback B**, if spike T003 shows that carts or
   orders cannot serve a roll-up login for a subtree Organization: a head-office contact who is

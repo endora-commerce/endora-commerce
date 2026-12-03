@@ -962,9 +962,12 @@ export const account = defineMessages({
       'This quote request was changed in the meantime. Refresh the page and try again.',
     'account.quoteRequest.error.FAILED': 'Something went wrong with this quote request. Please try again.',
     // `specs/194-quote-request-parties/` (FR-024, fallback B) — the convert refusals. The channel's
-    // name cannot travel in `?error=` (issue #745), so both channel sentences leave it out.
+    // name cannot travel in `?error=` (issue #745): `.named` takes it from the buyer's quote detail
+    // (`lib/quote-requests/error-notice.ts`); the two others leave it out, for when there is none.
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
       'This quote was prepared for another of our stores, which has no online shop to order it in. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
+      'This quote was prepared for our store “{channel}”, which has no online shop to order it in. Ask your sales representative to place the order.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
       'This quote was prepared for a store that has no online shop to order it in. Ask your sales representative to place the order.',
     'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
@@ -1917,6 +1920,8 @@ export const account = defineMessages({
     'account.quoteRequest.error.FAILED': 'Coś poszło nie tak z tym zapytaniem ofertowym. Spróbuj ponownie.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
       'Ta oferta została przygotowana dla innego z naszych sklepów, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
+      'Ta oferta została przygotowana dla naszego sklepu „{channel}”, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
     'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
       'Ta oferta została przygotowana dla sklepu, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
     'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':

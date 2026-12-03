@@ -129,6 +129,11 @@ export interface RfqDetail {
   /** `specs/194-quote-request-parties/` (FR-023) — the document currency; absent on an older backend. */
   currency?: string;
   /**
+   * `specs/194-quote-request-parties/` (FR-024) — the name of the store the quote is ordered in, for
+   * the refused-conversion sentence; `null` = none or unnamed; absent on an older backend.
+   */
+  salesChannelName?: string | null;
+  /**
    * `specs/194-quote-request-parties/` (FR-007) — branch, contact and, once fixed, payer; absent on
    * an older backend.
    */
