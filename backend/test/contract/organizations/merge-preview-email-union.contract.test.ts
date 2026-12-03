@@ -35,6 +35,8 @@ import { ADMIN, FIXTURE, bootOnDeploymentDatabase, setActive, type FixtureServer
  */
 const recipients = fixtureManifest.formOverrides?.find((override) => override.target === 'organization.orderConfirmationEmails');
 if (recipients === undefined) throw new Error('form_extension_fixture no longer overrides organization.orderConfirmationEmails');
+// Undone in afterAll: the guard is this file's alone, even within its own fork.
+const recipientsBefore = { ...recipients };
 Object.assign(recipients, { writePermission: FORM_EXTENSION_FIXTURE_IDENTITY_PERMISSION });
 
 const HOLDER = '00000000-0000-4000-8000-000000216901';
@@ -125,6 +127,10 @@ afterAll(async () => {
   delete ADMIN_COOKIES[HOLDER_SESSION.b2b_session];
   delete ADMIN_COOKIES[NON_HOLDER_SESSION.b2b_session];
   await server?.close();
+  for (const key of Object.keys(recipients) as (keyof typeof recipients)[]) {
+    if (!(key in recipientsBefore)) delete recipients[key];
+  }
+  Object.assign(recipients, recipientsBefore);
 });
 
 describe('the merge preview judges the order-confirmation e-mail union (#2169)', () => {
