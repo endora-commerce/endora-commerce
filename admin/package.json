@@ -76,7 +76,7 @@
     "@endora-commerce/mod-webhooks": "workspace:*",
     "@endora-commerce/page-builder-admin": "workspace:^",
     "@endora-commerce/page-builder-core": "workspace:^",
-    "@puckeditor/core": "^0.23.0",
+    "@puckeditor/core": "^0.24.2",
     "@radix-ui/react-checkbox": "^1.4.1",
     "@radix-ui/react-collapsible": "^1.2.1",
     "@radix-ui/react-dropdown-menu": "^2.2.1",

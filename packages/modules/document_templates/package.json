@@ -105,7 +105,7 @@
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@puckeditor/core": "^0.23.0",
+    "@puckeditor/core": "^0.24.2",
     "@types/node": "^22.9.0",
     "@types/pdfmake": "^0.3.2",
     "@types/react": "^19.3.3",
