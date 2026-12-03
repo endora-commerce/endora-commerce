@@ -1282,8 +1282,8 @@ export function registerModule(ctx: ModuleContext): void {
             // the provisioning transaction.
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
           );
-          // The provisioning and (issue #2146) the single-owner rule, both on
-          // the caller's `em`.
+          // The provisioning, (issue #2146) the single-owner rule and (issue
+          // #1966) the Organization and role reads, all on the caller's `em`.
           return personalOrganizationProvisionApi(service);
         },
       )

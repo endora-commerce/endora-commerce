@@ -39,9 +39,10 @@ export function makePromoteOrganizationAdminCommand(
     objectId: input.organizationId,
     run: async ({ em }) => {
       const store = deps.store(em);
+      const facts = deps.organizationFacts(em);
       const account = await store.findMember(input.organizationId, input.customerAccountId);
       if (account === null) throw memberNotFound();
-      const administratorRoleId = await deps.roles.predefinedRoleId(input.organizationId, 'administrator');
+      const administratorRoleId = await facts.predefinedRoleId(input.organizationId, 'administrator');
       const fromRoleId = account.organizationRoleId;
       const result: CustomerAccountRoleChangeResult = {
         organizationId: input.organizationId,
@@ -52,7 +53,7 @@ export function makePromoteOrganizationAdminCommand(
       if (fromRoleId === administratorRoleId) {
         return { result, skipAudit: true };
       }
-      const before = memberState(account.id, await roleSnapshot(deps.roles, input.organizationId, fromRoleId));
+      const before = memberState(account.id, await roleSnapshot(facts, input.organizationId, fromRoleId));
       account.organizationRoleId = administratorRoleId;
       await store.save(account);
       return {

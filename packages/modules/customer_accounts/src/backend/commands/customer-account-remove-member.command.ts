@@ -35,17 +35,18 @@ export function makeRemoveMemberCommand(
     objectId: input.organizationId,
     run: async ({ em }) => {
       const store = deps.store(em);
+      const facts = deps.organizationFacts(em);
       const account = await store.findMember(input.organizationId, input.customerAccountId);
       if (account === null) throw memberNotFound();
       await refuseLosingLastAdministrator(
-        deps,
+        facts,
         store,
         account,
         () => new HttpError(409, ERROR_CODES.CANNOT_REMOVE_LAST_ADMIN, 'Cannot remove the only organization admin.'),
       );
       const before = memberState(
         account.id,
-        await roleSnapshot(deps.roles, input.organizationId, account.organizationRoleId),
+        await roleSnapshot(facts, input.organizationId, account.organizationRoleId),
       );
       account.deletedAt = new Date();
       await store.save(account);

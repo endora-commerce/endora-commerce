@@ -58,6 +58,11 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
   let locked = 0;
   const asked: Array<[string, string]> = [];
   const askedOn: unknown[] = [];
+  // Issue #1966 — every Organization read with its lock, the em the facts
+  // were bound to, and the order the reads and the membership rule ran in.
+  const organizationReads: Array<[string, 'for_share' | 'none']> = [];
+  const factsOn: unknown[] = [];
+  const steps: string[] = [];
   const em = {
     findOne: async () => account,
     flush: async () => {
@@ -74,20 +79,33 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
     [COMPANY]: { [COMPANY_MEMBER]: 'member', [COMPANY_ADMIN]: 'administrator' },
   };
   const deps: ChangeOrganizationCommandDeps = {
-    roles: {
+    // Issue #1966 — `organizations`' facts, bound to the Command's own em; each
+    // Organization read is recorded with its lock, after the steps before it.
+    organizationFacts: (onEm) => ({
       findRole: async (organizationId, roleId) => {
         const kind = roles[organizationId]?.[roleId];
         return kind ? ({ id: roleId, kind, name: kind } as never) : null;
       },
       predefinedRoleId: async (organizationId, kind) =>
         Object.entries(roles[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
-    },
-    organizations: () => ({ findById: async (id: string) => organization(id, id === TARGET) }),
+      organization: async (id: string, lock) => {
+        organizationReads.push([id, lock]);
+        factsOn.push(onEm);
+        steps.push(`organization:${id}:${lock}`);
+        return organization(id, id === TARGET);
+      },
+      isPersonalLocked: async () => {
+        throw new Error('test: the move reads the source through organization(), not the depletion guard’s read');
+      },
+      isOwnPersonalOrganization: async (organizationId: string, customerAccountId: string) =>
+        organizationId === TARGET && owner !== null && owner === customerAccountId,
+    }),
     // #2188 — the single-owner rule on the Command's own transaction.
     personalMembership: () => ({
       assertMembershipAllowedWithin: async (onEm: unknown, organizationId: string, customerAccountId: string) => {
         asked.push([organizationId, customerAccountId]);
         askedOn.push(onEm);
+        steps.push('assert-membership');
         if (options.refuse) {
           throw new HttpError(422, ERROR_CODES.ORGANIZATION_PERSONAL, 'refused', {
             code: 'assign_member',
@@ -96,10 +114,6 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
           });
         }
       },
-    }),
-    personalOwnership: () => ({
-      isOwnPersonalOrganization: async (organizationId: string, customerAccountId: string) =>
-        organizationId === TARGET && owner !== null && owner === customerAccountId,
     }),
     recordMerge: () => ({ getWithin: async () => null }),
     // 191 WP-1 — the detach's destination: the account's own personal Organization.
@@ -115,7 +129,7 @@ function world(options: { refuse?: boolean; owner?: string | null; inTarget?: bo
     },
     actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null },
   } as unknown as CommandContext;
-  return { account, deps, ctx, em, flushed: () => flushed, locked: () => locked, asked, askedOn };
+  return { account, deps, ctx, em, flushed: () => flushed, locked: () => locked, asked, askedOn, organizationReads, factsOn, steps };
 }
 
 const moveInput = (overrides: Partial<MembershipChangeInput> = {}): MembershipChangeInput => ({
@@ -213,5 +227,38 @@ describe('customer_account.organization.change — the mode move into a personal
     expect(w.asked).toEqual([]);
     expect(w.account).toMatchObject({ organizationId: OWN_PERSONAL, organizationRoleId: OWN_PERSONAL_ADMIN });
     expect(outcome.result).toMatchObject({ mode: 'detach_to_personal', changed: true });
+  });
+});
+
+/**
+ * Issue #1966 — the move reads the target and the source on its own
+ * transaction. Lock order: the account row, the target's row only through the
+ * membership rule (`for update`, legacy case), then the source `for share`,
+ * then the holders. The target is read without a lock — a share lock there
+ * would deadlock against the rule's `for update`.
+ */
+describe('customer_account.organization.change — Organization reads on the Command’s transaction (#1966)', () => {
+  it('a move reads the target unlocked, asks the membership rule, then holds the source for share', async () => {
+    const w = world();
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx));
+    expect(w.steps).toEqual([`organization:${COMPANY}:none`, 'assert-membership', `organization:${FROM}:for_share`]);
+    expect(w.organizationReads).toEqual([
+      [COMPANY, 'none'],
+      [FROM, 'for_share'],
+    ]);
+    expect(w.factsOn).toEqual([w.em, w.em]);
+  });
+
+  it('a detach holds its source for share', async () => {
+    const w = world();
+    const detach: MembershipDetachCommandInput = { customerAccountId: ACCOUNT, source: 'operator', mode: 'detach_to_personal' };
+    await run(() => makeChangeOrganizationCommand(w.deps, detach).run(w.ctx));
+    expect(w.organizationReads).toEqual([[FROM, 'for_share']]);
+  });
+
+  it('reads no source when the account stays in its Organization', async () => {
+    const w = world({ inTarget: true });
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
+    expect(w.organizationReads).toEqual([[TARGET, 'none']]);
   });
 });

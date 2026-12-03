@@ -59,22 +59,24 @@ function world(options: { organizationId?: string; roleId?: string; otherAdminis
     },
   };
   const deps: ChangeOrganizationCommandDeps = {
-    roles: {
+    // Issue #1966 — `organizations`' facts, on the Command's own em.
+    organizationFacts: () => ({
       findRole: async (organizationId, roleId) => {
         const kind = ROLES[organizationId]?.[roleId];
         return kind ? ({ id: roleId, kind, name: kind } as never) : null;
       },
       predefinedRoleId: async (organizationId, kind) =>
         Object.entries(ROLES[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
-    },
-    organizations: () => ({
-      findById: async (id: string) =>
+      organization: async (id: string) =>
         ROLES[id] ? ({ id, isPersonal: PERSONAL_ORGS.has(id), deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord) : null,
+      isPersonalLocked: async () => {
+        throw new Error('test: the move reads the source through organization(), not the depletion guard’s read');
+      },
+      isOwnPersonalOrganization: async () => false,
     }),
     // Issue #1407 — the move's personal-membership rule allows every move here
     // (`customer-account-change-organization.move.test.ts` refuses).
     personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }),
-    personalOwnership: () => ({ isOwnPersonalOrganization: async () => false }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({
       provisionFor: async (_context, input) => {

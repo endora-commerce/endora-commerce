@@ -13,7 +13,7 @@ import { getTenantContext, withSystemScope, withSystemScopeActingFor } from '@en
 import type { Command, CommandBus } from '../../src/commands/index.js';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { PersonalOrganizationService } from '../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
-import { predefinedRoleIdOn } from '../../../packages/modules/organizations/src/backend/services/organization-role-store.js';
+import { personalOrganizationProvisionApi } from '../../../packages/modules/organizations/src/backend/services/personal-organization-provision-api.js';
 // **`dist`, not `src`** (feature 146): these value-import `customer_accounts`'
 // `CustomerAccount` entity, and `QuoteRequestAccountPolicy` is
 // `@TransitivelyScoped('CustomerAccount', …)`. A second, source-evaluated class
@@ -26,8 +26,7 @@ import {
 } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-ports.js';
 import { CustomerAccountAdminSearchService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-lifecycle-ports.js';
 import { CustomerAccountCommandService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-command-port.js';
-import { Organization } from './package-entities.js';
-import { predefinedRoleIdOf } from './seed-organization-roles.js';
+import { organizationFactsOver } from '../../../packages/modules/customer_accounts/dist/backend/commands/customer-account-role-rules.js';
 import { transactionBoundCommandBus } from './sales-channels-service.js';
 import { twoFactorEnrolmentsFor } from './two-factor-enrolments.js';
 
@@ -108,16 +107,14 @@ export function customerAccountCommandsFor(
       return options.actingFor ? withSystemScopeActingFor(options.actingFor, reason, run) : withSystemScope(reason, run);
     },
   };
-  const unwired = (): never => {
-    throw new Error('customerAccountCommandsFor: the role lookup is not wired for this helper');
-  };
+  const seam = personalOrganizationProvisionFor(emFactory);
   return new CustomerAccountCommandService({
     commandBus: scoped,
     emFactory,
     twoFactorEnrolments: twoFactorEnrolmentsFor(emFactory, 'customer'),
-    roles: { findRole: unwired, predefinedRoleId: (organizationId, kind) => predefinedRoleIdOf(emFactory(), organizationId, kind) },
-    isPersonal: async (organizationId) => (await emFactory().findOne(Organization, { id: organizationId }))?.isPersonal === true,
-    personalOrganizations: { ...personalOrganizationProvisionFor(emFactory), ...options.personalOrganizations },
+    // Issue #1966 — the real facts over the real seam, on each Command's own em.
+    organizationFacts: organizationFactsOver(() => seam),
+    personalOrganizations: { ...seam, ...options.personalOrganizations },
     sessions: options.sessions ?? { destroyAllForCustomer: async () => undefined },
     afterCommit: (fn) => events.afterScope(fn),
     ...(options.announceAnonymized ? { announceAnonymized: options.announceAnonymized } : {}),
@@ -146,17 +143,10 @@ export function personalOrganizationProvisionFor(
     read,
     write: new Proxy({} as CustomerAccountMemberWritePort, { get: unreachable }),
   });
-  return {
-    // The answer carries the new Organization's Administrator role, read on
-    // the caller's `em` as the real seam does (`specs/170-organization-roles/` R-34).
-    // `specs/193-admin-form-extensions/` D-300.31 — as the caller's child Command, as the real seam runs it.
-    provisionFor: async ({ em, run }, input) => {
-      const org = await run(service.provisionCommand(input, { child: true }));
-      return { id: org.id, administratorRoleId: await predefinedRoleIdOn(em, org.id, 'administrator') };
-    },
-    assertMembershipAllowedWithin: (em, organizationId, customerAccountId) =>
-      service.assertMembershipAllowed(organizationId, customerAccountId, em),
-  };
+  // The module's own adapter over the service: the provisioning as the
+  // caller's child Command (D-300.31), the single-owner rule (#2146) and the
+  // Organization and role reads (#1966), all on the caller's `em`.
+  return personalOrganizationProvisionApi(service);
 }
 
 export function customerAccountAdminSearchFor(
