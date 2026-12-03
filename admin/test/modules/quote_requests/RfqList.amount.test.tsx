@@ -129,8 +129,8 @@ describe.each(['en', 'pl'] as const)('RfqList — the amount and its agreement m
     );
     const rowOf = (n: number) => screen.getByText(`#QR-${n}`).closest('tr')!;
     await screen.findByText('#QR-1');
-    // The Total column: RFQ, Organization, Customer, Status, Lines, Total.
-    const total = (n: number) => within(rowOf(n)).getAllByRole('cell')[5]!;
+    // The Total column: RFQ, Organization, Payer, Customer, Status, Lines, Currency, Total (194 R3-R8).
+    const total = (n: number) => within(rowOf(n)).getAllByRole('cell')[7]!;
 
     expect(total(1)).toHaveTextContent(/^33,50\sPLN$/);
     expect(within(rowOf(1)).queryByText(partial)).toBeNull();

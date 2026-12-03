@@ -370,5 +370,12 @@
   "parties.dialog.contactKept": "The contact stays: {name}.",
   "parties.dialog.currentContactGone": "The current contact, {name}, is no longer listed ({status}). Choose another account.",
   "parties.currency": "Currency",
-  "parties.currencyValue": "Currency: {currency}"
+  "parties.currencyValue": "Currency: {currency}",
+  "list.column.payer": "Payer",
+  "list.column.currency": "Currency",
+  "list.filter.payer": "Payer",
+  "list.filter.contact": "Contact",
+  "list.filter.currency": "Currency",
+  "list.filter.currencyHint": "Three-letter code, for example EUR.",
+  "list.filter.currencyInvalid": "Enter a three-letter currency code, for example EUR."
 }

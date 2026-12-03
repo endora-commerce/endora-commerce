@@ -378,5 +378,12 @@
   "parties.dialog.contactKept": "Osoba kontaktowa pozostaje: {name}.",
   "parties.dialog.currentContactGone": "Obecna osoba kontaktowa, {name}, nie jest już na liście ({status}). Wybierz inne konto.",
   "parties.currency": "Waluta",
-  "parties.currencyValue": "Waluta: {currency}"
+  "parties.currencyValue": "Waluta: {currency}",
+  "list.column.payer": "Płatnik",
+  "list.column.currency": "Waluta",
+  "list.filter.payer": "Płatnik",
+  "list.filter.contact": "Osoba kontaktowa",
+  "list.filter.currency": "Waluta",
+  "list.filter.currencyHint": "Trzyliterowy kod, na przykład EUR.",
+  "list.filter.currencyInvalid": "Wpisz trzyliterowy kod waluty, na przykład EUR."
 }

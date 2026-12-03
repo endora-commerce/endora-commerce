@@ -792,7 +792,7 @@ route or fixture writes it; each is the state the test is about, not a shortcut 
   - `ChangePartiesDialog.tsx` with every refusal's message (contract §3).
 
   An out-of-scope payer is shown as text, with no link to its card (PQ-3).
-- [ ] T046 [P] [PB] `RfqList.tsx`: payer, branch, contact and currency columns and filters,
+- [x] T046 [P] [PB] `RfqList.tsx`: payer, branch, contact and currency columns and filters,
   saved views (R3-R8), no cross-currency totals.
 - [ ] T047 [P] [PB] `RfqHistory.tsx` labels for the two events, and
   `QR/src/admin/document-blocks/QuoteParties.ts` canvas props.
