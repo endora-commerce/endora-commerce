@@ -166,7 +166,8 @@ reworded without deployment facts. Their identifiers are kept for traceability.
   until the customer accepts or rejects and while the quote is not closed; the new contact must
   meet the sharing conditions and receives the "quote prepared" e-mail; the previous contact stops
   seeing the quote unless they see it as the Organization's administrator or through roll-up, and
-  is not e-mailed (FR-009a).
+  is not e-mailed (FR-009a; the roll-up exception does not hold, see the spike result of
+  2026-12-02 below).
 - Rules confirmed by the owner as decisions:
   - R3-R1: with several active payer links the create screen does not save until the operator
     picks a payer (FR-001);
@@ -394,8 +395,8 @@ the PDF and the customer's view.
 11. **Given** a shared quote, **When** the operator changes its contact, **Then** the change is
     saved and recorded; payer and branch cannot be changed; the new contact must meet the sharing
     conditions and receives the "quote prepared" e-mail, and the previous contact no longer sees
-    the quote unless they are the Organization's administrator or see it through roll-up
-    (FR-009a).
+    the quote unless they are the Organization's administrator; a roll-up login alone does not keep
+    the view (FR-009a).
 12. **Given** a draft whose stored payer link was revoked after creation, **When** the operator
     shares it, **Then** sharing is refused with a message that the payer is no longer a payer of
     this branch; the operator picks the payer again from the current candidates on the draft, and
@@ -654,10 +655,10 @@ and the basket and order made from the accepted EUR quote.
   meet the sharing conditions (192 FR-027 for a branch account, FR-004b for a head-office
   account); otherwise the change MUST be refused with a message. The new contact MUST receive the
   "quote prepared" e-mail with a link to the quote. The previous contact MUST stop seeing the quote
-  on their account unless they see it as the Organization's administrator or through roll-up, and
-  MUST NOT be e-mailed. The feasibility spike found that a roll-up head-office login cannot open
-  a branch quote it is not the contact of, so only the administrator exception holds; whether
-  roll-up logins may open branch quotes in general is not this feature's. The "quote prepared"
+  on their account, except that they keep the view as the Organization's administrator; a roll-up
+  login alone is not enough, and the previous contact MUST NOT be e-mailed. The feasibility spike
+  found that a roll-up head-office login cannot open a branch quote it is not the contact of;
+  whether roll-up logins may open branch quotes in general is not this feature's. The "quote prepared"
   notification of a contact change goes to the new contact only, not to the Organization's other
   viewers. The change MUST be recorded in the quote's history; the customer's history MUST show it
   as "contact person changed", without names (R3-3, hole 5).
