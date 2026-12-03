@@ -3,6 +3,8 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { useState, type ReactNode } from 'react';
+import { expectNoAxeViolations } from '../helpers/axe';
 import { renderWithI18n } from '../helpers/render-with-i18n';
 
 /**
@@ -436,9 +438,221 @@ describe('CustomFieldValuesPanel — embedded in a form of the host\'s own (feat
     );
 
     const input = await screen.findByLabelText('Loyalty tier');
-    const refusal = screen.getByRole('alert');
-    expect(refusal).toHaveTextContent('Field "loyalty_tier" is required.');
+    const refusal = screen.getByText('Field "loyalty_tier" is required.');
     expect(input.parentElement).toContainElement(refusal);
+  });
+});
+
+describe('CustomFieldValuesPanel — a refused field is marked invalid and described by its message (issue #2061)', () => {
+  /**
+   * The host owns the write, so the host learns which field was refused and
+   * hands it in as `fieldErrors`. The panel owes the field what `FormField`
+   * gives every other control (WCAG 3.3.1, 4.1.2): `aria-invalid`, so a host's
+   * "focus the first invalid control" reaches it, and `aria-describedby` at
+   * its message, so a screen reader hears the message on focus. The host's own
+   * refusal region announces the refusal, so the panel adds no live region of
+   * its own — two would read the same refusal twice.
+   */
+  const REFUSAL = 'Field "loyalty_tier" is required.';
+
+  const ofType = (valueType: string, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+    definition({
+      valueType,
+      options:
+        valueType === 'select' || valueType === 'multiselect'
+          ? [
+              {
+                id: '00000000-0000-4000-8000-00000000e001',
+                value: 'gold',
+                label: { en: 'Gold' },
+                labelDefault: 'Gold',
+                isDefault: false,
+                sortOrder: 0,
+              },
+              {
+                id: '00000000-0000-4000-8000-00000000e002',
+                value: 'silver',
+                label: { en: 'Silver' },
+                labelDefault: 'Silver',
+                isDefault: false,
+                sortOrder: 1,
+              },
+            ]
+          : [],
+      ...extra,
+    });
+
+  it.each(['text', 'number', 'date', 'select', 'boolean'])(
+    'marks a refused %s input aria-invalid and describes it by the message',
+    async (valueType) => {
+      getSpy.mockResolvedValue({ data: [ofType(valueType)] });
+
+      renderWithI18n(
+        <CustomFieldValuesPanel
+          entityType="customer"
+          values={{}}
+          onChange={(): void => {}}
+          fieldErrors={{ loyalty_tier: REFUSAL }}
+        />,
+        bundle,
+      );
+
+      const input = await screen.findByLabelText('Loyalty tier');
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      const describedBy = input.getAttribute('aria-describedby') ?? '';
+      expect(describedBy).not.toBe('');
+      const message = document.getElementById(describedBy.split(' ')[0]!);
+      expect(message).toHaveTextContent(REFUSAL);
+      expect(input).toHaveAccessibleDescription(REFUSAL);
+    },
+  );
+
+  it('marks every option of a refused multiselect invalid, and describes the group by the message', async () => {
+    getSpy.mockResolvedValue({ data: [ofType('multiselect')] });
+
+    renderWithI18n(
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        onChange={(): void => {}}
+        fieldErrors={{ loyalty_tier: REFUSAL }}
+      />,
+      bundle,
+    );
+
+    const group = await screen.findByRole('group', { name: 'Loyalty tier' });
+    expect(group).toHaveAccessibleDescription(REFUSAL);
+    for (const option of [screen.getByRole('checkbox', { name: 'Gold' }), screen.getByRole('checkbox', { name: 'Silver' })]) {
+      expect(option).toHaveAttribute('aria-invalid', 'true');
+    }
+  });
+
+  it('leaves a field the host did not refuse valid and undescribed', async () => {
+    getSpy.mockResolvedValue({
+      data: [ofType('text'), ofType('text', { id: '00000000-0000-4000-8000-00000000d009', key: 'segment', label: { en: 'Segment' }, labelDefault: 'Segment' })],
+    });
+
+    renderWithI18n(
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        onChange={(): void => {}}
+        fieldErrors={{ loyalty_tier: REFUSAL }}
+      />,
+      bundle,
+    );
+
+    const other = await screen.findByLabelText('Segment');
+    expect(other).not.toHaveAttribute('aria-invalid');
+    expect(other).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('adds no live region of its own for a host-reported refusal, editable or not', async () => {
+    getSpy.mockResolvedValue({
+      data: [
+        ofType('text'),
+        definition({
+          id: '00000000-0000-4000-8000-00000000d175',
+          key: 'erp_code',
+          label: { en: 'ERP code' },
+          labelDefault: 'ERP code',
+          adminAccess: 'read',
+        }),
+      ],
+    });
+
+    renderWithI18n(
+      <CustomFieldValuesPanel
+        entityType="customer"
+        values={{}}
+        onChange={(): void => {}}
+        fieldErrors={{ loyalty_tier: REFUSAL, erp_code: 'Not a valid code.' }}
+      />,
+      bundle,
+    );
+
+    await screen.findByLabelText('Loyalty tier');
+    expect(screen.getByText(REFUSAL)).toBeInTheDocument();
+    expect(screen.getByText(/Not a valid code\./)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(document.querySelector('[aria-live]')).toBeNull();
+  });
+
+  it('announces its own failed save once: one alert, the fields marked but silent', async () => {
+    getSpy.mockResolvedValue({ data: [ofType('text')] });
+    const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
+      '@endora-commerce/admin-kit/lib',
+    );
+    const save = vi.fn().mockRejectedValue(
+      new ApiError(422, {
+        error: {
+          code: 'CUSTOM_FIELD_VALUE_INVALID',
+          message: 'Custom field validation failed.',
+          requestId: 'r',
+          details: [{ path: 'loyalty_tier', issue: REFUSAL }],
+        },
+      } as never),
+    );
+    function Host(): ReactNode {
+      const [errors, setErrors] = useState<Record<string, string>>({});
+      return (
+        <CustomFieldValuesPanel
+          entityType="customer"
+          values={{ loyalty_tier: 'gold' }}
+          fieldErrors={errors}
+          save={async (bag): Promise<void> => {
+            try {
+              await save(bag);
+            } catch (failure) {
+              setErrors({ loyalty_tier: REFUSAL });
+              throw failure;
+            }
+          }}
+        />
+      );
+    }
+
+    renderWithI18n(<Host />, bundle);
+
+    await userEvent.click(await screen.findByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(screen.getByLabelText('Loyalty tier')).toHaveAttribute('aria-invalid', 'true'));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Custom field validation failed.');
+  });
+
+  it('passes axe with refused editable fields and a refused field it shows no input for', async () => {
+    getSpy.mockResolvedValue({
+      data: [
+        ofType('text'),
+        ofType('multiselect', { id: '00000000-0000-4000-8000-00000000d00a', key: 'tags', label: { en: 'Tags' }, labelDefault: 'Tags' }),
+        // `hidden`, not `read`: a `read` field's value line carries `aria-readonly` on a `<p>`,
+        // which axe refuses (`aria-allowed-attr`) whether or not anything was refused — a
+        // separate defect, outside issue #2061.
+        definition({
+          id: '00000000-0000-4000-8000-00000000d175',
+          key: 'erp_code',
+          label: { en: 'ERP code' },
+          labelDefault: 'ERP code',
+          adminAccess: 'hidden',
+        }),
+      ],
+    });
+
+    const { container } = renderWithI18n(
+      <main>
+        <CustomFieldValuesPanel
+          entityType="customer"
+          values={{}}
+          onChange={(): void => {}}
+          fieldErrors={{ loyalty_tier: REFUSAL, tags: 'Pick one.', erp_code: 'Not a valid code.' }}
+        />
+      </main>,
+      bundle,
+    );
+
+    await screen.findByLabelText('Loyalty tier');
+    await expectNoAxeViolations(container);
   });
 
   it('labels a field and its options in the language it is given, the default label otherwise', async () => {
@@ -581,7 +795,7 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
     );
 
     await screen.findByLabelText('Loyalty tier');
-    const refusal = screen.getByRole('alert');
+    const refusal = screen.getByText(/Value is too long\./);
     expect(refusal).toHaveTextContent('Sync checksum');
     expect(refusal).toHaveTextContent(READ_COPY.hidden);
     expect(refusal).toHaveTextContent('Value is too long.');
