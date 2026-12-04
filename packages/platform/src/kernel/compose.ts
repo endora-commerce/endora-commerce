@@ -649,8 +649,15 @@ export function composeModules(
     if (entry.installedPackageName !== undefined) installedPackageNames[entry.id] = entry.installedPackageName;
   }
   if (options.formRegistry) {
+    const forms = options.forms ?? EMPTY_FORM_DECLARATIONS;
+    // `specs/189-command-middleware/` D-296.13 — a manifest's `erasureActions`
+    // declares an erasure only for a module this composition runs: a listing
+    // with no module to run it, or to ask for its grant, declares nothing, and
+    // so a catch-all `admit` keeps matching that action.
+    const composedIds = new Set(entries.map((entry) => entry.id));
     const warnings = options.formRegistry.seal({
-      ...(options.forms ?? EMPTY_FORM_DECLARATIONS),
+      ...forms,
+      erasureActions: (forms.erasureActions ?? []).filter((listing) => composedIds.has(listing.moduleId)),
       origins,
       installedPackageNames,
       // `specs/193-admin-form-extensions/` issue #2080 — the slot projections

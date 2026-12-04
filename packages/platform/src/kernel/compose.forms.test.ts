@@ -299,7 +299,7 @@ describe('composeModules — the form registry (193 T025)', () => {
       const forms: FormDeclarationsInput = {
         ...base,
         moduleDependencies: { ...base.moduleDependencies, gizmos: [] },
-        ...(withGizmos ? { erasureActions: [{ moduleId: 'gizmos', action: ERASE }] } : {}),
+        erasureActions: [{ moduleId: 'gizmos', action: ERASE }],
       };
       const commandMiddlewareRegistry = new CommandMiddlewareRegistry({ log });
       const erasureGrantRegistry = new ErasureGrantRegistry();
@@ -346,6 +346,7 @@ describe('composeModules — the form registry (193 T025)', () => {
       expect(warned).toContainEqual({ obj: { middleware: 'acme#hold', erasures: [ERASE] }, msg: 'kernel.command-middleware.erasure-admission' });
     });
 
+    // The listing reaches the composer either way (#2224 review): the composer, not the input, drops it.
     it('declares nothing for a module that is not composed', () => {
       const { erasureGrantRegistry, commandMiddlewareRegistry } = composeListing({ actions: '*', withGizmos: false });
       expect(erasureGrantRegistry.actions().size).toBe(0);
