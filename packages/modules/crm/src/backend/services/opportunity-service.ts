@@ -945,9 +945,15 @@ export class OpportunityService {
    * rolls it back before any hook runs or any outbox row is written, and the
    * caller validates again and retries. `custom.merge`, when given, is
    * the port's values-only write instead: run over the locked bag, its answer
-   * stored — or, when it answers the same bag, nothing written, bumped or
-   * recorded (`skipAudit`). Only the port sets `merge`, so the route's `PATCH`
-   * still records an edit that changes nothing (issue #1990).
+   * stored.
+   *
+   * An edit that changes nothing — every field it names equal to the stored
+   * one in its stored form (a trimmed title, a two-place amount, the tag set
+   * in any order, the custom-field bag in any key order), or no field at all —
+   * writes, bumps and records nothing (`skipAudit`), whichever of the route's
+   * `PATCH`, `opportunityCommandPort.update` and `.setCustomFieldValues` runs
+   * it (issues #1990, #2223). `If-Match` is checked first, so a stale one is
+   * still `409`. A body carrying slot fields' `extensions` is always an edit.
    */
   async #updateCommand(
     id: string,
@@ -991,23 +997,18 @@ export class OpportunityService {
           throw new StaleCustomFieldValues({ ...(opportunity.customFieldValues ?? {}) });
         }
         const before = auditSnapshot(opportunity);
+        // Without the tags, which `tagChange` compares as a set.
+        const plainBefore = opportunityValues(opportunity);
+        const storedBag = { ...(opportunity.customFieldValues ?? {}) };
         // The port's values-only write: a copy, so a merge that mutates its
         // argument cannot rewrite the before-state.
-        const stored = { ...(opportunity.customFieldValues ?? {}) };
-        const merged = custom.merge ? await custom.merge({ ...stored }) : null;
-        if (merged && isDeepStrictEqual(stored, merged)) {
-          // It changed nothing: no write, no bump, no entry.
-          return {
-            result: { reassigned: null, hook: opportunityHookData(opportunity, statusKind, before, {}) },
-            skipAudit: true,
-          };
-        }
+        const merged = custom.merge ? await custom.merge({ ...storedBag }) : null;
         // Absent means "leave the tags as they are"; present replaces the set.
         const tagChange =
           patch.tagIds === undefined ? null : await this.#replaceTags(em, opportunity.id, patch.tagIds);
         const valuesBefore = opportunityValues(opportunity, tagChange ? tagChange.before : null);
         if (patch.title !== undefined) opportunity.title = patch.title;
-        if (patch.description !== undefined) {
+        if (patch.description !== undefined && patch.description !== (opportunity.description ?? null)) {
           // Who this edit adds, against the text it replaces — worked out from
           // the locked row, and told after the commit.
           custom.onMentioned({
@@ -1032,8 +1033,25 @@ export class OpportunityService {
         if (patch.valueMode !== undefined) opportunity.valueMode = patch.valueMode;
         if (patch.manualValue !== undefined) opportunity.manualValue = normalizeAmount(patch.manualValue);
         if (patch.expectedCloseDate !== undefined) opportunity.expectedCloseDate = patch.expectedCloseDate;
-        if (patch.customFieldValues !== undefined) opportunity.customFieldValues = custom.customFieldValues;
-        if (merged) opportunity.customFieldValues = merged;
+        // The route's merged bag, or the port's: assigned only when it differs,
+        // so an equal bag in another key order is not written either.
+        const bag = merged ?? (patch.customFieldValues !== undefined ? custom.customFieldValues : null);
+        if (bag && !isDeepStrictEqual(storedBag, bag)) opportunity.customFieldValues = bag;
+        // Every field compared in the form it is stored in, so an edit that
+        // sets what is already there writes, bumps and records nothing (issue
+        // #2223). Slot fields' values are the hooks' to judge: a body carrying
+        // them is an edit, as `projects.project.update` treats one.
+        if (
+          caller.extensions === undefined &&
+          !tagChange?.changed &&
+          isDeepStrictEqual(before, auditSnapshot(opportunity)) &&
+          isDeepStrictEqual(plainBefore, opportunityValues(opportunity))
+        ) {
+          return {
+            result: { reassigned: null, hook: opportunityHookData(opportunity, statusKind, before, {}) },
+            skipAudit: true,
+          };
+        }
         opportunity.version += 1;
         // An edit that changes the assignee is an assignment too: announced
         // with the previous one, and the new assignee is told.
