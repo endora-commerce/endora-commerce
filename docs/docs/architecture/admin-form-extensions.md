@@ -867,7 +867,10 @@ fields. Switched-off modules stay listed and are marked as
 switched off, so you can see what a module would change before you switch it on. It changes
 nothing: the operator's layout stays on [Form layout](#operator-layer), and an override of a field
 that no form shows is not listed — [your divergence report](#divergence) lists every override the
-deployment declares.
+deployment declares. A slot field whose module guards its values with a `readPermission` is listed
+here as metadata only — its key, label, type and anchor, never a value — to every holder of
+`platform.modules.read`, while the form itself leaves it out for an admin without that permission
+([Permissions](#permissions)).
 
 The screen reads `GET /api/v1/admin/form-extensions` (`platform.modules.read`, answer shape
 `FormExtensionsResponseSchema` in `packages/contracts/src/admin-forms.ts`), which the

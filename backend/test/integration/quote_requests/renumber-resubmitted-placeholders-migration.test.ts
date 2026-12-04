@@ -37,8 +37,8 @@ describe('renumber re-submitted placeholder business ids (migration)', () => {
     const id = randomUUID();
     await em.execute(
       `insert into "quote_requests"
-         ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id")
-       values (?, ?, ?, 'Pending', ?, ?, ?)`,
+         ("id", "organization_id", "customer_account_id", "status", "created_at", "updated_at", "business_id", "currency")
+       values (?, ?, ?, 'Pending', ?, ?, ?, 'PLN')`,
       [id, randomUUID(), randomUUID(), createdAt, createdAt, businessId],
     );
     return id;

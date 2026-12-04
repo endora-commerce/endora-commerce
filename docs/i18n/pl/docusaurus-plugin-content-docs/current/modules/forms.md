@@ -315,6 +315,12 @@ zgłoszenia ręcznie.
 Jeśli konto zanonimizowano, gdy moduł Formularze był wyłączony, jego zgłoszenia usunie pierwsze
 uruchomienie zadania w tle po ponownym włączeniu modułu.
 
+Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
+do odczytu na weekend — zapisana jako middleware poleceń `admit` z `'*'` albo prefiksem, nie
+zatrzymuje tego usunięcia. Wstrzymać je może tylko reguła, która wymienia
+`forms.entries.erase_for_account` dokładnie, np. z powodu blokady prawnej; zgłoszenia zostają wtedy,
+dopóki reguła ich nie przepuści.
+
 ## Integracje: zdarzenie webhooka {#integrations-the-webhook-event}
 
 Dla każdego przyjętego zgłoszenia moduł publikuje zdarzenie **`forms.entry.submitted.v1`**, które

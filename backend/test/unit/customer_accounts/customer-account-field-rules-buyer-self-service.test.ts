@@ -170,7 +170,7 @@ GRANTS.seal((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId
 const grantOf = (action: string) => GRANTS.grant('customer_accounts', action);
 
 /** `organizations`' provisioning seam, answering an organisation and writing nothing here. */
-const provisioning: PersonalOrganizationProvisionApi = {
+const provisioning: Pick<PersonalOrganizationProvisionApi, 'provisionFor' | 'assertMembershipAllowedWithin'> = {
   provisionFor: async () => ({ id: ORG_ID, administratorRoleId: ROLE_ID }) as never,
   // Issue #2146 — the personal-membership rule allows every write here.
   assertMembershipAllowedWithin: async () => undefined,
@@ -418,8 +418,7 @@ describe("customerAccountCommandPort's buyer-self-service option under a rule (1
       },
       emFactory: () => h.em as never,
       twoFactorEnrolments: {} as never,
-      roles: {} as never,
-      isPersonal: async () => false,
+      organizationFacts: {} as never,
       personalOrganizations: provisioning,
       sessions: { destroyAllForCustomer: async () => undefined },
       afterCommit: async (fn) => fn(),

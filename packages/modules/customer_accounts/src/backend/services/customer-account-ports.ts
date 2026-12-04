@@ -31,6 +31,7 @@ import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-orga
 import {
   entityManagerAccountRoleStore,
   type CustomerAccountRoleCommandDeps,
+  type OrganizationFactsOn,
   type OrganizationRoleLookup,
 } from '../commands/customer-account-role-rules.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
@@ -420,9 +421,13 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
     /**
      * Issue #2146 — `organizations`' rule on who may join a personal
-     * Organization (#1407), asked on the transaction of the direct write below.
+     * Organization (#1407), asked on the transaction of the direct write below;
+     * issue #2234 — the target's share lock and its role, on that transaction.
      */
-    private readonly personalMembership: Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>,
+    private readonly personalMembership: Pick<
+      PersonalOrganizationProvisionApi,
+      'assertMembershipAllowedWithin' | 'organizationWithin' | 'findRoleWithin'
+    >,
     private readonly auditLog?: AuditPort,
   ) {}
 
@@ -452,6 +457,14 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
       // its owner may be bound into one.
       if (row.organizationId !== organizationId) {
         await this.personalMembership.assertMembershipAllowedWithin(em, organizationId, row.id);
+      }
+      // Issue #2234 — Phase 1 of the lock order on `lockSubjectAndAdministrators`
+      // (`customer-account-role-rules.ts`): the target `for share` before the
+      // write locks the account, then its role read again — `404` when a role
+      // deletion committed meanwhile, rather than a foreign-key failure.
+      await this.personalMembership.organizationWithin(em, organizationId, 'for_share');
+      if ((await this.personalMembership.findRoleWithin(em, organizationId, organizationRoleId)) === null) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
       }
       const before = {
         organizationId: row.organizationId ?? null,
@@ -561,10 +574,16 @@ export function createCustomerAccountMemberCommandPort(
 export function createCustomerRolePort(deps: {
   emFactory: () => EntityManager;
   commandBus: CommandBus;
-  roles: OrganizationRoleLookup;
+  /** The member list's read, outside any Command: the role cache answers it. */
+  roles: Pick<OrganizationRoleLookup, 'predefinedRoleId'>;
+  /** The removal Command's reads, on its own `EntityManager` (issue #1966). */
+  organizationFacts: OrganizationFactsOn;
   twoFactorEnrolments: TwoFactorEnrolmentReader;
 }): CustomerRolePort {
-  const commandDeps: CustomerAccountRoleCommandDeps = { roles: deps.roles, store: entityManagerAccountRoleStore };
+  const commandDeps: CustomerAccountRoleCommandDeps = {
+    organizationFacts: deps.organizationFacts,
+    store: entityManagerAccountRoleStore,
+  };
   return {
     async listMembers(organizationId) {
       const members = await deps.emFactory().find(
@@ -591,9 +610,13 @@ export function createCustomerRolePort(deps: {
  */
 export function createCustomerAccountRoleCommandPort(deps: {
   emFactory: () => EntityManager;
-  roles: OrganizationRoleLookup;
+  /** The role Command's reads, on the `EntityManager` it runs on — a parent's, as a child (issue #1966). */
+  organizationFacts: OrganizationFactsOn;
 }): CustomerAccountRoleCommandPort {
-  const commandDeps: CustomerAccountRoleCommandDeps = { roles: deps.roles, store: entityManagerAccountRoleStore };
+  const commandDeps: CustomerAccountRoleCommandDeps = {
+    organizationFacts: deps.organizationFacts,
+    store: entityManagerAccountRoleStore,
+  };
   return {
     changeRole: (input) => makeChangeCustomerAccountRoleCommand(commandDeps, input),
     async holdersOf(organizationId, roleId) {

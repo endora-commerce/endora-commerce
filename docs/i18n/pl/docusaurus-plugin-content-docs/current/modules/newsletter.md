@@ -184,6 +184,12 @@ już nie istnieją. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wers
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.
 
+Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
+do odczytu na weekend — zapisana jako middleware poleceń `admit` z `'*'` albo prefiksem, nie
+zatrzymuje tego usunięcia. Wstrzymać je może tylko reguła, która wymienia
+`newsletter_subscriber.erase_for_account` dokładnie, np. z powodu blokady prawnej; subskrybenci
+zostają wtedy, dopóki reguła ich nie przepuści.
+
 Po scaleniu organizacji przeniesiony subskrybent zachowuje swoje rekordy zgód bez zmian: rekord
 należy do subskrybenta, nie do organizacji.
 
@@ -337,6 +343,10 @@ umieścić formularz zapisu na dowolnej stronie CMS:
 | Przycisk | **Styl**, **Wypełnienie** i **Rozmiar**, jak w bloku formularza. Bez ustawienia przycisk zachowuje swój wygląd. Z wybranym wyglądem zachowuje się jak przyciski marki, łącznie z efektem po najechaniu, w obu położeniach. |
 | Kolumny tematów | Tematy w siatce 1–4 kolumn; pozostawione puste, układają się w jednym zawijanym rzędzie. |
 | Ukryj etykietę pola e-mail | Ukrywa wizualnie etykietę pola e-mail; pozostaje ona etykietą pola, więc czytniki ekranu nadal ją odczytują. Użyj tekstu zastępczego, aby widzący odwiedzający wiedzieli, co wpisać. |
+| Rozmiar etykiet, grubość etykiet | Rozmiar etykiety pola e-mail, etykiet atrybutów i nagłówka tematów — **Domyślny**, rozmiar ze skali typografii albo **Własny (px)**, dla każdego progu — oraz ich grubość. Bez ustawienia, jak dotąd: 14 px, półgrube. |
+| Rozmiar tematów, grubość tematów | To samo dla etykiet pól wyboru tematów; widoczne, gdy blok ma tematy. |
+| Rozmiar zgód i stopki, zgody i stopka kursywą | Rozmiar tekstu zgód i stopki, dla każdego progu, oraz kursywa dla obu — ustawiane w bloku, więc teksty zgód i ich tłumaczenia pozostają bez zmian. Linki zachowują podkreślenie i kolor tekstu. |
+| Styl pola e-mail | **Wypełnione** (domyślnie, białe pole) albo **Obrys**: bez wypełnienia, ramka 1 px, tekst i tekst zastępczy w kolorze tekstu sekcji, dzięki czemu formularz jest czytelny na ciemnym tle, na przykład w stopce. Dotyczy także ramki z przyciskiem w środku oraz pól atrybutów. |
 | Komunikaty | Teksty pokazywane po zapisie: oczekiwanie na potwierdzenie, zapisano oraz odmowy (brak zgody — przy każdej zgodzie, której dotyczy —, nieprawidłowy e-mail, nie wybrano tematu, usługa niedostępna, *zgody się zmieniły* — prośba o odświeżenie, gdy newsletter wskaże zgodę, której strona nie pokazuje — oraz, przy atrybutach subskrybenta, brak wymaganego pola). Pozostawione puste *brak wymaganego pola* i *zgody się zmieniły* korzystają z przetłumaczonego tekstu sklepu. |
 
 **Zgody bloku zapisanego wcześniej.** Blok zapisany, zanim pojawiły się zgody,

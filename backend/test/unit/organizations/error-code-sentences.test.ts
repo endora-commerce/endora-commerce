@@ -131,8 +131,8 @@ describe('the always-tokened organizations codes', () => {
       status: 409,
       contains: '3',
     },
-    // `specs/177-tax-id-scope/` FR-033 — the three conversion refusals.
-    ...(['not_personal', 'deleted', 'owner_not_administrator'] as const).map((token) => ({
+    // `specs/177-tax-id-scope/` FR-033 — the conversion refusals; issue #1966 added the fourth.
+    ...(['not_personal', 'deleted', 'owner_not_administrator', 'no_active_administrator'] as const).map((token) => ({
       code: 'ORGANIZATION_CONVERSION_REFUSED' as const,
       name: `a conversion refused as ${token}`,
       refusal: conversionRefusal(token),
@@ -217,7 +217,12 @@ describe('the always-tokened organizations codes', () => {
       'tax_id_shared_across_trees',
     ]);
     expect(produced.get('ORGANIZATION_TAX_ID_SCOPE_DUPLICATES')).toEqual(['shared_tax_ids']);
-    expect(produced.get('ORGANIZATION_CONVERSION_REFUSED')).toEqual(['not_personal', 'deleted', 'owner_not_administrator']);
+    expect(produced.get('ORGANIZATION_CONVERSION_REFUSED')).toEqual([
+      'not_personal',
+      'deleted',
+      'owner_not_administrator',
+      'no_active_administrator',
+    ]);
     expect(produced.get('ORGANIZATION_TAX_ID_CHANGE_REFUSED')).toEqual(['not_company', 'deleted']);
   });
 });

@@ -118,7 +118,8 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   /**
    * Runs `crm.opportunity.update`, whose route checks `If-Match`, so
    * `expectedVersion` is honoured as on `update`; a merge that changes nothing
-   * writes nothing (issue #1990).
+   * writes nothing (issue #1990), as an `update` that changes nothing does
+   * (issue #2223).
    */
   async setCustomFieldValues(
     id: string,

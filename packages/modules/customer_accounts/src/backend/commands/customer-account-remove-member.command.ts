@@ -2,9 +2,9 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
+  lockMember,
   memberNotFound,
   memberState,
-  refuseLosingLastAdministrator,
   roleSnapshot,
   type CustomerAccountRoleCommandDeps,
 } from './customer-account-role-rules.js';
@@ -20,7 +20,8 @@ export interface RemoveMemberInput {
  *
  * Soft-deletes a live member of the Organization (`404 NOT_FOUND` for anyone
  * else). Removing the last active holder of *Administrator* is refused `409
- * CANNOT_REMOVE_LAST_ADMIN`, counted under a lock (R-29). The account keeps its
+ * CANNOT_REMOVE_LAST_ADMIN`, counted under a lock (R-29); `409 VERSION_CONFLICT`
+ * when the account changed Organization or role while it waited (issue #2211). The account keeps its
  * role reference — the foreign key counts removed accounts as holders.
  *
  * Audited against the Organization (R-32): `{ customerAccountId, role }` → `null`.
@@ -35,17 +36,18 @@ export function makeRemoveMemberCommand(
     objectId: input.organizationId,
     run: async ({ em }) => {
       const store = deps.store(em);
+      const facts = deps.organizationFacts(em);
       const account = await store.findMember(input.organizationId, input.customerAccountId);
       if (account === null) throw memberNotFound();
-      await refuseLosingLastAdministrator(
-        deps,
-        store,
-        account,
-        () => new HttpError(409, ERROR_CODES.CANNOT_REMOVE_LAST_ADMIN, 'Cannot remove the only organization admin.'),
-      );
+      // Issue #2211 — the lock order of `lockSubjectAndAdministrators` (no Phase 1).
+      const { lastAdministrator } = await lockMember(facts, store, account, { guard: true });
+      if (account.deletedAt) throw memberNotFound();
+      if (lastAdministrator) {
+        throw new HttpError(409, ERROR_CODES.CANNOT_REMOVE_LAST_ADMIN, 'Cannot remove the only organization admin.');
+      }
       const before = memberState(
         account.id,
-        await roleSnapshot(deps.roles, input.organizationId, account.organizationRoleId),
+        await roleSnapshot(facts, input.organizationId, account.organizationRoleId),
       );
       account.deletedAt = new Date();
       await store.save(account);

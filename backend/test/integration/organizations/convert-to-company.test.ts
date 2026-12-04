@@ -201,6 +201,27 @@ describe('organization.convert_to_company', () => {
     expect((await row(demoted.id)).is_personal).toBe(true);
   });
 
+  /**
+   * Issue #1966 (owner ruling) — a company with no active, unblocked
+   * Administrator could never be administered: the conversion is refused while
+   * the sole member is blocked, and while it is deleted, writing nothing.
+   */
+  it.each([
+    ['blocked', `update "customer_accounts" set "blocked_at" = now(), "block_source" = 'staff' where "id" = ?`],
+    ['deleted', `update "customer_accounts" set "deleted_at" = now() where "id" = ?`],
+  ] as const)('refuses no_active_administrator when the sole member is %s', async (_state, statement) => {
+    const org = await personal();
+    await sql(statement, [org.accountId]);
+    await expect(convert(org.id, input())).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.ORGANIZATION_CONVERSION_REFUSED,
+      details: { code: 'no_active_administrator' },
+    });
+    const after = await row(org.id);
+    expect(after.is_personal).toBe(true);
+    expect(after.tax_id).toBeNull();
+  });
+
   it('answers 404 for an unknown organization', async () => {
     await expect(convert(randomUUID(), input())).rejects.toMatchObject({ statusCode: 404 });
   });

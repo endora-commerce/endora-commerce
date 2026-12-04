@@ -208,6 +208,43 @@ describe('RfqNotificationService.record', () => {
   });
 });
 
+describe('prepared announced by a contact change (199, contracts/admin-api.md §3)', () => {
+  it('tells the new contact alone, on the customer channels, from the parties-changed entry', async () => {
+    const r = rig({ customer: [REQUESTER, COLLEAGUE] });
+    const written = await r.service.record(r.em, {
+      change: 'prepared',
+      sourceEvent: event('parties-changed'),
+      rfq,
+      actor: null,
+      contactOnly: true,
+    });
+    expect(written).toBe(3);
+    expect(new Set(r.persisted.map((row) => row.recipientId))).toEqual(new Set([REQUESTER]));
+    expect(r.persisted.map((row) => row.channel).sort()).toEqual(['customer_email', 'customer_in_app', 'customer_push']);
+  });
+
+  it('tells nobody when the customer-side rule no longer names the contact', async () => {
+    const r = rig({ customer: [COLLEAGUE] });
+    await expect(
+      r.service.record(r.em, { change: 'prepared', sourceEvent: event('parties-changed'), rfq, actor: null, contactOnly: true }),
+    ).resolves.toBe(0);
+  });
+
+  it('refuses a parties-changed entry told to the whole side, and a share told to the contact alone', async () => {
+    const r = rig();
+    await expect(
+      r.service.record(r.em, { change: 'prepared', sourceEvent: event('parties-changed'), rfq, actor: null }),
+    ).rejects.toThrow(/contact only/);
+    await expect(
+      r.service.record(r.em, { change: 'prepared', sourceEvent: event('shared'), rfq, actor: null, contactOnly: true }),
+    ).rejects.toThrow(/contact only/);
+    await expect(
+      r.service.record(r.em, { change: 'revised', sourceEvent: event('parties-changed'), rfq, actor: null, contactOnly: true }),
+    ).rejects.toThrow(/contact only/);
+    expect(r.persisted).toEqual([]);
+  });
+});
+
 describe('RfqNotificationService.rerecordOperatorSide (issue #1906)', () => {
   it('replaces the operator records of the change’s entry with the operator side as it now stands, and leaves the customer side', async () => {
     const { service, within, persisted, recipients, em } = rig({ operator: [OTHER_REP, REP] });

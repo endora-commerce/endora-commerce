@@ -1,11 +1,14 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { OrganizationRecord, OrganizationRoleSummary } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 
 /**
- * The one co-transactional seam this module publishes (D-178, under D-78
- * point 2): the personal-organisation provisioning a caller's write needs, and
- * (issue #2146) the single-owner rule of a personal organisation asked on the
- * caller's own transaction.
+ * The co-transactional seam this module publishes (D-178, under D-78 point 2):
+ * the personal-organisation provisioning a caller's write needs, (issue #2146)
+ * the single-owner rule of a personal organisation asked on the caller's own
+ * transaction, and (issue #1966) the reads of an Organization and its roles a
+ * caller's Command needs on that same transaction — so the Command holds one
+ * pooled connection, not two, and sees what it has itself written.
  *
  * It is declared here rather than in `@endora-commerce/contracts` for the same
  * reason `credit_limits`' `CreditLimitPort` and `promotions`'
@@ -93,9 +96,55 @@ export interface PersonalOrganizationProvisionApi {
    * transaction is seen. A legacy personal organisation with no recorded owner
    * is refused while another active member stands in it; inside a transaction
    * its row is locked (`for update`) before the members are counted, so two
-   * writes into it at once cannot both find it empty. Writes nothing.
+   * writes into it at once cannot both find it empty. Writes nothing. Issue
+   * #2211 — `customer_accounts` calls it among its Organization locks, before
+   * any account lock (the order is stated on its `lockSubjectAndAdministrators`).
    */
   assertMembershipAllowedWithin(em: EntityManager, organizationId: string, customerAccountId: string): Promise<void>;
+
+  /**
+   * Issue #1966 — the Organization as the caller's transaction sees it, or
+   * `null` for an unknown or malformed id. Read in the caller's tenant scope,
+   * as `OrganizationDetailsPort.findById` reads.
+   *
+   * `lock: 'for_share'` takes a share lock on the row (`for share`) for the rest
+   * of the caller's transaction and re-reads it, so a concurrent write to the
+   * row — a conversion to a company — waits for the caller, and the caller
+   * waits for one already holding it. It needs an open transaction and throws
+   * outside one. `'none'` reads without a lock. Issue #2211 — where
+   * `customer_accounts` takes it in its lock order is stated on its
+   * `lockSubjectAndAdministrators`.
+   */
+  organizationWithin(
+    em: EntityManager,
+    organizationId: string,
+    lock: 'for_share' | 'none',
+  ): Promise<Pick<OrganizationRecord, 'id' | 'isPersonal' | 'deletedAt' | 'mergedIntoOrganizationId'> | null>;
+
+  /**
+   * Issue #1966 — `PersonalOrganizationPort.isOwnPersonalOrganization` (#2147)
+   * on the caller's `EntityManager`: is `customerAccountId` the owner a
+   * personal Organization records? Reads only.
+   */
+  isOwnPersonalOrganizationWithin(em: EntityManager, organizationId: string, customerAccountId: string): Promise<boolean>;
+
+  /**
+   * Issue #1966 — `OrganizationRoleReadPort.predefinedRoleId` on the caller's
+   * `EntityManager`, never through the role cache, so a role row the caller's
+   * transaction wrote (an Organization it inserted) is seen. Keyed by the
+   * Organization, under system scope (`specs/170-organization-roles/` R-34).
+   */
+  predefinedRoleIdWithin(em: EntityManager, organizationId: string, kind: 'administrator' | 'member'): Promise<string>;
+
+  /**
+   * Issue #1966 — `OrganizationRoleReadPort.findRole` on the caller's
+   * `EntityManager`: the role of `organizationId`, or `null` for one it does not
+   * have or a malformed id. A custom role's name; `null` for a predefined one.
+   * Issue #2234 — read from the database on each call, not from the caller's
+   * unit of work, so a read after a lock wait sees a deletion committed during
+   * it.
+   */
+  findRoleWithin(em: EntityManager, organizationId: string, roleId: string): Promise<OrganizationRoleSummary | null>;
 }
 
 /**

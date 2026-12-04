@@ -91,7 +91,10 @@ także zablokowane lub usunięte — nie da się usunąć.
   aktywnego administratora: degradacja lub usunięcie ostatniego jest odrzucane
   z **409 `CANNOT_DEMOTE_LAST_ADMIN`** / **409 `CANNOT_REMOVE_LAST_ADMIN`**.
   Zablokowany administrator się nie liczy. Gdy dwóch administratorów w tej
-  samej chwili rezygnuje z tej roli, uda się to tylko jednemu.
+  samej chwili rezygnuje z tej roli, uda się to tylko jednemu. Jeśli w czasie,
+  gdy żądanie czeka na swoją kolej, ten sam członek zostanie zmieniony w inny
+  sposób, np. przeniesiony lub z inną rolą, żądanie jest odrzucane z **409
+  `VERSION_CONFLICT`**. Odśwież dane i zdecyduj ponownie.
 - **Następne żądanie.** Sesja odczytuje konto przy każdym żądaniu, więc zmiana
   roli obowiązuje od najbliższego żądania członka, na każdym serwerze.
 
@@ -225,7 +228,10 @@ CUSTOMER_NOT_FOUND` w metodach blokady, usunięcia, przywrócenia i grupy, a `40
 w pozostałych, tak jak odpowiadają ich endpointy, oraz własne kody każdej operacji (`409
 EMAIL_ALREADY_REGISTERED`, `409 CUSTOMER_ALREADY_DELETED`, `409 CUSTOMER_NOT_DELETED`, `409
 CUSTOMER_RESTORE_WINDOW_ELAPSED`, `409 CANNOT_DEMOTE_LAST_ADMIN`, `409
-CANNOT_REMOVE_LAST_ADMIN`).
+CANNOT_REMOVE_LAST_ADMIN`). Blokada, usunięcie, zmiana roli, awans na *Administratora* i
+usunięcie członka odpowiadają `409 VERSION_CONFLICT`, gdy inny zapis zmienił organizację lub
+rolę konta w czasie, gdy operacja czekała na blokadę konta. Zmiana roli i awans odpowiadają
+`404 NOT_FOUND`, gdy nadawana rola została usunięta w czasie oczekiwania.
 
 **Blokowanie i usuwanie.** Obie operacje odmawiają z `409 ORG_OWNER_DEPLETION`, gdy organizacja
 firmowa zostałaby bez aktywnego, niezablokowanego *Administratora*; posiadacze roli są blokowani
@@ -380,7 +386,13 @@ zdarzenie `customer_account.organization_changed.v1`:
   *Członek*, podobnie jak członek osobistej organizacji bez zapisanego właściciela.
   Rola innej organizacji daje odpowiedź `404`. Przeniesienie ostatniego aktywnego
   Administratora z firmy daje odpowiedź `409 ORG_OWNER_DEPLETION`. Prywatna organizacja
-  źródłowa nigdy nie jest powodem odmowy. Przeniesienie konta do organizacji prywatnej innego
+  źródłowa nigdy nie jest powodem odmowy. Przeniesienie konta do organizacji, do której już
+  należy, z inną rolą jest zmianą roli: odebranie w ten sposób roli *Administrator* ostatniemu
+  aktywnemu Administratorowi także daje odpowiedź `409 ORG_OWNER_DEPLETION`, niezależnie od tego,
+  czy organizacja jest firmowa, czy osobista. Przeniesienie lub odłączenie daje odpowiedź `409
+  VERSION_CONFLICT`, gdy inny zapis przeniósł konto lub zmienił jego rolę w czasie, gdy czekało
+  ono na blokadę konta. Przeniesienie daje odpowiedź `404`, gdy nadawana rola została usunięta
+  w czasie oczekiwania. Przeniesienie konta do organizacji prywatnej innego
   klienta daje odpowiedź `422 ORGANIZATION_PERSONAL`, token `assign_member`, niezależnie od
   `source`; właściciela zawsze można przenieść z powrotem do jego własnej. Reguła jest odczytywana
   w transakcji samego Commanda, więc z dwóch równoczesnych przeniesień do starszej osobistej

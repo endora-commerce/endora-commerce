@@ -34,7 +34,7 @@ import { createStorefrontOriginResolver } from './services/storefront-origin.js'
 import { ORGANIZATIONS_SETTING_CODES } from '../manifest.js';
 import type { JoinRequestSettings } from './commands/join-request-create.command.js';
 import { makeProvisionPersonalOrganizationCommand } from './commands/provision-personal-organization.command.js';
-import type { SubmitJoinRequestDeps } from './commands/join-request-transitions.command.js';
+import { ORGANIZATION_JOIN_REQUEST_ERASE_TEXTS_ACTION, type SubmitJoinRequestDeps } from './commands/join-request-transitions.command.js';
 import type { EmailVerificationJoinRequests } from './services/email-verification-service.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
 import {
@@ -164,7 +164,11 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
     roleName: (kind, storedName) => (kind === 'custom' ? (storedName ?? '') : PREDEFINED_ROLE_NAMES[kind]),
   });
 
+  // `specs/189-command-middleware/` D-296.13 — the grant for the manifest's
+  // `erasureActions`, closed over by the service and never put in the container.
+  const erasure = ctx.erasureGrant(ORGANIZATION_JOIN_REQUEST_ERASE_TEXTS_ACTION);
   const service = new JoinRequestService({
+    erasure,
     emFactory: () => cradle().emFactory(),
     commandBus: () => cradle().commandBus,
     accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),

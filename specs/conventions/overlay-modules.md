@@ -55,9 +55,9 @@ middleware (`admit` to refuse, `observe` to measure) or a command hook instead o
 `eventBus`, and a port from the owning module instead of `emFactory`; `guardSeamReplacementFor`
 carries the full text (`specs/189-command-middleware/contracts/guard-seam-narrowing.md`).
 **A catch-all or prefix `admit` never refuses a declared erasure** (D-296.11, since 0.114.0):
-`customer_account.anonymized`, `organization.anonymized` and every Command under them pass a
-`'*'` or `'customer_account.'` rule. To hold an erasure — a legal hold — list its action exactly
-in `actions`; the boot logs `kernel.command-middleware.erasure-admission` for that rule
+every declared erasure (a field set's `erasures` or a manifest's `erasureActions`, D-296.13) and
+every Command under one pass a `'*'` or `'customer_account.'` rule. To hold an erasure — a legal
+hold — list its action exactly in `actions`; the boot logs `kernel.command-middleware.erasure-admission` for that rule
 (`specs/189-command-middleware/contracts/command-middleware-api.md` §4 step 1a).
 **An overlay module ships `backend.ts`, not `plugin.ts`** (D-103). It is composed by the
 kernel container exactly as a core module is — appended to the core list in the one
@@ -160,6 +160,11 @@ below is unchanged. What D-297 holds every overlay module to:
   install refuses a missing one, both activation axes refuse to switch the owner off under a
   present dependent, and `uninstall --hard` is `dependents-block`. A port consumed from a
   sibling is not a divergence (it is named under `notRecorded`); the owner's `port-provided` is.
+  Its edge is still required, whatever is imported: a name a sibling registers, resolved through
+  `lazyPort` (in any spelling) or the container cradle by a module whose manifest does not declare
+  the owner, is the divergence derivation's
+  `undeclared-port-dependency` error — in `check:divergence` and `endora generate` alike (issue
+  #1952, `overlay-ports.md` §5).
 - **Promotion keeps the id.** A module promoted from an overlay to a package keeps its module
   id, so the migration class names a database has already recorded still match. Its `ports.ts`
   becomes the package's `./ports` subpath, and consumers switch the specifier to it.

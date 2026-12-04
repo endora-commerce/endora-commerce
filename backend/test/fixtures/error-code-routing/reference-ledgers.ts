@@ -2079,6 +2079,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'It was raised as `VALIDATION_FAILED` with an English sentence. The one raise site is ' +
       '`OrderCloneToQuoteService.clone`; the noun is the order.',
   },
+  ORDER_CURRENCY_MISMATCH: {
+    to: 'orders',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-024) for a placement of a basket made from a ' +
+      'quote whose line currency differs from the order currency, the delivery method\'s. The raise ' +
+      'site is `orders`\' placement and the noun is the order\'s currency.',
+  },
   ORDER_STATUS_CODE_TAKEN: {
     to: 'orders',
     reason:
@@ -2298,6 +2305,38 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`quote_request.assign` (the admin route `POST …/:id/assign` and `quoteRequestCommandPort.assign`), ' +
       'and the hook data\'s `assign` inside the buyer\'s `quote_request.create` and `.resubmit`, with ' +
       'the token `submission` — the sentence the buyer reads, since uncaught it refuses their submission.',
+  },
+  RFQ_PAYER_REQUIRED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-001, FR-011, FR-012, FR-016) for a quote ' +
+      'request that needs a payer and has none: an admin create with several payer links and none ' +
+      'named, and the share or first response of a quote whose payer is still to be picked. The noun ' +
+      'is the quote request\'s payer, `quote_requests`\' own column.',
+  },
+  RFQ_PAYER_NOT_CANDIDATE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-001, FR-009, FR-012) for a payer that is not ' +
+      'one of the branch\'s current payer candidates — named on a create or a party change, or found ' +
+      'stale at the share or first response (`details.code` tokens). The candidates are ' +
+      '`quote_requests`\' own rule; `related_payers`\' `RELATED_PAYER_NOT_USABLE` speaks to a buyer ' +
+      'at checkout, not to an operator about a quote.',
+  },
+  RFQ_PARTY_CHANGE_NOT_ALLOWED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-009, FR-009a, FR-009b) for a change of a ' +
+      'quote request\'s contact, branch or payer that its state does not allow (`details.code` ' +
+      'tokens), and for a head-office contact\'s conversion of a branch quote. The noun is the quote ' +
+      'request\'s parties, `quote_requests`\' own columns.',
+  },
+  RFQ_CHANNEL_MISMATCH: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/199-quote-request-parties/` (FR-024) for a customer\'s conversion of a quote ' +
+      'whose sales channel has no storefront to check out on. The noun is the quote request\'s ' +
+      'channel, and the one raise site is its conversion.',
   },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
@@ -2550,7 +2589,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by `specs/193-admin-form-extensions/` D-300.56 (T126, WP-E3) for creating a customer ' +
       'definition keyed `extensions`, the key the customer page sends its declared form\'s slot ' +
-      'values under beside its flat custom-field bag. The noun is the custom-field definition, and ' +
+      'values under beside its flat custom-field bag; T137 (a) extends it to order definitions. ' +
+      'The noun is the custom-field definition, and ' +
       'the refusal is `custom_fields`\' own create service.',
   },
   CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN: {

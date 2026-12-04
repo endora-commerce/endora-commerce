@@ -256,7 +256,7 @@ closes the opportunity and stamps the moment; leaving one reopens it.
 | `GET /api/v1/admin/crm/opportunities` | `crm:read` | List, with search (title, number, organization name), filters by status, by state (`open` / `won` / `lost`), organization, assignee, tags, sales channel and creation date, sorting and paging. |
 | `POST /api/v1/admin/crm/opportunities` | `crm:write` | Create an opportunity. |
 | `GET /api/v1/admin/crm/opportunities/:id` | `crm:read` | One opportunity, with the statuses it may move to, its linked orders and any order change that was refused. |
-| `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edit it. Send the version you read in `If-Match`; a stale one is refused with `409`, and a header that is not the version — quoted as the `ETag` gives it, or bare — with `400`. |
+| `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edit it. Send the version you read in `If-Match`; a stale one is refused with `409`, and a header that is not the version — quoted as the `ETag` gives it, or bare — with `400`. An edit that changes nothing — every field it sends equal to the one stored, or no field at all — is answered with the opportunity as it is: the version stays, so does the `ETag`, and the change history gets no entry. |
 | `DELETE /api/v1/admin/crm/opportunities/:id` | `crm:configure` | Delete it, with its links and history. |
 | `POST /api/v1/admin/crm/opportunities/:id/transition` | `crm:write` | Move it to another status. |
 
@@ -1675,7 +1675,7 @@ same step as the entry, and the history puts them back in `before` and
 this change still carry their values in the audit log, and the history shows
 them as they were recorded.
 
-Six things to know:
+Seven things to know:
 
 - **Custom field values need `custom_fields:read`.** An entry's `before` and
   `after` carry the opportunity's custom field values (`customFieldValues`) only
@@ -1691,6 +1691,11 @@ Six things to know:
   of its description. A reminder being sent is not an entry.
 - Recalculating a computed value is not an entry: the change that caused it —
   a link, an order's status — is.
+- An edit that changes nothing is not an entry. Saving a field with the value
+  it already holds — the same title with spaces around it, `120.5` for
+  `120.50`, the same tags in another order, the same custom field values —
+  records nothing and leaves the version as it was, whether it came from the
+  screen or from another module.
 - An entry that carries a description — the creation, an edit of it — also
   carries `references`, exactly as the opportunity itself does: what the
   people, orders and products mentioned in that text are called, for the
@@ -2484,6 +2489,9 @@ only, never a value, and its handler runs in the opportunity's Organization.
   value before that recalculation.
 - **An edit that meets a concurrent custom-field change** is validated again
   and retried. Hooks run once, for the attempt that writes.
+- **An edit that changes nothing** writes no entry and keeps the version, but
+  its `beforeCommit` hooks still run and its outbox rows are still written,
+  with empty `changedFields` and `changedCustomFields`.
 - **Every other CRM write is not hookable** — a transition, an assignment,
   tags, links, notes and messages, events, attachments and a deletion. A hook
   registered on one of them is refused at startup.

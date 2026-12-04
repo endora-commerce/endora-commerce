@@ -438,6 +438,52 @@ which module built a Command. *Delivering the grant through the container.* Any 
 a registration. *Grants on children.* Every hook and owner child would need one; the issue's second
 question was answered for inheritance.
 
+## R-24 Erasures declared outside a field set
+
+*Added for ruling D-296.13 (issue #2189, FR-066): an architect ruling reviewed by the coordinator,
+recorded 2026-12-03; it ships in 0.114.0 by the owner's decision of 2026-12-03. Builds on R-22 and
+R-23.*
+
+**Decision.** A module declares an erasure that no field set of its own carries in its manifest's
+`erasureActions`. A listed action is the listing module's whatever its namespace, as in
+`ruleCheckActions`. `defineModuleManifest` refuses an action listed twice, or listed both here and
+in the same manifest's `ruleCheckActions`. The form seal refuses, citing the module:
+- two modules listing one action (`duplicate-erasure-action`);
+- an action that is another module's hookable action, that lies in another module's hookable
+  namespace, or that lies in a namespace another module declares an erasure in — a module with no
+  hookable action, such as `forms` or `returns`, holds its namespace only through its erasures, so
+  an overlay cannot be minted a grant in it (`erasure-owner-mismatch`, #2224 review);
+- an action listed in any module's `ruleCheckActions`, or registered as a writer of any field set
+  (`erasure-is-writer`);
+- an action declared both here and in a field set's `erasures` (`erasure-declared-twice`).
+
+The seal adds each listed action to `erasureActions()`, and with its module to
+`erasureDeclarations()`, so D-296.11 admission and the D-296.12 grant apply to it exactly as they do
+to a field-set erasure: `formDeclarationsFrom` carries the lists, and the composer's grant seal and
+`ctx.erasureGrant` are unchanged — the second source R-23 left room for. A module that is not
+composed contributes nothing. `newsletter_subscriber.erase_for_account` (`newsletter`),
+`forms.entries.erase_for_account` (`forms`) and `return_case.erase_personal_data` (`returns`) are
+declared this way: each module asks for its grant while it registers and closes over it in the
+service that runs the Command from the `customer_account.anonymized.v1` subscriber and from the
+reconciliation. `return_case.guest_data.erase` (`returns`, FR-070 – FR-073 of
+`specs/181-guest-complaints/`) is declared the same way, with a grant of its own, closed over by the
+service that runs it from the `returns-maintenance` sweep and on an operator's request.
+`organization.join_request.erase_texts` (`organizations`, `specs/191-membership-join-requests/`
+R-19) is declared the same way: it runs as the root Command of the `customer_account.anonymized.v1`
+subscriber, never as a child of the anonymisation, so no lineage carried it past a catch-all
+`admit` (#2224 review). It has no reconciliation; a refused or failed run is not retried.
+
+**Rationale.** An erasure is an obligation of the action, not of a form (FR-029 of
+`specs/196-newsletter-consents/`, FR-047 of `specs/170-forms-module/`). Its reconciliation runs
+as a root with no parent, so lineage cannot carry it. The manifest is where the bus's other
+per-action statuses are declared.
+
+**Rejected.** A child of `customer_account.anonymized`: the reconciliation has no parent, and a
+hook couples the account's transaction to the module (196 R-10). `ctx.erasures`: a second
+declaration surface, populated only at composition. A synthetic field set: it declares admin form
+fields that do not exist, and with no writers fails `erasure-object-type-mismatch` by construction.
+`objectType` on the entry: nothing can check it. `ADMISSION_EXEMPT_ACTIONS`: see R-22.
+
 ## R-25 A buyer-self-service claim carries its grant
 
 *Added for the owner ruling D-296.14 (issue #2172, FR-065).*

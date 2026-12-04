@@ -133,6 +133,16 @@ export const CAROUSEL_TRACK_FIELDS = {
       { label: 'Linear', value: 'linear' },
     ],
   },
+  // Feature 199 (US3): what an arrow click moves the carousel by, per breakpoint; unset is the view (today's).
+  scrollBy: {
+    type: 'select' as const,
+    label: 'Scroll by',
+    metadata: PB_RESPONSIVE_METADATA,
+    options: [
+      { label: 'View', value: 'view' },
+      { label: 'One slide', value: 'slide' },
+    ],
+  },
   // T171: wrap around at the ends (today's, first) or stop there with the arrow at an end disabled.
   // R17 (T204): switches; the stored booleans and their defaults (loop and arrows on, dots off) are unchanged.
   loop: createToggleField({ label: 'Loop at the ends', defaultValue: true }),
@@ -291,7 +301,7 @@ function controlsFieldWith(field: unknown, keep: (key: string) => boolean): unkn
  * sub-fields kept, so Puck keeps the input's focus. Nothing stored changes.
  */
 export function withoutUnusedCarouselFields(
-  props: Pick<CarouselTrackOptions, 'controls' | 'autoplay' | 'loop'>,
+  props: Pick<CarouselTrackOptions, 'controls' | 'autoplay' | 'loop' | 'effect'>,
   fields: Record<string, unknown>,
 ): Record<string, unknown> {
   const controls = props.controls ?? {};
@@ -300,6 +310,8 @@ export function withoutUnusedCarouselFields(
   // R20F (T314): arrows kept when every slide fits are disabled too, so their look applies to a looping carousel.
   const stops = props.loop === false || controls.arrowsWhenFit === true;
   if (props.autoplay !== true) delete fields['intervalMs'];
+  // Feature 199 (US3): a fade shows one slide at a time, so the view is one slide already.
+  if (props.effect === 'fade') delete fields['scrollBy'];
   if (!arrows && !dots) for (const key of CONTROLS_PLACEMENT_KEYS) delete fields[key];
   if ('controls' in fields) {
     fields['controls'] = controlsFieldWith(fields['controls'], (key) => {
@@ -452,6 +464,7 @@ export function carouselShellOptions(
   return {
     ...(transitionMs !== null ? { transitionMs } : {}),
     ...(easing && easing !== 'ease' ? { easing } : {}),
+    ...(props.scrollBy !== undefined ? { scrollBy: props.scrollBy } : {}),
     slidesPerView: props.slidesPerView ?? fallbacks.slidesPerView ?? 1,
     gap: gapLengths(props, fallbacks.gapPx ?? 16),
     effect,

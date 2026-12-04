@@ -116,8 +116,13 @@ function harness(hooks: readonly HookRegistration[] = []) {
     emFactory: () => em as never,
     // The account holds a second factor: the hook's record must say so.
     twoFactorEnrolments: async (ids) => new Set(ids),
-    roles: { findRole: async () => null, predefinedRoleId: async () => ROLE },
-    isPersonal: async () => false,
+    organizationFacts: () => ({
+      organization: async () => null,
+      isPersonalLocked: async () => false,
+      isOwnPersonalOrganization: async () => false,
+      findRole: async () => null,
+      predefinedRoleId: async () => ROLE,
+    }),
     // Issue #2146 — the personal-membership rule allows every create here.
     personalOrganizations: { assertMembershipAllowedWithin: async () => undefined } as unknown as PersonalOrganizationProvisionApi,
     sessions: { destroyAllForCustomer: async () => undefined },

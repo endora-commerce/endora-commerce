@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardList } from 'lucide-react';
+import { AlertTriangle, Puzzle } from 'lucide-react';
 import type {
   FieldOverrideKind,
   FormExtensionsField,
@@ -44,7 +44,9 @@ import { getFormExtensions } from './form-extensions-api.js';
  * module's live `moduleEnabled`; slot fields are admin contributions the server
  * has no record of, so they come from the bundled contributions, each with its
  * module's state from the presence projection. A slot module the projection
- * does not list is not part of this deployment and is not shown.
+ * does not list is not part of this deployment and is not shown — unless the
+ * projection could not be read at all, when every slot field is kept and a note
+ * says their switched-off marks may be missing (issue #2113).
  */
 
 const LAYOUT_READ = 'custom_fields:read';
@@ -100,7 +102,7 @@ export function FormExtensionsPage(): ReactNode {
   const { hasPermission } = useAuth();
   // Refetched whenever the presence projection refreshes, so the server's
   // `moduleEnabled` and the slot fields' presence describe the same snapshot.
-  const { modules } = useModulePresence();
+  const { modules, error: presenceError } = useModulePresence();
   const [data, setData] = useState<FormExtensionsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -154,19 +156,33 @@ export function FormExtensionsPage(): ReactNode {
         </div>
       ) : data.forms.length === 0 ? (
         <Card>
-          <EmptyState icon={<ClipboardList size={20} />} title={t('platform.formExtensions.empty')} />
+          <EmptyState icon={<Puzzle size={20} />} title={t('platform.formExtensions.empty')} />
         </Card>
       ) : (
-        <FormList forms={data.forms} t={t} />
+        <div className="space-y-4">
+          {presenceError !== null && (
+            <Alert variant="warning">
+              <AlertTriangle className="size-4" aria-hidden="true" />
+              <AlertDescription>{t('platform.formExtensions.presenceUnknown')}</AlertDescription>
+            </Alert>
+          )}
+          <FormList forms={data.forms} t={t} />
+        </div>
       )}
     </>
   );
 }
 
-/** The slot contributions per form, from every bundled layer, for the modules this deployment composes. */
+/**
+ * The slot contributions per form, from every bundled layer, for the modules
+ * this deployment composes. When the projection could not be read at all there
+ * is nothing to tell a composed module from one that is not, so every
+ * contribution is kept rather than every one dropped; the page says why.
+ */
 function useSlotFields(forms: readonly FormExtensionsForm[]): ReadonlyMap<string, readonly OwnedFieldContribution[]> {
   const { fields } = useAdminFormContributions();
-  const { presenceOf } = useModulePresence();
+  const { modules, error, presenceOf } = useModulePresence();
+  const unresolved = error !== null && modules.length === 0;
   return useMemo(() => {
     const byForm = new Map<string, OwnedFieldContribution[]>();
     for (const form of forms) {
@@ -176,12 +192,12 @@ function useSlotFields(forms: readonly FormExtensionsForm[]): ReadonlyMap<string
           (field) =>
             field.fieldSet === form.fieldSet &&
             (field.forms === undefined || field.forms.includes(form.id)) &&
-            presenceOf(field.module) !== undefined,
+            (unresolved || presenceOf(field.module) !== undefined),
         ),
       );
     }
     return byForm;
-  }, [fields, forms, presenceOf]);
+  }, [fields, forms, presenceOf, unresolved]);
 }
 
 function FormList({ forms, t }: { forms: readonly FormExtensionsForm[]; t: Translate }): ReactNode {

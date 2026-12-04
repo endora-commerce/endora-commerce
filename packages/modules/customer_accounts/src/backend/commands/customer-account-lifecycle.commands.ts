@@ -14,9 +14,8 @@ import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { blockAuditState, changedKeys } from '../services/customer-account-audit-state.js';
 import {
   entityManagerAccountRoleStore,
-  refuseDepletingCompanyOrganization,
-  type OrganizationRoleLookup,
-  type PersonalOrganizationCheck,
+  lockForDepletionGuard,
+  type OrganizationFactsOn,
 } from './customer-account-role-rules.js';
 
 /**
@@ -38,7 +37,11 @@ import {
  * - **the depletion guard** of a block and a deletion — `409 ORG_OWNER_DEPLETION`
  *   for the last active, unblocked administrator of a company Organization —
  *   counted under a lock in the write's transaction rather than over a read
- *   before it (research R-17.2);
+ *   before it (research R-17.2), with the Organization's personal flag read on
+ *   that transaction under a share lock, so a concurrent conversion to a
+ *   company is waited for (issue #1966), in the lock order `lockSubjectAndAdministrators`
+ *   states (issue #2211) — `409 VERSION_CONFLICT` when the account changed
+ *   Organization or role while the Command waited for it;
  * - **the end of the account's sessions** after a block and a deletion,
  *   deferred to the commit through `afterCommit` (the EventBus's `afterScope`),
  *   so a write that rolls back ends nobody's session, and a session-store
@@ -49,8 +52,12 @@ import {
  * the `system` actor of a worker (Principle XIII, research R-4).
  */
 export interface CustomerAccountLifecycleCommandDeps {
-  readonly roles: OrganizationRoleLookup;
-  readonly isPersonal: PersonalOrganizationCheck;
+  /**
+   * `organizations`' facts on the Command's own `EntityManager` (issue #1966):
+   * the *Administrator* role and, for an administrator only, whether the
+   * Organization is personal, under a share lock on its row.
+   */
+  readonly organizationFacts: OrganizationFactsOn;
   readonly sessions: Pick<AuthSessionPort, 'destroyAllForCustomer'>;
   /** Runs `fn` once the enclosing Command has committed (`EventBus.afterScope`). */
   readonly afterCommit: (fn: () => Promise<void>) => Promise<void>;
@@ -97,17 +104,22 @@ export function makeBlockCustomerAccountCommand(
     run: async ({ em, actor }) => {
       const account = await loadLive(em, input.customerAccountId);
       if (account.blockedAt) return { result: account, skipAudit: true };
-      await refuseDepletingCompanyOrganization(
-        deps,
+      // Issue #2211 — the lock order of `lockSubjectAndAdministrators`; then every
+      // decision on the reloaded, locked row.
+      const { lastAdministrator } = await lockForDepletionGuard(
+        deps.organizationFacts(em),
         entityManagerAccountRoleStore(em),
         account,
-        () =>
-          new HttpError(
-            409,
-            ERROR_CODES.ORG_OWNER_DEPLETION,
-            'Cannot block the last organization administrator; the organization would be left without an admin.',
-          ),
       );
+      if (account.deletedAt) throw customerNotFound();
+      if (account.blockedAt) return { result: account, skipAudit: true };
+      if (lastAdministrator) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.ORG_OWNER_DEPLETION,
+          'Cannot block the last organization administrator; the organization would be left without an admin.',
+        );
+      }
       const before = blockAuditState(account);
       account.blockedAt = new Date();
       account.blockSource = 'staff';
@@ -160,13 +172,19 @@ export function makeSoftDeleteCustomerAccountCommand(
         throw new HttpError(409, ERROR_CODES.CUSTOMER_ALREADY_DELETED, 'Customer is already deleted.');
       }
       // A personal Organization's sole member is its administrator; deleting
-      // them is how that Organization ends (PR-3).
-      await refuseDepletingCompanyOrganization(
-        deps,
+      // them is how that Organization ends (PR-3). Issue #2211 — the lock
+      // order of `lockSubjectAndAdministrators`; then every decision on the reloaded row.
+      const { lastAdministrator } = await lockForDepletionGuard(
+        deps.organizationFacts(em),
         entityManagerAccountRoleStore(em),
         account,
-        () => new HttpError(409, ERROR_CODES.ORG_OWNER_DEPLETION, 'Cannot delete the last organization administrator.'),
       );
+      if (account.deletedAt) {
+        throw new HttpError(409, ERROR_CODES.CUSTOMER_ALREADY_DELETED, 'Customer is already deleted.');
+      }
+      if (lastAdministrator) {
+        throw new HttpError(409, ERROR_CODES.ORG_OWNER_DEPLETION, 'Cannot delete the last organization administrator.');
+      }
       const deletedAt = new Date();
       account.deletedAt = deletedAt;
       account.deletionRequestedByAdminUserId = actor.actorAdminUserId;

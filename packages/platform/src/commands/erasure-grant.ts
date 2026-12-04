@@ -13,9 +13,9 @@ import { KernelGrantRegistry, byCodePoint, kernelGrantOwners, mintKernelGrant } 
  * children, past a deployment's freeze. Now an erasure is one only when it
  * carries the **grant** the kernel minted for its action:
  *
- * - The composer seals this registry from the declared erasures — today the
- *   `erasures` the sealed form registry validated, each with the module that
- *   declared it; a second declaration source joins the same list (D-296.13).
+ * - The composer seals this registry from the declared erasures the sealed
+ *   form registry validated, each with the module that declared it: a field
+ *   set's `erasures` and a manifest's `erasureActions` (D-296.13).
  *   The seal mints one frozen grant per declared action, for its owner.
  * - A module asks for its grant with `ctx.erasureGrant(action)` while it
  *   registers and closes over it in its Command factories. The grant never
@@ -71,7 +71,7 @@ export class ErasureGrantCompositionError extends Error {
     const why = {
       undeclared:
         `module '${moduleId}' asked for the erasure grant of '${action}', which is not a declared erasure. ` +
-        "Declare it in the module's own field-set registration (`erasures`), or check the action for a typo.",
+        "Declare it in the module's own field-set registration (`erasures`) or, when no field set carries it, in its manifest's `erasureActions`; or check the action for a typo.",
       foreign:
         `module '${moduleId}' asked for the erasure grant of '${action}', which is declared by '${owner}'. ` +
         'Only the module that declares an erasure runs it; another module calls its owner’s port.',

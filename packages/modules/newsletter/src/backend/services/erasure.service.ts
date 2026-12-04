@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeEraseSubscribersForAccountCommand } from '../commands/erase-subscribers-for-account.command.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
@@ -14,6 +14,13 @@ export interface NewsletterErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: CommandBus;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
+  /**
+   * The erasure grant of `newsletter_subscriber.erase_for_account`
+   * (`specs/189-command-middleware/` D-296.13), which this module's
+   * `registerModule` received from `ctx.erasureGrant`. Both triggers' Command
+   * carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly erasure: ErasureGrant;
 }
 
 /**
@@ -77,7 +84,9 @@ export class NewsletterErasureService {
   }
 
   async #erase(customerAccountId: string): Promise<number> {
-    const result = await this.deps.commandBus.run(makeEraseSubscribersForAccountCommand({ customerAccountId }));
+    const result = await this.deps.commandBus.run(
+      makeEraseSubscribersForAccountCommand({ customerAccountId, erasure: this.deps.erasure }),
+    );
     return result.deletedSubscribers;
   }
 

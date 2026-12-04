@@ -15,6 +15,9 @@ import { createRecipientResolver, orgWideViewerRoleIds, type RecipientResolverDe
  */
 
 const ORG = '00000000-0000-4000-8000-0000000000a1';
+/** The head office of ORG's tree (`specs/199-quote-request-parties/` T030). */
+const ROOT_ORG = '00000000-0000-4000-8000-0000000000a0';
+const INTERMEDIATE_ORG = '00000000-0000-4000-8000-0000000000a3';
 const PERSONAL_ORG = '00000000-0000-4000-8000-0000000000a2';
 const RFQ = '00000000-0000-4000-8000-0000000000b1';
 const ADMIN_ROLE = '00000000-0000-4000-8000-0000000000f1';
@@ -117,16 +120,27 @@ const PERMISSIONS: Record<string, string[]> = {
   [SUPPORT_ADMIN]: ['orders:read', 'customers:read'],
 };
 
-function rig(options: { members?: CustomerAccountRecord[]; assignments?: string[]; admins?: AdminUserRecord[] } = {}) {
+function rig(
+  options: {
+    members?: CustomerAccountRecord[];
+    /** Accounts outside the request's Organization, found by id only (a head office's). */
+    others?: CustomerAccountRecord[];
+    assignments?: string[];
+    admins?: AdminUserRecord[];
+  } = {},
+) {
   const members = options.members ?? ORG_MEMBERS;
+  const everyone = [...members, ...(options.others ?? [])];
   const admins = options.admins ?? ADMINS;
   const viewerRoles = vi.fn(async (organizationId: string) => (organizationId === ORG ? [ADMIN_ROLE] : ['personal-admin']));
   const deps = {
     orgWideViewerRoleIds: viewerRoles,
+    rootOf: vi.fn(async (organizationId: string) => (organizationId === ORG ? ROOT_ORG : organizationId)),
     customerAccounts: {
       listByOrganization: vi.fn(async (organizationId: string, opts?: { activeOnly?: boolean }) =>
         members.filter((m) => m.organizationId === organizationId && (!opts?.activeOnly || m.deletedAt === null)),
       ),
+      findById: vi.fn(async (id: string) => everyone.find((m) => m.id === id) ?? null),
     },
     salesRepAssignment: {
       listForOrganization: vi.fn(async () =>
@@ -207,6 +221,45 @@ describe('customer side (T020, FR-004) — the requester and the members who may
   it('a requester no longer a member of the request’s Organization is not told', async () => {
     const { resolver } = rig({ members: ORG_MEMBERS.filter((m) => m.id !== REQUESTER) });
     await expect(resolver.customerSide(rfq())).resolves.toEqual([ORG_ADMIN]);
+  });
+});
+
+describe('customer side, head-office contact (199 T030, R-05) — the requester judged by recipientEligibility', () => {
+  const HEAD = '00000000-0000-4000-8000-0000000000e1';
+
+  it('a live head-office requester holding roll-up is told first; the branch’s Administrators too', async () => {
+    const head = account(HEAD, ADMIN_ROLE, { organizationId: ROOT_ORG, subtreeRollupEnabled: true });
+    const { resolver, deps } = rig({ others: [head] });
+    await expect(resolver.customerSide(rfq({ customerAccountId: HEAD }))).resolves.toEqual([HEAD, ORG_ADMIN]);
+    expect(deps.rootOf).toHaveBeenCalledWith(ORG);
+  });
+
+  it('a head-office requester without roll-up is not told (no_rollup)', async () => {
+    const head = account(HEAD, ADMIN_ROLE, { organizationId: ROOT_ORG, subtreeRollupEnabled: false });
+    const { resolver } = rig({ others: [head] });
+    await expect(resolver.customerSide(rfq({ customerAccountId: HEAD }))).resolves.toEqual([ORG_ADMIN]);
+  });
+
+  it('a blocked head-office requester holding roll-up is not told', async () => {
+    const head = account(HEAD, ADMIN_ROLE, {
+      organizationId: ROOT_ORG,
+      subtreeRollupEnabled: true,
+      blockedAt: new Date('2026-02-01T00:00:00.000Z'),
+    });
+    const { resolver } = rig({ others: [head] });
+    await expect(resolver.customerSide(rfq({ customerAccountId: HEAD }))).resolves.toEqual([ORG_ADMIN]);
+  });
+
+  it('a requester of an Organization between the branch and the root is not told (PQ-1 = A)', async () => {
+    const between = account(HEAD, ADMIN_ROLE, { organizationId: INTERMEDIATE_ORG, subtreeRollupEnabled: true });
+    const { resolver } = rig({ others: [between] });
+    await expect(resolver.customerSide(rfq({ customerAccountId: HEAD }))).resolves.toEqual([ORG_ADMIN]);
+  });
+
+  it('a branch-member requester needs no root lookup', async () => {
+    const { resolver, deps } = rig();
+    await resolver.customerSide(rfq());
+    expect(deps.rootOf).not.toHaveBeenCalled();
   });
 });
 

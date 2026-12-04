@@ -300,49 +300,48 @@ const ColumnPublishedRender: PuckComponent<ColumnProps> = (props) => {
   );
 };
 
+/**
+ * The type of the block whose slot holds the column, `'root'` at the top of the page, `null` when not
+ * found. A slot may sit in an array field's item (`cms.Tabs` / `cms.Accordion` `items[].panel`), so
+ * the walk descends into every nested array and object of a block's props (feature 199, US1).
+ */
+function findColumnParentType(itemId: string, data: { content?: unknown[]; zones?: Record<string, unknown> }): string | null {
+  for (const [zone, items] of Object.entries(data.zones ?? {})) {
+    if (!Array.isArray(items)) continue;
+    if (items.some((entry) => (entry as { props?: { id?: unknown } } | null)?.props?.id === itemId)) {
+      return getZoneParentComponentType(zone, data as never);
+    }
+  }
+  const visitValue = (value: unknown, parent: string | null): string | null | undefined => {
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        const found = visitValue(entry, parent);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    }
+    if (!value || typeof value !== 'object') return undefined;
+    const record = value as { type?: unknown; props?: unknown };
+    if (typeof record.type === 'string' && record.props && typeof record.props === 'object') {
+      if ((record.props as { id?: unknown }).id === itemId) return parent;
+      return visitValue(Object.values(record.props), record.type);
+    }
+    // An array field's item (a tab, an accordion item): its slots belong to the enclosing block.
+    return visitValue(Object.values(value), parent);
+  };
+  return visitValue(data.content ?? [], 'root') ?? null;
+}
+
 const columnConfig: ComponentConfig<{ props: ColumnProps }> = {
   label: 'Column',
   /** Grid cell is .cmsc-pb-row-col — Puck must not wrap it in an extra block. */
   inline: true,
-  resolvePermissions: (data, { appState, permissions }) => {
+  resolvePermissions: (data, { appState, permissions, parent }) => {
     const itemId = data.props.id;
     if (typeof itemId !== 'string') return permissions;
-
-    let parentType: string | null = null;
-    const zones = appState.data.zones ?? {};
-
-    for (const [zone, items] of Object.entries(zones)) {
-      if (!Array.isArray(items)) continue;
-      const containsColumn = items.some((entry) => {
-        if (!entry || typeof entry !== 'object') return false;
-        return (entry as { props?: { id?: string } }).props?.id === itemId;
-      });
-      if (containsColumn) {
-        parentType = getZoneParentComponentType(zone, appState.data);
-        break;
-      }
-    }
-
-    if (parentType === null) {
-      const visit = (items: unknown[], parent: string | null): boolean => {
-        for (const entry of items) {
-          if (!entry || typeof entry !== 'object') continue;
-          const record = entry as { type?: string; props?: { id?: string } };
-          if (record.props?.id === itemId) {
-            parentType = parent;
-            return true;
-          }
-          if (record.props && typeof record.props === 'object') {
-            for (const value of Object.values(record.props)) {
-              if (Array.isArray(value) && visit(value, record.type ?? null)) return true;
-            }
-          }
-        }
-        return false;
-      };
-      visit(appState.data.content ?? [], 'root');
-    }
-
+    // Puck's own index names the parent (any depth, slots inside array fields included); the walk
+    // below is the fallback for a caller that does not pass it.
+    const parentType = parent ? parent.type : findColumnParentType(itemId, appState.data);
     const inRow = parentType === 'cms.Row';
     return {
       ...permissions,

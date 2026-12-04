@@ -121,10 +121,15 @@ export interface MembershipChangeCommand {
  *
  * Refusals: `404 CUSTOMER_NOT_FOUND` (account missing, or soft-deleted outside
  * a merge), `404 NOT_FOUND` (target missing, deleted or merged; role not of the
- * target), `409 ORG_OWNER_DEPLETION` (the last active administrator leaving a
+ * target, or deleted while the move waited — issue #2234), `409 ORG_OWNER_DEPLETION` (the last active administrator leaving a
  * company — never in the mode `merge`, whose source is archived rather than
- * depleted), `409 RECORD_MERGE_IN_PROGRESS` (`merge` outside its merge), and
- * whatever a `beforeCommit` hook vetoes with. A blocked account may be moved.
+ * depleted — or, issue #2226, moved into its own Organization with a role other
+ * than *Administrator*, which demotes it as `change_role` would),
+ * `409 RECORD_MERGE_IN_PROGRESS` (`merge` outside its merge), `409
+ * VERSION_CONFLICT` (issue #2211: another write moved the account to another
+ * Organization or role while this one waited for its lock — re-read and decide
+ * again), and whatever a `beforeCommit` hook vetoes with. A blocked account may
+ * be moved.
  *
  * Owner off: `customer_accounts` is non-deactivatable; the gate is never closed.
  */

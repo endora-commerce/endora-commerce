@@ -91,7 +91,7 @@ import { manifest as manifest53 } from '@endora-commerce/mod-promotions';
 import { manifest as manifest54, recentActivity as recentActivity54 } from '@endora-commerce/mod-prompt-actions';
 import { manifest as manifest55 } from '@endora-commerce/mod-pwa';
 import { manifest as manifest56 } from '@endora-commerce/mod-quick-order';
-import { manifest as manifest57 } from '@endora-commerce/mod-quote-requests';
+import { manifest as manifest57, cliCommands as cliCommands57 } from '@endora-commerce/mod-quote-requests';
 import { manifest as manifest58 } from '@endora-commerce/mod-related-payers';
 import { manifest as manifest59 } from '@endora-commerce/mod-returns';
 import { manifest as manifest60 } from '@endora-commerce/mod-sales-channels';
@@ -179,7 +179,7 @@ export const DISCOVERED_MANIFESTS: ReadonlyArray<DiscoveredManifestEntry> = [
   { id: 'prompt_actions', manifest: manifest54, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-prompt-actions'), recentActivity: recentActivity54 },
   { id: 'pwa', manifest: manifest55, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-pwa') },
   { id: 'quick_order', manifest: manifest56, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-quick-order') },
-  { id: 'quote_requests', manifest: manifest57, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-quote-requests') },
+  { id: 'quote_requests', manifest: manifest57, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-quote-requests'), cliCommands: cliCommands57 },
   { id: 'related_payers', manifest: manifest58, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-related-payers') },
   { id: 'returns', manifest: manifest59, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-returns') },
   { id: 'sales_channels', manifest: manifest60, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-sales-channels') },

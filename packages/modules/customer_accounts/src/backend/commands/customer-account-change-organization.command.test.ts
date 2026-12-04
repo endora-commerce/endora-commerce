@@ -52,29 +52,42 @@ function world(options: { organizationId?: string; roleId?: string; otherAdminis
     flush: async () => {
       flushed += 1;
     },
-    // The holders of the source's Administrator role, locked: this account plus any others.
-    execute: async () => {
+    // Issue #2211 — the one account lock: the account, plus — when the guard
+    // applies — the source's administrators (counted in `locked`).
+    execute: async (_sql: string, params: string[]) => {
+      if (params.length === 1) {
+        return [{ id: ACCOUNT, organization_id: account.organizationId, organization_role_id: account.organizationRoleId, deleted_at: null, blocked_at: null }];
+      }
       locked += 1;
-      return [{ id: ACCOUNT }, ...(options.otherAdministrators ?? []).map((id) => ({ id }))];
+      return [ACCOUNT, ...(options.otherAdministrators ?? [])].map((id) => ({
+        id,
+        organization_id: params[1],
+        organization_role_id: params[2],
+        deleted_at: null,
+        blocked_at: null,
+      }));
     },
+    refresh: async (row: unknown) => row,
   };
   const deps: ChangeOrganizationCommandDeps = {
-    roles: {
+    // Issue #1966 — `organizations`' facts, on the Command's own em.
+    organizationFacts: () => ({
       findRole: async (organizationId, roleId) => {
         const kind = ROLES[organizationId]?.[roleId];
         return kind ? ({ id: roleId, kind, name: kind } as never) : null;
       },
       predefinedRoleId: async (organizationId, kind) =>
         Object.entries(ROLES[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
-    },
-    organizations: () => ({
-      findById: async (id: string) =>
+      organization: async (id: string) =>
         ROLES[id] ? ({ id, isPersonal: PERSONAL_ORGS.has(id), deletedAt: null, mergedIntoOrganizationId: null } as unknown as OrganizationRecord) : null,
+      isPersonalLocked: async () => {
+        throw new Error('test: the move reads the source through organization(), not the depletion guard’s read');
+      },
+      isOwnPersonalOrganization: async () => false,
     }),
     // Issue #1407 — the move's personal-membership rule allows every move here
     // (`customer-account-change-organization.move.test.ts` refuses).
     personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }),
-    personalOwnership: () => ({ isOwnPersonalOrganization: async () => false }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({
       provisionFor: async (_context, input) => {

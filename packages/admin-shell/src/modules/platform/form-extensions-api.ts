@@ -8,8 +8,6 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
  * `platform.modules.read`, as the command-hook plan is.
  */
 
-export const FORM_EXTENSIONS_READ = 'platform.modules.read';
-
 export async function getFormExtensions(): Promise<FormExtensionsResponse> {
   return apiClient.get<FormExtensionsResponse>('/api/v1/admin/form-extensions');
 }

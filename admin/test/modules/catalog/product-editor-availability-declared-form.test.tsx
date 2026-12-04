@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import {
   PRODUCT_FORMS,
@@ -12,8 +12,8 @@ import {
   type ScopedFieldView,
 } from '@endora-commerce/contracts';
 import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
-import { EffectiveFormsProvider } from '@endora-commerce/admin-kit/lib';
-import { CH_RETAIL, PRODUCT_ID, VALID_SCOPES, en, renderEditor, scopedField, scopedValuesResponse, setUpEditorApi } from './product-editor-harness';
+import { ApiError, EffectiveFormsProvider } from '@endora-commerce/admin-kit/lib';
+import { BASE, CH_RETAIL, PRODUCT_ID, VALID_SCOPES, en, renderEditor, scopedField, scopedValuesResponse, setUpEditorApi } from './product-editor-harness';
 
 /**
  * `specs/193-admin-form-extensions/` WP-P3, T062 / T063 (FR-121, FR-122;
@@ -123,7 +123,7 @@ function at<T>(scope: ScopeRef, value: T | null, over: Partial<ScopedFieldView<T
 }
 
 /** The channel-level fields (audience, window) are offered at Global and Channel; Channel × language shows them as the channel's. */
-function read(scope: ScopeRef) {
+function read(scope: ScopeRef, status: 'active' | 'inactive' = 'active') {
   return scopedValuesResponse({
     scope,
     version: '3',
@@ -131,7 +131,7 @@ function read(scope: ScopeRef) {
     fields: {
       name: at(scope, 'Drill', { required: true }),
       description: at<string>(scope, 'A cordless drill.'),
-      status: at<'active' | 'inactive'>(scope, 'active'),
+      status: at<'active' | 'inactive'>(scope, status),
       window: at(scope, { from: null, until: null }, { levels: ['G', 'C'], supportedHere: scope.level !== 'channel_language' }),
       audience: at(scope, { visibility: 'public' as const, allowedOrganizationIds: [] }, { levels: ['G', 'C'], supportedHere: scope.level !== 'channel_language' }),
       urlKey: at(scope, 'drill', { required: true }),
@@ -151,10 +151,23 @@ const VISIBILITY = en['productEditor.field.visibility']!;
 const WINDOW = en['productEditor.field.publishWindow']!;
 const AVAILABILITY = en['productEditor.section.availability']!;
 
-async function open(query: string, forms: EffectiveFormsResponse, withSlot = false): Promise<void> {
+interface OpenOptions {
+  /** The status the product holds at every scope. */
+  readonly status?: 'active' | 'inactive';
+  /** The slot values' read (`?extensions=`) answers with a failure. */
+  readonly slotReadFails?: boolean;
+}
+
+async function open(query: string, forms: EffectiveFormsResponse, withSlot = false, options: OpenOptions = {}): Promise<void> {
   handed.clear();
   before.length = 0;
-  setUpEditorApi({ read });
+  setUpEditorApi({
+    read: (scope) => read(scope, options.status),
+    extra: (path) =>
+      options.slotReadFails === true && path.startsWith(`${BASE}?extensions=`)
+        ? Promise.reject(new ApiError(500, { error: { code: 'INTERNAL', message: 'INTERNAL' } } as never))
+        : undefined,
+  });
   function Editor(): ReactNode {
     return (
       <EffectiveFormsProvider initial={forms}>
@@ -243,6 +256,55 @@ describe('the Availability section renders the declared form product.edit, at ev
       });
     });
   }
+});
+
+/**
+ * Issue #2114 (follow-up of #2093; `field-rules.md` §1, §6) — a deployment's tightened `status`
+ * (`validation.options`) is what the select offers: a value the rule refuses is not a choice. The
+ * value the field holds is kept in the list while it is selected, so the select never misstates it.
+ */
+describe('a tightened status offers only the values the rule allows (issue #2114)', () => {
+  const ACTIVE = en['productEditor.statusValue.active']!;
+  const INACTIVE = en['productEditor.statusValue.inactive']!;
+  const offered = (select: HTMLElement): string[] => within(select).getAllByRole('option').map((option) => option.textContent ?? '');
+
+  it('does not offer a value the rule refuses', async () => {
+    await open('scope=global', editForm({ status: { validation: { options: ['inactive'] } } }), false, { status: 'inactive' });
+    const select = await within(await availability()).findByRole('combobox', { name: STATUS });
+    expect(offered(select)).toEqual([INACTIVE]);
+  });
+
+  it('keeps the value the field holds while it is selected, and offers nothing else the rule refuses', async () => {
+    await open('scope=global', editForm({ status: { validation: { options: ['inactive'] } } }), false, { status: 'active' });
+    const select = await within(await availability()).findByRole('combobox', { name: STATUS });
+    expect(select).toHaveValue('active');
+    expect(offered(select)).toEqual([ACTIVE, INACTIVE]);
+    fireEvent.change(select, { target: { value: 'inactive' } });
+    await waitFor(() => expect(offered(select)).toEqual([INACTIVE]));
+  });
+
+  it('offers every status with no rule', async () => {
+    await open('scope=global', editForm(), false, { status: 'inactive' });
+    const select = await within(await availability()).findByRole('combobox', { name: STATUS });
+    expect(offered(select)).toEqual([ACTIVE, INACTIVE]);
+  });
+});
+
+/**
+ * Issue #2114 (follow-up of #2093, FR-127) — the notice that the slot values could not be read is
+ * said in the section that holds the slot field, with its retry, and not in *Content*.
+ */
+describe('a failed slot read is said in the Availability section when it holds the slot (issue #2114)', () => {
+  it('shows the alert inside Availability and nowhere else', async () => {
+    await open('scope=global', editForm(), true, { slotReadFails: true });
+    const section = await availability();
+    const alert = await within(section).findByTestId('product-slot-read-error');
+    expect(alert).toHaveTextContent(en['productEditor.slots.readFailed']!);
+    expect(within(alert).getByRole('button', { name: en['productEditor.reference.retry']! })).toBeInTheDocument();
+    expect(screen.getAllByTestId('product-slot-read-error')).toHaveLength(1);
+    expect(within(screen.getByRole('region', { name: en['productEditor.section.content']! })).queryByTestId('product-slot-read-error')).toBeNull();
+    expect(within(section).getByTestId('slot-erp-channel')).toHaveAttribute('readonly');
+  });
 });
 
 describe('the paid-module zones after the swap: the same names, the same places, the same props (193 T063, FR-122, P-2)', () => {

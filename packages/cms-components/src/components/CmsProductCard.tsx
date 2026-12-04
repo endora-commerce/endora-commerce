@@ -14,6 +14,7 @@ import { colorValueToCss } from '../utils/color-value.js';
 import { productCardDataRequest } from '../utils/block-data.js';
 import { useBlockRenderEnvironment } from '@endora-commerce/page-builder-core/contributions';
 import { useCmsRenderLocalizePath } from './render-context.js';
+import { CardMoreIcon, type CardMoreIconName } from './card-more-icon.js';
 
 /**
  * A product's price is a unit price: its significant places, up to four, at
@@ -85,6 +86,9 @@ export function CmsProductCardView({
   imageBackground,
   divider,
   dividerColor,
+  nameLook,
+  moreIcon,
+  moreWeight,
   previewTier = 'desktop',
 }: {
   product: CmsProductSummary;
@@ -109,6 +113,11 @@ export function CmsProductCardView({
   divider?: ProductCardDivider;
   /** T168: the line's colour (`#rrggbb` or `token:<role>`); read only with a line. */
   dividerColor?: string;
+  /** Feature 198 (FR-005): the name's size, line height and weight per breakpoint; replaces `nameWeight` when given. */
+  nameLook?: { classes: string[]; style: Record<string, string> };
+  /** Feature 198 (FR-006): the showcase link's icon after its label, and its weight. */
+  moreIcon?: CardMoreIconName;
+  moreWeight?: number;
   previewTier?: BreakpointTier;
 }): React.ReactElement {
   // Feature 167 — the product link takes the page language's prefix.
@@ -141,7 +150,15 @@ export function CmsProductCardView({
   const showSkuLine = line === 'sku' && (textLine === 'sku' || showSku) && Boolean(product.sku);
   const skuLine = showSkuLine ? <span className="cmsc-pb-product-card__sku">{product.sku}</span> : null;
   // T151: the name's weight, when the listing chose one.
-  const nameStyle = nameWeight !== undefined ? { style: { fontWeight: nameWeight } } : {};
+  // Feature 198: a chosen size brings the name's whole text style, the weight included.
+  const nameClass = ['cmsc-pb-product-card__name', ...(nameLook?.classes ?? [])].join(' ');
+  const nameStyle = nameLook
+    ? Object.keys(nameLook.style).length > 0
+      ? { style: nameLook.style as CSSProperties }
+      : {}
+    : nameWeight !== undefined
+      ? { style: { fontWeight: nameWeight } }
+      : {};
   // T168: the image box background and a line under the card; nothing chosen writes nothing.
   const mediaBackground = colorValueToCss(imageBackground);
   const mediaStyle: CSSProperties = mediaBackground ? { ...layout.media, background: mediaBackground } : layout.media;
@@ -166,12 +183,18 @@ export function CmsProductCardView({
         </a>
         <div className="cmsc-pb-product-card__body">
           {skuLine}
-          <a href={href} className="cmsc-pb-product-card__name" {...nameStyle}>
+          <a href={href} className={nameClass} {...nameStyle}>
             {product.name}
           </a>
           {summaryLine}
-          <a href={href} className="cmsc-pb-product-card__more" aria-label={`${moreLabel}: ${product.name}`}>
+          <a
+            href={href}
+            className={`cmsc-pb-product-card__more${moreIcon ? ' cmsc-pb-product-card__more--icon' : ''}`}
+            aria-label={`${moreLabel}: ${product.name}`}
+            {...(moreWeight !== undefined ? { style: { fontWeight: moreWeight } } : {})}
+          >
             {moreLabel}
+            {moreIcon ? <CardMoreIcon icon={moreIcon} className="cmsc-pb-product-card__more-icon" /> : null}
           </a>
         </div>
       </article>
@@ -201,7 +224,7 @@ export function CmsProductCardView({
       </a>
       <div className="cmsc-pb-product-card__body">
         {skuLine}
-        <a href={localizePath(`/p/${product.slug}`)} className="cmsc-pb-product-card__name" {...nameStyle}>
+        <a href={localizePath(`/p/${product.slug}`)} className={nameClass} {...nameStyle}>
           {product.name}
         </a>
         {summaryLine}
