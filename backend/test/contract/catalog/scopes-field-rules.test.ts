@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PRODUCT_FIELD_SET, type FieldOverride, type PatchProductScopesRequest } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { ERROR_CODES, PRODUCT_FIELD_SET, type FieldOverride, type PatchProductScopesRequest } from '@endora-commerce/contracts';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import { FormRegistry } from '@endora-commerce/platform/composition';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -8,6 +9,8 @@ import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../../../packages/modules/catalog/dist/manifest.js';
 import { ProductScopesService } from '../../../../packages/modules/catalog/dist/backend/services/product-scopes.service.js';
+import { CatalogAdminService, type CatalogEventBus } from '../../../../packages/modules/catalog/dist/backend/services/catalog-admin.service.js';
+import { CatalogBulkUpdateService } from '../../../../packages/modules/catalog/dist/backend/services/catalog-bulk-update.service.js';
 import { productFieldSetRegistration } from '../../../../packages/modules/catalog/dist/backend/forms/product-field-set.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -40,7 +43,8 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
   let fx: ScopedValuesFixture;
   let channel: string;
 
-  function scopesUnder(overrides: readonly FieldOverride[]): (productId: string, request: PatchProductScopesRequest) => Promise<unknown> {
+  /** A real Command Bus whose field-rule check is sealed over `catalog`'s field set and `overrides`. */
+  function busUnder(overrides: readonly FieldOverride[]): CommandBus {
     const hookableActions = (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'catalog', ...declaration }));
     const forms = new FormRegistry({ permissionChecker: () => ({ hasPermission: async () => false }) as never });
     forms.registerFieldSets('catalog', [productFieldSetRegistration]);
@@ -57,11 +61,29 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
     });
     const hooks = sealedCommandHookRegistry({ hookableActions, moduleDependencies: { catalog: [], acme: ['catalog'] }, hooks: [] });
     hooks.useFieldRuleCheck(forms);
-    const bus = new CommandBus(h.orm, h.auditLogService, new EventBus(), { hooks });
-    const membership = (h.container as unknown as { resolve<T>(n: string): T }).resolve<SalesChannelMembershipPort>('salesChannelMembershipPort');
-    const service = new ProductScopesService(() => h.orm.em.fork(), membership, bus);
+    return new CommandBus(h.orm, h.auditLogService, new EventBus(), { hooks });
+  }
+
+  const membershipPort = (): SalesChannelMembershipPort =>
+    (h.container as unknown as { resolve<T>(n: string): T }).resolve<SalesChannelMembershipPort>('salesChannelMembershipPort');
+
+  function scopesUnder(overrides: readonly FieldOverride[]): (productId: string, request: PatchProductScopesRequest) => Promise<unknown> {
+    const service = new ProductScopesService(() => h.orm.em.fork(), membershipPort(), busUnder(overrides));
     // An operator's write: the field-rule check asks a `writePermission` of the admin actor.
     return (productId, request) => withSystemScopeActingFor(TEST_ADMIN_ID, '193 T112 scopes field rules', () => service.writeStatus(productId, request));
+  }
+
+  /**
+   * The bulk edit as `catalog` composes it (`CatalogBulkUpdateService`), every Command of it on the
+   * one rule-checked bus: each product's `product.bulk_update.item`, then its channel memberships,
+   * then its scoped status through `product.scopes.update` — three writes, each its own transaction.
+   */
+  function bulkUnder(overrides: readonly FieldOverride[]): CatalogBulkUpdateService {
+    const em = (): EntityManager => h.orm.em.fork();
+    const bus = busUnder(overrides);
+    const membership = membershipPort();
+    const catalogAdmin = new CatalogAdminService(em, new EventBus() as unknown as CatalogEventBus, h.auditLogService, membership, bus);
+    return new CatalogBulkUpdateService(em, catalogAdmin, membership, h.auditLogService, new ProductScopesService(em, membership, bus));
   }
 
   const refusalOf = (promise: Promise<unknown>) =>
@@ -79,10 +101,15 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
         [productId, channel],
       )
     )[0]?.status;
-  const auditsFor = async (productId: string): Promise<number> =>
-    Number(
-      (await fx.sql<{ n: string }>(`select count(*)::text as n from audit_log_entries where action = 'product.scopes.update' and object_id = ?`, [productId]))[0]!.n,
-    );
+  const auditsFor = async (productId: string, action = 'product.scopes.update'): Promise<number> =>
+    Number((await fx.sql<{ n: string }>(`select count(*)::text as n from audit_log_entries where action = ? and object_id = ?`, [action, productId]))[0]!.n);
+  const channelStatusAt = async (productId: string, channelId: string): Promise<string | null | undefined> =>
+    (await fx.sql<{ status: string | null }>(`select status from product_channel_scopes where product_id = ? and sales_channel_id = ?`, [productId, channelId]))[0]
+      ?.status;
+  const isMember = async (productId: string, channelId: string): Promise<boolean> =>
+    (await fx.sql(`select 1 from sales_channel_products where product_id = ? and sales_channel_id = ?`, [productId, channelId])).length > 0;
+  const visibilityOf = async (productId: string): Promise<string | undefined> =>
+    (await fx.sql<{ visibility: string }>(`select visibility from products where id = ?`, [productId]))[0]?.visibility;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -136,5 +163,66 @@ describe('193 T112 — the scopes write holds a channel status to the field rule
     expect(await channelStatus(product)).toBeUndefined();
     await write(product, { channels: [{ channelId: channel, window: { from: '2026-12-01T00:00:00.000Z', until: null } }] });
     expect(await auditsFor(product)).toBe(1);
+  });
+
+  /**
+   * Issue #2114 (follow-up of #2093) — the bulk edit of a channel status runs `product.scopes.update`
+   * per product, so a tightened status refuses that product's scope write and reports the product
+   * failed; the other products still change. A bulk edit is not one write: what the same request
+   * set before the scope write — the product's own fields (`product.bulk_update.item`) and its
+   * channel memberships — is committed already and stays. Only the status write is rolled back.
+   */
+  describe('the bulk edit of a channel status (issue #2114)', () => {
+    let second: string;
+
+    beforeAll(async () => {
+      second = await fx.channel(['pl-PL']);
+    });
+
+    const runBulk = (overrides: readonly FieldOverride[], productIds: string[], fields: Record<string, unknown>) =>
+      withSystemScopeActingFor(TEST_ADMIN_ID, '2114 bulk scoped status under a field rule', () =>
+        bulkUnder(overrides).bulkUpdate({ productIds, fields } as never),
+      );
+
+    it('fails the product whose channel status the rule refuses, and keeps what the bulk edit wrote before it', async () => {
+      const product = await fx.product({ channels: [channel] });
+      const result = await runBulk([INACTIVE_ONLY], [product], {
+        visibility: 'logged_in_only',
+        salesChannels: { mode: 'add', channelIds: [second] },
+        scopedStatus: { channelId: second, languageCode: null, value: 'active' },
+      });
+
+      expect(result.summary).toMatchObject({ succeeded: 0, failed: 1, total: 1 });
+      expect(result.results[0]).toMatchObject({
+        productId: product,
+        status: 'failed',
+        reason: 'validation_failed',
+        details: { code: ERROR_CODES.FIELD_RULE_VIOLATION },
+      });
+      // The status write is rolled back: no scope row, no `product.scopes.update` entry.
+      expect(await channelStatusAt(product, second)).toBeUndefined();
+      expect(await auditsFor(product)).toBe(0);
+      // What committed before it stays: the product's own field and the channel membership.
+      expect(await visibilityOf(product)).toBe('logged_in_only');
+      expect(await auditsFor(product, 'product.bulk_update.item')).toBe(1);
+      expect(await isMember(product, second)).toBe(true);
+    });
+
+    it('refuses a Channel × language status likewise, and changes the products the rule allows', async () => {
+      const refused = await fx.product({ channels: [channel] });
+      const allowed = await fx.product({ channels: [channel] });
+      await scopesUnder([])(allowed, { channels: [{ channelId: channel, languageStatuses: [{ languageCode: 'pl-PL', status: 'active' }] }] });
+
+      const toActive = await runBulk([INACTIVE_ONLY], [refused], { scopedStatus: { channelId: channel, languageCode: 'pl-PL', value: 'active' } });
+      expect(toActive.results[0]).toMatchObject({ status: 'failed', details: { code: ERROR_CODES.FIELD_RULE_VIOLATION } });
+      expect(await languageStatus(refused)).toBeUndefined();
+
+      const toInactive = await runBulk([INACTIVE_ONLY], [refused, allowed], {
+        scopedStatus: { channelId: channel, languageCode: 'pl-PL', value: 'inactive' },
+      });
+      expect(toInactive.summary).toMatchObject({ succeeded: 2, failed: 0 });
+      expect(await languageStatus(refused)).toBe('inactive');
+      expect(await languageStatus(allowed)).toBe('inactive');
+    });
   });
 });

@@ -1344,6 +1344,7 @@ ponów weryfikację w panelu walidacji VAT.
 | `409 ORGANIZATION_CONVERSION_REFUSED` `not_personal` | Organizacja już jest firmowa |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `deleted` | Organizacja jest usunięta albo jej klient został zanonimizowany przez proces retencji |
 | `409 ORGANIZATION_CONVERSION_REFUSED` `owner_not_administrator` | Członek nie ma roli *Administrator* — to błąd danych do zgłoszenia, a nie błąd operatora |
+| `409 ORGANIZATION_CONVERSION_REFUSED` `no_active_administrator` | Organizacja nie ma aktywnego, niezablokowanego *Administratora*: jej członek jest zablokowany albo usunięty. Odblokuj lub przywróć członka, a potem zamień organizację |
 | `409 ORGANIZATION_WRITE_CONTENDED` | Równoległa zmiana organizacji (na przykład zmiana zakresu unikalności NIP) trzymała blokadę; spróbuj ponownie |
 | `404 NOT_FOUND` | Nieznana albo poza zasięgiem przedstawiciela handlowego |
 

@@ -8,7 +8,7 @@
  * one. `Sparkles` itself is the one name allowed to resolve to it.
  */
 import { describe, expect, it } from 'vitest';
-import { CalendarDays, Sparkles } from 'lucide-react';
+import { CalendarDays, Puzzle, Sparkles } from 'lucide-react';
 import { KnownIconNameSchema } from '@endora-commerce/contracts';
 import { resolveIcon } from '@endora-commerce/admin-kit/lib';
 
@@ -22,5 +22,9 @@ describe('resolveIcon', () => {
 
   it('draws the calendar glyph for the CRM Calendar entry (specs/143, US22)', () => {
     expect(resolveIcon('CalendarDays')).toBe(CalendarDays);
+  });
+
+  it('draws the puzzle glyph for the Form extensions screen (issue #2113)', () => {
+    expect(resolveIcon('Puzzle')).toBe(Puzzle);
   });
 });

@@ -45,8 +45,7 @@ import {
   entityManagerAccountRoleStore,
   memberNotFound,
   type CustomerAccountRoleCommandDeps,
-  type OrganizationRoleLookup,
-  type PersonalOrganizationCheck,
+  type OrganizationFactsOn,
 } from '../commands/customer-account-role-rules.js';
 import { makeSetCustomerAccountPreferredLanguageCommand } from '../commands/customer-account-set-preferred-language.command.js';
 import { makeSetCustomerAccountSubtreeRollupCommand } from '../commands/customer-account-set-subtree-rollup.command.js';
@@ -79,16 +78,18 @@ export interface CustomerAccountCommandServiceDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly emFactory: () => EntityManager;
   readonly twoFactorEnrolments: TwoFactorEnrolmentReader;
-  /** `organizations`' roles, for the member Commands and the depletion guard. */
-  readonly roles: OrganizationRoleLookup;
-  /** `organizations`' answer to "is this a personal Organization?" — the depletion guard's exemption. */
-  readonly isPersonal: PersonalOrganizationCheck;
+  /**
+   * `organizations`' facts on a Command's own `EntityManager` (issue #1966):
+   * the roles, for the member Commands and the depletion guard, and whether an
+   * Organization is personal — the guard's exemption, read under a share lock.
+   */
+  readonly organizationFacts: OrganizationFactsOn;
   /**
    * D-178 — `organizations`' co-transactional seam: the provisioning for
    * `createStandalone`, and (issue #2146) the single-owner rule of a personal
    * Organization that `customer_account.create` asks on its own transaction.
    */
-  readonly personalOrganizations: PersonalOrganizationProvisionApi;
+  readonly personalOrganizations: Pick<PersonalOrganizationProvisionApi, 'provisionFor' | 'assertMembershipAllowedWithin'>;
   /** `auth`'s session store: a block and a deletion end the account's sessions. */
   readonly sessions: Pick<AuthSessionPort, 'destroyAllForCustomer'>;
   /** Runs `fn` once the enclosing Command has committed — `EventBus.afterScope`. */
@@ -431,7 +432,7 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
   }
 
   #roleDeps(): CustomerAccountRoleCommandDeps {
-    return { roles: this.deps.roles, store: entityManagerAccountRoleStore };
+    return { organizationFacts: this.deps.organizationFacts, store: entityManagerAccountRoleStore };
   }
 
   /** The live account a member Command is about, for its Organization; `404 NOT_FOUND` otherwise. */

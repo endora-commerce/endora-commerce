@@ -31,6 +31,7 @@ import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-orga
 import {
   entityManagerAccountRoleStore,
   type CustomerAccountRoleCommandDeps,
+  type OrganizationFactsOn,
   type OrganizationRoleLookup,
 } from '../commands/customer-account-role-rules.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
@@ -561,10 +562,16 @@ export function createCustomerAccountMemberCommandPort(
 export function createCustomerRolePort(deps: {
   emFactory: () => EntityManager;
   commandBus: CommandBus;
-  roles: OrganizationRoleLookup;
+  /** The member list's read, outside any Command: the role cache answers it. */
+  roles: Pick<OrganizationRoleLookup, 'predefinedRoleId'>;
+  /** The removal Command's reads, on its own `EntityManager` (issue #1966). */
+  organizationFacts: OrganizationFactsOn;
   twoFactorEnrolments: TwoFactorEnrolmentReader;
 }): CustomerRolePort {
-  const commandDeps: CustomerAccountRoleCommandDeps = { roles: deps.roles, store: entityManagerAccountRoleStore };
+  const commandDeps: CustomerAccountRoleCommandDeps = {
+    organizationFacts: deps.organizationFacts,
+    store: entityManagerAccountRoleStore,
+  };
   return {
     async listMembers(organizationId) {
       const members = await deps.emFactory().find(
@@ -591,9 +598,13 @@ export function createCustomerRolePort(deps: {
  */
 export function createCustomerAccountRoleCommandPort(deps: {
   emFactory: () => EntityManager;
-  roles: OrganizationRoleLookup;
+  /** The role Command's reads, on the `EntityManager` it runs on — a parent's, as a child (issue #1966). */
+  organizationFacts: OrganizationFactsOn;
 }): CustomerAccountRoleCommandPort {
-  const commandDeps: CustomerAccountRoleCommandDeps = { roles: deps.roles, store: entityManagerAccountRoleStore };
+  const commandDeps: CustomerAccountRoleCommandDeps = {
+    organizationFacts: deps.organizationFacts,
+    store: entityManagerAccountRoleStore,
+  };
   return {
     changeRole: (input) => makeChangeCustomerAccountRoleCommand(commandDeps, input),
     async holdersOf(organizationId, roleId) {

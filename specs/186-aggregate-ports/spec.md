@@ -521,7 +521,10 @@ the deprecation.
 - **SC-002**: For every in-scope operation, the audit entry written by the port and by the admin route
   has the same action, object type and state shape; zero operations audit twice or not at all.
 - **SC-003**: An instance built against 0.112.0 compiles and runs unchanged against 0.113.0 as far as
-  this feature is concerned: zero removed or narrowed surface entries in 0.113.0.
+  this feature is concerned: zero removed or narrowed surface entries in 0.113.0. Each release is
+  measured against the one before it: 0.114.0 against `v0.113.0`, where the removals of US12 are
+  licensed by their `@deprecated since 0.113.0` markers and D-301's six entries are ruled, so its
+  expected verdict is `violations=0 ruled=6` (T104), not `ruled=0`.
 - **SC-004**: Each finding kind of the surface comparison is demonstrated red on a fixture and green on
   its corrected twin, the sanctioned-break findings included; the check never reports green without
   having read the base release.

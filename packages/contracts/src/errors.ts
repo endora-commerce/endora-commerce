@@ -268,7 +268,8 @@ export const ERROR_CODES = {
   // tax ID is on more than one organization (409, `details.code = 'shared_tax_ids'`).
   ORGANIZATION_TAX_ID_SCOPE_DUPLICATES: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES',
   // `specs/177-tax-id-scope/` — a personal → company conversion refused (409,
-  // `details.code` = `not_personal` | `deleted` | `owner_not_administrator`).
+  // `details.code` = `not_personal` | `deleted` | `owner_not_administrator` |
+  // `no_active_administrator`, issue #1966).
   ORGANIZATION_CONVERSION_REFUSED: 'ORGANIZATION_CONVERSION_REFUSED',
   // Issue #1040 — an operator's tax-ID correction refused (409, `details.code` =
   // `not_company` | `deleted`).
@@ -1133,10 +1134,12 @@ export const ERROR_CODES = {
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',
   /**
-   * `specs/193-admin-form-extensions/` D-300.56 — a new customer definition may
-   * not be keyed `extensions`: the customer page sends its declared form's slot
-   * values under that key beside the flat custom-field bag. `details.key`,
-   * `details.entityType`. Raised at definition create only.
+   * `specs/193-admin-form-extensions/` D-300.56 — a new customer or order
+   * definition may not be keyed `extensions`: the customer page sends its
+   * declared form's slot values under that key beside the flat custom-field
+   * bag, and the order custom-field body, the other flat bag, keeps it for the
+   * same use (T137 (a)). `details.key`, `details.entityType`. Raised at
+   * definition create only.
    */
   CUSTOM_FIELD_KEY_RESERVED: 'CUSTOM_FIELD_KEY_RESERVED',
   /**

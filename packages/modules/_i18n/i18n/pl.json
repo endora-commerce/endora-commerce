@@ -838,6 +838,7 @@
   "countrySelect.placeholder": "Wybierz kraj…",
   "declaredForm.control.choose": "Wybierz…",
   "declaredForm.control.customColor": "Własny kolor",
+  "declaredForm.error.permissionChanged": "Uprawnienia do tego pola zmieniły się, gdy formularz był otwarty. Odśwież stronę, aby zobaczyć, co możesz zmienić.",
   "adminUserPicker.ariaLabel": "Wybierz administratora",
   "adminUserPicker.placeholder": "Szukaj administratorów po imieniu, nazwisku lub adresie e-mail…",
   "adminUserPicker.prompt": "Wpisz imię, nazwisko lub adres e-mail, aby wyszukać.",

@@ -46,11 +46,12 @@ export function makeChangeCustomerAccountRoleCommand(
     objectId: input.organizationId,
     run: async ({ em }) => {
       const store = deps.store(em);
+      const facts = deps.organizationFacts(em);
       const account = await store.findMember(input.organizationId, input.customerAccountId, {
         includeRemoved: input.includeRemoved === true,
       });
       if (account === null) throw memberNotFound();
-      const target = await deps.roles.findRole(input.organizationId, input.roleId);
+      const target = await facts.findRole(input.organizationId, input.roleId);
       if (target === null) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
       }
@@ -65,13 +66,13 @@ export function makeChangeCustomerAccountRoleCommand(
 
       if (target.kind !== 'administrator') {
         await refuseLosingLastAdministrator(
-          deps,
+          facts,
           store,
           account,
           () => new HttpError(409, ERROR_CODES.CANNOT_DEMOTE_LAST_ADMIN, 'Cannot demote the only organization admin.'),
         );
       }
-      const before = memberState(account.id, await roleSnapshot(deps.roles, input.organizationId, fromRoleId));
+      const before = memberState(account.id, await roleSnapshot(facts, input.organizationId, fromRoleId));
       account.organizationRoleId = target.id;
       await store.save(account);
       return {

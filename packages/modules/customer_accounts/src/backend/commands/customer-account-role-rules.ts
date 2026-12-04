@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  type OrganizationRecord,
   type OrganizationRoleReadPort,
   type OrganizationRoleSummary,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { AuditState } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 
 /**
@@ -21,7 +23,8 @@ import { CustomerAccount } from '../entities/customer-account.entity.js';
  * unit-tested with an in-memory store, and so this file is the one place that
  * says how the administrators are locked. Every store method runs on the
  * Command's transactional `EntityManager` (Principle XIII). The roles
- * themselves are `organizations`' — read through {@link OrganizationRoleLookup}.
+ * themselves are `organizations`' — read through {@link OrganizationFacts}, on
+ * that same `EntityManager` (issue #1966).
  */
 
 /** The mutable shape of an account row these Commands write. {@link CustomerAccount} satisfies it. */
@@ -52,11 +55,62 @@ export interface CustomerAccountRoleStore {
   save(row: CustomerAccountRoleRow): Promise<void>;
 }
 
-/** The role facts these Commands need — a narrowing of `organizationRoleReadPort`. */
+/**
+ * The role facts a **read** outside any Command needs — a narrowing of
+ * `organizationRoleReadPort`, which answers from the role cache. Never on a
+ * Command's transactional path: there {@link OrganizationFacts} answers.
+ */
 export type OrganizationRoleLookup = Pick<OrganizationRoleReadPort, 'findRole' | 'predefinedRoleId'>;
 
+/**
+ * Issue #1966 — what this module's Commands read of an Organization and its
+ * roles, on the Command's **own** `EntityManager`, through `organizations`'
+ * `PersonalOrganizationProvisionApi`. Read through `organizationDetailsPort` or
+ * the role cache, each read took a second pooled connection while the
+ * Command's transaction held one — under pool saturation, N such Commands each
+ * hold one and wait for a second — and missed what the transaction itself had
+ * written (a parent Command's new Organization or conversion).
+ */
+export interface OrganizationFacts {
+  /** The Organization, or `null` for an unknown or malformed id; `for_share` locks its row for the transaction. */
+  organization(
+    organizationId: string,
+    lock: 'for_share' | 'none',
+  ): Promise<Pick<OrganizationRecord, 'id' | 'isPersonal' | 'deletedAt' | 'mergedIntoOrganizationId'> | null>;
+  /** Whether the Organization is personal, read under a share lock on its row (`for share`). */
+  isPersonalLocked(organizationId: string): Promise<boolean>;
+  /** Whether `customerAccountId` is the owner a personal Organization records (#2147). */
+  isOwnPersonalOrganization(organizationId: string, customerAccountId: string): Promise<boolean>;
+  predefinedRoleId(organizationId: string, kind: 'administrator' | 'member'): Promise<string>;
+  findRole(organizationId: string, roleId: string): Promise<OrganizationRoleSummary | null>;
+}
+
+/** {@link OrganizationFacts} bound to a Command's `EntityManager`. */
+export type OrganizationFactsOn = (em: EntityManager) => OrganizationFacts;
+
+/**
+ * {@link OrganizationFacts} over `organizations`' seam, each call on `em`.
+ * `api` is read per call, so a lazily resolved port stays live.
+ */
+export function organizationFactsOver(
+  api: () => Pick<
+    PersonalOrganizationProvisionApi,
+    'organizationWithin' | 'isOwnPersonalOrganizationWithin' | 'predefinedRoleIdWithin' | 'findRoleWithin'
+  >,
+): OrganizationFactsOn {
+  return (em) => ({
+    organization: (organizationId, lock) => api().organizationWithin(em, organizationId, lock),
+    isPersonalLocked: async (organizationId) =>
+      (await api().organizationWithin(em, organizationId, 'for_share'))?.isPersonal === true,
+    isOwnPersonalOrganization: (organizationId, customerAccountId) =>
+      api().isOwnPersonalOrganizationWithin(em, organizationId, customerAccountId),
+    predefinedRoleId: (organizationId, kind) => api().predefinedRoleIdWithin(em, organizationId, kind),
+    findRole: (organizationId, roleId) => api().findRoleWithin(em, organizationId, roleId),
+  });
+}
+
 export interface CustomerAccountRoleCommandDeps {
-  readonly roles: OrganizationRoleLookup;
+  readonly organizationFacts: OrganizationFactsOn;
   readonly store: (em: EntityManager) => CustomerAccountRoleStore;
 }
 
@@ -70,7 +124,7 @@ export function memberNotFound(): HttpError {
  * state keeps the id and the kind only ({@link memberState}).
  */
 export async function roleSnapshot(
-  roles: OrganizationRoleLookup,
+  roles: Pick<OrganizationFacts, 'findRole'>,
   organizationId: string,
   roleId: string,
 ): Promise<{ id: string; name: string | null; kind: OrganizationRoleSummary['kind'] | null }> {
@@ -99,22 +153,16 @@ export function memberState(
  * one's committed outcome.
  */
 export async function refuseLosingLastAdministrator(
-  deps: CustomerAccountRoleCommandDeps,
+  facts: Pick<OrganizationFacts, 'predefinedRoleId'>,
   store: CustomerAccountRoleStore,
   account: CustomerAccountRoleRow,
   refusal: () => HttpError,
 ): Promise<void> {
-  const administratorRoleId = await deps.roles.predefinedRoleId(account.organizationId, 'administrator');
+  const administratorRoleId = await facts.predefinedRoleId(account.organizationId, 'administrator');
   if (account.organizationRoleId !== administratorRoleId) return;
   const holders = await store.lockActiveHolders(account.organizationId, administratorRoleId);
   if (holders.filter((id) => id !== account.id).length === 0) throw refusal();
 }
-
-/**
- * `organizations`' answer to whether an Organization is a personal one — the
- * one fact the depletion guard below needs that this module does not hold.
- */
-export type PersonalOrganizationCheck = (organizationId: string) => Promise<boolean>;
 
 /**
  * The depletion guard of a block and a soft delete (`409 ORG_OWNER_DEPLETION`;
@@ -127,16 +175,23 @@ export type PersonalOrganizationCheck = (organizationId: string) => Promise<bool
  * Race-free, as {@link refuseLosingLastAdministrator} is: the holders are
  * locked before they are counted. The personal check is asked only of an
  * administrator, so a member's block reads nothing of `organizations`.
+ *
+ * Issue #1966 — and it is asked under a share lock on the Organization's row
+ * (`for share`), on this Command's transaction, before the holders are locked:
+ * a concurrent conversion to a company holds that row, so the guard waits for
+ * it and then counts the company's administrators, rather than exempting an
+ * Organization that is personal no longer. Lock order: the account row, the
+ * Organization (share), the holders.
  */
 export async function refuseDepletingCompanyOrganization(
-  deps: { readonly roles: OrganizationRoleLookup; readonly isPersonal: PersonalOrganizationCheck },
+  facts: Pick<OrganizationFacts, 'predefinedRoleId' | 'isPersonalLocked'>,
   store: CustomerAccountRoleStore,
   account: CustomerAccountRoleRow,
   refusal: () => HttpError,
 ): Promise<void> {
-  const administratorRoleId = await deps.roles.predefinedRoleId(account.organizationId, 'administrator');
+  const administratorRoleId = await facts.predefinedRoleId(account.organizationId, 'administrator');
   if (account.organizationRoleId !== administratorRoleId) return;
-  if (await deps.isPersonal(account.organizationId)) return;
+  if (await facts.isPersonalLocked(account.organizationId)) return;
   const holders = await store.lockActiveHolders(account.organizationId, administratorRoleId);
   if (holders.filter((id) => id !== account.id).length === 0) throw refusal();
 }

@@ -24,9 +24,7 @@ import type {
   CustomerRollupScopePort,
   MfaEnrolmentStatePort,
   MfaLoginPort,
-  OrganizationDetailsPort,
   OrganizationRoleReadPort,
-  PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import type {
   AttemptCounterStore,
@@ -77,6 +75,7 @@ import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.
 import type { MembershipPort } from '@endora-commerce/contracts';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
 import { createMembershipPort } from './services/membership-port.js';
+import { organizationFactsOver } from './commands/customer-account-role-rules.js';
 import { toOneCustomerAccountRecord } from './services/customer-account-ports.js';
 import {
   CUSTOMER_ACCOUNTS_MERGE_PARTICIPATION_KEY,
@@ -227,6 +226,16 @@ export function registerModule(ctx: ModuleContext): void {
   const organizationRoles = lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort');
 
   /**
+   * Issue #1966 — what this module's Commands read of an Organization and its
+   * roles, on the Command's own `EntityManager`, through `organizations`'
+   * co-transactional seam. `organizationRoles` above answers from the role
+   * cache on another connection; it stays for reads outside a Command.
+   */
+  const organizationFacts = organizationFactsOver(() =>
+    lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
+  );
+
+  /**
    * The degrade is performed by **not resolving**, exactly as the login port's
    * getter below does it — presence is decided first and there is deliberately
    * no `catch` anywhere near the port. A buyer's own account page is the wrong
@@ -314,13 +323,11 @@ export function registerModule(ctx: ModuleContext): void {
     'customerAccountCommandPort',
     ctx
       .asFunction(({ emFactory, commandBus }: CustomerAccountsCradle) => {
-        const organizations = lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort');
         return new CustomerAccountCommandService({
           commandBus,
           emFactory,
           twoFactorEnrolments,
-          roles: organizationRoles,
-          isPersonal: async (organizationId) => (await organizations.findById(organizationId))?.isPersonal === true,
+          organizationFacts,
           // D-178 — `lazyPort` rather than a captured value: the gate stays
           // live inside this singleton and the seam is resolved per call.
           personalOrganizations: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
@@ -491,7 +498,7 @@ export function registerModule(ctx: ModuleContext): void {
     'customerRolePort',
     ctx
       .asFunction(({ emFactory, commandBus }: CustomerAccountsCradle) =>
-        createCustomerRolePort({ emFactory, commandBus, roles: organizationRoles, twoFactorEnrolments }),
+        createCustomerRolePort({ emFactory, commandBus, roles: organizationRoles, organizationFacts, twoFactorEnrolments }),
       )
       .singleton(),
   );
@@ -507,7 +514,7 @@ export function registerModule(ctx: ModuleContext): void {
     'customerAccountRoleCommandPort',
     ctx
       .asFunction(({ emFactory }: CustomerAccountsCradle) =>
-        createCustomerAccountRoleCommandPort({ emFactory, roles: organizationRoles }),
+        createCustomerAccountRoleCommandPort({ emFactory, organizationFacts }),
       )
       .singleton(),
   );
@@ -864,13 +871,13 @@ export function registerModule(ctx: ModuleContext): void {
    * through it. No permission is checked here.
    */
   const membershipDeps = {
-    roles: organizationRoles,
-    organizations: () => lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    // Issue #1966 — the target, the source and the target's roles, and (#2147)
+    // whether the account is a personal target's recorded owner, all on the
+    // move's own transaction.
+    organizationFacts,
     // Issue #1407 — `organizations`' rule on who may join a personal
     // Organization, asked on the move's own transaction (#2188).
     personalMembership: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
-    // Issue #2147 — the recorded owner alone takes the Administrator default.
-    personalOwnership: () => lazyPort<PersonalOrganizationPort>(ctx, 'personalOrganizationPort'),
     recordMerge: () => ctx.cradle<{ recordMergeService: RecordMergeService }>().recordMergeService,
     // D-178 — the detach's destination, provisioned on the move's transaction.
     personalOrganizations: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),

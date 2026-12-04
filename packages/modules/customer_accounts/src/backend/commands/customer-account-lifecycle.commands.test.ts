@@ -144,6 +144,7 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     calls: [{ moduleId: 'customers', action: 'customer_account.register_standalone' }],
   });
   const provisioned: Array<{ em: unknown; customerAccountId: string; ran: boolean }> = [];
+  const facts = { boundTo: [] as unknown[], personalReads: 0 };
   const port = new CustomerAccountCommandService({
     commandBus,
     buyerSelfServiceGrants: {
@@ -156,11 +157,20 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     },
     emFactory: () => em as never,
     twoFactorEnrolments: async () => new Set<string>(),
-    roles: {
-      findRole: async () => null,
-      predefinedRoleId: async (_org, kind) => (kind === 'administrator' ? ADMINISTRATOR : MEMBER),
+    // Issue #1966 — `organizations`' facts, bound to the em each Command runs on.
+    organizationFacts: (bound) => {
+      facts.boundTo.push(bound);
+      return {
+        organization: async () => null,
+        isPersonalLocked: async () => {
+          facts.personalReads += 1;
+          return options.personal === true;
+        },
+        isOwnPersonalOrganization: async () => false,
+        findRole: async () => null,
+        predefinedRoleId: async (_org, kind) => (kind === 'administrator' ? ADMINISTRATOR : MEMBER),
+      };
     },
-    isPersonal: async () => options.personal === true,
     personalOrganizations: {
       // Issue #2146 — `create` is not run here; the personal-membership rule allows.
       assertMembershipAllowedWithin: async () => undefined,
@@ -188,7 +198,7 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
   });
   /** What `customers`' `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')` answers. */
   const registration = calls.grantOf('customers', 'customer_account.register_standalone');
-  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, registration };
+  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, facts, registration };
 }
 
 function seed(em: FakeEm, overrides: Partial<CustomerAccount> = {}): CustomerAccount {
@@ -283,6 +293,27 @@ describe('customer_account.blocked / .unblocked', () => {
     expect(account.blockedAt).toBeNull();
     expect(h.entries).toEqual([]);
     expect(h.ended).toEqual([]);
+  });
+
+  /**
+   * Issue #1966 — the depletion guard reads `organizations`' facts on the
+   * Command's own transaction (the bus hands the fake em through
+   * `transactional`), and asks the locked personal flag of an administrator
+   * only: a member's block reads nothing of the Organization's row.
+   */
+  it.each([
+    ['block', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['soft delete', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('a %s reads the facts on the bus’s em, and the locked personal flag for an administrator only', async (_name, write) => {
+    const h = harness({ personal: true });
+    const member = seed(h.em);
+    const admin = seed(h.em, { organizationRoleId: ADMINISTRATOR });
+
+    await asAdmin(() => write(h, member.id));
+    expect(h.facts.personalReads).toBe(0);
+    await asAdmin(() => write(h, admin.id));
+    expect(h.facts.personalReads).toBe(1);
+    expect(h.facts.boundTo).toEqual([h.em, h.em]);
   });
 
   it('blocks an administrator another active administrator stands beside, and a personal Organization’s sole one', async () => {

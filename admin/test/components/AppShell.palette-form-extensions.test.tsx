@@ -8,6 +8,7 @@ import { renderWithI18n, passthroughBundle } from '../helpers/render-with-i18n';
 import { adminSession, everyDeclaredModule, modulePresence, withSession } from '../helpers/render-with-session';
 import { AdminActionsProvider } from '../../../packages/admin-shell/src/lib/admin-actions/AdminActionsProvider';
 import { manifest as lifecycleManifest } from '../../../packages/platform/src/lifecycle/manifest';
+import { manifest as customFieldsManifest } from '../../../packages/modules/custom_fields/src/manifest';
 import enBundle from '../../../packages/platform/src/lifecycle/i18n/en.json';
 import plBundle from '../../../packages/platform/src/lifecycle/i18n/pl.json';
 
@@ -137,6 +138,14 @@ describe('AppShell palette — the Form extensions screen is reachable (193 T070
       keywordsKey: 'actions.openFormExtensions.keywords',
     });
     expect(action?.keywords).toEqual(expect.arrayContaining(['forms', 'fields', 'overrides', 'extensions', 'deployment']));
+  });
+
+  it('draws its own glyph, not the one Form layout uses (issue #2113)', () => {
+    const extensions = lifecycleManifest.actions?.find((candidate) => candidate.id === 'open-form-extensions');
+    const layout = customFieldsManifest.actions?.find((candidate) => candidate.id === 'open-form-layout');
+    expect(layout?.icon).toBeTruthy();
+    expect(extensions?.icon).toBe('Puzzle');
+    expect(extensions?.icon).not.toBe(layout?.icon);
   });
 
   it.each([
