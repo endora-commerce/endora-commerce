@@ -352,15 +352,15 @@ no session. Adding a Save to the order detail would be a product change nobody a
 | New entries of `AdminZonePropsMap` | contracts | read | a new key; no existing entry changes |
 | `RecordTabHostDeclaration`, `RECORD_TAB_HOSTS` | contracts | new export | nothing consumed it before |
 | `RecordTabDeclarationSchema.scopes`, `.legacyIds` (optional) | contracts | write | optional fields |
-| `RecordTabDeclarationSchema.id` requires `<moduleId>.<localId>` (OQ-6 = B) | contracts | write | **not compatible** for a contributor with a plain id; none exists out of tree (`tasks` is the only contributor; `../paid-modules` has none). Not a contract-surface row before WP-15, so no sanctioned break applies; the changeset names it |
+| `RecordTabDeclarationSchema.id` requires `<moduleId>.<localId>` (OQ-6 = B) | contracts | write | **not compatible** for a contributor with a plain id; none exists out of tree (`tasks` is the only contributor; `../paid-modules` has none). A sanctioned break: **D-304** (owner 2026-12-04, OQ-6 B), with a `breaking change` changeset, a 0.115.0 upgrade note and a ledger row |
 | `?tab=tasks` → `?tab=tasks.tasks` on the Opportunity | crm, tasks | behaviour | old addresses are rewritten (alias), so links keep working |
 | `AdminFieldContributionSchema.anchor` third variant | contracts | write | accepted values widen |
 | `useRecordTabZone` options `scopeLevel`, `panelKey`; result fields `availableAtScope`, `unsaved` | admin-kit | call / read | optional options; added result fields |
 | `ZoneContributionInfo.tabId`, `ParticipantMeta.tab`, `useSaveSession().tabOf` | admin-kit | read | added fields |
 | `ContributedTabFields`, `tabOfKey` | admin-kit | new exports | — |
 
-Apart from the tab-id narrowing above, no method, type or literal is removed or narrowed. No
-deprecation release, sanctioned break or owner D-number is needed. admin-kit components are outside the list
+Apart from the tab-id narrowing above, sanctioned as D-304, no method, type or literal is removed
+or narrowed, and no other deprecation release or sanctioned break is needed. admin-kit components are outside the list
 (`contract-surface.md`, *Not on the list*).
 
 **Consumers checked.** `../paid-modules` (2026-12-04): no use of record-tab zones, `RecordTabs`,

@@ -493,8 +493,10 @@ All rulings: owner, 2026-12-04.
 - **The schema.** Requiring the namespaced pattern in `RecordTabDeclarationSchema.id` narrows what a
   contributor may supply, which is incompatible in the `write` direction for an out-of-tree
   contributor that uses a plain id. There is none: the only contributor is `tasks` (in tree), and
-  `../paid-modules` has no record-tab contribution (read 2026-12-04). Record-tab declarations are
-  not a contract-surface row before WP-15, so `check:release-intent` does not report it and the
-  sanctioned-break procedure (D-293.7) does not apply. The narrowing lands in WP-1, before WP-15
-  adds the rows, and its changeset names it.
+  `../paid-modules` has no record-tab contribution (read 2026-12-04), but third-party contributors
+  may exist, so it is a break under `contract-surface.md` D-293.7. **D-304: namespaced record-tab
+  ids, sanctioned break, owner 2026-12-04 (OQ-6 B).** The owner's OQ-6 ruling, made knowing that it
+  renames `?tab=tasks`, is the sanction. Its three obligations: WP-1's changeset is marked
+  `breaking change`; WP-10 adds the 0.115.0 upgrade-note item (EN and PL) with an explicit anchor;
+  WP-15 adds the row to `backend/scripts/ledgers/contract-surface-breaks.ts`.
 - **Everything else** (`legacyIds`, the new finding, the kit's rewrite helper) is additive.

@@ -145,7 +145,7 @@ A host's layer-1 adoption never waits for layer 2. Layer 2 changes a host only b
 | --- | --- |
 | Product editor regression (largest screen, strictest invariants) | adoption changes only the strip and the body switch; 193 P-1 to P-6 and the PIM admin-layer build (`scripts/check-paid-admin-layers.sh`) run in its MR |
 | A saved `?tab=tasks` link stops working after the rename | `legacyIds` plus the host's `replace` rewrite, with a crm test (FR-006b) |
-| An out-of-tree contributor with a plain id stops compiling | none exists (checked 2026-12-04); the narrowing lands before WP-15 adds the rows and its changeset names it |
+| An out-of-tree contributor with a plain id stops compiling | sanctioned break D-304: `breaking change` changeset (WP-1), 0.115.0 upgrade note EN and PL (WP-10), ledger row (WP-15) |
 | A layer-1 panel stages anyway and loses data on tab switch | the docs and the conventions section say layer-1 writes are immediate; the participation layer is the only staging path |
 | Two hosts' adoptions conflict in `admin-contributions.ts` | each adds one member, one props entry and one declaration entry at distinct lines; rebase is mechanical |
 

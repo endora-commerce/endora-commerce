@@ -70,8 +70,9 @@ Packages: `contracts`, `admin-kit`, `crm`, `tasks`; `specs/conventions/module-ad
 - [ ] T005 `specs/conventions/module-admin-surfaces.md`: new § *Record-tab hosts* (RT10 recipe,
   placement default, `?tab=` rule, reserved-id upkeep, FR-023 obligation for new strips, the host
   test). One home; no restatement in `AGENTS.md`.
-- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`, `tasks`;
-  the contracts changeset names the tab-id narrowing and the `?tab=tasks` alias.
+- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`, `tasks`.
+  The contracts changeset is marked `breaking change` (D-304, sanctioned break, owner 2026-12-04,
+  OQ-6 B) and names the tab-id narrowing and the `?tab=tasks` alias (`release-intent.md`).
 
 ### WP-2 [P] — `check:admin-zones` record-tab findings and label coverage (FR-025, FR-026)
 
@@ -162,6 +163,11 @@ Depends on WP-1.
 - [ ] T061 Polish translation under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`.
 - [ ] T062 One paragraph in `customisation-ladder.md` § *Declared form extensions* and in
   `admin-form-extensions.md` pointing to the page (EN and PL).
+- [ ] T062a 0.115.0 upgrade-note item in `docs/docs/upgrading-an-instance/0.115.0.md` and its Polish
+  translation, with an explicit `{#anchor}` naming `RecordTabDeclarationSchema.id` and D-304: a
+  module contributing a record tab prefixes the tab id with its module id (`<moduleId>.<localId>`)
+  and declares its old id in `legacyIds`, so saved `?tab=` links keep working
+  (`contract-surface.md` § *Sanctioned breaks*, item 2).
 - [ ] T063 Each adopted host's module page (`packages/modules/<id>/docs/<page>.md`, and its Polish
   cache entry and materialised file under `docs/i18n/pl/`, then `check:docs-translations`, per
   `specs/conventions/module-documentation.md`): "other modules may add tabs to this screen", added
@@ -238,6 +244,10 @@ Depends on WP-1.
 
 - [ ] T110 Rows in `specs/conventions/contract-surface.md`: admin zone name (stable, identity), zone
   props (additive-only, read), record-tab host reserved and default ids (stable, identity).
+- [ ] T110a Row in `backend/scripts/ledgers/contract-surface-breaks.ts` for the tab-id narrowing:
+  base release 0.114.x, the finding kind it licenses, `D-304`, the WP-10 upgrade-note anchor, and why
+  it cannot wait (the owner ruled namespaced ids for 0.115.0). Needed once WP-15's rows make
+  `check:release-intent` report the change; land it in the same MR as T111.
 - [ ] T111 Derivation in `check:release-intent` with red proofs (a renamed zone, a removed prop, a
   removed reserved id); `docs/docs/architecture/contract-surface.md` (EN and PL).
 
