@@ -892,7 +892,11 @@ jego rodziną oraz polami slotów. Wyłączone moduły
 pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
 Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
 a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —
-[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie.
+[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie. Pole
+slotu, którego moduł chroni swoje wartości uprawnieniem `readPermission`, jest tu wymienione tylko
+jako metadane — klucz, etykieta, typ i punkt zaczepienia, nigdy wartość — każdemu posiadaczowi
+`platform.modules.read`, podczas gdy sam formularz pomija je dla administratora bez tego uprawnienia
+([Uprawnienia](#permissions)).
 
 Ekran czyta `GET /api/v1/admin/form-extensions` (`platform.modules.read`, kształt odpowiedzi
 `FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), rejestrowane przez moduł
