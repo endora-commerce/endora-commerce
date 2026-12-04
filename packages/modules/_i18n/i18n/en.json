@@ -838,6 +838,7 @@
   "countrySelect.placeholder": "Select a country…",
   "declaredForm.control.choose": "Choose…",
   "declaredForm.control.customColor": "Custom colour",
+  "declaredForm.error.permissionChanged": "The permissions for this field changed while the form was open. Reload the page to see what you can change.",
   "adminUserPicker.ariaLabel": "Select admin user",
   "adminUserPicker.placeholder": "Search admin users by name or e-mail address…",
   "adminUserPicker.prompt": "Type a name or e-mail address to search.",

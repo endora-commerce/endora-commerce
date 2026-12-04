@@ -161,7 +161,7 @@ GRANTS.seal((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId
 const grantOf = (action: string) => GRANTS.grant('customer_accounts', action);
 
 /** `organizations`' provisioning seam, answering an organisation and writing nothing here. */
-const provisioning: PersonalOrganizationProvisionApi = {
+const provisioning: Pick<PersonalOrganizationProvisionApi, 'provisionFor' | 'assertMembershipAllowedWithin'> = {
   provisionFor: async () => ({ id: ORG_ID, administratorRoleId: ROLE_ID }) as never,
   // Issue #2146 — the personal-membership rule allows every write here.
   assertMembershipAllowedWithin: async () => undefined,

@@ -108,7 +108,7 @@ organization", each visible under its permission.
 | Code | Status | Tokens | en sentence |
 | --- | --- | --- | --- |
 | `ORGANIZATION_TAX_ID_SCOPE_DUPLICATES` | 409 | `shared_tax_ids` | "{sharedTaxIdCount} tax IDs are shared by more than one organization. Give each its own tax ID before switching to Global." |
-| `ORGANIZATION_CONVERSION_REFUSED` | 409 | `not_personal`, `deleted`, `owner_not_administrator` | "This organization is already a company." / "A deleted organization cannot be converted." / "The organization's member is not its Administrator, so it cannot be converted. Contact support." |
+| `ORGANIZATION_CONVERSION_REFUSED` | 409 | `not_personal`, `deleted`, `owner_not_administrator`, `no_active_administrator` (issue #1966) | "This organization is already a company." / "A deleted organization cannot be converted." / "The organization's member is not its Administrator, so it cannot be converted. Contact support." / "The organization has no active, unblocked Administrator, so it cannot be converted. Unblock or restore its member first." |
 | `ORGANIZATION_TREE_INVALID` (existing) | 409 | + `tax_id_shared_across_trees` | "This move would put tax ID {taxIds} into two organization trees." |
 | `ORGANIZATION_TAX_ID_EXISTS` (existing) | 409 | — | unchanged |
 

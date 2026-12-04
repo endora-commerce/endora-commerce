@@ -636,15 +636,36 @@ describe('server details mapped by path', () => {
     expect(mapDeclaredFormError(new Error('network'), ['name'])).toBeNull();
   });
 
-  it('maps a 403 FIELD_WRITE_FORBIDDEN detail onto its field', async () => {
+  /**
+   * Issue #2204 — a field the operator may not write renders read-only (spec 193 US10 scenario 3),
+   * so this refusal means the permissions changed while the form was open: the field says so, and
+   * that a reload shows what may be changed now, in the operator's language.
+   */
+  it('maps a 403 FIELD_WRITE_FORBIDDEN detail onto its field, saying the permission changed and to reload', async () => {
     mount(<Host mode="create" initial={CREATE_VALUES} />);
     await screen.findByLabelText(/^NIP/u);
+    let handled = false;
     act(() => {
-      declaredController().applyError(
+      handled = declaredController().applyError(
         ruleViolation([{ path: 'name', permission: 'customers:rename', reason: 'missing-permission', message: 'You do not have permission to change this field.' }], 'FIELD_WRITE_FORBIDDEN', 403),
       );
     });
-    expect(screen.getByLabelText(/^Name/u)).toHaveAccessibleDescription('You do not have permission to change this field.');
+    expect(handled).toBe(true);
+    const name = screen.getByLabelText(/^Name/u);
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription(bundleFor('en').core!['declaredForm.error.permissionChanged']!);
+  });
+
+  it('leaves a 403 FIELD_WRITE_FORBIDDEN at a path the form does not show to the host', async () => {
+    mount(<Host mode="create" initial={CREATE_VALUES} />);
+    await screen.findByLabelText(/^NIP/u);
+    let handled = true;
+    act(() => {
+      handled = declaredController().applyError(
+        ruleViolation([{ path: 'creditLimit', permission: 'customers:credit', reason: 'missing-permission', message: 'You do not have permission to change this field.' }], 'FIELD_WRITE_FORBIDDEN', 403),
+      );
+    });
+    expect(handled).toBe(false);
   });
 });
 
