@@ -235,9 +235,9 @@ Depends on WP-3, WP-5, WP-6 and WP-12. Packages: `contracts`, `admin-kit`, `cli`
 Depends on WP-1.
 
 - [x] T110 Rows in `specs/conventions/contract-surface.md`: admin zone name (stable, identity), zone
-  props (additive-only, read), record-tab host reserved and default ids (stable, identity). Done in #PR_PLACEHOLDER.
+  props (additive-only, read), record-tab host reserved and default ids (stable, identity). Done in #2287.
 - [x] T111 Derivation in `check:release-intent` with red proofs (a renamed zone, a removed prop, a
-  removed reserved id); `docs/docs/architecture/contract-surface.md` (EN and PL). Done in #PR_PLACEHOLDER.
+  removed reserved id); `docs/docs/architecture/contract-surface.md` (EN and PL). Done in #2287.
 
 ---
 
