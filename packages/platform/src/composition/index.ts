@@ -198,6 +198,11 @@ export { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 // middleware registry: the composer seals it from the declared erasures, and the
 // bus binds each erasure Command's grant against it.
 export { ErasureGrantRegistry } from '../commands/erasure-grant.js';
+// `specs/189-command-middleware/` D-296.14 — the buyer-self-service grant
+// registry a root builds once and hands its `CommandBus` and `composeModules`,
+// beside the erasure-grant registry: the composer seals it from the manifests'
+// `buyerSelfServiceActions`, and the bus binds each claim against it.
+export { BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 // `specs/187-side-table-extensions/` B1 — the side-table loader registry a root
 // builds once from its manifests' `extends` and hands `composeModules`, and the
 // reads service it registers as `entityExtensionReads` over it. The test kit's

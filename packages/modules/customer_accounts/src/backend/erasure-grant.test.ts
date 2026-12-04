@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { composeModuleForTest } from '@endora-commerce/test-kit/module';
 import { customerAccountFieldSetRegistration } from './forms/customer-account-field-set.js';
+import { manifest } from '../manifest.js';
 import { registerModule } from './index.js';
 
 /**
@@ -17,7 +18,11 @@ describe('customer_accounts — the erasure grant', () => {
     expect(declared.map(({ action }) => action)).toEqual(['customer_account.anonymized']);
     const grants = sealedErasureGrants(declared);
     const asked = vi.spyOn(grants.registry, 'grant');
-    const composed = composeModuleForTest({ module: { id: 'customer_accounts', registerModule }, erasureGrantRegistry: grants.registry });
+    const composed = composeModuleForTest({
+      // 189 D-296.14 — the module also asks for its buyer-self-service grants, judged at the call.
+      module: { id: 'customer_accounts', registerModule, buyerSelfServiceActions: manifest.buyerSelfServiceActions ?? [] },
+      erasureGrantRegistry: grants.registry,
+    });
     try {
       expect(asked.mock.calls).toEqual([['customer_accounts', 'customer_account.anonymized']]);
       expect(asked.mock.results[0]?.value).toBe(grants.grantOf('customer_account.anonymized'));

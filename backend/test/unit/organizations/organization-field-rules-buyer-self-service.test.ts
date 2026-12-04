@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { ORGANIZATION_FIELD_SET, type CustomerAccountRecord, type FieldOverride } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
-import { CommandHookRegistry, FormRegistry } from '@endora-commerce/platform/composition';
+import { BuyerSelfServiceGrantRegistry, CommandHookRegistry, FormRegistry } from '@endora-commerce/platform/composition';
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/tenant-context.js';
@@ -23,7 +23,7 @@ import { PersonalOrganizationService } from '../../../../packages/modules/organi
  * issue #2027): a deployment tightens a rule on the organization field set.
  * An operator's create is bound by it; the storefront self-registration, which
  * runs under the anonymous `system` actor, is skipped because
- * `organization.register` declares `buyerSelfService: true` — and only
+ * `organization.register` claims `buyerSelfService` (with its grant, 189 D-296.14) — and only
  * because it does, and only because `organizations` lists the action in its
  * manifest.
  *
@@ -82,6 +82,14 @@ function organization(vatStatus: string, name = 'Acme'): Organization {
     deletedAt: null,
   } as unknown as Organization;
 }
+
+/**
+ * `specs/189-command-middleware/` D-296.14 — the grants this module's
+ * `registerModule` receives, minted by the registry the default harness' bus
+ * binds against.
+ */
+const GRANTS = new BuyerSelfServiceGrantRegistry();
+GRANTS.seal((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })));
 
 function harness(
   options: {
@@ -149,8 +157,15 @@ function harness(
     })),
   });
   hooks.useFieldRuleCheck(forms);
-  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks });
-  return { bus, committed, rows, em: em as unknown as EntityManager };
+  // A harness listing other actions composes its own grants; the module's
+  // (`GRANTS`) then bind on none of them.
+  let grants = GRANTS;
+  if (options.buyerSelfServiceActions !== undefined) {
+    grants = new BuyerSelfServiceGrantRegistry();
+    grants.seal(options.buyerSelfServiceActions.map((action) => ({ moduleId: 'organizations', action })));
+  }
+  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks, buyerSelfServiceGrants: grants });
+  return { bus, committed, rows, em: em as unknown as EntityManager, grantOf: (action: string) => grants.grant('organizations', action) };
 }
 
 /** `organizations`' Command, with `run` answering `result` and writing nothing. */
@@ -167,7 +182,7 @@ const account: Command<CustomerAccountRecord> = {
 
 function register(vatStatus: 'vat_payer' | 'reverse_charge') {
   const command = makeRegisterOrganizationCommand(
-    { events: { emit: () => undefined } as never },
+    { events: { emit: () => undefined } as never, buyerSelfService: GRANTS.grant('organizations', 'organization.register') },
     {
       request: { organization: { name: 'Acme', taxId: 'PL5260001246', vatStatus } } as never,
       taxId: 'PL5260001246',
@@ -245,6 +260,17 @@ describe('a tightened organization rule and the buyer self-registration (T088, D
     const h = harness({ buyerSelfServiceActions: [] });
     const error = await refusal(as(anonymous, () => h.bus.run(register('vat_payer'))));
     expect((error as Error).name).toBe('UndeclaredBuyerSelfServiceActionError');
+    expect(h.committed).toEqual([]);
+  });
+
+  it("refuses organization.register claimed with customer_accounts' grant, or with a bare true (189 D-296.14)", async () => {
+    const h = harness();
+    const accounts = new BuyerSelfServiceGrantRegistry();
+    accounts.seal([{ moduleId: 'customer_accounts', action: 'customer_account.register_standalone' }]);
+    const foreign = { ...register('vat_payer'), buyerSelfService: accounts.grant('customer_accounts', 'customer_account.register_standalone') };
+    expect(await refusal(as(anonymous, () => h.bus.run(foreign)))).toMatchObject({ statusCode: 500, code: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND' });
+    const bare = { ...register('vat_payer'), buyerSelfService: true } as unknown as Command<unknown>;
+    expect(await refusal(as(anonymous, () => h.bus.run(bare)))).toMatchObject({ statusCode: 500, code: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND' });
     expect(h.committed).toEqual([]);
   });
 });
@@ -345,7 +371,7 @@ describe('personal-organisation provisioning is held (D-300.31)', () => {
       action: 'customer_account.register_standalone',
       objectType: 'customer_account',
       objectId: ACCOUNT_ID,
-      buyerSelfService: true,
+      buyerSelfService: h.grantOf('customer_account.register_standalone'),
       run: async (ctx) => {
         await ctx.run!(provision(LONG_NAME, true));
         return { result: null, before: null, after: { status: 'active' } };

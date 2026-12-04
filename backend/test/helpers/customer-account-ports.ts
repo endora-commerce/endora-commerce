@@ -27,7 +27,7 @@ import {
 import { CustomerAccountAdminSearchService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-lifecycle-ports.js';
 import { CustomerAccountCommandService } from '../../../packages/modules/customer_accounts/dist/backend/services/customer-account-command-port.js';
 import { organizationFactsOver } from '../../../packages/modules/customer_accounts/dist/backend/commands/customer-account-role-rules.js';
-import { transactionBoundCommandBus } from './sales-channels-service.js';
+import { TEST_BUYER_SELF_SERVICE_GRANTS, transactionBoundCommandBus } from './sales-channels-service.js';
 import { twoFactorEnrolmentsFor } from './two-factor-enrolments.js';
 
 /**
@@ -118,6 +118,12 @@ export function customerAccountCommandsFor(
     sessions: options.sessions ?? { destroyAllForCustomer: async () => undefined },
     afterCommit: (fn) => events.afterScope(fn),
     ...(options.announceAnonymized ? { announceAnonymized: options.announceAnonymized } : {}),
+    // `specs/189-command-middleware/` D-296.14 — the grants `registerModule`
+    // receives, minted by the registry the helper bus binds against.
+    buyerSelfServiceGrants: {
+      create: TEST_BUYER_SELF_SERVICE_GRANTS.grant('customer_accounts', 'customer_account.create'),
+      registerStandalone: TEST_BUYER_SELF_SERVICE_GRANTS.grant('customer_accounts', 'customer_account.register_standalone'),
+    },
   });
 }
 

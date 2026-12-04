@@ -17,7 +17,7 @@ import {
   type CustomerAccountStandaloneCreateInput,
   type CustomFieldMerge,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -107,6 +107,18 @@ export interface CustomerAccountCommandServiceDeps {
    * absent, the composed bus refuses the scrub `COMMAND_ERASURE_UNBOUND`.
    */
   readonly anonymization?: ErasureGrant;
+  /**
+   * The buyer-self-service grants of `customer_account.create` and
+   * `customer_account.register_standalone` (`specs/189-command-middleware/`
+   * D-296.14), which this module's `registerModule` received from
+   * `ctx.buyerSelfServiceGrant`. A caller's `buyerSelfService` option or input
+   * is trusted at the port boundary (R-25) and becomes the grant here; asked
+   * for without it, the write refuses rather than run without the claim.
+   */
+  readonly buyerSelfServiceGrants?: {
+    readonly create: BuyerSelfServiceGrant;
+    readonly registerStandalone: BuyerSelfServiceGrant;
+  };
   /** The hasher; the platform's argon2 unless a test supplies one. */
   readonly hash?: (password: string) => Promise<string>;
 }
@@ -155,6 +167,8 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       // Organization on its own transaction.
       personalMembership: () => this.deps.personalOrganizations,
       ...(this.deps.hash ? { hash: this.deps.hash } : {}),
+      // 189 D-296.14 — carried when the caller's input says the create is a buyer's own.
+      ...(this.deps.buyerSelfServiceGrants ? { buyerSelfService: this.deps.buyerSelfServiceGrants.create } : {}),
     });
     return this.deps.commandBus.run(withCallerOptions(prepared.command({ organizationId, organizationRoleId }), caller));
   }
@@ -170,8 +184,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       makeRegisterStandaloneCommand(
         { personalOrganizations: this.deps.personalOrganizations },
         { ...rest, passwordHash },
-        // D-300.10 as amended — set by the storefront caller only.
-        options.buyerSelfService === true ? { buyerSelfService: true } : {},
+        // D-300.10 as amended — set by the storefront caller only; the claim
+        // is this module's grant (189 D-296.14).
+        options.buyerSelfService === true ? { buyerSelfService: this.#standaloneGrant() } : {},
       ),
       caller,
     );
@@ -346,6 +361,18 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       });
     }
     return this.#record(account);
+  }
+
+  /** The grant a buyer's own standalone registration carries (189 D-296.14); refused when none was handed over. */
+  #standaloneGrant(): BuyerSelfServiceGrant {
+    const grant = this.deps.buyerSelfServiceGrants?.registerStandalone;
+    if (grant === undefined) {
+      throw new Error(
+        "customer_accounts: createStandalone was asked for a buyer's own registration, and this port holds no grant for " +
+          'customer_account.register_standalone. Pass the grant registerModule received from ctx.buyerSelfServiceGrant.',
+      );
+    }
+    return grant;
   }
 
   #run<T>(command: Command<T>, caller: CallerOptions): Promise<T> {

@@ -28,6 +28,7 @@ import type { CommandHookEntry } from '../commands/hooks/types.js';
 import type { RecordMergeRegistry } from './merge/registry.js';
 import type { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
 import type { ErasureGrant, ErasureGrantRegistry } from '../commands/erasure-grant.js';
+import type { BuyerSelfServiceGrant, BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 import type { AnyPolicyPointRef, PolicyPointRef } from '@endora-commerce/contracts';
 import type { PolicyRegistry } from './policies/registry.js';
 import type { PolicyEvaluator, PolicyParticipantEntry, PolicyPointOptions } from './policies/types.js';
@@ -921,6 +922,27 @@ export interface ModuleContext {
   erasureGrant(action: string): ErasureGrant;
 
   /**
+   * The buyer-self-service grant of one of this module's own
+   * `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.14,
+   * FR-065): the frozen token the kernel mints per action a manifest lists.
+   * Close over it in the factory of the buyer's own storefront Command and set
+   * it as `Command.buyerSelfService`; the Command Bus honours the claim only
+   * with this grant, and refuses anything else — a bare `true` included —
+   * `COMMAND_BUYER_SELF_SERVICE_UNBOUND`.
+   *
+   * The grant is delivered here and never through the container. The actions
+   * are the manifests', known before any module registers, so the ask is judged
+   * at the call: an action no manifest lists, or that another module's manifest
+   * lists, refuses the composition (`BuyerSelfServiceGrantCompositionError`).
+   *
+   * ```ts
+   * const registration = ctx.buyerSelfServiceGrant('organization.register');
+   * // … makeRegisterOrganizationCommand({ events, buyerSelfService: registration }, input)
+   * ```
+   */
+  buyerSelfServiceGrant(action: string): BuyerSelfServiceGrant;
+
+  /**
    * Server validators of this module's own field formats
    * (`specs/193-admin-form-extensions/` FR-033, `contracts/input-controls.md`
    * §1): the format a control in the manifest's `inputControls` declares, as
@@ -1079,6 +1101,13 @@ export interface ModuleContextOptions {
    * hand, where `erasureGrant` then refuses.
    */
   readonly erasureGrantRegistry?: ErasureGrantRegistry;
+  /**
+   * The composition's buyer-self-service grant registry
+   * (`specs/189-command-middleware/` D-296.14). `composeModules` always passes
+   * one, sealed before the first module registers; absent in a context built
+   * by hand, where `buyerSelfServiceGrant` then refuses.
+   */
+  readonly buyerSelfServiceGrantRegistry?: BuyerSelfServiceGrantRegistry;
   /**
    * The composition's policy registry (`specs/188-policy-points/`). Absent in a
    * root that composes no policy points; `policyPoint` and
@@ -1586,6 +1615,17 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
       }
       // The module id is stamped here, never taken from the caller.
       return options.erasureGrantRegistry.grant(module.id, action);
+    },
+
+    buyerSelfServiceGrant(action) {
+      if (!options.buyerSelfServiceGrantRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' asked for the buyer-self-service grant of '${action}', but this composition ` +
+            'root mounts no buyer-self-service grant registry.',
+        );
+      }
+      // The module id is stamped here, never taken from the caller.
+      return options.buyerSelfServiceGrantRegistry.grant(module.id, action);
     },
 
     fieldFormats(entries) {

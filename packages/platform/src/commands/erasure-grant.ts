@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '../http/error-envelope.js';
+import { KernelGrantRegistry, byCodePoint, kernelGrantOwners, mintKernelGrant } from './kernel-grant.js';
 
 /**
  * Erasure grants (`specs/189-command-middleware/` D-296.12, FR-064, issue
@@ -95,21 +96,16 @@ export function erasureUnbound(action: string, reason: 'missing' | 'forged'): Ht
 
 const key = (moduleId: string, action: string): string => `${moduleId}\0${action}`;
 
-function mint(moduleId: string, action: string): ErasureGrant {
-  return Object.freeze({ action, moduleId }) as ErasureGrant;
-}
-
-export class ErasureGrantRegistry {
-  #sealed = false;
+/**
+ * The erasure grants of one composition. The binding is the shared kernel-grant
+ * binding (`kernel-grant.ts`, D-296.14); what is erasure-specific is the
+ * two-phase judging: erasures are declared by `ctx.fieldSets`, which a module
+ * may call after it asked for its grant, so a grant asked for during
+ * registration is minted at the call and judged at the seal.
+ */
+export class ErasureGrantRegistry extends KernelGrantRegistry<ErasureGrant> {
   /** Grants asked for during registration, per module and action; validated at the seal. */
   readonly #requested = new Map<string, ErasureGrant>();
-  /** After the seal: the one grant per declared erasure action. */
-  #grants: ReadonlyMap<string, ErasureGrant> = new Map();
-  #actions: ReadonlySet<string> = new Set();
-
-  get isSealed(): boolean {
-    return this.#sealed;
-  }
 
   /**
    * The grant of `action` for `moduleId` — what `ctx.erasureGrant` answers.
@@ -118,15 +114,15 @@ export class ErasureGrantRegistry {
    * action refuses here.
    */
   grant(moduleId: string, action: string): ErasureGrant {
-    if (this.#sealed) {
-      const grant = this.#grants.get(action);
+    if (this.isSealed) {
+      const grant = this.minted(action);
       if (grant === undefined) throw new ErasureGrantCompositionError(moduleId, action, 'undeclared', null);
       if (grant.moduleId !== moduleId) throw new ErasureGrantCompositionError(moduleId, action, 'foreign', grant.moduleId);
       return grant;
     }
     const existing = this.#requested.get(key(moduleId, action));
     if (existing !== undefined) return existing;
-    const grant = mint(moduleId, action);
+    const grant = mintKernelGrant<ErasureGrant>(moduleId, action);
     this.#requested.set(key(moduleId, action), grant);
     return grant;
   }
@@ -137,39 +133,27 @@ export class ErasureGrantRegistry {
    * and before the command-middleware seal. A second call throws.
    */
   seal(declarations: readonly ErasureDeclaration[]): void {
-    if (this.#sealed) throw new Error('[erasure-grant] the registry is already sealed.');
-    const owners = new Map<string, string>();
-    for (const { action, moduleId } of declarations) {
-      const owner = owners.get(action);
-      if (owner !== undefined && owner !== moduleId) {
-        throw new ErasureGrantCompositionError(moduleId, action, 'declared-twice', owner);
-      }
-      owners.set(action, moduleId);
-    }
+    if (this.isSealed) throw new Error('[erasure-grant] the registry is already sealed.');
+    const owners = kernelGrantOwners(
+      declarations,
+      (action, [owner, moduleId]) => new ErasureGrantCompositionError(moduleId!, action, 'declared-twice', owner!),
+    );
     for (const grant of [...this.#requested.values()].sort((a, b) => byCodePoint(key(a.moduleId, a.action), key(b.moduleId, b.action)))) {
       const owner = owners.get(grant.action);
       if (owner === undefined) throw new ErasureGrantCompositionError(grant.moduleId, grant.action, 'undeclared', null);
       if (owner !== grant.moduleId) throw new ErasureGrantCompositionError(grant.moduleId, grant.action, 'foreign', owner);
     }
-    const actions = [...owners.keys()].sort(byCodePoint);
     const grants = new Map<string, ErasureGrant>();
-    for (const action of actions) {
+    for (const action of [...owners.keys()].sort(byCodePoint)) {
       const owner = owners.get(action)!;
-      grants.set(action, this.#requested.get(key(owner, action)) ?? mint(owner, action));
+      grants.set(action, this.#requested.get(key(owner, action)) ?? mintKernelGrant<ErasureGrant>(owner, action));
     }
-    this.#grants = grants;
-    this.#actions = new Set(actions);
-    this.#sealed = true;
-  }
-
-  /** The declared erasure actions, in code-point order; empty before the seal. */
-  actions(): ReadonlySet<string> {
-    return this.#actions;
+    this.install(grants);
   }
 
   /** Whether `action` is a declared erasure of this composition. */
   isErasure(action: string): boolean {
-    return this.#grants.has(action);
+    return this.isDeclared(action);
   }
 
   /**
@@ -178,13 +162,6 @@ export class ErasureGrantRegistry {
    * declared it. False before the seal and for a Command without a grant.
    */
   isBound(command: { readonly action: string; readonly erasure?: ErasureGrant | undefined }): boolean {
-    const grant = command.erasure;
-    if (grant === undefined) return false;
-    const minted = this.#grants.get(command.action);
-    return minted !== undefined && minted === grant && grant.action === command.action;
+    return this.binds(command.action, command.erasure);
   }
-}
-
-function byCodePoint(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }

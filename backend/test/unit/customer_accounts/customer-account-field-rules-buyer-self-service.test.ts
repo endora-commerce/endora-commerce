@@ -7,7 +7,7 @@ import {
   type FieldOverride,
 } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
-import { CommandHookRegistry, FormRegistry } from '@endora-commerce/platform/composition';
+import { BuyerSelfServiceGrantRegistry, CommandHookRegistry, FormRegistry } from '@endora-commerce/platform/composition';
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -148,9 +148,17 @@ function harness(
   });
   hooks.useFieldRuleCheck(forms);
   const orm = { em: { fork: () => em } } as unknown as MikroORM;
-  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks });
+  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks, buyerSelfServiceGrants: GRANTS });
   return { bus, committed, em };
 }
+
+/**
+ * `specs/189-command-middleware/` D-296.14 — the grants this module's
+ * `registerModule` receives, minted by the registry the harness' bus binds against.
+ */
+const GRANTS = new BuyerSelfServiceGrantRegistry();
+GRANTS.seal((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
+const grantOf = (action: string) => GRANTS.grant('customer_accounts', action);
 
 /** `organizations`' provisioning seam, answering an organisation and writing nothing here. */
 const provisioning: Pick<PersonalOrganizationProvisionApi, 'provisionFor' | 'assertMembershipAllowedWithin'> = {
@@ -165,7 +173,7 @@ async function create(email: string, buyerSelfService?: true): Promise<Command<C
   const prepared = await prepareCustomerAccountCreate(
     { email, password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace', ...(buyerSelfService ? { buyerSelfService } : {}) },
     // Issue #2146 — the personal-membership rule allows the create.
-    { toRecord, hash: async () => 'hashed', personalMembership: () => provisioning },
+    { toRecord, hash: async () => 'hashed', personalMembership: () => provisioning, buyerSelfService: grantOf('customer_account.create') },
   );
   return prepared.command({ organizationId: ORG_ID, organizationRoleId: ROLE_ID });
 }
@@ -174,12 +182,12 @@ const standalone = (email: string, options: { buyerSelfService?: true } = {}) =>
   makeRegisterStandaloneCommand(
     { personalOrganizations: provisioning },
     { email, firstName: 'Ada', lastName: 'Lovelace', passwordHash: 'hashed' },
-    options,
+    options.buyerSelfService ? { buyerSelfService: grantOf('customer_account.register_standalone') } : {},
   );
 
 const social = (email: string) =>
   makeRegisterSocialCommand(
-    { personalOrganizations: provisioning },
+    { personalOrganizations: provisioning, buyerSelfService: grantOf('customer_account.register_social') },
     { customerAccountId: randomUUID(), email, passwordHash: 'hashed', salesChannelId: CHANNEL, preferredLanguage: null },
   );
 
