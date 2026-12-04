@@ -108,6 +108,8 @@ function shellOptions(props: ContentSliderProps) {
     layout: props.layout === 'grid' ? ('grid' as const) : ('carousel' as const),
     ...(props.columns !== undefined ? { columns: props.columns } : {}),
     ...(filter ? { filter } : {}),
+    // Feature 198 (FR-010): the image slides' captions aligned across the row, per breakpoint.
+    ...(props.alignCaptions !== undefined ? { alignCaptions: props.alignCaptions } : {}),
   };
 }
 
@@ -196,6 +198,8 @@ const CONTENT_SLIDER_FIELDS = {
   },
   columns: { type: 'number' as const, label: 'Columns', min: 1, max: 6, metadata: PB_RESPONSIVE_METADATA },
   ...CAROUSEL_TRACK_FIELDS,
+  // Feature 198 (FR-010): a row property, so the Carousel's, not each slide's; off unset.
+  alignCaptions: createToggleField({ label: 'Align captions', metadata: PB_RESPONSIVE_METADATA }) as never,
   // R19B (T253): the shared placements and "inside each split slide".
   controlsPlacement: { ...CAROUSEL_TRACK_FIELDS.controlsPlacement, options: CONTENT_SLIDER_PLACEMENT_OPTIONS },
   // T131: an optional filter bar over the items' tags.

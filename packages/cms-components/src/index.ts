@@ -476,12 +476,14 @@ export const defaultPageBuilderConfig: Config = {
     'catalog.ProductGrid': definePageBuilderComponent({
       ...(ProductGrid as unknown as ComponentConfig),
       contexts: ['cms'],
-      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'gap', 'view', 'margin', 'padding', 'border', 'equalItemHeight', 'gapPx', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight'],
+      // Feature 198: the product card's look per breakpoint.
+      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'columns', 'gap', 'view', 'margin', 'padding', 'border', 'equalItemHeight', 'gapPx', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleLineHeight', 'imageRatio', 'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx'],
     }),
     'catalog.ProductSlider': definePageBuilderComponent({
       ...(ProductSlider as unknown as ComponentConfig),
       contexts: ['cms'],
-      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'slidesPerView', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign', 'margin', 'padding', 'border', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight'],
+      // Feature 198: the product card's look per breakpoint.
+      responsiveFields: ['headingSize', 'headingSizePx', 'headingMaxWidth', 'headingMaxWidthPx', 'slidesPerView', 'gap', 'gapPx', 'controlsPlacement', 'controlsAlign', 'margin', 'padding', 'border', 'headingWeight', 'leadSize', 'leadSizePx', 'headingLineHeight', 'cardTitleSize', 'cardTitleSizePx', 'cardTitleLineHeight', 'imageRatio', 'cardPadding', 'cardPaddingPx', 'cardTextPadding', 'cardTextPaddingPx'],
     }),
     'catalog.CategoryList': definePageBuilderComponent({
       ...(CategoryList as unknown as ComponentConfig),
@@ -537,6 +539,8 @@ export const defaultPageBuilderConfig: Config = {
         'headingWeight',
         // R22I.
         'headingLineHeight',
+        // Feature 198: the captions aligned per breakpoint.
+        'alignCaptions',
       ],
     }),
     'cms.Slide': definePageBuilderComponent({
