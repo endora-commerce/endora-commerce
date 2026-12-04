@@ -41,6 +41,7 @@
   "platform.formExtensions.required.no": "No",
   "platform.formExtensions.none": "None",
   "platform.formExtensions.switchedOff": "Switched off",
+  "platform.formExtensions.presenceUnknown": "Module presence could not be read, so switched-off marks on slot fields may be missing or out of date.",
   "platform.formExtensions.granted.label": "Granted by the deployment",
   "platform.formExtensions.granted.help": "This package may change the form because the deployment grants it in divergence.ts (formOverrideGrants). The platform refuses to start with a package override that has no grant.",
   "platform.formExtensions.origin.core": "Core",

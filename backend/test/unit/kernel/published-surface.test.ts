@@ -588,6 +588,13 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
    * action.
    */
   'buyer-self-service-grant.js': ['BuyerSelfServiceGrant', 'BuyerSelfServiceGrantCompositionError'],
+  /**
+   * `specs/189-command-middleware/` D-296.15 (issue #2207) — the composition
+   * refusal of a `buyerSelfServiceCalls` entry or ask a module may not make, or
+   * of an owner's check of an action it does not own. The grant type is
+   * `@endora-commerce/contracts`' and is not re-exported here.
+   */
+  'buyer-self-service-call-grant.js': ['BuyerSelfServiceCallGrantCompositionError'],
 };
 
 /** `src/http/index.ts` — the `./http` subpath, as MR !880 built it. */
@@ -912,7 +919,15 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // sealed against. Beside `requiredModulesFrom` for its reason; the test kit's
   // `composeTestServer` and its `command-hooks` helper are the consumers.
   'commands/hooks/registry.ts': ['CommandHookRegistry'],
-  'kernel/lifecycle/command-hook-inputs.ts': ['buyerSelfServiceActionsFrom', 'commandMiddlewareFrom', 'hookableActionsFrom', 'moduleDependencyClosureFrom'],
+  // `specs/189-command-middleware/` D-296.15 — `buyerSelfServiceCallsFrom`, the
+  // callers' calls; `composeTestServer` and the backend helpers are its consumers.
+  'kernel/lifecycle/command-hook-inputs.ts': [
+    'buyerSelfServiceActionsFrom',
+    'buyerSelfServiceCallsFrom',
+    'commandMiddlewareFrom',
+    'hookableActionsFrom',
+    'moduleDependencyClosureFrom',
+  ],
   // `specs/189-command-middleware/` P1 — the command-middleware registry, beside
   // the hook registry for its reason; the test kit's `composeTestServer` and
   // its `command-middleware` helpers are the consumers.
@@ -927,6 +942,11 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // `composeTestServer`, `composeModuleForTest` and `sealedBuyerSelfServiceGrants`
   // are the consumers.
   'commands/buyer-self-service-grant.ts': ['BuyerSelfServiceGrantRegistry'],
+  // `specs/189-command-middleware/` D-296.15 — the buyer-self-service call grant
+  // registry, beside the owner grants' for its reason. No root builds one
+  // (`composeModules` seals its own); the test kit's `composeModuleForTest` and
+  // `sealedBuyerSelfServiceCallGrants`, and the backend helpers, are the consumers.
+  'commands/buyer-self-service-call-grant.ts': ['BuyerSelfServiceCallGrantRegistry'],
   // `specs/187-side-table-extensions/` B1 — the side-table loader registry and
   // the reads service a root registers over it, beside the middleware registry
   // for its reason; the test kit's `composeTestServer` is the consumer.

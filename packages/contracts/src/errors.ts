@@ -268,7 +268,8 @@ export const ERROR_CODES = {
   // tax ID is on more than one organization (409, `details.code = 'shared_tax_ids'`).
   ORGANIZATION_TAX_ID_SCOPE_DUPLICATES: 'ORGANIZATION_TAX_ID_SCOPE_DUPLICATES',
   // `specs/177-tax-id-scope/` — a personal → company conversion refused (409,
-  // `details.code` = `not_personal` | `deleted` | `owner_not_administrator`).
+  // `details.code` = `not_personal` | `deleted` | `owner_not_administrator` |
+  // `no_active_administrator`, issue #1966).
   ORGANIZATION_CONVERSION_REFUSED: 'ORGANIZATION_CONVERSION_REFUSED',
   // Issue #1040 — an operator's tax-ID correction refused (409, `details.code` =
   // `not_company` | `deleted`).
@@ -968,9 +969,10 @@ export const ERROR_CODES = {
   RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED: 'RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED',
   RECORD_MERGE_RESIDUE: 'RECORD_MERGE_RESIDUE',
   // Command middleware (`specs/189-command-middleware/` FR-060, FR-064,
-  // FR-065) — the Command Bus's answers when an admission rule cannot decide,
-  // a middleware runs a Command, or an erasure or a buyer-self-service claim
-  // runs unbound. A contributor's own refusal codes are its module's.
+  // FR-065, FR-067) — the Command Bus's answers when an admission rule cannot
+  // decide, a middleware runs a Command, or an erasure or a buyer-self-service
+  // claim runs unbound, and an owner port's answer to a buyer-self-service
+  // call it cannot bind. A contributor's own refusal codes are its module's.
   /** An `admit` middleware did not settle within its budget; nothing was written (503). */
   COMMAND_ADMISSION_TIMEOUT: 'COMMAND_ADMISSION_TIMEOUT',
   /** An `admit` middleware threw something other than a refusal; nothing was written (503). */
@@ -988,6 +990,14 @@ export const ERROR_CODES = {
    * module's grant (D-296.14, 500).
    */
   COMMAND_BUYER_SELF_SERVICE_UNBOUND: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND',
+  /**
+   * An owner's port was asked for a buyer's own write with a
+   * `buyerSelfService` option that is not the caller grant the composition
+   * minted for the port's action — a bare `true`, a copy, the owner's own
+   * grant, another action's or another composition's (D-296.15, 500). Raised
+   * by the port's check before the Command is built: nothing is written.
+   */
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: 'COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND',
 
   // Side-table extensions (`specs/187-side-table-extensions/` FR-054) — a host
   // read port's answer to an `include` no composed module claims.
@@ -1124,10 +1134,12 @@ export const ERROR_CODES = {
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',
   /**
-   * `specs/193-admin-form-extensions/` D-300.56 — a new customer definition may
-   * not be keyed `extensions`: the customer page sends its declared form's slot
-   * values under that key beside the flat custom-field bag. `details.key`,
-   * `details.entityType`. Raised at definition create only.
+   * `specs/193-admin-form-extensions/` D-300.56 — a new customer or order
+   * definition may not be keyed `extensions`: the customer page sends its
+   * declared form's slot values under that key beside the flat custom-field
+   * bag, and the order custom-field body, the other flat bag, keeps it for the
+   * same use (T137 (a)). `details.key`, `details.entityType`. Raised at
+   * definition create only.
    */
   CUSTOM_FIELD_KEY_RESERVED: 'CUSTOM_FIELD_KEY_RESERVED',
   /**

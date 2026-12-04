@@ -524,7 +524,7 @@ nazwisko, a bez nich — część adresu e-mail przed `@`.
 
 **Wdrożenie, które zaostrza `name`, musi dopuszczać tak wyprowadzone nazwy.** Rejestracja w
 storefroncie i logowanie federacyjne to działania kupującego we własnym imieniu i pomijają kontrolę.
-Wywołanie systemowe `customerAccountCommandPort.createStandalone` bez `buyerSelfService: true`,
+Wywołanie systemowe `customerAccountCommandPort.createStandalone` bez uprawnienia `buyerSelfService`,
 opublikowany port naprawczy `ensureForCustomerAccount` oraz wykonane przez operatora odłączenie do
 organizacji osobistej podlegają regułom: wyprowadzona nazwa łamiąca regułę odrzuca je kodem
 `422 FIELD_RULE_VIOLATION` dla `name`. Stałe wartości zapisywane przy tworzeniu nigdy nie są
@@ -892,7 +892,11 @@ jego rodziną oraz polami slotów. Wyłączone moduły
 pozostają na liście, oznaczone jako wyłączone, więc widać, co moduł zmieni, zanim się go włączy.
 Ekran niczego nie zmienia: układ operatora pozostaje na ekranie [Układ formularzy](#operator-layer),
 a nadpisanie pola, którego nie pokazuje żaden formularz, nie jest tu wymienione —
-[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie.
+[raport rozbieżności](#divergence) wymienia każde nadpisanie zadeklarowane przez wdrożenie. Pole
+slotu, którego moduł chroni swoje wartości uprawnieniem `readPermission`, jest tu wymienione tylko
+jako metadane — klucz, etykieta, typ i punkt zaczepienia, nigdy wartość — każdemu posiadaczowi
+`platform.modules.read`, podczas gdy sam formularz pomija je dla administratora bez tego uprawnienia
+([Uprawnienia](#permissions)).
 
 Ekran czyta `GET /api/v1/admin/form-extensions` (`platform.modules.read`, kształt odpowiedzi
 `FormExtensionsResponseSchema` w `packages/contracts/src/admin-forms.ts`), rejestrowane przez moduł

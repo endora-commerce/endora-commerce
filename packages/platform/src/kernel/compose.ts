@@ -9,6 +9,7 @@ import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry
 import type { FormRegistry } from './forms/registry.js';
 import { ErasureGrantRegistry, type ErasureDeclaration } from '../commands/erasure-grant.js';
 import { BuyerSelfServiceGrantCompositionError, BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
+import { BuyerSelfServiceCallGrantCompositionError, BuyerSelfServiceCallGrantRegistry } from '../commands/buyer-self-service-call-grant.js';
 import type { FormDeclarationsInput } from './forms/seal.js';
 import type { PolicyCompositionInput, PolicyRegistry } from './policies/registry.js';
 import { moduleOriginOf } from '../lifecycle/services/module-origin.js';
@@ -137,7 +138,8 @@ function alreadyNamesTheModule(error: unknown): boolean {
     error instanceof ForeignDecorationError ||
     error instanceof GuardSeamDecorationError ||
     error instanceof PackageDecorationNotOfferedError ||
-    error instanceof BuyerSelfServiceGrantCompositionError
+    error instanceof BuyerSelfServiceGrantCompositionError ||
+    error instanceof BuyerSelfServiceCallGrantCompositionError
   );
 }
 
@@ -308,6 +310,16 @@ export interface ComposeModulesOptions {
    * one of its own, so a module still composes and no bus binds its grants.
    */
   readonly buyerSelfServiceGrantRegistry?: BuyerSelfServiceGrantRegistry | undefined;
+  /**
+   * The buyer-self-service call grant registry (`specs/189-command-middleware/`
+   * D-296.15). This call seals it in the same step as the owner grants, from
+   * `commandHooks.buyerSelfServiceCalls` judged against
+   * `commandHooks.buyerSelfServiceActions`, so every caller's
+   * `ctx.buyerSelfServiceCallGrant` and every owner's
+   * `ctx.buyerSelfServiceCallCheck` is judged at the call. No bus reads it, so
+   * a root need not pass one; absent, the call seals one of its own.
+   */
+  readonly buyerSelfServiceCallGrantRegistry?: BuyerSelfServiceCallGrantRegistry | undefined;
   /**
    * The policy registry (`specs/188-policy-points/` WP-A). Every module's
    * `ctx.policyPoint` and `ctx.policyParticipants` register into it, and this
@@ -524,6 +536,14 @@ export function composeModules(
   // seal refuses it.
   const buyerSelfServiceGrantRegistry = options.buyerSelfServiceGrantRegistry ?? new BuyerSelfServiceGrantRegistry();
   buyerSelfServiceGrantRegistry.seal(options.commandHooks?.buyerSelfServiceActions ?? []);
+  // 189 D-296.15 — the callers' grants, in the same step: a call no owner
+  // declares, a call on the caller's own action and a call whose owner is not
+  // one of the caller's edges refuse here, before the first module registers.
+  const buyerSelfServiceCallGrantRegistry = options.buyerSelfServiceCallGrantRegistry ?? new BuyerSelfServiceCallGrantRegistry();
+  buyerSelfServiceCallGrantRegistry.seal({
+    calls: options.commandHooks?.buyerSelfServiceCalls ?? [],
+    owners: options.commandHooks?.buyerSelfServiceActions ?? [],
+  });
 
   // Read by every context this call creates, so the phase guard covers the
   // whole pass rather than one module at a time: module A resolving something
@@ -560,6 +580,7 @@ export function composeModules(
         ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
         erasureGrantRegistry,
         buyerSelfServiceGrantRegistry,
+        buyerSelfServiceCallGrantRegistry,
         ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),
       });
 
@@ -850,6 +871,7 @@ export function composeModules(
         // Sealed by now: a grant asked for here is judged at the call.
         erasureGrantRegistry,
         buyerSelfServiceGrantRegistry,
+        buyerSelfServiceCallGrantRegistry,
         ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),
       });
     },

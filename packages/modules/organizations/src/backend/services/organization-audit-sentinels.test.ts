@@ -550,6 +550,8 @@ describe('organization_invitation.create|revoke and organization.invite_accept â
     } as unknown as EntityManager;
     const service = new InvitationService({
       emFactory: () => em,
+      // 189 D-296.15 â€” the caller grant; the stand-in port below never checks it.
+      buyerSelfService: {} as never,
       accounts: {
         read: { findByEmail: async () => null },
         write: { create: async () => sentinelMember() },

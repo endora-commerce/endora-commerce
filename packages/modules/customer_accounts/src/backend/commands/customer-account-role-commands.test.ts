@@ -10,7 +10,7 @@ import type {
   CustomerAccountRoleCommandDeps,
   CustomerAccountRoleRow,
   CustomerAccountRoleStore,
-  OrganizationRoleLookup,
+  OrganizationFacts,
 } from './customer-account-role-rules.js';
 import { makeChangeCustomerAccountRoleCommand } from './customer-account-change-role.command.js';
 import { makeRemoveMemberCommand } from './customer-account-remove-member.command.js';
@@ -22,7 +22,7 @@ import { makePromoteOrganizationAdminCommand } from './customer-account-promote-
  * §2–§3; research R-22, R-29, R-32; FR-005, FR-065).
  *
  * Each Command is run directly — `command.run(ctx)` — against an in-memory
- * account store and role lookup, so the audit state, the `skipAudit` decision,
+ * account store and role lookup bound to the Command's `em` (issue #1966), so the audit state, the `skipAudit` decision,
  * the lock and the event are read off the outcome exactly as the bus would
  * receive them. The bus itself (one entry, co-transactional, event on commit)
  * is the platform's; the lock's effect against a real database is
@@ -39,8 +39,12 @@ interface Role {
   name: string | null;
 }
 
-class MemoryRoles implements OrganizationRoleLookup {
+class MemoryRoles implements OrganizationFacts {
   readonly roles: Role[] = [];
+  /** Each `EntityManager` the facts were bound to, in order (issue #1966). */
+  readonly boundTo: unknown[] = [];
+  /** How many times the locked personal read was asked. */
+  personalReads = 0;
 
   constructor() {
     for (const organizationId of [ORG, OTHER_ORG]) {
@@ -66,6 +70,19 @@ class MemoryRoles implements OrganizationRoleLookup {
 
   async predefinedRoleId(organizationId: string, kind: 'administrator' | 'member') {
     return this.of(organizationId, kind).id;
+  }
+
+  async isPersonalLocked() {
+    this.personalReads += 1;
+    return false;
+  }
+
+  async organization() {
+    return null;
+  }
+
+  async isOwnPersonalOrganization() {
+    return false;
   }
 }
 
@@ -111,13 +128,21 @@ class MemoryAccounts implements CustomerAccountRoleStore {
 function fixture() {
   const roles = new MemoryRoles();
   const accounts = new MemoryAccounts();
-  const deps: CustomerAccountRoleCommandDeps = { roles, store: () => accounts };
+  const deps: CustomerAccountRoleCommandDeps = {
+    organizationFacts: (em) => {
+      roles.boundTo.push(em);
+      return roles;
+    },
+    store: () => accounts,
+  };
   const admin = roles.of(ORG, 'administrator');
   const member = roles.of(ORG, 'member');
   return { roles, accounts, deps, admin, member };
 }
 
-const ctx = { em: {} as EntityManager, actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'customer' } } as CommandContext;
+/** The bus's transactional `em`; the facts must be bound to this one. */
+const BUS_EM = { name: 'the Command’s transactional em' } as unknown as EntityManager;
+const ctx = { em: BUS_EM, actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'customer' } } as CommandContext;
 
 async function run<T>(command: Command<T>): Promise<CommandOutcome<T>> {
   return command.run(ctx);
@@ -301,6 +326,24 @@ describe('customer_account.promote_organization_admin', () => {
     const outcome = await run(command);
     expect(outcome.skipAudit).toBe(true);
     expect(command.event?.(outcome.result)).toBeUndefined();
+  });
+});
+
+describe('the member Commands read the Organization on their own transaction (#1966)', () => {
+  it('binds the role reads of each Command to the em the bus handed it, and never asks the personal flag', async () => {
+    const { roles, accounts, deps, admin, member } = fixture();
+    accounts.seed(ORG, admin.id);
+    const demoted = accounts.seed(ORG, admin.id);
+    const removed = accounts.seed(ORG, member.id);
+    const promoted = accounts.seed(ORG, member.id);
+
+    await run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: demoted.id, roleId: member.id }));
+    await run(makeRemoveMemberCommand(deps, { organizationId: ORG, customerAccountId: removed.id }));
+    await run(makePromoteOrganizationAdminCommand(deps, { organizationId: ORG, customerAccountId: promoted.id }));
+
+    expect(roles.boundTo).toEqual([BUS_EM, BUS_EM, BUS_EM]);
+    // The last-administrator guard of a member Command has no personal exemption.
+    expect(roles.personalReads).toBe(0);
   });
 });
 

@@ -21,7 +21,11 @@ import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { sealedBuyerSelfServiceGrants, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import {
+  sealedBuyerSelfServiceCallGrants,
+  sealedBuyerSelfServiceGrants,
+  sealedCommandHookRegistry,
+} from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
@@ -132,20 +136,41 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     ? composition
     : sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
   const commandBus = new CommandBus({ em } as never, audit as never, events, { hooks, buyerSelfServiceGrants: composition.registry });
+  // `specs/189-command-middleware/` D-296.15 — the port checks its caller's
+  // grant against the composition's call grants; `customers` holds the
+  // registration's, as its manifest lists it.
+  const calls = sealedBuyerSelfServiceCallGrants({
+    owners: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
+    calls: [{ moduleId: 'customers', action: 'customer_account.register_standalone' }],
+  });
   const provisioned: Array<{ em: unknown; customerAccountId: string; ran: boolean }> = [];
+  const facts = { boundTo: [] as unknown[], personalReads: 0 };
   const port = new CustomerAccountCommandService({
     commandBus,
     buyerSelfServiceGrants: {
       create: owned.grantOf('customer_account.create'),
       registerStandalone: owned.grantOf('customer_account.register_standalone'),
     },
+    buyerSelfServiceCallChecks: {
+      create: calls.checkOf('customer_account.create'),
+      registerStandalone: calls.checkOf('customer_account.register_standalone'),
+    },
     emFactory: () => em as never,
     twoFactorEnrolments: async () => new Set<string>(),
-    roles: {
-      findRole: async () => null,
-      predefinedRoleId: async (_org, kind) => (kind === 'administrator' ? ADMINISTRATOR : MEMBER),
+    // Issue #1966 — `organizations`' facts, bound to the em each Command runs on.
+    organizationFacts: (bound) => {
+      facts.boundTo.push(bound);
+      return {
+        organization: async () => null,
+        isPersonalLocked: async () => {
+          facts.personalReads += 1;
+          return options.personal === true;
+        },
+        isOwnPersonalOrganization: async () => false,
+        findRole: async () => null,
+        predefinedRoleId: async (_org, kind) => (kind === 'administrator' ? ADMINISTRATOR : MEMBER),
+      };
     },
-    isPersonal: async () => options.personal === true,
     personalOrganizations: {
       // Issue #2146 — `create` is not run here; the personal-membership rule allows.
       assertMembershipAllowedWithin: async () => undefined,
@@ -171,7 +196,9 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     afterCommit: (fn) => events.afterScope(fn),
     hash: async (password) => `hashed:${password}`,
   });
-  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus };
+  /** What `customers`' `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')` answers. */
+  const registration = calls.grantOf('customers', 'customer_account.register_standalone');
+  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, facts, registration };
 }
 
 function seed(em: FakeEm, overrides: Partial<CustomerAccount> = {}): CustomerAccount {
@@ -266,6 +293,27 @@ describe('customer_account.blocked / .unblocked', () => {
     expect(account.blockedAt).toBeNull();
     expect(h.entries).toEqual([]);
     expect(h.ended).toEqual([]);
+  });
+
+  /**
+   * Issue #1966 — the depletion guard reads `organizations`' facts on the
+   * Command's own transaction (the bus hands the fake em through
+   * `transactional`), and asks the locked personal flag of an administrator
+   * only: a member's block reads nothing of the Organization's row.
+   */
+  it.each([
+    ['block', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['soft delete', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('a %s reads the facts on the bus’s em, and the locked personal flag for an administrator only', async (_name, write) => {
+    const h = harness({ personal: true });
+    const member = seed(h.em);
+    const admin = seed(h.em, { organizationRoleId: ADMINISTRATOR });
+
+    await asAdmin(() => write(h, member.id));
+    expect(h.facts.personalReads).toBe(0);
+    await asAdmin(() => write(h, admin.id));
+    expect(h.facts.personalReads).toBe(1);
+    expect(h.facts.boundTo).toEqual([h.em, h.em]);
   });
 
   it('blocks an administrator another active administrator stands beside, and a personal Organization’s sole one', async () => {
@@ -433,17 +481,22 @@ describe('customer_account.register_standalone', () => {
     expect(JSON.stringify(h.entries)).not.toContain('ada@example.test');
   });
 
-  it('puts a caller’s buyerSelfService on the Command, which the manifest lists (D-300.10 as amended)', async () => {
+  it('puts a caller’s buyerSelfService on the Command, which the manifest lists (D-300.10 as amended, 189 D-296.15)', async () => {
     expect(manifest.buyerSelfServiceActions).toContain('customer_account.register_standalone');
     const h = harness();
     const record = await asWorker(() =>
-      h.port.createStandalone({ email: 'buyer@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: true }),
+      h.port.createStandalone({ email: 'buyer@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: h.registration }),
     );
     expect(record.organizationId).toBe(ORG);
-    // Refused outright where no manifest lists the action: the flag did reach the Command.
+    // Refused outright where no manifest lists the action: the claim did reach the Command.
     const undeclared = harness({ buyerSelfServiceActions: [] });
     await expect(
-      asWorker(() => undeclared.port.createStandalone({ email: 'buyer2@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: true })),
+      asWorker(() =>
+        undeclared.port.createStandalone(
+          { email: 'buyer2@example.test', password: 'pw', firstName: 'B', lastName: 'Y' },
+          { buyerSelfService: undeclared.registration },
+        ),
+      ),
     ).rejects.toMatchObject({ name: 'UndeclaredBuyerSelfServiceActionError' });
     // Without the option the Command carries no flag, so a system caller is bound.
     const bare = harness({ buyerSelfServiceActions: [] });

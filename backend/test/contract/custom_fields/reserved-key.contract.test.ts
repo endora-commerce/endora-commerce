@@ -8,10 +8,11 @@ import {
 
 /**
  * `specs/193-admin-form-extensions/` D-300.56 as re-ruled (research R-29.4,
- * T126) — the generic definition route refuses a **new customer** definition
- * keyed `extensions` with `422 CUSTOM_FIELD_KEY_RESERVED`, storing nothing: the
- * customer page sends its slot values under that key beside the flat
- * custom-field bag. Another entity is not this rule's.
+ * T126, T137 (a)) — the generic definition route refuses a **new customer or
+ * order** definition keyed `extensions` with `422 CUSTOM_FIELD_KEY_RESERVED`,
+ * storing nothing: the customer page sends its slot values under that key
+ * beside the flat custom-field bag, and the order custom-field body is the other
+ * flat bag (issue #2201). Another entity is not this rule's.
  */
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 
@@ -31,7 +32,7 @@ function definition(entityType: string, key: string): Record<string, unknown> {
   };
 }
 
-describe('Custom Fields — the reserved customer key extensions [contract]', () => {
+describe('Custom Fields — the reserved key extensions on customers and orders [contract]', () => {
   let h: BackendServerHandle;
 
   const create = (entityType: string, key: string) =>
@@ -49,18 +50,21 @@ describe('Custom Fields — the reserved customer key extensions [contract]', ()
     await teardownBackendServer(h);
   });
 
-  it('refuses a customer definition keyed extensions with 422 CUSTOM_FIELD_KEY_RESERVED, storing nothing', async () => {
-    const res = await create('customer', 'extensions');
-    expect(res.statusCode, res.body).toBe(422);
-    const body = res.json() as { error: { code: string; details?: Record<string, unknown> } };
-    expect(body.error.code).toBe('CUSTOM_FIELD_KEY_RESERVED');
-    expect(body.error.details).toMatchObject({ key: 'extensions', entityType: 'customer' });
-    expect(await keysOf('customer')).not.toContain('extensions');
-  });
+  it.each(['customer', 'order'])(
+    'refuses a %s definition keyed extensions with 422 CUSTOM_FIELD_KEY_RESERVED, storing nothing',
+    async (entityType) => {
+      const res = await create(entityType, 'extensions');
+      expect(res.statusCode, res.body).toBe(422);
+      const body = res.json() as { error: { code: string; details?: Record<string, unknown> } };
+      expect(body.error.code).toBe('CUSTOM_FIELD_KEY_RESERVED');
+      expect(body.error.details).toMatchObject({ key: 'extensions', entityType });
+      expect(await keysOf(entityType)).not.toContain('extensions');
+    },
+  );
 
   it('does not refuse the key on another entity', async () => {
-    const res = await create('order', 'extensions');
+    const res = await create('organization', 'extensions');
     expect(res.statusCode, res.body).toBe(201);
-    expect(await keysOf('order')).toContain('extensions');
+    expect(await keysOf('organization')).toContain('extensions');
   });
 });

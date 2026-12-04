@@ -619,6 +619,159 @@ describe('permission gate scanner — shapes that carry no code', () => {
   });
 });
 
+/**
+ * Issue #2112 — a code a module names only as a declaration the platform
+ * enforces: an `adminReads` `readPermission` on a column extension or a
+ * side-table loader (the platform omits the module's key for an admin without
+ * it), a `fieldSlotHook`'s `writePermissions` (a slot write without it is
+ * `403 FIELD_WRITE_FORBIDDEN`), and a field override's `writePermission` (the
+ * field-rule check refuses the write). Each is enforcement, so a code used only
+ * that way is enforced — not a checkbox that grants nothing.
+ */
+describe('permission gate scanner — permissions declared for the platform to enforce', () => {
+  function sites(): Array<[string | null, string, string, string, string[]]> {
+    return scanEnforcedPermissionGates([root]).sites.map((s) => [
+      s.moduleId,
+      s.surface,
+      s.resolution,
+      s.expression,
+      [...s.codes],
+    ]);
+  }
+
+  it('reads a column extension’s readPermission', () => {
+    writeModule(
+      'alpha',
+      'schema-extensions.ts',
+      [
+        `export const columns = defineColumnExtension({`,
+        `  host: 'organizations',`,
+        `  module: 'alpha',`,
+        `  adminReads: true,`,
+        `  readPermission: 'alpha:read-keys',`,
+        `  columns: { erpKey: { type: 'text', nullable: true } },`,
+        `});`,
+      ].join('\n'),
+    );
+    expect(sites()).toEqual([['alpha', 'enforcement', 'code', `'alpha:read-keys'`, ['alpha:read-keys']]]);
+  });
+
+  it('reads an adminReads loader’s readPermission through a constant imported from the manifest', () => {
+    writeModule('beta', 'manifest.ts', `export const BETA_READ = 'beta:read-keys';`);
+    writeModule(
+      'beta',
+      'backend.ts',
+      [
+        `import { BETA_READ } from './manifest.js';`,
+        `ctx.entityExtensionLoaders([`,
+        `  { host: 'organizations.Organization', schema, load, adminReads: true, readPermission: BETA_READ },`,
+        `]);`,
+      ].join('\n'),
+    );
+    expect(sites()).toEqual([['beta', 'enforcement', 'code', 'BETA_READ', ['beta:read-keys']]]);
+  });
+
+  it('reads every code in a fieldSlotHook’s writePermissions', () => {
+    writeModule(
+      'gamma',
+      'backend.ts',
+      [
+        `const GAMMA_TAX = 'gamma:change-tax-id';`,
+        `ctx.commandHooks(`,
+        `  fieldSlotHook({`,
+        `    id: 'gamma-profile',`,
+        `    on: [ACTIONS.create, ACTIONS.adminPatch],`,
+        `    schema: ProfileSliceSchema,`,
+        `    writePermissions: { customerNumber: GAMMA_TAX, region: 'gamma:change-region' },`,
+        `    write: writeProfile,`,
+        `  }),`,
+        `);`,
+      ].join('\n'),
+    );
+    expect(sites()).toEqual([
+      ['gamma', 'enforcement', 'code', 'GAMMA_TAX', ['gamma:change-tax-id']],
+      ['gamma', 'enforcement', 'code', `'gamma:change-region'`, ['gamma:change-region']],
+    ]);
+  });
+
+  it('reads a field override’s writePermission', () => {
+    writeModule(
+      'delta',
+      'manifest.ts',
+      [
+        `export const DELTA_VAT = 'delta:change-vat';`,
+        `export const manifest = defineModuleManifest({`,
+        `  id: 'delta',`,
+        `  formOverrides: [`,
+        `    { target: 'organization.name', validation: { maxLength: 80 }, reason: 'ERP' },`,
+        `    { target: 'organization.vatStatus', writePermission: DELTA_VAT, reason: 'Tax identity.' },`,
+        `  ],`,
+        `});`,
+      ].join('\n'),
+    );
+    expect(sites()).toEqual([['delta', 'enforcement', 'code', 'DELTA_VAT', ['delta:change-vat']]]);
+  });
+
+  it('counts a code used only that way as enforced', () => {
+    writeModule(
+      'epsilon',
+      'backend.ts',
+      `ctx.entityExtensionLoaders([{ host: 'organizations.Organization', schema, load, adminReads: true, readPermission: 'epsilon:read' }]);`,
+    );
+    writeModule(
+      'zeta',
+      'manifest.ts',
+      `export const manifest = defineModuleManifest({ formOverrides: [{ target: 'organization.taxId', writePermission: 'zeta:write', reason: 'r' }] });`,
+    );
+    writeModule(
+      'eta',
+      'backend.ts',
+      `fieldSlotHook({ id: 'eta', on: ACTION, schema, writePermissions: { key: 'eta:write' }, write });`,
+    );
+    expect(codes()).toEqual(['epsilon:read', 'eta:write', 'zeta:write']);
+  });
+
+  it('reports a declaration whose value it cannot resolve instead of dropping it', () => {
+    writeModule(
+      'theta',
+      'backend.ts',
+      `ctx.entityExtensionLoaders([{ host: 'organizations.Organization', schema, load, adminReads: true, readPermission: unboundElsewhere }]);`,
+    );
+    const result = scanEnforcedPermissionGates([root]);
+    expect([...result.codes]).toEqual([]);
+    expect(result.unresolved.map((s) => s.expression)).toEqual(['unboundElsewhere']);
+  });
+
+  it('does not read the same property names anywhere else', () => {
+    // A permission map keyed for the UI, a type, a forwarded value and an
+    // unrelated `target` object declare nothing the platform enforces.
+    writeModule(
+      'iota',
+      'backend.ts',
+      [
+        `interface Loader { readPermission?: string; writePermissions?: Record<string, string> }`,
+        `const OWNER = { order: { module: 'orders', readPermission: 'iota:not-a-gate' } };`,
+        `const copy = { ...entry, readPermission: entry.readPermission };`,
+        `const event = { target: 'organization.name', writePermission: 'iota:not-a-gate-either' };`,
+      ].join('\n'),
+    );
+    expect(codes()).toEqual([]);
+  });
+
+  it('does not read a slot contribution’s deprecated readPermission or writePermission in the admin layer', () => {
+    // Ignored since 0.114.0 (`check:admin-forms` warns `deprecated-slot-permission`):
+    // the server's declarations decide, so the contribution enforces nothing.
+    const dir = join(root, 'kappa');
+    mkdirSync(join(dir, 'src', 'admin'), { recursive: true });
+    writeFileSync(
+      join(dir, 'src', 'admin', 'index.ts'),
+      `export const fields = [{ target: 'organization.edit', key: 'k', readPermission: 'kappa:read', writePermission: 'kappa:write' }];`,
+      'utf8',
+    );
+    expect([...scanEnforcedPermissionGates([{ dir, moduleId: 'kappa' }]).codes]).toEqual([]);
+  });
+});
+
 describe('permission gate scanner — attribution', () => {
   it('attributes each gate to the module directory that owns the file', () => {
     writeModule('nu', 'routes.admin.ts', `const gate = requireAdmin('nu:read');`);

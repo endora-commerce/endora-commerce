@@ -67,17 +67,18 @@ function harness(entries: readonly CommandHookEntry[]) {
   });
   const bus = new CommandBus({ em } as never, audit as never, events as never, { hooks: registry });
   const deps: ChangeOrganizationCommandDeps = {
-    roles: {
+    organizationFacts: () => ({
       findRole: async (organizationId, roleId) =>
         organizationId === COMPANY && roleId === COMPANY_MEMBER ? ({ id: roleId, kind: 'member', name: 'Member' } as never) : null,
       predefinedRoleId: async () => COMPANY_MEMBER,
-    },
-    organizations: () => ({
-      findById: async (id: string) =>
+      organization: async (id: string) =>
         ({ id, isPersonal: id === PERSONAL, deletedAt: null, mergedIntoOrganizationId: null }) as unknown as OrganizationRecord,
+      isPersonalLocked: async () => {
+        throw new Error('test: the move reads the source through organization(), not the depletion guard’s read');
+      },
+      isOwnPersonalOrganization: async () => false,
     }),
     personalMembership: () => ({ assertMembershipAllowedWithin: async () => undefined }),
-    personalOwnership: () => ({ isOwnPersonalOrganization: async () => false }),
     recordMerge: () => ({ getWithin: async () => null }),
     personalOrganizations: () => ({
       provisionFor: async () => ({ id: PERSONAL, administratorRoleId: PERSONAL_ADMIN }),

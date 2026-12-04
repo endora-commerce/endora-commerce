@@ -188,6 +188,44 @@ describe('one Save of the current scope (feature 174, US7)', () => {
     });
   }
 
+  /**
+   * Issue #2204 — a field the admin may not write renders read-only (spec 193 US10 scenario 3), so a
+   * `403 FIELD_WRITE_FORBIDDEN` means the permissions changed while the editor was open. Like the
+   * `422`, it is shown on the field `details[].path` names, saying the permission changed and to
+   * reload; the change is kept. A path the editor does not show stays above the form.
+   */
+  const forbidden = (path: string) =>
+    new ApiError(403, {
+      error: {
+        code: 'FIELD_WRITE_FORBIDDEN',
+        message: 'You may not change some of these fields. Nothing was saved.',
+        details: [{ path, permission: 'catalog:rename', reason: 'missing-permission', message: 'You do not have permission to change this field.' }],
+      },
+    } as never);
+
+  it('a write-permission refusal of name is shown on the Name field, saying to reload, and keeps the change (#2204)', async () => {
+    api.put.mockRejectedValue(forbidden('name'));
+    renderEditor(ProductEditor, { url: AT_C });
+    const name = await stageName('Cordless drill 18V');
+    fireEvent.click(screen.getByRole('button', { name: /^Save 1 change/ }));
+    await waitFor(() => expect(name).toHaveAttribute('aria-invalid', 'true'));
+    expect(name).toHaveAccessibleDescription(expect.stringContaining(core['declaredForm.error.permissionChanged']!));
+    expect(name).toHaveValue('Cordless drill 18V');
+    await waitFor(() => expect(name).toHaveFocus());
+    const summary = screen.getByTestId('product-save-error');
+    expect(summary).toHaveTextContent(en['productEditor.save.error.fields.one']!.replace('{count}', '1'));
+    expect(summary).not.toHaveTextContent('You may not change some of these fields.');
+  });
+
+  it('a write-permission refusal at a path the editor does not show stays above the form (#2204)', async () => {
+    api.put.mockRejectedValue(forbidden('attributeValues.finish'));
+    renderEditor(ProductEditor, { url: AT_C });
+    const name = await stageName('Cordless drill 18V');
+    fireEvent.click(screen.getByRole('button', { name: /^Save 1 change/ }));
+    expect(await screen.findByTestId('product-save-error')).toHaveTextContent('You may not change some of these fields. Nothing was saved.');
+    expect(name).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('the completeness gate refuses per (channel, language) and nothing is saved', async () => {
     api.put.mockRejectedValue(
       apiError(422, 'SCOPE_INCOMPLETE', { pairs: [{ channelId: CH_RETAIL, languageCode: 'pl-PL', missing: ['name'] }] }),
