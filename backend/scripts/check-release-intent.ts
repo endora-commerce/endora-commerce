@@ -526,7 +526,8 @@
  * Its refusals are exit 2 inside the analysis: no reachable `v*` tag (a shallow
  * clone) and no override, a base that does not resolve, `--contract-base` with no
  * value, a failed `git archive`, an empty base or `HEAD` population of any kind
- * 186 owns, an import of either tree resolving to nothing, a probe that did not
+ * 186 owns or of 197's admin zones (or a zone or record-tab host declaration that
+ * does not read as literals), an import of either tree resolving to nothing, a probe that did not
  * compile as a comparison or compiled no assertion, and a tree with no ledger. It
  * prints one `contract-base=` line with its zeros and no read-size line: the
  * record runs the default mode, which never enters it.
