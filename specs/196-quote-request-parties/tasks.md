@@ -928,22 +928,54 @@ Follow-ups after the merge (none blocks acceptance):
 - a separate specification: placing an order from a quote in the Admin UI (P6);
 - a possible specification: a head-office contact ordering for a branch (P2 = A, orders module);
 - endora-commerce#2151, the order currency of an ordinary basket (T039);
-- the *Change customer* dialog on a draft: the Buyer field shows its placeholder, not the current
-  buyer, and its list opens on its own over the Contact label (designer);
+- ~~the *Change customer* dialog on a draft: the Buyer field shows its placeholder, not the
+  current buyer (designer);~~ done 2026-12-04 (owner manual test, item 2);
 - ~~the storefront still offers *Submit again* to a viewer of another Organization (a head-office
   contact), where the server answers 404; hide it as *Place order* is hidden (designer);~~
   done 2026-12-03: hidden on the same condition as *Place order*, an unknown viewer keeps it
   (`storefront/test/rfq/rfq-detail-page.test.tsx`);
-- one price notation on the storefront quote page ("10.00 EUR" beside "20,00 €") (designer);
+- ~~one price notation on the storefront quote page (designer);~~ done 2026-12-04 (owner manual
+  test, item 7);
 - the hint "Only a buyer the quote's payer pays for." reads stiffly (copy);
-- the shared core texts "Customer" / "Klient" on the create screen and in the list search (copy,
-  core bundle; touches other screens);
+- ~~the shared core texts "Customer" / "Klient" on the create screen (copy)~~ done 2026-12-04
+  (owner manual test, item 11: overridden locally); the list's search placeholder is unchanged;
 - docs: `QR/docs/quote_requests.md` and the `0.114.0` note match what is built (D1, P7, the payer
   on the PDF); they do not say which address the buyer block prints, which follows A-1 (closed
   2026-12-03: the default billing address);
 - operator docs: a sales channel's name is shown to customers in the FR-024 message, so it must
   be customer-safe (tech-writer);
-- trim the customer reply's `parties` to what the storefront prints (architect; security note).
+- trim the customer reply's `parties` to what the storefront prints (architect; security note);
+- the history actor literals should become a contract enum (architect);
+- a test of the create screen's select width that does not assert class names (designer);
+- the storefront total row shows an uppercase "ZŁ" (pre-existing CSS, not from this feature).
+
+### Owner manual test 2026-12-04
+
+Code comments cite "owner manual test 2026-12-04, item N". Commits are on
+`feat/196-quote-request-parties`, `9844259777..6e7ede53e6`.
+
+- [x] 1. Head-office accounts marked in the contact selects; groups "Konta oddziału" / "Konta
+  centrali" / "Konta nabywcy": `deb344cf0b`, `e82ac1e56c`.
+- [x] 2. The dialog on a draft shows the current buyer; Cancel is focused first only when the
+  buyer search leads: `63046c638f`, `aa34b5c395`, `006834583b`.
+- [x] 3. Only the refusal for a buyer the payer does not pay for: `0fa17699ec`.
+- [x] 4. Neutral current-contact note first; "a contact is required" once touched and blank:
+  `f32c46cbda`, `586df98e36`, `4e7d820439`.
+- [x] 5. Prepare-basket confirmation title matches its button: `dfb62c7dd5`.
+- [x] 6. Storefront heading "Strony oferty" / "Quote parties": `4e4cc9fa13`.
+- [x] 7. Storefront unit prices in the totals' format: `36b8e3d01d`.
+- [x] 8. History actor labels translated at render time: `d1f753eccd`, `90ab6fcbd5`.
+- [x] 9. List currency filter as wide as its neighbours: `a7ac74c003`.
+- [x] 10. Empty buyer search hint (name of 2+ characters or a full tax ID): `36d5fe0a35`,
+  `721b7a3f11`.
+- [x] 11. "Strony oferty" card, "Zmień strony oferty" dialog, "Zaktualizowano strony oferty"
+  toast; core keys overridden, three unused `rfqCreate.*` keys removed: `54e7957b82`,
+  `a940ddd98b`.
+- Also: the create screen's contact and payer selects take the card's width (`45b6f81e5f`);
+  tests `08df2a6b04`; changesets `e98b833e9d`, `6e7ede53e6`.
+
+**Still open for T043 and T051** (left unticked): the final rebase onto `origin/master`, then
+renumber the spec to the next free number (196 is now taken upstream), then the upstream PR.
 
 ## Phase 13 — Release (PA)
 

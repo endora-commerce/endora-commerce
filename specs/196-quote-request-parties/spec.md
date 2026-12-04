@@ -334,6 +334,36 @@ answers, and none widens the product beyond the requirement it is attached to.
   - FR-009a as built: the previous contact keeps the view only as the Organization's
     administrator.
 
+### Session 2026-12-04 (owner manual test)
+
+- The owner reviewed a full scenario walk (screenshots) on 2026-12-04 and asked for every finding
+  to be fixed. No requirement changed; the findings are UI wording and presentation, except
+  where noted. Fixed:
+  1. Head-office accounts are marked in the contact selects ("— Konto centrali"). The groups
+     read "Konta oddziału" / "Konta centrali", or "Konta nabywcy" for a root buyer.
+  2. The parties dialog on a draft shows the current buyer. Focus goes to Cancel only when the
+     buyer search leads the dialog.
+  3. For a buyer the payer does not pay for, only the refusal is shown.
+  4. The neutral note on the current contact shows first. Once the contact select is touched
+     and left blank, it says a contact is required.
+  5. The prepare-basket confirmation title matches its button.
+  6. The storefront parties block is headed "Strony oferty" / "Quote parties".
+  7. Storefront unit prices use the totals' money format ("88,00 zł").
+  8. Storefront history actor labels are translated when rendered ("Administrator platformy",
+     "Opiekun handlowy", "Klient"); stored data is unchanged.
+  9. The list's currency filter is as wide as its neighbours.
+  10. An empty buyer search shows a hint: a name (at least 2 characters) or a full tax ID. It
+      does not list a first page of buyers, because of the search contract's two-character
+      minimum and the cost of scoped reach.
+  11. The admin create card is "Strony oferty", its dialog "Zmień strony oferty", its toast
+      "Zaktualizowano strony oferty". Shared core keys are overridden locally; three unused core
+      `rfqCreate.*` keys were removed.
+  The create screen's contact and payer selects take the card's width.
+- Owner, terminology, 2026-12-04: the parties block (storefront), the admin card and the dialog
+  are called **Quote parties** (pl "Strony oferty"); the storefront calls the sales
+  representative "opiekun handlowy". This supersedes the "Customer" / "Klient" heading noted
+  under Session 2026-12-03.
+
 ### Session 2026-12-03 (product-owner acceptance)
 
 Acceptance of FR-001 – FR-025 and of User Stories 1 and 2 on code commit `a8a251fc9f`, against the
@@ -358,12 +388,14 @@ with what was run, is in `tasks.md` § *Product-owner acceptance*. **Accepted wi
     parties; the list is not in FR-007.
   - The owner's terminology (Buyer / "Nabywca") is applied to the party's label on every surface
     named. The create screen's section heading "Customer" / "Klient" over buyer, contact and
-    payer, and the list's search placeholder, are shared core texts and are left as they are.
+    payer was left as it was at first; since 2026-12-04 it is "Strony oferty" (see Session
+    2026-12-04). The list's search placeholder is a shared core text and is left as it is.
   - FR-005: the list's payer and contact filters search only the Organizations and customers the
     operator reaches, so a scoped representative cannot filter by an out-of-scope payer shown in
     the column (PQ-3: no widened access).
-  - FR-023: the storefront names the currency next to every price; unit prices read "10.00 EUR"
-    and totals "20,00 €". One notation is a follow-up, not a requirement of this feature.
+  - FR-023: the storefront names the currency next to every price. Unit prices and totals use
+    one money format since 2026-12-04 ("88,00 zł"); earlier unit prices read "10.00 EUR" beside
+    totals "20,00 €".
 - Evidence that is test-only (not walked on a stack), for the owner's manual test: an order
   placed from a quote basket (User Story 2 scenarios 5 and 8), a checkout completed on a second
   storefront origin, a scoped sales representative (scenario 30), the one-time fill on a real
