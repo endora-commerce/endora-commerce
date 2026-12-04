@@ -1433,7 +1433,10 @@ export interface TaskCommandPort {
    * `removeAssigneeIds` — `tasks.task.assignees_change`. Each named person is
    * an active administrator holding `tasks:read` who may see the Task's record
    * (`422 TASK_ASSIGNEE_INVALID`); a private Task's only assignee is its
-   * Creator (`422 TASK_PRIVATE_ASSIGNEE`). The people added are told.
+   * Creator (`422 TASK_PRIVATE_ASSIGNEE`), re-checked under the Task's row lock,
+   * so a concurrent `setPrivate(true)` that committed first refuses it. The
+   * input is one form: `set` beside `add` or `remove`, or `add` without
+   * `remove`, is `422 VALIDATION_FAILED`. The people added are told.
    */
   setAssignees(id: string, change: TaskAssigneesChange, options?: AggregateCommandOptions): Promise<TaskRecord>;
   /**
@@ -1443,7 +1446,9 @@ export interface TaskCommandPort {
    * TASK_CONTEXT_INVALID`, `reason: 'private'`) and no assignee but its Creator
    * (`422 TASK_PRIVATE_ASSIGNEE`). To make a Task private, take it out of its record
    * (`update`) and clear its other assignees (`setAssignees`) first, in that
-   * order.
+   * order. The assignee rule is re-checked under the Task's row lock, so an
+   * assignee added concurrently, before this commits, refuses it as well: a
+   * private Task is never left assigned to anybody but its Creator.
    */
   setPrivate(id: string, input: { readonly private: boolean }, options?: AggregateCommandOptions): Promise<TaskRecord>;
   /**
