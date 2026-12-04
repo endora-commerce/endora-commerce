@@ -709,7 +709,11 @@ save, an import, a bulk edit, duplicating a product, and the status of a sales
 channel or of a channel and language (`PATCH …/products/:id/scopes`, and the
 bulk edit of a channel status, which writes through it). A write that breaks the
 rule is refused with `422 FIELD_RULE_VIOLATION` and nothing of it is saved; a
-write without the permission is refused with `403 FIELD_WRITE_FORBIDDEN`. A
+write without the permission is refused with `403 FIELD_WRITE_FORBIDDEN`. The
+bulk edit of a channel status is not one write: a refusal there is per product
+and covers that product's status write alone. The product is reported as failed
+and the other products still change, and what the same request changed on it
+first — its own fields and its sales channels — is already saved and stays. A
 status that was set before the rule stays until someone changes it.
 **Visibility** and **Publication window** take presentation overrides only, and
 so do **Type**, **Attribute Set**, **Categories**, **Gallery** and
