@@ -379,7 +379,10 @@ zdarzenie `customer_account.organization_changed.v1`:
   *Członek*, podobnie jak członek osobistej organizacji bez zapisanego właściciela.
   Rola innej organizacji daje odpowiedź `404`. Przeniesienie ostatniego aktywnego
   Administratora z firmy daje odpowiedź `409 ORG_OWNER_DEPLETION`. Prywatna organizacja
-  źródłowa nigdy nie jest powodem odmowy. Przeniesienie lub odłączenie daje odpowiedź `409
+  źródłowa nigdy nie jest powodem odmowy. Przeniesienie konta do organizacji, do której już
+  należy, z inną rolą jest zmianą roli: odebranie w ten sposób roli *Administrator* ostatniemu
+  aktywnemu Administratorowi także daje odpowiedź `409 ORG_OWNER_DEPLETION`, niezależnie od tego,
+  czy organizacja jest firmowa, czy osobista. Przeniesienie lub odłączenie daje odpowiedź `409
   VERSION_CONFLICT`, gdy inny zapis przeniósł konto lub zmienił jego rolę w czasie, gdy czekało
   ono na blokadę konta. Przeniesienie konta do organizacji prywatnej innego
   klienta daje odpowiedź `422 ORGANIZATION_PERSONAL`, token `assign_member`, niezależnie od

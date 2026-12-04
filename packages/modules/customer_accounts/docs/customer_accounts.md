@@ -390,6 +390,9 @@ which Organization an account belongs to. Each call runs the Command
   and so does a member of a personal Organization that records no owner.
   A role of another Organization answers `404`. Moving the last active Administrator out of a
   company answers `409 ORG_OWNER_DEPLETION`. A personal source Organization is never refused.
+  Moving an account into the Organization it already belongs to with another role is a role
+  change: taking the last active Administrator off *Administrator* that way answers `409
+  ORG_OWNER_DEPLETION` too, whether the Organization is a company or personal.
   A move or a detach answers `409 VERSION_CONFLICT` when another write moved the account, or
   changed its role, while it waited for the account's lock.
   Moving the account into another customer's personal Organization answers
