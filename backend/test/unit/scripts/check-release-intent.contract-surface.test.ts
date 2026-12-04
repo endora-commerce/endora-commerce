@@ -322,6 +322,33 @@ describe('contract-surface comparison — findings (T034)', () => {
     expect(kinds(narrowed)).toEqual(['contract-changed-without-deprecation manifest:hookableActions']);
   });
 
+  // The per-action listings an overlay or a third-party module writes in its own
+  // manifest and the platform reads as composition input (issue #2243).
+  it.each(['erasureActions', 'ruleCheckActions', 'buyerSelfServiceActions', 'buyerSelfServiceCalls'])(
+    'holds the per-action manifest field `%s` on the surface: removed or narrowed is reported',
+    { timeout: TIMEOUT },
+    (field) => {
+      const withField = replace('});\n', `  ${field}: z.array(z.string()).readonly().optional(),\n});\n`);
+      const base = { [MODULES]: withField };
+
+      const same = verdict({ base, head: base });
+      expect(same.findings).toEqual([]);
+      expect(same.baseEntries).toBe(15);
+
+      const removed = verdict({ base });
+      expect(kinds(removed)).toEqual([`contract-removed-without-deprecation manifest:${field}`]);
+
+      const narrowed = verdict({
+        base,
+        head: { [MODULES]: replace('});\n', `  ${field}: z.array(z.literal('widget.create')).readonly().optional(),\n});\n`) },
+      });
+      expect(kinds(narrowed)).toEqual([`contract-changed-without-deprecation manifest:${field}`]);
+
+      const added = verdict({ head: base });
+      expect(added.findings).toEqual([]);
+    },
+  );
+
   it('refuses a marker outside the grammar', { timeout: TIMEOUT }, () => {
     const result = verdict({
       head: { [WIDGETS]: replace('  archive(id: string)', '  /** @deprecated Since issue #12; use rename. */\n  archive(id: string)') },
