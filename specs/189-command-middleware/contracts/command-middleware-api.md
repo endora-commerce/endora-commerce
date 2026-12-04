@@ -194,6 +194,13 @@ observe(outcome) (detached)                 (also after a refused root)
    the one the composition minted for its own action, is refused `500 COMMAND_ERASURE_UNBOUND`. Only
    a bound erasure sets the internal lineage flag of step 1a; its children inherit it without a
    grant of their own.
+
+   1c. **Buyer-self-service grants** (D-296.14, FR-065). At the same points as step 1b, and in
+   `checkFieldRules`: a Command whose `buyerSelfService` is set on an action no composed manifest
+   lists in `buyerSelfServiceActions` is refused `UndeclaredBuyerSelfServiceActionError`, and one
+   whose `buyerSelfService` is anything but the grant the composition minted for its hook key — a
+   bare `true` included — `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. Only a bound claim sets the
+   buyer-self-service lineage; its children inherit it without a grant of their own.
 2. For each `admit` entry in composed order whose filter matches `command.action` and whose module
    is present (`isPresent`, asked now), run the handler under `runWithCommandMiddlewareOrigin`,
    raced against its budget, with an `AbortSignal`:

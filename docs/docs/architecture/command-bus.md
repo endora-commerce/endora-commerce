@@ -377,6 +377,40 @@ inherit that through their lineage and need no grant of their own. That includes
 own grant. A Command run outside the erasure, for example by an event subscriber after the commit,
 is a new root and is admitted as any other Command.
 
+**A buyer-self-service claim carries its grant** (since 0.114.0). `Command.buyerSelfService` marks
+a buyer's own storefront write, and the [field-rule check](./admin-form-extensions.md) skips it.
+The bus does not take the claim on trust. At composition the kernel mints one frozen
+**buyer-self-service grant** per action a manifest lists in `buyerSelfServiceActions`, for the
+module whose manifest lists it. That module asks for it while it registers, with
+`ctx.buyerSelfServiceGrant(action)`, and the factory of its storefront Command sets it as
+`Command.buyerSelfService`. The grant never enters the container. The actions are the manifests',
+known before any module registers, so the ask is judged at the call: composition fails with
+`BuyerSelfServiceGrantCompositionError` when a module asks for an action no manifest lists, or one
+another module's manifest lists.
+
+The bus refuses a claim on an action no manifest lists with `UndeclaredBuyerSelfServiceActionError`,
+as before. It refuses any other claim that is not the grant minted for the Command's own action
+with `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. That covers a bare `true`, which was the claim before
+0.114.0, a copy of the right shape, another module's grant and a grant from another composition. It
+refuses at the same points as an unbound erasure: a root before admission and before its
+transaction opens, a child before its own admission, whether or not middleware is composed.
+`checkFieldRules` binds the claim of its probe the same way, so the dry run and the run agree.
+
+```ts
+// In the owning module's registerModule:
+const registration = ctx.buyerSelfServiceGrant('organization.register');
+// …and in the factory of the storefront Command:
+return { action: 'organization.register', objectType: 'organization', objectId: id,
+  buyerSelfService: registration, run: async ({ em }) => { /* the registration */ } };
+```
+
+The Commands a bound claim runs as **children** inherit it and need no grant of their own. A child
+that sets a claim itself needs the grant of its own action. The two grant kinds are separate
+types: an erasure grant is never a buyer-self-service grant, even for the same action and module.
+A port that takes a `buyerSelfService` option from another module, such as
+`customerAccountCommandPort.createStandalone`, keeps its boolean. The owner trusts it at the port
+boundary, as it trusts any other argument, and puts its own grant on the Command it runs.
+
 ## Reversibility & undo
 
 A command may capture per-record before/after state so an operator can **undo** it.

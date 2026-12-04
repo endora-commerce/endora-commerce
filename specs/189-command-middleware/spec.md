@@ -6,7 +6,8 @@
 answered the three open questions the same day (D-296.8 to D-296.10, and D-296.5/D-296.6 as
 amended). This document does not reopen those decisions, and no owner question is open.
 Amended by the owner ruling of 2026-12-03, **D-296.11** (declared erasures pass catch-all admission,
-issue #2161, FR-063), and by **D-296.12** (an erasure carries its grant, issue #2171, FR-064).
+issue #2161, FR-063), by **D-296.12** (an erasure carries its grant, issue #2171, FR-064), and by
+**D-296.14** (a buyer-self-service claim carries its grant, issue #2172, FR-065).
 **Input**: issues #1840 (declared command middleware: `admit` and `observe` phases on the Command
 Bus) and #1841 (narrow D-156.4: stop overlays decorating `commandBus`, `auditLogService`,
 `eventBus` and `emFactory`). #1842 (documentation) was absorbed by #1857, which
@@ -200,6 +201,42 @@ The owner answered this specification's three questions and one cross-specificat
   `ctx.erasureGrant(action)`. The Command Bus refuses a declared erasure without its grant, or with
   any other grant, `500 COMMAND_ERASURE_UNBOUND`, before admission. Only a bound erasure, and the
   Commands it runs as children, pass a catch-all or prefix `admit` (D-296.11). Ships in 0.114.0."
+- **D-296.14: a buyer-self-service claim carries its grant** *(owner ruling of 2026-12-03, issue #2172;
+  research R-25)*. `Command.buyerSelfService` skips the field-rule check (`specs/193-admin-form-extensions/`
+  D-300.10). The bus checked only that some composed manifest listed the action in
+  `buyerSelfServiceActions`; every module takes the same root `commandBus` and a Command names no
+  issuer, so code in any installed module could claim another module's action and have its write
+  exempted — the self-asserted exemption R-14 rejects. The owner ruled for D-296.12's pattern:
+  - **(a)** Two grant types. `BuyerSelfServiceGrant` sits beside `ErasureGrant` on one internal base
+    with the same identity binding and no shape check (`commands/kernel-grant.ts`); neither is
+    accepted where the other is asked for.
+  - **(b)** A clean break, with no deprecation window. `Command.buyerSelfService` becomes a
+    `BuyerSelfServiceGrant`, and a bare `true` is removed from the type, not widened. The bus refuses
+    a bare `true`, and any value that is not the grant minted for the Command's hook key,
+    `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. A claim on an action no manifest lists is still
+    refused `UndeclaredBuyerSelfServiceActionError`. It is a sanctioned break
+    (`specs/conventions/contract-surface.md`), and D-296.14 is its D-number.
+  - **(c)** The module receives its grant from `ctx.buyerSelfServiceGrant(action)`, by closure, never
+    through the container. The declarations are the manifests', which the composer seals before the
+    first module registers, so the ask is judged at the call; an undeclared or a foreign action
+    refuses the composition.
+  - **(d)** Cross-module port callers are out of scope. An owner's port option or input that says a
+    write is a buyer's own (`createStandalone(…, { buyerSelfService: true })`,
+    `CustomerAccountMemberWritePort.create`) keeps its boolean, and the owner's factory puts the
+    owner's own grant on the Command. Proof from the calling module is a separate issue.
+  - **(e)** Children inherit a bound claim through the lineage; only a child that sets a claim on
+    its own declared action needs its own grant.
+  - **(f)** The refusal runs in `run()` and in `execute()`, with or without middleware, and
+    `checkFieldRules` binds the probe's claim the same way, so the dry run and the run agree.
+
+  Ships in 0.114.0, with D-296.12, labelled `breaking change`.
+
+  The ruling as recorded: "D-296.14 (owner, 2026-12-03; sanctioned break under contract-surface.md
+  D-293.7): a buyer-self-service claim is a BuyerSelfServiceGrant the kernel mints for the module
+  whose manifest lists the action, delivered by `ctx.buyerSelfServiceGrant(action)`. A bare `true`,
+  a copy, or a foreign grant is refused `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND` in run(), execute()
+  and checkFieldRules. No deprecation window: the hole stays open while `true` is accepted, and no
+  known consumer sets it. Port options stay boolean (#2207). Ships in 0.114.0."
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -570,6 +607,17 @@ roots pass the same registry wiring.
   minted for the Command's own action, before root admission and before a child's admission, with
   or without middleware composed; only a bound erasure MAY start the lineage under which children
   pass catch-all admission. The code MUST be declared and translated in pl and en.
+- **FR-065** *(0.114.0, D-296.14)*: The composer MUST seal, before the first module registers, one
+  frozen buyer-self-service grant per action a composed manifest lists in
+  `buyerSelfServiceActions`, for the module whose manifest lists it, and deliver it only through
+  `ctx.buyerSelfServiceGrant(action)`, refusing at the call an undeclared or a foreign action.
+  `Command.buyerSelfService` MUST be typed as that grant. The bus MUST refuse
+  `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND` a claim on a declared action that is not the grant minted
+  for the Command's hook key (a bare `true` included), and `UndeclaredBuyerSelfServiceActionError`
+  one on an action no manifest lists, before root admission and before a child's admission, with or
+  without middleware composed, and `checkFieldRules` MUST bind its probe's claim the same way. Only
+  a bound claim MAY start the lineage under which children are buyer self-service. The code MUST be
+  declared and translated in pl and en.
 
 ### Key Entities
 

@@ -369,6 +369,30 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
   *Status: platform, test-kit and module tests green; the sweep-admission integration test was not
   run in the implementing environment (no PostgreSQL).*
 
+## Phase 13: a buyer-self-service claim carries its grant (issue #2172, D-296.14, 0.114.0)
+
+- [x] T094 RED then GREEN: `BuyerSelfServiceGrantRegistry` and `BuyerSelfServiceGrant`
+  (`commands/buyer-self-service-grant.ts`) on the internal `KernelGrantRegistry`
+  (`commands/kernel-grant.ts`), which `ErasureGrantRegistry` now extends; `ctx.buyerSelfServiceGrant`
+  judged at the call; `Command.buyerSelfService` typed as the grant; the bus's
+  `COMMAND_BUYER_SELF_SERVICE_UNBOUND` in `run`, `execute` and `checkFieldRules`, with or without
+  middleware; the composer's seal before registration; both roots, `composeModuleForTest` and
+  `sealedBuyerSelfServiceGrants` in the test kit. Tests: forged claim (bare `true`, copy, foreign
+  grant, other composition) refused with and without middleware; module A's grant on module B's
+  action refused; a grant on an undeclared action refused; an undeclared or foreign ask fails
+  composition; the dry run agrees with the run; the declaring module's own Command passes. [FR-065]
+- [x] T095 Every in-tree claim migrated: `customer_accounts` (`customer_account.create`,
+  `register_standalone`, `register_social`) and `organizations` (`organization.register`,
+  `organization.join_request.create`) ask for their grants and carry them; the port options stay
+  boolean (R-25); the backend test helpers' bus binds a sealed registry; the T088 inventory lists
+  the new grant-forwarding sources. [FR-065]
+- [x] T096 Contract §4 step 1c, R-25, the code in `_i18n` (pl, en) and the error-code ledgers, the
+  command-bus and form-extension pages and the 0.114.0 upgrade section, EN and PL; changesets,
+  labelled `breaking change`. [FR-065]
+  *Status: platform, test-kit and module suites and `test:unit:fast` green; the contract and
+  integration suites were not run in the implementing environment (no PostgreSQL), except
+  `harness-parity`, which reads sources only.*
+
 ---
 
 ## Dependencies and execution order
