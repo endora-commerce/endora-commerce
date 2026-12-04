@@ -73,7 +73,7 @@ function DialogOpener(): React.ReactNode {
   const navigate = useNavigate();
   return (
     <div role="dialog" aria-modal="true" aria-label="Dialog">
-      <button type="button" onClick={(): void => navigate('/other')}>
+      <button type="button" onClick={(): void => void navigate('/other')}>
         Go from dialog
       </button>
     </div>
