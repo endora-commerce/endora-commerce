@@ -138,6 +138,15 @@ class FakeEm {
 
   async flush(): Promise<void> {}
 
+  /** Issue #2211 — the account lock: no administrator is locked beside these accounts. */
+  async execute(): Promise<Row[]> {
+    return [];
+  }
+
+  async refresh(row: object): Promise<object> {
+    return row;
+  }
+
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
     return fn(this);
   }
@@ -356,7 +365,8 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
       }),
       store: () => ({
         findMember: async () => account,
-        lockActiveHolders: async () => [],
+        lockAccounts: async () => [],
+        reload: async () => true,
         save: async () => undefined,
       }),
     } as never;

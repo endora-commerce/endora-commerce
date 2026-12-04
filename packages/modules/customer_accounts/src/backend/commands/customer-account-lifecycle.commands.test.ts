@@ -56,13 +56,45 @@ class FakeEm {
     );
   }
 
-  /** The holders' lock of `entityManagerAccountRoleStore`: live, unblocked holders of the role. */
-  async execute(_sql: string, [organizationId, roleId]: [string, string]): Promise<Array<{ id: string }>> {
-    this.lockedHolders += 1;
+  /**
+   * Issue #2211 — every lock in the order it was taken: `organization` (the
+   * facts' share-locked read), `accounts:<subject>[+administrators]` (the one
+   * account-lock statement of `entityManagerAccountRoleStore`), `reload`.
+   */
+  readonly trace: string[] = [];
+  /** Runs inside the account lock, as a write another transaction committed first. */
+  beforeLock: (() => void) | null = null;
+
+  /** The account lock of `entityManagerAccountRoleStore`: the subject, and the live, unblocked holders of the role. */
+  async execute(_sql: string, params: string[]): Promise<Row[]> {
+    const [subjectId, organizationId, roleId] = params;
+    const withAdministrators = params.length > 1;
+    this.trace.push(`accounts:${subjectId}${withAdministrators ? '+administrators' : ''}`);
+    if (withAdministrators) this.lockedHolders += 1;
+    this.beforeLock?.();
     return this.accounts
-      .filter((a) => a.organizationId === organizationId && a.organizationRoleId === roleId)
-      .filter((a) => a.deletedAt == null && a.blockedAt == null)
-      .map((a) => ({ id: a.id }));
+      .filter(
+        (a) =>
+          a.id === subjectId ||
+          (withAdministrators &&
+            a.organizationId === organizationId &&
+            a.organizationRoleId === roleId &&
+            a.deletedAt == null &&
+            a.blockedAt == null),
+      )
+      .map((a) => ({
+        id: a.id,
+        organization_id: a.organizationId,
+        organization_role_id: a.organizationRoleId,
+        deleted_at: a.deletedAt ?? null,
+        blocked_at: a.blockedAt ?? null,
+      }));
+  }
+
+  /** The rows are the committed state here, so a reload finds them as they are. */
+  async refresh(row: CustomerAccount): Promise<CustomerAccount | null> {
+    this.trace.push('reload');
+    return this.accounts.includes(row) ? row : null;
   }
 
   create<T extends object>(_entity: new () => T, data: Partial<T>): T {
@@ -164,6 +196,7 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
         organization: async () => null,
         isPersonalLocked: async () => {
           facts.personalReads += 1;
+          em.trace.push('organization');
           return options.personal === true;
         },
         isOwnPersonalOrganization: async () => false,
@@ -328,6 +361,59 @@ describe('customer_account.blocked / .unblocked', () => {
     await asAdmin(() => personal.port.block(sole.id, {}));
     expect(sole.blockedAt).not.toBeNull();
     expect(personal.em.lockedHolders).toBe(0);
+  });
+
+  /**
+   * Issue #2211 — the lock order of `lockOrganizations`: an administrator's
+   * Organization (`for share`) before the one account lock, which carries the
+   * administrators only when the guard applies; then the reload, on which every
+   * decision is taken.
+   */
+  it.each([
+    ['block', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['soft delete', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('a %s takes the Organization, then one account lock, then reloads (#2211)', async (_name, write) => {
+    const company = harness();
+    const member = seed(company.em);
+    const admin = seed(company.em, { organizationRoleId: ADMINISTRATOR });
+    seed(company.em, { organizationRoleId: ADMINISTRATOR });
+    await asAdmin(() => write(company, member.id));
+    expect(company.em.trace).toEqual([`accounts:${member.id}`, 'reload']);
+    company.em.trace.length = 0;
+    await asAdmin(() => write(company, admin.id));
+    expect(company.em.trace).toEqual(['organization', `accounts:${admin.id}+administrators`, 'reload']);
+
+    const personal = harness({ personal: true });
+    const sole = seed(personal.em, { organizationRoleId: ADMINISTRATOR });
+    await asAdmin(() => write(personal, sole.id));
+    expect(personal.em.trace).toEqual(['organization', `accounts:${sole.id}`, 'reload']);
+  });
+
+  it.each([
+    ['block', (h: ReturnType<typeof harness>, id: string) => h.port.block(id, {})],
+    ['soft delete', (h: ReturnType<typeof harness>, id: string) => h.port.softDelete(id)],
+  ] as const)('a %s is refused 409 VERSION_CONFLICT when the account’s role changed while it waited (#2211)', async (_name, write) => {
+    const h = harness();
+    const admin = seed(h.em, { organizationRoleId: ADMINISTRATOR });
+    seed(h.em, { organizationRoleId: ADMINISTRATOR });
+    h.em.beforeLock = () => {
+      admin.organizationRoleId = MEMBER;
+    };
+    expect(await refusal(asAdmin(() => write(h, admin.id)))).toEqual({ statusCode: 409, code: 'VERSION_CONFLICT' });
+    expect(admin.blockedAt).toBeNull();
+    expect(admin.deletedAt).toBeNull();
+    expect(h.entries).toEqual([]);
+  });
+
+  it('decides on the reloaded row: a block that finds the account blocked meanwhile records nothing (#2211)', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    h.em.beforeLock = () => {
+      account.blockedAt = new Date();
+    };
+    await asAdmin(() => h.port.block(account.id, {}));
+    expect(h.entries).toEqual([]);
+    expect(h.ended).toEqual([]);
   });
 
   /**

@@ -23,7 +23,9 @@ import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { organizationMoveAuditState } from '../services/customer-account-audit-state.js';
 import {
   entityManagerAccountRoleStore,
-  refuseLosingLastAdministrator,
+  lockOrganizations,
+  lockSubjectAndAdministrators,
+  type OrganizationLock,
   type OrganizationFactsOn,
 } from './customer-account-role-rules.js';
 
@@ -124,22 +126,20 @@ export function makeChangeOrganizationCommand(
     ...(request.extensions ? { extensions: request.extensions } : {}),
     run: async ({ em, run }) => {
       const facts = deps.organizationFacts(em);
-      // Lock order (issue #1966): the account row (1), then — in a move into a
-      // legacy personal Organization only — the target's row `for update`
-      // (6, `assertMembershipAllowedWithin`), then the source's row `for share`
-      // (6a), then the source's administrators (7). The target is read
-      // without a lock: a share lock on it would deadlock against that
-      // `for update`. Two moves crossing between the same two legacy personal
-      // Organizations can still deadlock (`40P01`); PostgreSQL aborts one, which
-      // fails and writes nothing.
-      // 1. The account, locked for the rest of the Command.
+      // Issue #2211 — the lock order is stated on `lockSubjectAndAdministrators` in
+      // `customer-account-role-rules.ts`: Phase 0 reads (steps 1–5), Phase 1
+      // the Organization rows in id order (6), Phase 2 the account with the
+      // source's administrators in one statement and Phase 3 its reload (7),
+      // Phase 4 the writes (8). The mode `merge` locks the account first, as
+      // its merge holds the Organizations.
+      // 1. The account: unlocked until Phase 2, except in a merge.
       if (!isUuidShape(request.customerAccountId)) {
         throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
       }
       const account = await em.findOne(
         CustomerAccount,
         { id: request.customerAccountId },
-        { lockMode: LockMode.PESSIMISTIC_WRITE },
+        mode === 'merge' ? { lockMode: LockMode.PESSIMISTIC_WRITE } : {},
       );
       if (account === null || (account.deletedAt && mode !== 'merge')) {
         throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
@@ -168,30 +168,14 @@ export function makeChangeOrganizationCommand(
         }
       }
 
-      // 3. The target and its role (191 R-4). A detach's target is the
-      //    account's own personal Organization, provisioned here if absent,
-      //    and its Administrator role. A move's is given, or the target's
-      //    Member; never another Organization's.
-      let toOrganizationId: string;
-      let roleId: string;
-      let toOrganizationIsPersonal: boolean;
-      if (detach) {
-        if (!run) throw new Error('customer_account.organization.change provisions the personal organisation as a child Command; run it on the bus.');
-        const personal = await deps.personalOrganizations().provisionFor(
-          { em, run },
-          {
-            customerAccountId: account.id,
-            email: account.email,
-            firstName: account.firstName,
-            lastName: account.lastName,
-            // Only a never-provisioned Organization takes it: the system default.
-            salesChannelId: null,
-          },
-        );
-        toOrganizationId = personal.id;
-        roleId = personal.administratorRoleId;
-        toOrganizationIsPersonal = true;
-      } else {
+      // 3. A move's target and its role (191 R-4): given, or the target's
+      //    Member; never another Organization's. A detach's target is the
+      //    account's own personal Organization, provisioned in Phase 4 (8a)
+      //    so the account's lock keeps serialising two detaches of it.
+      let toOrganizationId: string | null = null;
+      let roleId: string | null = null;
+      let toOrganizationIsPersonal = true;
+      if (!detach) {
         const move = input!;
         const target = await facts.organization(move.organizationId, 'none');
         if (target === null || target.deletedAt || target.mergedIntoOrganizationId) throw notFound('Organization not found.');
@@ -214,10 +198,10 @@ export function makeChangeOrganizationCommand(
         if ((await facts.findRole(move.organizationId, roleId)) === null) throw notFound('Organization role not found.');
       }
 
-      const base = (fromOrganizationIsPersonal: boolean) => ({
+      const base = (fromOrganizationIsPersonal: boolean, to: string, role: string) => ({
         fromOrganizationId,
-        toOrganizationId,
-        organizationRoleId: roleId,
+        toOrganizationId: to,
+        organizationRoleId: role,
         mode,
         fromOrganizationIsPersonal,
         toOrganizationIsPersonal,
@@ -226,59 +210,116 @@ export function makeChangeOrganizationCommand(
       });
 
       // 5. Already there: nothing written, nothing audited, nothing emitted.
-      if (fromOrganizationId === toOrganizationId && account.organizationRoleId === roleId) {
+      if (toOrganizationId !== null && roleId !== null && fromOrganizationId === toOrganizationId && account.organizationRoleId === roleId) {
         return {
-          result: { ...base(toOrganizationIsPersonal), customerAccount: await deps.toRecord(account), changed: false },
+          result: {
+            ...base(toOrganizationIsPersonal, toOrganizationId, roleId),
+            customerAccount: await deps.toRecord(account),
+            changed: false,
+          },
           skipAudit: true,
         };
       }
 
-      // 6. A personal Organization belongs to the person it was made for
-      //    (issue #1407): `organizations` refuses anyone else, before the
-      //    holder lock and the write, on this Command's transaction (#2188),
-      //    so a concurrent move into the same legacy one waits on its row
-      //    lock and then counts this move's member. A detach goes to the account's own
-      //    personal Organization, and a merge never targets one — the merge's
-      //    own rules refuse a personal Organization first.
-      if (mode === 'move' && fromOrganizationId !== toOrganizationId) {
-        await deps.personalMembership().assertMembershipAllowedWithin(em, toOrganizationId, account.id);
+      // 6. Phase 1 — the Organization rows, in id order, before any account
+      //    row. The source, as `organizations` reads it on this transaction:
+      //    absent for the pre-D-178 account whose Organization row is missing,
+      //    which the repair re-binds. A move and a detach hold it `for share`,
+      //    so a concurrent conversion to a company is waited for before step 7
+      //    decides whether the source is a company; a merge's source is
+      //    archived by its own merge and read unlocked, after the account.
+      //    A move also asks `organizations` whether the account may join the
+      //    target (issue #1407, on this transaction since #2188): a personal
+      //    Organization belongs to the person it was made for, and a legacy
+      //    one with no recorded owner is locked `for update` before its members
+      //    are counted, so two moves into it are serialised. A detach goes to
+      //    the account's own personal Organization, and a merge never targets
+      //    one — the merge's own rules refuse a personal Organization first.
+      let source: Awaited<ReturnType<typeof facts.organization>> = null;
+      const sourceRead = async (lock: 'for_share' | 'none') => {
+        source = await facts.organization(fromOrganizationId, lock);
+      };
+      if (mode === 'merge') {
+        if (fromOrganizationId !== toOrganizationId) await sourceRead('none');
+      } else if (fromOrganizationId !== toOrganizationId) {
+        const locks: OrganizationLock[] = [{ organizationId: fromOrganizationId, take: () => sourceRead('for_share') }];
+        if (mode === 'move') {
+          const to = toOrganizationId!;
+          locks.push({
+            organizationId: to,
+            take: () => deps.personalMembership().assertMembershipAllowedWithin(em, to, account.id),
+          });
+        }
+        await lockOrganizations(locks);
       }
+      const from = source as Awaited<ReturnType<typeof facts.organization>>;
 
-      // 6a. The source, as `organizations` reads it on this transaction: absent
-      //     for the pre-D-178 account whose Organization row is missing, which
-      //     the repair re-binds. A move and a detach hold it `for share`, so a
-      //     concurrent conversion to a company is waited for before step 7
-      //     decides whether the source is a company; a merge's source is
-      //     archived by its own merge and read unlocked.
-      const source =
-        fromOrganizationId === toOrganizationId
-          ? null
-          : await facts.organization(fromOrganizationId, mode === 'merge' ? 'none' : 'for_share');
-
-      // 7. The last administrator of a company stays — except in a merge, whose source is archived.
-      if (mode !== 'merge' && fromOrganizationId !== toOrganizationId && source !== null && !source.isPersonal) {
-        await refuseLosingLastAdministrator(
-          facts,
+      // 7. Phases 2 and 3 — the account, with the source's administrators
+      //    when it is one of a company it leaves, then its reload (`409
+      //    VERSION_CONFLICT` if it moved on). The last administrator of a
+      //    company stays — except in a merge, whose source is archived.
+      if (mode !== 'merge') {
+        const administratorRoleId =
+          from !== null && !from.isPersonal ? await facts.predefinedRoleId(fromOrganizationId, 'administrator') : null;
+        const guarded = administratorRoleId !== null && account.organizationRoleId === administratorRoleId;
+        const others = await lockSubjectAndAdministrators(
           entityManagerAccountRoleStore(em),
           account,
-          () => new HttpError(409, ERROR_CODES.ORG_OWNER_DEPLETION, 'The organization would be left without an administrator.'),
+          guarded ? { organizationId: fromOrganizationId, roleId: administratorRoleId } : null,
         );
+        if (account.deletedAt) throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
+        if (guarded && others.length === 0) {
+          throw new HttpError(409, ERROR_CODES.ORG_OWNER_DEPLETION, 'The organization would be left without an administrator.');
+        }
       }
+
+      // 8a. Phase 4 — a detach's target: the account's own personal
+      //     Organization, provisioned here if it has never existed
+      //     (`organization.personal.provision` as a child), as its
+      //     *Administrator* (owner ruling PR-3 of spec 170).
+      if (detach) {
+        if (!run) throw new Error('customer_account.organization.change provisions the personal organisation as a child Command; run it on the bus.');
+        const personal = await deps.personalOrganizations().provisionFor(
+          { em, run },
+          {
+            customerAccountId: account.id,
+            email: account.email,
+            firstName: account.firstName,
+            lastName: account.lastName,
+            // Only a never-provisioned Organization takes it: the system default.
+            salesChannelId: null,
+          },
+        );
+        toOrganizationId = personal.id;
+        roleId = personal.administratorRoleId;
+        if (fromOrganizationId === toOrganizationId && account.organizationRoleId === roleId) {
+          return {
+            result: {
+              ...base(true, toOrganizationId, roleId),
+              customerAccount: await deps.toRecord(account),
+              changed: false,
+            },
+            skipAudit: true,
+          };
+        }
+      }
+      const to = toOrganizationId!;
+      const role = roleId!;
 
       // 8. Organization and role in one statement: the composite foreign key
       //    refuses the previous Organization's role (170 research R-34).
       const before = { organizationId: account.organizationId, organizationRoleId: account.organizationRoleId };
-      account.organizationId = toOrganizationId;
-      account.organizationRoleId = roleId;
+      account.organizationId = to;
+      account.organizationRoleId = role;
       await em.flush();
 
       // 9. A tenant move by name: the Organization ids stay out of the audit log (D-288).
       const { stateBefore, stateAfter } = organizationMoveAuditState(before, {
-        organizationId: toOrganizationId,
-        organizationRoleId: roleId,
+        organizationId: to,
+        organizationRoleId: role,
       });
       return {
-        result: { ...base(source?.isPersonal === true), customerAccount: await deps.toRecord(account), changed: true },
+        result: { ...base(from?.isPersonal === true, to, role), customerAccount: await deps.toRecord(account), changed: true },
         before: stateBefore,
         after: {
           ...stateAfter,

@@ -781,6 +781,12 @@ export interface CustomerRollupScopePort {
  */
 export interface CustomerRolePort {
   listMembers(organizationId: string): Promise<CustomerAccountRecord[]>;
+  /**
+   * `customer_account.remove_member`. Refusals: `404 NOT_FOUND`, `409
+   * CANNOT_REMOVE_LAST_ADMIN`, `409 VERSION_CONFLICT` (issue #2211: another
+   * write changed the member's Organization or role while this one waited for
+   * its lock).
+   */
   removeMember(organizationId: string, targetCustomerAccountId: string): Promise<void>;
 }
 
@@ -855,7 +861,8 @@ export interface CustomerAccountRoleChangeCommand {
  * of the Organization or a role the Organization does not have, and `409
  * CANNOT_DEMOTE_LAST_ADMIN` when it would leave the Organization without an
  * active administrator — counted under a `for update` lock on the holders
- * (research R-29).
+ * (research R-29) — and `409 VERSION_CONFLICT` when another write changed the
+ * account's Organization or role while it waited for that lock (issue #2211).
  *
  * `holdersOf` lists every account holding the role — blocked and soft-deleted
  * ones included, because the foreign key does not distinguish them.
@@ -1243,7 +1250,10 @@ export interface CustomerAccountLifecycleWritePort {
  * a deletion that would leave a company Organization without an active,
  * unblocked *Administrator* is refused `409 ORG_OWNER_DEPLETION`, counted under
  * a lock on the holders; a personal Organization's sole member may be blocked
- * and deleted (owner ruling PR-3).
+ * and deleted (owner ruling PR-3). Issue #2211 — a block, a deletion, a role
+ * change and a member's removal are refused `409 VERSION_CONFLICT` when another
+ * write changed the account's Organization or role while they waited for that
+ * lock; it is not the `expectedVersion` check, which an account has none of.
  *
  * **Options** ({@link AggregateCommandOptions}): an account has no `version`
  * column, so `expectedVersion` is ignored by every method. `source` is
@@ -1329,7 +1339,7 @@ export interface CustomerAccountCommandPort {
    * `customer_account.blocked` — then the account's sessions end. Idempotent:
    * an account already blocked is answered unchanged and nothing is recorded.
    * `reason` is at most 1000 characters. Refusals: `404 CUSTOMER_NOT_FOUND`,
-   * `409 ORG_OWNER_DEPLETION`.
+   * `409 ORG_OWNER_DEPLETION`, `409 VERSION_CONFLICT`.
    */
   block(
     id: string,
@@ -1341,7 +1351,7 @@ export interface CustomerAccountCommandPort {
   /**
    * `customer_account.deleted` — the soft delete; then the account's sessions
    * end. Refusals: `404 CUSTOMER_NOT_FOUND`, `409 CUSTOMER_ALREADY_DELETED`,
-   * `409 ORG_OWNER_DEPLETION`.
+   * `409 ORG_OWNER_DEPLETION`, `409 VERSION_CONFLICT`.
    */
   softDelete(id: string, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
   /**
@@ -1391,7 +1401,7 @@ export interface CustomerAccountCommandPort {
    * `customer_account.change_role`, recorded against the Organization — a role
    * of the account's own Organization; holding it already records nothing.
    * Refusals: `404 NOT_FOUND` (the member, or a role the Organization does not
-   * have), `409 CANNOT_DEMOTE_LAST_ADMIN`.
+   * have), `409 CANNOT_DEMOTE_LAST_ADMIN`, `409 VERSION_CONFLICT`.
    */
   changeRole(
     id: string,
@@ -1413,7 +1423,7 @@ export interface CustomerAccountCommandPort {
   /**
    * `customer_account.remove_member`, recorded against the Organization — the
    * member's soft delete. Refusals: `404 NOT_FOUND`,
-   * `409 CANNOT_REMOVE_LAST_ADMIN`.
+   * `409 CANNOT_REMOVE_LAST_ADMIN`, `409 VERSION_CONFLICT`.
    */
   removeMember(id: string, options?: AggregateCommandOptions): Promise<void>;
   /**

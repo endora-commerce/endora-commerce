@@ -52,11 +52,22 @@ function world(options: { organizationId?: string; roleId?: string; otherAdminis
     flush: async () => {
       flushed += 1;
     },
-    // The holders of the source's Administrator role, locked: this account plus any others.
-    execute: async () => {
+    // Issue #2211 — the one account lock: the account, plus — when the guard
+    // applies — the source's administrators (counted in `locked`).
+    execute: async (_sql: string, params: string[]) => {
+      if (params.length === 1) {
+        return [{ id: ACCOUNT, organization_id: account.organizationId, organization_role_id: account.organizationRoleId, deleted_at: null, blocked_at: null }];
+      }
       locked += 1;
-      return [{ id: ACCOUNT }, ...(options.otherAdministrators ?? []).map((id) => ({ id }))];
+      return [ACCOUNT, ...(options.otherAdministrators ?? [])].map((id) => ({
+        id,
+        organization_id: params[1],
+        organization_role_id: params[2],
+        deleted_at: null,
+        blocked_at: null,
+      }));
     },
+    refresh: async (row: unknown) => row,
   };
   const deps: ChangeOrganizationCommandDeps = {
     // Issue #1966 — `organizations`' facts, on the Command's own em.

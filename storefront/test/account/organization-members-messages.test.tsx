@@ -172,6 +172,13 @@ describe('each known code renders its sentence, in English and Polish', () => {
       'Your account is a personal (individual) one, so it cannot invite members.',
       'Twoje konto jest osobiste (indywidualne), dlatego nie może zapraszać członków.',
     ],
+    // Issue #2211 — a role change or a removal refused because another change
+    // to the member landed while it waited (`409 VERSION_CONFLICT`).
+    [
+      'VERSION_CONFLICT',
+      'This member was changed by someone else in the meantime. Reload the page and try again.',
+      'Ten członek został w międzyczasie zmieniony przez kogoś innego. Odśwież stronę i spróbuj ponownie.',
+    ],
     ['INVITE_FAILED', 'Could not send the invitation.', 'Nie udało się wysłać zaproszenia.'],
     ['ROLE_FAILED', 'Could not change the role.', 'Nie udało się zmienić roli.'],
     ['REMOVE_FAILED', 'Could not remove the member.', 'Nie udało się usunąć członka organizacji.'],
@@ -225,6 +232,8 @@ describe('the actions redirect with a code, never a sentence or an address', () 
     ['invite', invite, 'ORGANIZATION_PERSONAL'],
     ['changeRole', changeRole, 'CANNOT_DEMOTE_LAST_ADMIN'],
     ['remove', remove, 'CANNOT_REMOVE_LAST_ADMIN'],
+    ['changeRole', changeRole, 'VERSION_CONFLICT'],
+    ['remove', remove, 'VERSION_CONFLICT'],
     ['revoke', revoke, 'CANNOT_REVOKE_LAST_ADMIN_INVITE'],
   ])('%s carries the API’s code when the page can name it', async (_name, run, code) => {
     failure = new StorefrontApiError(409, code, 'Some backend sentence the page must not show.');

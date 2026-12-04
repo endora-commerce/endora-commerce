@@ -51,11 +51,13 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
     flush: async () => {
       flushed += 1;
     },
-    // The only administrator of the loser: the account itself.
-    execute: async () => {
+    // Issue #2211 — the one account lock of a move; the only administrator
+    // of the loser is the account itself. The mode merge takes none.
+    execute: async (_sql: string, params: string[]) => {
       locked += 1;
-      return [{ id: ACCOUNT }];
+      return [{ id: ACCOUNT, organization_id: params[1] ?? account.organizationId, organization_role_id: params[2] ?? account.organizationRoleId, deleted_at: null, blocked_at: null }];
     },
+    refresh: async (row: unknown) => row,
   };
   const roles: Record<string, Record<string, 'administrator' | 'member'>> = {
     [LOSER]: { [LOSER_ADMIN]: 'administrator' },
