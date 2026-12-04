@@ -21,7 +21,8 @@ import { CustomerAccount } from '../entities/customer-account.entity.js';
  *
  * The persistence is a seam ({@link CustomerAccountRoleStore}) so the rules are
  * unit-tested with an in-memory store, and so this file is the one place that
- * says how the administrators are locked. Every store method runs on the
+ * says how the administrators are locked — and, since issue #2211, the order
+ * every membership Command takes its locks in ({@link lockSubjectAndAdministrators}). Every store method runs on the
  * Command's transactional `EntityManager` (Principle XIII). The roles
  * themselves are `organizations`' — read through {@link OrganizationFacts}, on
  * that same `EntityManager` (issue #1966).
@@ -46,13 +47,25 @@ export interface CustomerAccountRoleStore {
     options?: { includeRemoved?: boolean },
   ): Promise<CustomerAccountRoleRow | null>;
   /**
-   * The ids of the Organization's **active** holders of `roleId` (neither
-   * blocked nor removed), locked `for update` for the rest of the Command and
-   * taken in id order, so two Commands locking one Organization's administrators
-   * queue rather than deadlock (research R-29).
+   * Phase 2 of the lock order stated on {@link lockSubjectAndAdministrators}: the subject's row and,
+   * when `administrators` is given, that Organization's **active** holders of
+   * the role (neither blocked nor removed), in **one** statement, in id order,
+   * `for update` for the rest of the Command. Answers the ids of the active
+   * holders it locked — the subject among them when it is one.
    */
-  lockActiveHolders(organizationId: string, roleId: string): Promise<string[]>;
+  lockAccounts(subjectId: string, administrators: AdministratorSet | null): Promise<string[]>;
+  /**
+   * Phase 3: reloads `row` from the database onto the same object (the lock
+   * statement does not refresh the unit of work). `false` when it is gone.
+   */
+  reload(row: CustomerAccountRoleRow): Promise<boolean>;
   save(row: CustomerAccountRoleRow): Promise<void>;
+}
+
+/** An Organization's administrators, by the role that makes them so. */
+export interface AdministratorSet {
+  readonly organizationId: string;
+  readonly roleId: string;
 }
 
 /**
@@ -145,55 +158,165 @@ export function memberState(
 }
 
 /**
- * The last-administrator guard, race-free (research R-29;
- * `contracts/commands-audit-events.md` §3): when `account` holds the
- * Organization's *Administrator*, lock every active holder of that role
- * **before** counting, and refuse when none would remain but `account`.
- * A second Command doing the same waits on the lock, then counts the first
- * one's committed outcome.
+ * An Organization row a membership Command locks in Phase 1 of the lock order
+ * stated on {@link lockSubjectAndAdministrators} (issue #2211).
  */
-export async function refuseLosingLastAdministrator(
-  facts: Pick<OrganizationFacts, 'predefinedRoleId'>,
-  store: CustomerAccountRoleStore,
-  account: CustomerAccountRoleRow,
-  refusal: () => HttpError,
-): Promise<void> {
-  const administratorRoleId = await facts.predefinedRoleId(account.organizationId, 'administrator');
-  if (account.organizationRoleId !== administratorRoleId) return;
-  const holders = await store.lockActiveHolders(account.organizationId, administratorRoleId);
-  if (holders.filter((id) => id !== account.id).length === 0) throw refusal();
+export interface OrganizationLock {
+  readonly organizationId: string;
+  /** Takes the row's lock, at its final strength. */
+  readonly take: () => Promise<void>;
+}
+
+/** Phase 1 of the lock order ({@link lockSubjectAndAdministrators}): `locks`, in ascending Organization id, each row once. */
+export async function lockOrganizations(locks: readonly OrganizationLock[]): Promise<void> {
+  const key = (lock: OrganizationLock) => lock.organizationId.toLowerCase();
+  if (new Set(locks.map(key)).size !== locks.length) {
+    throw new Error('lockOrganizations: each Organization row is locked once, at its final strength.');
+  }
+  for (const lock of [...locks].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))) {
+    await lock.take();
+  }
+}
+
+function versionConflict(): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.VERSION_CONFLICT,
+    'The customer account changed while this request ran. Reload and try again.',
+  );
 }
 
 /**
- * The depletion guard of a block and a soft delete (`409 ORG_OWNER_DEPLETION`;
- * `specs/170-organization-roles/` WP-03, owner ruling PR-3;
- * `specs/186-aggregate-ports/` research R-17.2): `account` may not be the last
- * active, unblocked holder of a **company** Organization's *Administrator*. A
- * personal Organization's sole member is its administrator by construction, and
- * its depletion is that Organization's intended end.
+ * Phases 2 and 3 of the lock order stated below: locks `subject` — and the active
+ * holders of `administrators`, when given — in one statement
+ * ({@link CustomerAccountRoleStore.lockAccounts}), reloads it and refuses
+ * `409 VERSION_CONFLICT` when its Organization or role is no longer the one it
+ * was read with. Answers the **other** active administrators it locked.
  *
- * Race-free, as {@link refuseLosingLastAdministrator} is: the holders are
- * locked before they are counted. The personal check is asked only of an
- * administrator, so a member's block reads nothing of `organizations`.
+ * Issue #2211 — **the lock order** of `customer_accounts`' membership Commands
+ * (`customer_account.organization.change` in the modes `move` and
+ * `detach_to_personal`, `customer_account.blocked`, `customer_account.deleted`,
+ * `customer_account.change_role`, `customer_account.remove_member`). This is
+ * its one full statement; every other place points here.
  *
- * Issue #1966 — and it is asked under a share lock on the Organization's row
- * (`for share`), on this Command's transaction, before the holders are locked:
- * a concurrent conversion to a company holds that row, so the guard waits for
- * it and then counts the company's administrators, rather than exempting an
- * Organization that is personal no longer. Lock order: the account row, the
- * Organization (share), the holders.
+ *  - **Phase 0, no locks.** The subject is read unlocked — its Organization,
+ *    role, removal and block — and so is a move's target.
+ *  - **Phase 1, Organization rows** ({@link lockOrganizations}): every
+ *    `organizations` row the Command locks explicitly, before any account row,
+ *    in ascending id order, each row once and at its final strength (never
+ *    `for share` and later `for update` on one row). A move: the source
+ *    `for share` and the target as `assertMembershipAllowedWithin` takes it
+ *    (`for update` for a legacy personal target), whichever id is lower first. A
+ *    detach: the source `for share`. A block and a soft delete: the subject's
+ *    Organization `for share`, only when Phase 0 read an administrator.
+ *    `change_role` and `remove_member` lock no Organization.
+ *  - **Phase 2, account rows, in one statement** ({@link CustomerAccountRoleStore.lockAccounts}):
+ *    the subject together with — when the last-administrator guard applies —
+ *    the Organization's active administrators, `order by id for update`. No
+ *    explicit account lock follows it.
+ *  - **Phase 3, re-validate** (here): the subject is reloaded; if its
+ *    Organization or role differs from Phase 0, the
+ *    Command is refused `409 VERSION_CONFLICT` — the caller acted on a state
+ *    another write has since replaced. No retry: row locks are released only by
+ *    rolling back, and a re-run would take Phase 1 while holding Phase 2. Every
+ *    other decision (already blocked, removed, the guard's count) is taken on
+ *    the reloaded, locked rows.
+ *  - **Phase 4, writes.** Only implicit locks follow: the foreign keys' `for key
+ *    share` on the target Organization and role at flush, and a detach's
+ *    provisioning of the account's own personal Organization.
+ *
+ * Hence no Command here takes an explicit Organization lock while it holds an
+ * account row, so none closes a cycle with another, or with `organizations`'
+ * conversion to a company, which takes its row `for update` and locks no
+ * account row (`convert-to-company.command.ts`). The mode `merge` takes no
+ * Phase 1: it runs inside its merge, which holds the Organizations, and locks
+ * its subject first.
  */
-export async function refuseDepletingCompanyOrganization(
+export async function lockSubjectAndAdministrators(
+  store: CustomerAccountRoleStore,
+  subject: CustomerAccountRoleRow,
+  administrators: AdministratorSet | null,
+): Promise<string[]> {
+  const read = { organizationId: subject.organizationId, organizationRoleId: subject.organizationRoleId };
+  const holders = await store.lockAccounts(subject.id, administrators);
+  if (
+    !(await store.reload(subject)) ||
+    subject.organizationId !== read.organizationId ||
+    subject.organizationRoleId !== read.organizationRoleId
+  ) {
+    throw versionConflict();
+  }
+  return holders.filter((id) => id !== subject.id);
+}
+
+/**
+ * The member Commands' lock (`change_role`, `remove_member`; research R-29,
+ * `contracts/commands-audit-events.md` §3), in the lock order of
+ * {@link lockSubjectAndAdministrators} with no
+ * Phase 1. With `guard`, and when `account` holds the Organization's
+ * *Administrator*, its active administrators are locked with it and counted:
+ * `lastAdministrator` is `true` when none would remain but `account`. A
+ * second Command doing the same waits on the lock, then counts the first one's
+ * committed outcome.
+ */
+export async function lockMember(
+  facts: Pick<OrganizationFacts, 'predefinedRoleId'>,
+  store: CustomerAccountRoleStore,
+  account: CustomerAccountRoleRow,
+  options: { readonly guard: boolean },
+): Promise<{ lastAdministrator: boolean }> {
+  const administratorRoleId = options.guard
+    ? await facts.predefinedRoleId(account.organizationId, 'administrator')
+    : null;
+  const guarded = administratorRoleId !== null && account.organizationRoleId === administratorRoleId;
+  const others = await lockSubjectAndAdministrators(
+    store,
+    account,
+    guarded ? { organizationId: account.organizationId, roleId: administratorRoleId } : null,
+  );
+  return { lastAdministrator: guarded && others.length === 0 };
+}
+
+/**
+ * The lock of a block and a soft delete, with their depletion guard (`409
+ * ORG_OWNER_DEPLETION`; `specs/170-organization-roles/` WP-03, owner ruling
+ * PR-3; `specs/186-aggregate-ports/` research R-17.2): `account` may not be the
+ * last active, unblocked holder of a **company** Organization's
+ * *Administrator*. A personal Organization's sole member is its administrator
+ * by construction, and its depletion is that Organization's intended end.
+ *
+ * In the lock order of {@link lockSubjectAndAdministrators}: an administrator's
+ * Organization is read `for share`
+ * in Phase 1 (issue #1966 — a concurrent conversion to a company is waited for,
+ * and its administrators then counted), so a member's block reads nothing of
+ * `organizations`. `lastAdministrator` is `true` when the guard applies and no
+ * other active administrator remains.
+ */
+export async function lockForDepletionGuard(
   facts: Pick<OrganizationFacts, 'predefinedRoleId' | 'isPersonalLocked'>,
   store: CustomerAccountRoleStore,
   account: CustomerAccountRoleRow,
-  refusal: () => HttpError,
-): Promise<void> {
+): Promise<{ lastAdministrator: boolean }> {
   const administratorRoleId = await facts.predefinedRoleId(account.organizationId, 'administrator');
-  if (account.organizationRoleId !== administratorRoleId) return;
-  if (await facts.isPersonalLocked(account.organizationId)) return;
-  const holders = await store.lockActiveHolders(account.organizationId, administratorRoleId);
-  if (holders.filter((id) => id !== account.id).length === 0) throw refusal();
+  const administrator = account.organizationRoleId === administratorRoleId;
+  let company = false;
+  if (administrator) {
+    await lockOrganizations([
+      {
+        organizationId: account.organizationId,
+        take: async () => {
+          company = !(await facts.isPersonalLocked(account.organizationId));
+        },
+      },
+    ]);
+  }
+  const guarded = administrator && company;
+  const others = await lockSubjectAndAdministrators(
+    store,
+    account,
+    guarded ? { organizationId: account.organizationId, roleId: administratorRoleId } : null,
+  );
+  return { lastAdministrator: guarded && others.length === 0 };
 }
 
 /** A domain-event envelope (`EventBase`). */
@@ -216,16 +339,42 @@ export function entityManagerAccountRoleStore(em: EntityManager): CustomerAccoun
         ...(options.includeRemoved ? {} : { deletedAt: null }),
       });
     },
-    async lockActiveHolders(organizationId, roleId) {
+    async lockAccounts(subjectId, administrators) {
+      // Phase 2 of the lock order (`lockSubjectAndAdministrators`): one
+      // statement, so the subject and the administrators are taken in id order
+      // together. The columns are the rows' latest versions once locked.
       const rows = (await em.execute(
-        `select "id" from "customer_accounts"
-          where "organization_id" = ? and "organization_role_id" = ?
-            and "deleted_at" is null and "blocked_at" is null
-          order by "id"
-          for update`,
-        [organizationId, roleId],
-      )) as Array<{ id: string }>;
-      return rows.map((row) => row.id);
+        administrators === null
+          ? `select "id", "organization_id", "organization_role_id", "deleted_at", "blocked_at"
+               from "customer_accounts" where "id" = ?
+              order by "id" for update`
+          : `select "id", "organization_id", "organization_role_id", "deleted_at", "blocked_at"
+               from "customer_accounts"
+              where "id" = ?
+                 or ("organization_id" = ? and "organization_role_id" = ?
+                     and "deleted_at" is null and "blocked_at" is null)
+              order by "id" for update`,
+        administrators === null ? [subjectId] : [subjectId, administrators.organizationId, administrators.roleId],
+      )) as Array<{
+        id: string;
+        organization_id: string;
+        organization_role_id: string;
+        deleted_at: Date | null;
+        blocked_at: Date | null;
+      }>;
+      if (administrators === null) return [];
+      return rows
+        .filter(
+          (row) =>
+            row.organization_id === administrators.organizationId &&
+            row.organization_role_id === administrators.roleId &&
+            row.deleted_at == null &&
+            row.blocked_at == null,
+        )
+        .map((row) => row.id);
+    },
+    async reload(row) {
+      return (await em.refresh(row as CustomerAccount)) !== null;
     },
     async save() {
       await em.flush();
