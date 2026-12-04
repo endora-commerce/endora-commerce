@@ -7,12 +7,12 @@
   // property raises `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` there, so it is refused
   // here, in both trees, by the same flag.
   //
-  // Compiler options are `./tsconfig.json`'s otherwise, `paths` included, so these
-  // files are checked against the branch's own package sources exactly as the
-  // rest of `src` is. `./tsconfig.json` excludes `src/apps/**`, so no file is a
-  // root of both; `exclude` is reset here because the inherited one would
-  // exclude these very files, and narrowed to the one directory that is not
-  // server code. `tsconfig.build.json` (the image build) still emits
+  // Compiler options are `./tsconfig.json`'s otherwise (`paths` cleared below).
+  // The core type-check program, `./tsconfig.core.json`, excludes `src/apps/**`,
+  // so no file is a root of both (D-303, #2198: `./tsconfig.json` itself is the
+  // runtime configuration `tsx` applies, includes these files, and is not a
+  // type-check program). `exclude` is reset here, narrowed to the one directory
+  // that is not server code. `tsconfig.build.json` (the image build) still emits
   // `src/apps` -> `dist/apps` as it did, overlay admin layers left out.
   "extends": "./tsconfig.json",
   "compilerOptions": {

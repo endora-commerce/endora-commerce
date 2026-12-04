@@ -110,7 +110,9 @@ below is unchanged. What D-297 holds every overlay module to:
   its module id, so `uninstall --hard` reverts it.
 - **In both trees** (OR-3). It holds in a client's instance, whose `mikro-orm.config.ts` hands the
   platform `backend/dist`, and in this repository's `backend/src/apps/`, where
-  `backend/src/db/configured-*.ts` bind `overlay-roots.ts`' deployment root.
+  `backend/src/db/configured-*.ts` bind `overlay-roots.ts`' deployment root. Its `tsx` entry
+  points load overlay entities from source, so `backend/tsconfig.json` must include `src/apps/**`
+  (`building-packages.md`, D-164 paragraph; #2198).
   `apps/example/modules/overlay_notes_fixture/` is the smallest one that owns a table. A backend
   test that needs an overlay table selects the deployment **in-process** and takes that
   deployment's own migration template (`test/helpers/deployment-database.ts`); no suite leg runs
@@ -158,6 +160,11 @@ below is unchanged. What D-297 holds every overlay module to:
   install refuses a missing one, both activation axes refuse to switch the owner off under a
   present dependent, and `uninstall --hard` is `dependents-block`. A port consumed from a
   sibling is not a divergence (it is named under `notRecorded`); the owner's `port-provided` is.
+  Its edge is still required, whatever is imported: a name a sibling registers, resolved through
+  `lazyPort` (in any spelling) or the container cradle by a module whose manifest does not declare
+  the owner, is the divergence derivation's
+  `undeclared-port-dependency` error — in `check:divergence` and `endora generate` alike (issue
+  #1952, `overlay-ports.md` §5).
 - **Promotion keeps the id.** A module promoted from an overlay to a package keeps its module
   id, so the migration class names a database has already recorded still match. Its `ports.ts`
   becomes the package's `./ports` subpath, and consumers switch the specifier to it.

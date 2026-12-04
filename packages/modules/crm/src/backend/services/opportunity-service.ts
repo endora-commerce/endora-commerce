@@ -913,15 +913,25 @@ export class OpportunityService {
    * read, validated (by the caller, inside `merge`) and written atomically; a
    * refusal it throws propagates unchanged and writes nothing. Nothing else
    * of the Opportunity changes, so nobody is told and nothing is recalculated.
+   *
+   * `ifMatch` is the port's `expectedVersion`, checked under the row lock as
+   * `update` checks the route's `If-Match` (`409 VERSION_CONFLICT`). A merge
+   * that answers the bag it was handed writes, bumps and records nothing, as
+   * `projectCommandPort.setCustomFieldValues` does (issue #1990).
    */
-  async setCustomFieldValues(id: string, merge: CustomFieldMerge, caller: CallerOptions = {}): Promise<void> {
+  async setCustomFieldValues(
+    id: string,
+    merge: CustomFieldMerge,
+    ifMatch: number | null,
+    caller: CallerOptions = {},
+  ): Promise<void> {
     // The parent first, as an edit reads it: a 404 before the caller's merge runs.
     await loadOpportunity(this.deps.emFactory(), id);
     const ignored = (): void => undefined;
     await this.#updateCommand(
       id,
       {},
-      null,
+      ifMatch,
       { customFieldValues: {}, validatedAgainst: {}, merge, onBecameComputed: ignored, onMentioned: ignored },
       caller,
     );
@@ -936,6 +946,15 @@ export class OpportunityService {
    * caller validates again and retries. `custom.merge`, when given, is
    * the port's values-only write instead: run over the locked bag, its answer
    * stored.
+   *
+   * An edit that changes nothing — every field it names equal to the stored
+   * one in its stored form (a trimmed title, a two-place amount, the tag set
+   * in any order, the custom-field bag in any key order), or no field at all —
+   * writes, bumps and records nothing (`skipAudit`), whichever of the route's
+   * `PATCH`, `opportunityCommandPort.update` and `.setCustomFieldValues` runs
+   * it (issues #1990, #2223). `If-Match` is checked first, so a stale one is
+   * still `409`. A body carrying slot values (an `extensions` envelope with at
+   * least one key) is always an edit; an empty envelope counts as absent.
    */
   async #updateCommand(
     id: string,
@@ -979,12 +998,18 @@ export class OpportunityService {
           throw new StaleCustomFieldValues({ ...(opportunity.customFieldValues ?? {}) });
         }
         const before = auditSnapshot(opportunity);
+        // Without the tags, which `tagChange` compares as a set.
+        const plainBefore = opportunityValues(opportunity);
+        const storedBag = { ...(opportunity.customFieldValues ?? {}) };
+        // The port's values-only write: a copy, so a merge that mutates its
+        // argument cannot rewrite the before-state.
+        const merged = custom.merge ? await custom.merge({ ...storedBag }) : null;
         // Absent means "leave the tags as they are"; present replaces the set.
         const tagChange =
           patch.tagIds === undefined ? null : await this.#replaceTags(em, opportunity.id, patch.tagIds);
         const valuesBefore = opportunityValues(opportunity, tagChange ? tagChange.before : null);
         if (patch.title !== undefined) opportunity.title = patch.title;
-        if (patch.description !== undefined) {
+        if (patch.description !== undefined && patch.description !== (opportunity.description ?? null)) {
           // Who this edit adds, against the text it replaces — worked out from
           // the locked row, and told after the commit.
           custom.onMentioned({
@@ -1009,9 +1034,27 @@ export class OpportunityService {
         if (patch.valueMode !== undefined) opportunity.valueMode = patch.valueMode;
         if (patch.manualValue !== undefined) opportunity.manualValue = normalizeAmount(patch.manualValue);
         if (patch.expectedCloseDate !== undefined) opportunity.expectedCloseDate = patch.expectedCloseDate;
-        if (patch.customFieldValues !== undefined) opportunity.customFieldValues = custom.customFieldValues;
-        // A copy, so a merge that mutates its argument cannot rewrite the before-state.
-        if (custom.merge) opportunity.customFieldValues = await custom.merge({ ...(opportunity.customFieldValues ?? {}) });
+        // The route's merged bag, or the port's: assigned only when it differs,
+        // so an equal bag in another key order is not written either.
+        const bag = merged ?? (patch.customFieldValues !== undefined ? custom.customFieldValues : null);
+        if (bag && !isDeepStrictEqual(storedBag, bag)) opportunity.customFieldValues = bag;
+        // Every field compared in the form it is stored in, so an edit that
+        // sets what is already there writes, bumps and records nothing (issue
+        // #2223). A body carrying slot values is always an edit: a hook may
+        // write them after this returns, and the version must move for it
+        // (`field-slots.md` §4, D-300.59). An envelope with no key carries
+        // none and hands no hook a slice, so it counts as absent.
+        if (
+          Object.keys(caller.extensions ?? {}).length === 0 &&
+          !tagChange?.changed &&
+          isDeepStrictEqual(before, auditSnapshot(opportunity)) &&
+          isDeepStrictEqual(plainBefore, opportunityValues(opportunity))
+        ) {
+          return {
+            result: { reassigned: null, hook: opportunityHookData(opportunity, statusKind, before, {}) },
+            skipAudit: true,
+          };
+        }
         opportunity.version += 1;
         // An edit that changes the assignee is an assignment too: announced
         // with the previous one, and the new assignee is told.

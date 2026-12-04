@@ -27,7 +27,10 @@ import type { CommandHookRegistry } from '../commands/hooks/registry.js';
 import type { CommandHookEntry } from '../commands/hooks/types.js';
 import type { RecordMergeRegistry } from './merge/registry.js';
 import type { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
-import type { AnyPolicyPointRef, PolicyPointRef } from '@endora-commerce/contracts';
+import type { ErasureGrant, ErasureGrantRegistry } from '../commands/erasure-grant.js';
+import type { BuyerSelfServiceGrant, BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
+import type { BuyerSelfServiceCallGrantRegistry } from '../commands/buyer-self-service-call-grant.js';
+import type { AnyPolicyPointRef, BuyerSelfServiceCallGrant, PolicyPointRef } from '@endora-commerce/contracts';
 import type { PolicyRegistry } from './policies/registry.js';
 import type { PolicyEvaluator, PolicyParticipantEntry, PolicyPointOptions } from './policies/types.js';
 import type { CommandMiddlewareEntry } from '../commands/middleware/types.js';
@@ -898,6 +901,83 @@ export interface ModuleContext {
   fieldSets(entries: readonly FieldSetRegistration[]): void;
 
   /**
+   * The erasure grant of one of this module's own declared erasures
+   * (`specs/189-command-middleware/` D-296.12, FR-064): the frozen token the
+   * kernel mints per declared erasure action. Close over it in the factory of
+   * the erasure Command and set it as `Command.erasure`; the Command Bus runs
+   * a declared erasure only with its own grant, and refuses anything else
+   * `COMMAND_ERASURE_UNBOUND`. Only a bound erasure, and the Commands it runs
+   * as children, pass a catch-all or prefix `admit` (D-296.11).
+   *
+   * The grant is delivered here and never through the container. Ask for it
+   * while registering, in any order relative to `fieldSets`: the composition
+   * judges it once every module has registered, and refuses an action that is
+   * not a declared erasure, or that another module declared
+   * (`ErasureGrantCompositionError`).
+   *
+   * ```ts
+   * const anonymization = ctx.erasureGrant('customer_account.anonymized');
+   * // … makeAnonymizeCustomerAccountCommand({ customerAccountId, erasure: anonymization })
+   * ```
+   */
+  erasureGrant(action: string): ErasureGrant;
+
+  /**
+   * The buyer-self-service grant of one of this module's own
+   * `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.14,
+   * FR-065): the frozen token the kernel mints per action a manifest lists.
+   * Close over it in the factory of the buyer's own storefront Command and set
+   * it as `Command.buyerSelfService`; the Command Bus honours the claim only
+   * with this grant, and refuses anything else — a bare `true` included —
+   * `COMMAND_BUYER_SELF_SERVICE_UNBOUND`.
+   *
+   * The grant is delivered here and never through the container. The actions
+   * are the manifests', known before any module registers, so the ask is judged
+   * at the call: an action no manifest lists, or that another module's manifest
+   * lists, refuses the composition (`BuyerSelfServiceGrantCompositionError`).
+   *
+   * ```ts
+   * const registration = ctx.buyerSelfServiceGrant('organization.register');
+   * // … makeRegisterOrganizationCommand({ events, buyerSelfService: registration }, input)
+   * ```
+   */
+  buyerSelfServiceGrant(action: string): BuyerSelfServiceGrant;
+
+  /**
+   * The caller grant of one of the owner actions this module's manifest lists
+   * in `buyerSelfServiceCalls` (`specs/189-command-middleware/` D-296.15,
+   * FR-067): the frozen token the kernel mints per listed call, proving to the
+   * owner's port that this module may claim the action as a buyer's own write.
+   * Ask once while registering, close over it in the service that calls the
+   * port, and pass it as the port's `options.buyerSelfService`.
+   *
+   * Delivered here and never through the container. Judged at the call: an
+   * action the manifest does not list refuses the composition
+   * (`BuyerSelfServiceCallGrantCompositionError`, `unlisted`). It is not a
+   * `BuyerSelfServiceGrant`; the Command Bus never accepts it on a Command.
+   *
+   * ```ts
+   * const registration = ctx.buyerSelfServiceCallGrant('customer_account.register_standalone');
+   * // … accounts.createStandalone(input, { buyerSelfService: registration })
+   * ```
+   */
+  buyerSelfServiceCallGrant(action: string): BuyerSelfServiceCallGrant;
+
+  /**
+   * The owner's check of the caller grants for one of this module's own
+   * `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.15,
+   * FR-067). A port that offers a `buyerSelfService` option calls it on the
+   * option before it builds the Command: it returns for a caller grant this
+   * composition minted for the action, and throws
+   * `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` for anything else — a bare
+   * `true`, a copy, the owner's own grant, another action's or another
+   * composition's grant. Asking is the owner's opt-in; there is no owner-side
+   * list. An action this module does not own refuses the composition
+   * (`not-owner`). Delivered by closure, never through the container.
+   */
+  buyerSelfServiceCallCheck(action: string): (claim: unknown) => void;
+
+  /**
    * Server validators of this module's own field formats
    * (`specs/193-admin-form-extensions/` FR-033, `contracts/input-controls.md`
    * §1): the format a control in the manifest's `inputControls` declares, as
@@ -1050,6 +1130,27 @@ export interface ModuleContextOptions {
    * `fieldFormats` then refuse.
    */
   readonly formRegistry?: FormRegistry;
+  /**
+   * The composition's erasure-grant registry (`specs/189-command-middleware/`
+   * D-296.12). `composeModules` always passes one; absent in a context built by
+   * hand, where `erasureGrant` then refuses.
+   */
+  readonly erasureGrantRegistry?: ErasureGrantRegistry;
+  /**
+   * The composition's buyer-self-service grant registry
+   * (`specs/189-command-middleware/` D-296.14). `composeModules` always passes
+   * one, sealed before the first module registers; absent in a context built
+   * by hand, where `buyerSelfServiceGrant` then refuses.
+   */
+  readonly buyerSelfServiceGrantRegistry?: BuyerSelfServiceGrantRegistry;
+  /**
+   * The composition's buyer-self-service call grant registry
+   * (`specs/189-command-middleware/` D-296.15). `composeModules` always passes
+   * one, sealed before the first module registers; absent in a context built
+   * by hand, where `buyerSelfServiceCallGrant` and `buyerSelfServiceCallCheck`
+   * then refuse.
+   */
+  readonly buyerSelfServiceCallGrantRegistry?: BuyerSelfServiceCallGrantRegistry;
   /**
    * The composition's policy registry (`specs/188-policy-points/`). Absent in a
    * root that composes no policy points; `policyPoint` and
@@ -1546,6 +1647,49 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
           ...(entry.erasures === undefined ? {} : { erasures: entry.erasures }),
         })),
       );
+    },
+
+    erasureGrant(action) {
+      if (!options.erasureGrantRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' asked for the erasure grant of '${action}', but this composition root ` +
+            'mounts no erasure-grant registry.',
+        );
+      }
+      // The module id is stamped here, never taken from the caller.
+      return options.erasureGrantRegistry.grant(module.id, action);
+    },
+
+    buyerSelfServiceGrant(action) {
+      if (!options.buyerSelfServiceGrantRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' asked for the buyer-self-service grant of '${action}', but this composition ` +
+            'root mounts no buyer-self-service grant registry.',
+        );
+      }
+      // The module id is stamped here, never taken from the caller.
+      return options.buyerSelfServiceGrantRegistry.grant(module.id, action);
+    },
+
+    buyerSelfServiceCallGrant(action) {
+      if (!options.buyerSelfServiceCallGrantRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' asked for the buyer-self-service call grant of '${action}', but this composition ` +
+            'root mounts no buyer-self-service call grant registry.',
+        );
+      }
+      // The module id is stamped here, never taken from the caller.
+      return options.buyerSelfServiceCallGrantRegistry.grant(module.id, action);
+    },
+
+    buyerSelfServiceCallCheck(action) {
+      if (!options.buyerSelfServiceCallGrantRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' asked for the buyer-self-service call check of '${action}', but this composition ` +
+            'root mounts no buyer-self-service call grant registry.',
+        );
+      }
+      return options.buyerSelfServiceCallGrantRegistry.check(module.id, action);
     },
 
     fieldFormats(entries) {

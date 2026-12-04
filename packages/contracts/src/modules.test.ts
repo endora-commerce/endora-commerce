@@ -294,6 +294,23 @@ describe('defineModuleManifest — buyer self-service actions (193 D-300.10, #20
   });
 });
 
+describe('defineModuleManifest — buyer self-service calls (189 D-296.15, #2207)', () => {
+  it('accepts a list of owner actions and keeps it', () => {
+    const m = manifest({ id: 'gadgets', buyerSelfServiceCalls: ['widget.register'] });
+    expect(m.buyerSelfServiceCalls).toEqual(['widget.register']);
+  });
+
+  it('refuses a malformed action through the schema', () => {
+    expect(() => manifest({ id: 'gadgets', buyerSelfServiceCalls: ['register'] })).toThrow();
+  });
+
+  it('refuses one action listed twice, naming the module and the action', () => {
+    expect(() => manifest({ id: 'gadgets', buyerSelfServiceCalls: ['widget.register', 'widget.register'] })).toThrow(
+      /gadgets.*widget\.register/,
+    );
+  });
+});
+
 describe('defineModuleManifest — rule-check actions (193, #2030)', () => {
   it('accepts a list of actions and keeps it', () => {
     const m = manifest({ id: 'widgets', ruleCheckActions: ['widget.bulk_update.item'] });

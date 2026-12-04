@@ -1,6 +1,6 @@
 import { LockMode } from '@mikro-orm/core';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 
@@ -57,14 +57,22 @@ export interface AnonymizeOutcome {
  * `customer_account.anonymized.v1` is announced by the caller after the commit
  * and only on the transition (`CustomerAccountCommandService.anonymize`): its
  * subscribers' work runs inside the sweep step, awaited, as it always has.
+ *
+ * **A declared erasure** (D-300.54; `specs/189-command-middleware/` D-296.11,
+ * D-296.12): it carries `erasure`, the grant this module received from
+ * `ctx.erasureGrant('customer_account.anonymized')`. The bus runs it only with
+ * that grant, and only then past a deployment's catch-all `admit`.
  */
 export function makeAnonymizeCustomerAccountCommand(input: {
   readonly customerAccountId: string;
+  /** The module's erasure grant for this action; without it the composed bus refuses the scrub. */
+  readonly erasure?: ErasureGrant | undefined;
 }): Command<AnonymizeOutcome> {
   return {
     action: 'customer_account.anonymized',
     objectType: 'customer_account',
     objectId: input.customerAccountId,
+    ...(input.erasure === undefined ? {} : { erasure: input.erasure }),
     run: async ({ em }) => {
       if (!isUuidShape(input.customerAccountId)) throw customerNotFound();
       const row = await em.findOne(

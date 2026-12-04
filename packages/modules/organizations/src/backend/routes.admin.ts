@@ -731,6 +731,7 @@ export async function registerOrganizationsAdminRoutes(
         name: c.name,
         active: c.active,
         systemDefault: c.systemDefault,
+        defaultCurrency: c.defaultCurrency,
       }));
 
     const channelAssignmentOf = async (

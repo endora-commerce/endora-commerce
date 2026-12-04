@@ -19,7 +19,7 @@
 
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
-import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
+import type { AggregateCommandOptions, BuyerSelfServiceCallGrant, CustomFieldMerge } from './aggregate-ports.js';
 import type { CustomFieldListFilterCondition } from './custom-fields.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 
@@ -346,6 +346,13 @@ export interface CustomerAccountReadPort {
  * and be trusted to keep using it. Hashing belongs on the owner's side of the
  * port, and moving it there removed the last three `hashPassword` imports from
  * `organizations`.
+ *
+ * It carries no buyer-self-service claim: until 0.114.0 a `buyerSelfService:
+ * true` here said the create was the invitee's own. The claim is the caller's
+ * grant in {@link CustomerAccountCommandPort.create}'s options now
+ * (`specs/189-command-middleware/` D-296.15, a sanctioned break), and
+ * `prepareCreate`, whose input derives from this type, takes none: its Command
+ * is a child that inherits its parent's claim.
  */
 export interface CustomerAccountCreateInput {
   organizationId: string;
@@ -378,19 +385,6 @@ export interface CustomerAccountCreateInput {
    * direct-create, which has no buyer request to read it from.
    */
   preferredLanguage?: string | null;
-  /**
-   * `specs/193-admin-form-extensions/` D-300.10 — this create is a buyer's
-   * own storefront write: the invitation acceptance, which runs anonymously.
-   * The owner puts it on the `customer_account.create` Command it runs
-   * (`Command.buyerSelfService`), so a deployment's tightened field rule does
-   * not refuse the invitee (D-300.3). Ignored under an operator or an API key,
-   * as the flag is. Never set it on an operator path.
-   *
-   * **Honoured from WP-E3**, which declares the action in `customer_accounts`'
-   * manifest `buyerSelfServiceActions` together with the `customer_account`
-   * field set it matters for; until then the owner ignores it.
-   */
-  buyerSelfService?: true;
 }
 
 /** Absent fields are left unchanged. */
@@ -1226,8 +1220,9 @@ export interface CustomerAccountLifecycleWritePort {
  * `contracts/customer-account-command-port.md`; issue #1966): the registration
  * `POST /api/v1/customers/register` (`customers`) calls `createStandalone`, and
  * the invitation acceptance (`organizations`), gated by its token, calls
- * `create`. Both pass `buyerSelfService` and run under the anonymous `system`
- * actor. The e-mail verification link no longer calls this port: it runs
+ * `create`. Both pass `buyerSelfService` — the caller's own
+ * `BuyerSelfServiceCallGrant` (`specs/189-command-middleware/` D-296.15) —
+ * and run under the anonymous `system` actor. The e-mail verification link no longer calls this port: it runs
  * `customerAccountMemberCommandPort.markEmailVerifiedCommand` as a child of its
  * own Command (issue #2128).
  *
@@ -1292,8 +1287,23 @@ export interface CustomerAccountCommandPort {
    * it belongs to the customer it was created for, and a new account is never
    * that customer (issue #2146). Refused inside the Command, before anything is
    * written.
+   *
+   * `options.buyerSelfService` (`specs/193-admin-form-extensions/` D-300.10;
+   * `specs/189-command-middleware/` D-296.15): this create is a buyer's own
+   * storefront write — the invitation acceptance. It is the grant
+   * `ctx.buyerSelfServiceCallGrant('customer_account.create')` returned to a
+   * module whose manifest lists the action in `buyerSelfServiceCalls`; the
+   * owner checks it before anything is built and then puts its own grant on the
+   * Command, so a deployment's tightened field rule does not refuse the invitee
+   * (D-300.3). Anything else — a bare `true`, a copy, another action's or
+   * another composition's grant, the owner's own grant — is refused
+   * `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, and nothing is written.
+   * Ignored under an operator or an API key. Never pass it on an operator path.
    */
-  create(input: CustomerAccountCreateInput, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
+  create(
+    input: CustomerAccountCreateInput,
+    options?: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant },
+  ): Promise<CustomerAccountRecord>;
   /**
    * `customer_account.register_standalone` — an individual's account and its
    * personal Organization, in one transaction (D-178); the Organization's
@@ -1302,13 +1312,18 @@ export interface CustomerAccountCommandPort {
    *
    * `options.buyerSelfService` (`specs/193-admin-form-extensions/` D-300.10 as
    * amended by D-300.31): this call is a buyer's own storefront registration.
-   * The owner puts it on the Command, so a deployment's tightened field rule
-   * does not refuse the visitor (D-300.3). Only the storefront caller passes it;
-   * without it a `system` caller is bound. Ignored under an admin or an API key.
+   * It is the caller's grant (`specs/189-command-middleware/` D-296.15), from
+   * `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')`;
+   * the owner checks it and puts its own grant on the Command, so a
+   * deployment's tightened field rule does not refuse the visitor (D-300.3).
+   * Anything else, a bare `true` included, is refused
+   * `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` before anything is written.
+   * Only the storefront caller passes it; without it a `system` caller is
+   * bound. Ignored under an admin or an API key.
    */
   createStandalone(
     input: CustomerAccountStandaloneCreateInput,
-    options?: AggregateCommandOptions & { readonly buyerSelfService?: true },
+    options?: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant },
   ): Promise<CustomerAccountRecord>;
   /**
    * `customer_account.update_profile` — an absent field is left as it is; a

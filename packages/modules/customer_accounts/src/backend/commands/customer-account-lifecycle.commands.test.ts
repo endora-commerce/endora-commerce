@@ -21,7 +21,11 @@ import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import {
+  sealedBuyerSelfServiceCallGrants,
+  sealedBuyerSelfServiceGrants,
+  sealedCommandHookRegistry,
+} from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
@@ -148,17 +152,41 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
   const events = new EventBus();
   // `specs/193-admin-form-extensions/` D-300.10 — the bus admits `buyerSelfService`
   // only on an action a manifest lists; the module's own list by default.
+  const declared = (options.buyerSelfServiceActions ?? manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action }));
   const hooks = sealedCommandHookRegistry({
     hookableActions: [],
     moduleDependencies: {},
     hooks: [],
-    buyerSelfServiceActions: (options.buyerSelfServiceActions ?? manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
+    buyerSelfServiceActions: declared,
   });
-  const commandBus = new CommandBus({ em } as never, audit as never, events, { hooks });
+  // `specs/189-command-middleware/` D-296.14 — the bus binds the claim against
+  // the composition's grants; the port holds the grants its `registerModule`
+  // received. A harness whose composition lists other actions mints the port's
+  // grants elsewhere, as a module composed against another manifest set would.
+  const composition = sealedBuyerSelfServiceGrants(declared);
+  const owned = options.buyerSelfServiceActions === undefined
+    ? composition
+    : sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
+  const commandBus = new CommandBus({ em } as never, audit as never, events, { hooks, buyerSelfServiceGrants: composition.registry });
+  // `specs/189-command-middleware/` D-296.15 — the port checks its caller's
+  // grant against the composition's call grants; `customers` holds the
+  // registration's, as its manifest lists it.
+  const calls = sealedBuyerSelfServiceCallGrants({
+    owners: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })),
+    calls: [{ moduleId: 'customers', action: 'customer_account.register_standalone' }],
+  });
   const provisioned: Array<{ em: unknown; customerAccountId: string; ran: boolean }> = [];
   const facts = { boundTo: [] as unknown[], personalReads: 0 };
   const port = new CustomerAccountCommandService({
     commandBus,
+    buyerSelfServiceGrants: {
+      create: owned.grantOf('customer_account.create'),
+      registerStandalone: owned.grantOf('customer_account.register_standalone'),
+    },
+    buyerSelfServiceCallChecks: {
+      create: calls.checkOf('customer_account.create'),
+      registerStandalone: calls.checkOf('customer_account.register_standalone'),
+    },
     emFactory: () => em as never,
     twoFactorEnrolments: async () => new Set<string>(),
     // Issue #1966 — `organizations`' facts, bound to the em each Command runs on.
@@ -201,7 +229,9 @@ function harness(options: { personal?: boolean; buyerSelfServiceActions?: readon
     afterCommit: (fn) => events.afterScope(fn),
     hash: async (password) => `hashed:${password}`,
   });
-  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, facts };
+  /** What `customers`' `ctx.buyerSelfServiceCallGrant('customer_account.register_standalone')` answers. */
+  const registration = calls.grantOf('customers', 'customer_account.register_standalone');
+  return { em, entries, handAudits, ended, steps, port, provisioned, commandBus, facts, registration };
 }
 
 function seed(em: FakeEm, overrides: Partial<CustomerAccount> = {}): CustomerAccount {
@@ -537,17 +567,22 @@ describe('customer_account.register_standalone', () => {
     expect(JSON.stringify(h.entries)).not.toContain('ada@example.test');
   });
 
-  it('puts a caller’s buyerSelfService on the Command, which the manifest lists (D-300.10 as amended)', async () => {
+  it('puts a caller’s buyerSelfService on the Command, which the manifest lists (D-300.10 as amended, 189 D-296.15)', async () => {
     expect(manifest.buyerSelfServiceActions).toContain('customer_account.register_standalone');
     const h = harness();
     const record = await asWorker(() =>
-      h.port.createStandalone({ email: 'buyer@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: true }),
+      h.port.createStandalone({ email: 'buyer@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: h.registration }),
     );
     expect(record.organizationId).toBe(ORG);
-    // Refused outright where no manifest lists the action: the flag did reach the Command.
+    // Refused outright where no manifest lists the action: the claim did reach the Command.
     const undeclared = harness({ buyerSelfServiceActions: [] });
     await expect(
-      asWorker(() => undeclared.port.createStandalone({ email: 'buyer2@example.test', password: 'pw', firstName: 'B', lastName: 'Y' }, { buyerSelfService: true })),
+      asWorker(() =>
+        undeclared.port.createStandalone(
+          { email: 'buyer2@example.test', password: 'pw', firstName: 'B', lastName: 'Y' },
+          { buyerSelfService: undeclared.registration },
+        ),
+      ),
     ).rejects.toMatchObject({ name: 'UndeclaredBuyerSelfServiceActionError' });
     // Without the option the Command carries no flag, so a system caller is bound.
     const bare = harness({ buyerSelfServiceActions: [] });

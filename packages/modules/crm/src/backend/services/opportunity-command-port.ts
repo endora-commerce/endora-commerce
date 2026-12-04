@@ -76,6 +76,9 @@ const transitionInputSchema = z.object({
   reason: z.string().nullable().optional(),
 });
 
+/** `options.expectedVersion` where it is honoured: the route's `If-Match`. */
+const expectedVersionSchema = z.number().int().nonnegative().optional();
+
 /**
  * Parses a port input with the admin route's schema; a refusal is the
  * platform's `422 VALIDATION_FAILED` with a field error per issue.
@@ -107,18 +110,25 @@ export class OpportunityCommandService implements OpportunityCommandPort {
   ): Promise<OpportunityRecord> {
     const caller = forwardedCallerOf(options);
     const body = parseOrRefuse(UpdateOpportunityRequestSchema, patch);
-    const expectedVersion = parseOrRefuse(z.number().int().nonnegative().optional(), options.expectedVersion);
+    const expectedVersion = parseOrRefuse(expectedVersionSchema, options.expectedVersion);
     await this.deps.opportunities().update(id, body, expectedVersion ?? null, caller);
     return this.#record(id);
   }
 
+  /**
+   * Runs `crm.opportunity.update`, whose route checks `If-Match`, so
+   * `expectedVersion` is honoured as on `update`; a merge that changes nothing
+   * writes nothing (issue #1990), as an `update` that changes nothing does
+   * (issue #2223).
+   */
   async setCustomFieldValues(
     id: string,
     merge: CustomFieldMerge,
     options: AggregateCommandOptions = {},
   ): Promise<OpportunityRecord> {
     const caller = forwardedCallerOf(options);
-    await this.deps.opportunities().setCustomFieldValues(id, merge, caller);
+    const expectedVersion = parseOrRefuse(expectedVersionSchema, options.expectedVersion);
+    await this.deps.opportunities().setCustomFieldValues(id, merge, expectedVersion ?? null, caller);
     return this.#record(id);
   }
 
@@ -283,7 +293,8 @@ function forwardedCallerOf(options: AggregateCommandOptions): CallerOptions {
  *   its guards and `.before` events; refused here it is refused before
  *   anything is read (`specs/186-aggregate-ports/` research R-21.5).
  *
- * `expectedVersion` is read by `update` alone, the one route with a version rule.
+ * `expectedVersion` is read by `update` and `setCustomFieldValues` alone: both
+ * run `crm.opportunity.update`, whose route is the one with a version rule.
  *
  * `opportunity-command-port.test.ts` holds the manifest's hookable actions to
  * the two {@link forwardedCallerOf} serves: declaring another fails it, and

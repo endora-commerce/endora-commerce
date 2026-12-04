@@ -80,28 +80,36 @@ function retainHiddenCarryTargets(
 }
 
 /**
- * The definition key the customer page's custom-field body reserves for its
- * declared form's slot values (`specs/193-admin-form-extensions/` D-300.56,
- * research R-29.4).
+ * The definition key a flat custom-field body reserves for a declared form's
+ * slot values (`specs/193-admin-form-extensions/` D-300.56, research R-29.4).
  */
-export const RESERVED_CUSTOMER_KEY = ENTITY_EXTENSIONS_INPUT_KEY;
+export const RESERVED_DEFINITION_KEY = ENTITY_EXTENSIONS_INPUT_KEY;
 
 /**
- * Refuse a **new** customer definition keyed {@link RESERVED_CUSTOMER_KEY}.
+ * The entities on which a **new** definition may not take
+ * {@link RESERVED_DEFINITION_KEY}: the two that take a flat custom-field body.
+ * `customer` because its page sends its declared form's slot values under the
+ * key beside that body (D-300.56); `order` ahead of the declared form orders
+ * will adopt, so no order field takes the key meanwhile (T137 (a), issue
+ * #2201). The admin form's pre-send check holds the same set.
+ */
+export const RESERVED_KEY_ENTITY_TYPES: ReadonlySet<string> = new Set<SupportedEntityType>(['customer', 'order']);
+
+/**
+ * Refuse a **new** definition keyed {@link RESERVED_DEFINITION_KEY} on an
+ * entity of {@link RESERVED_KEY_ENTITY_TYPES}.
  *
- * The create path's and the customer entity's alone: the customer page's
- * custom-field body is the one flat bag beside a declared form (organizations
- * nest theirs under `customFieldValues`; orders host no form). The shared key
+ * The create path's alone: organizations nest their custom fields under
+ * `customFieldValues`, so no other entity takes a flat body. The shared key
  * grammar, the `apply*` seam and the connector rename are left alone, and a
  * stored definition keyed `extensions` keeps working — the route reads the key
- * as that field. A host that later takes a flat body beside a declared form
- * joins here in the work package that adopts it.
+ * as that field.
  */
-export function assertCustomerKeyNotReserved(entityType: string, key: string): void {
-  if (entityType === 'customer' && key === RESERVED_CUSTOMER_KEY) {
+export function assertDefinitionKeyNotReserved(entityType: string, key: string): void {
+  if (RESERVED_KEY_ENTITY_TYPES.has(entityType) && key === RESERVED_DEFINITION_KEY) {
     throw new CustomFieldDefinitionError(
       'key_reserved',
-      `"${key}" is reserved on customer fields: the customer page sends its slot values under it.`,
+      `"${key}" is reserved on customer and order fields: their custom-field requests keep it for the fields modules add.`,
       { key, entityType },
     );
   }
@@ -227,7 +235,7 @@ export class CustomFieldDefinitionService implements DefinitionSource, CustomFie
 
   async create(input: CreateCustomFieldDefinitionRequest): Promise<CustomFieldDefinition> {
     // `specs/193-admin-form-extensions/` D-300.56 — before anything else is read.
-    assertCustomerKeyNotReserved(input.entityType, input.key);
+    assertDefinitionKeyNotReserved(input.entityType, input.key);
     if (!isSupportedEntityType(input.entityType)) {
       throw new CustomFieldDefinitionError('entity_type_unknown', `Unknown entity type "${input.entityType}".`);
     }

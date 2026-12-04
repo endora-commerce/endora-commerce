@@ -261,6 +261,16 @@ export const manifest = defineModuleManifest({
     { code: 'COMMAND_ADMISSION_TIMEOUT' },
     { code: 'COMMAND_ADMISSION_FAILED' },
     { code: 'COMMAND_MIDDLEWARE_REENTRY' },
+    // `specs/189-command-middleware/` FR-064 (D-296.12) — the same noun: a
+    // declared erasure run without its grant, or a grant on another Command (500).
+    { code: 'COMMAND_ERASURE_UNBOUND' },
+    // `specs/189-command-middleware/` FR-065 (D-296.14) — the same noun: a
+    // buyer-self-service claim that is not its action's grant (500).
+    { code: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND' },
+    // `specs/189-command-middleware/` FR-067 (D-296.15) — the same noun: an
+    // owner port's buyer-self-service option that is not a caller grant the
+    // composition minted for the port's action (500).
+    { code: 'COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND' },
     // T3 by noun (1) — `specs/187-side-table-extensions/` FR-054. The noun is
     // the side-table extension include on a host read port, which the
     // platform's `entityExtensionReads` answers for every extensible host: an

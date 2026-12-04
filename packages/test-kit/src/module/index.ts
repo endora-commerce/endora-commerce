@@ -31,6 +31,9 @@ import { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { TenantContext } from '@endora-commerce/platform/tenancy';
 import {
+  BuyerSelfServiceCallGrantRegistry,
+  BuyerSelfServiceGrantRegistry,
+  ErasureGrantRegistry,
   FormRegistry,
   createModuleContext,
   createModuleRegistrationSink,
@@ -52,6 +55,13 @@ export interface ModuleUnderTest {
   readonly version?: string;
   /** The module's own composition function — `registerModule` from its `./backend`. */
   readonly registerModule: (ctx: ModuleContext) => void;
+  /**
+   * The module's manifest `buyerSelfServiceActions`
+   * (`specs/189-command-middleware/` D-296.14). A module asks for their grants
+   * with `ctx.buyerSelfServiceGrant` while it registers, judged at the call, so
+   * a module that asks passes its manifest's list. Absent, none.
+   */
+  readonly buyerSelfServiceActions?: readonly string[];
 }
 
 export interface ComposeModuleForTestOptions {
@@ -69,6 +79,33 @@ export interface ComposeModuleForTestOptions {
    * one module is not. A test that wants the field-rule check seals it itself.
    */
   readonly formRegistry?: FormRegistry;
+  /**
+   * The erasure-grant registry the module's `ctx.erasureGrant` asks
+   * (`specs/189-command-middleware/` D-296.12). Absent, a fresh one, left
+   * **unsealed** for the form registry's reason: the grants it hands out are
+   * judged by a seal of the whole composition, and bind on no bus until then.
+   */
+  readonly erasureGrantRegistry?: ErasureGrantRegistry;
+  /**
+   * The buyer-self-service grant registry the module's
+   * `ctx.buyerSelfServiceGrant` asks (`specs/189-command-middleware/`
+   * D-296.14), already sealed. Absent, a fresh one sealed from
+   * `module.buyerSelfServiceActions`, each owned by this module — the actions
+   * are the manifest's, known before registration, so the ask is judged at
+   * the call as in a composed root.
+   */
+  readonly buyerSelfServiceGrantRegistry?: BuyerSelfServiceGrantRegistry;
+  /**
+   * The buyer-self-service call grant registry the module's
+   * `ctx.buyerSelfServiceCallGrant` and `ctx.buyerSelfServiceCallCheck` ask
+   * (`specs/189-command-middleware/` D-296.15), already sealed — from
+   * `sealedBuyerSelfServiceCallGrants` on `@endora-commerce/test-kit/command-hooks`.
+   * A module that lists `buyerSelfServiceCalls` needs one: the owner of a call
+   * is another module, which this helper does not compose. Absent, a fresh one
+   * sealed from `module.buyerSelfServiceActions` and no calls, so an owner's
+   * check composes and a caller's ask refuses.
+   */
+  readonly buyerSelfServiceCallGrantRegistry?: BuyerSelfServiceCallGrantRegistry;
 }
 
 /**
@@ -99,6 +136,12 @@ export interface ComposedModule {
   readonly registryCache: TestModulePresence;
   /** The form registry the module registered its field sets and formats into, unsealed unless the test sealed it. */
   readonly formRegistry: FormRegistry;
+  /** The erasure-grant registry the module asked, unsealed unless the test sealed it. */
+  readonly erasureGrantRegistry: ErasureGrantRegistry;
+  /** The sealed buyer-self-service grant registry the module asked; hand it to a bus as `buyerSelfServiceGrants`. */
+  readonly buyerSelfServiceGrantRegistry: BuyerSelfServiceGrantRegistry;
+  /** The sealed buyer-self-service call grant registry the module asked. */
+  readonly buyerSelfServiceCallGrantRegistry: BuyerSelfServiceCallGrantRegistry;
   /**
    * Release what the composition holds: the module's subscriptions are
    * unsubscribed and, when this handle seeded presence, nothing is left
@@ -119,6 +162,21 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
   // Both real roots mount one, so a module that registers its field set's
   // writers composes here as it does there (D-300.30).
   const formRegistry = options.formRegistry ?? new FormRegistry();
+  // Both real roots mount one too, so a module that asks for an erasure grant composes here.
+  const erasureGrantRegistry = options.erasureGrantRegistry ?? new ErasureGrantRegistry();
+  // And the buyer-self-service one, sealed before the module registers, as `composeModules` seals it.
+  const buyerSelfServiceGrantRegistry = options.buyerSelfServiceGrantRegistry ?? new BuyerSelfServiceGrantRegistry();
+  if (!buyerSelfServiceGrantRegistry.isSealed) {
+    buyerSelfServiceGrantRegistry.seal((module.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: module.id, action })));
+  }
+  // And the call grants, in the same step (189 D-296.15).
+  const buyerSelfServiceCallGrantRegistry = options.buyerSelfServiceCallGrantRegistry ?? new BuyerSelfServiceCallGrantRegistry();
+  if (!buyerSelfServiceCallGrantRegistry.isSealed) {
+    buyerSelfServiceCallGrantRegistry.seal({
+      calls: [],
+      owners: (module.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: module.id, action })),
+    });
+  }
   const eventBus = new EventBus();
   const container = createRootContainer();
   registerValues(container, { eventBus, ...values });
@@ -130,6 +188,9 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     sink: registrations,
     log: SILENT_LOG,
     formRegistry,
+    erasureGrantRegistry,
+    buyerSelfServiceGrantRegistry,
+    buyerSelfServiceCallGrantRegistry,
   });
   module.registerModule(context);
 
@@ -153,6 +214,9 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     eventBus,
     registryCache: presence,
     formRegistry,
+    erasureGrantRegistry,
+    buyerSelfServiceGrantRegistry,
+    buyerSelfServiceCallGrantRegistry,
     dispose() {
       for (const unsubscribe of registrations.unsubscribes.splice(0)) unsubscribe();
       if (seeded) presence.setEnabled([]);

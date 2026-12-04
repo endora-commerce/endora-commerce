@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrganizationMergePreview, RecordMergeStep } from '@endora-commerce/contracts';
 import {
   canStart,
+  customerGroupIdsOf,
   emailUnionNotice,
   fieldValueText,
   incompleteModules,
@@ -27,11 +28,14 @@ const BUNDLES: Record<string, Record<string, string>> = {
   core: {
     'errors.RECORD_MERGE_PARTICIPATION_INCOMPLETE': 'Cannot start yet ({modules}).',
     'errors.RECORD_MERGE_PARTICIPANT_CONFLICT': '{module} reports a conflict.',
+    'fulfilment.strategy.any': 'Any warehouse',
+    'fulfilment.strategy.defined_order': 'Defined order',
   },
   organizations: {
     'errors.ORGANIZATION_MERGE_TREE_INVALID': 'Tree.',
     'errors.ORGANIZATION_MERGE_TREE_INVALID.ancestor': 'Above in the tree.',
     'vatStatus.vat_payer': 'VAT payer',
+    'merge.value.fulfilmentWithWarehouses': '{strategy} ({count} warehouses)',
     'merge.warning.API_KEY_BOUND_KEYS_REPOINTED': '{count} keys re-pointed.',
   },
   orders: { 'module.name': 'Orders', 'errors.RECORD_MERGE_BUSY': 'An order is being placed.', 'merge.warning.OPEN_PLACEMENT': 'Open placement.' },
@@ -147,6 +151,36 @@ describe('fieldValueText', () => {
       'ul. Prosta 1, 90-001 Łódź, PL',
     );
     expect(fieldValueText('fulfilmentStrategy', { strategy: null, warehouseOrder: null }, own)).toBeNull();
+  });
+
+  // Issue #2132 — the customer group by its name, not its id.
+  const GROUP = '54a6ad03-13ab-4159-aa22-4d2299e5cca6';
+  const GONE = '00000000-0000-4000-8000-00000000dead';
+  const groups = new Map([[GROUP, 'Wholesale']]);
+
+  it('names the customer group, and shows the id of a group the list does not hold', () => {
+    expect(fieldValueText('customerGroupId', GROUP, own, { customerGroupNames: groups })).toBe('Wholesale');
+    expect(fieldValueText('customerGroupId', GONE, own, { customerGroupNames: groups })).toBe(GONE);
+    // The list could not be read: the id, never an empty row.
+    expect(fieldValueText('customerGroupId', GROUP, own)).toBe(GROUP);
+    expect(fieldValueText('customerGroupId', null, own, { customerGroupNames: groups })).toBeNull();
+  });
+
+  it('labels the fulfilment strategy from the core bundle, and shows a code no bundle knows as itself', () => {
+    expect(fieldValueText('fulfilmentStrategy', { strategy: 'any', warehouseOrder: [] }, own, { translate: t })).toBe('Any warehouse');
+    expect(fieldValueText('fulfilmentStrategy', { strategy: 'defined_order', warehouseOrder: ['w1', 'w2'] }, own, { translate: t })).toBe(
+      'Defined order (2 warehouses)',
+    );
+    expect(fieldValueText('fulfilmentStrategy', { strategy: 'nearest_first', warehouseOrder: [] }, own, { translate: t })).toBe('nearest_first');
+  });
+});
+
+describe('customerGroupIdsOf', () => {
+  it('lists the groups the preview names, so the screen asks for their names only when there are some', () => {
+    const field = (survivor: unknown, loser: unknown) => ({ code: 'customerGroupId' as const, survivor, loser, default: 'survivor' as const });
+    expect(customerGroupIdsOf(preview({ fields: [field('a', 'b')] }))).toEqual(['a', 'b']);
+    expect(customerGroupIdsOf(preview({ fields: [field('a', null)] }))).toEqual(['a']);
+    expect(customerGroupIdsOf(preview({ fields: [{ code: 'taxId', survivor: 'x', loser: 'y', default: 'survivor' }] }))).toEqual([]);
   });
 });
 
