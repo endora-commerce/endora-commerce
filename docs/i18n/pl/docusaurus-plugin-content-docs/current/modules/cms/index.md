@@ -653,8 +653,8 @@ gradientem na całą frazę: każda linia go kontynuuje, zamiast zaczynać od no
 ### Karuzele: sterowanie, siatka i filtr
 
 Poniższe opcje są w karuzeli; położenie, styl i wyrównanie strzałek,
-zapętlenie oraz przejście dotyczą również karuzeli produktów i karuzeli
-najnowszych wpisów.
+zapętlenie, przejście oraz **Przewijaj o** dotyczą również karuzeli produktów i
+karuzeli najnowszych wpisów.
 
 | Opcja | Gdzie | Co robi |
 | --- | --- | --- |
@@ -667,6 +667,7 @@ najnowszych wpisów.
 | **Zapętlenie na końcach** | Karta General | **Tak** (domyślnie, jak dotąd): strzałka „wstecz” na pierwszym slajdzie przechodzi do ostatniego, a strzałka „dalej” na ostatnim slajdzie wraca do pierwszego. **Nie**: karuzela zatrzymuje się na końcach, a strzałka, która nie może przejść dalej, jest nieaktywna — czytnik ekranu ogłasza ją jako niedostępną, a klawisz Tab ją pomija; jeśli miała fokus klawiatury, fokus przechodzi na drugą strzałkę. Autoodtwarzanie zatrzymuje się wtedy na ostatnim slajdzie. |
 | **Czas przejścia (ms)** | Karta General | Jak długo trwa zmiana slajdu, 200–2000 ms. Pusty (domyślnie): przy efekcie przesuwania używane jest płynne przewijanie samej przeglądarki (około 300 ms), a przy przenikaniu 400 ms, jak dotąd. Z ustawionym czasem efekt przesuwania trwa tyle samo w każdej przeglądarce; kliknięcie strzałki albo kropki w trakcie ruchu kontynuuje od miejsca, w którym są slajdy, a przesunięcie palcem, kółko myszy albo dotknięcie slajdów zatrzymuje ruch i oddaje slajdy odwiedzającemu. Przy **Zapętleniu na końcach** przejście z ostatniego slajdu na pierwszy (i z powrotem) jest natychmiastowym skokiem, a nie przewinięciem przez wszystkie slajdy. Przy **Autoodtwarzaniu** interwał wynosi co najmniej czas przejścia plus jedną sekundę. Dla odwiedzającego, który woli ograniczony ruch, slajdy nadal zmieniają się natychmiast, jak dotąd. |
 | **Krzywa przejścia** | Karta General | Przebieg prędkości przejścia: **Łagodna** (domyślnie) zaczyna szybko i łagodnie się zatrzymuje, **Łagodna na początku i końcu** łagodnie rusza i łagodnie kończy, **Liniowa** porusza się ze stałą prędkością. Dotyczy przenikania, a efektu przesuwania — gdy ustawiony jest **Czas przejścia**. |
+| **Przewijaj o** | Karta Responsive | O ile przesuwa slajdy kliknięcie strzałki — i autoodtwarzanie — dla każdego progu: **Widok** (domyślnie, jak dotąd) przesuwa o tyle całych slajdów, ile się mieści, **Jeden slajd** — o jeden slajd. Przy **Jednym slajdzie** kropki liczą pozycje zamiast widoków: sześć slajdów przy 3,33 na widok dochodzi do końca po trzech kliknięciach. Na przykład widok na telefonie i jeden slajd od desktopu w górę. Szybkość to **Czas przejścia** i **Krzywa przejścia** powyżej. Niedostępne przy efekcie przenikania, który pokazuje jeden slajd naraz, ani w układzie siatki. |
 | **Wygląd nieaktywnej strzałki (bez zapętlenia)** | Sterowanie (karta General) | Jak wygląda strzałka nieaktywna na końcu: **Przygaszona** (domyślnie), **Jasny obrys (ciemne tło)** — przezroczysta strzałka z delikatnym białym obrysem — albo **Kolor**, obrys w kolorze **Kolor nieaktywnej strzałki** (kolor marki albo wartość hex). |
 | **Układ** | Karta General | **Karuzela** (domyślnie) albo **Siatka**. Siatka pokazuje wszystkie elementy w **kolumnach** dla każdego progu (1–6, ustawiane na karcie Responsive), bez strzałek, kropek i automatycznego przewijania. Każdy rodzaj elementu działa w obu układach. |
 | **Wyrównaj podpisy** | Karta Responsive | Dla każdego progu, domyślnie wyłączone. Po włączeniu każdy podpis **obrazu karuzeli** rezerwuje miejsce na dwa swoje wiersze i zaczyna się u góry tego miejsca, więc podpisy w jednym rzędzie zaczynają się na tej samej linii, niezależnie od tego, czy zajmują jeden wiersz, czy dwa. Dłuższy podpis pokazuje dwa wiersze zakończone „…”; czytnik ekranu nadal odczytuje go w całości. Włączaj tylko tam, gdzie podpisy mieszczą się w dwóch wierszach — na przykład od desktopu w górę, bez skracania na telefonach. Działa w obu układach i przy każdym położeniu podpisu; etykieta „Czytaj więcej” zostaje w swoim narożniku. |
@@ -882,6 +883,17 @@ Panel przyjmuje każdy blok z wyjątkiem samej Kolumny (kolumny są w Wierszu),
 kolejnego bloku Zakładki lub Akordeon oraz Sekcji. Każdy panel, razem z
 kolumnami, jest w HTML wyświetlanym przez serwer. **Odstęp pod paskiem kart**
 ustawia odległość między paskiem a panelem.
+
+**Edycja karty, której nie widać.** Podgląd pokazuje jeden panel naraz, a
+kliknięcie karty na podglądzie zaznacza blok zamiast ją przełączać. Aby pracować
+na innym panelu, zaznacz blok Zakładki — albo dowolny blok w nim — i użyj
+strzałek obok nazwy bloku na jego pasku narzędzi (**Poprzednia karta**,
+**Następna karta**);
+pasek pokazuje numer i nazwę karty, na przykład „2 / 5: Serwis”. Zaznaczenie w
+konspekcie bloku z ukrytego panelu również otwiera jego kartę. Zmienia to tylko
+widok w edytorze: **Karta widoczna na początku**, którą widzą odwiedzający,
+zostaje taka, jak ustawiono. Kolumnę w Wierszu wewnątrz panelu można
+duplikować, przenosić i dodawać obok, jak każdą inną Kolumnę.
 
 Na telefonie wiele kart zawija się do dwóch lub więcej wierszy. Ustaw
 **Zakładki, które się nie mieszczą** na **Przewijaj w jednym wierszu**, aby

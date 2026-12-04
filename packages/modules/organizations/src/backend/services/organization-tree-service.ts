@@ -1,5 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, type OrganizationTreeNode } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  organizationCompanyTaxId,
+  type OrganizationTreeListNode,
+  type OrganizationTreeNode,
+} from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { Organization, OrganizationStatus } from '../entities/organization.entity.js';
 import { TaxIdScopeService, SHARED_TAX_ID_EXAMPLE_LIMIT } from './tax-id-scope-service.js';
@@ -160,7 +165,12 @@ interface OwnTreeRow {
   status: string;
   path: string;
   deleted_at: Date | string | null;
+  tax_id?: string | null;
+  is_personal?: boolean;
 }
+
+/** `listTree`'s cap when the caller names none (contracts/admin-api.md §11). */
+export const TREE_LIST_DEFAULT_LIMIT = 500;
 
 export class OrganizationTreeService {
   constructor(private readonly emFactory: () => EntityManager) {}
@@ -168,7 +178,7 @@ export class OrganizationTreeService {
   /** The organization's own row, read by primary key. */
   async #ownRow(em: EntityManager, orgId: string): Promise<OwnTreeRow | undefined> {
     const rows = (await em.getConnection().execute(
-      `select "id", "name", "parent_id", "status", "path", "deleted_at"
+      `select "id", "name", "parent_id", "status", "path", "deleted_at", "tax_id", "is_personal"
          from "organizations" where "id" = ?`,
       [orgId],
     )) as OwnTreeRow[];
@@ -186,6 +196,7 @@ export class OrganizationTreeService {
    */
   async #subtreeRows(
     orgId: string,
+    opts: { limit?: number } = {},
   ): Promise<Array<Omit<OwnTreeRow, 'deleted_at'>>> {
     const em = this.emFactory();
     const own = await this.#ownRow(em, orgId);
@@ -194,12 +205,13 @@ export class OrganizationTreeService {
       // As a root for every reading derived from it: no ancestors, depth 0.
       return own.deleted_at ? [] : [{ ...own, path: `/${own.id}/` }];
     }
+    const limited = opts.limit !== undefined;
     return (await em.getConnection().execute(
-      `select "id", "name", "parent_id", "status", "path" from "organizations"
+      `select "id", "name", "parent_id", "status", "path", "tax_id", "is_personal" from "organizations"
          where "path" like ?
            and "deleted_at" is null
-         order by "path"`,
-      [`${own.path}%`],
+         order by "path"${limited ? ' limit ?' : ''}`,
+      limited ? [`${own.path}%`, opts.limit] : [`${own.path}%`],
     )) as Array<Omit<OwnTreeRow, 'deleted_at'>>;
   }
 
@@ -244,6 +256,20 @@ export class OrganizationTreeService {
     // Depth is relative to nothing here — it is the node's depth in the whole
     // tree, as before — so it is read off each row's own path.
     return rows.map((r) => this.#toNode(r));
+  }
+
+  /**
+   * `specs/199-quote-request-parties/` T018 — the tree rooted at `rootId` as list nodes
+   * (`organizationDetailsPort.listTree`): pre-order, root included, deleted Organizations
+   * left out, at most `limit` (default {@link TREE_LIST_DEFAULT_LIMIT}), each with its
+   * company tax ID. No reach is checked; the caller filters.
+   */
+  async listTreeNodes(rootId: string, opts: { limit?: number } = {}): Promise<OrganizationTreeListNode[]> {
+    const rows = await this.#subtreeRows(rootId, { limit: opts.limit ?? TREE_LIST_DEFAULT_LIMIT });
+    return rows.map((r) => ({
+      ...this.#toNode(r),
+      taxId: organizationCompanyTaxId({ isPersonal: r.is_personal ?? false, taxId: r.tax_id ?? null }),
+    }));
   }
 
   /** Ancestor chain as tree nodes, nearest-first. */

@@ -33,6 +33,7 @@ import {
   type CarouselFilterOptions,
 } from './carousel-filter.js';
 import { carouselEasing, clampTransitionMs, easingOption, type CarouselEasing } from './carousel-motion.js';
+import type { CarouselScrollBy } from '../../schema/component-types.js';
 
 export type { CarouselEasing } from './carousel-motion.js';
 
@@ -200,6 +201,11 @@ export interface CarouselShellProps {
   transitionMs?: number;
   /** The transition's timing curve; unset is `ease`. */
   easing?: CarouselEasing;
+  /**
+   * Feature 199 (US3): an arrow click (and autoplay) moves the carousel by the view — as many whole
+   * slides as fit, today's — or by one slide, per breakpoint. The dots count the positions then.
+   */
+  scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
   showArrows?: boolean;
   showDots?: boolean;
   /** Where the arrows sit: over the track's edges (today's look), below it, or in the header; per breakpoint. */
@@ -582,15 +588,31 @@ function slideElements(track: HTMLElement): HTMLElement[] {
   return allSlideElements(track).filter((el) => !el.hidden);
 }
 
-/** A page is as many whole slides as fit; the last page ends at the end of the track. */
-function measureTrack(track: HTMLElement): TrackGeometry {
+/**
+ * Whether the published carousel scrolls by one slide at the viewport's breakpoint now (768 / 1024 px,
+ * the stylesheet's); a breakpoint without its own value reads the one below it.
+ */
+function scrollsBySlide(scrollBy: CarouselShellProps['scrollBy']): boolean {
+  if (scrollBy === undefined) return false;
+  const [mobile, tablet, desktop] = tierValues<CarouselScrollBy>(scrollBy, 'view');
+  const at = (width: number): boolean =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${width}px)`).matches;
+  const value = at(1024) ? desktop : at(768) ? tablet : mobile;
+  return value === 'slide';
+}
+
+/**
+ * A page is as many whole slides as fit — or one slide (`bySlide`, feature 199); the last page ends
+ * at the end of the track.
+ */
+function measureTrack(track: HTMLElement, bySlide = false): TrackGeometry {
   const slides = slideElements(track);
   const width = track.clientWidth;
   const maxScroll = Math.max(0, track.scrollWidth - width);
   const first = slides[0]?.getBoundingClientRect();
   const second = slides[1]?.getBoundingClientRect();
   const stride = first && second ? second.left - first.left : (first?.width ?? 0);
-  const perPage = stride > 0 ? Math.max(1, Math.floor((width + 1) / stride)) : 1;
+  const perPage = bySlide ? 1 : stride > 0 ? Math.max(1, Math.floor((width + 1) / stride)) : 1;
   const step = stride > 0 ? perPage * stride : width;
   const pages = maxScroll <= 1 || step <= 0 ? 1 : Math.ceil((maxScroll - 1) / step) + 1;
   return { step, pages, maxScroll };
@@ -618,6 +640,7 @@ export function CarouselShell({
   intervalMs = 5000,
   transitionMs,
   easing,
+  scrollBy,
   showArrows = true,
   showDots = true,
   controlsPlacement = 'overlay',
@@ -726,6 +749,11 @@ export function CarouselShell({
     return `${selectors.join(',\n')} { display: none !important; }`;
   }, [editorPreview, grid, displayPage, editorPerView, carouselUid]);
 
+  // Feature 199 (US3): read at each measure, so a resize across a breakpoint takes that breakpoint's value.
+  const scrollByRef = useRef(scrollBy);
+  scrollByRef.current = scrollBy;
+  const scrollByKey = JSON.stringify(scrollBy ?? null);
+
   // ── Measuring ──
   const measure = useCallback((): void => {
     const track = trackRef.current;
@@ -745,10 +773,11 @@ export function CarouselShell({
       setFits(total <= 1);
     } else {
       setFits(track.scrollWidth <= track.clientWidth + 1);
-      setPages(measureTrack(track).pages);
+      setPages(measureTrack(track, scrollsBySlide(scrollByRef.current)).pages);
     }
     setMeasured(true);
-  }, [editorPreview, fade, listedCount]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `scrollByKey` re-measures when the choice changes; the ref is read.
+  }, [editorPreview, fade, listedCount, scrollByKey]);
 
   useLayoutEffect(() => {
     measure();
@@ -783,7 +812,7 @@ export function CarouselShell({
 
   /** The page the track's scroll position shows. */
   const syncFromScroll = useCallback((track: HTMLElement): void => {
-    const geometry = measureTrack(track);
+    const geometry = measureTrack(track, scrollsBySlide(scrollByRef.current));
     const page =
       track.scrollLeft >= geometry.maxScroll - 1
         ? geometry.pages - 1
@@ -882,13 +911,13 @@ export function CarouselShell({
       // wrap-around, which jumps rather than sweeping the whole track.
       const wraps = loop && (index < 0 || index >= total);
       if (transition !== null && !reducedMotion && !wraps && typeof requestAnimationFrame === 'function') {
-        const geometry = measureTrack(track);
+        const geometry = measureTrack(track, scrollsBySlide(scrollByRef.current));
         animateTo(track, Math.min(geometry.maxScroll, target * geometry.step), transition, carouselEasing(easingValue));
         return;
       }
       stopAnimation();
       if (typeof track.scrollTo !== 'function') return;
-      const geometry = measureTrack(track);
+      const geometry = measureTrack(track, scrollsBySlide(scrollByRef.current));
       programmaticRef.current = true;
       if (programmaticTimer.current) clearTimeout(programmaticTimer.current);
       programmaticTimer.current = setTimeout(() => {

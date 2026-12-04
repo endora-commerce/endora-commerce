@@ -32,7 +32,11 @@ export type QuoteRequestEventType =
   | 'custom-field-carry-skipped'
   // `specs/192-quote-request-draft-share/` — an operator shared an unshared
   // quote with its customer; the customer's history starts at it (FR-012).
-  | 'shared';
+  | 'shared'
+  // `specs/199-quote-request-parties/` (data-model §2) — the contact, branch or
+  // a set payer changed; or an empty payer was filled, and nothing else.
+  | 'parties-changed'
+  | 'parties-filled';
 
 @GlobalEntity()
 @Entity({ tableName: 'quote_request_events' })

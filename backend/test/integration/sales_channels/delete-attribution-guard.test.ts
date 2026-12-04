@@ -128,6 +128,7 @@ describe('sales channel delete — the attribution guard asks the owners', () =>
     const quote = em.create(QuoteRequest, {
       organizationId: randomUUID(),
       customerAccountId: randomUUID(),
+      currency: 'PLN',
       salesChannelId,
     });
     await em.persist(quote).flush();

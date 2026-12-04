@@ -65,6 +65,7 @@ describe('GET /api/v1/admin/credit-limits — the organisation name', () => {
       },
       resolveMerged: async (id: string) => id,
       getMerge: async () => null,
+      listTree: async () => [],
     };
 
     const creditLimitService = {

@@ -55,7 +55,7 @@ describe('quote-request labels', () => {
     const pl = tForLocale('pl-PL');
     const en = tForLocale('en-US');
     expect(quoteRequestActorRoleLabel(pl, 'Platform administrator')).toBe('Administrator platformy');
-    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Przedstawiciel handlowy');
+    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Opiekun handlowy');
     expect(quoteRequestActorRoleLabel(pl, 'Customer')).toBe('Klient');
     expect(quoteRequestActorRoleLabel(pl, 'System')).toBe('System');
     expect(quoteRequestActorRoleLabel(pl, 'Administrator')).toBe('Administrator');
@@ -66,6 +66,9 @@ describe('quote-request labels', () => {
   it('labels the share of a quote an operator prepared — the first entry of its history (specs/192, FR-012)', () => {
     expect(quoteRequestEventLabel(tForLocale('en-US'), 'shared')).toBe('Quote prepared for you');
     expect(quoteRequestEventLabel(tForLocale('pl-PL'), 'shared')).toBe('Przygotowano dla Ciebie ofertę');
+    // `specs/199-quote-request-parties/` (hole 5) — a contact change, without names.
+    expect(quoteRequestEventLabel(tForLocale('en-US'), 'parties-changed')).toBe('Contact person changed');
+    expect(quoteRequestEventLabel(tForLocale('pl-PL'), 'parties-changed')).toBe('Zmieniono osobę kontaktową');
   });
 });
 

@@ -161,6 +161,16 @@ describe('RfqDetail — the primary of each status (SALES-12)', () => {
     expect(buttons[buttons.length - 1]).toBe(primaries[0]);
   });
 
+  // Owner manual test 2026-12-04, item 5: the confirmation was titled "Convert to order".
+  it('Approved: the basket confirmation is titled as its button, in both shipped languages', async () => {
+    renderDetail('Approved');
+    const group = await header();
+    await userEvent.click(within(group).getByRole('button', { name: core('rfq.detail.convert.placeOrder') }));
+    expect(await screen.findByRole('dialog', { name: core('rfq.detail.convert.placeOrder') })).toBeTruthy();
+    const pl = JSON.parse(readFileSync(resolve(process.cwd(), '../packages/modules/_i18n/i18n/pl.json'), 'utf8')) as Record<string, string>;
+    expect(pl['rfq.detail.convert.title']).toBe(pl['rfq.detail.convert.placeOrder']);
+  });
+
   it.each(['Created from admin', 'Completed', 'Canceled', 'Expired'])(
     '%s: no next step, so no primary',
     async (status) => {

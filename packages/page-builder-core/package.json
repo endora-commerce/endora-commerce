@@ -27,6 +27,10 @@
       "types": "./dist/editor/editor-carousel-preview.d.ts",
       "default": "./dist/editor/editor-carousel-preview.js"
     },
+    "./editor/tabs-preview": {
+      "types": "./dist/editor/editor-tabs-preview.d.ts",
+      "default": "./dist/editor/editor-tabs-preview.js"
+    },
     "./editor/puck-guards": {
       "types": "./dist/editor/puck-action-guards.d.ts",
       "default": "./dist/editor/puck-action-guards.js"

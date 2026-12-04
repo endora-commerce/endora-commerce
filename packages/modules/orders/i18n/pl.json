@@ -53,6 +53,7 @@
   "errors.ORDER_BELOW_MINIMUM_VALUE": "Wartość zamówienia ({subtotal} {currency}) jest niższa od minimalnej wartości zamówienia w tym sklepie ({minimum} {currency}).",
   "errors.ORDER_COMMENTS_CLOSED": "Komentowanie jest zamknięte dla zamówień zakończonych lub anulowanych.",
   "errors.ORDER_CLONE_NO_LINES": "To zamówienie nie ma pozycji, które można skopiować do zapytania ofertowego.",
+  "errors.ORDER_CURRENCY_MISMATCH": "Ten koszyk powstał z oferty w innej walucie niż wybrana metoda dostawy ({orderCurrency}). Wybierz metodę dostawy w walucie oferty.",
   "errors.ORDER_STATUS_CODE_TAKEN": "Status o kodzie {statusCode} już istnieje. Wybierz inny kod.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS": "Status {statusCode} jest końcowy, więc nie może mieć przejść wychodzących.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS.mark_terminal": "Przejścia wychodzące ze statusu {statusCode}: {outgoingCount}. Usuń je, zanim oznaczysz status jako końcowy.",

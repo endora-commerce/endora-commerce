@@ -18,6 +18,7 @@ A shared library package of **Endora Commerce**, the modular B2B/B2C commerce pl
 - `@endora-commerce/page-builder-core/editor`
 - `@endora-commerce/page-builder-core/editor/carousel-preview`
 - `@endora-commerce/page-builder-core/editor/puck-guards`
+- `@endora-commerce/page-builder-core/editor/tabs-preview`
 - `@endora-commerce/page-builder-core/editor/use-page-builder-puck`
 - `@endora-commerce/page-builder-core/fields/hide-on-field`
 - `@endora-commerce/page-builder-core/migration`

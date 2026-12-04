@@ -135,7 +135,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     const em = this.emFactory();
     const quote = await em.findOne(QuoteRequest, { id: quoteRequestId });
     if (!quote) return null;
-    return quoteRequestAmount(await em.find(QuoteRequestItem, { quoteRequestId: quote.id }));
+    return quoteRequestAmount(await em.find(QuoteRequestItem, { quoteRequestId: quote.id }), quote.currency);
   }
 
   /**
@@ -179,7 +179,8 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     for (const item of await em.find(QuoteRequestItem, { quoteRequestId: { $in: [...linesByQuote.keys()] } })) {
       linesByQuote.get(item.quoteRequestId)?.push(item);
     }
-    for (const [id, lines] of linesByQuote) amounts.set(id, quoteRequestAmount(lines));
+    const currencies = new Map(quotes.map((quote) => [quote.id, quote.currency]));
+    for (const [id, lines] of linesByQuote) amounts.set(id, quoteRequestAmount(lines, currencies.get(id)));
     return amounts;
   }
 }
@@ -208,6 +209,9 @@ export function toQuoteRequestRecord(quote: QuoteRequest): QuoteRequestRecord {
     convertedOrderId: quote.convertedOrderId ?? null,
     customFieldValues: quote.customFieldValues ?? {},
     sharedWithCustomer: quote.sharedWithCustomer,
+    payerOrganizationId: quote.payerOrganizationId ?? null,
+    payerFixedAt: quote.payerFixedAt ?? null,
+    currency: quote.currency,
     version: quote.version,
     createdAt: quote.createdAt,
     updatedAt: quote.updatedAt,

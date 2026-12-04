@@ -36,7 +36,10 @@ import {
   relatedPayerUnregisteredModeSchema,
   revokePayerInputSchema,
   type AddPayerInput,
+  type LinkedPayer,
+  type RelatedPayerLinkReadPort,
   type PayerCommercialTerms,
+  type RelatedPayerAddressScopeKind,
   type RelatedPayerPolicyPort,
   type RelatedPayerWritePort,
 } from './related-payers.js';
@@ -491,5 +494,26 @@ describe('Phase 6 — no account yet and payer invitations (US5, US6)', () => {
       data: { enabled: false },
     });
     expect(relatedPayersAvailabilityResponseSchema.safeParse({ data: { enabled: 'yes' } }).success).toBe(false);
+  });
+});
+
+describe('LinkedPayer (`specs/199-quote-request-parties/`, contracts/payer-candidates.md §1)', () => {
+  it('names the link, the payer, its usable billing addresses and the address scope', () => {
+    expectTypeOf<LinkedPayer>().toEqualTypeOf<{
+      linkId: string;
+      payerOrganizationId: string;
+      billingAddressIds: readonly string[];
+      addressScope: RelatedPayerAddressScopeKind;
+    }>();
+    const one: LinkedPayer = { linkId: 'l', payerOrganizationId: 'p', billingAddressIds: ['a'], addressScope: 'one' };
+    expect(one.addressScope).toBe('one');
+  });
+});
+
+describe('RelatedPayerLinkReadPort (`specs/199-quote-request-parties/`, contracts/payer-candidates.md §1)', () => {
+  it('reads a buyer’s usable links on a channel (or none: the default channel) at an instant', () => {
+    expectTypeOf<RelatedPayerLinkReadPort['linkedPayers']>().toEqualTypeOf<
+      (buyerOrganizationId: string, opts: { salesChannelId: string | null; at: Date }) => Promise<readonly LinkedPayer[]>
+    >();
   });
 });

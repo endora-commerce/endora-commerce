@@ -75,14 +75,35 @@ describe('QuoteHeader', () => {
 });
 
 describe('QuoteParties', () => {
-  it('prints buyer, contact and representative in columns', () => {
+  it('prints payer, buyer, contact and representative in columns (199 R3-R9, R3-R10)', () => {
     const node = render(quotePartiesBlock);
-    expect(node['columns']).toHaveLength(3);
+    expect(node['columns']).toHaveLength(4);
     expect(textsOf(node)).toEqual([
+      'Payer', 'Example Holding S.A.', 'Tax ID: PL9876543210', '1 Head Office Square', '00-950 Warsaw', 'PL',
       'Buyer', 'Example Industries', 'Example Industries Ltd.', 'Tax ID: PL1234567890', '12 Sample Street', '00-001 Warsaw', 'PL',
       'Contact', 'Anna Example', 'anna@example.com',
       'Your sales representative', 'Jan Sample', 'jan.sample@example.com',
     ]);
+  });
+
+  it('a payer that is the buyer is shown once; a payer without an address prints none; Polish heading (FR-002, R3-R7)', () => {
+    const data = sampleQuoteRequestData('en-US');
+    const same = render(quotePartiesBlock, {}, { data: { ...data, payer: { ...data.payer!, sameAsBuyer: true } } });
+    expect(textsOf(same)).not.toContain('Payer');
+    expect(same['columns']).toHaveLength(3);
+    // A-1 (owner 2026-12-03): the one block prints the buyer's address — its default billing
+    // address, which the data builder puts there — not the payer's.
+    expect(textsOf(same).slice(0, 7)).toEqual(['Buyer', 'Example Industries', 'Example Industries Ltd.', 'Tax ID: PL1234567890', '12 Sample Street', '00-001 Warsaw', 'PL']);
+    expect(textsOf(same)).not.toContain('1 Head Office Square');
+    const bare = render(quotePartiesBlock, { showSalesRep: false, showCustomer: false }, { data: { ...data, payer: { ...data.payer!, address: null } } });
+    expect(textsOf(bare).slice(0, 3)).toEqual(['Payer', 'Example Holding S.A.', 'Tax ID: PL9876543210']);
+    expect(textsOf(render(quotePartiesBlock, {}, { language: 'pl-PL', data: sampleQuoteRequestData('pl-PL') }))[0]).toBe('Płatnik');
+  });
+
+  it('no payer to print (a shared request before its first response) and showPayer off print none (FR-006)', () => {
+    const data = sampleQuoteRequestData('en-US');
+    expect(textsOf(render(quotePartiesBlock, {}, { data: { ...data, payer: null } }))).not.toContain('Payer');
+    expect(textsOf(render(quotePartiesBlock, { showPayer: false }))).not.toContain('Payer');
   });
 
   it('leaves an empty section out — no representative assigned, no customer — and switches parts off', () => {
@@ -90,7 +111,7 @@ describe('QuoteParties', () => {
     const node = render(
       quotePartiesBlock,
       { showTaxId: false, showAddress: false, layout: 'stacked' },
-      { data: { ...data, salesRep: null, buyer: { ...data.buyer, customerName: null, customerEmail: null } } },
+      { data: { ...data, payer: null, salesRep: null, buyer: { ...data.buyer, customerName: null, customerEmail: null } } },
     );
     expect(node['stack']).toHaveLength(1);
     expect(textsOf(node)).toEqual(['Buyer', 'Example Industries', 'Example Industries Ltd.']);

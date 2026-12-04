@@ -312,6 +312,7 @@ describe('cart approval, reject and conversion refusals carry their own code (is
       const qr = em.create(QuoteRequest, {
         organizationId: org.organizationId,
         customerAccountId: MEMBER_ID,
+        currency: 'PLN',
       });
       await em.persist(qr).flush();
       const res = await h.app.inject({
