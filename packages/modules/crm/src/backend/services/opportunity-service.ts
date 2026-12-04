@@ -913,15 +913,25 @@ export class OpportunityService {
    * read, validated (by the caller, inside `merge`) and written atomically; a
    * refusal it throws propagates unchanged and writes nothing. Nothing else
    * of the Opportunity changes, so nobody is told and nothing is recalculated.
+   *
+   * `ifMatch` is the port's `expectedVersion`, checked under the row lock as
+   * `update` checks the route's `If-Match` (`409 VERSION_CONFLICT`). A merge
+   * that answers the bag it was handed writes, bumps and records nothing, as
+   * `projectCommandPort.setCustomFieldValues` does (issue #1990).
    */
-  async setCustomFieldValues(id: string, merge: CustomFieldMerge, caller: CallerOptions = {}): Promise<void> {
+  async setCustomFieldValues(
+    id: string,
+    merge: CustomFieldMerge,
+    ifMatch: number | null,
+    caller: CallerOptions = {},
+  ): Promise<void> {
     // The parent first, as an edit reads it: a 404 before the caller's merge runs.
     await loadOpportunity(this.deps.emFactory(), id);
     const ignored = (): void => undefined;
     await this.#updateCommand(
       id,
       {},
-      null,
+      ifMatch,
       { customFieldValues: {}, validatedAgainst: {}, merge, onBecameComputed: ignored, onMentioned: ignored },
       caller,
     );
@@ -935,7 +945,9 @@ export class OpportunityService {
    * rolls it back before any hook runs or any outbox row is written, and the
    * caller validates again and retries. `custom.merge`, when given, is
    * the port's values-only write instead: run over the locked bag, its answer
-   * stored.
+   * stored — or, when it answers the same bag, nothing written, bumped or
+   * recorded (`skipAudit`). Only the port sets `merge`, so the route's `PATCH`
+   * still records an edit that changes nothing (issue #1990).
    */
   async #updateCommand(
     id: string,
@@ -979,6 +991,17 @@ export class OpportunityService {
           throw new StaleCustomFieldValues({ ...(opportunity.customFieldValues ?? {}) });
         }
         const before = auditSnapshot(opportunity);
+        // The port's values-only write: a copy, so a merge that mutates its
+        // argument cannot rewrite the before-state.
+        const stored = { ...(opportunity.customFieldValues ?? {}) };
+        const merged = custom.merge ? await custom.merge({ ...stored }) : null;
+        if (merged && isDeepStrictEqual(stored, merged)) {
+          // It changed nothing: no write, no bump, no entry.
+          return {
+            result: { reassigned: null, hook: opportunityHookData(opportunity, statusKind, before, {}) },
+            skipAudit: true,
+          };
+        }
         // Absent means "leave the tags as they are"; present replaces the set.
         const tagChange =
           patch.tagIds === undefined ? null : await this.#replaceTags(em, opportunity.id, patch.tagIds);
@@ -1010,8 +1033,7 @@ export class OpportunityService {
         if (patch.manualValue !== undefined) opportunity.manualValue = normalizeAmount(patch.manualValue);
         if (patch.expectedCloseDate !== undefined) opportunity.expectedCloseDate = patch.expectedCloseDate;
         if (patch.customFieldValues !== undefined) opportunity.customFieldValues = custom.customFieldValues;
-        // A copy, so a merge that mutates its argument cannot rewrite the before-state.
-        if (custom.merge) opportunity.customFieldValues = await custom.merge({ ...(opportunity.customFieldValues ?? {}) });
+        if (merged) opportunity.customFieldValues = merged;
         opportunity.version += 1;
         // An edit that changes the assignee is an assignment too: announced
         // with the previous one, and the new assignee is told.
