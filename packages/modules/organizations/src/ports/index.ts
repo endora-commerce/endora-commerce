@@ -140,6 +140,9 @@ export interface PersonalOrganizationProvisionApi {
    * Issue #1966 — `OrganizationRoleReadPort.findRole` on the caller's
    * `EntityManager`: the role of `organizationId`, or `null` for one it does not
    * have or a malformed id. A custom role's name; `null` for a predefined one.
+   * Issue #2234 — read from the database on each call, not from the caller's
+   * unit of work, so a read after a lock wait sees a deletion committed during
+   * it.
    */
   findRoleWithin(em: EntityManager, organizationId: string, roleId: string): Promise<OrganizationRoleSummary | null>;
 }

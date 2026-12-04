@@ -47,6 +47,11 @@ function replacementRequired(message: string): HttpError {
  * all; the composite foreign keys (`on delete restrict`) refuse the delete if a
  * holder was missed.
  *
+ * Lock order: the Organization `for update`, then the deleted and the
+ * replacement role rows, then each holder through its `change_role` child — the
+ * order of `customer_accounts`' `lockSubjectAndAdministrators`
+ * (`customer-account-role-rules.ts`), whose statement this relies on.
+ *
  * Audited against the Organization with the deleted role's last state.
  */
 export interface DeleteOrganizationRoleCommandDeps extends Omit<OrganizationRoleCommandDeps, 'reservedNames'> {

@@ -222,9 +222,10 @@ CUSTOMER_NOT_FOUND` w metodach blokady, usunięcia, przywrócenia i grupy, a `40
 w pozostałych, tak jak odpowiadają ich endpointy, oraz własne kody każdej operacji (`409
 EMAIL_ALREADY_REGISTERED`, `409 CUSTOMER_ALREADY_DELETED`, `409 CUSTOMER_NOT_DELETED`, `409
 CUSTOMER_RESTORE_WINDOW_ELAPSED`, `409 CANNOT_DEMOTE_LAST_ADMIN`, `409
-CANNOT_REMOVE_LAST_ADMIN`). Blokada, usunięcie, zmiana roli i usunięcie członka odpowiadają
-`409 VERSION_CONFLICT`, gdy inny zapis zmienił organizację lub rolę konta w czasie, gdy
-operacja czekała na blokadę konta.
+CANNOT_REMOVE_LAST_ADMIN`). Blokada, usunięcie, zmiana roli, awans na *Administratora* i
+usunięcie członka odpowiadają `409 VERSION_CONFLICT`, gdy inny zapis zmienił organizację lub
+rolę konta w czasie, gdy operacja czekała na blokadę konta. Zmiana roli i awans odpowiadają
+`404 NOT_FOUND`, gdy nadawana rola została usunięta w czasie oczekiwania.
 
 **Blokowanie i usuwanie.** Obie operacje odmawiają z `409 ORG_OWNER_DEPLETION`, gdy organizacja
 firmowa zostałaby bez aktywnego, niezablokowanego *Administratora*; posiadacze roli są blokowani
@@ -384,7 +385,8 @@ zdarzenie `customer_account.organization_changed.v1`:
   aktywnemu Administratorowi także daje odpowiedź `409 ORG_OWNER_DEPLETION`, niezależnie od tego,
   czy organizacja jest firmowa, czy osobista. Przeniesienie lub odłączenie daje odpowiedź `409
   VERSION_CONFLICT`, gdy inny zapis przeniósł konto lub zmienił jego rolę w czasie, gdy czekało
-  ono na blokadę konta. Przeniesienie konta do organizacji prywatnej innego
+  ono na blokadę konta. Przeniesienie daje odpowiedź `404`, gdy nadawana rola została usunięta
+  w czasie oczekiwania. Przeniesienie konta do organizacji prywatnej innego
   klienta daje odpowiedź `422 ORGANIZATION_PERSONAL`, token `assign_member`, niezależnie od
   `source`; właściciela zawsze można przenieść z powrotem do jego własnej. Reguła jest odczytywana
   w transakcji samego Commanda, więc z dwóch równoczesnych przeniesień do starszej osobistej

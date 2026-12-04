@@ -223,9 +223,10 @@ NOT_FOUND` on the others, as their endpoints answer, and each operation's own
 (`409 EMAIL_ALREADY_REGISTERED`, `409 CUSTOMER_ALREADY_DELETED`, `409
 CUSTOMER_NOT_DELETED`, `409 CUSTOMER_RESTORE_WINDOW_ELAPSED`, `409
 CANNOT_DEMOTE_LAST_ADMIN`, `409 CANNOT_REMOVE_LAST_ADMIN`). A block, a deletion,
-a role change or a member's removal answers `409 VERSION_CONFLICT` when another
-write changed the account's Organization or role while it waited for the
-account's lock.
+a role change, a promotion to *Administrator* or a member's removal answers `409
+VERSION_CONFLICT` when another write changed the account's Organization or role
+while it waited for the account's lock. A role change or a promotion answers
+`404 NOT_FOUND` when the role it assigns was deleted while it waited.
 
 **Blocking and deleting.** Both refuse, with `409 ORG_OWNER_DEPLETION`, to leave
 a company Organization without an active, unblocked *Administrator*; the
@@ -394,7 +395,8 @@ which Organization an account belongs to. Each call runs the Command
   change: taking the last active Administrator off *Administrator* that way answers `409
   ORG_OWNER_DEPLETION` too, whether the Organization is a company or personal.
   A move or a detach answers `409 VERSION_CONFLICT` when another write moved the account, or
-  changed its role, while it waited for the account's lock.
+  changed its role, while it waited for the account's lock. A move answers `404` when the
+  role it assigns was deleted while it waited.
   Moving the account into another customer's personal Organization answers
   `422 ORGANIZATION_PERSONAL`, token `assign_member`, whatever the `source`; the owner can
   always be moved back into their own. The rule is read on the Command's own transaction, so of

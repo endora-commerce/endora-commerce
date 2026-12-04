@@ -468,6 +468,8 @@ export interface CustomerAccountMemberWritePort {
    * account into it is refused `422 ORGANIZATION_PERSONAL`, token
    * `assign_member`, with `details.organizationId` and `organizationName`,
    * before anything is written, on the write's own transaction (issue #2146).
+   * A role the Organization no longer has — deleted while the write waited on
+   * the Organization — is refused `404 NOT_FOUND` (issue #2234).
    *
    * Its replacement provisions and binds in one recorded Command
    * (`specs/191-membership-join-requests/` `contracts/membership-port.md` §5).
@@ -1385,7 +1387,9 @@ export interface CustomerAccountCommandPort {
   /**
    * `customer_account.promote_organization_admin`, recorded against the
    * Organization — the break-glass path, with no last-administrator guard.
-   * Idempotent. Refusals: `404 NOT_FOUND`.
+   * Idempotent. Refusals: `404 NOT_FOUND`, `409 VERSION_CONFLICT` (issue #2234:
+   * another write changed the account's Organization or role while this one
+   * waited for its lock).
    */
   promoteToOrganizationAdmin(id: string, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
   /**
@@ -1401,7 +1405,8 @@ export interface CustomerAccountCommandPort {
    * `customer_account.change_role`, recorded against the Organization — a role
    * of the account's own Organization; holding it already records nothing.
    * Refusals: `404 NOT_FOUND` (the member, or a role the Organization does not
-   * have), `409 CANNOT_DEMOTE_LAST_ADMIN`, `409 VERSION_CONFLICT`.
+   * have — also one deleted while the change waited, issue #2234), `409
+   * CANNOT_DEMOTE_LAST_ADMIN`, `409 VERSION_CONFLICT`.
    */
   changeRole(
     id: string,

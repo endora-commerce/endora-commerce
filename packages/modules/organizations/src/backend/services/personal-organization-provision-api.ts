@@ -54,7 +54,10 @@ export function personalOrganizationProvisionApi(
       if (!isUuidShape(organizationId) || !isUuidShape(roleId)) return null;
       const role = await withSystemScope(
         "organization roles: a role of one Organization, on the caller's transaction",
-        () => em.findOne(OrganizationRole, { id: roleId, organizationId }),
+        // Issue #2234 — from the database, never the unit of work: a caller
+        // reads the role again after waiting on its Organization, and must see
+        // a deletion committed meanwhile.
+        () => em.findOne(OrganizationRole, { id: roleId, organizationId }, { refresh: true }),
       );
       if (!role) return null;
       return { id: role.id, kind: role.kind, name: role.kind === 'custom' ? (role.name ?? null) : null };

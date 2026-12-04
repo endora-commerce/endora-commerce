@@ -46,6 +46,10 @@ class MemoryRoles implements OrganizationFacts {
   readonly boundTo: unknown[] = [];
   /** How many times the locked personal read was asked. */
   personalReads = 0;
+  /** Issue #2234 — the Organization locks, role reads and account locks, in order. */
+  readonly steps: string[] = [];
+  /** Runs inside the Organization's share lock, as a write another transaction committed first. */
+  whileWaitingOnOrganization: (() => void) | null = null;
 
   constructor() {
     for (const organizationId of [ORG, OTHER_ORG]) {
@@ -65,6 +69,7 @@ class MemoryRoles implements OrganizationFacts {
   }
 
   async findRole(organizationId: string, roleId: string) {
+    this.steps.push(`role:${roleId}`);
     const role = this.roles.find((r) => r.id === roleId && r.organizationId === organizationId);
     return role ? { id: role.id, kind: role.kind, name: role.name } : null;
   }
@@ -78,7 +83,9 @@ class MemoryRoles implements OrganizationFacts {
     return false;
   }
 
-  async organization() {
+  async organization(organizationId: string, lock: 'for_share' | 'none') {
+    this.steps.push(`organization:${organizationId}:${lock}`);
+    if (lock === 'for_share') this.whileWaitingOnOrganization?.();
     return null;
   }
 
@@ -93,6 +100,8 @@ class MemoryAccounts implements CustomerAccountRoleStore {
   readonly locks: Array<{ subjectId: string; administrators: AdministratorSet | null }> = [];
   /** Runs inside the lock, as a write another transaction committed before it would. */
   beforeLock: (() => void) | null = null;
+  /** Issue #2234 — shared with the role facts, so the two orders interleave. */
+  steps: string[] = [];
 
   seed(organizationId: string, organizationRoleId: string, options: { blocked?: boolean; deleted?: boolean } = {}) {
     const row = {
@@ -115,6 +124,7 @@ class MemoryAccounts implements CustomerAccountRoleStore {
   async lockAccounts(subjectId: string, administrators: AdministratorSet | null) {
     this.beforeLock?.();
     this.locks.push({ subjectId, administrators });
+    this.steps.push(`accounts:${subjectId}`);
     if (administrators === null) return [];
     return [...this.rows.values()]
       .filter(
@@ -142,6 +152,7 @@ class MemoryAccounts implements CustomerAccountRoleStore {
 function fixture() {
   const roles = new MemoryRoles();
   const accounts = new MemoryAccounts();
+  accounts.steps = roles.steps;
   const deps: CustomerAccountRoleCommandDeps = {
     organizationFacts: (em) => {
       roles.boundTo.push(em);
@@ -364,7 +375,7 @@ describe('the member Commands read the Organization on their own transaction (#1
 
 /**
  * Issue #2211 — the lock order of `lockOrganizations`: the member Commands take
- * no Organization lock, then one account lock — the subject, with the
+ * one account lock — the subject, with the
  * administrators only when the last-administrator guard applies — and decide
  * on the reloaded row, refusing `409 VERSION_CONFLICT` when its Organization or
  * role moved on while the Command waited.
@@ -395,7 +406,10 @@ describe('the member Commands’ lock order (#2211)', () => {
     ['given another role', (row: { organizationRoleId: string }, memberRoleId: string) => (row.organizationRoleId = memberRoleId)],
   ] as const)('refuses 409 VERSION_CONFLICT when the account was %s while the Command waited for its lock', async (_name, change) => {
     for (const command of ['change_role', 'remove_member'] as const) {
-      const { accounts, deps, admin, member } = fixture();
+      const { roles, accounts, deps, admin, member } = fixture();
+      // Issue #2234 — a change to the Command's own target is its no-op, not a
+      // conflict: change_role here targets a role the concurrent write does not give.
+      const custom = roles.add(ORG, 'custom', 'Buyer');
       accounts.seed(ORG, admin.id);
       const subject = accounts.seed(ORG, admin.id);
       accounts.beforeLock = () => {
@@ -405,7 +419,7 @@ describe('the member Commands’ lock order (#2211)', () => {
       };
       const err = await refusal(
         command === 'change_role'
-          ? run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: member.id }))
+          ? run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: custom.id }))
           : run(makeRemoveMemberCommand(deps, { organizationId: ORG, customerAccountId: subject.id })),
       );
       expect(err).toMatchObject({ statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
@@ -432,6 +446,102 @@ describe('the member Commands’ lock order (#2211)', () => {
       run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: member.id })),
     );
     expect(err).toMatchObject({ statusCode: 409, code: ERROR_CODES.CANNOT_DEMOTE_LAST_ADMIN });
+  });
+});
+
+/**
+ * Issue #2234 — a Command that changes an existing account's role takes, in
+ * Phase 1, the Organization the new role belongs to `for share`, then reads the
+ * role again, and only then locks the account: `organization_role.delete`
+ * holds that Organization `for update` before it locks any role row, so the
+ * role's foreign-key check at flush never waits on it.
+ */
+describe('the role writers’ Phase 1 (#2234)', () => {
+  it('change_role holds the Organization for share and reads the role again before the account lock', async () => {
+    const { roles, accounts, deps, member } = fixture();
+    const custom = roles.add(ORG, 'custom', 'Buyer');
+    const subject = accounts.seed(ORG, member.id);
+    await run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: custom.id }));
+    expect(roles.steps.slice(0, 4)).toEqual([
+      `role:${custom.id}`,
+      `organization:${ORG}:for_share`,
+      `role:${custom.id}`,
+      `accounts:${subject.id}`,
+    ]);
+  });
+
+  it('promote_organization_admin holds the Organization for share and reads Administrator again before its one account lock', async () => {
+    const { roles, accounts, deps, admin, member } = fixture();
+    const subject = accounts.seed(ORG, member.id);
+    await run(makePromoteOrganizationAdminCommand(deps, { organizationId: ORG, customerAccountId: subject.id }));
+    expect(roles.steps.slice(0, 3)).toEqual([`organization:${ORG}:for_share`, `role:${admin.id}`, `accounts:${subject.id}`]);
+    expect(accounts.locks).toEqual([{ subjectId: subject.id, administrators: null }]);
+  });
+
+  it('remove_member writes no role and locks no Organization', async () => {
+    const { roles, accounts, deps, admin, member } = fixture();
+    accounts.seed(ORG, admin.id);
+    const removed = accounts.seed(ORG, member.id);
+    await run(makeRemoveMemberCommand(deps, { organizationId: ORG, customerAccountId: removed.id }));
+    expect(roles.steps.filter((step) => step.startsWith('organization:'))).toEqual([]);
+  });
+
+  it.each(['change_role', 'promote_organization_admin'] as const)(
+    '%s is refused 404 when a role deletion committed while it waited on the Organization, before any account lock',
+    async (command) => {
+      const { roles, accounts, deps, member } = fixture();
+      const custom = roles.add(ORG, 'custom', 'Doomed');
+      const subject = accounts.seed(ORG, member.id);
+      const target = command === 'change_role' ? custom : roles.of(ORG, 'administrator');
+      roles.whileWaitingOnOrganization = () => roles.roles.splice(roles.roles.indexOf(target), 1);
+      const err = await refusal(
+        run(
+          command === 'change_role'
+            ? makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: custom.id })
+            : makePromoteOrganizationAdminCommand(deps, { organizationId: ORG, customerAccountId: subject.id }),
+        ),
+      );
+      expect(err).toMatchObject({ statusCode: 404, code: ERROR_CODES.NOT_FOUND, message: 'Organization role not found.' });
+      expect(accounts.locks).toEqual([]);
+      expect(accounts.rows.get(subject.id)!.organizationRoleId).toBe(member.id);
+    },
+  );
+
+  it.each(['change_role', 'promote_organization_admin'] as const)(
+    '%s answers as its no-op when a concurrent identical write committed while it waited (Phase 3)',
+    async (command) => {
+      const { accounts, deps, admin, member } = fixture();
+      const subject = accounts.seed(ORG, member.id);
+      accounts.beforeLock = () => accounts.rows.set(subject.id, { ...accounts.rows.get(subject.id)!, organizationRoleId: admin.id });
+      const made =
+        command === 'change_role'
+          ? makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: admin.id })
+          : makePromoteOrganizationAdminCommand(deps, { organizationId: ORG, customerAccountId: subject.id });
+      const outcome = await run(made);
+      expect(outcome.skipAudit).toBe(true);
+      expect(outcome.result).toMatchObject({ fromRoleId: admin.id, toRoleId: admin.id });
+      expect(made.event?.(outcome.result)).toBeUndefined();
+      expect(accounts.locks).toHaveLength(1);
+    },
+  );
+
+  it('change_role still refuses 409 VERSION_CONFLICT when the concurrent write gave another role than its own', async () => {
+    const { roles, accounts, deps, admin, member } = fixture();
+    const custom = roles.add(ORG, 'custom', 'Buyer');
+    const subject = accounts.seed(ORG, member.id);
+    accounts.beforeLock = () => accounts.rows.set(subject.id, { ...accounts.rows.get(subject.id)!, organizationRoleId: custom.id });
+    const err = await refusal(
+      run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: admin.id })),
+    );
+    expect(err).toMatchObject({ statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
+  });
+
+  it('promote_organization_admin refuses 409 VERSION_CONFLICT when the account was moved while it waited', async () => {
+    const { accounts, deps, member } = fixture();
+    const subject = accounts.seed(ORG, member.id);
+    accounts.beforeLock = () => accounts.rows.set(subject.id, { ...accounts.rows.get(subject.id)!, organizationId: OTHER_ORG });
+    const err = await refusal(run(makePromoteOrganizationAdminCommand(deps, { organizationId: ORG, customerAccountId: subject.id })));
+    expect(err).toMatchObject({ statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
   });
 });
 

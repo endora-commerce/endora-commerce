@@ -9,6 +9,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import {
   eventEnvelope,
   lockMember,
+  lockRoleOrganization,
   memberNotFound,
   memberState,
   roleSnapshot,
@@ -31,6 +32,8 @@ import {
  *   (R-29);
  * - `409 VERSION_CONFLICT` when the account changed Organization or role while
  *   the Command waited for its lock (issue #2211);
+ * - `404 NOT_FOUND` for the role, too, when a role deletion committed while the
+ *   Command waited for the Organization (issue #2234);
  * - an account already holding the role records nothing and emits nothing.
  *
  * Audited against the Organization (R-32) with `{ customerAccountId, role: { id,
@@ -66,11 +69,19 @@ export function makeChangeCustomerAccountRoleCommand(
       };
       if (fromRoleId === target.id) return { result, skipAudit: true };
 
-      // Issue #2211 — the lock order of `lockSubjectAndAdministrators` (no Phase 1):
-      // the account, with the administrators when it steps down, then a
-      // reload that refuses `409 VERSION_CONFLICT` if it moved on meanwhile.
-      const { lastAdministrator } = await lockMember(facts, store, account, { guard: target.kind !== 'administrator' });
+      // Issue #2211 — the lock order of `lockSubjectAndAdministrators`: the
+      // Organization `for share` and the target role read again (#2234,
+      // `404` when a deletion took it meanwhile), then the account, with the
+      // administrators when it steps down, then a reload that refuses `409
+      // VERSION_CONFLICT` if it moved on meanwhile.
+      await lockRoleOrganization(facts, input.organizationId, target.id);
+      const { lastAdministrator, satisfied } = await lockMember(facts, store, account, {
+        guard: target.kind !== 'administrator',
+        targetRoleId: target.id,
+      });
       if (account.deletedAt && input.includeRemoved !== true) throw memberNotFound();
+      // Issue #2234 — a concurrent identical change committed first: nothing to do.
+      if (satisfied) return { result: { ...result, fromRoleId: target.id }, skipAudit: true };
       if (lastAdministrator) {
         throw new HttpError(409, ERROR_CODES.CANNOT_DEMOTE_LAST_ADMIN, 'Cannot demote the only organization admin.');
       }

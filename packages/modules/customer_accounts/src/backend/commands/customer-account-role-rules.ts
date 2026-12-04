@@ -178,6 +178,45 @@ export async function lockOrganizations(locks: readonly OrganizationLock[]): Pro
   }
 }
 
+/** `404 NOT_FOUND` for a role the Organization does not have — or no longer has. */
+export function roleNotFound(): HttpError {
+  return new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
+}
+
+/**
+ * Issue #2234 — Phase 1 of {@link lockSubjectAndAdministrators} for a Command
+ * that changes an existing account's role to `roleId` of `organizationId`:
+ * that Organization's row `for share`, then the role read again on the
+ * Command's transaction, refused `404` when a role deletion committed while
+ * the Command waited.
+ */
+export async function lockRoleOrganization(
+  facts: Pick<OrganizationFacts, 'organization' | 'findRole'>,
+  organizationId: string,
+  roleId: string,
+): Promise<OrganizationRoleSummary> {
+  await lockOrganizations([
+    {
+      organizationId,
+      take: async () => {
+        await facts.organization(organizationId, 'for_share');
+      },
+    },
+  ]);
+  return rereadRole(facts, organizationId, roleId);
+}
+
+/** The target role, read again after Phase 1 ({@link lockRoleOrganization}); `404` when it is gone. */
+export async function rereadRole(
+  facts: Pick<OrganizationFacts, 'findRole'>,
+  organizationId: string,
+  roleId: string,
+): Promise<OrganizationRoleSummary> {
+  const role = await facts.findRole(organizationId, roleId);
+  if (role === null) throw roleNotFound();
+  return role;
+}
+
 function versionConflict(): HttpError {
   return new HttpError(
     409,
@@ -191,13 +230,16 @@ function versionConflict(): HttpError {
  * holders of `administrators`, when given — in one statement
  * ({@link CustomerAccountRoleStore.lockAccounts}), reloads it and refuses
  * `409 VERSION_CONFLICT` when its Organization or role is no longer the one it
- * was read with. Answers the **other** active administrators it locked.
+ * was read with — unless it is now `target`, the Command's own, when it answers
+ * `satisfied` (issue #2234). Answers the **other** active administrators it
+ * locked.
  *
  * Issue #2211 — **the lock order** of `customer_accounts`' membership Commands
- * (`customer_account.organization.change` in the modes `move` and
- * `detach_to_personal`, `customer_account.blocked`, `customer_account.deleted`,
- * `customer_account.change_role`, `customer_account.remove_member`). This is
- * its one full statement; every other place points here.
+ * (`customer_account.organization.change` in the modes `move`,
+ * `detach_to_personal` and `merge`, `customer_account.blocked`, `customer_account.deleted`,
+ * `customer_account.change_role`, `customer_account.promote_organization_admin`,
+ * `customer_account.remove_member`). This is its one full statement; every
+ * other place points here.
  *
  *  - **Phase 0, no locks.** The subject is read unlocked — its Organization,
  *    role, removal and block — and so is a move's target.
@@ -209,7 +251,15 @@ function versionConflict(): HttpError {
  *    (`for update` for a legacy personal target), whichever id is lower first. A
  *    detach: the source `for share`. A block and a soft delete: the subject's
  *    Organization `for share`, only when Phase 0 read an administrator.
- *    `change_role` and `remove_member` lock no Organization.
+ *    A Command that changes an existing account's role — `change_role`,
+ *    `promote_organization_admin`, a `move` (within an Organization or into
+ *    another) — also takes, in this phase, the Organization the new role
+ *    belongs to `for share`, unless it already takes that row here at that
+ *    strength or stronger; it then reads the target role again on its own
+ *    transaction and refuses `404` if it is gone. `remove_member` writes no
+ *    role and locks no Organization. A detach is exempt: its role is its own
+ *    personal Organization's *Administrator*, which no role Command can lock.
+ *    The mode `merge`: the survivor `for share`.
  *  - **Phase 2, account rows, in one statement** ({@link CustomerAccountRoleStore.lockAccounts}):
  *    the subject together with — when the last-administrator guard applies —
  *    the Organization's active administrators, `order by id for update`. No
@@ -220,61 +270,91 @@ function versionConflict(): HttpError {
  *    another write has since replaced. No retry: row locks are released only by
  *    rolling back, and a re-run would take Phase 1 while holding Phase 2. Every
  *    other decision (already blocked, removed, the guard's count) is taken on
- *    the reloaded, locked rows.
- *  - **Phase 4, writes.** Only implicit locks follow: the foreign keys' `for key
- *    share` on the target Organization and role at flush, and a detach's
- *    provisioning of the account's own personal Organization.
+ *    the reloaded, locked rows. A Command whose own target the reloaded row
+ *    already holds — the same Organization and the role it was about to write —
+ *    is already satisfied and answers as its no-op, recording and emitting
+ *    nothing. A detach is excluded: its target, the account's own personal
+ *    Organization, does not exist until Phase 4 provisions it, so a concurrent
+ *    second detach answers `409 VERSION_CONFLICT`
+ *    (`membership-lock-order.test.ts`, scenario 7).
+ *  - **Phase 4, writes.** Only implicit locks follow, and only at `for key share`:
+ *    the foreign keys' check of the target Organization row (when the
+ *    Organization changes) and of the target role row (the composite key,
+ *    whenever the role changes), and a detach's provisioning of the account's
+ *    own personal Organization. `for key share` conflicts only with `for update`
+ *    and with a delete or key change of the row. On an Organization row, every
+ *    such holder is excluded by this Command's own Phase 1 lock. On a role row,
+ *    every such holder — `organization_role.create`, `.update`, `.delete`, and
+ *    the conversion's role insert — first takes the Organization row
+ *    `for update`, which Phase 1's `for share` excludes. So Phase 4 never waits
+ *    on another transaction's explicit lock.
  *
- * Hence no Command here takes an explicit Organization lock while it holds an
- * account row, so none closes a cycle with another, or with `organizations`'
- * conversion to a company, which takes its row `for update` and locks no
- * account row (`convert-to-company.command.ts`). The mode `merge` takes no
- * Phase 1: it runs inside its merge, which holds the Organizations, and locks
- * its subject first.
+ * Hence no Command here waits on an `organizations` or `organization_roles` row
+ * while it holds an account row. `organizations`' Commands that lock their rows
+ * `for update` either lock no account row (the conversion to a company,
+ * `convert-to-company.command.ts`, which reads the members through the port) or
+ * reach account rows only through these Commands as children after their own
+ * Organization lock (`organization_role.delete`, which runs one `change_role`
+ * per holder). A child finds the Organization already held by its parent, and a
+ * standalone writer cannot hold the same Organization `for share` at the same
+ * time. The mode `merge` takes its survivor in Phase 1 because it runs as its
+ * own Command, outside any transaction of its merge, so the merge does not hold
+ * the survivor for it (issue #2234).
  */
 export async function lockSubjectAndAdministrators(
   store: CustomerAccountRoleStore,
   subject: CustomerAccountRoleRow,
   administrators: AdministratorSet | null,
-): Promise<string[]> {
+  target: AccountTarget | null = null,
+): Promise<{ others: string[]; satisfied: boolean }> {
   const read = { organizationId: subject.organizationId, organizationRoleId: subject.organizationRoleId };
   const holders = await store.lockAccounts(subject.id, administrators);
-  if (
-    !(await store.reload(subject)) ||
-    subject.organizationId !== read.organizationId ||
-    subject.organizationRoleId !== read.organizationRoleId
-  ) {
-    throw versionConflict();
+  if (!(await store.reload(subject))) throw versionConflict();
+  const others = holders.filter((id) => id !== subject.id);
+  if (subject.organizationId === read.organizationId && subject.organizationRoleId === read.organizationRoleId) {
+    return { others, satisfied: false };
   }
-  return holders.filter((id) => id !== subject.id);
+  if (target !== null && subject.organizationId === target.organizationId && subject.organizationRoleId === target.roleId) {
+    return { others, satisfied: true };
+  }
+  throw versionConflict();
+}
+
+/** The Organization and role a Command is about to write to its subject. */
+export interface AccountTarget {
+  readonly organizationId: string;
+  readonly roleId: string;
 }
 
 /**
  * The member Commands' lock (`change_role`, `remove_member`; research R-29,
- * `contracts/commands-audit-events.md` §3), in the lock order of
- * {@link lockSubjectAndAdministrators} with no
- * Phase 1. With `guard`, and when `account` holds the Organization's
+ * `contracts/commands-audit-events.md` §3): Phases 2 and 3 of
+ * {@link lockSubjectAndAdministrators}, after whatever Phase 1 the Command
+ * takes ({@link lockRoleOrganization} for `change_role`, none for
+ * `remove_member`). With `guard`, and when `account` holds the Organization's
  * *Administrator*, its active administrators are locked with it and counted:
  * `lastAdministrator` is `true` when none would remain but `account`. A
  * second Command doing the same waits on the lock, then counts the first one's
- * committed outcome.
+ * committed outcome. With `targetRoleId`, `satisfied` is `true` when the
+ * reloaded account already holds it (Phase 3).
  */
 export async function lockMember(
   facts: Pick<OrganizationFacts, 'predefinedRoleId'>,
   store: CustomerAccountRoleStore,
   account: CustomerAccountRoleRow,
-  options: { readonly guard: boolean },
-): Promise<{ lastAdministrator: boolean }> {
+  options: { readonly guard: boolean; readonly targetRoleId?: string },
+): Promise<{ lastAdministrator: boolean; satisfied: boolean }> {
   const administratorRoleId = options.guard
     ? await facts.predefinedRoleId(account.organizationId, 'administrator')
     : null;
   const guarded = administratorRoleId !== null && account.organizationRoleId === administratorRoleId;
-  const others = await lockSubjectAndAdministrators(
+  const { others, satisfied } = await lockSubjectAndAdministrators(
     store,
     account,
     guarded ? { organizationId: account.organizationId, roleId: administratorRoleId } : null,
+    options.targetRoleId === undefined ? null : { organizationId: account.organizationId, roleId: options.targetRoleId },
   );
-  return { lastAdministrator: guarded && others.length === 0 };
+  return { lastAdministrator: !satisfied && guarded && others.length === 0, satisfied };
 }
 
 /**
@@ -311,7 +391,7 @@ export async function lockForDepletionGuard(
     ]);
   }
   const guarded = administrator && company;
-  const others = await lockSubjectAndAdministrators(
+  const { others } = await lockSubjectAndAdministrators(
     store,
     account,
     guarded ? { organizationId: account.organizationId, roleId: administratorRoleId } : null,
