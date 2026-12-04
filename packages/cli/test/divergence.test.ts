@@ -407,9 +407,31 @@ export function registerModule(ctx: ModuleContext): void {
 };
 `;
 
-  function siblingInstance(declaration = SIBLING_DECLARATION): string {
+  function consumerManifest(dependencies: string, extra = ''): string {
+    return (
+      `export const manifest = defineModuleManifest({\n` +
+      `  id: 'acme_overlay',\n  version: '1.0.0',\n  dependencies: ${dependencies},${extra}\n});\n`
+    );
+  }
+
+  function siblingInstance(
+    declaration = SIBLING_DECLARATION,
+    consumer: { manifest?: string | null; backend?: string } = {},
+  ): string {
     const root = instance({ declaration });
-    write(join(root, 'apps', 'acme', 'modules', 'acme_overlay', 'backend.ts'), CONSUMER_BACKEND);
+    write(
+      join(root, 'apps', 'acme', 'modules', 'acme_overlay', 'backend.ts'),
+      consumer.backend ?? CONSUMER_BACKEND,
+    );
+    const manifest =
+      consumer.manifest === undefined ? consumerManifest("['acme_loyalty']") : consumer.manifest;
+    if (manifest !== null) {
+      write(join(root, 'apps', 'acme', 'modules', 'acme_overlay', 'manifest.ts'), manifest);
+    }
+    write(
+      join(root, 'apps', 'acme', 'modules', 'acme_loyalty', 'manifest.ts'),
+      "export const manifest = { id: 'acme_loyalty', version: '1.0.0', dependencies: [] };\n",
+    );
     write(join(root, 'apps', 'acme', 'modules', 'acme_loyalty', 'backend.ts'), OWNER_BACKEND);
     write(
       join(root, 'apps', 'acme', 'modules', 'acme_loyalty', 'ports.ts'),
@@ -458,6 +480,198 @@ export function registerModule(ctx: ModuleContext): void {
       note.seam.includes('a sibling overlay module'),
     );
     expect(entry?.why).toContain('diverges from nothing in core');
+  });
+
+  // Issue #1952: the port is the deployment's own surface, so it asks for no
+  // reason — and its edge is what lets the lifecycle refuse switching the provider
+  // off underneath the consumer. A `lazyPort` name a sibling provides with no
+  // declared edge behind it is refused, whatever the consumer imports.
+  describe('the consumer declares the provider (issue #1952)', () => {
+    const LOCAL_COPY_BACKEND = `import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import { lazyPort } from '@endora-commerce/platform/kernel';
+interface LoyaltyReadPort { points(id: string): number }
+export function registerModule(ctx: ModuleContext): void {
+  const loyalty = lazyPort<LoyaltyReadPort>(ctx, 'acmeLoyaltyReadPort');
+  const posts = lazyPort<BlogReadPort>(ctx, 'blogReadPort');
+  void loyalty;
+  void posts;
+}
+`;
+
+    function undeclared(root: string) {
+      return reportOf(root).report.findings.filter(
+        (finding) => finding.kind === 'undeclared-port-dependency',
+      );
+    }
+
+    it('is refused when the manifest does not declare the sibling, naming both modules and the port', async () => {
+      const root = siblingInstance(SIBLING_DECLARATION, { manifest: consumerManifest('[]') });
+      const findings = undeclared(root);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]!.where).toBe('apps/acme/modules/acme_overlay/backend.ts:5');
+      expect(findings[0]!.detail).toContain("'acme_overlay'");
+      expect(findings[0]!.detail).toContain("'acme_loyalty'");
+      expect(findings[0]!.detail).toContain("'acmeLoyaltyReadPort'");
+      expect(findings[0]!.severity).toBeUndefined();
+
+      const result = await runGenerate({ cwd: root, dryRun: true });
+      expect(generateReport(result).join('\n')).toContain(
+        '[undeclared-port-dependency] apps/acme/modules/acme_overlay/backend.ts:5',
+      );
+      expect(generateFindingsRefusal(result)).toContain('[undeclared-port-dependency]');
+    });
+
+    it('is refused when the consumer has no manifest, or one whose list is not literal', () => {
+      expect(undeclared(siblingInstance(SIBLING_DECLARATION, { manifest: null }))).toHaveLength(1);
+      expect(
+        undeclared(
+          siblingInstance(SIBLING_DECLARATION, { manifest: consumerManifest('[...BASE_DEPENDENCIES]') }),
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('passes when the manifest declares the sibling, and `endora generate` is clean', async () => {
+      const root = siblingInstance();
+      expect(undeclared(root)).toEqual([]);
+      const result = await runGenerate({ cwd: root, dryRun: true });
+      expect(result.overlayBoundary).toEqual([]);
+      expect(generateFindingsRefusal(result)).toBeNull();
+    });
+
+    it('passes when the sibling is declared transitively, through another overlay module', () => {
+      const root = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest("['acme_bridge']"),
+        backend: LOCAL_COPY_BACKEND,
+      });
+      write(
+        join(root, 'apps', 'acme', 'modules', 'acme_bridge', 'manifest.ts'),
+        "export const manifest = { id: 'acme_bridge', version: '1.0.0', dependencies: ['acme_loyalty'] as const };\n",
+      );
+      write(
+        join(root, 'apps', 'acme', 'modules', 'acme_bridge', 'backend.ts'),
+        'export function registerModule(): void {}\n',
+      );
+      expect(undeclared(root)).toEqual([]);
+    });
+
+    it('is refused with a local copy of the interface, which the overlay boundary cannot see', async () => {
+      const root = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest('[]'),
+        backend: LOCAL_COPY_BACKEND,
+      });
+      const result = await runGenerate({ cwd: root, dryRun: true });
+      // Nothing is imported from the sibling, so the import analysis has no edge…
+      expect(result.overlayBoundary).toEqual([]);
+      // …and the `lazyPort` name is what carries it.
+      expect(undeclared(root).map((finding) => finding.where)).toEqual([
+        'apps/acme/modules/acme_overlay/backend.ts:5',
+      ]);
+      expect(generateFindingsRefusal(result)).toContain('[undeclared-port-dependency]');
+    });
+
+    it('passes with a local copy when the manifest declares the sibling', () => {
+      const root = siblingInstance(SIBLING_DECLARATION, { backend: LOCAL_COPY_BACKEND });
+      expect(undeclared(root)).toEqual([]);
+    });
+
+    it('passes when the edge is an acknowledged or a non-binding dependency on that port', () => {
+      const acknowledged = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest(
+          '[]',
+          "\n  acknowledgedDependencies: [\n    { moduleId: 'acme_loyalty', port: 'acmeLoyaltyReadPort', reason: 'Reads points.' },\n  ],",
+        ),
+      });
+      expect(undeclared(acknowledged)).toEqual([]);
+
+      const nonBinding = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest(
+          '[]',
+          "\n  nonBindingDependencies: [\n    { moduleId: 'acme_loyalty', name: 'acmeLoyaltyReadPort', kind: 'degrades-without', whenAbsent: 'No points.', reason: 'Points are optional.' },\n  ],",
+        ),
+      });
+      expect(undeclared(nonBinding)).toEqual([]);
+
+      // An edge on another port, or on another module, declares nothing for this one.
+      const elsewhere = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest(
+          '[]',
+          "\n  acknowledgedDependencies: [\n    { moduleId: 'acme_loyalty', port: 'acmeLoyaltyWritePort', reason: 'Writes points.' },\n  ],",
+        ),
+      });
+      expect(undeclared(elsewhere)).toHaveLength(1);
+    });
+
+    // `check:port-dependencies` keys an acknowledged or non-binding edge on
+    // `<resolver>:<name>` and ignores the module it names; the refusal follows it.
+    it('accepts an acknowledged edge on the port whatever module it names, as the repository check does', () => {
+      const root = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest(
+          '[]',
+          "\n  acknowledgedDependencies: [\n    { moduleId: 'acme_points', port: 'acmeLoyaltyReadPort', reason: 'Reads points.' },\n  ],",
+        ),
+      });
+      expect(undeclared(root)).toEqual([]);
+    });
+
+    // The review of #2235: every spelling of the call the repository check reads
+    // is read here, through the one reader both share (`port-registrations.ts`).
+    const backendCalling = (preamble: string, call: string): string =>
+      `import type { ModuleContext } from '@endora-commerce/platform/kernel';\n` +
+      `${preamble}\n` +
+      `interface LoyaltyReadPort { points(id: string): number }\n` +
+      `export function registerModule(ctx: ModuleContext): void {\n` +
+      `  const loyalty = ${call};\n` +
+      `  void loyalty;\n` +
+      `}\n`;
+
+    it.each([
+      [
+        'an aliased import',
+        "import { lazyPort as lp } from '@endora-commerce/platform/kernel';",
+        "lp<LoyaltyReadPort>(ctx, 'acmeLoyaltyReadPort')",
+      ],
+      [
+        'a namespace import',
+        "import * as kernel from '@endora-commerce/platform/kernel';",
+        "kernel.lazyPort<LoyaltyReadPort>(ctx, 'acmeLoyaltyReadPort')",
+      ],
+      [
+        'a local binding of the helper',
+        "import { lazyPort } from '@endora-commerce/platform/kernel';\nconst port = lazyPort;",
+        "port<LoyaltyReadPort>(ctx, 'acmeLoyaltyReadPort')",
+      ],
+      [
+        'a deferred cradle read',
+        '',
+        "ctx.cradle<{ acmeLoyaltyReadPort: LoyaltyReadPort }>().acmeLoyaltyReadPort",
+      ],
+    ])('is refused when the port is resolved through %s', (_shape, preamble, call) => {
+      const backend = backendCalling(preamble, call);
+      const line = backend.split('\n').findIndex((text) => text.includes('const loyalty')) + 1;
+      const refused = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest('[]'),
+        backend,
+      });
+      expect(undeclared(refused).map((finding) => finding.where)).toEqual([
+        `apps/acme/modules/acme_overlay/backend.ts:${String(line)}`,
+      ]);
+      expect(undeclared(siblingInstance(SIBLING_DECLARATION, { backend }))).toEqual([]);
+    });
+
+    it('is refused for a cradle read inside a boot hook', () => {
+      const backend =
+        `import type { ModuleContext } from '@endora-commerce/platform/kernel';\n` +
+        `export function registerModule(ctx: ModuleContext): void {\n` +
+        `  ctx.onBoot(async () => {\n` +
+        `    const { acmeLoyaltyReadPort } = ctx.cradle<{ acmeLoyaltyReadPort: unknown }>();\n` +
+        `    void acmeLoyaltyReadPort;\n` +
+        `  });\n` +
+        `}\n`;
+      const refused = siblingInstance(SIBLING_DECLARATION, { manifest: consumerManifest('[]'), backend });
+      expect(undeclared(refused).map((finding) => finding.where)).toEqual([
+        'apps/acme/modules/acme_overlay/backend.ts:4',
+      ]);
+    });
   });
 });
 
