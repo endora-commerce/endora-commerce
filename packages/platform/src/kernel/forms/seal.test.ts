@@ -948,6 +948,21 @@ describe('sealForms — erasures a manifest lists in erasureActions (189 D-296.1
     expect(error.message).toMatch(/namespace 'widget' of 'widgets'/u);
   });
 
+  it('erasure-owner-mismatch: an overlay claims a namespace another module lists erasures in, with no hookable action behind it — the forms and returns shape (#2224)', () => {
+    // `returns` declares no hookable action, so only its own listing marks
+    // `return_case` as its namespace; an overlay must not be minted a grant in it.
+    for (const overlay of ['acme_returns', 'zeta_returns']) {
+      const error = refusal(listed(['returns', 'return_case.erase_personal_data'], [overlay, 'return_case.erase_everything']));
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch' });
+      expect(error.message).toMatch(/return_case/u);
+    }
+  });
+
+  it('admits several erasures one module lists in its own namespace', () => {
+    const sealed = sealForms(input(listed(['returns', 'return_case.erase_personal_data'], ['returns', 'return_case.guest_data.erase'])));
+    expect(sealed.erasures.map((entry) => entry.moduleId)).toEqual(['returns', 'returns']);
+  });
+
   it('erasure-owner-mismatch: another module’s hookable action', () => {
     const error = refusal(listed(['other_core', 'widget.update']));
     expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'other_core' });

@@ -449,8 +449,10 @@ R-23.*
 `ruleCheckActions`. `defineModuleManifest` refuses an action listed twice, or listed both here and
 in the same manifest's `ruleCheckActions`. The form seal refuses, citing the module:
 - two modules listing one action (`duplicate-erasure-action`);
-- an action that is another module's hookable action, or that lies in another module's hookable
-  namespace (`erasure-owner-mismatch`);
+- an action that is another module's hookable action, that lies in another module's hookable
+  namespace, or that lies in a namespace another module declares an erasure in — a module with no
+  hookable action, such as `forms` or `returns`, holds its namespace only through its erasures, so
+  an overlay cannot be minted a grant in it (`erasure-owner-mismatch`, #2224 review);
 - an action listed in any module's `ruleCheckActions`, or registered as a writer of any field set
   (`erasure-is-writer`);
 - an action declared both here and in a field set's `erasures` (`erasure-declared-twice`).

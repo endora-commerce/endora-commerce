@@ -822,6 +822,17 @@ export function sealForms(input: FormSealInput): SealedForms {
   // `objectType` to, so none is declared. Sorted, so the same composition
   // refuses with the same error whatever order the manifests came in.
   const allWriterActions = new Set(input.writers.flatMap(({ writers }) => writers.map((writer) => writer.on.action)));
+  // A module that declares no hookable action (`forms`, `returns`) holds no
+  // namespace in `actionOwner`, so without this an overlay could list an
+  // erasure in its namespace and be minted that module's grant. An erasure,
+  // listed or carried by a field set, claims its namespace for its module.
+  const erasureNamespaces = new Map<string, string>();
+  for (const { moduleId, action } of [
+    ...[...erasureOwners].map(([action, moduleId]) => ({ moduleId, action })),
+    ...(input.erasureActions ?? []),
+  ].sort(byModuleThenAction)) {
+    if (!erasureNamespaces.has(namespaceOf(action))) erasureNamespaces.set(namespaceOf(action), moduleId);
+  }
   const listedErasures = new Map<string, string>();
   for (const { moduleId, action } of [...(input.erasureActions ?? [])].sort(byModuleThenAction)) {
     const other = listedErasures.get(action);
@@ -851,6 +862,15 @@ export function sealForms(input: FormSealInput): SealedForms {
         'erasure-owner-mismatch',
         { moduleId },
         `erasureActions lists '${action}', which is not an action of '${moduleId}': ${whose}`,
+        `List as an erasure only a Command '${moduleId}' runs, outside another module's namespace; check the action for a typo (field-rules.md §2).`,
+      );
+    }
+    const claimant = erasureNamespaces.get(namespaceOf(action));
+    if (owner.moduleId === null && claimant !== undefined && claimant !== moduleId) {
+      throw new FormCompositionError(
+        'erasure-owner-mismatch',
+        { moduleId },
+        `erasureActions lists '${action}', which is not an action of '${moduleId}': '${claimant}' declares erasures in namespace '${namespaceOf(action)}'`,
         `List as an erasure only a Command '${moduleId}' runs, outside another module's namespace; check the action for a typo (field-rules.md §2).`,
       );
     }
