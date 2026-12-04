@@ -14,7 +14,8 @@ dependencies are merged.
 
 **Scope (owner rulings, 2026-12-04).** Every WP is in 0.115.0: layers 1, 2a and 2b (OQ-1 = C) and
 the contract-surface rows (OQ-7 = A). WP-7 to WP-9 may slip to the next release without holding
-the others (OQ-2 = A). Tab ids are namespaced (OQ-6 = B; WP-1, WP-2).
+the others (OQ-2 = A). `<moduleId>.<localId>` is the recommended tab-id convention, warned on and
+never required (OQ-6 = C; WP-1, WP-2). Nothing in this spec is a breaking change.
 
 **Every WP's definition of done**: `pnpm run build:packages`; `pnpm -r run typecheck`;
 `pnpm -r run lint`; the WP's targeted tests; `pnpm --filter '!backend' run test` for the packages it
@@ -40,9 +41,9 @@ WP-1 ──┬── WP-2 [P]
 
 ## Layer 1 — base
 
-### WP-1 — Host declarations, namespaced ids, kit reads them, Opportunity migrated (US3, FR-001 – FR-006b, FR-021, FR-024, FR-028 conventions half)
+### WP-1 — Host declarations, tab-id convention, kit reads them, Opportunity migrated (US3, FR-001 – FR-006b, FR-021, FR-024, FR-028 conventions half)
 
-Packages: `contracts`, `admin-kit`, `crm`, `tasks`; `specs/conventions/module-admin-surfaces.md`.
+Packages: `contracts`, `admin-kit`, `crm`; `specs/conventions/module-admin-surfaces.md`.
 
 - [ ] T001 Contracts type test: every `RECORD_TAB_ZONE_NAMES` member has a `RECORD_TAB_HOSTS` entry
   and vice versa; `defaultTab ∈ reservedIds`; ids match the tab-id pattern
@@ -53,35 +54,28 @@ Packages: `contracts`, `admin-kit`, `crm`, `tasks`; `specs/conventions/module-ad
 - [ ] T003 Kit test: a contribution whose id is in the declaration's `reservedIds` is not drawn even
   when the host passes no `reservedIds` option; the option still adds ids
   (`packages/admin-kit/src/zones/use-record-tab-zone.test.tsx`). Red, then implement RT9.
-- [ ] T003a Contracts and kit tests (red first): `RecordTabDeclarationSchema.id` accepts
-  `tasks.tasks` and `quote_requests.notes`, refuses `tasks`, `tasks:tasks` and an upper-case id;
-  `legacyIds` accepts plain ids only; the kit does not draw a contribution whose prefix is not its
-  registry key; `canonicalIdOf('tasks')` returns `tasks.tasks` while the contribution is visible and
-  `null` otherwise. Implement RT7a and the RT9 result field.
-- [ ] T003b `tasks`: id `tasks.tasks`, `legacyIds: ['tasks']`; its tab tests updated for the new id
-  (the only edit to them).
-- [ ] T003c `crm` test (red first): `/crm/opportunities/<id>?tab=tasks` selects *Tasks* and the
-  address becomes `?tab=tasks.tasks` with `replace` (history length unchanged, other parameters
-  and navigation state kept); a legacy id with `tasks` off opens Overview. Implement the rewrite in
-  `OpportunityDetail.tsx` from `contributed.canonicalIdOf`, naming no module.
+- [ ] T003a Contracts and kit tests (red first): `RecordTabDeclarationSchema.id` accepts `tasks`
+  and `quote_requests.notes`, refuses `tasks:tasks` and an upper-case id; a contributed tab button
+  and its panel carry `data-module="<module>"` (`TabItem.module`, `renderPanel`). Implement RT7a.
 - [ ] T004 `crm`: replace the `reservedIds` option's role with the declaration; add a test that
   `OPPORTUNITY_TAB_IDS` equals the declaration's `reservedIds` and `DEFAULT_TAB_ID` its
   `defaultTab`. Existing Opportunity tests pass unedited (FR-021).
 - [ ] T005 `specs/conventions/module-admin-surfaces.md`: new § *Record-tab hosts* (RT10 recipe,
-  placement default, `?tab=` rule, reserved-id upkeep, FR-023 obligation for new strips, the host
+  placement default, `?tab=` rule, the `<moduleId>.<localId>` tab-id convention, reserved-id upkeep, FR-023 obligation for new strips, the host
   test). One home; no restatement in `AGENTS.md`.
-- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`, `tasks`.
-  The contracts changeset is marked `breaking change` (D-304, sanctioned break, owner 2026-12-04,
-  OQ-6 B) and names the tab-id narrowing and the `?tab=tasks` alias (`release-intent.md`).
+- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`; all
+  additive (the tab-id pattern widens).
 
 ### WP-2 [P] — `check:admin-zones` record-tab findings and label coverage (FR-025, FR-026)
 
 Depends on WP-1. Files: `backend/scripts/check-admin-zones.ts`, its tests,
 `backend/test/unit/_i18n/registered-bundles-shape.test.ts`.
 
-- [ ] T010 Red proofs for `record-tab-zone-wrong-renderer`, `record-tab-id-not-namespaced`,
-  `record-tab-id-duplicate`, `record-tab-legacy-id-conflict`, `computed-tab-id` (RT15), per
-  `specs/conventions/check-estate.md`.
+- [ ] T010 Red proofs for `record-tab-zone-wrong-renderer`, `record-tab-id-reserved`,
+  `record-tab-id-duplicate`, `record-tab-id-foreign-prefix`, `computed-tab-id` (RT15), per
+  `specs/conventions/check-estate.md`; a test that `record-tab-id-not-namespaced` is printed as a
+  warning (it fires on `tasks`' `tasks`) and leaves the exit status at 0; the listing of zone, tab id
+  and module.
 - [ ] T011 Implement; read the reserved ids from the built contracts; extend the read disclosure
   with record-tab contributions and host declarations read.
 - [ ] T012 Registered-bundles test: a record-tab `labelKey` or `countLabelKey` missing from a
@@ -163,11 +157,6 @@ Depends on WP-1.
 - [ ] T061 Polish translation under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`.
 - [ ] T062 One paragraph in `customisation-ladder.md` § *Declared form extensions* and in
   `admin-form-extensions.md` pointing to the page (EN and PL).
-- [ ] T062a 0.115.0 upgrade-note item in `docs/docs/upgrading-an-instance/0.115.0.md` and its Polish
-  translation, with an explicit `{#anchor}` naming `RecordTabDeclarationSchema.id` and D-304: a
-  module contributing a record tab prefixes the tab id with its module id (`<moduleId>.<localId>`)
-  and declares its old id in `legacyIds`, so saved `?tab=` links keep working
-  (`contract-surface.md` § *Sanctioned breaks*, item 2).
 - [ ] T063 Each adopted host's module page (`packages/modules/<id>/docs/<page>.md`, and its Polish
   cache entry and materialised file under `docs/i18n/pl/`, then `check:docs-translations`, per
   `specs/conventions/module-documentation.md`): "other modules may add tabs to this screen", added
@@ -244,10 +233,6 @@ Depends on WP-1.
 
 - [ ] T110 Rows in `specs/conventions/contract-surface.md`: admin zone name (stable, identity), zone
   props (additive-only, read), record-tab host reserved and default ids (stable, identity).
-- [ ] T110a Row in `backend/scripts/ledgers/contract-surface-breaks.ts` for the tab-id narrowing:
-  base release 0.114.x, the finding kind it licenses, `D-304`, the WP-10 upgrade-note anchor, and why
-  it cannot wait (the owner ruled namespaced ids for 0.115.0). Needed once WP-15's rows make
-  `check:release-intent` report the change; land it in the same MR as T111.
 - [ ] T111 Derivation in `check:release-intent` with red proofs (a renamed zone, a removed prop, a
   removed reserved id); `docs/docs/architecture/contract-surface.md` (EN and PL).
 

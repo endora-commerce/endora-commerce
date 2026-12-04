@@ -351,16 +351,16 @@ no session. Adding a Save to the order detail would be a product change nobody a
 | New members of `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` | contracts | write (a contributor supplies a zone name) | accepted values widen. Neither is a row of `contract-surface.md` today; both have grown in most releases |
 | New entries of `AdminZonePropsMap` | contracts | read | a new key; no existing entry changes |
 | `RecordTabHostDeclaration`, `RECORD_TAB_HOSTS` | contracts | new export | nothing consumed it before |
-| `RecordTabDeclarationSchema.scopes`, `.legacyIds` (optional) | contracts | write | optional fields |
-| `RecordTabDeclarationSchema.id` requires `<moduleId>.<localId>` (OQ-6 = B) | contracts | write | **not compatible** for a contributor with a plain id; none exists out of tree (`tasks` is the only contributor; `../paid-modules` has none). A sanctioned break: **D-304** (owner 2026-12-04, OQ-6 B), with a `breaking change` changeset, a 0.115.0 upgrade note and a ledger row |
-| `?tab=tasks` → `?tab=tasks.tasks` on the Opportunity | crm, tasks | behaviour | old addresses are rewritten (alias), so links keep working |
+| `RecordTabDeclarationSchema.scopes` (optional) | contracts | write | an optional field |
+| `RecordTabDeclarationSchema.id` also accepts `<moduleId>.<localId>` (OQ-6 = C) | contracts | write | accepted values widen; plain ids stay valid, nothing is renamed |
+| `TabItem.module` (optional, rendered as `data-module`) | admin-kit | write | an optional field |
 | `AdminFieldContributionSchema.anchor` third variant | contracts | write | accepted values widen |
 | `useRecordTabZone` options `scopeLevel`, `panelKey`; result fields `availableAtScope`, `unsaved` | admin-kit | call / read | optional options; added result fields |
 | `ZoneContributionInfo.tabId`, `ParticipantMeta.tab`, `useSaveSession().tabOf` | admin-kit | read | added fields |
 | `ContributedTabFields`, `tabOfKey` | admin-kit | new exports | — |
 
-Apart from the tab-id narrowing above, sanctioned as D-304, no method, type or literal is removed
-or narrowed, and no other deprecation release or sanctioned break is needed. admin-kit components are outside the list
+No method, type or literal is removed or narrowed, so no deprecation release, sanctioned break or
+owner D-number is needed. admin-kit components are outside the list
 (`contract-surface.md`, *Not on the list*).
 
 **Consumers checked.** `../paid-modules` (2026-12-04): no use of record-tab zones, `RecordTabs`,
@@ -392,11 +392,12 @@ disclosure, per `specs/conventions/check-estate.md`.
 | Layer | Check | Finding | Refuses |
 | --- | --- | --- | --- |
 | 1 | `check:admin-zones` | `record-tab-zone-wrong-renderer` | a record-tab zone rendered with `<AdminZone>` or `useAdminZone` |
+| 1 | `check:admin-zones` | `record-tab-id-reserved` | a contribution's literal `tab.id` in the host declaration's `reservedIds` |
 | 1 | `check:admin-zones` | `record-tab-id-duplicate` | two contributions to one zone with one literal `tab.id` |
 | 2b | `check:admin-zones` | `record-tab-scopes-unscoped` | `scopes` on a zone whose host declaration has no scope levels, or `scopes` without `global` |
-| 1 | `check:admin-zones` | `computed-tab-id` | a `tab.id` or legacy id that is not a string literal |
-| 1 | `check:admin-zones` | `record-tab-id-not-namespaced` | a contributed id whose prefix is not the contributing module (OQ-6 = B) |
-| 1 | `check:admin-zones` | `record-tab-legacy-id-conflict` | a legacy id the host reserves or two contributions declare |
+| 1 | `check:admin-zones` | `computed-tab-id` | a `tab.id` that is not a string literal |
+| 1 | `check:admin-zones` | `record-tab-id-not-namespaced` | **warning only**: a contributed id without the `<moduleId>.` prefix (OQ-6 = C) |
+| 1 | `check:admin-zones` | `record-tab-id-foreign-prefix` | a dotted id whose prefix is another module's id |
 | 2b | `check:admin-forms` | `unknown-anchor-tab` | a slot `{ tab }` anchor naming a tab its module does not contribute to a host listing the slot's form |
 | 1 | registered-bundles test | (existing missing-key finding) | a record-tab `labelKey` / `countLabelKey` absent from the contributor's `en.json` or `pl.json` |
 
@@ -420,15 +421,18 @@ a tab", and `product.editor.seo` passes staging callbacks into the host's own wr
 record-tab contribution cannot. Converting them would rename zones (a removal under the stable tier)
 for no operator-visible gain. The documentation states when to use which.
 
-## R16 — Tab ids are namespaced *(OQ-6 = B, owner 2026-12-04)*
+## R16 — Tab ids: a namespacing convention, not a rule *(OQ-6 = C, owner 2026-12-04, revised from B)*
 
-**Ruling: B**, `<moduleId>.<localId>` (`contracts/record-tab-hosts.md` RT7a), so an operator and a
-developer can see where a tab comes from. `.` was chosen over `:` because it is unreserved and
-`URLSearchParams` leaves it unencoded; `/` would read as a path. Legacy plain ids are declared by
-the contribution (`legacyIds`) and rewritten by the host with `replace`, the `REMOVED_TABS`
-precedent, so `crm` never spells `tasks`. The architect's recommendation had been A: `?tab=tasks` on the Opportunity is in saved links and bell entries; a
-namespace would rename it. Collisions are refused by the check in the tree (R13) and resolved
-deterministically at run time (183 FR-008).
+**Ruling: C.** `<moduleId>.<localId>` (`contracts/record-tab-hosts.md` RT7a) is the documented
+convention for new contributed ids, because it shows where a tab comes from; the schema accepts it
+beside 183's plain ids, and `check:admin-zones` warns on an id without it. `.` was chosen over `:`
+because it is unreserved and `URLSearchParams` leaves it unencoded; `/` would read as a path.
+Origin is visible whatever the id: the hook item's `module`, the kit's `data-module` attribute and
+the check's listing. The Opportunity's `tasks` tab keeps `?tab=tasks` (saved links and bell entries
+hold it) and is the one known warning. The earlier ruling B (required prefix, with a rename and
+legacy-id rewrites) is withdrawn; it would have been a contract break the owner did not intend.
+Collisions are refused by the check in the tree (R13) and resolved deterministically at run time
+(183 FR-008).
 
 ## R17 — Adoption set *(OQ-2 = A, owner 2026-12-04)*
 

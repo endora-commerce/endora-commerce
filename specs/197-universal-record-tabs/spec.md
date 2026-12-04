@@ -155,13 +155,10 @@ shows the module's own data and saves it, if at all, through the module's own AP
 **Acceptance Scenarios**:
 
 1. **Given** the change is deployed, **When** an Opportunity opens, **Then** its strip, the *Tasks*
-   tab, its label, its count and its position are unchanged, and selecting it sets
-   `?tab=tasks.tasks` (OQ-6 = B).
-2. **Given** a saved link or bookmark `/crm/opportunities/<id>?tab=tasks`, **When** it opens,
-   **Then** the *Tasks* tab is selected and the address is rewritten to `?tab=tasks.tasks` with
-   `replace` (no new history entry), following the product editor's `REMOVED_TABS` precedent.
-3. **Given** `tasks`' contribution, **Then** its only change is its tab id (`tasks.tasks`) and the
-   legacy alias it declares (`tasks`); its panel, count and permission are unchanged.
+   tab, its id `tasks`, `?tab=tasks`, its label, its count and its position are unchanged.
+2. **Given** `tasks`' contribution, **Then** its source and behaviour are unchanged. Its id predates
+   the namespacing convention, so `check:admin-zones` reports it as a warning (FR-006a); it is not
+   renamed (OQ-6 = C).
 
 ---
 
@@ -254,12 +251,11 @@ record's own audit entry records.
 ### Edge Cases
 
 - **Many contributed tabs.** The strip scrolls (`b2b-tabs-scroll`); no host caps the number.
-- **A contributed id equal to a host tab or a retired alias.** Impossible by construction: host
-  ids are plain and contributed ids carry a `.` (FR-006).
-- **Two contributions of one module with one id.** The lower weight wins; the check refuses it in
-  the tree.
-- **A legacy id equal to a host tab or another contribution's legacy id.** Refused by the check;
-  at run time the host's tab, then the earlier contribution, wins.
+- **A contributed id equal to a host tab or a retired alias** (`attachments`, `scopes` on the
+  product). Possible only for a plain id. The host's meaning wins, the contribution is not drawn, a
+  development warning names the module, and the check refuses it in the tree.
+- **Two contributions with one id.** The lower weight, then the lower module id, wins; the check
+  refuses it in the tree. With namespaced ids only two contributions of one module can collide.
 - **A host tab added later with an id a contribution already uses.** The host's declaration gains
   the id in the same merge request (FR-024); the check reports every in-tree contribution it now
   shadows; an installed package learns of it from the release's upgrade note.
@@ -296,27 +292,25 @@ record's own audit entry records.
 - **FR-005**: A contributed tab MUST keep 183's declaration and nothing more for layer 1: id, label
   key, optional count-label key, optional count loader, weight, optional `requiredPermission`,
   optional `match`, panel.
-- **FR-006**: A contributed tab id MUST be namespaced with the contributing module's id (OQ-6 = B):
-  `<moduleId>.<localId>`, where `<moduleId>` is the registry key of the contributing module
-  (`moduleIdRe`, `^_?[a-z][a-z0-9_]*$`) and `<localId>` matches `^[a-z][a-z0-9-]{0,31}$`; for example
-  `tasks.tasks` or `quote_requests.notes`. The full pattern is
-  `^_?[a-z][a-z0-9_]*\.[a-z][a-z0-9-]{0,31}$`, at most 96 characters. Every character is in
-  RFC 3986's unreserved set, so the id travels in `?tab=` unencoded (`URLSearchParams` leaves `.`,
-  `_` and `-` alone; a `:` separator was rejected because it serialises as `%3A`). Host-owned tab ids
-  stay plain (`^[a-z][a-z0-9-]{0,31}$`, no `.`), so a host id and a contributed id can never be
-  equal. A contributed id MUST be unique within its zone; with the prefix, only two contributions of
-  one module can collide.
-- **FR-006a**: The contribution schema MUST refuse a contributed id that does not match the
-  namespaced pattern, and `check:admin-zones` MUST refuse one whose prefix is not the contributing
-  module's id (`record-tab-id-not-namespaced`). The schema cannot know the module (it is the registry
-  key, D-142); the check and the kit (development warning, not drawn) can.
-- **FR-006b**: A contribution MAY declare `legacyIds`: plain ids its tab was addressed by before
-  namespacing. A host MUST rewrite a `?tab=` naming a visible contribution's legacy id to that
-  contribution's namespaced id with `replace`, keeping every other query parameter and the navigation
-  state. A legacy id MUST NOT be one of the host's reserved ids, and two contributions to one zone
-  MUST NOT declare the same legacy id (`check:admin-zones`). The host learns the mapping from the
-  kit, so it never spells the contributing module's id. While the contributing module is not drawn,
-  a legacy id falls back to the default tab like any unknown id.
+- **FR-006**: A contributed tab id SHOULD follow the namespacing convention `<moduleId>.<localId>`
+  (OQ-6 = C), where `<moduleId>` is the contributing module's registry key (`moduleIdRe`,
+  `^_?[a-z][a-z0-9_]*$`) and `<localId>` matches `^[a-z][a-z0-9-]{0,31}$`; for example
+  `quote_requests.notes`. A plain id (183's `^[a-z][a-z0-9-]{0,31}$`) stays valid. The schema
+  accepts `^(_?[a-z][a-z0-9_]*\.)?[a-z][a-z0-9-]{0,31}$`, at most 96 characters. Every character is
+  in RFC 3986's unreserved set, so the id travels in `?tab=` unencoded (`URLSearchParams` leaves `.`,
+  `_` and `-` alone; a `:` separator was rejected because it serialises as `%3A`). Host-owned ids
+  stay plain. A contributed id MUST be unique within its zone and MUST NOT be one of the host's
+  reserved ids.
+- **FR-006a**: `check:admin-zones` MUST report a contributed id that does not start with its own
+  module's id and a `.` as a **warning** (`record-tab-id-not-namespaced`), never a refusal. It MUST
+  refuse a dotted id whose prefix is **another** module's id (`record-tab-id-foreign-prefix`), which
+  would misstate the tab's origin; no such id exists today, so the refusal breaks nothing. The one
+  pre-convention id in the tree, `tasks`' `tasks` on `opportunity.detail.tabs`, keeps its id and
+  warns; it is listed as the known warning in the check's documentation, not allow-listed.
+- **FR-006b**: A tab's origin MUST always be identifiable, whatever its id: by the contribution's
+  module (the registry key, D-142, exposed as `module` on each hook item), by a `data-module`
+  attribute the kit puts on the contributed tab button and its panel, and by `check:admin-zones`'
+  listing, which prints each record-tab contribution as zone, tab id and module.
 - **FR-007**: The zone props of each host MUST carry the record's id and, where a contribution
   needs to narrow with `match`, the matchable values as strings (the product editor: `productType`).
   The product editor's zone props also carry the editor scope.
@@ -349,9 +343,8 @@ record's own audit entry records.
   no contribution, each host's tabs, order and behaviour MUST be unchanged; on the product editor
   that includes 193's invariants P-1 to P-6.
 - **FR-021**: `crm`'s `opportunity.detail.tabs` (R5) MUST move to a host declaration with no change
-  to its zone name, props or placement. `tasks`' contribution renames its id to `tasks.tasks` and
-  declares `legacyIds: ['tasks']`; `crm` rewrites a legacy `?tab=tasks` (FR-006b), proven by a test.
-  The `tasks` create screen's return address (the current `?tab=` URL) carries the new id.
+  to its zone name, props, placement or `?tab=` handling, and no change to `tasks`' contribution
+  (its id stays `tasks`).
 - **FR-022**: `quote_requests` (R6), `projects` (R7) and `tasks` (R8) SHOULD adopt in 0.115.0; any
   of them may slip to the next release without holding the others (OQ-2 = A).
 - **FR-023**: A tabbed record screen added after this feature MUST adopt layer 1 in the merge
@@ -362,9 +355,9 @@ record's own audit entry records.
 #### Layer 1 — checks, docs, cross-cutting
 
 - **FR-025**: `check:admin-zones` MUST hold, for every record-tab zone: it is rendered with
-  `useRecordTabZone` only; a contributed tab id is a string literal prefixed with the contributing
-  module's id (FR-006a); no two contributions to the zone share an id; no legacy id is reserved by the
-  host or declared twice (FR-006b).
+  `useRecordTabZone` only; a contributed tab id is a string literal; it is not reserved by the host
+  and not shared by two contributions to the zone; a missing module prefix warns and a foreign prefix
+  is refused (FR-006a).
 - **FR-026**: The registered-bundles test MUST hold every record-tab label key and count-label key
   to an entry in both shipped languages of the contributing module's bundle.
 - **FR-027**: Each adopting host MUST ship a test with a test-only contributed tab from a module of
@@ -429,8 +422,8 @@ record's own audit entry records.
 - **Record-tab host declaration**: what a host publishes about its strip. Layer 1: host module,
   reserved ids, default tab. Layer 2: save session, scope levels, slot-capable forms. Lives in
   contracts; not stored.
-- **Contributed record tab**: a zone contribution with tab data; its id is namespaced
-  (`<moduleId>.<localId>`) and it may declare `legacyIds`; layer 2b adds optional `scopes`.
+- **Contributed record tab**: a zone contribution with tab data; its id should follow
+  `<moduleId>.<localId>`; layer 2b adds optional `scopes`.
 - **Tab-anchored slot field** (2b): a 193 slot field whose anchor is a contributed tab.
 - **Save-session participant** (2a): unchanged, but now records the tab it lives on.
 
@@ -445,8 +438,8 @@ record's own audit entry records.
 - **SC-005**: With layer 2a, one Save writes a host change and a contributed-tab change in one
   operator action, each in the audit log under its own Command.
 - **SC-006**: Every FR traces to a test that fails before its change (Principle III).
-- **SC-007**: The Opportunity's *Tasks* tab behaves unchanged apart from its address, and every
-  saved `?tab=tasks` link still opens it (rewritten to `?tab=tasks.tasks`).
+- **SC-007**: `opportunity.detail.tabs` and `tasks`' contribution compile and behave unchanged,
+  `?tab=tasks` included.
 
 ## Assumptions
 
@@ -477,26 +470,18 @@ All rulings: owner, 2026-12-04.
   (owner, 2026-12-04).** The global-only notice alone; the panel is not mounted.
 - **OQ-5 — Do tab-body zones move to contributed tabs? Resolved: A (owner, 2026-12-04).** No; they
   stay a documented variant whose label and position the host owns.
-- **OQ-6 — Are contributed tab ids namespaced by module? Resolved: B (owner, 2026-12-04).** Yes,
-  because the prefix shows where a tab comes from. Format `<moduleId>.<localId>` (FR-006); host ids
-  stay plain; legacy plain ids are rewritten with `replace` (FR-006b). The Opportunity's
-  `?tab=tasks` becomes `?tab=tasks.tasks`, and saved links keep working. The architect had
-  recommended A (no namespace) to avoid that rename.
+- **OQ-6 — Are contributed tab ids namespaced by module? Resolved: C (owner, 2026-12-04, revised
+  from B the same day).** The module prefix is a recommended convention, not a requirement:
+  `<moduleId>.<localId>` is documented for new contributed ids because it shows where a tab comes
+  from, and `check:admin-zones` warns on an id without it. Origin is also always visible through the
+  contribution's module, the `data-module` attribute and the check's listing (FR-006b). The
+  Opportunity's `tasks` tab keeps `?tab=tasks`; nothing is renamed and no break is sanctioned.
 - **OQ-7 — Do admin zone names and record-tab host declarations become contract-surface rows?
   Resolved: A (owner, 2026-12-04).** Zone name (stable, identity), zone props (additive-only, read),
   host reserved and default ids (stable, identity), derived by `check:release-intent` (WP-15).
 
-### Contract-surface effect of OQ-6 B
+### Contract-surface effect of OQ-6 C
 
-- **The address.** The rename of `?tab=tasks` is a behavioural change covered by an alias: the old
-  address keeps working, rewritten to the new one. Nothing a consumer compiles against changes.
-- **The schema.** Requiring the namespaced pattern in `RecordTabDeclarationSchema.id` narrows what a
-  contributor may supply, which is incompatible in the `write` direction for an out-of-tree
-  contributor that uses a plain id. There is none: the only contributor is `tasks` (in tree), and
-  `../paid-modules` has no record-tab contribution (read 2026-12-04), but third-party contributors
-  may exist, so it is a break under `contract-surface.md` D-293.7. **D-304: namespaced record-tab
-  ids, sanctioned break, owner 2026-12-04 (OQ-6 B).** The owner's OQ-6 ruling, made knowing that it
-  renames `?tab=tasks`, is the sanction. Its three obligations: WP-1's changeset is marked
-  `breaking change`; WP-10 adds the 0.115.0 upgrade-note item (EN and PL) with an explicit anchor;
-  WP-15 adds the row to `backend/scripts/ledgers/contract-surface-breaks.ts`.
-- **Everything else** (`legacyIds`, the new finding, the kit's rewrite helper) is additive.
+Additive only. The schema's tab-id pattern widens to accept a dotted id beside the plain one, which
+is compatible in the `write` direction; the new warning and the foreign-prefix refusal touch no id
+that exists. No id is renamed, no sanctioned break and no D-number is needed.

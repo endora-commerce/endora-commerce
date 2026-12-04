@@ -37,34 +37,32 @@ export const RECORD_TAB_HOSTS = {
 - `RECORD_TAB_ZONE_NAMES` keeps its name, its element type and its existing member.
 - A host adds a reserved id in the merge request that adds or retires one of its tabs.
 
-## RT7a — Tab ids (replaces 183's `recordTabIdRe` for contributions; OQ-6 = B, owner 2026-12-04)
+## RT7a — Tab ids (widens 183's `recordTabIdRe` for contributions; OQ-6 = C, owner 2026-12-04)
 
 | Kind | Pattern | Example |
 | --- | --- | --- |
-| Host-owned id (`reservedIds`, `defaultTab`) | `^[a-z][a-z0-9-]{0,31}$` (plain, no `.`) | `details`, `stage-history` |
-| Contributed id | `^_?[a-z][a-z0-9_]*\.[a-z][a-z0-9-]{0,31}$`, ≤ 96 chars: `<moduleId>.<localId>` | `tasks.tasks`, `quote_requests.notes` |
-| Legacy id (`tab.legacyIds`) | host-owned pattern | `tasks` |
+| Host-owned id (`reservedIds`, `defaultTab`) | `^[a-z][a-z0-9-]{0,31}$` (plain) | `details`, `stage-history` |
+| Contributed id, recommended convention | `<moduleId>.<localId>`: `^_?[a-z][a-z0-9_]*\.[a-z][a-z0-9-]{0,31}$` | `quote_requests.notes` |
+| Contributed id, accepted | the schema's `^(_?[a-z][a-z0-9_]*\.)?[a-z][a-z0-9-]{0,31}$`, ≤ 96 chars | `tasks` (pre-convention) |
 
-- `<moduleId>` is the contributing module's registry key (`moduleIdRe`). The schema checks the
-  shape; `check:admin-zones` checks that the prefix is the contributing module
-  (`record-tab-id-not-namespaced`); the kit, which knows the registry key, does not draw a mismatched
-  contribution and warns in development.
+- `<moduleId>` is the contributing module's registry key (`moduleIdRe`). The schema checks only the
+  shape; `check:admin-zones` warns on an id without the own-module prefix
+  (`record-tab-id-not-namespaced`) and refuses a dotted id with another module's prefix
+  (`record-tab-id-foreign-prefix`).
 - `.`, `_` and `-` are RFC 3986 unreserved, so `URLSearchParams` writes the id unencoded. `:` was
   rejected: it serialises as `%3A`.
-- A plain host id and a dotted contributed id are never equal, so `reservedIds` collisions cannot
-  happen; the check still refuses a legacy id that a host reserves.
+- Origin is visible whatever the id: the hook item's `module` (the registry key, D-142), a
+  `data-module="<moduleId>"` attribute the kit puts on the contributed tab button and its panel
+  (`TabItem` gains an optional `module`, which `Tabs` renders as that attribute), and the check's
+  listing of every record-tab contribution as zone, tab id and module.
+- `tasks`' `tasks` on `opportunity.detail.tabs` predates the convention, keeps its id and is the one
+  known `record-tab-id-not-namespaced` warning; it is not allow-listed.
 
 ```ts
-recordTabComponent('opportunity.detail.tabs', () => import('./zones/OpportunityTasksTab.js'), {
-  tab: {
-    id: 'tasks.tasks',
-    legacyIds: ['tasks'],          // addressed as ?tab=tasks before 0.115.0
-    labelKey: 'recordTab.label',
-    countLabelKey: 'recordTab.countLabel',
-  },
-  count: () => import('./zones/opportunity-task-count.js'),
+recordTabComponent('quote_request.detail.tabs', () => import('./zones/QuoteNotesTab.js'), {
+  tab: { id: 'quote_notes.notes', labelKey: 'recordTab.label' },
   weight: 100,
-  requiredPermission: 'tasks:read',
+  requiredPermission: 'quote_notes:read',
 });
 ```
 
@@ -84,8 +82,6 @@ const contributed = useRecordTabZone('order.detail.tabs', zoneProps, {
 ```
 
 - The effective reserved set is `RECORD_TAB_HOSTS[zone].reservedIds` ∪ `options.reservedIds`.
-- The result gains `canonicalIdOf(id: string): string | null`: the namespaced id of the visible
-  contribution that declares `id` in `legacyIds`, else `null`.
 - Everything else of RT3, RT4 and RT5 holds: `tabs` is synchronous and already filtered by both
   presence axes, `requiredPermission` and `match`; counts load lazily per visible tab;
   `renderPanel(id)` wraps the panel in the error boundary, the contribution context, `Suspense` and
@@ -131,10 +127,6 @@ It changes no file of the kit and names no contributing module.
   any other id opens `defaultTab` and the address is left alone (183 RT5).
 - Selecting a tab replaces the history entry and keeps the other query parameters (the product
   editor's `?scope=` and friends) and the navigation state.
-- **Legacy ids.** When `?tab=` holds an id for which `contributed.canonicalIdOf(id)` is not `null`,
-  the host rewrites the address to the canonical id with `replace`, keeping every other parameter and
-  the navigation state, as the product editor does for `REMOVED_TABS`. The host never spells the
-  contributing module's id. A legacy id of a contribution that is not drawn opens `defaultTab`.
 - The default tab may be the bare address (organization, customer, project) or explicit; each host
   keeps what it does today. The order and quote request screens move from local state to this rule.
 - A selected contributed tab that leaves `contributed.tabs` (activation re-read, `match` no longer
@@ -155,21 +147,22 @@ A test-only module of the host's test tree contributes one tab with a count and 
   the permission is missing;
 - `?tab=<id>` selects it on first paint; while hidden, the default tab opens and the address is
   unchanged;
-- a duplicate id and a wrongly prefixed id are not drawn;
-- for a host with a migrated contribution (`crm`): `?tab=<legacy>` selects the tab and the address is
-  replaced with the canonical id (history length unchanged).
+- a reserved id and a duplicate id are not drawn;
+- the contributed tab button and panel carry `data-module="<test module>"`.
 
 ## RT15 — `check:admin-zones` (extends RT6)
 
-| Finding | Refuses |
-| --- | --- |
-| `record-tab-zone-wrong-renderer` | a member of `RECORD_TAB_ZONE_NAMES` named in `<AdminZone name=…>` or `useAdminZone(…)` |
-| `record-tab-id-duplicate` | two `recordTabComponent`s to one zone with one literal `tab.id` |
-| `computed-tab-id` | a `tab.id` or `legacyIds` entry that is not a string literal |
-| `record-tab-id-not-namespaced` | a contributed `tab.id` whose prefix before `.` is not the contributing module's id, or that has no `.` |
-| `record-tab-legacy-id-conflict` | a `legacyIds` entry in the host's `reservedIds`, or declared by two contributions to one zone |
+| Finding | Severity | Reports |
+| --- | --- | --- |
+| `record-tab-zone-wrong-renderer` | refusal | a member of `RECORD_TAB_ZONE_NAMES` named in `<AdminZone name=…>` or `useAdminZone(…)` |
+| `record-tab-id-reserved` | refusal | a `recordTabComponent` whose literal `tab.id` is in the zone's `reservedIds` |
+| `record-tab-id-duplicate` | refusal | two `recordTabComponent`s to one zone with one literal `tab.id` |
+| `computed-tab-id` | refusal | a `tab.id` that is not a string literal |
+| `record-tab-id-not-namespaced` | warning | a contributed `tab.id` with no `.` (does not follow `<moduleId>.<localId>`); exit status unaffected |
+| `record-tab-id-foreign-prefix` | refusal | a dotted `tab.id` whose prefix is not the contributing module's id |
 
-The read disclosure gains the number of record-tab contributions and host declarations read. Each
+The read disclosure gains the number of record-tab contributions and host declarations read, and
+the report lists every record-tab contribution as zone, tab id and module. Each
 finding has a red proof (`specs/conventions/check-estate.md`). The registered-bundles test
 (`backend/test/unit/_i18n/registered-bundles-shape.test.ts`) holds every `labelKey` and
 `countLabelKey` to both shipped languages of the contributor's bundle.

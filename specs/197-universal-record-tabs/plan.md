@@ -114,8 +114,8 @@ A host's layer-1 adoption never waits for layer 2. Layer 2 changes a host only b
 | FR-001, FR-005 | contracts: no new contribution kind; `recordTabComponent` type tests unchanged |
 | FR-002, FR-004, FR-024 | contracts type test (member ↔ declaration); kit test: declaration ids are reserved without the option; per-host test: own tab constants equal `reservedIds` |
 | FR-003 | `check:admin-zones` enum read; review |
-| FR-006, FR-006a, FR-025 | contracts schema test (namespaced pattern, plain id refused); kit test (wrong prefix not drawn); `check:admin-zones` red proofs for `record-tab-id-not-namespaced`, `record-tab-id-duplicate`, `computed-tab-id`, `record-tab-zone-wrong-renderer` |
-| FR-006b | kit test for `canonicalIdOf`; crm test: `?tab=tasks` selects *Tasks* and is replaced by `?tab=tasks.tasks` with history length unchanged; red proof for `record-tab-legacy-id-conflict` |
+| FR-006, FR-006a, FR-025 | contracts schema test (dotted and plain ids accepted, `tasks:tasks` refused); `check:admin-zones` red proofs for `record-tab-id-reserved`, `record-tab-id-duplicate`, `record-tab-id-foreign-prefix`, `computed-tab-id`, `record-tab-zone-wrong-renderer`, and a test that `record-tab-id-not-namespaced` is reported without failing the run |
+| FR-006b | kit test: contributed tab button and panel carry `data-module`; check test: the listing prints zone, id and module |
 | FR-007 | `tsc` at both ends; product host test with `match: { productType }` |
 | FR-010, FR-011, FR-013, FR-014, FR-027 | each host's RT14 test |
 | FR-012 | each host test: a contributed immediate write leaves the host's Save count at 0 |
@@ -144,8 +144,7 @@ A host's layer-1 adoption never waits for layer 2. Layer 2 changes a host only b
 | Risk | Mitigation |
 | --- | --- |
 | Product editor regression (largest screen, strictest invariants) | adoption changes only the strip and the body switch; 193 P-1 to P-6 and the PIM admin-layer build (`scripts/check-paid-admin-layers.sh`) run in its MR |
-| A saved `?tab=tasks` link stops working after the rename | `legacyIds` plus the host's `replace` rewrite, with a crm test (FR-006b) |
-| An out-of-tree contributor with a plain id stops compiling | sanctioned break D-304: `breaking change` changeset (WP-1), 0.115.0 upgrade note EN and PL (WP-10), ledger row (WP-15) |
+| The `record-tab-id-not-namespaced` warning becomes noise | one known instance (`tasks`), documented; new contributions follow the convention from the docs |
 | A layer-1 panel stages anyway and loses data on tab switch | the docs and the conventions section say layer-1 writes are immediate; the participation layer is the only staging path |
 | Two hosts' adoptions conflict in `admin-contributions.ts` | each adds one member, one props entry and one declaration entry at distinct lines; rebase is mechanical |
 
@@ -161,7 +160,7 @@ None. No principle is violated and no dependency is added.
   self-contained and follows RT10's recipe.
 - Layer 2 is in scope (OQ-1 = C). WP-12 needs WP-11 and the three session hosts' WPs merged; WP-13
   needs WP-3; WP-14 needs WP-3, WP-5, WP-6 and WP-12.
-- WP-1 carries the OQ-6 = B id rename: `tasks.tasks` with `legacyIds: ['tasks']`, and `crm`'s
-  rewrite of `?tab=tasks`, with its test.
+- Tab ids: `<moduleId>.<localId>` is a convention (OQ-6 = C). Nothing is renamed; `tasks`' `tasks`
+  stays and warns.
 - Never edit another module's migrations or generated files; run `composer:generate` only if an
   admin layer's export set changes (it should not).

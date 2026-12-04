@@ -40,13 +40,12 @@ product editor (`REMOVED_TABS`).
 
 ## 2. Contributed record tab (contracts, unchanged shape plus one optional field)
 
-`RecordTabDeclarationSchema` (183) keeps `labelKey` and `countLabelKey`; `id` is now namespaced and
-one optional field is added in layer 1 (OQ-6 = B); layer 2b adds `scopes`.
+`RecordTabDeclarationSchema` (183) keeps `labelKey` and `countLabelKey`; `id` accepts the
+namespacing convention beside 183's plain ids (OQ-6 = C); layer 2b adds `scopes`.
 
 | Field | Type | Meaning | Constraint |
 | --- | --- | --- | --- |
-| `id` | string | the tab's address in `?tab=` | `<moduleId>.<localId>`: `^_?[a-z][a-z0-9_]*\.[a-z][a-z0-9-]{0,31}$`, ≤ 96 chars; prefix = contributing module (check) |
-| `legacyIds` | readonly string[], optional | plain ids the tab was addressed by before namespacing; the host rewrites them | plain id pattern; not in the host's `reservedIds`; unique across the zone |
+| `id` | string | the tab's address in `?tab=` | `^(_?[a-z][a-z0-9_]*\.)?[a-z][a-z0-9-]{0,31}$`, ≤ 96 chars; recommended `<moduleId>.<localId>` (warning without it; refusal for another module's prefix) |
 | `scopes` | readonly `ScopeRef['level']`[], optional | the scope levels the tab's panel supports | only on a zone whose host declares `scopeLevels`; includes `global`; a subset of the host's levels; absent = the tab renders at every scope and handles scope itself |
 
 The contribution's other fields (`zone`, `weight`, `requiredPermission`, `match`, `component`,
@@ -84,7 +83,7 @@ apply within the tab only (193 FR-128).
 
 | Thing | Change | Layer |
 | --- | --- | --- |
-| `RecordTabZone` (hook result) | gains `canonicalIdOf(id): string \| null` for legacy ids | 1 |
+| `TabItem` (`ui/tabs.tsx`) | gains optional `module`, rendered as `data-module` on the tab button and panel | 1 |
 | `RecordTabZoneItem` (hook result per tab) | gains `availableAtScope: boolean` (2b; always `true` without `scopeLevel`) and `unsaved?: string` (2a) | 2a, 2b |
 | `RecordTabZoneOptions` | gains `panelKey?: string \| number` (2a) and `scopeLevel?: ScopeRef['level']` (2b); `reservedIds` stays and is unioned with the declaration's | 2a, 2b |
 | `ZoneContributionInfo` | gains `tabId?: string`, set by `renderPanel` | 2a |
