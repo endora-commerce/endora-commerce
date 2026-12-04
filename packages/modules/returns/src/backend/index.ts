@@ -76,6 +76,7 @@ import { createGuestAvailability, type GuestAvailability } from './services/gues
 import { GuestVerificationService } from './services/guest/guest-verification-service.js';
 import {
   GuestDataErasure,
+  RETURNS_GUEST_DATA_ERASE_ACTION,
   RETURNS_GUEST_RETENTION_SCOPE_REASON,
   RETURNS_GUEST_VERIFICATION_PURGE_SCOPE_REASON,
   createGuestRetentionReader,
@@ -438,6 +439,8 @@ export function registerModule(ctx: ModuleContext): void {
   // manifest lists in `erasureActions`, closed over by the erasure service below and never
   // registered in the container: the bus runs `return_case.erase_personal_data` only with it.
   const erasure = ctx.erasureGrant(RETURNS_ERASE_PERSONAL_DATA_ACTION);
+  // The same for the guest-data erasure (FR-070 – FR-073), closed over by `returnsGuestDataErasure`.
+  const guestDataErasure = ctx.erasureGrant(RETURNS_GUEST_DATA_ERASE_ACTION);
   ctx.di.register({
     returnsErasureService: ctx
       .asFunction(
@@ -532,6 +535,7 @@ export function registerModule(ctx: ModuleContext): void {
             retentionDays: createGuestRetentionReader(
               lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort'),
             ),
+            erasure: guestDataErasure,
           }),
       )
       .singleton(),

@@ -12,6 +12,7 @@ import {
   ReturnErasureService,
   eraseReturnPersonalDataCommand,
 } from './services/return-erasure-service.js';
+import { GuestDataErasure, RETURNS_GUEST_DATA_ERASE_ACTION } from './services/guest/guest-erasure.js';
 
 /**
  * `specs/189-command-middleware/` D-296.13, FR-065 (T099): the erasure of an
@@ -31,18 +32,23 @@ function erasureBus(grants: ReturnType<typeof sealedErasureGrants>): CommandBus 
 }
 
 describe('returns — the erasure grant (189 D-296.13, T099)', () => {
-  it('lists the erasure in its manifest erasureActions, and nothing else', () => {
-    expect(manifest.erasureActions).toEqual([RETURNS_ERASE_PERSONAL_DATA_ACTION]);
+  it('lists its two erasures in its manifest erasureActions, and nothing else', () => {
+    expect(manifest.erasureActions).toEqual([RETURNS_ERASE_PERSONAL_DATA_ACTION, RETURNS_GUEST_DATA_ERASE_ACTION]);
     expect(RETURNS_ERASE_PERSONAL_DATA_ACTION).toBe('return_case.erase_personal_data');
+    expect(RETURNS_GUEST_DATA_ERASE_ACTION).toBe('return_case.guest_data.erase');
   });
 
-  it('asks for the grant of its own declared erasure while it registers, and for no other', () => {
+  it('asks for the grants of its own declared erasures while it registers, and for no other', () => {
     const grants = sealedErasureGrants((manifest.erasureActions ?? []).map((action) => ({ action, moduleId: 'returns' })));
     const asked = vi.spyOn(grants.registry, 'grant');
     const composed = composeModuleForTest({ module: { id: 'returns', registerModule }, erasureGrantRegistry: grants.registry });
     try {
-      expect(asked.mock.calls).toEqual([['returns', RETURNS_ERASE_PERSONAL_DATA_ACTION]]);
+      expect(asked.mock.calls).toEqual([
+        ['returns', RETURNS_ERASE_PERSONAL_DATA_ACTION],
+        ['returns', RETURNS_GUEST_DATA_ERASE_ACTION],
+      ]);
       expect(asked.mock.results[0]?.value).toBe(grants.grantOf(RETURNS_ERASE_PERSONAL_DATA_ACTION));
+      expect(asked.mock.results[1]?.value).toBe(grants.grantOf(RETURNS_GUEST_DATA_ERASE_ACTION));
     } finally {
       composed.dispose();
     }
@@ -76,5 +82,29 @@ describe('returns — the erasure grant (189 D-296.13, T099)', () => {
     });
     await expect(service.eraseForAccount(ACCOUNT_ID)).resolves.toBe(1);
     expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([[ERASURE.action, ACCOUNT_ID, grant]]);
+  });
+
+  it('runs the guest erasure (sweep and request) with the grant it was given', async () => {
+    const grant = sealedErasureGrants([{ action: RETURNS_GUEST_DATA_ERASE_ACTION, moduleId: 'returns' }]).grantOf(
+      RETURNS_GUEST_DATA_ERASE_ACTION,
+    );
+    const ran: Command<unknown>[] = [];
+    const guest = new GuestDataErasure({
+      // One due guest case on the first read, none on the second.
+      emFactory: () => ({ find: vi.fn().mockResolvedValueOnce([{ id: 'case-1' }]).mockResolvedValue([]) }) as unknown as EntityManager,
+      commandBus: {
+        run: async <T>(command: Command<T>): Promise<T> => {
+          ran.push(command as Command<unknown>);
+          return new Date() as T;
+        },
+      },
+      storage: { getForBackend: async () => ({}) as never },
+      retentionDays: async () => 90,
+      erasure: grant,
+    });
+    await expect(guest.sweep(new Date())).resolves.toBe(1);
+    expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([
+      [RETURNS_GUEST_DATA_ERASE_ACTION, 'case-1', grant],
+    ]);
   });
 });

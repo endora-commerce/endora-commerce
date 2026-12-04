@@ -341,6 +341,11 @@ tracking link stops working.
   e-mail address: they are not that account's. Erase them separately, as above.
 - **Verification records** — the addresses entered on the storefront are deleted 7 days
   after they were requested, whether or not a case was filed.
+- **Deployment rules** — a rule that refuses every write for a while, written as a `'*'`
+  or prefix `admit` command middleware, stops neither the sweep nor an erasure on request.
+  Only a rule that names `return_case.guest_data.erase` exactly can hold it, for example
+  under a legal hold; the sweep then fails on every pass and the data stays until the rule
+  lets it through.
 
 ## Attachments
 

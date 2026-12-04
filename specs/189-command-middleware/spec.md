@@ -208,7 +208,8 @@ The owner answered this specification's three questions and one cross-specificat
   listed action through the same ownership rules as a field-set erasure and adds it to the same
   sealed erasure set, so D-296.11 admission and the D-296.12 grant apply to it unchanged. No new
   accessor and no bus change. `newsletter_subscriber.erase_for_account`,
-  `forms.entries.erase_for_account` and `return_case.erase_personal_data` adopt it (T098, T099).
+  `forms.entries.erase_for_account`, `return_case.erase_personal_data` and
+  `return_case.guest_data.erase` adopt it (T098, T099).
   Ships in 0.114.0 by the owner's decision of 2026-12-03.
 
 ## User Scenarios & Testing *(mandatory)*

@@ -313,6 +313,11 @@ działać.
   tego konta. Usuń ich dane osobno, jak wyżej.
 - **Zapisy potwierdzeń** — adresy wpisane w storefroncie są usuwane po 7 dniach od prośby, bez
   względu na to, czy złożono sprawę.
+- **Reguły wdrożenia** — reguła, która na pewien czas odrzuca każdy zapis, zapisana jako middleware
+  poleceń `admit` z `'*'` albo prefiksem, nie zatrzymuje ani przebiegu, ani usunięcia na żądanie.
+  Wstrzymać je może tylko reguła, która wymienia `return_case.guest_data.erase` dokładnie, np. z
+  powodu blokady prawnej; przebieg kończy się wtedy błędem przy każdym uruchomieniu, a dane zostają,
+  dopóki reguła ich nie przepuści.
 
 ## Załączniki
 

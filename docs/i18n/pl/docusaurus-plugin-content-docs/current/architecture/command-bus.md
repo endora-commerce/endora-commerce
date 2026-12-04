@@ -357,7 +357,8 @@ zatrzymać polecenie serwisowe uruchomione przez kogoś z dostępem do powłoki 
 usunięcie danych (erasure) — polecenie, które właściciel wymienia w `erasures` swojego zestawu pól
 (`customer_account.anonymized`, `organization.anonymized`) albo, gdy żaden zestaw pól go nie niesie,
 w `erasureActions` swojego manifestu (`newsletter_subscriber.erase_for_account`,
-`forms.entries.erase_for_account`, `return_case.erase_personal_data`) — to zapis, który platforma jest
+`forms.entries.erase_for_account`, `return_case.erase_personal_data`,
+`return_case.guest_data.erase`) — to zapis, który platforma jest
 winna osobie, której dane dotyczą, niezależnie od reguł wdrożenia. `admit` zadeklarowane z `'*'`
 albo z prefiksem, np. `'customer_account.'`, nie pasuje do niego ani do żadnego polecenia
 uruchomionego pod nim, więc przełącznik prac serwisowych ani limit częstotliwości nie zatrzyma

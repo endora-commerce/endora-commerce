@@ -175,6 +175,25 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     ).rejects.toMatchObject({ code: 'COMMAND_MIDDLEWARE_FIXTURE_REFUSED' });
   });
 
+  it("return_case.guest_data.erase: the retention sweep passes a '*' admit that refuses everything (#2189)", async () => {
+    const [row] = await sql<Array<{ id: string }>>(
+      `insert into "return_cases" ("id", "kind", "sales_channel_id", "customer_account_id", "organization_id", "guest_session_id",
+         "tracking_version", "status_code", "currency", "purchase_date", "contact", "submitted_at", "closed_at", "created_at", "updated_at")
+       values (gen_random_uuid(), 'complaint', ?, null, null, gen_random_uuid(), 1, 'closed', 'PLN', '2026-01-01', ?::jsonb,
+               now() - interval '5 years', now() - interval '5 years', now(), now()) returning "id"`,
+      [channelId, JSON.stringify({ name: 'Guest Erasure Subject' })],
+    );
+    cases.push(row!.id);
+    const guest = h.container.resolve('returnsGuestDataErasure') as { sweep(now: Date): Promise<number> };
+
+    // The sweep reads the whole database's due cases; another file's case failing is not this file's failure.
+    await refusingAll(() => guest.sweep(new Date())).catch(() => undefined);
+
+    const [erased] = await sql<Array<{ at: Date | null }>>(`select "personal_data_erased_at" as "at" from "return_cases" where "id" = ?`, [row!.id]);
+    expect(erased!.at).not.toBeNull();
+    expect(await auditCount('return_case.guest_data.erase', row!.id)).toBe(1);
+  }, 60_000);
+
   describe.each(SUBJECTS.map((subject) => [subject.action, subject] as const))('%s', (_action, subject) => {
     it("the event's erasure passes a '*' admit that refuses everything: the data goes, one audit entry", async () => {
       const accountId = await anonymisedAccount(`event-${subject.service}`);

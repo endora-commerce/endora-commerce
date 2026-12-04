@@ -546,7 +546,9 @@ export const manifest = defineModuleManifest({
    * `customer_account.anonymized.v1` and the daily sweep, with no field set behind it. Declared,
    * it carries the kernel's erasure grant, and only an `admit` that names it exactly may refuse it.
    */
-  erasureActions: ['return_case.erase_personal_data'],
+  // and (#2189) the guest-data erasure of FR-070 – FR-073 (`specs/181-guest-complaints/`), run by the
+  // daily `returns-maintenance` sweep and an operator's request, with no field set behind it either.
+  erasureActions: ['return_case.erase_personal_data', 'return_case.guest_data.erase'],
   /**
    * The error codes this module owns. The first, minted by feature 155
    * (`specs/155-catalog-order-constraints/contracts/error-codes.md`):

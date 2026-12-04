@@ -463,7 +463,9 @@ composed contributes nothing. `newsletter_subscriber.erase_for_account` (`newsle
 `forms.entries.erase_for_account` (`forms`) and `return_case.erase_personal_data` (`returns`) are
 declared this way: each module asks for its grant while it registers and closes over it in the
 service that runs the Command from the `customer_account.anonymized.v1` subscriber and from the
-reconciliation.
+reconciliation. `return_case.guest_data.erase` (`returns`, FR-070 – FR-073 of
+`specs/181-guest-complaints/`) is declared the same way, with a grant of its own, closed over by the
+service that runs it from the `returns-maintenance` sweep and on an operator's request.
 
 **Rationale.** An erasure is an obligation of the action, not of a form (FR-029 of
 `specs/196-newsletter-consents/`, FR-047 of `specs/170-forms-module/`). Its reconciliation runs
