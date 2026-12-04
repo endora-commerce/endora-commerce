@@ -595,9 +595,8 @@ describe('Change quote parties', () => {
     const dialog = await screen.findByRole('dialog');
     const contact = await within(dialog).findByLabelText(q('parties.contact'));
     // On open a neutral note names the current contact and its standing; nothing is invalid yet.
-    const note = q('parties.dialog.currentContact.current', {
-      name: q('parties.option.withNote', { option: 'Old Contact', note: q('parties.contact.status.left') }),
-    });
+    const note = 'Current contact: Old Contact. They no longer belong to the organization.';
+    expect(note).toBe(q('parties.dialog.currentContactNeutral.left', { name: 'Old Contact' }));
     expect(within(dialog).getByText(note)).toBeTruthy();
     expect(contact.getAttribute('aria-describedby')).toBe(within(dialog).getByText(note).id);
     expect(contact.getAttribute('aria-invalid')).toBeNull();
@@ -639,9 +638,8 @@ describe('Change quote parties', () => {
     const contact = (await within(dialog).findByLabelText(q('parties.contact'))) as HTMLSelectElement;
     expect(contact.value).toBe('');
     // Owner manual test 2026-12-04, item 4: on open a neutral note, not the error sentence.
-    const neutral = q('parties.dialog.currentContact.current', {
-      name: q('parties.option.withNote', { option: 'Jan HQ', note: q('parties.contact.role.head_office') }),
-    });
+    const neutral = 'Current contact: Jan HQ. Their account is not offered for this buyer.';
+    expect(neutral).toBe(q('parties.dialog.currentContactNeutral.active', { name: 'Jan HQ' }));
     expect(within(dialog).getByText(neutral)).toBeTruthy();
     expect(within(dialog).queryByText(q('parties.dialog.currentContact.notOffered', { name: 'Jan HQ' }))).toBeNull();
     expect(contact.getAttribute('aria-invalid')).toBeNull();
@@ -681,9 +679,7 @@ describe('Change quote parties', () => {
     expect(contact.value).toBe('');
     expect(
       within(dialog).getByText(
-        q('parties.dialog.currentContact.current', {
-          name: q('parties.option.withNote', { option: 'Old Contact', note: q('parties.contact.status.inactive') }),
-        }),
+        'Current contact: Old Contact. Their account is inactive.',
       ),
     ).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(true);

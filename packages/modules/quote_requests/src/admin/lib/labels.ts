@@ -51,6 +51,19 @@ export const currentContactNoteLabels = defineEnumLabels<QuoteRequestContactStat
 });
 
 /**
+ * The same dialog's note on open, before the operator has touched the contact select (owner manual
+ * test 2026-12-04, item 4): it names the current contact and its standing in sentences of their own,
+ * neutral; {@link currentContactNoteLabels} says what to do once the select is left blank. Each
+ * takes `{name}`.
+ */
+export const currentContactNeutralLabels = defineEnumLabels<QuoteRequestContactStatus>({
+  left: 'parties.dialog.currentContactNeutral.left',
+  inactive: 'parties.dialog.currentContactNeutral.inactive',
+  blocked: 'parties.dialog.currentContactNeutral.blocked',
+  active: 'parties.dialog.currentContactNeutral.active',
+});
+
+/**
  * `specs/196-quote-request-parties/` (checkpoint B CR-4) — the parties vocabularies, typed over
  * the contract unions. Keys are this module's bundle: read with `useTranslation('quote_requests')`.
  */

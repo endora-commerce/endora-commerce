@@ -13,7 +13,7 @@ import {
   partiesRefusalShownVerbatim,
   type PartiesChangeScope,
 } from '../parties.js';
-import { contactRoleLabels, contactStatusLabels, currentContactNoteLabels } from '../lib/labels.js';
+import { currentContactNeutralLabels, currentContactNoteLabels } from '../lib/labels.js';
 import { usePartyCandidates } from '../party-candidates.js';
 import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from './PartyFields.js';
 
@@ -170,20 +170,10 @@ export function ChangePartiesDialog(props: {
   // standing; why it cannot stay is said, as an error, once the operator left the select blank —
   // the aria-invalid-after-touch rule of the create screen.
   const contactInvalid = contactTouched && contactMissing;
-  const storedStanding =
-    stored.contact.status !== 'active'
-      ? contactStatusLabels.label(t, stored.contact.status)
-      : stored.contact.role !== null
-        ? contactRoleLabels.label(t, stored.contact.role)
-        : null;
-  const currentContactNote = contactInvalid
-    ? currentContactNoteLabels.label((key) => t(key, { name: contactName(stored.contact) }), stored.contact.status)
-    : t('parties.dialog.currentContact.current', {
-        name:
-          storedStanding === null
-            ? contactName(stored.contact)
-            : t('parties.option.withNote', { option: contactName(stored.contact), note: storedStanding }),
-      });
+  const currentContactNote = (contactInvalid ? currentContactNoteLabels : currentContactNeutralLabels).label(
+    (key) => t(key, { name: contactName(stored.contact) }),
+    stored.contact.status,
+  );
   const contactNoteId = currentUnlisted ? `${formId}-current` : contactInvalid ? `${formId}-contact-required` : undefined;
   const storedPayerUnlisted =
     ready !== null && stored.payer != null && !ready.candidates.some((c) => c.organizationId === stored.payer?.organizationId);

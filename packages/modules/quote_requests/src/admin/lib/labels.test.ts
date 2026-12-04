@@ -12,6 +12,7 @@ import {
   contactEligibilityLabels,
   contactRoleLabels,
   contactStatusLabels,
+  currentContactNeutralLabels,
   currentContactNoteLabels,
   historyPartyLabels,
   payerKindLabels,
@@ -65,6 +66,7 @@ describe.each([
   ['payer kind', payerKindLabels, quoteRequestPartyPayerKindSchema.options],
   ['history party', historyPartyLabels, quoteRequestHistoryPartyChangeSchema.shape.party.options],
   ['current contact note', currentContactNoteLabels, quoteRequestContactStatusSchema.options],
+  ['current contact neutral note', currentContactNeutralLabels, quoteRequestContactStatusSchema.options],
 ] as const)('quote request %s labels (196)', (_name, labels, options) => {
   it('declares every value of the contract union', () => {
     expect([...labels.values].sort()).toEqual([...options].sort());
