@@ -776,8 +776,12 @@ export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
  * Closed and exported, so the contribution schema (tab data required here and
  * forbidden elsewhere) and the kit's helper types (`zoneComponent` refuses
  * these, `recordTabComponent` takes nothing else) tell the two kinds apart
- * from one list rather than from a second registry. One member per host,
- * named `<host>.detail.tabs` (Z13, Z14).
+ * from one list rather than from a second registry. One member per host
+ * screen, named `<host>.<screen>.tabs` from the host's own word for the
+ * screen: `.detail.tabs` for a detail screen, `product.editor.tabs` for the
+ * product editor (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md`
+ * RT8, replacing 183's RT1 naming; Z13, Z14). Every member has a
+ * {@link RECORD_TAB_HOSTS} declaration, added in the same merge request.
  */
 export const RECORD_TAB_ZONE_NAMES = ['opportunity.detail.tabs'] as const satisfies readonly AdminZoneName[];
 
@@ -788,6 +792,44 @@ export type RecordTabZoneName = (typeof RECORD_TAB_ZONE_NAMES)[number];
 export function isRecordTabZoneName(zone: string): zone is RecordTabZoneName {
   return (RECORD_TAB_ZONE_NAMES as readonly string[]).includes(zone);
 }
+
+/**
+ * What a host publishes about its record tab strip
+ * (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT7,
+ * data-model §1, FR-002). It is data, so the kit reads the reserved ids from
+ * it without the host passing them, and `check:admin-zones` can see a
+ * contribution that collides with a host tab before anything runs.
+ */
+export interface RecordTabHostDeclaration {
+  /** The module that renders the strip — informational, and for the checks. */
+  readonly hostModule: string;
+  /**
+   * The host's own tab ids and every retired alias it still redirects. Never a
+   * contributed id: a contribution claiming one is not drawn. Each is a plain
+   * tab id (`^[a-z][a-z0-9-]{0,31}$`). A host that adds a tab of its own, or
+   * retires one into an alias, adds the id here in the same merge request
+   * (FR-024).
+   */
+  readonly reservedIds: readonly string[];
+  /** Where an unknown or hidden `?tab=` lands. A member of `reservedIds`. */
+  readonly defaultTab: string;
+}
+
+/**
+ * One {@link RecordTabHostDeclaration} per member of
+ * {@link RECORD_TAB_ZONE_NAMES}: a member without a declaration, or a
+ * declaration without a member, does not type-check.
+ *
+ * Each host also holds a unit test asserting that its own tab constants equal
+ * its declaration's `reservedIds` and `defaultTab`.
+ */
+export const RECORD_TAB_HOSTS = {
+  'opportunity.detail.tabs': {
+    hostModule: 'crm',
+    reservedIds: ['overview', 'links', 'events', 'notes', 'messages', 'attachments', 'history'],
+    defaultTab: 'overview',
+  },
+} as const satisfies Record<RecordTabZoneName, RecordTabHostDeclaration>;
 
 // ---------------------------------------------------------------------------
 // Zone props
@@ -1289,10 +1331,21 @@ export const AdminNavDeclarationSchema = z.object({
 });
 
 /**
- * A tab id: lowercase, URL-safe, short — it is part of the host's `?tab=`, so
- * renaming one breaks every link somebody saved.
+ * A contributed tab id: lowercase, URL-safe, short — it is part of the host's
+ * `?tab=`, so renaming one breaks every link somebody saved.
+ *
+ * Two shapes are accepted (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md`
+ * RT7a, OQ-6 = C): the recommended `<moduleId>.<localId>`, where `<moduleId>`
+ * is the contributing module's registry key and `<localId>` a plain id
+ * (`quote_requests.notes`), and 183's plain id (`tasks`), which stays valid.
+ * Every character is RFC 3986 unreserved, so `URLSearchParams` writes the id
+ * unencoded; `:` was rejected because it does not. The schema checks the
+ * shape only — whose prefix it is, `check:admin-zones` judges.
  */
-const recordTabIdRe = /^[a-z][a-z0-9-]{0,31}$/;
+const recordTabIdRe = /^(_?[a-z][a-z0-9_]*\.)?[a-z][a-z0-9-]{0,31}$/;
+
+/** A dotted id's module part is unbounded by the pattern; the whole id is not. */
+const RECORD_TAB_ID_MAX = 96;
 
 /**
  * The tab a contribution to a record-tab zone adds to the host's strip
@@ -1305,7 +1358,13 @@ const recordTabIdRe = /^[a-z][a-z0-9-]{0,31}$/;
  * kit names a counted tab "<label>, items: <n>".
  */
 export const RecordTabDeclarationSchema = z.object({
-  id: z.string().regex(recordTabIdRe, 'Tab id must be a lowercase URL token of at most 32 characters'),
+  id: z
+    .string()
+    .max(RECORD_TAB_ID_MAX)
+    .regex(
+      recordTabIdRe,
+      'Tab id must be a lowercase URL token of at most 32 characters, optionally prefixed with the module id and a dot',
+    ),
   labelKey: z
     .string()
     .min(1)
