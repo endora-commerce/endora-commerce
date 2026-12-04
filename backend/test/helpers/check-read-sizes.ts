@@ -7321,7 +7321,12 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // admin contribution registry's — a second program's answer to "which
     // packages ship admin code, and under which subpath" — and it grows with
     // every batch of Story 3.
-    sources: ['zone-enum', 'admin-ui', 'manifest-index', 'module-admin'],
+    // `record-tab-hosts` arrives with spec 197 WP-2 (RT15): `RECORD_TAB_HOSTS`
+    // read out of the **built** contracts, reconciled against the enum read out
+    // of the source, so a stale contracts build is a short walk rather than a
+    // judgement against reserved ids nobody wrote any more. `files` and `sites`
+    // did not move with it: the record-tab contributions were already sites.
+    sources: ['zone-enum', 'admin-ui', 'record-tab-hosts', 'manifest-index', 'module-admin'],
     //
     // **2588 -> 2589.** D-218 moved `pim_pimcore`'s
     // `hmac-canonical-vectors.test.ts` and its `.json` vectors out of
