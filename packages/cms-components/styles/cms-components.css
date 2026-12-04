@@ -7248,9 +7248,14 @@ ul.cmsc-list--none {
   }
 }
 
-/* The product card's showcase variant: the image on a neutral backdrop, a summary and a "more" link. */
+/*
+ * The product card's showcase variant: the image on a neutral backdrop, a summary and a "more" link.
+ * No border and no background, so no corner of its own either: the corner is the image frame's
+ * (`cardRadius`), which clips its own zoom, and a divider line under the card keeps square ends.
+ */
 .cmsc-pb-product-card--showcase {
   border: 0;
+  border-radius: 0;
   background: transparent;
 }
 .cmsc-pb-product-card--showcase .cmsc-pb-product-card__media {

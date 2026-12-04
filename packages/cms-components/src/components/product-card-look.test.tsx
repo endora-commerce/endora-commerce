@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import { Render, type Config, type Data } from '@puckeditor/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -221,5 +224,15 @@ describe('the fields the editor offers (FR-008, FR-009, SC-005)', () => {
     for (const key of ['cardRadius', 'imageRatio', 'hoverZoom', 'cardTitleSize', 'readMoreIcon', 'cardPadding', 'cardTextPadding', 'cardSummaryTone']) {
       expect(defaults[key]).toBeUndefined();
     }
+  });
+});
+
+describe('the showcase card has no corner of its own (#2279 follow-up)', () => {
+  const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../styles/cms-components.css'), 'utf8').replace(/\s+/g, '');
+
+  it('does not round or clip the showcase card itself, so "Corners: none" leaves the image frame square', () => {
+    // The card has no background or border: the corner belongs to the image frame alone,
+    // and a divider line under the card keeps square ends.
+    expect(css).toContain('.cmsc-pb-product-card--showcase{border:0;border-radius:0;background:transparent;}');
   });
 });

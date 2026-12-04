@@ -1569,7 +1569,8 @@ describe('R10: the card image box and divider, a chevron read-more, full-width b
   it('T168 unset, the cards keep today\'s borders; a line divider draws one under the card, in the chosen colour or the neutral border', async () => {
     // Today's rules, untouched: the bordered card and the borderless showcase.
     expect(builtCss).toContain('.cmsc-pb-product-card{border:1px solid var(--cmsb-n-200,#e2e8f0);');
-    expect(builtCss).toContain('.cmsc-pb-product-card--showcase{background:0 0;border:0}');
+    // Since #2279 the showcase card has no corner of its own either, so the line's ends stay square.
+    expect(builtCss).toContain('.cmsc-pb-product-card--showcase{background:0 0;border:0;border-radius:0}');
     expect(['0', '0px', '']).toContain(style(query(await card({ variant: 'showcase' }), '.cmsc-pb-product-card'), 'padding-bottom'));
     // The line: a rule of its own, read only with the class (no `var()` expansion in jsdom's border shorthand).
     expect(builtCss).toContain(
