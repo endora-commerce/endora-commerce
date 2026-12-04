@@ -161,17 +161,20 @@ describe('toCreateOptions', () => {
   });
 });
 
-describe('the reserved customer key (specs/193-admin-form-extensions/ D-300.56)', () => {
-  it('refuses a new customer field keyed extensions, as the server does', () => {
-    const issues = validateDefinitionDraft(draft({ entityType: 'customer', key: ' extensions ' }), 'create');
+describe('the reserved key extensions (specs/193-admin-form-extensions/ D-300.56, T137 (a))', () => {
+  it.each(['customer', 'order'] as const)('refuses a new %s field keyed extensions, as the server does', (entityType) => {
+    const issues = validateDefinitionDraft(draft({ entityType, key: ' extensions ' }), 'create');
     expect(issues.key).toBe('customFields.validation.keyReserved');
   });
 
-  it('is the customer entity’s alone, the create’s alone, and only the whole key', () => {
-    expect(validateDefinitionDraft(draft({ entityType: 'organization', key: 'extensions' }), 'create').key).toBeUndefined();
-    expect(validateDefinitionDraft(draft({ entityType: 'customer', key: 'extensions_note' }), 'create').key).toBeUndefined();
+  it.each(['customer', 'order'] as const)('on %s: is the create’s alone, and only the whole key', (entityType) => {
+    expect(validateDefinitionDraft(draft({ entityType, key: 'extensions_note' }), 'create').key).toBeUndefined();
     // A stored definition keyed `extensions` keeps working: its edit is not refused.
-    expect(validateDefinitionDraft(draft({ entityType: 'customer', key: 'extensions' }), 'edit').key).toBeUndefined();
+    expect(validateDefinitionDraft(draft({ entityType, key: 'extensions' }), 'edit').key).toBeUndefined();
+  });
+
+  it('is not another entity’s', () => {
+    expect(validateDefinitionDraft(draft({ entityType: 'organization', key: 'extensions' }), 'create').key).toBeUndefined();
   });
 
 });

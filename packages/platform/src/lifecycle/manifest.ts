@@ -207,7 +207,7 @@ export const manifest = defineModuleManifest({
       id: 'open-form-extensions',
       labelKey: 'actions.openFormExtensions.label',
       descriptionKey: 'actions.openFormExtensions.description',
-      icon: 'ClipboardList',
+      icon: 'Puzzle',
       targetRoute: '/platform/form-extensions',
       requiredPermission: 'platform.modules.read',
       keywords: ['forms', 'fields', 'overrides', 'extensions', 'deployment'],

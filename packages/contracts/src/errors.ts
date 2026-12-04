@@ -1125,10 +1125,12 @@ export const ERROR_CODES = {
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',
   /**
-   * `specs/193-admin-form-extensions/` D-300.56 — a new customer definition may
-   * not be keyed `extensions`: the customer page sends its declared form's slot
-   * values under that key beside the flat custom-field bag. `details.key`,
-   * `details.entityType`. Raised at definition create only.
+   * `specs/193-admin-form-extensions/` D-300.56 — a new customer or order
+   * definition may not be keyed `extensions`: the customer page sends its
+   * declared form's slot values under that key beside the flat custom-field
+   * bag, and the order custom-field body, the other flat bag, keeps it for the
+   * same use (T137 (a)). `details.key`, `details.entityType`. Raised at
+   * definition create only.
    */
   CUSTOM_FIELD_KEY_RESERVED: 'CUSTOM_FIELD_KEY_RESERVED',
   /**

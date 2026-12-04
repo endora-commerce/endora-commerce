@@ -2540,7 +2540,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by `specs/193-admin-form-extensions/` D-300.56 (T126, WP-E3) for creating a customer ' +
       'definition keyed `extensions`, the key the customer page sends its declared form\'s slot ' +
-      'values under beside its flat custom-field bag. The noun is the custom-field definition, and ' +
+      'values under beside its flat custom-field bag; T137 (a) extends it to order definitions. ' +
+      'The noun is the custom-field definition, and ' +
       'the refusal is `custom_fields`\' own create service.',
   },
   CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN: {
