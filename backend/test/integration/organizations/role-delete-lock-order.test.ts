@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  type CustomerAccountCommandPort,
+  type CustomerAccountMemberWritePort,
+  type MembershipPort,
+} from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -20,13 +25,22 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * holds the holder's account row `for update` (the gate) until both Commands
  * are waiting — observed in `pg_stat_activity`, never by a sleep — and is then
  * released.
+ *
+ * Every write that changes an existing account's role — `change_role`,
+ * `promote_organization_admin`, a move within or into an Organization, the
+ * attach — is driven against the deletion the same way, as is a write *into*
+ * the role being deleted, which must be refused `404`, never a foreign-key
+ * violation.
  */
-describe('organization_role.delete against a concurrent change_role (issue #2234)', () => {
+describe('organization_role.delete against a concurrent role write (issue #2234)', () => {
   let h: BackendServerHandle;
   let bus: CommandBus;
   let roles: {
     changeRole(input: { organizationId: string; customerAccountId: string; roleId: string }): Command<unknown>;
   };
+  let accounts: CustomerAccountCommandPort;
+  let membership: MembershipPort;
+  let attach: CustomerAccountMemberWritePort;
   let roleService: {
     create(organizationId: string, body: { name: string; permissions: string[] }, language: 'en'): Promise<{ id: string; version: number }>;
     delete(
@@ -176,6 +190,9 @@ describe('organization_role.delete against a concurrent change_role (issue #2234
     bus = h.container.resolve<CommandBus>('commandBus');
     roles = h.container.resolve<typeof roles>('customerAccountRoleCommandPort');
     roleService = h.container.resolve<typeof roleService>('organizationRoleService');
+    accounts = h.container.resolve<CustomerAccountCommandPort>('customerAccountCommandPort');
+    membership = h.container.resolve<MembershipPort>('membershipPort');
+    attach = h.container.resolve<CustomerAccountMemberWritePort>('customerAccountMemberWritePort');
   });
 
   afterAll(async () => {
@@ -260,6 +277,138 @@ describe('organization_role.delete against a concurrent change_role (issue #2234
     const [changed, deleted] = await Promise.all([outcome(changing.promise), outcome(deleting.promise)]);
     expect({ changed, deleted }).toEqual({ changed: { ok: true }, deleted: { ok: true } });
     expect(await heldRole(holder)).toBe(administrator);
+    expect(await roleExists(custom.id)).toBe(false);
+  });
+  type RoleWrite = (organizationId: string, holder: string, target: string) => Promise<unknown>;
+
+  /**
+   * Every other writer of an existing account's role, arriving first with the
+   * holder moved to the replacement while the deletion waits: both pass.
+   */
+  it.each([
+    [
+      'promote_organization_admin, with Administrator as the replacement',
+      'administrator' as const,
+      ((_organizationId, holder) => accounts.promoteToOrganizationAdmin(holder)) as RoleWrite,
+    ],
+    [
+      'a move within the Organization to the replacement role',
+      'member' as const,
+      ((organizationId, holder, target) =>
+        membership.changeOrganization({ customerAccountId: holder, organizationId, organizationRoleId: target, source: 'integration' })) as RoleWrite,
+    ],
+    [
+      'an attach within the Organization to the replacement role',
+      'member' as const,
+      ((organizationId, holder, target) => attach.attachToOrganization(holder, organizationId, target)) as RoleWrite,
+    ],
+  ])('%s, arriving first, and the role deletion settle without 40P01', async (_name, replacementKind, write) => {
+    const { organizationId, custom, holder } = await fixture();
+    const replacement = await roleId(organizationId, replacementKind);
+    const held = await gate(holder);
+    let writing: Tracked | undefined;
+    let deleting: Tracked | undefined;
+    try {
+      writing = tracked(asWorker(() => write(organizationId, holder, replacement)));
+      await untilWaitingOrDone(1, 'the write waits on the gated holder', writing);
+      deleting = deleteRole(organizationId, custom, replacement);
+      await untilWaitingOrDone(2, 'the deletion is done or waiting', writing, deleting);
+    } finally {
+      await held.release();
+    }
+
+    const [written, deleted] = await Promise.all([outcome(writing.promise), outcome(deleting.promise)]);
+    expect({ written, deleted }).toEqual({ written: { ok: true }, deleted: { ok: true } });
+    expect(await heldRole(holder)).toBe(replacement);
+    expect(await roleExists(custom.id)).toBe(false);
+  });
+
+  /**
+   * A non-holder moved into the role being deleted, the deletion first: its
+   * child waits on the gated holder; the change waits on the deletion and,
+   * released, finds the role gone — `404`, not a foreign-key violation.
+   */
+  it('refuses a change_role into the role being deleted 404 when the deletion arrives first', async () => {
+    const { organizationId, custom, member, holder } = await fixture();
+    const other = await account(organizationId, member);
+    const held = await gate(holder);
+    let changing: Tracked | undefined;
+    let deleting: Tracked | undefined;
+    try {
+      deleting = deleteRole(organizationId, custom, member);
+      await untilWaitingOrDone(1, 'the deletion’s child waits on the gated holder', deleting);
+      changing = changeRole(organizationId, other, custom.id);
+      await untilWaitingOrDone(2, 'the change_role is done or waiting', deleting, changing);
+    } finally {
+      await held.release();
+    }
+
+    const [deleted, changed] = await Promise.all([outcome(deleting.promise), outcome(changing.promise)]);
+    expect({ deleted, changed }).toEqual({
+      deleted: { ok: true },
+      changed: { ok: false, statusCode: 404, code: ERROR_CODES.NOT_FOUND },
+    });
+    expect(await heldRole(other)).toBe(member);
+    expect(await roleExists(custom.id)).toBe(false);
+  });
+
+  /**
+   * The same, the change first: it holds the Organization `for share` and
+   * waits on the gated account; the deletion waits on the Organization, then
+   * finds the account among the holders and moves it to the replacement.
+   */
+  it('moves a non-holder changed into the role being deleted to the replacement when the change arrives first', async () => {
+    const { organizationId, custom, member } = await fixture();
+    const other = await account(organizationId, member);
+    const held = await gate(other);
+    let changing: Tracked | undefined;
+    let deleting: Tracked | undefined;
+    try {
+      changing = changeRole(organizationId, other, custom.id);
+      await untilWaitingOrDone(1, 'the change_role waits on the gated account', changing);
+      deleting = deleteRole(organizationId, custom, member);
+      await untilWaitingOrDone(2, 'the deletion is done or waiting', changing, deleting);
+    } finally {
+      await held.release();
+    }
+
+    const [changed, deleted] = await Promise.all([outcome(changing.promise), outcome(deleting.promise)]);
+    expect({ changed, deleted }).toEqual({ changed: { ok: true }, deleted: { ok: true } });
+    expect(await heldRole(other)).toBe(member);
+    expect(await roleExists(custom.id)).toBe(false);
+  });
+
+  /**
+   * A move from another Organization into the role being deleted, the
+   * deletion first: refused `404`, not a foreign-key violation.
+   */
+  it('refuses a move from another Organization into the role being deleted 404 when the deletion arrives first', async () => {
+    const { organizationId, custom, member, holder } = await fixture();
+    const elsewhere = await company();
+    const mover = await account(elsewhere, await roleId(elsewhere, 'member'));
+    const held = await gate(holder);
+    let moving: Tracked | undefined;
+    let deleting: Tracked | undefined;
+    try {
+      deleting = deleteRole(organizationId, custom, member);
+      await untilWaitingOrDone(1, 'the deletion’s child waits on the gated holder', deleting);
+      moving = tracked(
+        asWorker(() =>
+          membership.changeOrganization({ customerAccountId: mover, organizationId, organizationRoleId: custom.id, source: 'integration' }),
+        ),
+      );
+      await untilWaitingOrDone(2, 'the move is done or waiting', deleting, moving);
+    } finally {
+      await held.release();
+    }
+
+    const [deleted, moved] = await Promise.all([outcome(deleting.promise), outcome(moving.promise)]);
+    expect({ deleted, moved }).toEqual({
+      deleted: { ok: true },
+      moved: { ok: false, statusCode: 404, code: ERROR_CODES.NOT_FOUND },
+    });
+    const [row] = await sql<{ organization_id: string }>(committed(), `select "organization_id" from "customer_accounts" where "id" = ?`, [mover]);
+    expect(row!.organization_id).toBe(elsewhere);
     expect(await roleExists(custom.id)).toBe(false);
   });
 });
