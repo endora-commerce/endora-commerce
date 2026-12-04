@@ -59,6 +59,22 @@ A port an overlay provides is `port-provided` and one it consumes from **core** 
 (unchanged). A port consumed from a **sibling overlay** is the deployment's own surface and is listed
 under `notRecorded` — it diverges from nothing in core.
 
+It still needs its edge (issue #1952). A resolution of a name a sibling overlay module registers is
+refused — the finding `undeclared-port-dependency`, naming the consumer, the provider and the name, at
+the resolution's file and line — unless the consumer's manifest declares the provider: in
+`dependencies` (transitively, over the deployment's overlay manifests), or with an
+`acknowledgedDependencies` / `nonBindingDependencies` entry on that name, whichever module the entry
+names. That is `check:port-dependencies`' rule, and it is applied over that check's own reading of the
+resolutions (`packages/cli/src/lib/port-registrations.ts`, `resolutionsIn`): `lazyPort` called by name,
+through an import alias, a local binding of it or a namespace (`kernel.lazyPort(…)`), and every
+container cradle read (`ctx.cradle<C>().name`, a destructured cradle, a factory's cradle parameter). So
+the two readers cannot disagree about what a resolution is; but the derivation applies the rule, not the
+check, so the instance toolchain takes on none of the check's repository assumptions. The manifests are
+read as literals, once per module, as the §3 analysis reads `dependencies`; a list not written as
+literals declares nothing. The refusal does not depend on what the consumer imports: a local copy of the
+interface, which §2 never sees, is refused the same. `endora generate` and `check:divergence` both fail
+on it, after writing their artefacts.
+
 ## §6 Tests
 
 Fixture deployment with two overlay modules: sanctioned import passes; each failed clause of §2 is
