@@ -66,7 +66,9 @@ export interface MembershipChangeInput {
    * Present only for the mode `merge` (`specs/192-organization-merge/`): the
    * merge moving this account. Accepted only inside that merge's own system
    * scope while it runs from `fromOrganizationId` into `organizationId`;
-   * otherwise `409 RECORD_MERGE_IN_PROGRESS`.
+   * otherwise `409 RECORD_MERGE_IN_PROGRESS`. An account already in
+   * `organizationId` is not written, whatever its role: the Command answers
+   * `changed: false` with no audit entry and no event (issue #2239).
    */
   readonly merge?: { readonly mergeId: string; readonly fromOrganizationId: string };
 }
