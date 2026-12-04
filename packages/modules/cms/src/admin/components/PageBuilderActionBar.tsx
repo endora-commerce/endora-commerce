@@ -21,10 +21,15 @@ import {
   type RowLayoutPresetId,
 } from '@endora-commerce/cms-components/editor/row-layout-presets';
 import type { RowProps } from '@endora-commerce/cms-components/schema/component-types';
-import { usePageBuilderPuck, resolveContentSliderIdForItem } from '@endora-commerce/page-builder-core/editor';
+import {
+  usePageBuilderPuck,
+  resolveContentSliderIdForItem,
+  resolveTabsPanelForItem,
+} from '@endora-commerce/page-builder-core/editor';
 import { useActionBarTarget, QuickTooltip, wrapQuickTooltip } from '@endora-commerce/page-builder-admin';
 import { ContentSliderActionBarExtras } from './ContentSliderActionBarExtras.js';
 import { SliderPreviewActionBarExtras } from './SliderPreviewActionBarExtras.js';
+import { TabsActionBarExtras } from './TabsActionBarExtras.js';
 import { isPuckItemType, safeGetPuckItem } from './puck-safe.js';
 
 function RowLayoutFlyout({
@@ -191,6 +196,20 @@ export function PageBuilderActionBar({
     return nestedSliderId ? resolveCarouselId('cms.ContentSlider', nestedSliderId) : null;
   })();
 
+  // Feature 199 (US2): the tab switcher, on the tabs block and on any block inside one of its panels.
+  const getParentById = usePageBuilderPuck((s) => s.getParentById);
+  const tabsId = ((): string | null => {
+    if (target?.type === 'cms.Tabs') return resolveCarouselId('cms.Tabs', target.id);
+    const selectedId = selectedItem?.props.id;
+    if (typeof selectedId !== 'string') return null;
+    if (selectedItem?.type === 'cms.Tabs') return resolveCarouselId('cms.Tabs', selectedId);
+    try {
+      return resolveTabsPanelForItem(selectedId, (id) => getParentById(id))?.tabsId ?? null;
+    } catch {
+      return null;
+    }
+  })();
+
   const productSliderId =
     target?.type === 'catalog.ProductSlider'
       ? resolveCarouselId('catalog.ProductSlider', target.id)
@@ -205,8 +224,9 @@ export function PageBuilderActionBar({
         {label ? <ActionBar.Label label={label} /> : null}
         {showRowExtras ? <RowActionBarExtras rowId={rowId!} /> : null}
       </ActionBar.Group>
-      {contentSliderId || productSliderId ? (
+      {contentSliderId || productSliderId || tabsId ? (
         <ActionBar.Group>
+          {tabsId ? <TabsActionBarExtras tabsId={tabsId} /> : null}
           {contentSliderId ? <ContentSliderActionBarExtras sliderId={contentSliderId} /> : null}
           {productSliderId ? (
             <SliderPreviewActionBarExtras carouselId={productSliderId} type="catalog.ProductSlider" />

@@ -7615,6 +7615,25 @@ ul.cmsc-list--none {
   border-radius: 999px;
 }
 /*
+ * Feature 199 (US4): the e-mail field outlined — no white fill, the border, the text and the placeholder
+ * in the section's text colour (`currentColor`), so the form reads on a dark footer. With the button
+ * inside, the box around both is outlined and the input in it stays borderless. The fields' own
+ * inputs (feature 169) follow. Unset or "Filled": no class, today's white field.
+ */
+.cmsc-pb-signup--field-outline :is(.cmsc-pb-signup__input, .cmsc-pb-signup__control) {
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+}
+.cmsc-pb-signup--field-outline .cmsc-pb-signup__input::placeholder {
+  color: currentColor;
+  opacity: 0.7;
+}
+/* Feature 199 (US4): the consents' and the footnote's text in italics; their links keep today's look. */
+.cmsc-pb-signup--notes-italic :is(.cmsc-pb-signup__consent label, .cmsc-pb-signup__footnote) {
+  font-style: italic;
+}
+/*
  * Feature 195 (FR-025 – FR-026, research R-11): a chosen look. The button also
  * carries `cmsc-btn cmsc-btn--<style>-<fill> cmsc-btn--<size>`, so its colours
  * are the button system's variables — the brand's hover style and the disabled

@@ -374,6 +374,10 @@ any CMS page:
 | Button | **Style**, **Fill** and **Size**, as in the form block. Left unset, the button keeps its own look. With a look chosen it follows the brand's buttons, their hover included, in both placements. |
 | Topic columns | The topics as a grid of 1–4 columns; left empty, they flow in one wrapping row. |
 | Hide the email label | Hides the e-mail field's label visually; it stays the field's label, so screen readers still read it. Use a placeholder so sighted visitors know what to type. |
+| Label size, label weight | The e-mail label's, the attributes' labels' and the topics heading's size — **Default**, a type size or **Custom (px)**, per breakpoint — and weight. Left unset, today's 14 px semibold. |
+| Topic size, topic weight | The same for the topics' checkbox labels; shown once the block has topics. |
+| Consent and footnote size, consent and footnote in italics | The consents' and the footnote's size, per breakpoint, and both in italics — set on the block, so the consent texts and their translations stay as they are. Links keep their underline and the text colour. |
+| Email field style | **Filled** (default, the white field) or **Outline**: no fill, a 1 px border, the text and the placeholder in the section's text colour, so the form reads on a dark background such as a footer. Applies to the box with the button inside it as well, and to the attributes' fields. |
 | Messages | The texts shown after a sign-up: pending confirmation, subscribed, and the refusals (consent missing — shown at each consent concerned —, invalid e-mail, no topic chosen, service unavailable, *consents changed* — asking to reload when the newsletter names a consent the page does not show — and, with subscriber attributes, a required field missing). Left empty, *required field missing* and *consents changed* read the shop's own translated text. |
 
 **Consents of a block saved before.** A block saved before consents existed

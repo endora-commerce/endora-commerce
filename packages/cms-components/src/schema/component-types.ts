@@ -419,6 +419,8 @@ export interface VideoProps extends HideOnProps, BoxStyleProps {
 export type CarouselEffect = 'slide' | 'fade';
 /** A carousel transition's timing curve; unset is `ease`. */
 export type CarouselEasing = 'ease' | 'ease-in-out' | 'linear';
+/** Feature 199 (US3): what an arrow click moves the carousel by — the view (default) or one slide. */
+export type CarouselScrollBy = 'view' | 'slide';
 /** R19B (T253): `slide` draws the controls inside each split slide, under its text. */
 export type CarouselControlsPlacement = 'header' | 'below' | 'overlay' | 'slide';
 export type CarouselBleed = 'none' | 'end' | 'both';
@@ -558,6 +560,8 @@ export interface ContentSliderProps extends HideOnProps, BoxStyleProps, BlockHea
   transitionMs?: number;
   /** The transition's timing curve; unset is `ease`. */
   easing?: CarouselEasing;
+  /** Feature 199 (US3): an arrow click moves the carousel by the view (unset) or by one slide, per breakpoint. */
+  scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;
@@ -985,6 +989,8 @@ export interface CarouselTrackOptions {
   transitionMs?: number;
   /** The transition's timing curve; unset is `ease`. */
   easing?: CarouselEasing;
+  /** Feature 199 (US3): an arrow click moves the carousel by the view (unset) or by one slide, per breakpoint. */
+  scrollBy?: CarouselScrollBy | ResponsiveProp<CarouselScrollBy>;
   controls?: CarouselControls;
   /** T129: where the arrows sit, per breakpoint. */
   controlsPlacement?: CarouselControlsPlacement | ResponsiveProp<CarouselControlsPlacement>;
@@ -2001,6 +2007,23 @@ export interface NewsletterSignupFormProps extends HideOnProps {
    * unset, today's button.
    */
   buttonLook?: Partial<Pick<ButtonSpec, 'style' | 'fill' | 'size'>>;
+  /**
+   * Feature 199 (US4): the e-mail label's, the fields' labels' and the topics legend's size (a type
+   * token or Custom px, per breakpoint) and weight; unset, today's.
+   */
+  labelSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  labelSizePx?: number | ResponsiveProp<number>;
+  labelWeight?: TextWeight;
+  /** Feature 199 (US4): the topic checkboxes' labels' size and weight; unset, today's. */
+  topicSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  topicSizePx?: number | ResponsiveProp<number>;
+  topicWeight?: TextWeight;
+  /** Feature 199 (US4): the consents' and the footnote's size, and both in italics; unset, today's. */
+  noteSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  noteSizePx?: number | ResponsiveProp<number>;
+  noteItalic?: boolean;
+  /** Feature 199 (US4): the e-mail field filled white (unset, today's) or outlined in the text colour. */
+  fieldStyle?: 'filled' | 'outline';
 }
 
 export interface ContactFormEmbedProps extends HideOnProps, BoxStyleProps {
