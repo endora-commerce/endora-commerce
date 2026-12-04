@@ -196,7 +196,7 @@ describe('a present hook runs on each declared action, handed the after-state an
     const { recording, hooks } = onEveryAction();
     const h = harness(hooks);
     const opportunity = seed(h.em);
-    await asAdmin(() => h.service.setCustomFieldValues(opportunity.id, async (bag) => ({ ...bag, tier: 'gold' })));
+    await asAdmin(() => h.service.setCustomFieldValues(opportunity.id, async (bag) => ({ ...bag, tier: 'gold' }), null));
 
     expectDeclared(h, OPP.update);
     expect(recording.calls[0]!.data).toMatchObject({ changedFields: [], changedCustomFields: ['tier'] });

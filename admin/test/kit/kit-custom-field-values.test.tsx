@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -621,19 +621,30 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
     expect(screen.getByRole('alert')).toHaveTextContent('Custom field validation failed.');
   });
 
-  it('passes axe with refused editable fields and a refused field it shows no input for', async () => {
+  it('passes axe with refused editable fields and refused and unrefused fields it shows no input for', async () => {
     getSpy.mockResolvedValue({
       data: [
         ofType('text'),
         ofType('multiselect', { id: '00000000-0000-4000-8000-00000000d00a', key: 'tags', label: { en: 'Tags' }, labelDefault: 'Tags' }),
-        // `hidden`, not `read`: a `read` field's value line carries `aria-readonly` on a `<p>`,
-        // which axe refuses (`aria-allowed-attr`) whether or not anything was refused — a
-        // separate defect, outside issue #2061.
         definition({
           id: '00000000-0000-4000-8000-00000000d175',
           key: 'erp_code',
           label: { en: 'ERP code' },
           labelDefault: 'ERP code',
+          adminAccess: 'read',
+        }),
+        definition({
+          id: '00000000-0000-4000-8000-00000000d177',
+          key: 'account_manager',
+          label: { en: 'Account manager' },
+          labelDefault: 'Account manager',
+          adminAccess: 'read',
+        }),
+        definition({
+          id: '00000000-0000-4000-8000-00000000d176',
+          key: 'sync_checksum',
+          label: { en: 'Sync checksum' },
+          labelDefault: 'Sync checksum',
           adminAccess: 'hidden',
         }),
       ],
@@ -643,15 +654,16 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
       <main>
         <CustomFieldValuesPanel
           entityType="customer"
-          values={{}}
+          values={{ account_manager: 'Anna Nowak' }}
           onChange={(): void => {}}
-          fieldErrors={{ loyalty_tier: REFUSAL, tags: 'Pick one.', erp_code: 'Not a valid code.' }}
+          fieldErrors={{ loyalty_tier: REFUSAL, tags: 'Pick one.', erp_code: 'Not a valid code.', sync_checksum: 'Too long.' }}
         />
       </main>,
       bundle,
     );
 
     await screen.findByLabelText('Loyalty tier');
+    expect(screen.getByText('Anna Nowak')).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 
@@ -742,6 +754,28 @@ describe('CustomFieldValuesPanel — admin access (feature 175, FR-037, FR-038)'
     expect(screen.getAllByRole('textbox')).toHaveLength(1);
     expect(screen.queryByText('Sync checksum')).toBeNull();
     expect(screen.queryByText('abc123')).toBeNull();
+  });
+
+  it('exposes a `read` field\'s value under its label, with no ARIA its element does not allow (issue #2219)', async () => {
+    getSpy.mockResolvedValue({ data: [editable, readOnly] });
+
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={stored} save={async (): Promise<void> => {}} />,
+      bundle,
+    );
+
+    // A term and its definition, alone in their list: a screen reader reads the value under the field's label.
+    const term = await screen.findByRole('term');
+    expect(term).toHaveTextContent('ERP code');
+    const list = term.closest('dl');
+    expect(list).not.toBeNull();
+    const value = within(list as HTMLElement).getByRole('definition');
+    expect(value).toHaveTextContent('ERP-001');
+    expect(within(list as HTMLElement).getAllByRole('term')).toHaveLength(1);
+    expect(value.previousElementSibling).toBe(term);
+    expect(value).toHaveAttribute('id', 'cf-erp_code');
+    expect(value).not.toHaveAttribute('aria-readonly');
+    expect(document.querySelector('[aria-readonly]')).toBeNull();
   });
 
   it('shows a dash for a `read` field with no stored value', async () => {

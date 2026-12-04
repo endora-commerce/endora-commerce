@@ -26,7 +26,7 @@ import { newlyMentioned } from './mention-service.js';
 import { priorityUnknown } from './priority-service.js';
 import { dueMomentOf, followDueMoment } from './reminder-schedule.js';
 import { referenceRowsFor } from './reference-service.js';
-import { taskAlreadyPublished, taskAssigneeInvalid, taskNotFound } from './task-errors.js';
+import { taskAlreadyPublished, taskAssigneeInvalid, taskNotFound, taskPrivateAssignee } from './task-errors.js';
 import { nextTaskNumber } from './task-number.js';
 import { recordTaskValueChange } from './task-audit-state.js';
 
@@ -335,10 +335,23 @@ export function publishTaskCommand(id: string): Command<{ assigneeIds: string[] 
 }
 
 /**
+ * A private Task is assigned to its Creator or to nobody (FR-038, R-3) —
+ * checked under the Task's row lock, against the assignees committed by now.
+ * The caller's check before the Command reads them unlocked, so a privacy
+ * change and an assignee change racing each other could both pass it (issue
+ * #1995); both Commands lock the row first, so the second sees the first's
+ * write here and is refused as the caller's check refuses.
+ */
+function assertPrivateAssigneesHeld(task: Task, assigneeIds: readonly string[]): void {
+  if (assigneeIds.some((who) => who !== task.createdByAdminUserId)) throw taskPrivateAssignee();
+}
+
+/**
  * `tasks.task.privacy_change` — the Task made private or public again by its
  * Creator (FR-038). `false` when it already was (nothing written, nothing
- * audited). Its having no context and no assignee but the Creator is the
- * caller's to have checked; the database's check holds the first.
+ * audited). Its having no context is the caller's to have checked and the
+ * database's check holds it; its having no assignee but the Creator is
+ * re-checked here, under the lock (issue #1995).
  */
 export function changeTaskPrivacyCommand(id: string, isPrivate: boolean): Command<boolean> {
   return {
@@ -346,8 +359,10 @@ export function changeTaskPrivacyCommand(id: string, isPrivate: boolean): Comman
     objectType: 'task',
     objectId: id,
     run: async ({ em }) => {
-      const task = await lockedTask(em as EntityManager, id);
+      const scoped = em as EntityManager;
+      const task = await lockedTask(scoped, id);
       if (task.isPrivate === isPrivate) return { result: false, skipAudit: true };
+      if (isPrivate) assertPrivateAssigneesHeld(task, await assigneesOf(scoped, id));
       task.isPrivate = isPrivate;
       return { result: true, before: { private: !isPrivate }, after: { private: isPrivate } };
     },
@@ -582,7 +597,9 @@ export type AssigneeChange =
 /**
  * `tasks.task.assignees_change` (research R-2) — the result is who was added
  * and who removed, or `undefined` when the set did not change (nothing
- * written, nothing audited).
+ * written, nothing audited). A private Task's set is re-checked under the lock
+ * against "nobody but the Creator" (FR-038, issue #1995): 422
+ * `TASK_PRIVATE_ASSIGNEE`, as the caller's check answers.
  */
 export function changeTaskAssigneesCommand(
   id: string,
@@ -595,7 +612,8 @@ export function changeTaskAssigneesCommand(
     objectId: id,
     run: async ({ em, actor }) => {
       const scoped = em as EntityManager;
-      draft = (await lockedTask(scoped, id)).isDraft;
+      const task = await lockedTask(scoped, id);
+      draft = task.isDraft;
       const current = await assigneesOf(scoped, id);
       const next =
         'set' in change
@@ -606,6 +624,7 @@ export function changeTaskAssigneesCommand(
       if (added.length === 0 && removed.length === 0) return { result: undefined, skipAudit: true };
       // FR-001: at most this many, counted under the lock, whichever form changed the set.
       if (next.length > TASK_ASSIGNEES_MAX) throw taskAssigneeInvalid();
+      if (task.isPrivate) assertPrivateAssigneesHeld(task, next);
       if (removed.length > 0) await scoped.nativeDelete(TaskAssignee, { taskId: id, adminUserId: { $in: removed } });
       const now = new Date();
       // One millisecond apart, so the order they were given in is the order they are read in.

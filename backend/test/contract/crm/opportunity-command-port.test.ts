@@ -7,8 +7,10 @@ import {
   type OpportunityReadPort,
   type OpportunityTransitionGuardRegistryPort,
 } from '@endora-commerce/contracts';
+import { resolveTenantContext } from '@endora-commerce/platform/composition';
 import { AuditLogEntry, ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 import { AdminNotification, CrmOpportunity } from '../../helpers/package-entities.js';
 import {
   setupBackendServer,
@@ -26,6 +28,7 @@ import {
   restoreDefaultCrmWorkflow,
   seedCrmAdmin,
   seedCrmOrder,
+  seedCrmOrganization,
 } from '../../helpers/seed-crm.js';
 import { TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { expectPortParity, observeWrite, type ParityObservation } from '../../helpers/aggregate-port-parity.js';
@@ -48,8 +51,10 @@ import { expectPortParity, observeWrite, type ParityObservation } from '../../he
  * Then the port's own additions: `source` recorded beside the actor, a
  * malformed `source` and an extension key refused before anything is read —
  * a transition's guards included — an unclaimed key on a hookable Command
- * refused by the bus before anything is written, `expectedVersion` honoured by `update`, a
- * guard's veto answered as an outcome, and the owner switched off.
+ * refused by the bus before anything is written, `expectedVersion` honoured by `update` and
+ * `setCustomFieldValues`, a merge that changes nothing recorded nowhere, a guard's veto answered as
+ * an outcome, every write refused for another Organization's Opportunity under a confined
+ * administrator, and the owner switched off.
  */
 
 const OPPORTUNITIES = `${CRM_API}/opportunities`;
@@ -402,6 +407,92 @@ describe('opportunityCommandPort — the admin routes’ Commands (#1827)', () =
       // A method whose route has no version rule ignores the option.
       await asAdmin(() => port.assign(opportunity.id, { adminUserId: colleague.adminUserId }, { expectedVersion: stale }));
       expect((await reread(opportunity.id)).assignedAdminUserId).toBe(colleague.adminUserId);
+    });
+
+    it('honours expectedVersion on setCustomFieldValues as on update, under the lock and before the merge (#1990)', async () => {
+      const opportunity = await fresh();
+      const recorded = (await entries(opportunity.id)).length;
+      let merged = 0;
+      const merge = async (current: Record<string, unknown>) => {
+        merged += 1;
+        return { ...current, port_parity_note: 'versioned' };
+      };
+      expect(
+        await refusal(asAdmin(() => port.setCustomFieldValues(opportunity.id, merge, { expectedVersion: opportunity.version + 5 }))),
+      ).toMatchObject({ statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
+      expect(merged).toBe(0);
+      expect(await entries(opportunity.id)).toHaveLength(recorded);
+
+      const record = await asAdmin(() =>
+        port.setCustomFieldValues(opportunity.id, merge, { expectedVersion: opportunity.version }),
+      );
+      expect(record.customFieldValues).toEqual({ port_parity_note: 'versioned' });
+      expect((await reread(opportunity.id)).version).toBe(opportunity.version + 1);
+    });
+
+    it('writes nothing for a merge that changes nothing: no entry, no version bump (#1990)', async () => {
+      const opportunity = await fresh();
+      const once = async (current: Record<string, unknown>) => ({ ...current, port_parity_note: 'once' });
+      await asAdmin(() => port.setCustomFieldValues(opportunity.id, once));
+      const version = (await reread(opportunity.id)).version;
+      const repeat = await observe(opportunity.id, () =>
+        asAdmin(() => port.setCustomFieldValues(opportunity.id, once, { source: 'erp.sync' })),
+      );
+      expect(repeat.audit).toEqual([]);
+      expect((await reread(opportunity.id)).version).toBe(version);
+    });
+
+    it('refuses every write on another Organization’s Opportunity to a confined administrator, as transition does (#1990)', async () => {
+      const otherOrganization = await seedCrmOrganization(h.em(), 'Port other');
+      const theirs = await fresh({ organizationId: otherOrganization });
+      const theirOrder = await seedCrmOrder(h.em().fork(), { organizationId: otherOrganization });
+      const recorded = (await entries(theirs.id)).length;
+      /** An administrator confined to the test Organization, which does not hold `theirs`. */
+      const confined = <T>(body: () => Promise<T>): Promise<T> =>
+        runWithTenantContext(
+          resolveTenantContext(
+            { kind: 'admin', adminUserId: TEST_ADMIN_ID },
+            { allowAll: false, allowedOrganizationIds: [TEST_ORGANIZATION_ID] },
+          ),
+          body,
+        );
+
+      // Positive control: the same confined caller writes an Opportunity of its own Organization.
+      const mine = await fresh();
+      expect((await confined(() => port.update(mine.id, { title: 'Mine' }))).title).toBe('Mine');
+
+      let merged = 0;
+      for (const [name, write] of <Array<[string, () => Promise<unknown>]>>[
+        ['update', () => port.update(theirs.id, { title: 'Reached' })],
+        [
+          'setCustomFieldValues',
+          () =>
+            port.setCustomFieldValues(theirs.id, async (current) => {
+              merged += 1;
+              return { ...current, port_parity_note: 'reached' };
+            }),
+        ],
+        ['link', () => port.link(theirs.id, { documentKind: 'order', documentId: theirOrder.id })],
+        ['addComment', () => port.addComment(theirs.id, { kind: 'note', body: 'Reached.' })],
+        ['delete', () => port.delete(theirs.id)],
+      ]) {
+        expect(await refusal(confined(write)), name).toMatchObject({
+          statusCode: 404,
+          code: ERROR_CODES.CRM_OPPORTUNITY_NOT_FOUND,
+        });
+      }
+      // The transition answers the same reach as its `not_found` outcome.
+      expect(await confined(() => port.transition(theirs.id, { to: 'qualified' }))).toMatchObject({
+        applied: false,
+        reason: 'not_found',
+        from: null,
+      });
+
+      expect(merged).toBe(0);
+      const after = await reread(theirs.id);
+      expect(after).toMatchObject({ title: 'Port parity', statusCode: 'new', version: theirs.version });
+      expect(after.customFieldValues ?? {}).toEqual({});
+      expect(await entries(theirs.id)).toHaveLength(recorded);
     });
 
     it('validates its input with the route’s schema (422) and answers an unknown Opportunity as the route does', async () => {
