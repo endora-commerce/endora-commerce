@@ -12,7 +12,7 @@ import {
   type PartyContactOption,
   type PartyPayerOption,
 } from '../parties.js';
-import { contactEligibilityLabels, payerKindLabels } from '../lib/labels.js';
+import { contactEligibilityLabels, contactRoleLabels, payerKindLabels } from '../lib/labels.js';
 
 /**
  * `specs/196-quote-request-parties/` — the three controls the create screen and the *Change
@@ -176,13 +176,19 @@ export function BranchPicker(props: {
   );
 }
 
-/** A contact's option text: name, e-mail, and why it cannot be chosen, in words (never colour alone). */
+/**
+ * A contact's option text: name, e-mail, a head-office account marked as one, and why it cannot be
+ * chosen, in words (never colour alone). The mark is in the option itself because a closed select
+ * shows only the chosen option's text, not its group (owner manual test 2026-12-04, item 1).
+ */
 function contactOptionText(t: Translate, contact: PartyContactOption): string {
   const base =
     contact.name !== null && contact.name.trim() !== '' ? (joinParts(t, [contact.name, contact.email]) ?? contact.email) : contact.email;
-  return contact.eligibility === 'eligible'
-    ? base
-    : t('parties.option.withNote', { option: base, note: contactEligibilityLabels.label(t, contact.eligibility) });
+  const note = joinParts(t, [
+    contact.role === 'head_office' ? contactRoleLabels.label(t, contact.role) : null,
+    contact.eligibility === 'eligible' ? null : contactEligibilityLabels.label(t, contact.eligibility),
+  ]);
+  return note === null ? base : t('parties.option.withNote', { option: base, note });
 }
 
 export function ContactSelect(props: {

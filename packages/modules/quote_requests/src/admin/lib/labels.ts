@@ -2,6 +2,7 @@ import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
 import type {
   AdminQuoteRequestListQuery,
   QuoteRequestContactEligibility,
+  QuoteRequestContactRole,
   QuoteRequestContactStatus,
   QuoteRequestHistoryPartyChange,
   QuoteRequestPartyPayerKind,
@@ -60,6 +61,15 @@ export const contactEligibilityLabels = defineEnumLabels<QuoteRequestContactElig
   no_rollup: 'parties.contact.eligibility.no_rollup',
   inactive: 'parties.contact.eligibility.inactive',
   blocked: 'parties.contact.eligibility.blocked',
+});
+
+/**
+ * Whose account a contact is: the branch's or its head office's. The detail card's badge and the
+ * contact selects' option note (owner manual test 2026-12-04, item 1) say it in the same words.
+ */
+export const contactRoleLabels = defineEnumLabels<QuoteRequestContactRole>({
+  branch: 'parties.contact.role.branch',
+  head_office: 'parties.contact.role.head_office',
 });
 
 /** The quote contact's standing (FR-010). */

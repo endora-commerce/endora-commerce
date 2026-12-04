@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   adminQuoteRequestListQuerySchema,
   quoteRequestContactEligibilitySchema,
+  quoteRequestContactRoleSchema,
   quoteRequestContactStatusSchema,
   quoteRequestHistoryPartyChangeSchema,
   quoteRequestPartyPayerKindSchema,
@@ -9,6 +10,7 @@ import {
 } from '@endora-commerce/contracts';
 import {
   contactEligibilityLabels,
+  contactRoleLabels,
   contactStatusLabels,
   currentContactNoteLabels,
   historyPartyLabels,
@@ -59,6 +61,7 @@ describe('quote request sharing labels (specs/192-quote-request-draft-share/, FR
 describe.each([
   ['contact eligibility', contactEligibilityLabels, quoteRequestContactEligibilitySchema.options],
   ['contact status', contactStatusLabels, quoteRequestContactStatusSchema.options],
+  ['contact role', contactRoleLabels, quoteRequestContactRoleSchema.options],
   ['payer kind', payerKindLabels, quoteRequestPartyPayerKindSchema.options],
   ['history party', historyPartyLabels, quoteRequestHistoryPartyChangeSchema.shape.party.options],
   ['current contact note', currentContactNoteLabels, quoteRequestContactStatusSchema.options],

@@ -242,6 +242,19 @@ describe('RfqCreatePage — the customer branch first (196 T044)', () => {
     expect(contact.getAttribute('aria-describedby')).toBe(hint.id);
   });
 
+  // Owner manual test 2026-12-04, item 1: a closed native select shows only the chosen option's
+  // text, so a head-office account is marked in the option itself, not only by its group.
+  it('marks each head-office account as one, beside its eligibility, and leaves branch accounts unmarked', async () => {
+    renderPage();
+    await chooseBranch();
+    const contact = await screen.findByLabelText(q('parties.contact'));
+    const option = (id: string): string => (within(contact).getAllByRole('option') as HTMLOptionElement[]).find((o) => o.value === id)!.textContent ?? '';
+    expect(option(HQ_USER)).toContain(q('parties.contact.role.head_office'));
+    expect(option(HQ_NO_ROLLUP)).toContain(q('parties.contact.role.head_office'));
+    expect(option(HQ_NO_ROLLUP)).toContain(q('parties.contact.eligibility.no_rollup'));
+    expect(option(BRANCH_USER)).not.toContain(q('parties.contact.role.head_office'));
+  });
+
   it('with several payer links and no preset refuses to save until the payer is picked, said at the field (R3-R1)', async () => {
     renderPage();
     await chooseBranch();

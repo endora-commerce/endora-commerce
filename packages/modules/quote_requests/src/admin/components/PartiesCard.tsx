@@ -5,7 +5,7 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { QuoteRequestParties, RfqStatus } from '@endora-commerce/contracts';
 import { addressLine, contactName, partiesChangeScope } from '../parties.js';
 import { ChangePartiesDialog } from './ChangePartiesDialog.js';
-import { contactStatusLabels, payerKindLabels } from '../lib/labels.js';
+import { contactRoleLabels, contactStatusLabels, payerKindLabels } from '../lib/labels.js';
 
 /**
  * `specs/196-quote-request-parties/` T045 — the quote's payer, branch and contact on the detail's
@@ -144,7 +144,7 @@ export function PartiesCard(props: {
               {contactName(contact)}
               {contact.role === 'head_office' ? (
                 <Badge variant="secondary" className="ml-2">
-                  {t('parties.contact.role.head_office')}
+                  {contactRoleLabels.label(t, contact.role)}
                 </Badge>
               ) : null}
               {contact.status !== 'active' ? (

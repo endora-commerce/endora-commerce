@@ -258,6 +258,16 @@ describe('Change customer', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  // Owner manual test 2026-12-04, item 1: the head-office account is marked in its option too.
+  it('marks the head-office account in its option, so a closed select still says what was chosen', async () => {
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    const contact = await within(dialog).findByLabelText(q('parties.contact'));
+    expect(within(contact).getByRole('option', { name: /Jan HQ/ }).textContent).toContain(q('parties.contact.role.head_office'));
+    expect(within(contact).getByRole('option', { name: /Piotr Lis/ }).textContent).not.toContain(q('parties.contact.role.head_office'));
+  });
+
   it('says each refusal inside the dialog in the server words, and keeps it open', async () => {
     patchSpy.mockRejectedValueOnce(
       refusal(409, 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', QUOTE_EN['errors.RFQ_SHARE_CUSTOMER_UNAVAILABLE.no_rollup']!, 'no_rollup'),
