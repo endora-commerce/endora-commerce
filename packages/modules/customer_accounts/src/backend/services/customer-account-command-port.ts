@@ -179,6 +179,16 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
     input: CustomerAccountCreateInput,
     options: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant } = {},
   ): Promise<CustomerAccountRecord> {
+    // 189 D-296.15 — the claim left the input for `options.buyerSelfService`.
+    // An input that still carries it (a spread the type no longer catches) is
+    // refused before anything is hashed, built or written, whatever its value.
+    if ('buyerSelfService' in input) {
+      throw new HttpError(
+        500,
+        ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND,
+        "A call carried 'buyerSelfService' in the customer_account.create input; the claim is the caller grant in options.buyerSelfService.",
+      );
+    }
     const caller = callerOf(options);
     // 189 D-296.15 — the caller's claim is checked before anything is hashed
     // or built; it becomes this module's own grant on the Command.
