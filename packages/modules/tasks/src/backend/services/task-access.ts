@@ -197,6 +197,15 @@ export function isSomeoneElsesPrivate(row: Pick<TaskRow, 'is_private' | 'created
   return row.is_private && row.created_by_admin_user_id !== actingAdminUserId();
 }
 
+/**
+ * Someone else's draft: a draft is its Creator's until they publish it (FR-037),
+ * so it is readable by the bare system scope and deletable, nothing else
+ * (`specs/186-aggregate-ports/` R-23.3, #1995).
+ */
+export function isSomeoneElsesDraft(row: Pick<TaskRow, 'is_draft' | 'created_by_admin_user_id'>): boolean {
+  return row.is_draft && row.created_by_admin_user_id !== actingAdminUserId();
+}
+
 export interface TaskAccessDeps {
   emFactory: () => EntityManager;
   visibility: TaskVisibility;
@@ -251,10 +260,14 @@ export class TaskAccess {
   }
 
   /**
-   * Any write but a delete: someone else's private Task — which only a holder
-   * of `tasks:see_private` sees at all — answers 403 `TASK_PRIVATE_READ_ONLY`.
-   * A context's own say (`canChangeTasks`) is asked where 163 asked it: when a
-   * Task goes into or out of a record (`task-checks.ts`).
+   * Any write but a delete. Someone else's private Task, which only a holder
+   * of `tasks:see_private` or the system sees at all, answers 403
+   * `TASK_PRIVATE_READ_ONLY`. Someone else's draft, which only the bare system
+   * scope sees (an administrator is answered 404 by `loadVisible`), answers 403
+   * `FORBIDDEN`: a draft is changed by its Creator alone, so a worker acts for
+   * them (`specs/186-aggregate-ports/` R-23.3, #1995). A context's own say
+   * (`canChangeTasks`) is asked where 163 asked it: when a Task goes into or
+   * out of a record (`task-checks.ts`).
    */
   assertMayChange(row: TaskRow): void {
     if (isSomeoneElsesPrivate(row)) {
@@ -262,6 +275,14 @@ export class TaskAccess {
         403,
         ERROR_CODES.TASK_PRIVATE_READ_ONLY,
         'This private Task belongs to someone else: it may be read or deleted, not changed.',
+      );
+    }
+    // After the private check: someone else's private draft keeps its own refusal.
+    if (isSomeoneElsesDraft(row)) {
+      throw new HttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'A draft is changed only by the administrator who created it: run the call acting for its Creator.',
       );
     }
   }
