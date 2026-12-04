@@ -513,13 +513,27 @@ describe('contract-surface comparison — sanctioned breaks (T037, D-293.7)', ()
       },
     });
     expect(result.findings.map((finding) => `${finding.subject} ${finding.message}`)).toEqual([
-      'a `ruling` is not `D-nnn`',
+      'a `ruling` is not `D-nnn` or `D-nnn.n`',
       'b `base` is not a `v<major>.<minor>.<patch>` tag',
       'c `base` v0.2.0 is newer than the run\'s base v0.1.0',
       'd `why` is empty',
       'e `upgradeNote` is empty',
     ]);
     expect(new Set(result.findings.map((finding) => finding.kind))).toEqual(new Set(['contract-break-malformed']));
+  });
+
+  // `specs/189-command-middleware/` D-296.15 — a numbered item of a ruling is
+  // that ruling's D-number too; anything past one item is not.
+  it('takes a ruling item, `D-nnn.n`, as the D-number, and nothing deeper', { timeout: TIMEOUT }, () => {
+    const itemNote = note('widget-archive-removed', 'D-999.4 removes `WidgetPort.archive`; call `rename` instead.');
+    const item = verdict({ head: removeArchive, ledger: { 'port:widgetPort#archive': entry({ ruling: 'D-999.4' }) }, upgradeNote: itemNote });
+    expect(item.findings).toEqual([]);
+    expect(item.ruled).toEqual(['port:widgetPort#archive (D-999.4)']);
+    const deeper = verdict({ ledger: { a: entry({ ruling: 'D-999.4.1' }), b: entry({ ruling: 'D-999.' }) } });
+    expect(deeper.findings.map((finding) => `${finding.subject} ${finding.message}`)).toEqual([
+      'a `ruling` is not `D-nnn` or `D-nnn.n`',
+      'b `ruling` is not `D-nnn` or `D-nnn.n`',
+    ]);
   });
 });
 

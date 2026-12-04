@@ -9,6 +9,7 @@ import {
   patchCustomerPreferredLanguageBodySchema,
   type AggregateCommandOptions,
   type AuthSessionPort,
+  type BuyerSelfServiceCallGrant,
   type CustomerAccountAnonymizedEventV1,
   type CustomerAccountCommandPort,
   type CustomerAccountCreateInput,
@@ -111,13 +112,25 @@ export interface CustomerAccountCommandServiceDeps {
    * The buyer-self-service grants of `customer_account.create` and
    * `customer_account.register_standalone` (`specs/189-command-middleware/`
    * D-296.14), which this module's `registerModule` received from
-   * `ctx.buyerSelfServiceGrant`. A caller's `buyerSelfService` option or input
-   * is trusted at the port boundary (R-25) and becomes the grant here; asked
-   * for without it, the write refuses rather than run without the claim.
+   * `ctx.buyerSelfServiceGrant`. The Command carries one once the caller's
+   * claim has passed its check below; asked for without it, the write refuses
+   * rather than run without the claim.
    */
   readonly buyerSelfServiceGrants?: {
     readonly create: BuyerSelfServiceGrant;
     readonly registerStandalone: BuyerSelfServiceGrant;
+  };
+  /**
+   * The checks of the callers' grants for the same two actions
+   * (`specs/189-command-middleware/` D-296.15), from
+   * `ctx.buyerSelfServiceCallCheck`. A caller's `options.buyerSelfService` must
+   * pass the action's check before anything is hashed or built; without a
+   * check the claim cannot be proven and is refused
+   * `COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`.
+   */
+  readonly buyerSelfServiceCallChecks?: {
+    readonly create: (claim: unknown) => void;
+    readonly registerStandalone: (claim: unknown) => void;
   };
   /** The hasher; the platform's argon2 unless a test supplies one. */
   readonly hash?: (password: string) => Promise<string>;
@@ -157,8 +170,24 @@ function recordWith(enrolled: ReadonlySet<string>): (account: CustomerAccount) =
 export class CustomerAccountCommandService implements CustomerAccountCommandPort {
   constructor(private readonly deps: CustomerAccountCommandServiceDeps) {}
 
-  async create(input: CustomerAccountCreateInput, options: AggregateCommandOptions = {}): Promise<CustomerAccountRecord> {
+  async create(
+    input: CustomerAccountCreateInput,
+    options: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant } = {},
+  ): Promise<CustomerAccountRecord> {
+    // 189 D-296.15 — the claim left the input for `options.buyerSelfService`.
+    // An input that still carries it (a spread the type no longer catches) is
+    // refused before anything is hashed, built or written, whatever its value.
+    if ('buyerSelfService' in input) {
+      throw new HttpError(
+        500,
+        ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND,
+        "A call carried 'buyerSelfService' in the customer_account.create input; the claim is the caller grant in options.buyerSelfService.",
+      );
+    }
     const caller = callerOf(options);
+    // 189 D-296.15 — the caller's claim is checked before anything is hashed
+    // or built; it becomes this module's own grant on the Command.
+    const claim = this.#claim('create', options.buyerSelfService);
     const { organizationId, organizationRoleId, ...rest } = input;
     // A brand-new account holds no second factor: the record says so without asking `mfa`.
     const prepared = await prepareCustomerAccountCreate(rest, {
@@ -167,26 +196,27 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       // Organization on its own transaction.
       personalMembership: () => this.deps.personalOrganizations,
       ...(this.deps.hash ? { hash: this.deps.hash } : {}),
-      // 189 D-296.14 — carried when the caller's input says the create is a buyer's own.
-      ...(this.deps.buyerSelfServiceGrants ? { buyerSelfService: this.deps.buyerSelfServiceGrants.create } : {}),
+      ...(claim ? { buyerSelfService: claim } : {}),
     });
     return this.deps.commandBus.run(withCallerOptions(prepared.command({ organizationId, organizationRoleId }), caller));
   }
 
   async createStandalone(
     input: CustomerAccountStandaloneCreateInput,
-    options: AggregateCommandOptions & { readonly buyerSelfService?: true } = {},
+    options: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant } = {},
   ): Promise<CustomerAccountRecord> {
     const caller = callerOf(options);
+    // D-300.10 as amended — set by the storefront caller only, and checked here
+    // before anything is hashed or built (189 D-296.15).
+    const claim = this.#claim('registerStandalone', options.buyerSelfService);
     const { password, ...rest } = input;
     const passwordHash = await (this.deps.hash ?? hashPassword)(password);
     const account = await this.#run(
       makeRegisterStandaloneCommand(
         { personalOrganizations: this.deps.personalOrganizations },
         { ...rest, passwordHash },
-        // D-300.10 as amended — set by the storefront caller only; the claim
-        // is this module's grant (189 D-296.14).
-        options.buyerSelfService === true ? { buyerSelfService: this.#standaloneGrant() } : {},
+        // The claim is this module's grant (189 D-296.14).
+        claim ? { buyerSelfService: claim } : {},
       ),
       caller,
     );
@@ -363,13 +393,31 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
     return this.#record(account);
   }
 
-  /** The grant a buyer's own standalone registration carries (189 D-296.14); refused when none was handed over. */
-  #standaloneGrant(): BuyerSelfServiceGrant {
-    const grant = this.deps.buyerSelfServiceGrants?.registerStandalone;
+  /**
+   * The owner's grant a buyer's own write carries, for a caller's claim that
+   * passed its check (`specs/189-command-middleware/` D-296.15); `undefined`
+   * without a claim. A claim that is not the caller grant minted for the
+   * action — a bare `true` included — is refused
+   * `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` here, before anything is
+   * hashed, built or written.
+   */
+  #claim(method: 'create' | 'registerStandalone', claim: unknown): BuyerSelfServiceGrant | undefined {
+    if (claim === undefined) return undefined;
+    const action = method === 'create' ? 'customer_account.create' : 'customer_account.register_standalone';
+    const check = this.deps.buyerSelfServiceCallChecks?.[method];
+    if (check === undefined) {
+      throw new HttpError(
+        500,
+        ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND,
+        `A call claiming '${action}' as a buyer's own write reached a port that holds no check for it, so the claim cannot be proven.`,
+      );
+    }
+    check(claim);
+    const grant = this.deps.buyerSelfServiceGrants?.[method];
     if (grant === undefined) {
       throw new Error(
-        "customer_accounts: createStandalone was asked for a buyer's own registration, and this port holds no grant for " +
-          'customer_account.register_standalone. Pass the grant registerModule received from ctx.buyerSelfServiceGrant.',
+        `customer_accounts: a buyer's own ${action} was asked for, and this port holds no grant for it. ` +
+          'Pass the grants registerModule received from ctx.buyerSelfServiceGrant.',
       );
     }
     return grant;

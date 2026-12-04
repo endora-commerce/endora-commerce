@@ -407,9 +407,30 @@ return { action: 'organization.register', objectType: 'organization', objectId: 
 The Commands a bound claim runs as **children** inherit it and need no grant of their own. A child
 that sets a claim itself needs the grant of its own action. The two grant kinds are separate
 types: an erasure grant is never a buyer-self-service grant, even for the same action and module.
-A port that takes a `buyerSelfService` option from another module, such as
-`customerAccountCommandPort.createStandalone`, keeps its boolean. The owner trusts it at the port
-boundary, as it trusts any other argument, and puts its own grant on the Command it runs.
+
+**A port call that claims buyer self-service carries the caller's grant** (since 0.114.0). A port
+that takes a `buyerSelfService` option from another module, such as
+`customerAccountCommandPort.createStandalone` and `create`, does not take the claim on trust
+either. The calling module lists the owner's action in its manifest's `buyerSelfServiceCalls`, and
+the kernel mints one frozen **caller grant** per entry, sealed in the same step as the owner grants,
+before the first module registers. Composition fails with
+`BuyerSelfServiceCallGrantCompositionError` for an action no manifest lists in
+`buyerSelfServiceActions`, for the caller's own action, and when the owner is not one of the
+caller's `dependencies`, `acknowledgedDependencies` or `refuses-without` edges. The caller asks for
+its grant with `ctx.buyerSelfServiceCallGrant(action)` and passes it as the option. The owner asks
+for `ctx.buyerSelfServiceCallCheck(action)` on one of its own actions and calls the check on the
+option before it builds the Command: anything but a caller grant this composition minted for the
+action, a bare `true` included, is refused `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, and
+nothing is written or audited. Then the owner puts its own grant on the Command. The bus never
+accepts a caller grant as `Command.buyerSelfService`.
+
+```ts
+// In the calling module's manifest and registerModule:
+buyerSelfServiceCalls: ['customer_account.register_standalone'],
+const registration = ctx.buyerSelfServiceCallGrant('customer_account.register_standalone');
+// …and where it calls the owner's port:
+await accounts.createStandalone(input, { buyerSelfService: registration });
+```
 
 ## Reversibility & undo
 

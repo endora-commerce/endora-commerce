@@ -2868,6 +2868,7 @@
   "errors.COMMAND_MIDDLEWARE_REENTRY": "Ta zmiana została odrzucona, ponieważ zainstalowane rozszerzenie próbowało podczas jej sprawdzania rozpocząć inną zmianę. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.COMMAND_ERASURE_UNBOUND": "Ta zmiana została odrzucona, ponieważ miała usunąć dane osobowe bez zezwolenia platformy. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.COMMAND_BUYER_SELF_SERVICE_UNBOUND": "Ta zmiana została odrzucona, ponieważ podawała się za zmianę wprowadzoną przez samego kupującego bez zezwolenia platformy. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
+  "errors.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND": "Ta zmiana została odrzucona, ponieważ zainstalowany moduł zażądał jej w imieniu kupującego bez zezwolenia platformy. Nic nie zostało zapisane; skontaktuj się z administratorem zainstalowanych rozszerzeń.",
   "errors.ENTITY_EXTENSION_UNCLAIMED": "Żaden zainstalowany moduł nie udostępnia „{path}” dla tego typu rekordu.",
   "errors.COMMAND_OUTBOX_NOT_DEAD": "Ponowić można tylko nieudane dostarczenie. To już oczekuje, jest w toku lub zostało dostarczone.",
   "pageBuilder.emailPreview.title": "Podgląd e-maila",

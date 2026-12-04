@@ -536,18 +536,13 @@ const newAccountRecord = (account: CustomerAccount): CustomerAccountRecord => to
  * a personal Organization on its own transaction (`personalMembership`).
  */
 export function createCustomerAccountMemberCommandPort(
-  deps: Pick<CustomerAccountCreateDeps, 'personalMembership' | 'buyerSelfService'>,
+  deps: Pick<CustomerAccountCreateDeps, 'personalMembership'>,
 ): CustomerAccountMemberCommandPort {
   return {
+    // `specs/189-command-middleware/` D-296.15 — no claim: the Command is a
+    // child, which inherits a bound root's claim and needs none of its own.
     prepareCreate: (input) =>
-      prepareCustomerAccountCreate(input, {
-        toRecord: newAccountRecord,
-        personalMembership: deps.personalMembership,
-        // `specs/189-command-middleware/` D-296.14 — carried when the input says
-        // the create is a buyer's own; a child under a bound root inherits the
-        // claim and needs none.
-        ...(deps.buyerSelfService ? { buyerSelfService: deps.buyerSelfService } : {}),
-      }),
+      prepareCustomerAccountCreate(input, { toRecord: newAccountRecord, personalMembership: deps.personalMembership }),
     markEmailVerifiedCommand: (customerAccountId, { verifiedAt }) =>
       makeMarkCustomerAccountEmailVerifiedCommand(
         { customerAccountId, verifiedAt },

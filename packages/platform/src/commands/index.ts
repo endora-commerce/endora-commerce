@@ -163,3 +163,11 @@ export { type ErasureGrant, ErasureGrantCompositionError } from './erasure-grant
  * `./composition`'s: a root builds it, a module never does.
  */
 export { type BuyerSelfServiceGrant, BuyerSelfServiceGrantCompositionError } from './buyer-self-service-grant.js';
+/**
+ * Buyer-self-service call grants (`specs/189-command-middleware/` D-296.15,
+ * FR-067): the composition refusal of a `buyerSelfServiceCalls` entry or ask a
+ * module may not make, or of an owner's check of an action it does not own.
+ * The grant type is `@endora-commerce/contracts`' `BuyerSelfServiceCallGrant`,
+ * which the port signatures name; the registry is `./composition`'s.
+ */
+export { BuyerSelfServiceCallGrantCompositionError } from './buyer-self-service-call-grant.js';

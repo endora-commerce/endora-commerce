@@ -90,6 +90,7 @@ import {
   healthRoutePlugin,
   hookableActionsFrom,
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
   moduleDependencyClosureFrom,
   platformLogger,
   registerOrm,
@@ -649,6 +650,8 @@ export async function composeTestServer(
         moduleDependencies: moduleDependencyClosureFrom(manifests),
         // 193 D-300.10, #2027 — the actions whose Commands may declare buyerSelfService.
         buyerSelfServiceActions: buyerSelfServiceActionsFrom(manifests),
+        // 189 D-296.15 — as `composeApp` passes them: the caller grants are sealed from these.
+        buyerSelfServiceCalls: buyerSelfServiceCallsFrom(manifests),
         commandHookOrder: options.commandHookOrder,
       },
       // `specs/192-organization-merge/` — sealed at the end of the call, against the same manifest set.

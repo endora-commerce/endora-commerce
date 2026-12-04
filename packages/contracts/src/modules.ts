@@ -1457,6 +1457,24 @@ export const ModuleManifestSchema = z.object({
    */
   buyerSelfServiceActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
+   * The **owner** actions this module may claim as a buyer's own write through
+   * the owner's port (`specs/189-command-middleware/` D-296.15, issue #2207):
+   * `customers` lists `customer_account.register_standalone`, which it asks of
+   * `customerAccountCommandPort.createStandalone` for the storefront
+   * registration. Each entry earns this module one caller-held
+   * `BuyerSelfServiceCallGrant`, from `ctx.buyerSelfServiceCallGrant(action)`,
+   * which the owner's port checks before it puts its own grant on the
+   * Command; a port that offers the option refuses anything else.
+   *
+   * The composer seals the list before the first module registers and refuses
+   * an action no composed manifest lists in `buyerSelfServiceActions`, one this
+   * module owns itself, and one whose owner is not among this module's
+   * `dependencies`, `acknowledgedDependencies` or `refuses-without` edges.
+   * {@link defineModuleManifest} refuses one action listed twice. Absent means
+   * none.
+   */
+  buyerSelfServiceCalls: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
+  /**
    * This module's rule-check-only actions (`specs/193-admin-form-extensions/`
    * `contracts/field-rules.md` §2, issue #2030): Commands it runs that are
    * never hookable and that a field set may list as a `ruleCheckOnly` writer.
@@ -2125,6 +2143,16 @@ function assertHookableActionRules(m: ModuleManifest): void {
       );
     }
     buyer.add(action);
+  }
+  // `specs/189-command-middleware/` D-296.15 — one grant per listed call.
+  const calls = new Set<string>();
+  for (const action of m.buyerSelfServiceCalls ?? []) {
+    if (calls.has(action)) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" lists buyer self-service call "${action}" twice. List each action once.`,
+      );
+    }
+    calls.add(action);
   }
   const ruleCheck = new Set<string>();
   for (const action of m.ruleCheckActions ?? []) {

@@ -461,7 +461,7 @@ extends too: one minted object per action, bound by identity.
 an invitation acceptance through `CustomerAccountMemberWritePort.create`'s input. Such a caller is
 trusted at the port boundary, like any other port argument: the owner's factory puts the owner's own
 grant on the Command, and the port refuses the call when it holds none. Caller-side proof is a
-separate issue.
+separate issue — #2207, ruled in D-296.15 and recorded in R-26, which supersedes this paragraph.
 **Rationale.** Judging at the call is possible here, where it was not for erasures, because the
 declarations are static manifest data, known before registration; a wrong ask then fails at the line
 that made it. Two types keep an erasure grant from ever exempting a write from field rules, and the
@@ -471,3 +471,46 @@ exempt a write or an erasure from the wrong control. *Widening the type to `true
 release.* The owner ruled a clean break: a bare `true` is the self-assertion being removed.
 *Grants on children.* As in R-23. *Making the calling module prove the claim.* It needs a second
 grant for the caller and a port change in `@endora-commerce/contracts`, and is filed separately.
+
+## R-26 A buyer-self-service port call carries the caller's grant
+
+*Added for the owner ruling D-296.15 (issue #2207, FR-067).*
+
+**Decision.** `BuyerSelfServiceCallGrantRegistry` (`commands/buyer-self-service-call-grant.ts`)
+extends the kernel-grant base, which now installs grants under a key and binds a claim against
+every grant minted for its action, so one action may have a grant per calling module; the owner and
+erasure registries key by action and behave as before. `composeModules` builds one per composition
+(no bus reads it, so a root need not) and seals it right after the owner grants, from
+`commandHooks.buyerSelfServiceCalls` — `buyerSelfServiceCallsFrom(manifests)`, each call with the
+caller's `dependencies`, `acknowledgedDependencies` modules and `refuses-without` edges — judged
+against `commandHooks.buyerSelfServiceActions`. `ctx.buyerSelfServiceCallGrant(action)` answers the
+caller's grant with the module id the context stamps; `ctx.buyerSelfServiceCallCheck(action)`
+answers the owner's check, which binds by identity and throws `COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`
+otherwise. `customer_accounts` asks for the checks of `customer_account.create` and
+`customer_account.register_standalone`, calls them in `CustomerAccountCommandService` before it
+hashes the password or builds the Command, and only then puts its own grant on the Command; a port
+built without a check refuses any claim, since it cannot prove one. `prepareCreate` takes no claim
+at all: its Command is a child and inherits its parent's.
+**Rationale.** The bus cannot tell which module called a port, and a port argument is the caller's
+word. A grant held by closure and minted from the caller's own declaration makes "this module may
+claim that action" a fact the composer checks once, from data, and the port checks per call by
+identity, without a request context or a new runtime condition. Typing the option in contracts keeps
+the port signature a contract a third party compiles against.
+**Owner opt-in.** An owner opts in by asking for the check; there is no owner-side allowlist. The
+caller's manifest entry plus a declared edge to the owner is the whole authorisation:
+`acknowledgedDependencies` counts as an edge because `organizations` reaches `customer_accounts`
+only through one (the mutual pair the tenancy root cannot declare in `dependencies`).
+**Third-party modules.** A module of third-party origin needs no extra deployment grant in
+`divergence.ts`: the manifest entry and the edge are enough, as they are for a first-party caller.
+The ruling weighed a deployment-level grant and kept the decision with the module's declaration and
+the composer's checks.
+**Rejected.** *Option B, a request-scoped buyer context the port reads instead of a boolean.*
+Rejected both as the proof and as an additional runtime condition: a context anyone in the request
+can enter proves nothing about the calling module, and a second condition beside the grant adds a
+failure mode without adding proof. *Option C, an owner-side allowlist of callers.* Used only at
+composition, in the form above: the composer judges a call against the owner's declaration and the
+caller's edges; nothing is listed or looked up per call. *Option D, trusting the port boundary
+(R-25).* Rejected: it is the hole this ruling closes. *Widening the type to `true | grant` for a
+release.* The owner sanctioned the break as D-296.15 on 2026-12-04 (a sanctioned break under
+contract-surface.md D-293.7), with D-296.14's reasoning: the hole stays open
+while `true` is accepted, and no known consumer outside the tree passes it.

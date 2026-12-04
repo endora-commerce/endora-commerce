@@ -409,6 +409,16 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'grant the composition minted for its own action — a bare true, a copy, another module\'s grant: the ' +
       'Command is refused before admission and writes nothing. A 500. The raiser is the Command Bus.',
   },
+  // `specs/189-command-middleware/` D-296.15 — an owner port's answer to a
+  // buyer-self-service option it cannot bind to a caller grant.
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.15 (FR-067) for an owner port asked for a buyer\'s own write with a ' +
+      'buyerSelfService option that is not the caller grant the composition minted for the port\'s action — a ' +
+      'bare true, a copy, the owner\'s own grant, another action\'s: refused before the Command is built, ' +
+      'writing nothing. A 500. The raiser is the platform\'s call check, asked by the owner port.',
+  },
   // `specs/187-side-table-extensions/` B1 — a host read port's answer to an
   // `include` no composed loader claims.
   ENTITY_EXTENSION_UNCLAIMED: {
@@ -3880,6 +3890,12 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A buyer-self-service claim the Command Bus could not bind to its grant. The noun is the bus\'s ' +
       'buyer-self-service binding, which judges every module\'s claiming Commands, so no one module owns it.',
+  },
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'A buyer-self-service port call the platform\'s call check could not bind to a caller grant. The noun is ' +
+      'the kernel\'s call-grant binding, which every owner port offering the option asks, so no one module owns it.',
   },
   // `specs/187-side-table-extensions/` B1 — the include is answered by the
   // platform for every extensible host, so no one module owns it.
