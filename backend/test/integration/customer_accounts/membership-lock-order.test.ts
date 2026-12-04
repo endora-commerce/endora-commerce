@@ -27,7 +27,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * competitor held Y and waited for X, and PostgreSQL aborted one (`40P01`).
  *
  * Each scenario is driven deterministically: a test transaction holds an
- * Organization's row `for update` (the gate), and the test waits — by
+ * Organization's row — in scenario 5, an account's — `for update` (the gate),
+ * and the test waits — by
  * observing `pg_stat_activity`, never by a sleep — until the Commands it
  * started are waiting on a lock or done, then releases the gate and asserts the
  * exact outcome of each.
@@ -107,14 +108,17 @@ describe('the membership Commands’ lock order (issue #2211)', () => {
     return { companyId: id, lower, higher };
   }
 
-  /** The gate: an open transaction holding the Organization's row `for update` until `release()`. */
-  async function gate(organizationId: string): Promise<{ release: () => Promise<void> }> {
+  /**
+   * The gate: an open transaction holding a row `for update` until `release()` —
+   * an Organization's, or (issue #2234) an account's.
+   */
+  async function gate(id: string, table: 'organizations' | 'customer_accounts' = 'organizations'): Promise<{ release: () => Promise<void> }> {
     let taken!: () => void;
     const lockTaken = new Promise<void>((resolve) => (taken = resolve));
     let free!: () => void;
     const freed = new Promise<void>((resolve) => (free = resolve));
     const holder = committed().transactional(async (tem) => {
-      await sql(tem, `select 1 from "organizations" where "id" = ? for update`, [organizationId]);
+      await sql(tem, `select 1 from "${table}" where "id" = ? for update`, [id]);
       taken();
       await freed;
     });
@@ -358,23 +362,28 @@ describe('the membership Commands’ lock order (issue #2211)', () => {
   });
 
   /**
-   * 5. Phase 3 — a block whose administrator was demoted while it waited on the
-   *    Organization is refused `409 VERSION_CONFLICT`; the demotion takes no
-   *    Organization lock, so it passes the gate.
+   * 5. Phase 3 — a block whose administrator was demoted while it waited is
+   *    refused `409 VERSION_CONFLICT`. Since issue #2234 the demotion holds the
+   *    Organization `for share`, as the block does, so the two meet at the
+   *    administrator's account row: the gate holds it, the demotion queues on
+   *    it first and the block behind it.
    */
   it('refuses a block 409 VERSION_CONFLICT when a concurrent demotion of its account committed first', async () => {
     const { companyId, lower: y } = await companyWithTwoAdministrators();
     const memberRoleId = await roleId(companyId, 'member');
-    const held = await gate(companyId);
+    const held = await gate(y, 'customer_accounts');
+    let demoting: Tracked | undefined;
     let blocking: Tracked | undefined;
     try {
+      demoting = tracked(asWorker(() => bus.run(roles.changeRole({ organizationId: companyId, customerAccountId: y, roleId: memberRoleId }))));
+      await untilWaitingOrDone(1, 'the demotion waits on the gated administrator', demoting);
       blocking = tracked(asWorker(() => accounts.block(y, {})));
-      await untilWaitingOrDone(1, 'the block waits on the gated Organization', blocking);
-      await asWorker(() => bus.run(roles.changeRole({ organizationId: companyId, customerAccountId: y, roleId: memberRoleId })));
+      await untilWaitingOrDone(2, 'the block waits behind it', demoting, blocking);
     } finally {
       await held.release();
     }
 
+    expect(await outcome(demoting.promise)).toEqual({ ok: true });
     expect(await outcome(blocking.promise)).toMatchObject({ ok: false, statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
     const [row] = await sql<{ blocked_at: Date | null }>(committed(), `select "blocked_at" from "customer_accounts" where "id" = ?`, [y]);
     expect(row!.blocked_at).toBeNull();
