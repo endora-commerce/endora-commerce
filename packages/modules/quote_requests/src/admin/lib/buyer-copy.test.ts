@@ -20,7 +20,7 @@ const ROLE_KEYS = [
   'parties.dialog.payerStays',
   'parties.dialog.payerLeavesBranch',
   'parties.dialog.currentPayerGone',
-  'parties.dialog.currentContact.notOffered',
+  'parties.dialog.currentContactNeutral.active',
   'parties.dialog.branchHint',
   'errors.RFQ_PARTY_CHANGE_NOT_ALLOWED',
   'errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.status',

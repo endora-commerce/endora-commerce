@@ -13,7 +13,6 @@ import {
   contactRoleLabels,
   contactStatusLabels,
   currentContactNeutralLabels,
-  currentContactNoteLabels,
   historyPartyLabels,
   payerKindLabels,
   rfqSharingLabels,
@@ -65,7 +64,6 @@ describe.each([
   ['contact role', contactRoleLabels, quoteRequestContactRoleSchema.options],
   ['payer kind', payerKindLabels, quoteRequestPartyPayerKindSchema.options],
   ['history party', historyPartyLabels, quoteRequestHistoryPartyChangeSchema.shape.party.options],
-  ['current contact note', currentContactNoteLabels, quoteRequestContactStatusSchema.options],
   ['current contact neutral note', currentContactNeutralLabels, quoteRequestContactStatusSchema.options],
 ] as const)('quote request %s labels (196)', (_name, labels, options) => {
   it('declares every value of the contract union', () => {

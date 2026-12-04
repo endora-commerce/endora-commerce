@@ -627,7 +627,6 @@ describe('Change quote parties', () => {
     expect(within(dialog).getByText(note)).toBeTruthy();
     expect(contact.getAttribute('aria-describedby')).toBe(within(dialog).getByText(note).id);
     expect(contact.getAttribute('aria-invalid')).toBeNull();
-    expect(within(dialog).queryByText(q('parties.dialog.currentContact.left', { name: 'Old Contact' }))).toBeNull();
     expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.selectOptions(contact, BRANCH_USER);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
@@ -668,17 +667,22 @@ describe('Change quote parties', () => {
     const neutral = 'Current contact: Jan HQ. Their account is not offered for this buyer.';
     expect(neutral).toBe(q('parties.dialog.currentContactNeutral.active', { name: 'Jan HQ' }));
     expect(within(dialog).getByText(neutral)).toBeTruthy();
-    expect(within(dialog).queryByText(q('parties.dialog.currentContact.notOffered', { name: 'Jan HQ' }))).toBeNull();
+    expect(within(dialog).queryByText(q('parties.contact.required'))).toBeNull();
     expect(contact.getAttribute('aria-invalid')).toBeNull();
     const save = within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    // Touched and left blank: now the sentence says what is wrong, linked and marked invalid.
+    // Touched and left blank (QA re-walk nit): nothing was chosen, so the error says a contact is
+    // required; the neutral note stays and keeps saying why the current one cannot stay.
     contact.focus();
     await userEvent.tab();
-    const error = within(dialog).getByText(q('parties.dialog.currentContact.notOffered', { name: 'Jan HQ' }));
-    expect(contact.getAttribute('aria-invalid')).toBe('true');
-    expect(contact.getAttribute('aria-describedby')).toBe(error.id);
+    const error = within(dialog).getByText('Choose the contact who receives the quote.');
+    expect(error.textContent).toBe(q('parties.contact.required'));
     expect(error.className).toContain('text-destructive');
+    expect(contact.getAttribute('aria-invalid')).toBe('true');
+    const note = within(dialog).getByText(neutral);
+    expect(note.className).not.toContain('text-destructive');
+    expect(contact.getAttribute('aria-describedby')).toBe(`${note.id} ${error.id}`);
+    expect(within(dialog).queryByText(/is not offered for this buyer\. Choose another contact/)).toBeNull();
     await userEvent.selectOptions(contact, BRANCH_USER);
     expect(contact.value).toBe(BRANCH_USER);
     await userEvent.click(save);

@@ -37,24 +37,11 @@ export const rfqSharingLabels = defineEnumLabels<NonNullable<AdminQuoteRequestLi
 });
 
 /**
- * `specs/196-quote-request-parties/` — the *Change quote parties* dialog's note when the quote's stored
- * contact is not among the accounts it offers, by the contact's standing (FR-010): one who left
- * the tree, an inactive or blocked account, or an active one the scope does not offer (P7 = A).
- * Each sentence takes `{name}`: read with `label((key) => t(key, { name }), status)` on the
- * `quote_requests` bundle.
- */
-export const currentContactNoteLabels = defineEnumLabels<QuoteRequestContactStatus>({
-  left: 'parties.dialog.currentContact.left',
-  inactive: 'parties.dialog.currentContact.inactive',
-  blocked: 'parties.dialog.currentContact.blocked',
-  active: 'parties.dialog.currentContact.notOffered',
-});
-
-/**
- * The same dialog's note on open, before the operator has touched the contact select (owner manual
- * test 2026-12-04, item 4): it names the current contact and its standing in sentences of their own,
- * neutral; {@link currentContactNoteLabels} says what to do once the select is left blank. Each
- * takes `{name}`.
+ * `specs/196-quote-request-parties/` — the *Change quote parties* dialog's note when the quote's
+ * stored contact is not among the accounts it offers (FR-010, P7 = A): it names the current contact
+ * and, in a sentence of its own, why it cannot stay (owner manual test 2026-12-04, item 4). Neutral,
+ * and kept when the select is left blank; the error then only says a contact is required. Each
+ * takes `{name}`: read with `label((key) => t(key, { name }), status)` on the `quote_requests` bundle.
  */
 export const currentContactNeutralLabels = defineEnumLabels<QuoteRequestContactStatus>({
   left: 'parties.dialog.currentContactNeutral.left',

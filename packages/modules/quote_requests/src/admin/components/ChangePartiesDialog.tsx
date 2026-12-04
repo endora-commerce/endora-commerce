@@ -13,7 +13,7 @@ import {
   partiesRefusalShownVerbatim,
   type PartiesChangeScope,
 } from '../parties.js';
-import { currentContactNeutralLabels, currentContactNoteLabels } from '../lib/labels.js';
+import { currentContactNeutralLabels } from '../lib/labels.js';
 import { usePartyCandidates } from '../party-candidates.js';
 import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from './PartyFields.js';
 
@@ -170,11 +170,16 @@ export function ChangePartiesDialog(props: {
   // standing; why it cannot stay is said, as an error, once the operator left the select blank —
   // the aria-invalid-after-touch rule of the create screen.
   const contactInvalid = contactTouched && contactMissing;
-  const currentContactNote = (contactInvalid ? currentContactNoteLabels : currentContactNeutralLabels).label(
+  const currentContactNote = currentContactNeutralLabels.label(
     (key) => t(key, { name: contactName(stored.contact) }),
     stored.contact.status,
   );
-  const contactNoteId = currentUnlisted ? `${formId}-current` : contactInvalid ? `${formId}-contact-required` : undefined;
+  // The note says why the current contact cannot stay; the error, once touched and blank, only that
+  // a contact is required — nothing was chosen to be wrong (QA re-walk nit).
+  const contactNoteId =
+    [currentUnlisted ? `${formId}-current` : null, contactInvalid ? `${formId}-contact-required` : null]
+      .filter((id): id is string => id !== null)
+      .join(' ') || undefined;
   const storedPayerUnlisted =
     ready !== null && stored.payer != null && !ready.candidates.some((c) => c.organizationId === stored.payer?.organizationId);
   const selectedPayer = ready?.candidates.find((c) => c.organizationId === shownPayerId) ?? null;
@@ -259,7 +264,7 @@ export function ChangePartiesDialog(props: {
           <div className="space-y-1">
             <Label htmlFor={`${formId}-contact`}>{t('parties.contact')}</Label>
             {currentUnlisted ? (
-              <p id={`${formId}-current`} className={contactInvalid ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+              <p id={`${formId}-current`} className="text-xs text-muted-foreground">
                 {currentContactNote}
               </p>
             ) : null}
@@ -276,7 +281,7 @@ export function ChangePartiesDialog(props: {
               currentContactId={scope.contact === 'branchOnly' || branchChanged ? undefined : stored.contact.customerAccountId}
               disabled={busy}
             />
-            {contactInvalid && !currentUnlisted ? (
+            {contactInvalid ? (
               <p id={`${formId}-contact-required`} className="text-xs text-destructive">
                 {t('parties.contact.required')}
               </p>
