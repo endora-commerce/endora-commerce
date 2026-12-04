@@ -449,4 +449,45 @@ describe('the membership Commands’ lock order (issue #2211)', () => {
       off();
     }
   });
+
+  /**
+   * 7. Phase 3 — a detach is excluded from the same-target no-op (issue #2234
+   *    review): its target, the account's own personal Organization, does not
+   *    exist until Phase 4 provisions it, so Phase 3 has no target to compare.
+   *    Two concurrent detaches of one account: the second, queued behind the
+   *    first on the gated account row, reloads an account that has changed
+   *    Organization and is refused `409 VERSION_CONFLICT`; exactly one personal
+   *    Organization is provisioned.
+   */
+  it('two concurrent detaches of one account: one detaches it, the other is refused 409 VERSION_CONFLICT', async () => {
+    const companyId = await company();
+    await account(companyId, 'administrator');
+    const x = await account(companyId, 'member');
+    const held = await gate(x, 'customer_accounts');
+    let first: Tracked | undefined;
+    let second: Tracked | undefined;
+    try {
+      first = tracked(asWorker(() => membership.detachToPersonal({ customerAccountId: x, source: 'integration' })));
+      await untilWaitingOrDone(1, 'the first detach waits on the gated account', first);
+      second = tracked(asWorker(() => membership.detachToPersonal({ customerAccountId: x, source: 'integration' })));
+      await untilWaitingOrDone(2, 'the second detach waits behind it', first, second);
+    } finally {
+      await held.release();
+    }
+
+    expect(await Promise.all([outcome(first.promise), outcome(second.promise)])).toEqual([
+      { ok: true },
+      { ok: false, statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT, details: undefined },
+    ]);
+    const personal = await sql<{ id: string }>(committed(), `select "id" from "organizations" where "personal_account_id" = ?`, [x]);
+    expect(personal).toHaveLength(1);
+    const [row] = await sql<{ organization_id: string }>(committed(), `select "organization_id" from "customer_accounts" where "id" = ?`, [x]);
+    expect(row!.organization_id).toBe(personal[0]!.id);
+    const [entries] = await sql<{ n: number }>(
+      committed(),
+      `select count(*)::int as n from "audit_log_entries" where "action" = 'customer_account.organization.change' and "object_id" = ?`,
+      [x],
+    );
+    expect(entries!.n).toBe(1);
+  });
 });

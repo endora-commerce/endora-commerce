@@ -273,7 +273,10 @@ function versionConflict(): HttpError {
  *    the reloaded, locked rows. A Command whose own target the reloaded row
  *    already holds — the same Organization and the role it was about to write —
  *    is already satisfied and answers as its no-op, recording and emitting
- *    nothing.
+ *    nothing. A detach is excluded: its target, the account's own personal
+ *    Organization, does not exist until Phase 4 provisions it, so a concurrent
+ *    second detach answers `409 VERSION_CONFLICT`
+ *    (`membership-lock-order.test.ts`, scenario 7).
  *  - **Phase 4, writes.** Only implicit locks follow, and only at `for key share`:
  *    the foreign keys' check of the target Organization row (when the
  *    Organization changes) and of the target role row (the composite key,
