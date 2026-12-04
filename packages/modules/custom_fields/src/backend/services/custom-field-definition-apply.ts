@@ -58,7 +58,7 @@ export class CustomFieldDefinitionError extends Error {
       | 'customer_input_audience'
       | 'customer_input_value_type'
       | 'admin_access_required'
-      // `specs/193-admin-form-extensions/` D-300.56 — a new customer definition keyed `extensions`.
+      // `specs/193-admin-form-extensions/` D-300.56, T137 (a) — a new customer or order definition keyed `extensions`.
       | 'key_reserved',
     message: string,
     /**
