@@ -85,6 +85,7 @@ import type {
 
 import { formOverrideDeclarationsIn, presentationOnly } from './admin-forms.js';
 import { commandMiddlewareDeclarationsIn, isManifestFile } from './command-middleware-declarations.js';
+import { readManifestDependencies, readManifestPortEdges } from './overlay-boundary.js';
 import { policyContributionDeclarationsIn } from './policy-declarations.js';
 
 // ---------------------------------------------------------------------------
@@ -275,6 +276,13 @@ export interface OverlaySource {
   /** Repo-relative path, POSIX separators — for a message a reader can act on. */
   readonly file: string;
   readonly text: string;
+}
+
+/** Whether `source` is its overlay module's own manifest — at the module's root, not nested. */
+function overlayManifestOf(source: OverlaySource): boolean {
+  if (!isManifestFile(source.file)) return false;
+  const segments = source.file.split('/');
+  return segments[segments.length - 2] === source.moduleId;
 }
 
 /** One seam call the walk found, resolved or not. */
@@ -1217,7 +1225,9 @@ export type DivergenceFindingKind =
   /** A policy contribution or grant naming a point no manifest in the tree declares (188 FR-004, FR-016). */
   | 'unowned-policy-point'
   /** A policy grant naming a module the tree composes as core or as an overlay module (188 FR-024). */
-  | 'policy-grant-not-a-package';
+  | 'policy-grant-not-a-package'
+  /** A `lazyPort` name a sibling overlay provides, with no declared edge to it (issue #1952). */
+  | 'undeclared-port-dependency';
 
 export interface DivergenceFinding {
   readonly kind: DivergenceFindingKind;
@@ -1326,6 +1336,14 @@ export const DIVERGENCE_REMEDIES: Readonly<Record<DivergenceFindingKind, string>
     'of this deployment’s overlay modules. Neither needs a grant — only an installed third-party\n' +
     'package does (D-295 item 5) — and the boot refuses the entry (`InvalidPolicyParticipantGrantError`,\n' +
     'not-a-package). Remove it.',
+  'undeclared-port-dependency':
+    'An overlay module resolves, with `lazyPort`, a port a sibling overlay module of this\n' +
+    'deployment provides, and its manifest does not declare that sibling — neither in\n' +
+    '`dependencies` (directly or through another overlay module) nor as an\n' +
+    '`acknowledgedDependencies` or `nonBindingDependencies` edge on that port. Without the edge the\n' +
+    'lifecycle never learns about it, so an operator can switch the provider off underneath the\n' +
+    'consumer and every call answers 503. Add the sibling to `dependencies` in the consumer’s\n' +
+    '`manifest.ts`, written as literals (`specs/190-overlay-full-modules/contracts/overlay-ports.md` §5).',
 };
 
 /**
@@ -1612,6 +1630,42 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
   const sites = deriveSeamSites(input.sources);
   const entries: DivergenceEntry[] = [];
 
+  // Issue #1952 — whether an overlay module's manifest says whose a sibling's
+  // port is: `check:port-dependencies`' rule (the owner is in the transitive
+  // `dependencies` closure, or the edge on that name is acknowledged or
+  // non-binding), read as literals off the overlay manifests among the sources.
+  // An instance must not execute a client's manifest to lint it; a list not
+  // written as literals declares nothing (`overlay-boundary.ts`, same reading).
+  const overlayManifests = new Map<string, OverlaySource>();
+  for (const source of input.sources) {
+    if (overlayManifestOf(source)) overlayManifests.set(source.moduleId, source);
+  }
+  const declaredDependencies = (moduleId: string): readonly string[] => {
+    const manifest = overlayManifests.get(moduleId);
+    return manifest === undefined ? [] : (readManifestDependencies(manifest.text, manifest.file) ?? []);
+  };
+  const declaresPortEdge = (consumer: string, owner: string, port: string): boolean => {
+    const manifest = overlayManifests.get(consumer);
+    if (
+      manifest !== undefined &&
+      readManifestPortEdges(manifest.text, manifest.file).some(
+        (edge) => edge.moduleId === owner && edge.name === port,
+      )
+    ) {
+      return true;
+    }
+    const seen = new Set<string>();
+    const stack = [...declaredDependencies(consumer)];
+    while (stack.length > 0) {
+      const next = stack.pop()!;
+      if (next === owner) return true;
+      if (seen.has(next) || !overlaySet.has(next)) continue;
+      seen.add(next);
+      stack.push(...declaredDependencies(next));
+    }
+    return false;
+  };
+
   for (const site of sites) {
     const kind = SEAM_TO_KIND(classification, site.seam);
     // A site whose seam is classified `own-surface` or `not-a-seam` produces no
@@ -1674,12 +1728,27 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
       // own surface: it diverges from nothing in core, so it asks for no reason.
       // What polices it is the overlay boundary analysis and the manifest
       // dependency; `notRecorded` says so. The provider's `port-provided` stays.
+      //
+      // Issue #1952: it still needs the edge. The boundary analysis sees an import
+      // of the sibling's `ports.ts`, and nothing else; a consumer holding a local
+      // copy of the interface imports nothing, and the `lazyPort` name is then the
+      // only trace of the coupling. Without a declared edge the lifecycle never
+      // learns of it, so it is refused here, where both readers run.
       if (
         kind === 'port-consumed' &&
         owner !== null &&
         owner !== site.moduleId &&
         overlaySet.has(owner)
       ) {
+        if (!declaresPortEdge(site.moduleId, owner, site.subject)) {
+          note(
+            'undeclared-port-dependency',
+            `${site.file}:${site.line}`,
+            `overlay module '${site.moduleId}' resolves the port '${site.subject}' with \`lazyPort\`, ` +
+              `which its sibling overlay module '${owner}' provides, and its manifest does not ` +
+              `declare '${owner}' — add it to \`dependencies\` in '${site.moduleId}'s manifest.ts`,
+          );
+        }
         continue;
       }
     } else if (kind === 'interceptor') {

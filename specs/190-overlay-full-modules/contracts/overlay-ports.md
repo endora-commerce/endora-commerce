@@ -59,6 +59,17 @@ A port an overlay provides is `port-provided` and one it consumes from **core** 
 (unchanged). A port consumed from a **sibling overlay** is the deployment's own surface and is listed
 under `notRecorded` — it diverges from nothing in core.
 
+It still needs its edge (issue #1952). A `lazyPort(ctx, '<name>')` whose provider is a sibling overlay
+module is refused — the finding `undeclared-port-dependency`, naming the consumer, the provider and the
+port, at the call's file and line — unless the consumer's manifest declares the provider: in
+`dependencies` (transitively, over the deployment's overlay manifests), or as an
+`acknowledgedDependencies` / `nonBindingDependencies` edge on that name. That is
+`check:port-dependencies`' rule, so the two readers cannot disagree; but the derivation runs it, not the
+check, so the instance toolchain takes on none of the check's repository assumptions. The manifests are
+read as literals, as the §3 analysis reads `dependencies`; a list not written as literals declares nothing. The refusal does not
+depend on what the consumer imports: a local copy of the interface, which §2 never sees, is refused the
+same. `endora generate` and `check:divergence` both fail on it, after writing their artefacts.
+
 ## §6 Tests
 
 Fixture deployment with two overlay modules: sanctioned import passes; each failed clause of §2 is
