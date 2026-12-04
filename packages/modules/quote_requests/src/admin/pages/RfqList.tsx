@@ -852,7 +852,7 @@ export function RfqList(): ReactNode {
                   maxLength={3}
                   autoComplete="off"
                   spellCheck={false}
-                  className="w-24 font-mono uppercase"
+                  className="font-mono uppercase"
                   aria-invalid={currencyInvalid || undefined}
                   aria-describedby={`${filterId}-currency-hint`}
                 />

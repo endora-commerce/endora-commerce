@@ -248,4 +248,14 @@ describe('RfqList — payer, contact and currency (196 T046)', () => {
       expect(screen.getByRole('combobox', { name })).toHaveAttribute('placeholder', OWN['list.filter.searchPlaceholder']!);
     }
   });
+
+  // Owner manual test 2026-12-04, item 9: the currency box was a fixed narrow `w-24` beside
+  // full-width neighbours; it now takes the panel column's width like them.
+  it('gives the currency filter the width of its neighbours', async () => {
+    const user = await renderList();
+    await user.click(screen.getByRole('button', { name: /^More filters/ }));
+    const box = screen.getByLabelText(OWN['list.filter.currency']!);
+    expect(box.className).toContain('w-full');
+    expect(box.className).not.toMatch(/\bw-(\d+|auto)\b/);
+  });
 });
