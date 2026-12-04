@@ -749,6 +749,12 @@ zasady:
   posiadacza `tasks:see_private`: zmiana zadania prywatnego należy wyłącznie do
   twórcy, a usunąć je może każdy, kto je widzi — system zaś widzi każde
   zadanie.
+- Wersja robocza innego administratora jest tylko do odczytu dla samego
+  zakresu systemowego: każdy zapis poza `delete` to `403` `FORBIDDEN`, tak jak
+  `publish`. Wersja robocza należy do twórcy, dopóki jej nie opublikuje, więc
+  proces w tle, który musi ją zmienić, działa w
+  `withSystemScopeActingFor` z identyfikatorem twórcy. Usunięcie wersji
+  roboczej pozostaje możliwe, tak jak w przypadku zadania prywatnego.
 
 **To, co następuje po zapisie, następuje też po wywołaniu portu**: osoby nowo
 przypisane albo wspomniane przez `create`, `update` i `publish` dostają

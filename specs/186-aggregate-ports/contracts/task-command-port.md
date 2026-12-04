@@ -59,9 +59,10 @@ reminder delivery, the digest, saved views, and the workflow, priority, tag and 
    With no administrator, `create`, `createMany`, `relate`, `link` and `addReminder` throw a plain
    `Error` (a 500), `publish` answers 404 (a draft is its Creator's), and `addComment` answers 403.
    R-23.2.
-4. **A private Task is read-only to the system.** `assertMayChange` treats everybody but the Creator
-   as "someone else", the bare system scope included, so every write but a delete answers
-   `403 TASK_PRIVATE_READ_ONLY`. R-23.3.
+4. **A private Task, and another administrator's draft, are read-only to the system.**
+   `assertMayChange` treats everybody but the Creator as "someone else", the bare system scope
+   included, so every write but a delete answers `403 TASK_PRIVATE_READ_ONLY` for a private Task
+   and `403 FORBIDDEN` for a draft (#1995 item 3). R-23.3.
 5. **The status move carries `from`.** The route's body is `{ from, to }`, and `from` is the
    optimistic check (a moved Task is `409 TASK_TRANSITION_CONFLICT`). There is no `version` column.
    R-23.4.

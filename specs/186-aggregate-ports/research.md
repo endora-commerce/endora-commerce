@@ -1504,7 +1504,7 @@ not a published refusal. Its one caller, `projects`' Stage Tasks, always runs wi
 (`projects/src` opens no system scope), so nothing that worked stops working.
 `withSystemScopeActingFor` brings that administrator's reach with it, so XI is not widened.
 
-### R-23.3 A private Task is read-only to the bare system scope
+### R-23.3 A private Task, and another administrator's draft, are read-only to the bare system scope
 
 **Proposed.** `assertMayChange` is unchanged: under `withSystemScope` every write but a delete of
 another administrator's private Task answers `403 TASK_PRIVATE_READ_ONLY`, as it does for every
@@ -1523,6 +1523,27 @@ alone, and deletion is open to anyone who may see the Task. The bare system scop
 included. A delete runs `tasks.task.delete` through the bus and records the `system` actor and the
 caller's `source` (XIII). `deleteInContext` never reaches a private Task, which has no context.
 Owed: one sentence in the port's JSDoc naming the asymmetry.
+
+**Amendment (2026-12-03, issue #1995 item 3): a draft is read-only to the bare system scope too.**
+The ruling above named private Tasks only, so under `withSystemScope` a draft could be updated,
+re-assigned, re-parented, tagged, moved and given custom-field values. Only `publish` (R-23.2) and
+`setPrivate` (the Creator's alone) were refused. R-23.2's own reason covers those writes: a draft is
+its Creator's until they publish it (FR-037), and publication announces its content, its assignees
+included, as theirs. `TaskAccess.assertMayChange` therefore also refuses a draft whose Creator is
+not the administrator behind the call, with `403 FORBIDDEN`. That is the code `publish` and
+`setPrivate` answer for the same condition, and its remedy is the same: run the call under
+`withSystemScopeActingFor(creatorId, reason)`. The private check runs first, so another
+administrator's private draft still answers `403 TASK_PRIVATE_READ_ONLY`. Deletion stays open, as
+for a private Task: a draft emits no event, `deleted` included, and announces nothing. The
+module's own maintenance Commands, `deleteInContext` and the status and priority reassignments do
+not pass through `assertMayChange` and are unchanged. For an administrator the new check cannot be
+reached, because somebody else's draft is already `404 TASK_NOT_FOUND`, so the admin routes are
+unchanged. *Rejected*: keeping the writes open and documenting them (the system could fill a draft
+that its Creator's `publish` then announces); content edits open with assignee changes refused (an
+arbitrary line, since a status, due date or parent is announced as an assignee is); a new
+`TASK_DRAFT_READ_ONLY` (a code no screen can raise, rejected at T078 as `TASK_DRAFT_ONLY_CREATOR`
+was); 404 (the system reads drafts). This narrows a method released in `0.113.0`. Types and codes
+are unchanged, so it ships as a stated behaviour change (`minor`, upgrade note), following #2146.
 
 ### R-23.4 `setStatus` takes `{ to, from? }`; `to` is not validated on the port
 

@@ -691,6 +691,11 @@ and sees only what they may see. Two rules follow from what a task records:
   `TASK_PRIVATE_READ_ONLY`. Deleting one stays open, as it is to a holder of
   `tasks:see_private`: changing a private task is its creator's alone, while
   deleting it is open to whoever may see it, and the system sees every task.
+- Another administrator's draft is read-only to the bare system scope: every
+  write but `delete` is `403` `FORBIDDEN`, as `publish` is. A draft is its
+  creator's until they publish it, so a worker that must change one runs under
+  `withSystemScopeActingFor` with the creator's id. Deleting a draft stays
+  open, as for a private task.
 
 **What follows a write follows a port call too**: the people newly assigned or
 mentioned by `create`, `update` and `publish` are told (not while the task is a
