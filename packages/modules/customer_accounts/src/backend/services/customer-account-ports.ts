@@ -421,9 +421,13 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
     private readonly twoFactorEnrolments: TwoFactorEnrolmentReader,
     /**
      * Issue #2146 — `organizations`' rule on who may join a personal
-     * Organization (#1407), asked on the transaction of the direct write below.
+     * Organization (#1407), asked on the transaction of the direct write below;
+     * issue #2234 — the target's share lock and its role, on that transaction.
      */
-    private readonly personalMembership: Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>,
+    private readonly personalMembership: Pick<
+      PersonalOrganizationProvisionApi,
+      'assertMembershipAllowedWithin' | 'organizationWithin' | 'findRoleWithin'
+    >,
     private readonly auditLog?: AuditPort,
   ) {}
 
@@ -453,6 +457,14 @@ export class CustomerAccountMemberWriteService implements CustomerAccountMemberW
       // its owner may be bound into one.
       if (row.organizationId !== organizationId) {
         await this.personalMembership.assertMembershipAllowedWithin(em, organizationId, row.id);
+      }
+      // Issue #2234 — Phase 1 of the lock order on `lockSubjectAndAdministrators`
+      // (`customer-account-role-rules.ts`): the target `for share` before the
+      // write locks the account, then its role read again — `404` when a role
+      // deletion committed meanwhile, rather than a foreign-key failure.
+      await this.personalMembership.organizationWithin(em, organizationId, 'for_share');
+      if ((await this.personalMembership.findRoleWithin(em, organizationId, organizationRoleId)) === null) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
       }
       const before = {
         organizationId: row.organizationId ?? null,

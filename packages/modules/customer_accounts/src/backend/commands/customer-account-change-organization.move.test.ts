@@ -61,6 +61,8 @@ function world(
     otherAdministrators?: string[];
     /** Runs inside the account lock, as a write another transaction committed first. */
     beforeLock?: (account: CustomerAccount) => void;
+    /** Issue #2234 — a role deletion commits while the move waits in Phase 1: the role's second read finds nothing. */
+    roleDeletedWhileWaiting?: boolean;
   } = {},
 ) {
   const owner = options.owner === undefined ? ACCOUNT : options.owner;
@@ -117,6 +119,9 @@ function world(
     // Organization read is recorded with its lock, after the steps before it.
     organizationFacts: (onEm) => ({
       findRole: async (organizationId, roleId) => {
+        const reads = steps.filter((step) => step.startsWith('role:')).length;
+        steps.push(`role:${roleId}`);
+        if (options.roleDeletedWhileWaiting && reads > 0) return null;
         const kind = roles[organizationId]?.[roleId];
         return kind ? ({ id: roleId, kind, name: kind } as never) : null;
       },
@@ -281,22 +286,29 @@ describe('customer_account.organization.change — the lock order (#1966, #2211)
     // FROM (…701) sorts below COMPANY (…709): the source first.
     expect(w.steps).toEqual([
       `organization:${COMPANY}:none`,
+      `role:${COMPANY_MEMBER}`,
       `organization:${FROM}:for_share`,
       'assert-membership',
+      `organization:${COMPANY}:for_share`,
+      `role:${COMPANY_MEMBER}`,
       `accounts:${ACCOUNT}`,
       'reload',
     ]);
     expect(w.findOptions).toEqual([{}]);
-    expect(w.factsOn).toEqual([w.em, w.em]);
+    expect(w.factsOn).toEqual([w.em, w.em, w.em]);
   });
 
   it('asks the membership rule first when the target’s id sorts below the source’s', async () => {
     const w = world();
     await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: LOW_COMPANY })).run(w.ctx));
+    // Issue #2234 — inside the target's one lock step: the rule, then the share.
     expect(w.steps).toEqual([
       `organization:${LOW_COMPANY}:none`,
+      `role:${LOW_MEMBER}`,
       'assert-membership',
+      `organization:${LOW_COMPANY}:for_share`,
       `organization:${FROM}:for_share`,
+      `role:${LOW_MEMBER}`,
       `accounts:${ACCOUNT}`,
       'reload',
     ]);
@@ -335,20 +347,29 @@ describe('customer_account.organization.change — the lock order (#1966, #2211)
     const detach: MembershipDetachCommandInput = { customerAccountId: ACCOUNT, source: 'operator', mode: 'detach_to_personal' };
     await run(() => makeChangeOrganizationCommand(w.deps, detach).run(w.ctx));
     expect(w.organizationReads).toEqual([[FROM, 'for_share']]);
+    // A detach is exempt from #2234: no target share, no role read.
     expect(w.steps).toEqual([`organization:${FROM}:for_share`, `accounts:${ACCOUNT}`, 'reload', 'provision']);
   });
 
   /**
    * Issue #2226 — a move into the account's own Organization with another role
    * is a demotion in place: guarded as `change_role` guards one, with the
-   * administrators in the one account lock and no Organization lock.
+   * administrators in the one account lock. Issue #2234 — after the
+   * Organization `for share` and the role read again.
    */
   it('refuses 409 ORG_OWNER_DEPLETION for the sole administrator moved into its own company with another role', async () => {
     const w = world({ administrator: true });
     await expect(
       run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: FROM, organizationRoleId: FROM_MEMBER })).run(w.ctx)),
     ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORG_OWNER_DEPLETION });
-    expect(w.steps).toEqual([`organization:${FROM}:none`, `accounts:${ACCOUNT}+administrators:${FROM}`, 'reload']);
+    expect(w.steps).toEqual([
+      `organization:${FROM}:none`,
+      `role:${FROM_MEMBER}`,
+      `organization:${FROM}:for_share`,
+      `role:${FROM_MEMBER}`,
+      `accounts:${ACCOUNT}+administrators:${FROM}`,
+      'reload',
+    ]);
     expect(w.asked).toEqual([]);
     expect(w.flushed()).toBe(0);
   });
@@ -380,9 +401,38 @@ describe('customer_account.organization.change — the lock order (#1966, #2211)
     expect(w.account.organizationRoleId).toBe(TARGET_ADMIN);
   });
 
-  it('locks no Organization when the account stays in its Organization', async () => {
+  it('holds its Organization for share when a move in place changes the role (#2234)', async () => {
     const w = world({ inTarget: true });
     await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
+    expect(w.organizationReads).toEqual([
+      [TARGET, 'none'],
+      [TARGET, 'for_share'],
+    ]);
+  });
+
+  it('locks no Organization when the account already stands in the Organization with the role', async () => {
+    const w = world({ owner: SOMEONE_ELSE, inTarget: true });
+    await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));
     expect(w.organizationReads).toEqual([[TARGET, 'none']]);
+    expect(w.locked()).toBe(0);
+  });
+
+  /**
+   * Issue #2234 — a role deletion committed while the move waited on the
+   * Organization: the role's second read finds it gone, and the move is refused
+   * `404` before any account lock, rather than failing its foreign key.
+   */
+  it.each([
+    ['within the Organization', FROM, FROM_ADMIN],
+    ['into another Organization', COMPANY, COMPANY_ADMIN],
+  ] as const)('refuses a move %s 404 when its role was deleted while it waited', async (_name, organizationId, organizationRoleId) => {
+    const w = world({ roleDeletedWhileWaiting: true });
+    await expect(
+      run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId, organizationRoleId })).run(w.ctx)),
+    ).rejects.toMatchObject({ statusCode: 404, code: ERROR_CODES.NOT_FOUND, message: 'Organization role not found.' });
+    expect(w.steps.at(-1)).toBe(`role:${organizationRoleId}`);
+    expect(w.steps.indexOf(`organization:${organizationId}:for_share`)).toBeLessThan(w.steps.length - 1);
+    expect(w.locked()).toBe(0);
+    expect(w.flushed()).toBe(0);
   });
 });

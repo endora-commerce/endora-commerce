@@ -46,8 +46,13 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
   let flushed = 0;
   let locked = 0;
   const organizationReads: Array<[string, 'for_share' | 'none']> = [];
+  /** Issue #2234 — the Organization reads and the account read, in order. */
+  const steps: string[] = [];
   const em = {
-    findOne: async () => account,
+    findOne: async (_entity: unknown, _where: unknown, findOptions?: { lockMode?: unknown }) => {
+      steps.push(findOptions?.lockMode === undefined ? 'account' : 'account:locked');
+      return account;
+    },
     flush: async () => {
       flushed += 1;
     },
@@ -75,6 +80,7 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
         Object.entries(roles[organizationId] ?? {}).find(([, k]) => k === kind)?.[0] ?? 'missing',
       organization: async (id: string, lock) => {
         organizationReads.push([id, lock]);
+        steps.push(`organization:${id}:${lock}`);
         return organization(id);
       },
       isPersonalLocked: async () => {
@@ -102,7 +108,7 @@ function world(options: { mergeState?: RecordMergeRecord['state'] } = {}) {
     toRecord: async (row) => ({ id: row.id, organizationId: row.organizationId }) as unknown as CustomerAccountRecord,
   };
   const ctx = { em, actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null } } as unknown as CommandContext;
-  return { account, deps, ctx, flushed: () => flushed, locked: () => locked, organizationReads };
+  return { account, deps, ctx, flushed: () => flushed, locked: () => locked, organizationReads, steps };
 }
 
 const mergeInput = (overrides: Partial<MembershipChangeInput> = {}): MembershipChangeInput => ({
@@ -131,10 +137,14 @@ describe('customer_account.organization.change — the mode merge', () => {
     const outcome = await inMerge(() => command.run(w.ctx));
     expect(w.account).toMatchObject({ organizationId: SURVIVOR, organizationRoleId: SURVIVOR_ADMIN });
     expect(w.locked()).toBe(0);
-    // Issue #1966 — a merge reads the survivor and the archived loser unlocked.
-    expect(w.organizationReads).toEqual([
-      [SURVIVOR, 'none'],
-      [LOSER, 'none'],
+    // Issue #1966 — a merge reads the archived loser unlocked. Issue #2234 —
+    // it holds the survivor, whose role it writes, `for share` before it locks
+    // the account: it runs as its own Command, outside its merge's transaction.
+    expect(w.steps).toEqual([
+      `organization:${SURVIVOR}:for_share`,
+      'account:locked',
+      `organization:${SURVIVOR}:none`,
+      `organization:${LOSER}:none`,
     ]);
     expect(outcome.after).toMatchObject({ mode: 'merge', source: 'record_merge', mergeId: MERGE });
     expect(JSON.stringify(outcome.after)).not.toContain(SURVIVOR);
@@ -152,10 +162,12 @@ describe('customer_account.organization.change — the mode merge', () => {
       code: 'ORG_OWNER_DEPLETION',
     });
     expect(w.flushed()).toBe(0);
-    // Issue #1966 — a move holds its source for share before it locks the holders.
+    // Issue #1966 — a move holds its source for share before it locks the
+    // holders; #2234 — and its target, whose role it writes.
     expect(w.organizationReads).toEqual([
       [SURVIVOR, 'none'],
       [LOSER, 'for_share'],
+      [SURVIVOR, 'for_share'],
     ]);
   });
 

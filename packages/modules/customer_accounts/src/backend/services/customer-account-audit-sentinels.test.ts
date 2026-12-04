@@ -176,6 +176,9 @@ function harness() {
     provisionFor: async () => ({ id: ORG, administratorRoleId: ROLE }),
     // Issue #2146 — company targets only here, so the personal-membership rule allows every write.
     assertMembershipAllowedWithin: async () => undefined,
+    // Issue #2234 — the attach's Phase 1: the target `for share`, then its role read again.
+    organizationWithin: async () => null,
+    findRoleWithin: async (_em: unknown, _organizationId: string, roleId: string) => ({ id: roleId, kind: 'member', name: null }),
   } as unknown as PersonalOrganizationProvisionApi;
   // Since `specs/186-aggregate-ports/` (#1822) the lifecycle and member writes
   // are the aggregate port's Commands.
@@ -362,6 +365,7 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
       organizationFacts: () => ({
         findRole: async (_org: string, id: string) => roles.find((role) => role.id === id) ?? null,
         predefinedRoleId: async () => randomUUID(),
+        organization: async () => null,
       }),
       store: () => ({
         findMember: async () => account,
