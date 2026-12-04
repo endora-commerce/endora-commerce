@@ -61,6 +61,13 @@ export interface TabItem<V extends string = string> {
    * accessible name, so the colour is never the one carrier (SC 1.4.1).
    */
   unsaved?: string | undefined;
+  /**
+   * The module that contributed this tab, for a tab another module adds to a
+   * record's strip (`useRecordTabZone`'s items carry it). Drawn as
+   * `data-module` on the tab button, so a tab's origin is visible whatever its
+   * id (`specs/197-universal-record-tabs/` FR-006b). Absent on a host's own tab.
+   */
+  module?: string | undefined;
 }
 
 export interface TabsProps<V extends string = string> {
@@ -189,6 +196,7 @@ export function Tabs<V extends string>(props: TabsProps<V>): ReactNode {
                 else tabRefs.current.delete(item.value);
               }}
               id={tabId(idBase, item.value)}
+              data-module={item.module}
               type="button"
               role="tab"
               aria-selected={selected}
