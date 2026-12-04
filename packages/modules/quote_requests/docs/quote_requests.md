@@ -1727,6 +1727,8 @@ prices, and marks the basket with the quote request it was filled from. The
 order placed from that basket records it (`source_quote_request_id`) — while
 the quote request is still `Approved` and at least one line is still in the
 basket at the agreed price; the Orders module's page says what drops the mark.
+Which channel and currency the basket is in, and who may convert, is in
+[Parties: branch, contact and payer](#parties).
 
 When an order is created with a populated `source_quote_request_id`,
 an event subscriber inside the module flips the originating Quote
