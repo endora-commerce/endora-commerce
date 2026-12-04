@@ -279,9 +279,18 @@ function collectFromFile(
   // carry `requiredPermission` data and no gate call, or the reverse.
   const readsCalls = /requireAdmin|hasPermission|hasAnyPermission/.test(source);
   const readsData = inAdminLayer && /\brequiredPermission\b/.test(source);
-  if (!readsCalls && !readsData) return;
+  // The backend's declarations the platform enforces (issue #2112). Never in
+  // an Admin UI layer: a slot contribution's `readPermission` and
+  // `writePermission` there are deprecated and ignored.
+  const readsDeclarations = !inAdminLayer && /\b(?:readPermission|writePermissions?)\s*:/.test(source);
+  if (!readsCalls && !readsData && !readsDeclarations) return;
   const moduleId = moduleIdFor(file, root);
   const relFile = relative(base, file);
+  if (readsDeclarations) {
+    for (const site of collectDeclaredPermissions(source, file, resolver)) {
+      out.push({ ...site, file: relFile, moduleId, surface: 'enforcement' });
+    }
+  }
   if (readsCalls) {
     for (const { uiCheck, ...site } of collectFromSource(source, file, resolver)) {
       out.push({
@@ -357,6 +366,116 @@ function* collectRequiredPermissionData(
     const routeElement = /\b(?:element|component)\s*:/.test(enclosingObject(source, m.index));
     yield { expression, ...read, routeElement };
   }
+}
+
+/**
+ * Permission codes a backend file **declares** for the platform to enforce
+ * (issue #2112), each one `enforcement` site:
+ *
+ * - `readPermission:` in a `defineColumnExtension({ … })` or an
+ *   `entityExtensionLoaders([{ … }])` entry — the platform omits the module's
+ *   `?extensions=` key for an admin without it;
+ * - every value of `writePermissions: { key: code }` in a `fieldSlotHook({ … })`
+ *   — a slot write without the code is `403 FIELD_WRITE_FORBIDDEN`;
+ * - `writePermission:` in an element of a manifest's `formOverrides: [ … ]` —
+ *   a field override, whose write the field-rule check refuses without it.
+ *
+ * The property names alone are not enough: an Admin UI permission map, a type
+ * annotation or a forwarded copy carries them too and enforces nothing, so a
+ * site is read only in the call or object shape above, and only outside an
+ * Admin UI layer (see `collectFromFile`). A value is read as a
+ * `requiredPermission` value is — a literal, a constant, a map member — and one
+ * the scanner cannot read is `unresolved`, never dropped.
+ */
+function* collectDeclaredPermissions(
+  source: string,
+  file: string,
+  resolver: ConstantResolver,
+): Generator<Omit<EnforcedGateSite, 'file' | 'moduleId' | 'surface'>> {
+  let bound: Set<string> | null = null;
+  let types: Set<string> | null = null;
+  const context: ValueContext = {
+    isBound: (name) => (bound ??= collectRuntimeBindings(source)).has(name),
+    isType: (name) => (types ??= collectTypeNames(source)).has(name),
+  };
+  const site = (value: string): Omit<EnforcedGateSite, 'file' | 'moduleId' | 'surface'> | null => {
+    const read = readRequirement(value, file, resolver, context);
+    return read === null ? null : { expression: value.replace(/\s+/g, ' '), ...read };
+  };
+  const re = /\b(readPermission|writePermissions|writePermission)\s*:\s*/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(source)) !== null) {
+    const value = readValue(source, re.lastIndex).trim();
+    if (value === '') continue;
+    const property = m[1];
+    if (property === 'readPermission') {
+      const callee = enclosingCallee(source, m.index);
+      if (callee !== 'defineColumnExtension' && callee !== 'entityExtensionLoaders') continue;
+      const read = site(value);
+      if (read !== null) yield read;
+    } else if (property === 'writePermissions') {
+      if (enclosingCallee(source, m.index) !== 'fieldSlotHook' || !value.startsWith('{')) continue;
+      for (const entry of splitArguments(readBalanced(value, 0))) {
+        const member = /^\s*(?:[A-Za-z_$][\w$]*|(['"])[^'"]*\1)\s*:\s*([\s\S]*)$/.exec(entry);
+        const memberValue = member?.[2]?.trim() ?? entry.trim();
+        if (memberValue === '') continue;
+        const read = site(memberValue);
+        if (read !== null) yield read;
+      }
+    } else if (isFormOverride(source, m.index)) {
+      const read = site(value);
+      if (read !== null) yield read;
+    }
+  }
+}
+
+/**
+ * Whether the property at `index` sits directly in an element of a manifest's
+ * `formOverrides: [ … ]` — an object literal carrying `target:`, in the array
+ * literal that is that property's value.
+ */
+function isFormOverride(source: string, index: number): boolean {
+  const object = enclosingOpener(source, index);
+  if (object === -1 || source[object] !== '{') return false;
+  if (!/\btarget\s*:/.test(readBalanced(source, object))) return false;
+  const array = enclosingOpener(source, object);
+  if (array === -1 || source[array] !== '[') return false;
+  return /\bformOverrides\s*:\s*$/.test(source.slice(Math.max(0, array - 40), array));
+}
+
+/** Index of the innermost unmatched `(`, `[` or `{` before `index`, or `-1`. */
+function enclosingOpener(source: string, index: number): number {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const c = source[i];
+    if (c === ')' || c === ']' || c === '}') depth += 1;
+    else if (c === '(' || c === '[' || c === '{') {
+      if (depth === 0) return i;
+      depth -= 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The name of the innermost call whose argument list encloses `index` —
+ * `fieldSlotHook` for a property inside `fieldSlotHook({ … })`, through any
+ * number of object and array literals — or `null` when no call does.
+ */
+function enclosingCallee(source: string, index: number): string | null {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const c = source[i];
+    if (c === ')') depth += 1;
+    else if (c === '(') {
+      if (depth > 0) {
+        depth -= 1;
+        continue;
+      }
+      return /([A-Za-z_$][\w$]*)\s*(?:\?\.)?\s*$/.exec(source.slice(Math.max(0, i - 80), i))?.[1] ?? null;
+    }
+  }
+  return null;
 }
 
 type RequirementRead = Pick<EnforcedGateSite, 'resolution' | 'codes'>;
