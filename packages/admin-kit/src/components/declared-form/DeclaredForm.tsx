@@ -690,8 +690,16 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
       setDropped((current) => new Set([...current, ...mapped.unclaimedModules]));
       void refreshPresence();
     }
-    setErrors(mapped.fields);
-    return Object.keys(mapped.fields).length > 0 || mapped.unclaimedModules.length > 0;
+    // Issue #2204 — a field the operator may not write renders read-only (spec 193 US10
+    // scenario 3), so a `403 FIELD_WRITE_FORBIDDEN` on a shown field means the permissions changed
+    // while the form was open: the field says so, and that a reload shows what may be changed now.
+    // An admin form is never submitted by an API key, the other reason the platform refuses with.
+    const fields =
+      mapped.code === 'FIELD_WRITE_FORBIDDEN'
+        ? Object.fromEntries(Object.keys(mapped.fields).map((key) => [key, t('core', 'declaredForm.error.permissionChanged')]))
+        : mapped.fields;
+    setErrors(fields);
+    return Object.keys(fields).length > 0 || mapped.unclaimedModules.length > 0;
   };
 
   // A slot whose module left — switched off, or refused as unclaimed — with a
