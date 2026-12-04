@@ -282,6 +282,41 @@ describe('Change customer', () => {
     expect(within(dialog).queryByRole('listbox')).toBeNull();
   });
 
+  // Owner manual test 2026-12-04, item 3: "the payer stays" beside "the payer does not pay for it".
+  it('a buyer the payer does not pay for: only the refusal is said, not that the payer stays', async () => {
+    const OTHER = ID(30);
+    getSpy.mockImplementation((path: string) => {
+      if (path.startsWith('/api/v1/admin/quote-requests/branch-search')) {
+        return Promise.resolve({
+          data: {
+            items: [
+              { organizationId: OTHER, name: 'Branch South', taxId: null, depth: 1, isRoot: false, root: { organizationId: ID(31), name: 'Other HQ', taxId: null } },
+            ],
+          },
+        });
+      }
+      if (path.includes(`organizationId=${OTHER}`)) {
+        return Promise.resolve({
+          data: {
+            ...CANDIDATES,
+            branch: { organizationId: OTHER, name: 'Branch South', taxId: null, isRoot: false },
+            root: { organizationId: ID(31), name: 'Other HQ', taxId: null },
+            candidates: [{ organizationId: OTHER, name: 'Branch South', taxId: null, kind: 'self', address: null }],
+          },
+        });
+      }
+      return Promise.resolve({ data: CANDIDATES });
+    });
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(q('parties.dialog.payerStays'))).toBeTruthy();
+    await userEvent.type(within(dialog).getByRole('combobox', { name: q('parties.branch') }), 'Sou');
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Branch South/ }));
+    expect(await within(dialog).findByText(q('parties.dialog.payerLeavesBranch'))).toBeTruthy();
+    expect(within(dialog).queryByText(q('parties.dialog.payerStays'))).toBeNull();
+  });
+
   it('says each refusal inside the dialog in the server words, and keeps it open', async () => {
     patchSpy.mockRejectedValueOnce(
       refusal(409, 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', QUOTE_EN['errors.RFQ_SHARE_CUSTOMER_UNAVAILABLE.no_rollup']!, 'no_rollup'),

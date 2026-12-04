@@ -291,9 +291,12 @@ export function ChangePartiesDialog(props: {
               <>
                 <p className="text-sm font-medium">{t('parties.payer')}</p>
                 <p className="text-sm">{stored.payer ? stored.payer.name : t('parties.payer.notSet')}</p>
-                <p className="text-xs text-muted-foreground">
-                  {scope.payer === 'fixed' ? t('parties.dialog.payerFixed') : t('parties.dialog.payerStays')}
-                </p>
+                {/* A buyer this payer does not pay for is refused below; saying the payer stays too contradicts it (item 3). */}
+                {payerLeavesBranch ? null : (
+                  <p className="text-xs text-muted-foreground">
+                    {scope.payer === 'fixed' ? t('parties.dialog.payerFixed') : t('parties.dialog.payerStays')}
+                  </p>
+                )}
               </>
             )}
             {payerLeavesBranch ? (
