@@ -187,6 +187,13 @@ observe(outcome) (detached)                 (also after a refused root)
    seal, into the matchers that would otherwise hit an erasure; each `kernel.command-middleware`
    plan entry lists in `erasures` the erasures it names exactly, and every `admit` that names one
    logs one boot line, `kernel.command-middleware.erasure-admission` (`warn`, ids only).
+
+   1b. **Erasure grants** (D-296.12, FR-064). Before step 1a, and before root admission and the
+   transaction, or a child's admission, whether or not middleware is composed: a Command whose
+   action is a declared erasure and that carries no `erasure` grant, or a Command whose grant is not
+   the one the composition minted for its own action, is refused `500 COMMAND_ERASURE_UNBOUND`. Only
+   a bound erasure sets the internal lineage flag of step 1a; its children inherit it without a
+   grant of their own.
 2. For each `admit` entry in composed order whose filter matches `command.action` and whose module
    is present (`isPresent`, asked now), run the handler under `runWithCommandMiddlewareOrigin`,
    raced against its budget, with an `AbortSignal`:

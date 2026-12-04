@@ -193,6 +193,11 @@ export {
 // registry for the hook registry's reason; `commandMiddlewareFrom` (above) is
 // the declarations it is sealed against.
 export { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
+// `specs/189-command-middleware/` D-296.12 — the erasure-grant registry a root
+// builds once and hands its `CommandBus` and `composeModules`, beside the
+// middleware registry: the composer seals it from the declared erasures, and the
+// bus binds each erasure Command's grant against it.
+export { ErasureGrantRegistry } from '../commands/erasure-grant.js';
 // `specs/187-side-table-extensions/` B1 — the side-table loader registry a root
 // builds once from its manifests' `extends` and hands `composeModules`, and the
 // reads service it registers as `entityExtensionReads` over it. The test kit's

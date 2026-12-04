@@ -26,6 +26,22 @@ the exception and deliberately so**: `tsconfig.base.json`'s `paths` keeps it on 
 means the type-check and the test run are reading different files. Rebuild after touching a
 package.
 
+**The same D-164 mechanism binds the backend's own files** (issue #2198, D-303). `tsx` reads
+`backend/tsconfig.json` from the working directory and applies it **only to the files that
+configuration includes**; any other file is lowered with esbuild's defaults, standard decorators
+among them. So `backend/tsconfig.json` is the **runtime and editor configuration**, and it must
+include every file a `tsx` process loads — `src/apps/**` among them, whose overlay entities
+otherwise die in `initOrm` on the legacy `PrimaryKey` (`TypeError: Cannot read properties of
+undefined (reading 'constructor')`) under every `tsx` entry point run with a `DEPLOYMENT`. The
+backend's **type-check programs** are only the ones its `typecheck` script names:
+`tsconfig.core.json` (core — `src` without `apps/`, `scripts`, `test/unit` and the shared
+helpers), `test/tsconfig.json` and `tsconfig.apps.json` (the overlay gate, with
+`erasableSyntaxOnly`). An instance keeps `tsconfig.json` as its type-check program because it
+never runs `tsx`, so this repository and an instance name that program differently.
+`test/unit/harness/tsx-runtime-config.test.ts` holds both halves: plain `tsx` loads every overlay
+entity and `backend.ts`, and every file under `src/` and `scripts/` is in the runtime
+configuration with `experimentalDecorators` on.
+
 **That now includes the platform**, which is the case most likely to catch someone out:
 `kernel`, `http`, `tenancy`, `commands` and `events` are `@endora-commerce/platform`'s sources,
 so editing one and re-running a test without

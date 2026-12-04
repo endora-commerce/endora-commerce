@@ -234,6 +234,128 @@ describe('the merge flow', () => {
   });
 });
 
+/**
+ * Issue #2132 — the customer group by its name and the fulfilment strategy by
+ * its label, read from `customer_accounts`' published admin API and the `core`
+ * bundle; a group the list does not hold, or a list that cannot be read, shows
+ * the id rather than nothing.
+ */
+describe('the values the review step names', () => {
+  const GROUP = '54a6ad03-13ab-4159-aa22-4d2299e5cca6';
+  const GONE = '00000000-0000-4000-8000-00000000dead';
+  const CORE_PL = read('../packages/modules/_i18n/i18n/pl.json');
+
+  const named = (): OrganizationMergePreview =>
+    preview({
+      fields: [
+        { code: 'customerGroupId', survivor: GROUP, loser: GONE, default: 'survivor' },
+        {
+          code: 'fulfilmentStrategy',
+          survivor: { strategy: 'any', warehouseOrder: null },
+          loser: { strategy: 'defined_order', warehouseOrder: ['w1', 'w2'] },
+          default: 'survivor',
+        },
+      ],
+    });
+
+  const groupsAnswer = (): void => {
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/organizations?')) {
+        const data = [{ id: LOSER, name: 'ACME (import)', legalName: null, status: 'active' }];
+        return { data, meta: { page: 1, pageSize: 20, total: 1 }, pagination: { cursor: null, hasMore: false, limit: 25 } };
+      }
+      if (url === '/api/v1/admin/customer-groups') {
+        return { data: [{ id: GROUP, code: 'wholesale', name: 'Wholesale', description: null, organizationCount: 1, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }] };
+      }
+      return { data: [] };
+    });
+  };
+
+  it('names the customer group, and shows the id of one that no longer exists', async () => {
+    groupsAnswer();
+    postSpy.mockResolvedValueOnce({ data: named() });
+    const user = userEvent.setup();
+    renderFlow();
+    await pickDuplicate(user);
+    const group = await screen.findByRole('radiogroup', { name: EN['merge.field.customerGroupId']! });
+    expect(within(group).getByRole('radio', { name: /Wholesale/ })).toBeChecked();
+    expect(within(group).queryByRole('radio', { name: new RegExp(GROUP) })).toBeNull();
+    expect(within(group).getByRole('radio', { name: new RegExp(GONE) })).toBeInTheDocument();
+  });
+
+  it('shows the ids when the group list cannot be read', async () => {
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/admin/customer-groups') throw new Error('forbidden');
+      if (url.startsWith('/api/v1/admin/organizations?')) {
+        const data = [{ id: LOSER, name: 'ACME (import)', legalName: null, status: 'active' }];
+        return { data, meta: { page: 1, pageSize: 20, total: 1 }, pagination: { cursor: null, hasMore: false, limit: 25 } };
+      }
+      return { data: [] };
+    });
+    postSpy.mockResolvedValueOnce({ data: named() });
+    const user = userEvent.setup();
+    renderFlow();
+    await pickDuplicate(user);
+    const group = await screen.findByRole('radiogroup', { name: EN['merge.field.customerGroupId']! });
+    expect(within(group).getByRole('radio', { name: new RegExp(GROUP) })).toBeInTheDocument();
+  });
+
+  it('asks for no group names when the preview offers no customer group', async () => {
+    postSpy.mockResolvedValueOnce({ data: preview() });
+    const user = userEvent.setup();
+    renderFlow();
+    await pickDuplicate(user);
+    await screen.findByRole('radiogroup', { name: EN['merge.field.legalName']! });
+    expect(getSpy).not.toHaveBeenCalledWith('/api/v1/admin/customer-groups');
+  });
+
+  it('labels the fulfilment strategy in English', async () => {
+    groupsAnswer();
+    postSpy.mockResolvedValueOnce({ data: named() });
+    const user = userEvent.setup();
+    renderFlow();
+    await pickDuplicate(user);
+    const strategy = await screen.findByRole('radiogroup', { name: EN['merge.field.fulfilmentStrategy']! });
+    expect(within(strategy).getByRole('radio', { name: new RegExp(CORE['fulfilment.strategy.any']!) })).toBeChecked();
+    const ordered = EN['merge.value.fulfilmentWithWarehouses']!
+      .replace('{strategy}', CORE['fulfilment.strategy.defined_order']!)
+      .replace('{count}', '2');
+    expect(within(strategy).getByText(ordered)).toBeInTheDocument();
+    expect(within(strategy).queryByText(/defined_order/)).toBeNull();
+  });
+
+  it('labels the fulfilment strategy and names the group in Polish', async () => {
+    groupsAnswer();
+    postSpy.mockResolvedValueOnce({ data: named() });
+    const user = userEvent.setup();
+    renderWithI18n(
+      withSession(
+        <AppLanguageContext.Provider value={{ language: 'pl', setLanguage: (): void => {} }}>
+          <MemoryRouter initialEntries={['/flow']}>
+            <Routes>
+              <Route path="/flow" element={<OrganizationMergeFlow survivorId={SURVIVOR} survivorName="Acme S.A." onCancel={vi.fn()} onStarted={vi.fn()} />} />
+            </Routes>
+          </MemoryRouter>
+        </AppLanguageContext.Provider>,
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['organizations'] }), contributions: [] },
+      ),
+      { core: CORE_PL, organizations: PL },
+      { language: 'pl' },
+    );
+    await user.click(screen.getByRole('combobox', { name: PL['merge.flow.picker']! }));
+    await user.click(await screen.findByRole('option', { name: /ACME \(import\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: PL['merge.flow.next']! }));
+    const group = await screen.findByRole('radiogroup', { name: PL['merge.field.customerGroupId']! });
+    expect(within(group).getByRole('radio', { name: /Wholesale/ })).toBeChecked();
+    const strategy = screen.getByRole('radiogroup', { name: PL['merge.field.fulfilmentStrategy']! });
+    expect(within(strategy).getByText(CORE_PL['fulfilment.strategy.any']!)).toBeInTheDocument();
+    const ordered = PL['merge.value.fulfilmentWithWarehouses']!
+      .replace('{strategy}', CORE_PL['fulfilment.strategy.defined_order']!)
+      .replace('{count}', '2');
+    expect(within(strategy).getByText(ordered)).toBeInTheDocument();
+  });
+});
+
 describe('the progress view', () => {
   it('shows the phases, the steps and how far the merge is', async () => {
     getSpy.mockResolvedValue({ data: merge() });

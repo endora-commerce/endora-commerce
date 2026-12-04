@@ -27,6 +27,7 @@ import type { CommandHookRegistry } from '../commands/hooks/registry.js';
 import type { CommandHookEntry } from '../commands/hooks/types.js';
 import type { RecordMergeRegistry } from './merge/registry.js';
 import type { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
+import type { ErasureGrant, ErasureGrantRegistry } from '../commands/erasure-grant.js';
 import type { AnyPolicyPointRef, PolicyPointRef } from '@endora-commerce/contracts';
 import type { PolicyRegistry } from './policies/registry.js';
 import type { PolicyEvaluator, PolicyParticipantEntry, PolicyPointOptions } from './policies/types.js';
@@ -898,6 +899,28 @@ export interface ModuleContext {
   fieldSets(entries: readonly FieldSetRegistration[]): void;
 
   /**
+   * The erasure grant of one of this module's own declared erasures
+   * (`specs/189-command-middleware/` D-296.12, FR-064): the frozen token the
+   * kernel mints per declared erasure action. Close over it in the factory of
+   * the erasure Command and set it as `Command.erasure`; the Command Bus runs
+   * a declared erasure only with its own grant, and refuses anything else
+   * `COMMAND_ERASURE_UNBOUND`. Only a bound erasure, and the Commands it runs
+   * as children, pass a catch-all or prefix `admit` (D-296.11).
+   *
+   * The grant is delivered here and never through the container. Ask for it
+   * while registering, in any order relative to `fieldSets`: the composition
+   * judges it once every module has registered, and refuses an action that is
+   * not a declared erasure, or that another module declared
+   * (`ErasureGrantCompositionError`).
+   *
+   * ```ts
+   * const anonymization = ctx.erasureGrant('customer_account.anonymized');
+   * // … makeAnonymizeCustomerAccountCommand({ customerAccountId, erasure: anonymization })
+   * ```
+   */
+  erasureGrant(action: string): ErasureGrant;
+
+  /**
    * Server validators of this module's own field formats
    * (`specs/193-admin-form-extensions/` FR-033, `contracts/input-controls.md`
    * §1): the format a control in the manifest's `inputControls` declares, as
@@ -1050,6 +1073,12 @@ export interface ModuleContextOptions {
    * `fieldFormats` then refuse.
    */
   readonly formRegistry?: FormRegistry;
+  /**
+   * The composition's erasure-grant registry (`specs/189-command-middleware/`
+   * D-296.12). `composeModules` always passes one; absent in a context built by
+   * hand, where `erasureGrant` then refuses.
+   */
+  readonly erasureGrantRegistry?: ErasureGrantRegistry;
   /**
    * The composition's policy registry (`specs/188-policy-points/`). Absent in a
    * root that composes no policy points; `policyPoint` and
@@ -1546,6 +1575,17 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
           ...(entry.erasures === undefined ? {} : { erasures: entry.erasures }),
         })),
       );
+    },
+
+    erasureGrant(action) {
+      if (!options.erasureGrantRegistry) {
+        throw new Error(
+          `[kernel] module '${module.id}' asked for the erasure grant of '${action}', but this composition root ` +
+            'mounts no erasure-grant registry.',
+        );
+      }
+      // The module id is stamped here, never taken from the caller.
+      return options.erasureGrantRegistry.grant(module.id, action);
     },
 
     fieldFormats(entries) {

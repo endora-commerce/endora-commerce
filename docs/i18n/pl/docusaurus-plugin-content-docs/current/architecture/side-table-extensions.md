@@ -359,6 +359,39 @@ dostają klucza `example_erp_keys`
 - Jeden loader na gospodarza w każdym module. Moduł z dwiema tabelami pobocznymi przy jednym
   gospodarzu czyta obie w tym jednym loaderze.
 
+### Twój własny kod też przechodzi przez zakres gospodarza
+
+Przy gospodarzu ograniczonym do organizacji (`orders`, `customer_accounts`, `quote_requests` i
+`crm_opportunities`) encja poboczna ma `@TransitivelyScoped('<HostClass>', '<pkProperty>')`. Ten
+dekorator wskazuje gospodarza na potrzeby kontroli przy `migrate` i przy starcie, ale **nie**
+dodaje do zapytań żadnego filtra. Bezpośrednie `em.find` na encji pobocznej zwraca więc wiersze
+wszystkich organizacji, niezależnie od tenanta wywołującego, i nic nie powstrzyma flusha przed
+zapisem do wiersza innej organizacji. Ochroną jest zakres gospodarza. Twój moduł sięga po wiersz
+poboczny tylko dla wiersza gospodarza, który zakres wywołującego już zwrócił:
+
+- **Odczyt.** Inne moduły czytają przez loader, który dostaje wyłącznie identyfikatory, do których
+  port gospodarza już sprawdził dostęp. We własnych trasach i serwisach modułu najpierw wczytaj
+  wiersz gospodarza przez port odczytu gospodarza, a wiersz poboczny czytaj po kluczu głównym
+  tylko wtedy, gdy wiersz gospodarza się znalazł.
+- **Zapis.** Zapisuj z własnego polecenia po wczytaniu wiersza gospodarza w ten sam sposób albo z
+  hooka `beforeCommit` na akcji gospodarza, który działa dla wiersza gospodarza, do którego
+  polecenie gospodarza już sprawdziło dostęp.
+- **Zakres systemowy.** Odczyt w `withSystemScope` służy do wiersza gospodarza, do którego
+  wywołujący ma już dostęp. Nigdy nie używaj go, żeby sprawdzić, które wiersze gospodarza mają
+  wiersz poboczny.
+
+`organizations` działa inaczej, bo organizacja **jest** tenantem, a jej zakres jest globalny.
+`organizationDetailsPort` zwraca dowolną organizację każdemu wywołującemu wewnątrz backendu i
+przekazuje jej identyfikator twojemu loaderowi. Przy tym gospodarzu jedyną ochroną jest dekorator
+samej encji pobocznej. Z `@OrgScoped()` kluczowanym kluczem głównym, jak w module referencyjnym,
+wiersz innej organizacji jest odczytywany jako nieznaleziony. Z `@GlobalEntity()` każdy wywołujący
+wewnątrz backendu może odczytać wiersz poboczny dowolnej organizacji, tak samo jak samą
+organizację. Tak jest celowo, więc wybierz `@OrgScoped()` dla wszystkiego, czego jedna
+organizacja nie może zobaczyć u innej.
+
+`backend/test/contract/quote_requests/side-table-host-scope.test.ts` sprawdza oba przypadki na
+dwóch tabelach pobocznych modułu `quote_requests`.
+
 Aby pokazać wartość także na ekranach gospodarza w panelu administracyjnym, loader może to
 włączyć przez `adminReads: true`. Zobacz
 [Ten sam klucz z tabeli pobocznej](./schema-extensions.md#serving-the-same-key-from-a-side-table).

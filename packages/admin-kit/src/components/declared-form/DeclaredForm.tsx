@@ -1190,19 +1190,32 @@ export function DeclaredFormSection({ section, frame, className }: DeclaredFormS
   return frame === undefined ? content : frame(content);
 }
 
-/** The form's discarded-change notices (a slot module switched off), as the save session words them. */
+/**
+ * The form's discarded-change notices (a slot module switched off), as the save
+ * session words them.
+ *
+ * The polite live region is **always mounted**, empty until there is a notice
+ * (issue #2060): a notice arrives after the form rendered — a module switched
+ * off, a slot discarded on `COMMAND_EXTENSION_UNCLAIMED` — and a live region
+ * mounted already carrying its text is not reliably announced (WCAG 4.1.3). The
+ * banner inside it is static (`live="off"`), so the region is the one thing
+ * that announces it. Empty, the region is `sr-only` and takes no space.
+ */
 export function DeclaredFormNotices(): ReactNode {
   const { notices } = useDeclaredFormContext();
-  if (notices.length === 0) return null;
   return (
-    <Alert variant="warning" live="polite">
-      <AlertDescription>
-        <ul className="list-disc pl-5">
-          {notices.map((notice) => (
-            <li key={notice}>{notice}</li>
-          ))}
-        </ul>
-      </AlertDescription>
-    </Alert>
+    <div role="status" aria-live="polite" className="empty:sr-only">
+      {notices.length === 0 ? null : (
+        <Alert variant="warning" live="off">
+          <AlertDescription>
+            <ul className="list-disc pl-5">
+              {notices.map((notice) => (
+                <li key={notice}>{notice}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }

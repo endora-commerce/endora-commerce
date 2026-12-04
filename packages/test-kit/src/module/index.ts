@@ -31,6 +31,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { TenantContext } from '@endora-commerce/platform/tenancy';
 import {
+  ErasureGrantRegistry,
   FormRegistry,
   createModuleContext,
   createModuleRegistrationSink,
@@ -69,6 +70,13 @@ export interface ComposeModuleForTestOptions {
    * one module is not. A test that wants the field-rule check seals it itself.
    */
   readonly formRegistry?: FormRegistry;
+  /**
+   * The erasure-grant registry the module's `ctx.erasureGrant` asks
+   * (`specs/189-command-middleware/` D-296.12). Absent, a fresh one, left
+   * **unsealed** for the form registry's reason: the grants it hands out are
+   * judged by a seal of the whole composition, and bind on no bus until then.
+   */
+  readonly erasureGrantRegistry?: ErasureGrantRegistry;
 }
 
 /**
@@ -99,6 +107,8 @@ export interface ComposedModule {
   readonly registryCache: TestModulePresence;
   /** The form registry the module registered its field sets and formats into, unsealed unless the test sealed it. */
   readonly formRegistry: FormRegistry;
+  /** The erasure-grant registry the module asked, unsealed unless the test sealed it. */
+  readonly erasureGrantRegistry: ErasureGrantRegistry;
   /**
    * Release what the composition holds: the module's subscriptions are
    * unsubscribed and, when this handle seeded presence, nothing is left
@@ -119,6 +129,8 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
   // Both real roots mount one, so a module that registers its field set's
   // writers composes here as it does there (D-300.30).
   const formRegistry = options.formRegistry ?? new FormRegistry();
+  // Both real roots mount one too, so a module that asks for an erasure grant composes here.
+  const erasureGrantRegistry = options.erasureGrantRegistry ?? new ErasureGrantRegistry();
   const eventBus = new EventBus();
   const container = createRootContainer();
   registerValues(container, { eventBus, ...values });
@@ -130,6 +142,7 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     sink: registrations,
     log: SILENT_LOG,
     formRegistry,
+    erasureGrantRegistry,
   });
   module.registerModule(context);
 
@@ -153,6 +166,7 @@ export function composeModuleForTest(options: ComposeModuleForTestOptions): Comp
     eventBus,
     registryCache: presence,
     formRegistry,
+    erasureGrantRegistry,
     dispose() {
       for (const unsubscribe of registrations.unsubscribes.splice(0)) unsubscribe();
       if (seeded) presence.setEnabled([]);

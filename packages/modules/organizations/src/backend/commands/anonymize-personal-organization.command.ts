@@ -1,5 +1,5 @@
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
 import {
@@ -28,7 +28,10 @@ export const ORGANIZATION_ANONYMIZED_ACTION = 'organization.anonymized';
  * **An erasure** (constitution 4.7.0 XV, D-300.54): `organizations` declares
  * it in its field-set registration, so no deployment's narrowed validation,
  * `requiredWhen` or `writePermission` on the organization field set refuses
- * it. It is never registered as a writer.
+ * it. It is never registered as a writer. It carries `erasure`, the grant this
+ * module received from `ctx.erasureGrant('organization.anonymized')`: the bus
+ * runs it only with that grant, and only then past a deployment's catch-all
+ * `admit` (`specs/189-command-middleware/` D-296.11, D-296.12).
  *
  * - The service decides whether the cascade applies (a personal organisation
  *   with no live member); this Command writes it.
@@ -45,11 +48,14 @@ export const ORGANIZATION_ANONYMIZED_ACTION = 'organization.anonymized';
  */
 export function makeAnonymizePersonalOrganizationCommand(input: {
   readonly organizationId: string;
+  /** The module's erasure grant for this action; without it the composed bus refuses the scrub. */
+  readonly erasure?: ErasureGrant | undefined;
 }): Command<Organization> {
   return {
     action: ORGANIZATION_ANONYMIZED_ACTION,
     objectType: 'organization',
     objectId: input.organizationId,
+    ...(input.erasure === undefined ? {} : { erasure: input.erasure }),
     run: async ({ em }) => {
       const row = await em.findOne(Organization, { id: input.organizationId });
       if (!row) {

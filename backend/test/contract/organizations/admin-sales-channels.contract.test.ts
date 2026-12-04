@@ -142,7 +142,7 @@ describe('admin Organization sales channels', () => {
         data: {
           organizationId: string;
           assignedSalesChannelIds: string[];
-          options: Array<{ id: string; code: string; active: boolean; systemDefault: boolean }>;
+          options: Array<{ id: string; code: string; active: boolean; systemDefault: boolean; defaultCurrency: string }>;
         };
       };
       expect(body.data.organizationId).toBe(orgId);
@@ -152,6 +152,8 @@ describe('admin Organization sales channels', () => {
       expect(byId.get(inactiveId)?.active).toBe(false);
       expect(byId.get(defaultId)?.systemDefault).toBe(true);
       expect(byId.get(channelA)?.systemDefault).toBe(false);
+      // Issue #2001 — what a quote request raised on the channel is priced in.
+      expect(byId.get(channelA)?.defaultCurrency).toBe('PLN');
     });
 
     it('opens with customers:read or customers:manage, and refuses anything else', async () => {

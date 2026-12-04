@@ -296,6 +296,11 @@ export function registerModule(ctx: ModuleContext): void {
    * which a block and a deletion end after their commit. The bus is read per
    * call, never captured.
    */
+  // `specs/189-command-middleware/` D-296.12 — the kernel's grant for this
+  // module's declared erasure (`customerAccountFieldSetRegistration.erasures`),
+  // closed over by the scrub's factory below and never registered in the
+  // container: the bus runs `customer_account.anonymized` only with it.
+  const anonymization = ctx.erasureGrant('customer_account.anonymized');
   ctx.di.providePort<CustomerAccountCommandPort>(
     'customerAccountCommandPort',
     ctx
@@ -310,6 +315,7 @@ export function registerModule(ctx: ModuleContext): void {
           personalOrganizations: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
           sessions: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
+          anonymization,
           // `specs/170-forms-module/` research R-17 — the anonymisation is
           // announced in a bus scope this write awaits, so a subscriber's
           // erasure runs within the sweep step (cms' `publishContentChange`

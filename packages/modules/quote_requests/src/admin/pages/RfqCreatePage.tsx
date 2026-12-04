@@ -42,6 +42,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { createPricePrefillQueue, type PricePrefillQueue } from '../lib/price-prefill-queue';
 import { SectionSummary, sectionTotals, useQuoteLineGroupLabels, useSectionSummaryText } from '../line-groups.js';
 import { quoteNet } from '../quote-totals.js';
+import { useRfqNumberFormat } from '../number-format.js';
 import { createValidity } from '../validity.js';
 import { SHARE_FAILED_CODE, shareRefusalOf, type ShareRefusal } from '../share-refusal.js';
 import { shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
@@ -295,6 +296,7 @@ export function RfqCreatePage(): ReactNode {
   const t = useTranslation('core');
   const { language } = useTranslationContext();
   const locale = adminLanguageToLocale(language);
+  const format = useRfqNumberFormat();
   // Feature 175 (FR-019, FR-039) — the request's custom fields, embedded in the
   // form: their bag travels as `customFieldValues` in the create and a refusal
   // is said at the field it names. Their definitions are `custom_fields:read`'s,
@@ -639,9 +641,16 @@ export function RfqCreatePage(): ReactNode {
   const allPriced = parsedLines.every((l) => l.price !== null);
   const hasOrg = Boolean(customer?.organizationId);
   // Exact decimal arithmetic (issue #417).
-  const total = quoteNet(
-    parsedLines.flatMap((l) => (l.quantity !== null && l.price !== null ? [{ price: l.price, quantity: l.quantity }] : [])),
+  const total = Number(
+    quoteNet(
+      parsedLines.flatMap((l) => (l.quantity !== null && l.price !== null ? [{ price: l.price, quantity: l.quantity }] : [])),
+    ),
   );
+  // Issue #2001 — the currency the server stamps on every line of the request: the chosen
+  // channel's default (`line-currency.ts`). Until a channel is chosen there is none to say,
+  // and the amount is said alone, as the section summaries say it.
+  const currency = channelOptions?.find((c) => c.id === chosenChannelId)?.defaultCurrency ?? null;
+  const money = (amount: number): string => (currency === null ? format.amount(amount) : format.money(amount, currency));
   // Feature 159 — every group needs a name before the request can be created.
   const groupsNamed = groups.every((group) => group.name.trim() !== '');
   const channelChosen = !channelsLoading && !channelsFailed && channelOptions !== null && chosenChannelId !== '';
@@ -946,7 +955,7 @@ export function RfqCreatePage(): ReactNode {
                       }),
                       null,
                     ),
-                    null,
+                    currency,
                   )}
                 />
               )}
@@ -1041,7 +1050,7 @@ export function RfqCreatePage(): ReactNode {
             />
           )}
           <div className="flex justify-end pt-2 text-sm font-medium">
-            {t('rfqCreate.total')}: {total}
+            {t('rfqCreate.total')}: {money(total)}
           </div>
         </CardContent>
       </Card>

@@ -781,6 +781,11 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
     expect(sealForms(input()).erasureActions.size).toBe(0);
   });
 
+  it('collects each validated erasure with the module that declared it, for the erasure-grant seal (189 D-296.12, #2171)', () => {
+    expect(sealForms(input(withErasures([WIDGET_ERASED]))).erasures).toEqual([{ action: 'widget.anonymized', moduleId: 'widgets' }]);
+    expect(sealForms(input(withErasures([]))).erasures).toEqual([]);
+  });
+
   it('erasure-is-writer: an action declared an erasure and registered as a writer of the same set', () => {
     expect(refusal(withErasures([WIDGET_ERASED, WIDGET_UPDATE]))).toMatchObject({ code: 'erasure-is-writer', moduleId: 'widgets', fieldSet: 'widget' });
     expect(refusal(withErasures([WIDGET_UPDATE])).message).toMatch(/widget\.update/u);

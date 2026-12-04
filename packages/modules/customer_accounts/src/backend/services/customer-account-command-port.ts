@@ -17,7 +17,7 @@ import {
   type CustomerAccountStandaloneCreateInput,
   type CustomFieldMerge,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -100,6 +100,13 @@ export interface CustomerAccountCommandServiceDeps {
    * Absent, nothing is announced.
    */
   readonly announceAnonymized?: (payload: CustomerAccountAnonymizedEventV1) => Promise<void>;
+  /**
+   * The erasure grant of `customer_account.anonymized`
+   * (`specs/189-command-middleware/` D-296.12), which this module's
+   * `registerModule` received from `ctx.erasureGrant`. The scrub carries it;
+   * absent, the composed bus refuses the scrub `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly anonymization?: ErasureGrant;
   /** The hasher; the platform's argon2 unless a test supplies one. */
   readonly hash?: (password: string) => Promise<string>;
 }
@@ -326,7 +333,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
 
   async anonymize(id: string, options: AggregateCommandOptions = {}): Promise<CustomerAccountRecord> {
     const caller = callerOf(options);
-    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({ customerAccountId: id }), caller);
+    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({ customerAccountId: id, erasure: this.deps.anonymization }),
+      caller,
+    );
     // Committed by now. Ids only — never the e-mail or a name the scrub removed.
     if (transitioned) {
       await this.deps.announceAnonymized?.({

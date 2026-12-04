@@ -1,4 +1,16 @@
 {
+  // **The runtime and editor configuration, not a type-check program** (issue
+  // #2198; `specs/190-overlay-full-modules/` D-303). `tsx` reads this file from
+  // the working directory and applies it **only to the files it includes**;
+  // anything else is lowered with esbuild's defaults, standard decorators among
+  // them, while every MikroORM decorator here is legacy. So it must include every
+  // file a `tsx` process in this member loads — `src/apps/**` too, whose overlay
+  // entities otherwise die in `initOrm` — and an editor reads it for the same
+  // files. The type-check programs are the ones `package.json`'s `typecheck`
+  // names: `tsconfig.core.json` (this file set without `src/apps/**`),
+  // `test/tsconfig.json` and `tsconfig.apps.json`. The rule's home is
+  // `specs/conventions/building-packages.md` (the D-164 paragraph);
+  // `test/unit/harness/tsx-runtime-config.test.ts` holds it.
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist",
@@ -17,37 +29,13 @@
     // silence.
     "types": ["node", "@fastify/rate-limit", "@fastify/cookie"]
   },
-  // **`scripts/**/*` is in the program, and it was not until 2026-09-12.**
-  // A script entered this type-check only when a test happened to import it, so
-  // `scripts/acceptance/instance.ts` — which no test imports — was compiled by
-  // nothing at all: a `ReferenceError: built is not defined` reached a real
-  // acceptance run past a green `pnpm -r run typecheck`, a block-scoped `const`
-  // read from outside its block, which is the first thing `tsc` refuses. That is
-  // a hole in a gate rather than a bug in a file, and the shape this estate
-  // spends its review effort on — a green that means "not looking".
-  //
-  // It is the type-check's population only. `tsconfig.build.json` overrides
-  // `include` with `["src/**/*"]`, so the production image emits exactly what it
-  // emitted before, and `lint` names its files on the command line. Measured
-  // when it landed: adding the directory surfaced **one** error, in that same
-  // unchecked file.
+  // `scripts/**/*` is here since 2026-09-12 because a script no test imported was
+  // compiled by nothing (`tsconfig.core.json` carries the history); `tsx` runs
+  // every script, so the runtime configuration needs it regardless.
   "include": ["src/**/*", "test/**/*", "scripts/**/*", "vitest*.ts"],
-  // **Two programs, not one, since 2026-10-24 (issue #421).** One program over all
-  // of the above needed ~2.8 GB of heap and had outgrown its CI cap twice, so
-  // `test/contract`, `test/integration` and `test/perf` are type-checked by
-  // `test/tsconfig.json` instead — the same compiler options, a separate program.
-  // This one keeps `src`, `scripts`, `test/unit` and every shared test helper,
-  // and the `vitest*.ts` configurations, which no program read before #421.
-  // Both are named in `package.json`'s `typecheck`, and each sits where an
-  // editor's nearest-`tsconfig.json` lookup finds it for its own files. The
-  // measurements and the choice of two over three are in `.gitlab-ci.yml`'s
-  // `quality` job; `workspace-resolution.test.ts` holds every TypeScript file
-  // under `backend/` to exactly one of the two, so a directory that falls
-  // between them is a red run rather than a file nobody compiles.
-  //
-  // **A third since issue #1847**: `src/apps/**` — the overlay modules — is
-  // `tsconfig.apps.json`'s, which sets `erasableSyntaxOnly`. An overlay file
-  // imported from `src` or `test/unit` is still read by this program, as any
-  // import is; it is a root of the other one only.
-  "exclude": ["test/contract/**/*", "test/integration/**/*", "test/perf/**/*", "src/apps/**/*"]
+  // `test/contract`, `test/integration` and `test/perf` stay out: they are
+  // `test/tsconfig.json`'s, which an editor finds as their nearest config, and
+  // vitest (not `tsx`) runs them. An overlay module's `admin/` is browser code,
+  // the admin's program (`specs/190-overlay-full-modules/` FR-083).
+  "exclude": ["test/contract/**/*", "test/integration/**/*", "test/perf/**/*", "src/apps/*/modules/*/admin/**/*"]
 }
