@@ -953,7 +953,8 @@ export class OpportunityService {
    * writes, bumps and records nothing (`skipAudit`), whichever of the route's
    * `PATCH`, `opportunityCommandPort.update` and `.setCustomFieldValues` runs
    * it (issues #1990, #2223). `If-Match` is checked first, so a stale one is
-   * still `409`. A body carrying slot fields' `extensions` is always an edit.
+   * still `409`. A body carrying slot values (an `extensions` envelope with at
+   * least one key) is always an edit; an empty envelope counts as absent.
    */
   async #updateCommand(
     id: string,
@@ -1039,10 +1040,12 @@ export class OpportunityService {
         if (bag && !isDeepStrictEqual(storedBag, bag)) opportunity.customFieldValues = bag;
         // Every field compared in the form it is stored in, so an edit that
         // sets what is already there writes, bumps and records nothing (issue
-        // #2223). Slot fields' values are the hooks' to judge: a body carrying
-        // them is an edit, as `projects.project.update` treats one.
+        // #2223). A body carrying slot values is always an edit: a hook may
+        // write them after this returns, and the version must move for it
+        // (`field-slots.md` §4, D-300.59). An envelope with no key carries
+        // none and hands no hook a slice, so it counts as absent.
         if (
-          caller.extensions === undefined &&
+          Object.keys(caller.extensions ?? {}).length === 0 &&
           !tagChange?.changed &&
           isDeepStrictEqual(before, auditSnapshot(opportunity)) &&
           isDeepStrictEqual(plainBefore, opportunityValues(opportunity))

@@ -18,7 +18,12 @@ An edit of a CRM Opportunity that changes nothing now writes nothing (issue #222
   answered `ETag` instead of computing it.
 - **`If-Match` and `expectedVersion` are still checked first**: a no-op edit with a stale version
   is refused with `409 VERSION_CONFLICT`, as any edit is.
-- A body that carries slot fields' `extensions` is still an edit and is recorded as before.
+- A body whose `extensions` envelope carries at least one slot module's values is still an edit:
+  the version moves and the entry is recorded, as before. An empty envelope (`extensions: {}`)
+  counts as absent.
+- `crm.opportunity.update`'s `beforeCommit` hooks still run on an edit that changes nothing, and
+  its `afterCommit` outbox rows are still written, with empty `changedFields` and
+  `changedCustomFields`, as they were before this release.
 
 `setCustomFieldValues` already skipped a no-op merge (#1990). The admin route, `update` and
 `setCustomFieldValues` now share that rule. The `OpportunityCommandPort` JSDoc in

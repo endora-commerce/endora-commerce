@@ -2489,6 +2489,9 @@ only, never a value, and its handler runs in the opportunity's Organization.
   value before that recalculation.
 - **An edit that meets a concurrent custom-field change** is validated again
   and retried. Hooks run once, for the attempt that writes.
+- **An edit that changes nothing** writes no entry and keeps the version, but
+  its `beforeCommit` hooks still run and its outbox rows are still written,
+  with empty `changedFields` and `changedCustomFields`.
 - **Every other CRM write is not hookable** — a transition, an assignment,
   tags, links, notes and messages, events, attachments and a deletion. A hook
   registered on one of them is refused at startup.

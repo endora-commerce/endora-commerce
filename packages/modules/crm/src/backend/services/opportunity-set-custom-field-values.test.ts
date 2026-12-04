@@ -17,12 +17,13 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import { OPPORTUNITY_HOOKABLE_ACTIONS } from '@endora-commerce/contracts';
+import { recordingCommandHooks, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import type { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmOpportunityReference } from '../entities/crm-opportunity-reference.entity.js';
 import { CrmOpportunityTag } from '../entities/crm-opportunity-tag.entity.js';
-import { CONTACT, SENTINEL, asAdmin, harness as harnessOver, seed } from './opportunity-service.testing.js';
+import { CONTACT, HOOK_MODULE, SENTINEL, asAdmin, harness as harnessOver, seed } from './opportunity-service.testing.js';
 
 const TAG_A = '00000000-0000-4000-8000-000000222301';
 const TAG_B = '00000000-0000-4000-8000-000000222302';
@@ -35,6 +36,19 @@ function harness() {
       hooks: [],
     }),
   );
+}
+
+/** The same, with one slot module's `beforeCommit` hook on `crm.opportunity.update`, writing nothing. */
+function harnessWithSlotHook() {
+  const recording = recordingCommandHooks();
+  const h = harnessOver(
+    sealedCommandHookRegistry({
+      hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'crm', ...declaration })),
+      moduleDependencies: { [HOOK_MODULE]: ['crm'] },
+      hooks: [{ moduleId: HOOK_MODULE, entries: [recording.on(OPPORTUNITY_HOOKABLE_ACTIONS.update)] }],
+    }),
+  );
+  return { ...h, recording };
 }
 
 const valueChanges = (h: ReturnType<typeof harness>) => h.em.table('CrmOpportunityValueChange');
@@ -224,6 +238,38 @@ describe('the admin PATCH and the port’s update skip an edit that changes noth
 
     expect(h.audits[0]?.stateAfter).toMatchObject({ changedCustomFields: ['risk'] });
     expect(opportunity.version).toBe(3);
+  });
+
+  /**
+   * `specs/193-admin-form-extensions/contracts/field-slots.md` §4 (D-300.59):
+   * a slot write advances the version even when the owner's fields are equal,
+   * because the owner cannot tell whether a hook wrote. An envelope with no
+   * key hands no hook a slice, so it is no slot write (ruling on #2247, Q1).
+   */
+  it('still writes a PATCH whose fields are all equal when it carries slot values', async () => {
+    const h = harnessWithSlotHook();
+    const opportunity = seeded(h);
+
+    await asAdmin(() =>
+      h.service.update(opportunity.id, unchangedBody as never, opportunity.version, {
+        extensions: { [HOOK_MODULE]: { externalId: 'E-2223' } },
+      }),
+    );
+
+    expect(h.recording.calls.map((call) => call.extension)).toEqual([{ externalId: 'E-2223' }]);
+    expect(h.audits.map((entry) => entry.action)).toEqual(['crm.opportunity.update']);
+    expect(opportunity.version).toBe(3);
+  });
+
+  it('records nothing for a PATCH whose fields are all equal and whose extensions envelope is empty', async () => {
+    const h = harnessWithSlotHook();
+    const opportunity = seeded(h);
+
+    await asAdmin(() =>
+      h.service.update(opportunity.id, unchangedBody as never, opportunity.version, { extensions: {} }),
+    );
+
+    expectNothingWritten(h, opportunity);
   });
 
   it('refuses a PATCH that changes nothing with a stale If-Match — 409, as any edit', async () => {
