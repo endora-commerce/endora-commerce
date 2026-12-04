@@ -69,6 +69,13 @@ describe('header language switcher list styles (issue #2135)', () => {
     expect(body).toMatch(/\bopacity-100\b/);
   });
 
+  it('underlines hovered links without fading them or changing their theme ink', () => {
+    const body = rule('.industria-topbar a:hover');
+    expect(body).toMatch(/\bunderline\b/);
+    expect(body).toMatch(/\bunderline-offset-\[4px\]/);
+    expect(body).not.toMatch(/\b(?:opacity-|text-)/);
+  });
+
   it('gives every link a 24px minimum target (WCAG 2.2 SC 2.5.8)', () => {
     expect(rule(`${SWITCHER} a`)).toMatch(/\bmin-h-\[24px\]/);
   });
@@ -77,7 +84,7 @@ describe('header language switcher list styles (issue #2135)', () => {
     const body = rule(`${SWITCHER} a:focus-visible`);
     expect(body).toMatch(/\boutline-2\b/);
     expect(body).toMatch(/outline-\[color:var\(--brand-600\)\]/);
-    // `.industria-topbar a` is `opacity-85`, which would fade the outline too.
+    // Keep full focus opacity even if the base link style changes later.
     expect(body).toMatch(/\bopacity-100\b/);
   });
 
