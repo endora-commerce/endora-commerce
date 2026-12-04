@@ -1559,13 +1559,20 @@ export function AppShell(): ReactNode {
           </div>
         </div>
         <PreferencesSaveNotice />
-        <main className="b2b-main flex-1 overflow-auto">
-          <div className="b2b-impersonation-slot" data-impersonation-banner />
-          {/* Issue #140 — a session whose role is null reaches no gated
-              surface, so the shell says why instead of showing an empty panel. */}
-          {me !== null && me.role === null ? <RoleRequiredNotice /> : null}
-          <Outlet />
-        </main>
+        {/* Issue #2295 — the page's scroll container, the one its sticky bars
+            stick to. With no padding of its own, a sticky Save rests on the
+            viewport's bottom edge and a sticky page bar directly under the top
+            bar; `<main>` keeps the gutter and is no scroll container. At
+            >= 1024 px it is what scrolls (`.b2b-main-scroller`, theme.css). */}
+        <div className="b2b-main-scroller">
+          <main className="b2b-main">
+            <div className="b2b-impersonation-slot" data-impersonation-banner />
+            {/* Issue #140 — a session whose role is null reaches no gated
+                surface, so the shell says why instead of showing an empty panel. */}
+            {me !== null && me.role === null ? <RoleRequiredNotice /> : null}
+            <Outlet />
+          </main>
+        </div>
       </div>
 
       <CommandPalette
