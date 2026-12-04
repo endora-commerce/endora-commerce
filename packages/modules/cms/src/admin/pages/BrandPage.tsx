@@ -725,7 +725,7 @@ export function BrandPage(): ReactNode {
 
         {draft ? (
           <div className="lg:col-span-4">
-            <div className="space-y-4 lg:sticky lg:top-4">
+            <div className="space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto">
               {findings.length > 0 ? (
                 <Alert variant="warning" live="polite">
                   <AlertTitle>{t('brand.contrast.title')}</AlertTitle>
