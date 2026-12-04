@@ -1,6 +1,6 @@
 ---
 '@endora-commerce/mod-quote-requests': patch
-'@endora-commerce/mod-i18n': patch
+'@endora-commerce/mod-i18n': minor
 ---
 
 **Quote request parties: fixes from the owner's manual test** (`specs/199-quote-request-parties/`).
@@ -13,3 +13,11 @@
 - The confirmation of *Prepare the customer's basket* is titled after its button (`rfq.detail.convert.title` in `@endora-commerce/mod-i18n`, en and pl).
 
 A deployment that overrides these strings should review them.
+
+**Breaking for translation overrides of `@endora-commerce/mod-i18n`, hence `minor`.** Three keys are removed (en, pl), so an instance override of one of them is no longer read. Move it to the `@endora-commerce/mod-quote-requests` key that replaces it:
+
+- `rfqCreate.section.customer` → `parties.section`
+- `rfqCreate.noChannelWarning` → `parties.create.noChannelWarning`
+- `rfqCreate.channelsLoadError` → `parties.create.channelsLoadError`
+
+`rfq.detail.convert.title` keeps its key; only its value changes, so an override of it keeps working. The upgrade note is `docs/docs/upgrading-an-instance/0.114.0.md` § *Quote request parties*.

@@ -984,22 +984,25 @@ Code comments cite "owner manual test 2026-12-04, item N". Commits are on
 - Also: the create screen's contact and payer selects take the card's width (`45b6f81e5f`);
   tests `08df2a6b04`; changesets `e98b833e9d`, `6e7ede53e6`.
 
-**Still open for T043 and T051** (left unticked): the final rebase onto `origin/master`, then
-renumber the spec to the next free number (196 is now taken upstream), then the upstream PR.
+**T043 and T051 closed (2026-12-04).** The final rebase onto `origin/master` and the renumbering
+to 199 are done (T043, ticked above); the upstream PR, endora-commerce#2291, merged as `84394b0f0`
+(T051, ticked below). Two `specs/199-*` directories exist upstream, so cite this one by its slug,
+`specs/199-quote-request-parties/`.
 
 ## Phase 13 — Release (PA)
 
-- [ ] T051 [PA] Remaining changesets (`mod-quote-requests` admin, `mod-related-payers`,
+- [x] T051 [PA] Remaining changesets (`mod-quote-requests` admin, `mod-related-payers`,
   `mod-organizations`, storefront).
   - Push to `fork` and open a fork-internal draft PR as the CI gate. Run the `ci-pg` run for the
     named contract and integration files.
   - The upstream PR opens after the owner's manual test. No merge without the owner.
-  - **State (2026-12-04), left unticked.** Done: the changesets for `mod-quote-requests` (admin
+  - **State (2026-12-04), closed by the merge of endora-commerce#2291 (`84394b0f0`).** Done: the changesets for `mod-quote-requests` (admin
     screens included), `mod-related-payers`, `mod-organizations`, `mod-orders`, `contracts`,
     `mod-i18n` and `admin-kit`; the storefront is a private package and takes none; the rebase
     (T043), the spec renumbered to 199, the fork draft PR with green CI on `6a1bffb022` (except
     the fork artefacts `dco` and `release:changeset`, see T043) and a green `ci-pg` run
-    47336381100. Remains: the upstream PR, where `dco` must pass against the real base.
+    47336381100; the upstream PR, endora-commerce#2291, with every check green on its head
+    `9fcef3662a`, `dco` and `release:changeset` included.
 
 **Verification**: green fork CI on the exact tip, and a green `ci-pg` run.
 

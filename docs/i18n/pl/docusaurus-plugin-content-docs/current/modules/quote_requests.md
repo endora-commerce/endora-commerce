@@ -1608,6 +1608,8 @@ z którego został wypełniony. Zamówienie złożone z tego koszyka zapisuje je
 (`source_quote_request_id`) — o ile zapytanie jest nadal w statusie `Approved`, a w koszyku wciąż
 jest co najmniej jedna pozycja w uzgodnionej cenie; strona modułu zamówień opisuje, kiedy
 oznaczenie przepada.
+W jakim kanale i jakiej walucie powstaje koszyk oraz kto może zamienić ofertę w zamówienie, opisuje
+sekcja [Strony oferty: oddział, osoba kontaktowa i płatnik](#parties).
 
 Gdy powstaje zamówienie z wypełnionym `source_quote_request_id`, subskrybent wewnątrz modułu
 przestawia źródłowe zapytanie ofertowe na `Completed` i wypełnia `converted_order_id`; nikt nie
