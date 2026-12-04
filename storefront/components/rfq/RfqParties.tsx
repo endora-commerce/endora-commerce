@@ -65,6 +65,11 @@ export function RfqParties({ parties, locale }: RfqPartiesProps): ReactNode {
         fontSize: 13,
       }}
     >
+      {/*
+        Visually hidden: the three labels below say what the block holds, as the admin's parties
+        card does with no title of its own. Named "Quote parties", not "Customer", since it holds
+        the payer too (owner manual test 2026-12-04, item 6).
+      */}
       <h2 id="rfq-parties-heading" className="sr-only">
         {t('account.quoteRequest.parties.heading')}
       </h2>

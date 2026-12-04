@@ -976,7 +976,7 @@ export const account = defineMessages({
     'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
       'Your basket is ready, but we could not open its checkout. Open your basket in the store this quote was prepared for, or ask your sales representative.',
     // `specs/196-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
-    'account.quoteRequest.parties.heading': 'Customer',
+    'account.quoteRequest.parties.heading': 'Quote parties',
     'account.quoteRequest.parties.payer': 'Payer',
     'account.quoteRequest.parties.branch': 'Buyer',
     'account.quoteRequest.parties.branchAndPayer': 'Buyer and payer',
@@ -1929,7 +1929,7 @@ export const account = defineMessages({
       'Ta oferta została przygotowana dla oddziału Twojej organizacji. Zamówienie składa użytkownik tego oddziału albo Twój opiekun handlowy.',
     'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
       'Koszyk jest gotowy, ale nie udało się otworzyć jego kasy. Otwórz koszyk w sklepie, dla którego przygotowano ofertę, albo poproś opiekuna handlowego.',
-    'account.quoteRequest.parties.heading': 'Klient',
+    'account.quoteRequest.parties.heading': 'Strony oferty',
     'account.quoteRequest.parties.payer': 'Płatnik',
     'account.quoteRequest.parties.branch': 'Nabywca',
     'account.quoteRequest.parties.branchAndPayer': 'Nabywca i płatnik',

@@ -79,6 +79,12 @@ describe('RfqParties', () => {
     expect(html).toContain('NIP 2222222222');
   });
 
+  // Owner manual test 2026-12-04, item 6: the block was headed "Customer" (pl: "Klient").
+  it('is headed as the quote parties, for a screen reader, in the page language', () => {
+    expect(render(parties())).toMatch(/<h2[^>]*id="rfq-parties-heading"[^>]*>Quote parties<\/h2>/);
+    expect(render(parties(), 'pl-PL')).toMatch(/<h2[^>]*id="rfq-parties-heading"[^>]*>Strony oferty<\/h2>/);
+  });
+
   it('escapes names as text', () => {
     const html = render(parties({ branch: { organizationId: BRANCH, name: '<img src=x onerror=alert(1)>', taxId: null, address: null, deleted: false } }));
     expect(html).not.toContain('<img');
