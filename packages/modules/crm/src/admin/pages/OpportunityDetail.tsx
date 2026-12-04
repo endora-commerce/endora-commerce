@@ -41,7 +41,6 @@ import { OpportunityExtensionModulesContext } from '../lib/use-opportunity-updat
 import {
   DEFAULT_TAB_ID,
   EVENTS_TAB_ID,
-  OPPORTUNITY_TAB_IDS,
   OPPORTUNITY_TABS,
   searchForTab,
   tabFromSearch,
@@ -121,8 +120,10 @@ export function OpportunityDetail(): ReactNode {
   const [outcomesShown, setOutcomesShown] = useState(false);
 
   const zoneProps = useMemo(() => ({ opportunityId: id }), [id]);
+  // The ids no contribution may take are this screen's declaration in
+  // `RECORD_TAB_HOSTS`, which the kit reads itself (spec 197 RT9); a test holds
+  // it equal to `OPPORTUNITY_TAB_IDS`.
   const contributed = useRecordTabZone('opportunity.detail.tabs', zoneProps, {
-    reservedIds: OPPORTUNITY_TAB_IDS,
     fallback: (
       <p role="status" className="text-sm text-muted-foreground">
         {tCore('common.state.loading')}
@@ -359,10 +360,12 @@ export function OpportunityDetail(): ReactNode {
     };
   });
   // The contributed tabs go after Events — what is planned for the deal — and
-  // each brings its own label and count (none until it is known).
+  // each brings its own label and count (none until it is known), and its
+  // module, which the kit draws as `data-module` (spec 197 FR-006b).
   const contributedItems = contributed.tabs.map((candidate) => ({
     value: candidate.id,
     label: candidate.label,
+    module: candidate.module,
     count: candidate.count ?? 0,
     ...(candidate.countLabel === undefined ? {} : { countLabel: candidate.countLabel }),
   }));
