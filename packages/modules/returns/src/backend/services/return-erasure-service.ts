@@ -39,9 +39,9 @@ export interface ReturnErasureServiceDeps {
   /**
    * The erasure grant of `return_case.erase_personal_data` (`specs/189-command-middleware/`
    * D-296.13), which this module's `registerModule` received from `ctx.erasureGrant`. Both
-   * triggers' Command carries it; absent, the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
-  readonly erasure?: ErasureGrant;
+  readonly erasure: ErasureGrant;
 }
 
 export class ReturnErasureService {
@@ -158,13 +158,13 @@ export function eraseReturnPersonalDataCommand(
   customerAccountId: string,
   at: Date,
   deleteObject: (row: ReturnCaseAttachment) => Promise<void>,
-  erasure?: ErasureGrant,
+  erasure: ErasureGrant,
 ): Command<number> {
   return {
     action: RETURNS_ERASE_PERSONAL_DATA_ACTION,
     objectType: 'return_case',
     objectId: customerAccountId,
-    ...(erasure === undefined ? {} : { erasure }),
+    erasure,
     run: async ({ em }) => {
       await em
         .getConnection()

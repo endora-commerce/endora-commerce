@@ -36,13 +36,13 @@ export const NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION = 'newsletter_subscriber.erase_
 export function makeEraseSubscribersForAccountCommand(input: {
   customerAccountId: string;
   /** The module's erasure grant for this action; without it the composed bus refuses the erasure. */
-  readonly erasure?: ErasureGrant | undefined;
+  readonly erasure: ErasureGrant;
 }): Command<EraseSubscribersForAccountResult> {
   return {
     action: NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION,
     objectType: 'customer_account',
     objectId: input.customerAccountId,
-    ...(input.erasure === undefined ? {} : { erasure: input.erasure }),
+    erasure: input.erasure,
     run: async ({ em }) => {
       const subscribers = await em.find(NewsletterSubscriber, { customerAccountId: input.customerAccountId });
       if (subscribers.length === 0) {

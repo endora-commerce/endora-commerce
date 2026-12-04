@@ -44,14 +44,14 @@ export const FORMS_ERASE_FOR_ACCOUNT_ACTION = 'forms.entries.erase_for_account';
  */
 export function eraseForAccountCommand(
   customerAccountId: string,
-  options: { readonly limit?: number; readonly erasure?: ErasureGrant | undefined } = {},
+  options: { readonly limit?: number; readonly erasure: ErasureGrant },
 ): Command<number> {
   const limit = options.limit ?? ERASURE_BATCH;
   return {
     action: FORMS_ERASE_FOR_ACCOUNT_ACTION,
     objectType: 'customer_account',
     objectId: customerAccountId,
-    ...(options.erasure === undefined ? {} : { erasure: options.erasure }),
+    erasure: options.erasure,
     run: async ({ em }) => {
       const entries = await em.find(
         FormEntry,
@@ -78,9 +78,9 @@ export interface ErasureServiceDeps {
   /**
    * The erasure grant of `forms.entries.erase_for_account` (`specs/189-command-middleware/`
    * D-296.13), which this module's `registerModule` received from `ctx.erasureGrant`. Both
-   * triggers' Command carries it; absent, the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
-  readonly erasure?: ErasureGrant;
+  readonly erasure: ErasureGrant;
 }
 
 export class ErasureService {

@@ -18,9 +18,9 @@ export interface NewsletterErasureServiceDeps {
    * The erasure grant of `newsletter_subscriber.erase_for_account`
    * (`specs/189-command-middleware/` D-296.13), which this module's
    * `registerModule` received from `ctx.erasureGrant`. Both triggers' Command
-   * carries it; absent, the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   * carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
-  readonly erasure?: ErasureGrant;
+  readonly erasure: ErasureGrant;
 }
 
 /**

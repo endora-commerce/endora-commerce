@@ -57,11 +57,10 @@ describe('returns — the erasure grant (189 D-296.13, T099)', () => {
   it('carries the grant on the Command it builds; without it the bus refuses COMMAND_ERASURE_UNBOUND', async () => {
     const grants = sealedErasureGrants([ERASURE]);
     const grant = grants.grantOf(ERASURE.action);
-    expect(eraseReturnPersonalDataCommand(ACCOUNT_ID, new Date(), noFiles, grant).erasure).toBe(grant);
+    const { erasure, ...unbound } = eraseReturnPersonalDataCommand(ACCOUNT_ID, new Date(), noFiles, grant);
+    expect(erasure).toBe(grant);
     const bus = erasureBus(grants);
-    await expect(
-      enterSystemScope('test', () => bus.run(eraseReturnPersonalDataCommand(ACCOUNT_ID, new Date(), noFiles))),
-    ).rejects.toMatchObject({ code: 'COMMAND_ERASURE_UNBOUND' });
+    await expect(enterSystemScope('test', () => bus.run(unbound))).rejects.toMatchObject({ code: 'COMMAND_ERASURE_UNBOUND' });
   });
 
   it('runs the erasure from the event with the grant it was given', async () => {

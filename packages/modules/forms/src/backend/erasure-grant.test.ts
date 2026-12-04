@@ -45,9 +45,10 @@ describe('forms — the erasure grant (189 D-296.13, T099)', () => {
   it('carries the grant on the Command it builds; without it the bus refuses COMMAND_ERASURE_UNBOUND', async () => {
     const grants = sealedErasureGrants([ERASURE]);
     const grant = grants.grantOf(ERASURE.action);
-    expect(eraseForAccountCommand(ACCOUNT_ID, { erasure: grant }).erasure).toBe(grant);
+    const { erasure, ...unbound } = eraseForAccountCommand(ACCOUNT_ID, { erasure: grant });
+    expect(erasure).toBe(grant);
     const bus = erasureBus(grants);
-    await expect(enterSystemScope('test', () => bus.run(eraseForAccountCommand(ACCOUNT_ID)))).rejects.toMatchObject({
+    await expect(enterSystemScope('test', () => bus.run(unbound))).rejects.toMatchObject({
       code: 'COMMAND_ERASURE_UNBOUND',
     });
   });

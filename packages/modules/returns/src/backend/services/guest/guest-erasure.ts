@@ -90,9 +90,9 @@ export interface GuestDataErasureDeps {
   /**
    * The erasure grant of `return_case.guest_data.erase` (`specs/189-command-middleware/`
    * D-296.13), which this module's `registerModule` received from `ctx.erasureGrant`. The sweep's
-   * and the request's Command carry it; absent, the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   * and the request's Command carry it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
-  readonly erasure?: ErasureGrant;
+  readonly erasure: ErasureGrant;
 }
 
 /** The guest erasure's action, as the manifest's `erasureActions` lists it. */
@@ -166,7 +166,7 @@ export class GuestDataErasure {
       action: RETURNS_GUEST_DATA_ERASE_ACTION,
       objectType: 'return_case',
       objectId: caseId,
-      ...(this.deps.erasure === undefined ? {} : { erasure: this.deps.erasure }),
+      erasure: this.deps.erasure,
       run: async ({ em }) => {
         const rc = await em.findOne(ReturnCase, { id: caseId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
         if (!rc) return { result: null, skipAudit: true };

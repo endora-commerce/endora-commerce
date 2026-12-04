@@ -8,4 +8,4 @@ grant, so erasing an anonymised account's return-case personal data — from the
 daily sweep — and erasing a closed guest case's personal data — from the retention sweep and on an
 operator's request — pass a deployment's catch-all or prefix `admit`, which refused them before.
 Only an `admit` that names the action exactly can hold one. `ReturnErasureService` and
-`GuestDataErasure` take an optional `erasure` grant.
+`GuestDataErasure` take a required `erasure` grant.
