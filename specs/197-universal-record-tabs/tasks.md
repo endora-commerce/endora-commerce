@@ -91,20 +91,20 @@ Depends on WP-1. Module: `catalog`. Also runs `scripts/check-paid-admin-layers.s
 
 - [x] T020 Host test (RT14) with a test-only contributor, including `match: { productType:
   'configurable' }` and `?tab=` with `?scope=` preserved (`ProductEditor.record-tabs.test.tsx`). Red.
-  Done in #PR_PLACEHOLDER; the test is in `admin/test/modules/catalog/ProductEditor.record-tabs.test.tsx`,
+  Done in #2282; the test is in `admin/test/modules/catalog/ProductEditor.record-tabs.test.tsx`,
   where the product editor's screen tests run (`mod-catalog`'s own runner is `node`-only).
 - [x] T021 Contracts: member `product.editor.tabs`, `ProductEditorTabZoneProps` (`productId`,
   `productType`, `scope`), declaration (data-model §1, including `attachments`, `scopes` aliases).
-  Done in #PR_PLACEHOLDER.
+  Done in #2282.
 - [x] T022 `ProductEditor.tsx`: one `useRecordTabZone` call with memoised props; splice after `seo`;
   body falls through to `renderPanel(activeTab)`; `activeTab` accepts a contributed id; a hidden id
-  falls back to `details`. Create form untouched (FR-015). Done in #PR_PLACEHOLDER; the editor's own
+  falls back to `details`. Create form untouched (FR-015). Done in #2282; the editor's own
   tab constants moved to `packages/modules/catalog/src/admin/lib/product-editor-tabs.ts`.
 - [x] T023 Test: `TAB_IDS ∪ keys(REMOVED_TABS)` equals the declaration's `reservedIds`
   (`packages/modules/catalog/src/admin/lib/product-editor-tabs.host-declaration.test.ts`). Done in
-  #PR_PLACEHOLDER.
+  #2282.
 - [x] T024 193 P-1 snapshot, P-2 mount counts, the off-state integration test (P-6) and the catalog
-  suite pass unedited; MR records the paid admin-layer build run. Done in #PR_PLACEHOLDER.
+  suite pass unedited; MR records the paid admin-layer build run. Done in #2282.
 
 ### WP-4 [P] — Order detail adopts `order.detail.tabs` and gains `?tab=` (US1, US2, FR-013, FR-020)
 
