@@ -208,6 +208,12 @@ upgrading to this version also deletes the subscribers of accounts anonymised
 before it** — they kept their addresses until now. That cannot be undone, and is
 what the GDPR asks for.
 
+A deployment rule that refuses every write for a while — a maintenance switch,
+a read-only weekend, written as a `'*'` or prefix `admit` command middleware —
+does not stop this deletion. Only a rule that names
+`newsletter_subscriber.erase_for_account` exactly can hold it, for example under
+a legal hold; the subscribers then stay until the rule lets it through.
+
 When organizations are merged, a subscriber that moves keeps its consent
 records unchanged: a record belongs to its subscriber, not to an organization.
 

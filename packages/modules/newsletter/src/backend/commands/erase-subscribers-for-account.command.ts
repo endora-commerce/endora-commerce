@@ -1,4 +1,4 @@
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
@@ -7,6 +7,9 @@ export interface EraseSubscribersForAccountResult {
   readonly deletedSubscribers: number;
   readonly deletedConsentRecords: number;
 }
+
+/** The erasure's action, as the manifest's `erasureActions` lists it. */
+export const NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION = 'newsletter_subscriber.erase_for_account';
 
 /**
  * `newsletter_subscriber.erase_for_account` (`specs/196-newsletter-consents/`
@@ -23,14 +26,23 @@ export interface EraseSubscribersForAccountResult {
  * address, no organisation. No subscriber, no entry (`skipAudit`). The caller
  * runs it inside a system scope: the account's subscribers belong to its
  * organisation, whoever runs the anonymisation.
+ *
+ * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066):
+ * the manifest lists it in `erasureActions`, since no field set carries it, and
+ * it carries `erasure`, the grant this module received from
+ * `ctx.erasureGrant`. The bus runs it only with that grant, and only then past
+ * a deployment's catch-all or prefix `admit` (D-296.11, D-296.12).
  */
 export function makeEraseSubscribersForAccountCommand(input: {
   customerAccountId: string;
+  /** The module's erasure grant for this action; without it the composed bus refuses the erasure. */
+  readonly erasure: ErasureGrant;
 }): Command<EraseSubscribersForAccountResult> {
   return {
-    action: 'newsletter_subscriber.erase_for_account',
+    action: NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION,
     objectType: 'customer_account',
     objectId: input.customerAccountId,
+    erasure: input.erasure,
     run: async ({ em }) => {
       const subscribers = await em.find(NewsletterSubscriber, { customerAccountId: input.customerAccountId });
       if (subscribers.length === 0) {

@@ -211,6 +211,14 @@ export const manifest = defineModuleManifest({
     toHookableActionDeclaration(NEWSLETTER_HOOKABLE_ACTIONS.confirm),
   ],
   /**
+   * `specs/189-command-middleware/` D-296.13 (issue #2189) — the erasure of an
+   * anonymised account's subscribers (`specs/196-newsletter-consents/` FR-029),
+   * run from `customer_account.anonymized.v1` and the daily reconciliation, with
+   * no field set behind it. Declared, it carries the kernel's erasure grant, and
+   * only an `admit` that names it exactly may refuse it.
+   */
+  erasureActions: ['newsletter_subscriber.erase_for_account'],
+  /**
    * Feature 163 (US7, FR-029, research R-17) — the sign-up block that
    * subscribes through this module. Declared here, by the module whose data it
    * writes, as `blog` declares `blog.LatestPosts`; its React code is
