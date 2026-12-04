@@ -1,11 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Redis } from 'ioredis';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import {
+  JOIN_REQUEST_ERASURE_RECONCILE_EVERY_MS,
   JOIN_REQUEST_ERASURE_RECONCILE_JOB,
+  JOIN_REQUEST_ERASURE_RECONCILE_SCHEDULER_ID,
   runJoinRequestErasureReconcileTick,
-  runJoinRequestSweepJob,
+  startJoinRequestExpirySweep,
   type JoinRequestExpirySweepDeps,
 } from './join-request-expiry-sweep-worker.js';
+
+/** The consumer's processor and the schedules, captured instead of reaching Redis. */
+const bullmq = vi.hoisted(() => ({
+  processors: [] as Array<(job: { readonly name: string }) => Promise<void>>,
+  schedulers: [] as Array<{ id: string; every: number; name: string }>,
+}));
+
+vi.mock('bullmq', () => ({
+  Queue: class {
+    async upsertJobScheduler(id: string, repeat: { every: number }, template: { name: string }) {
+      bullmq.schedulers.push({ id, every: repeat.every, name: template.name });
+    }
+    async close() {}
+  },
+  Worker: class {
+    constructor(_queue: string, processor: (job: { readonly name: string }) => Promise<void>) {
+      bullmq.processors.push(processor);
+    }
+  },
+}));
 
 /**
  * Issue #2242 — the daily reconciliation of the join request's text erasure
@@ -61,15 +84,43 @@ describe('the join request erasure reconciliation tick (#2242)', () => {
     await expect(runJoinRequestErasureReconcileTick(input)).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 
-  it('routes a job by its name: the reconciliation job reconciles, any other sweeps', async () => {
+  it('routes a job by its name in the consumer: the reconciliation job reconciles, any other sweeps', async () => {
+    async function consumerOf(input: JoinRequestExpirySweepDeps) {
+      bullmq.processors.length = 0;
+      await startJoinRequestExpirySweep({
+        ...input,
+        processRunsWorkers: true,
+        moduleQueueRedis: {} as Redis,
+        attach: () => {},
+        onClose: () => {},
+      });
+      return bullmq.processors[0]!;
+    }
+
     const reconciling = deps();
-    await runJoinRequestSweepJob({ name: JOIN_REQUEST_ERASURE_RECONCILE_JOB }, reconciling.input);
+    await (await consumerOf(reconciling.input))({ name: JOIN_REQUEST_ERASURE_RECONCILE_JOB });
     expect(reconciling.reconcile).toHaveBeenCalledOnce();
     expect(reconciling.sweep).not.toHaveBeenCalled();
 
     const sweeping = deps();
-    await runJoinRequestSweepJob({ name: 'sweep' }, sweeping.input);
+    await (await consumerOf(sweeping.input))({ name: 'sweep' });
     expect(sweeping.sweep).toHaveBeenCalledOnce();
     expect(sweeping.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('schedules the reconciliation once a day beside the expiry sweep', async () => {
+    bullmq.schedulers.length = 0;
+    await startJoinRequestExpirySweep({
+      ...deps().input,
+      processRunsWorkers: true,
+      moduleQueueRedis: {} as Redis,
+      attach: () => {},
+      onClose: () => {},
+    });
+    expect(bullmq.schedulers).toContainEqual({
+      id: JOIN_REQUEST_ERASURE_RECONCILE_SCHEDULER_ID,
+      every: JOIN_REQUEST_ERASURE_RECONCILE_EVERY_MS,
+      name: JOIN_REQUEST_ERASURE_RECONCILE_JOB,
+    });
   });
 });

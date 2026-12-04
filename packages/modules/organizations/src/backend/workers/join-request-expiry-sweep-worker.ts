@@ -73,11 +73,6 @@ export async function runJoinRequestErasureReconcileTick(deps: JoinRequestExpiry
   });
 }
 
-/** The consumer's body: the reconciliation job by its name, the expiry sweep otherwise. */
-export function runJoinRequestSweepJob(job: { readonly name: string }, deps: JoinRequestExpirySweepDeps): Promise<void> {
-  return job.name === JOIN_REQUEST_ERASURE_RECONCILE_JOB ? runJoinRequestErasureReconcileTick(deps) : runJoinRequestExpirySweepTick(deps);
-}
-
 /** Builds the queue, the consumer and the schedule where this process consumes queues; `false` elsewhere. */
 export async function startJoinRequestExpirySweep(
   input: JoinRequestExpirySweepDeps & {
@@ -96,11 +91,14 @@ export async function startJoinRequestExpirySweep(
   input.onClose(async () => {
     await queue.close();
   });
+  // The job's name routes it. Both ticks open the system scope themselves, one
+  // hop below this callback, which is as far as `check:entry-scope` looks.
   input.attach(
-    new Worker<JoinRequestExpirySweepJobData>(JOIN_REQUEST_EXPIRY_SWEEP_QUEUE, (job) => runJoinRequestSweepJob(job, input), {
-      connection: redis,
-      concurrency: 1,
-    }),
+    new Worker<JoinRequestExpirySweepJobData>(
+      JOIN_REQUEST_EXPIRY_SWEEP_QUEUE,
+      (job) => (job.name === JOIN_REQUEST_ERASURE_RECONCILE_JOB ? runJoinRequestErasureReconcileTick(input) : runJoinRequestExpirySweepTick(input)),
+      { connection: redis, concurrency: 1 },
+    ),
   );
   await queue.upsertJobScheduler(JOIN_REQUEST_EXPIRY_SWEEP_SCHEDULER_ID, { every: JOIN_REQUEST_EXPIRY_SWEEP_EVERY_MS }, { name: 'sweep', data: {} });
   await queue.upsertJobScheduler(
