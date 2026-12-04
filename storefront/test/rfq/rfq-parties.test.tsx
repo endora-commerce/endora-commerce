@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import type { QuoteRequestParties } from '@endora-commerce/contracts';
 import { RfqParties } from '../../components/rfq/RfqParties';
 import { describeRfqDiff } from '../../lib/quote-requests/describe-diff';
-import { quoteRequestEventLabel } from '../../lib/account/labels';
+import { quoteRequestActorRoleLabel, quoteRequestEventLabel } from '../../lib/account/labels';
 import { formatMoney } from '../../lib/i18n/money';
 import { tForLocale } from '../../lib/i18n/messages';
 
@@ -104,6 +104,19 @@ describe('the comparison and the history name the currency and the contact chang
     expect(text).toContain(formatMoney(1.5, 'EUR', undefined, { unitPrice: true }));
     expect(text).toContain(formatMoney(1.25, 'EUR', undefined, { unitPrice: true }));
     expect(text).not.toContain('1.50 EUR');
+  });
+
+  // Owner manual test 2026-12-04, item 8: the stored actor labels are English data; the page says
+  // the ones the platform writes in its own language, and any other (an operator's role name) as stored.
+  it('says the actor labels the platform writes in the page language, and any other as stored', () => {
+    const pl = tForLocale('pl-PL');
+    expect(quoteRequestActorRoleLabel(pl, 'Platform administrator')).toBe('Administrator platformy');
+    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Przedstawiciel handlowy');
+    expect(quoteRequestActorRoleLabel(pl, 'Customer')).toBe('Klient');
+    expect(quoteRequestActorRoleLabel(pl, 'System')).toBe('System');
+    expect(quoteRequestActorRoleLabel(pl, 'Administrator')).toBe('Administrator');
+    expect(quoteRequestActorRoleLabel(tForLocale('en-US'), 'Customer')).toBe('Customer');
+    expect(quoteRequestActorRoleLabel(pl, 'Kierownik zakupów')).toBe('Kierownik zakupów');
   });
 
   it('keeps the "contact person changed" history label', () => {

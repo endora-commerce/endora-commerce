@@ -48,7 +48,17 @@ const detail: RfqDetail = {
       discountPercent: null,
     },
   ],
-  events: [],
+  events: [
+    {
+      id: 'e1',
+      eventType: 'shared',
+      actorCustomerAccountId: null,
+      actorRoleLabel: 'Platform administrator',
+      payload: {},
+      revisionId: null,
+      createdAt: '2026-10-02T10:00:00.000Z',
+    },
+  ],
   comparisonAgainstLastSeen: null,
   submittedAt: '2026-10-01T10:00:00.000Z',
   approvedAt: '2026-10-02T10:00:00.000Z',
@@ -140,6 +150,13 @@ describe('quote page — the currency on every price (checkpoint B CR-8, FR-023)
     expect(html).toContain(formatMoney(18.5, 'EUR'));
     expect(html).not.toContain('10.50 EUR');
     expect(html).not.toContain('9.25 EUR');
+  });
+});
+
+describe('quote page — the history actor (owner manual test 2026-12-04, item 8)', () => {
+  it('says the stored actor label through the catalogue', async () => {
+    const html = await renderDetail();
+    expect(html).toContain(`· ${t('account.quoteRequest.role.platformAdministrator')}`);
   });
 });
 
