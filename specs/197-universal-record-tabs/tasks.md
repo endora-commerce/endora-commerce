@@ -126,12 +126,18 @@ Depends on WP-1. Module: `organizations`.
 
 Depends on WP-1. Module: `customers`.
 
-- [ ] T050 Host test (RT14), including the Profile tab staying mounted (hidden) while a contributed
-  tab is open, as it does for Activity. Red.
-- [ ] T051 Contracts: member, `CustomerDetailTabZoneProps` (`customerId`), declaration.
-- [ ] T052 `CustomerDetail.tsx`: hook call, splice between `profile` and `activity`, `renderPanel`;
-  `customerTabOf` accepts contributed ids.
-- [ ] T053 Test: the tab constants equal the declaration.
+- [x] T050 Host test (RT14), including the Profile tab staying mounted (hidden) while a contributed
+  tab is open, as it does for Activity. Red. Done in #PR_PLACEHOLDER;
+  `admin/test/modules/customers/CustomerDetail.record-tabs.test.tsx`.
+- [x] T051 Contracts: member, `CustomerDetailTabZoneProps` (`customerId`), declaration. Done in
+  #PR_PLACEHOLDER; the zone's contracts test is
+  `packages/contracts/src/admin-contributions.customer-detail-tabs.test.ts`.
+- [x] T052 `CustomerDetail.tsx`: hook call, splice between `profile` and `activity`, `renderPanel`;
+  `customerTabOf` accepts contributed ids. Done in #PR_PLACEHOLDER; the tab constants and
+  `customerTabOf` moved to `packages/modules/customers/src/admin/lib/customer-detail-tabs.ts`, which
+  the page re-exports `customerTabOf` from.
+- [x] T053 Test: the tab constants equal the declaration. Done in #PR_PLACEHOLDER;
+  `packages/modules/customers/src/admin/lib/customer-detail-tabs.test.ts`.
 
 ### WP-7 [P] — Quote request detail adopts `quote_request.detail.tabs` and gains `?tab=` (US5; may slip)
 
