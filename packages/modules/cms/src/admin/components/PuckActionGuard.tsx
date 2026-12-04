@@ -2,7 +2,11 @@
 
 import { useEffect, type MutableRefObject, type ReactElement } from 'react';
 import type { AppState, Data, OnAction, PuckAction } from '@puckeditor/core';
-import { shouldRevertPuckAction, EditorCarouselPreviewBridge } from '@endora-commerce/page-builder-core/editor';
+import {
+  shouldRevertPuckAction,
+  EditorCarouselPreviewBridge,
+  EditorTabsPreviewSync,
+} from '@endora-commerce/page-builder-core/editor';
 import { usePageBuilderPuck } from '@endora-commerce/page-builder-core/editor';
 
 /** Captures Puck `dispatch` for the parent editor shell. */
@@ -47,6 +51,8 @@ export function PuckDispatchBridgeSlot({
     <>
       <PuckDispatchBridge dispatchRef={dispatchRef} />
       <EditorCarouselPreviewBridge />
+      {/* Feature 199 (US2): selecting a block in a hidden tab opens that tab. */}
+      <EditorTabsPreviewSync />
       {children}
     </>
   );

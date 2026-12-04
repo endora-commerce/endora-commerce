@@ -255,7 +255,7 @@ const CONTENT_SLIDER_FIELDS = {
 };
 
 /** The carousel-only options, hidden for the grid (T130). */
-const CAROUSEL_ONLY = new Set(['slidesPerView', 'effect', 'controls', 'controlsPlacement', 'controlsAlign', 'controlsAlignTo', 'loop', 'bleed', 'transitionMs', 'easing', 'autoplay', 'intervalMs']);
+const CAROUSEL_ONLY = new Set(['slidesPerView', 'effect', 'controls', 'controlsPlacement', 'controlsAlign', 'controlsAlignTo', 'loop', 'bleed', 'transitionMs', 'easing', 'scrollBy', 'autoplay', 'intervalMs']);
 
 /** Three image slides, so a new carousel shows what it is (contracts/blocks.md). */
 function defaultSlides() {
