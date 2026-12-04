@@ -238,7 +238,10 @@ export function ChangePartiesDialog(props: {
               id={`${formId}-branch`}
               value={shownBranch}
               onChange={(next): void => {
-                if (next !== null) setBranch(next);
+                if (next === null) return;
+                setBranch(next);
+                // A new buyer starts its contact afresh, untouched, as the create screen does.
+                setContactTouched(false);
               }}
               disabled={busy}
             />
