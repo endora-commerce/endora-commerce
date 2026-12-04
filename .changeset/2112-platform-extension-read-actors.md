@@ -2,6 +2,8 @@
 "@endora-commerce/platform": patch
 ---
 
+**Behaviour change:** a customer actor (or any actor that is neither the system actor nor an administrator) no longer receives `adminReads` extension columns guarded by `readPermission`; a bound API key was already refused and still is.
+
 A module's `readPermission`-guarded admin reads (`?extensions=<moduleId>`, served by `createSchemaExtensionReads` from
 `@endora-commerce/platform/db` with its default actor check) are now served only to the system actor and to
 administrators (issue #2112). An administrator, including the real administrator of an impersonation, is still asked
