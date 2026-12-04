@@ -78,15 +78,15 @@ Depends on WP-1. Files: `backend/scripts/check-admin-zones.ts`, its tests,
   `record-tab-id-duplicate`, `record-tab-id-foreign-prefix`, `computed-tab-id` (RT15), per
   `specs/conventions/check-estate.md`; a test that `record-tab-id-not-namespaced` is printed as a
   warning (it fires on `tasks`' `tasks`) and leaves the exit status at 0; the listing of zone, tab id
-  and module. Done in #PR_PLACEHOLDER.
+  and module. Done in #2288.
 - [x] T011 Implement; read the reserved ids from the built contracts; extend the read disclosure
-  with record-tab contributions and host declarations read. Done in #PR_PLACEHOLDER; the read
+  with record-tab contributions and host declarations read. Done in #2288; the read
   line gains `record-tab-hosts:<n>/<n>` and the summary line `record-tab-hosts=` and
   `record-tabs=`.
 - [x] T012 Registered-bundles test: a record-tab `labelKey` or `countLabelKey` missing from a
-  contributor's `en.json` or `pl.json` fails (red proof, then implement). Done in #PR_PLACEHOLDER.
+  contributor's `en.json` or `pl.json` fails (red proof, then implement). Done in #2288.
 - [x] T013 Inventory row in `specs/conventions/check-inventory.md` updated for the new findings.
-  Done in #PR_PLACEHOLDER.
+  Done in #2288.
 
 ### WP-3 [P] — Product editor adopts `product.editor.tabs` (US1, US2, FR-007, FR-015, FR-020)
 
