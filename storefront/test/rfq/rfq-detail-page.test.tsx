@@ -6,7 +6,7 @@ import { tForLocale } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
 
 /**
- * `specs/196-quote-request-parties/` checkpoint B — the buyer's quote page, rendered through the
+ * `specs/199-quote-request-parties/` checkpoint B — the buyer's quote page, rendered through the
  * page component the router calls (the storefront harness is SSR-only):
  *
  * - D-9: a refused conversion's banner sits above the parties block, near the action that caused
@@ -216,7 +216,7 @@ describe('quote page — Place order for the quote organization only (checkpoint
 });
 
 /**
- * `specs/196-quote-request-parties/` — the server answers 404 to a resubmit from another
+ * `specs/199-quote-request-parties/` — the server answers 404 to a resubmit from another
  * Organization, so *Submit again* is hidden on the same condition as *Place order* (D-8): the
  * viewer's Organization differs from the quote's. An unknown viewer keeps it.
  */

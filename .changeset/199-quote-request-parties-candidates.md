@@ -5,7 +5,7 @@
 '@endora-commerce/mod-quote-requests': patch
 ---
 
-**Quote request parties: payer candidates and branch search** (`specs/196-quote-request-parties/`).
+**Quote request parties: payer candidates and branch search** (`specs/199-quote-request-parties/`).
 
 `@endora-commerce/contracts`:
 

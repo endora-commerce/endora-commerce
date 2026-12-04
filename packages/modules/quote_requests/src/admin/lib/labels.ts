@@ -37,7 +37,7 @@ export const rfqSharingLabels = defineEnumLabels<NonNullable<AdminQuoteRequestLi
 });
 
 /**
- * `specs/196-quote-request-parties/` — the *Change quote parties* dialog's note when the quote's
+ * `specs/199-quote-request-parties/` — the *Change quote parties* dialog's note when the quote's
  * stored contact is not among the accounts it offers (FR-010, P7 = A): it names the current contact
  * and, in a sentence of its own, why it cannot stay (owner manual test 2026-12-04, item 4). Neutral,
  * and kept when the select is left blank; the error then only says a contact is required. Each
@@ -51,7 +51,7 @@ export const currentContactNeutralLabels = defineEnumLabels<QuoteRequestContactS
 });
 
 /**
- * `specs/196-quote-request-parties/` (checkpoint B CR-4) — the parties vocabularies, typed over
+ * `specs/199-quote-request-parties/` (checkpoint B CR-4) — the parties vocabularies, typed over
  * the contract unions. Keys are this module's bundle: read with `useTranslation('quote_requests')`.
  */
 

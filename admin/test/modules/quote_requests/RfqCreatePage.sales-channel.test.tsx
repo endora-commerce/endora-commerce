@@ -74,7 +74,7 @@ const BUNDLE = passthroughBundle('core', [
   'rfqCreate.warnings.title',
   'rfqCreate.warnings.open',
 ]);
-// 196 FR-021 — the two sentences that carry the channel's currency, with their placeholders, so
+// 199 FR-021 — the two sentences that carry the channel's currency, with their placeholders, so
 // the test reads the code they were given.
 // The buyer-channel warnings are this module's own sentences (owner manual test 2026-12-04): the
 // shipped English is supplied, so the screen is seen saying them, not a missing-key placeholder.
@@ -295,7 +295,7 @@ describe('RfqCreatePage — the sales channel', () => {
     },
   );
 
-  it('shows the currency each channel implies beside it, and the chosen channel\'s under the field (196 FR-021)', async () => {
+  it('shows the currency each channel implies beside it, and the chosen channel\'s under the field (199 FR-021)', async () => {
     assigned = [B2B, B2C];
     openForCustomer();
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue(''));

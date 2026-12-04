@@ -3,7 +3,7 @@
 '@endora-commerce/mod-i18n': patch
 ---
 
-**Quote request parties: fixes from the owner's manual test** (`specs/196-quote-request-parties/`).
+**Quote request parties: fixes from the owner's manual test** (`specs/199-quote-request-parties/`).
 
 - The contact selects of *Create quote request* and *Change quote parties* name their groups "Branch accounts" and "Head-office accounts" ("Buyer accounts" when the buyer is itself a head office or a standalone company, new key `parties.contact.group.buyer`), stand at the full width of the create screen, and mark each head-office account as one in its own option, so a closed select still says which kind was chosen. The detail card's badge reads the same `contactRoleLabels` vocabulary (new key `parties.contact.role.branch`, "Buyer account").
 - The create screen's parties card is titled "Quote parties" (pl: "Strony oferty"), and *Change customer* is now *Change quote parties*, its button, title, saved toast and re-read refusal alike (`parties.section`, `parties.change`, `parties.dialog.title`, `parties.dialog.saved`, `parties.dialog.closedAfterReread`). The create screen's two channel warnings say the buyer, from the module's new keys `parties.create.noChannelWarning` and `parties.create.channelsLoadError`; core's `rfqCreate.section.customer`, `rfqCreate.noChannelWarning` and `rfqCreate.channelsLoadError` had no other reader and are removed from `@endora-commerce/mod-i18n` (en, pl); a deployment that overrides them should move its override to the new keys.

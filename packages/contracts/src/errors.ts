@@ -212,7 +212,7 @@ export const ERROR_CODES = {
   /**
    * 409 — the quote's customer account cannot receive it: `details.code` is
    * `not_member` (gone, or moved to another Organization), `inactive` (deleted
-   * or anonymised), `blocked`, or — since `specs/196-quote-request-parties/`
+   * or anonymised), `blocked`, or — since `specs/199-quote-request-parties/`
    * (FR-004b) — `no_rollup` (a head-office account without roll-up visibility
    * of the branch's quotes).
    */
@@ -223,7 +223,7 @@ export const ERROR_CODES = {
   // named an assignee who is not an active administrator holding `rfqs:handle`
   // and reaching the request's Organization.
   RFQ_ASSIGNEE_NOT_ELIGIBLE: 'RFQ_ASSIGNEE_NOT_ELIGIBLE',
-  // Payer, branch and contact on a quote (`specs/196-quote-request-parties/`).
+  // Payer, branch and contact on a quote (`specs/199-quote-request-parties/`).
   /**
    * 422 — the quote has no payer and needs one: a create with several payer
    * links and none named, or a share or first response of a quote whose payer
@@ -457,7 +457,7 @@ export const ERROR_CODES = {
   /** The order has no lines, so there is nothing to copy into a quote request. */
   ORDER_CLONE_NO_LINES: 'ORDER_CLONE_NO_LINES',
   /**
-   * 409 — `specs/196-quote-request-parties/` (FR-024): a basket made from a
+   * 409 — `specs/199-quote-request-parties/` (FR-024): a basket made from a
    * quote holds a line whose currency is not the order's currency, the
    * delivery method's (`details.orderCurrency`, `lineCurrencies`).
    */

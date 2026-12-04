@@ -100,13 +100,13 @@ export default async function QuoteRequestDetailPage({
     throw err;
   }
   const sp = await searchParams;
-  // `specs/196-quote-request-parties/` FR-024 — the code from the URL; a store's name only from the quote.
+  // `specs/199-quote-request-parties/` FR-024 — the code from the URL; a store's name only from the quote.
   const errorText = quoteRequestErrorText(sp, rfq, locale);
   // 170 (FR-030, FR-040, FR-057) — "place order" fills the basket (`carts.create`);
   // "resubmit" raises a new quote request (`quote_requests.create`).
   const viewer = await getCommerceViewerAction();
   const abilities = viewer.abilities;
-  // `specs/196-quote-request-parties/` checkpoint B D-8 (FR-009b) — the server converts only for the
+  // `specs/199-quote-request-parties/` checkpoint B D-8 (FR-009b) — the server converts only for the
   // quote's own Organization (`head_office_contact`); a viewer of another one is told so up front.
   // An unknown viewer keeps the button: the server's refusal stays the safety net.
   const outsideOrganization = viewer.organizationId !== null && viewer.organizationId !== rfq.organizationId;
@@ -121,7 +121,7 @@ export default async function QuoteRequestDetailPage({
     validity,
   });
 
-  // `specs/196-quote-request-parties/` (FR-023) — the quote's own currency; an older reply's first line's.
+  // `specs/199-quote-request-parties/` (FR-023) — the quote's own currency; an older reply's first line's.
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
   // Quote prices are net; surface VAT + gross. `rfq.taxRate` is the flat rate
   // resolved server-side from the organization's VAT status + tax rules. The
@@ -188,7 +188,7 @@ export default async function QuoteRequestDetailPage({
         </p>
       ) : null}
 
-      {/* `specs/196-quote-request-parties/` (FR-007) — who the quote is for, before what it holds. */}
+      {/* `specs/199-quote-request-parties/` (FR-007) — who the quote is for, before what it holds. */}
       <RfqParties parties={rfq.parties} locale={locale} />
 
       {rfq.cancellationReason ? (
@@ -460,7 +460,7 @@ async function convertAction(formData: FormData): Promise<void> {
   const rfqId = formData.get('rfqId') as string;
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
-  // `specs/196-quote-request-parties/` T049 (FR-024) — an absolute checkout address is followed
+  // `specs/199-quote-request-parties/` T049 (FR-024) — an absolute checkout address is followed
   // only when it is one of the buyer's storefronts' checkouts, rebuilt; see `convertQuoteToOrder`.
   const { ctx } = await getServerContext();
   return await convertQuoteToOrder(rfqId, {

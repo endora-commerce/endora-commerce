@@ -215,7 +215,7 @@ export interface ChannelAdapterDeps {
   orgWideViewerRoleIds: OrgWideViewerRoleIds;
   organizations: Pick<OrganizationDetailsPort, 'findById'>;
   /**
-   * `specs/196-quote-request-parties/` T030 — the root of the request's tree, for a requester who
+   * `specs/199-quote-request-parties/` T030 — the root of the request's tree, for a requester who
    * is a head-office account; the same reader the recording step uses.
    */
   rootOf: QuoteRootOf;
@@ -294,7 +294,7 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
   /**
    * A customer who may still be told and able to open the request: the requester while
    * `recipientEligibility` answers `eligible` (a live branch member, or a live head-office account
-   * holding roll-up — `specs/196-quote-request-parties/` T030), anyone else while a live member
+   * holding roll-up — `specs/199-quote-request-parties/` T030), anyone else while a live member
    * of the request's Organization holding an Organization-wide viewer role. The recording step's
    * rule, asked again at delivery.
    */
