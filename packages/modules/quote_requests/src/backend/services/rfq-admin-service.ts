@@ -62,7 +62,7 @@ import { rfqAudience, type RfqEventBus, type RfqEvents } from './rfq-service.js'
 import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
-import { adminCanSeeOrganization } from './admin-org-visibility.js';
+import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
@@ -319,7 +319,7 @@ export class RfqAdminService {
     return searchBranches(
       {
         organizations: this.deps.organizations,
-        canSee: (organizationId) => adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, organizationId),
+        reach: () => adminOrganizationReach(ctx.adminUserId),
         systemScope: withSystemScope,
       },
       query,
