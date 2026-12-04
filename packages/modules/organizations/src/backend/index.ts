@@ -152,6 +152,7 @@ import {
 } from './registry-lookup/gus-credential.type.js';
 import { GUS_REQUEST_TIMEOUT_MS, GUS_TOTAL_TIMEOUT_MS } from './registry-lookup/limits.js';
 import { organizationsModule, type OrganizationsModuleOptions } from './plugin.js';
+import { organizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import { registerOrganizationsSalesRepRoutes } from './routes.sales-reps.js';
 import { registerRegistryLookupRoutes } from './routes.registry-lookup.js';
 import { registrationOptionsRevalidation } from './registry-lookup/registration-options-revalidation.js';
@@ -413,6 +414,10 @@ export interface OrganizationsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // `specs/189-command-middleware/` D-296.14 — the grants of this module's
+  // `buyerSelfServiceActions`, asked while it registers and handed to the
+  // registration's factories through the plugin's options, never the container.
+  const buyerSelfServiceGrants = organizationBuyerSelfServiceGrants(ctx);
   /**
    * Feature 120 (FR-015) — the sales-channel membership bridge this module owns.
    *
@@ -884,6 +889,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, eventBus, commandBus, auditLogService }: OrganizationsCradle) =>
           organizationsModule({
             translate: organizationsTranslate,
+            buyerSelfServiceGrants,
             // `specs/188-policy-points/` FR-041 — a moderation reason is labelled
             // by the module that emitted its code, resolved per call.
             translateModule: (moduleId, key, language) =>

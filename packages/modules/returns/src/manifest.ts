@@ -541,7 +541,7 @@ export const manifest = defineModuleManifest({
   ],
   activation: { settingCode: 'returns.enabled', default: true },
   /**
-   * `specs/189-command-middleware/` D-296.13 (T099) — the erasure of an anonymised account's
+   * `specs/189-command-middleware/` D-296.13 (T102) — the erasure of an anonymised account's
    * return-case data (`specs/180-off-platform-complaints/` FR-B43), run from
    * `customer_account.anonymized.v1` and the daily sweep, with no field set behind it. Declared,
    * it carries the kernel's erasure grant, and only an `admit` that names it exactly may refuse it.

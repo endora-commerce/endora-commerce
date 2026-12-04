@@ -967,10 +967,10 @@ export const ERROR_CODES = {
   RECORD_MERGE_NOT_RESUMABLE: 'RECORD_MERGE_NOT_RESUMABLE',
   RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED: 'RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED',
   RECORD_MERGE_RESIDUE: 'RECORD_MERGE_RESIDUE',
-  // Command middleware (`specs/189-command-middleware/` FR-060, FR-064) — the
-  // Command Bus's answers when an admission rule cannot decide, a middleware
-  // runs a Command, or an erasure runs unbound. A contributor's own refusal
-  // codes are its module's.
+  // Command middleware (`specs/189-command-middleware/` FR-060, FR-064,
+  // FR-065) — the Command Bus's answers when an admission rule cannot decide,
+  // a middleware runs a Command, or an erasure or a buyer-self-service claim
+  // runs unbound. A contributor's own refusal codes are its module's.
   /** An `admit` middleware did not settle within its budget; nothing was written (503). */
   COMMAND_ADMISSION_TIMEOUT: 'COMMAND_ADMISSION_TIMEOUT',
   /** An `admit` middleware threw something other than a refusal; nothing was written (503). */
@@ -982,6 +982,12 @@ export const ERROR_CODES = {
    * for it, or a Command carried a grant that is not its own (D-296.12, 500).
    */
   COMMAND_ERASURE_UNBOUND: 'COMMAND_ERASURE_UNBOUND',
+  /**
+   * A Command claimed `buyerSelfService` with anything but the grant the
+   * composition minted for its own action — a bare `true`, a copy, another
+   * module's grant (D-296.14, 500).
+   */
+  COMMAND_BUYER_SELF_SERVICE_UNBOUND: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND',
 
   // Side-table extensions (`specs/187-side-table-extensions/` FR-054) — a host
   // read port's answer to an `include` no composed module claims.

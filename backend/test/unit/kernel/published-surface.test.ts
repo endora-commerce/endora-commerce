@@ -581,6 +581,13 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
    * an undeclared or a foreign erasure.
    */
   'erasure-grant.js': ['ErasureGrant', 'ErasureGrantCompositionError'],
+  /**
+   * `specs/189-command-middleware/` D-296.14 (issue #2172) — the token a
+   * buyer's own storefront Command carries as `Command.buyerSelfService`, and
+   * the composition refusal of a grant asked for an undeclared or a foreign
+   * action.
+   */
+  'buyer-self-service-grant.js': ['BuyerSelfServiceGrant', 'BuyerSelfServiceGrantCompositionError'],
 };
 
 /** `src/http/index.ts` — the `./http` subpath, as MR !880 built it. */
@@ -915,6 +922,11 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // `composeTestServer`, `composeModuleForTest` and `command-middleware`
   // helpers are the consumers.
   'commands/erasure-grant.ts': ['ErasureGrantRegistry'],
+  // `specs/189-command-middleware/` D-296.14 — the buyer-self-service grant
+  // registry, beside the erasure-grant registry for its reason; the test kit's
+  // `composeTestServer`, `composeModuleForTest` and `sealedBuyerSelfServiceGrants`
+  // are the consumers.
+  'commands/buyer-self-service-grant.ts': ['BuyerSelfServiceGrantRegistry'],
   // `specs/187-side-table-extensions/` B1 — the side-table loader registry and
   // the reads service a root registers over it, beside the middleware registry
   // for its reason; the test kit's `composeTestServer` is the consumer.

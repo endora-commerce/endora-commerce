@@ -440,7 +440,7 @@ question was answered for inheritance.
 
 ## R-24 Erasures declared outside a field set
 
-*Added for ruling D-296.13 (issue #2189, FR-065): an architect ruling reviewed by the coordinator,
+*Added for ruling D-296.13 (issue #2189, FR-066): an architect ruling reviewed by the coordinator,
 recorded 2026-12-03; it ships in 0.114.0 by the owner's decision of 2026-12-03. Builds on R-22 and
 R-23.*
 
@@ -483,3 +483,37 @@ hook couples the account's transaction to the module (196 R-10). `ctx.erasures`:
 declaration surface, populated only at composition. A synthetic field set: it declares admin form
 fields that do not exist, and with no writers fails `erasure-object-type-mismatch` by construction.
 `objectType` on the entry: nothing can check it. `ADMISSION_EXEMPT_ACTIONS`: see R-22.
+
+## R-25 A buyer-self-service claim carries its grant
+
+*Added for the owner ruling D-296.14 (issue #2172, FR-065).*
+
+**Decision.** `BuyerSelfServiceGrantRegistry` (`commands/buyer-self-service-grant.ts`) is built once
+by each root and handed to the bus (`buyerSelfServiceGrants`) and to `composeModules`
+(`buyerSelfServiceGrantRegistry`); the composer makes one of its own when a root passes none.
+`composeModules` seals it before the first module registers, from
+`commandHooks.buyerSelfServiceActions` — `buyerSelfServiceActionsFrom(manifests)`, the list the hook
+seal already takes — so `ctx.buyerSelfServiceGrant(action)` is judged at the call, with the module id
+the context stamps; an action two manifests list refuses as the hook seal refuses it. The bus asks
+it with the Command's hook key in `run` (the root, before admission and the transaction), in
+`execute` (a child, before its admission) and in `checkFieldRules`: a claim bound to its key passes
+and starts the buyer-self-service lineage; on an action no manifest lists it is
+`UndeclaredBuyerSelfServiceActionError`; anything else on a declared action is
+`COMMAND_BUYER_SELF_SERVICE_UNBOUND`. A bus without the registry binds nothing. The binding is
+`KernelGrantRegistry` (`commands/kernel-grant.ts`), host-internal, which `ErasureGrantRegistry` now
+extends too: one minted object per action, bound by identity.
+**Cross-module callers.** `customers` asserts a storefront registration through
+`customerAccountCommandPort.createStandalone(…, { buyerSelfService: true })`, and `organizations`
+an invitation acceptance through `CustomerAccountMemberWritePort.create`'s input. Such a caller is
+trusted at the port boundary, like any other port argument: the owner's factory puts the owner's own
+grant on the Command, and the port refuses the call when it holds none. Caller-side proof is a
+separate issue.
+**Rationale.** Judging at the call is possible here, where it was not for erasures, because the
+declarations are static manifest data, known before registration; a wrong ask then fails at the line
+that made it. Two types keep an erasure grant from ever exempting a write from field rules, and the
+reverse, without a kind field to compare.
+**Rejected.** *One grant type with a kind field.* It invites a shape check, and one mistake would
+exempt a write or an erasure from the wrong control. *Widening the type to `true | grant` for a
+release.* The owner ruled a clean break: a bare `true` is the self-assertion being removed.
+*Grants on children.* As in R-23. *Making the calling module prove the claim.* It needs a second
+grant for the caller and a port change in `@endora-commerce/contracts`, and is filed separately.

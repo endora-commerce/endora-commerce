@@ -210,6 +210,13 @@ export const SEAM_CLASSIFICATION: Readonly<Record<string, SeamClassification>> =
     verdict: 'not-a-seam',
     why: "an accessor for the kernel's grant of an erasure the module itself declares; another module's erasure is refused at composition",
   },
+  // `specs/189-command-middleware/` D-296.14 — an accessor, for the reason
+  // above: the kernel's grant for a buyer-self-service action the module's own
+  // manifest lists. Another module's is refused at composition.
+  buyerSelfServiceGrant: {
+    verdict: 'not-a-seam',
+    why: "an accessor for the kernel's grant of a buyer-self-service action the module's own manifest lists; another module's action is refused at composition",
+  },
 };
 
 /**

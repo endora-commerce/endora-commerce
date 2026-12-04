@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { defineFieldSet, hookableAction } from '@endora-commerce/contracts';
+import type { BuyerSelfServiceGrant } from './buyer-self-service-grant.js';
 import { CommandBus } from './command-bus.js';
 import type { Command } from './command.js';
 import { UndeclaredBuyerSelfServiceActionError } from './hooks/errors.js';
@@ -211,6 +212,7 @@ function makeHarness(options: { readonly tierPermission?: string } = {}) {
   function widget(
     action: string,
     input: WidgetValues,
+    // `buyerSelfService: true` builds a pre-0.114.0 bare claim (189 D-296.14), refused before the projection step.
     options: { extensions?: Record<string, unknown>; fieldInput?: false; buyerSelfService?: true } = {},
   ): Command<Widget> {
     const values: WidgetValues = { ...input };
@@ -220,7 +222,7 @@ function makeHarness(options: { readonly tierPermission?: string } = {}) {
       objectType: 'widget',
       objectId: 'w-1',
       ...(options.extensions ? { extensions: options.extensions } : {}),
-      ...(options.buyerSelfService ? { buyerSelfService: true as const } : {}),
+      ...(options.buyerSelfService ? { buyerSelfService: true as unknown as BuyerSelfServiceGrant } : {}),
       ...(options.fieldInput === false
         ? {}
         : {

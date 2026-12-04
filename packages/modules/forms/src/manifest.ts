@@ -121,7 +121,7 @@ export const manifest = defineModuleManifest({
   // Constitution XVII — the operator's activation control.
   activation: { settingCode: 'forms.enabled', default: true },
   /**
-   * `specs/189-command-middleware/` D-296.13 (T099) — the erasure of an anonymised account's
+   * `specs/189-command-middleware/` D-296.13 (T102) — the erasure of an anonymised account's
    * entries (FR-047), run from `customer_account.anonymized.v1` and the maintenance
    * reconciliation, with no field set behind it. Declared, it carries the kernel's erasure grant,
    * and only an `admit` that names it exactly may refuse it.

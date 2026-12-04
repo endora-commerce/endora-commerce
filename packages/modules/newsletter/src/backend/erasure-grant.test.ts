@@ -14,7 +14,7 @@ import { registerModule } from './index.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
 
 /**
- * `specs/189-command-middleware/` D-296.13, FR-065 (issue #2189): the erasure
+ * `specs/189-command-middleware/` D-296.13, FR-066 (issue #2189): the erasure
  * of an anonymised account's subscribers (`specs/196-newsletter-consents/`
  * FR-029) runs from an event and a daily reconciliation, with no field set
  * behind it. The manifest lists it in `erasureActions`; the module asks the

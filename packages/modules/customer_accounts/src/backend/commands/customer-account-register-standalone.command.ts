@@ -5,7 +5,7 @@ import {
   normalizeEmailAddress,
   type CustomerAccountStandaloneCreateInput,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 // D-178 — the one co-transactional seam this module consumes; why it is imported
@@ -47,8 +47,11 @@ export function makeRegisterStandaloneCommand(
      * caller says this is a buyer's own storefront registration. Its child
      * `organization.personal.provision` inherits it, so a deployment's field
      * rule does not refuse the visitor; without it a `system` caller is bound.
+     * The claim is this module's grant of `customer_account.register_standalone`
+     * (`specs/189-command-middleware/` D-296.14), which the port puts here when
+     * its caller passes the option.
      */
-    readonly buyerSelfService?: true;
+    readonly buyerSelfService?: BuyerSelfServiceGrant;
   } = {},
 ): Command<CustomerAccount> {
   const customerAccountId = randomUUID();
@@ -56,7 +59,7 @@ export function makeRegisterStandaloneCommand(
     action: 'customer_account.register_standalone',
     objectType: 'customer_account',
     objectId: customerAccountId,
-    ...(options.buyerSelfService ? { buyerSelfService: true as const } : {}),
+    ...(options.buyerSelfService ? { buyerSelfService: options.buyerSelfService } : {}),
     // `specs/193-admin-form-extensions/` D-300.33 — a rule-check-only writer of
     // the `customer_account` field set: the field-rule check projects the
     // profile it wrote. Not hookable; no module may hook it.

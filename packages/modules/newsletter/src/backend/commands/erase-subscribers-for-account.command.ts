@@ -27,7 +27,7 @@ export const NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION = 'newsletter_subscriber.erase_
  * runs it inside a system scope: the account's subscribers belong to its
  * organisation, whoever runs the anonymisation.
  *
- * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-065):
+ * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066):
  * the manifest lists it in `erasureActions`, since no field set carries it, and
  * it carries `erasure`, the grant this module received from
  * `ctx.erasureGrant`. The bus runs it only with that grant, and only then past

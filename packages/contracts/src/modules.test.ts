@@ -319,7 +319,7 @@ describe('defineModuleManifest — rule-check actions (193, #2030)', () => {
   });
 });
 
-describe('defineModuleManifest — erasure actions (189 D-296.13, FR-065, #2189)', () => {
+describe('defineModuleManifest — erasure actions (189 D-296.13, FR-066, #2189)', () => {
   it('accepts a list of actions and keeps it', () => {
     const m = manifest({ id: 'widgets', erasureActions: ['widget.erase_for_account'] });
     expect(m.erasureActions).toEqual(['widget.erase_for_account']);

@@ -401,6 +401,42 @@ nadal potrzebuje własnego uprawnienia. Polecenie uruchomione poza usunięciem d
 subskrybenta zdarzenia po zatwierdzeniu, jest nowym poleceniem głównym i jest dopuszczane jak każde
 inne.
 
+**Deklaracja samoobsługi kupującego niesie swoje uprawnienie** (od 0.114.0). `Command.buyerSelfService`
+oznacza własny zapis kupującego w storefroncie, który [kontrola reguł pól](./admin-form-extensions.md)
+pomija. Szyna nie przyjmuje tej deklaracji na słowo. Podczas kompozycji jądro wydaje jedno zamrożone
+**uprawnienie samoobsługi kupującego** (buyer-self-service grant) na każdą akcję, którą manifest
+wymienia w `buyerSelfServiceActions`, dla modułu, którego manifest ją wymienia. Moduł pobiera je
+podczas rejestracji przez `ctx.buyerSelfServiceGrant(action)`, a fabryka jego polecenia storefrontu
+ustawia je jako `Command.buyerSelfService`. Uprawnienie nigdy nie trafia do kontenera. Akcje pochodzą
+z manifestów i są znane, zanim jakikolwiek moduł się zarejestruje, więc prośba jest oceniana od razu:
+kompozycja kończy się błędem `BuyerSelfServiceGrantCompositionError`, gdy moduł prosi o akcję, której
+nie wymienia żaden manifest, albo o akcję z manifestu innego modułu.
+
+Deklarację na akcji, której nie wymienia żaden manifest, szyna odrzuca jak dotąd błędem
+`UndeclaredBuyerSelfServiceActionError`. Każdą inną deklarację, która nie jest uprawnieniem wydanym
+dla własnej akcji polecenia, odrzuca z `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. Dotyczy to samego
+`true`, którym deklarowano ją przed 0.114.0, kopii o tym samym kształcie, uprawnienia innego modułu i
+uprawnienia z innej kompozycji. Odrzuca w tych samych miejscach co usunięcie danych bez uprawnienia:
+polecenie główne przed dopuszczeniem i przed otwarciem transakcji, a polecenie podrzędne przed
+własnym dopuszczeniem, niezależnie od tego, czy skomponowano middleware. `checkFieldRules` wiąże
+deklarację swojej próby tak samo, więc próba na sucho i właściwe uruchomienie dają ten sam wynik.
+
+```ts
+// W registerModule modułu-właściciela:
+const registration = ctx.buyerSelfServiceGrant('organization.register');
+// …i w fabryce polecenia storefrontu:
+return { action: 'organization.register', objectType: 'organization', objectId: id,
+  buyerSelfService: registration, run: async ({ em }) => { /* rejestracja */ } };
+```
+
+Polecenia, które deklaracja z ważnym uprawnieniem uruchamia jako **podrzędne**, dziedziczą ją i nie
+potrzebują własnego uprawnienia. Polecenie podrzędne, które samo ustawia deklarację, potrzebuje
+uprawnienia własnej akcji. Oba rodzaje uprawnień to osobne typy: uprawnienie do usunięcia danych nigdy
+nie jest uprawnieniem samoobsługi kupującego, nawet dla tej samej akcji i modułu. Port, który
+przyjmuje opcję `buyerSelfService` od innego modułu, np. `customerAccountCommandPort.createStandalone`,
+zachowuje wartość logiczną. Właściciel ufa jej na granicy portu, jak każdemu innemu argumentowi, i
+kładzie na uruchamiane polecenie własne uprawnienie.
+
 ## Cofanie zmian
 
 Polecenie może zapisać stan przed zmianą i po niej dla każdego rekordu, aby operator mógł je

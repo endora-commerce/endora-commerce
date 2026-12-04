@@ -156,7 +156,7 @@ export class GuestDataErasure {
    * `return_case.guest_data.erase`. Answers the stamp — the new one, or the one the case
    * already carried (no entry then) — or `null` when the case is not there for the reader.
    *
-   * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-065): the manifest lists
+   * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066): the manifest lists
    * it in `erasureActions` and the Command carries the module's grant, so the retention sweep and
    * an operator's request pass a deployment's catch-all or prefix `admit`; an `admit` naming it
    * exactly may still refuse it (D-296.11).

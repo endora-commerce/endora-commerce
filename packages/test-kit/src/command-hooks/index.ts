@@ -12,8 +12,8 @@
 
 import { AssertionError } from 'node:assert';
 import { outboxDataViolations, type HookableActionRef, type OutboxData } from '@endora-commerce/contracts';
-import type { Command, CommandHookContext, CommandHookEntry } from '@endora-commerce/platform/commands';
-import { CommandHookRegistry } from '@endora-commerce/platform/composition';
+import type { BuyerSelfServiceGrant, Command, CommandHookContext, CommandHookEntry } from '@endora-commerce/platform/commands';
+import { BuyerSelfServiceGrantRegistry, CommandHookRegistry } from '@endora-commerce/platform/composition';
 
 export interface ExpectHookableCommandOptions<TResult> {
   /**
@@ -155,7 +155,9 @@ export interface SealedCommandHookRegistryInput {
    * The owners' `buyerSelfServiceActions`, as `buyerSelfServiceActionsFrom(manifests)`
    * derives them (`specs/193-admin-form-extensions/` D-300.10, #2027). The bus
    * refuses `Command.buyerSelfService` on any action not listed here, so an
-   * owner whose Command sets it passes its manifest's list.
+   * owner whose Command sets it passes its manifest's list — and seals
+   * {@link sealedBuyerSelfServiceGrants} with the same list, which mints the
+   * grant the Command carries (`specs/189-command-middleware/` D-296.14).
    */
   readonly buyerSelfServiceActions?: ReadonlyArray<{ readonly moduleId: string; readonly action: string }>;
 }
@@ -176,4 +178,40 @@ export function sealedCommandHookRegistry(input: SealedCommandHookRegistryInput)
     ...(input.buyerSelfServiceActions === undefined ? {} : { buyerSelfServiceActions: input.buyerSelfServiceActions }),
   });
   return registry;
+}
+
+/** What {@link sealedBuyerSelfServiceGrants} sealed: hand `registry` to the bus, `grantOf(action)` to the factory. */
+export interface SealedBuyerSelfServiceGrants {
+  /** Pass as the bus's `buyerSelfServiceGrants`. */
+  readonly registry: BuyerSelfServiceGrantRegistry;
+  /** The grant minted for a declared action, as its owner's `ctx.buyerSelfServiceGrant(action)` answers it. */
+  grantOf(action: string): BuyerSelfServiceGrant;
+}
+
+/**
+ * A buyer-self-service grant registry sealed the way `composeModules` seals the
+ * platform's (`specs/189-command-middleware/` D-296.14), for an owner's unit
+ * test that runs a buyer's own Command on a real `CommandBus` without composing
+ * the platform: `new CommandBus(orm, audit, events, { hooks, buyerSelfServiceGrants: registry })`
+ * and the factory given `grantOf(action)`. Seal it with the list the hook
+ * registry is sealed with. A grant from it binds on that bus only, never on a
+ * composed one.
+ */
+export function sealedBuyerSelfServiceGrants(
+  declarations: ReadonlyArray<{ readonly moduleId: string; readonly action: string }>,
+): SealedBuyerSelfServiceGrants {
+  const registry = new BuyerSelfServiceGrantRegistry();
+  registry.seal(declarations);
+  return {
+    registry,
+    grantOf(action) {
+      const owner = declarations.find((declaration) => declaration.action === action);
+      if (owner === undefined) {
+        throw new AssertionError({
+          message: `sealedBuyerSelfServiceGrants: '${action}' is not one of the actions this registry was sealed with.`,
+        });
+      }
+      return registry.grant(owner.moduleId, action);
+    },
+  };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { hookableAction } from '@endora-commerce/contracts';
+import { BuyerSelfServiceGrantRegistry, type BuyerSelfServiceGrant } from './buyer-self-service-grant.js';
 import { CommandBus } from './command-bus.js';
 import type { Command } from './command.js';
 import { CommandHookRegistry, type CommandHookCompositionInput } from './hooks/registry.js';
@@ -52,8 +53,17 @@ function makeHarness() {
     },
   } as unknown as AuditPort;
   const registry = new CommandHookRegistry();
-  const bus = new CommandBus(fakeOrm, audit, new EventBus<Record<string, EventBase>>(), { hooks: registry });
-  return { bus, registry, committedRows, committedAudit };
+  // `specs/189-command-middleware/` D-296.14 — a test that runs a buyer's own
+  // Command seals it with the declarations it seals the hook registry with.
+  const grants = new BuyerSelfServiceGrantRegistry();
+  const bus = new CommandBus(fakeOrm, audit, new EventBus<Record<string, EventBase>>(), { hooks: registry, buyerSelfServiceGrants: grants });
+  /** Seal both registries with `declared`, as `composeModules` does; answers each owner's grant. */
+  const declare = (declared: readonly { moduleId: string; action: string }[]) => {
+    registry.seal(composition({ buyerSelfServiceActions: declared }));
+    grants.seal(declared);
+    return (action: string): BuyerSelfServiceGrant => grants.grant(declared.find((entry) => entry.action === action)!.moduleId, action);
+  };
+  return { bus, registry, declare, committedRows, committedAudit };
 }
 
 const adminCtx: TenantContext = { mode: 'all', actor: { kind: 'admin', id: 'admin-1' } };
@@ -222,7 +232,7 @@ describe('CommandBus — the field-rule check (193 T021)', () => {
 
   it('tells the check whether the write is buyer self-service, and a child inherits it (D-300.10)', async () => {
     const h = makeHarness();
-    h.registry.seal(composition({ buyerSelfServiceActions: DECLARED }));
+    const grantOf = h.declare(DECLARED);
     const seen: [string, boolean][] = [];
     h.registry.useFieldRuleCheck(checkFor(['widget.update'], (ctx) => void seen.push([ctx.objectId, ctx.buyerSelfService])));
     const child = updateWidget('widget.update', { objectId: 'child' } as never);
@@ -230,14 +240,14 @@ describe('CommandBus — the field-rule check (193 T021)', () => {
       action,
       objectType: 'widget',
       objectId: 'parent',
-      ...(flag ? { buyerSelfService: true as const } : {}),
+      ...(flag ? { buyerSelfService: grantOf(action) } : {}),
       async run(ctx) {
         await ctx.run!(child);
         return { result: { id: 'p', name: 'P' }, after: null };
       },
     });
 
-    await run(() => h.bus.run(updateWidget('widget.update', { buyerSelfService: true })));
+    await run(() => h.bus.run(updateWidget('widget.update', { buyerSelfService: grantOf('widget.update') })));
     await run(() => h.bus.run(updateWidget()));
     await run(() => h.bus.run(parent(true)));
     await run(() => h.bus.run(parent(false)));
@@ -252,12 +262,13 @@ describe('CommandBus — the field-rule check (193 T021)', () => {
 
   it('refuses the flag on an action no module declares, before run, writing nothing (#2027)', async () => {
     const h = makeHarness();
-    h.registry.seal(composition({ buyerSelfServiceActions: DECLARED }));
+    const grantOf = h.declare(DECLARED);
     const seen: string[] = [];
     h.registry.useFieldRuleCheck(checkFor(['widget.update', 'widget.import'], (ctx) => void seen.push(ctx.action)));
     let ran = false;
+    // 189 D-296.14 — a grant minted for a declared action, carried by one no manifest lists.
     const undeclared = updateWidget('widget.import', {
-      buyerSelfService: true,
+      buyerSelfService: grantOf('widget.update'),
       async run() {
         ran = true;
         return { result: { id: 'w-1', name: 'Gizmo' }, after: null };
@@ -273,17 +284,17 @@ describe('CommandBus — the field-rule check (193 T021)', () => {
 
   it('passes the flag of a declared action under a system actor (#2027)', async () => {
     const h = makeHarness();
-    h.registry.seal(composition({ buyerSelfServiceActions: DECLARED }));
+    const grantOf = h.declare(DECLARED);
     const seen: boolean[] = [];
     h.registry.useFieldRuleCheck(checkFor(['widget.update'], (ctx) => void seen.push(ctx.buyerSelfService)));
-    await runAs(systemCtx, () => h.bus.run(updateWidget('widget.update', { buyerSelfService: true })));
+    await runAs(systemCtx, () => h.bus.run(updateWidget('widget.update', { buyerSelfService: grantOf('widget.update') })));
     expect(seen).toEqual([true]);
     expect(h.committedAudit).toHaveLength(1);
   });
 
   it('a child inherits the flag only below a declared root (#2027)', async () => {
     const h = makeHarness();
-    h.registry.seal(composition({ buyerSelfServiceActions: [{ moduleId: 'widgets', action: 'widget.register' }] }));
+    const grantOf = h.declare([{ moduleId: 'widgets', action: 'widget.register' }]);
     const seen: boolean[] = [];
     h.registry.useFieldRuleCheck(checkFor(['widget.update'], (ctx) => void seen.push(ctx.buyerSelfService)));
     const child = updateWidget();
@@ -291,7 +302,7 @@ describe('CommandBus — the field-rule check (193 T021)', () => {
       action,
       objectType: 'widget',
       objectId: 'parent',
-      buyerSelfService: true,
+      buyerSelfService: grantOf('widget.register'),
       async run(ctx) {
         await ctx.run!(child);
         return { result: { id: 'p', name: 'P' }, after: null };

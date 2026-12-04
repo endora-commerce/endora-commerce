@@ -15,7 +15,7 @@ interface ErasureTriggers {
 }
 
 /**
- * Issue #2189, `specs/189-command-middleware/` D-296.13, FR-065 (and T099) —
+ * Issue #2189, `specs/189-command-middleware/` D-296.13, FR-066 (and T102) —
  * the erasures no field set carries, declared in their manifests'
  * `erasureActions`, pass a catch-all `admit`: `newsletter_subscriber.erase_for_account`,
  * `forms.entries.erase_for_account` and `return_case.erase_personal_data`. Before

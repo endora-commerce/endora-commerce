@@ -9,7 +9,7 @@ import { registerModule } from './index.js';
 import { ErasureService, FORMS_ERASE_FOR_ACCOUNT_ACTION, eraseForAccountCommand } from './services/erasure-service.js';
 
 /**
- * `specs/189-command-middleware/` D-296.13, FR-065 (T099): the erasure of an
+ * `specs/189-command-middleware/` D-296.13, FR-066 (T102): the erasure of an
  * anonymised account's entries (`specs/170-forms-module/` FR-047) runs from an
  * event and a reconciliation, with no field set behind it. The manifest lists
  * it in `erasureActions`; the module asks the kernel for its grant while it
@@ -24,7 +24,7 @@ function erasureBus(grants: ReturnType<typeof sealedErasureGrants>): CommandBus 
   return new CommandBus(orm, {} as AuditPort, new EventBus(), { erasureGrants: grants.registry });
 }
 
-describe('forms — the erasure grant (189 D-296.13, T099)', () => {
+describe('forms — the erasure grant (189 D-296.13, T102)', () => {
   it('lists the erasure in its manifest erasureActions, and nothing else', () => {
     expect(manifest.erasureActions).toEqual([FORMS_ERASE_FOR_ACCOUNT_ACTION]);
     expect(FORMS_ERASE_FOR_ACCOUNT_ACTION).toBe('forms.entries.erase_for_account');

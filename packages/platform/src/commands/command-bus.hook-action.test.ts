@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { hookableAction, type OutboxData } from '@endora-commerce/contracts';
+import { BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
 import { CommandBus } from './command-bus.js';
 import type { Command } from './command.js';
 import { CommandHookRegistry, type CommandHookCompositionInput } from './hooks/registry.js';
@@ -82,18 +83,21 @@ function makeHarness(options: { middleware?: CommandMiddlewareRegistry } = {}) {
     },
   } as unknown as AuditPort;
   const registry = new CommandHookRegistry();
+  // `specs/189-command-middleware/` D-296.14 — sealed by a test that claims buyer self-service.
+  const grants = new BuyerSelfServiceGrantRegistry();
   const events = new EventBus<Record<string, EventBase>>();
   for (const name of ['gadget.placed', 'gadget.placed_on_behalf']) {
     events.on(name as never, () => void emitted.push(name));
   }
   const bus = new CommandBus(orm, audit, events, {
     hooks: registry,
+    buyerSelfServiceGrants: grants,
     getRequestMeta: () => ({ requestId: 'req-1' }),
     ...(options.middleware ? { middleware: options.middleware } : {}),
   });
   const outboxRows = (): CommandOutboxEntry[] =>
     committed.filter((row): row is CommandOutboxEntry => row instanceof CommandOutboxEntry);
-  return { bus, registry, committedAudit, outboxRows, emitted };
+  return { bus, registry, grants, committedAudit, outboxRows, emitted };
 }
 
 const adminCtx: TenantContext = { mode: 'all', actor: { kind: 'admin', id: 'admin-1' } };
@@ -271,12 +275,17 @@ describe('CommandBus — Command.hookAction (issue #1887)', () => {
   it('admits buyerSelfService on the declared hook key, and refuses it when only the audit action is declared', async () => {
     const allowed = makeHarness();
     allowed.registry.seal(composition({ buyerSelfServiceActions: ['gadget.place'] }));
-    await run(() => allowed.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { buyerSelfService: true })));
+    allowed.grants.seal(composition({ buyerSelfServiceActions: ['gadget.place'] }).buyerSelfServiceActions ?? []);
+    // 189 D-296.14 — the grant is minted for the hook key, and bound against it.
+    const placeGrant = allowed.grants.grant('gadgets', 'gadget.place');
+    await run(() => allowed.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { buyerSelfService: placeGrant })));
     expect(allowed.committedAudit.map((entry) => entry.action)).toEqual(['gadget.place_on_behalf']);
 
     const refused = makeHarness();
     refused.registry.seal(composition({ buyerSelfServiceActions: ['gadget.place_on_behalf'] }));
-    const err = await run(() => refused.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { buyerSelfService: true }))).catch(
+    refused.grants.seal(composition({ buyerSelfServiceActions: ['gadget.place_on_behalf'] }).buyerSelfServiceActions ?? []);
+    const auditActionGrant = refused.grants.grant('gadgets', 'gadget.place_on_behalf');
+    const err = await run(() => refused.bus.run(placeGadget('gadget.place_on_behalf', 'g-1', { buyerSelfService: auditActionGrant }))).catch(
       (e: unknown) => e,
     );
     expect(err).toBeInstanceOf(UndeclaredBuyerSelfServiceActionError);

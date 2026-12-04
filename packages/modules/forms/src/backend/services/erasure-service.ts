@@ -37,7 +37,7 @@ export const FORMS_ERASE_FOR_ACCOUNT_ACTION = 'forms.entries.erase_for_account';
 /**
  * `forms.entries.erase_for_account` — at most `limit` entries attributed to the account.
  *
- * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-065): the manifest lists
+ * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066): the manifest lists
  * it in `erasureActions`, since no field set carries it, and it carries `erasure`, the grant this
  * module received from `ctx.erasureGrant`. The bus runs it only with that grant, and only then past
  * a deployment's catch-all or prefix `admit` (D-296.11, D-296.12).

@@ -15,7 +15,7 @@ import {
 import { GuestDataErasure, RETURNS_GUEST_DATA_ERASE_ACTION } from './services/guest/guest-erasure.js';
 
 /**
- * `specs/189-command-middleware/` D-296.13, FR-065 (T099): the erasure of an
+ * `specs/189-command-middleware/` D-296.13, FR-066 (T102): the erasure of an
  * anonymised account's return-case data (`specs/180-off-platform-complaints/`
  * FR-B43) runs from an event and the daily sweep, with no field set behind it.
  * The manifest lists it in `erasureActions`; the module asks the kernel for its
@@ -31,7 +31,7 @@ function erasureBus(grants: ReturnType<typeof sealedErasureGrants>): CommandBus 
   return new CommandBus(orm, {} as AuditPort, new EventBus(), { erasureGrants: grants.registry });
 }
 
-describe('returns — the erasure grant (189 D-296.13, T099)', () => {
+describe('returns — the erasure grant (189 D-296.13, T102)', () => {
   it('lists its two erasures in its manifest erasureActions, and nothing else', () => {
     expect(manifest.erasureActions).toEqual([RETURNS_ERASE_PERSONAL_DATA_ACTION, RETURNS_GUEST_DATA_ERASE_ACTION]);
     expect(RETURNS_ERASE_PERSONAL_DATA_ACTION).toBe('return_case.erase_personal_data');

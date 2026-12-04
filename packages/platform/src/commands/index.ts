@@ -154,3 +154,12 @@ export { currentCommandMiddlewareOrigin } from './middleware/origin.js';
  * root builds it, a module never does.
  */
 export { type ErasureGrant, ErasureGrantCompositionError } from './erasure-grant.js';
+/**
+ * Buyer-self-service grants (`specs/189-command-middleware/` D-296.14,
+ * FR-065): the token a buyer's own storefront Command carries as
+ * `Command.buyerSelfService`, which its module receives from
+ * `ctx.buyerSelfServiceGrant(action)`, and the composition refusal of a grant
+ * asked for an undeclared or a foreign action. The registry is
+ * `./composition`'s: a root builds it, a module never does.
+ */
+export { type BuyerSelfServiceGrant, BuyerSelfServiceGrantCompositionError } from './buyer-self-service-grant.js';

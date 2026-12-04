@@ -457,6 +457,11 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // `ErasureGrantCompositionError`, what a module asking for an undeclared or
     // a foreign erasure's grant meets at boot; `ErasureGrant` is a type and
     // carries no identity.
+    // **115 -> 116 is the same event, on `./commands`:** buyer-self-service
+    // grants (`specs/189-command-middleware/` D-296.14) published
+    // `BuyerSelfServiceGrantCompositionError`, what a module asking for an
+    // undeclared or a foreign action's grant meets at boot;
+    // `BuyerSelfServiceGrant` is a type and carries no identity.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -467,7 +472,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(115);
+    expect(total).toBe(116);
   });
 
   /**

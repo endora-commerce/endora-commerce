@@ -7,8 +7,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Command } from '@endora-commerce/platform/commands';
+import { sealedBuyerSelfServiceGrants } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { makeRegisterSocialCommand } from './customer-account-register-social.command.js';
+
+// The grant `registerModule` would receive for the federated sign-in.
+const GRANT = sealedBuyerSelfServiceGrants([{ moduleId: 'customer_accounts', action: 'customer_account.register_social' }]).grantOf(
+  'customer_account.register_social',
+);
 
 const ACCOUNT = '00000000-0000-4000-8000-000000193c01';
 const ORG = '00000000-0000-4000-8000-000000193c02';
@@ -39,10 +45,13 @@ describe('customer_account.register_social', () => {
             return { id: ORG, administratorRoleId: ROLE };
           },
         },
+        buyerSelfService: GRANT,
       },
       { customerAccountId: ACCOUNT, email: 'ada@example.test', passwordHash: 'h', salesChannelId: CHANNEL, preferredLanguage: 'pl' },
     );
-    expect(command).toMatchObject({ action: 'customer_account.register_social', objectType: 'customer_account', objectId: ACCOUNT, buyerSelfService: true });
+    expect(command).toMatchObject({ action: 'customer_account.register_social', objectType: 'customer_account', objectId: ACCOUNT });
+    // `specs/189-command-middleware/` D-296.14 — the claim is the module's grant, by identity.
+    expect(command.buyerSelfService).toBe(GRANT);
 
     const outcome = await command.run({ em, run } as never);
 

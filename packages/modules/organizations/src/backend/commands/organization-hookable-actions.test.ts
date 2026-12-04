@@ -24,7 +24,12 @@ import { CommandBus, type Command, type CommandHookEntry } from '@endora-commerc
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { expectHookableCommand, recordingCommandHooks, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import {
+  expectHookableCommand,
+  recordingCommandHooks,
+  sealedBuyerSelfServiceGrants,
+  sealedCommandHookRegistry,
+} from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { Organization as OrganizationEntity } from '../entities/organization.entity.js';
 import { MERGE_FIELD_SET_WRITES } from '../merge/organization-merge-rules.js';
@@ -69,6 +74,12 @@ function organization(): Organization {
 }
 
 /** A fake EM good enough for the four Commands: one stored Organization, creates kept in memory. */
+// `specs/189-command-middleware/` D-296.14 — `organization.register`'s claim is
+// the grant `registerModule` would receive, bound on the harness' bus.
+const BUYER_SELF_SERVICE = sealedBuyerSelfServiceGrants(
+  (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })),
+);
+
 function harness(hooks: ReadonlyArray<{ moduleId: string; entries: readonly CommandHookEntry[] }>) {
   const stored = organization();
   const audits: Array<Record<string, unknown>> = [];
@@ -94,7 +105,10 @@ function harness(hooks: ReadonlyArray<{ moduleId: string; entries: readonly Comm
     // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` sets `buyerSelfService`.
     buyerSelfServiceActions: (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })),
   });
-  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { hooks: registry });
+  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), {
+    hooks: registry,
+    buyerSelfServiceGrants: BUYER_SELF_SERVICE.registry,
+  });
   return { bus, audits, stored, em: em as unknown as EntityManager };
 }
 
@@ -235,7 +249,7 @@ describe('organization.register is hookable', () => {
     lookupRow: null,
     account: { command: () => account },
   };
-  const deps = { events: { emit: () => undefined } as never };
+  const deps = { events: { emit: () => undefined } as never, buyerSelfService: BUYER_SELF_SERVICE.grantOf('organization.register') };
 
   it('supplies hookData and list-1 outboxData', () => {
     expectHookableCommand(makeRegisterOrganizationCommand(deps, input as never), ORG.register, {

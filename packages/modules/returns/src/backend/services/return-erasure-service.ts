@@ -149,7 +149,7 @@ export const RETURNS_ERASE_PERSONAL_DATA_ACTION = 'return_case.erase_personal_da
  * Holds the account's erasure lock for the transaction and reads under it, so a concurrent
  * run of the same account waits and then finds nothing left, recording nothing.
  *
- * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-065): the manifest lists
+ * **A declared erasure** (`specs/189-command-middleware/` D-296.13, FR-066): the manifest lists
  * it in `erasureActions`, since no field set carries it, and it carries `erasure`, the grant this
  * module received from `ctx.erasureGrant`. The bus runs it only with that grant, and only then past
  * a deployment's catch-all or prefix `admit` (D-296.11, D-296.12).

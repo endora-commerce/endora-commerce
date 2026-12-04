@@ -258,7 +258,7 @@ describe('composeModules — the form registry (193 T025)', () => {
     });
   });
 
-  describe('erasures a manifest lists in erasureActions (189 D-296.13, FR-065, #2189)', () => {
+  describe('erasures a manifest lists in erasureActions (189 D-296.13, FR-066, #2189)', () => {
     const ERASE = 'gizmo.erase_for_account';
 
     /**

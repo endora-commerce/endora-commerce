@@ -908,7 +908,7 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
   });
 });
 
-describe('sealForms — erasures a manifest lists in erasureActions (189 D-296.13, FR-065, #2189)', () => {
+describe('sealForms — erasures a manifest lists in erasureActions (189 D-296.13, FR-066, #2189)', () => {
   const WIDGET_ERASED = { action: 'widget.anonymized', objectType: 'widget' } as const;
   const withFieldSetErasure: Partial<FormSealInput> = {
     writers: [{ moduleId: 'widgets', set: WIDGET, writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE)], erasures: [WIDGET_ERASED] }],

@@ -8,6 +8,7 @@ import type { CommandMiddlewareCompositionInput, CommandMiddlewareRegistry } fro
 import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry.js';
 import type { FormRegistry } from './forms/registry.js';
 import { ErasureGrantRegistry, type ErasureDeclaration } from '../commands/erasure-grant.js';
+import { BuyerSelfServiceGrantCompositionError, BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 import type { FormDeclarationsInput } from './forms/seal.js';
 import type { PolicyCompositionInput, PolicyRegistry } from './policies/registry.js';
 import { moduleOriginOf } from '../lifecycle/services/module-origin.js';
@@ -135,7 +136,8 @@ function alreadyNamesTheModule(error: unknown): boolean {
     error instanceof AmbiguousDecorationError ||
     error instanceof ForeignDecorationError ||
     error instanceof GuardSeamDecorationError ||
-    error instanceof PackageDecorationNotOfferedError
+    error instanceof PackageDecorationNotOfferedError ||
+    error instanceof BuyerSelfServiceGrantCompositionError
   );
 }
 
@@ -297,6 +299,15 @@ export interface ComposeModulesOptions {
    * grants: a declared erasure then runs nowhere.
    */
   readonly erasureGrantRegistry?: ErasureGrantRegistry | undefined;
+  /**
+   * The buyer-self-service grant registry the root also handed its
+   * `CommandBus` (`specs/189-command-middleware/` D-296.14). This call seals it
+   * before the first module registers, from `commandHooks.buyerSelfServiceActions`
+   * — the manifests' declarations the hook seal is handed — so every module's
+   * `ctx.buyerSelfServiceGrant` is judged at the call. Absent, the call seals
+   * one of its own, so a module still composes and no bus binds its grants.
+   */
+  readonly buyerSelfServiceGrantRegistry?: BuyerSelfServiceGrantRegistry | undefined;
   /**
    * The policy registry (`specs/188-policy-points/` WP-A). Every module's
    * `ctx.policyPoint` and `ctx.policyParticipants` register into it, and this
@@ -506,6 +517,13 @@ export function composeModules(
   );
   // 189 D-296.12 — one per composition, whether or not the root shares it with its bus.
   const erasureGrantRegistry = options.erasureGrantRegistry ?? new ErasureGrantRegistry();
+  // 189 D-296.14 — likewise, and sealed now: the declarations are the
+  // manifests', known before any module registers, so a module's ask for a
+  // grant is judged at the call and a foreign or undeclared one refuses here,
+  // before the boot phase. An action two manifests list refuses as the hook
+  // seal refuses it.
+  const buyerSelfServiceGrantRegistry = options.buyerSelfServiceGrantRegistry ?? new BuyerSelfServiceGrantRegistry();
+  buyerSelfServiceGrantRegistry.seal(options.commandHooks?.buyerSelfServiceActions ?? []);
 
   // Read by every context this call creates, so the phase guard covers the
   // whole pass rather than one module at a time: module A resolving something
@@ -541,6 +559,7 @@ export function composeModules(
           : {}),
         ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
         erasureGrantRegistry,
+        buyerSelfServiceGrantRegistry,
         ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),
       });
 
@@ -830,6 +849,7 @@ export function composeModules(
         ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
         // Sealed by now: a grant asked for here is judged at the call.
         erasureGrantRegistry,
+        buyerSelfServiceGrantRegistry,
         ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),
       });
     },
