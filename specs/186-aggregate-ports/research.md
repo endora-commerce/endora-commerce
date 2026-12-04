@@ -888,7 +888,15 @@ truth. `../paid-modules` has no caller.
 defect FR-002 removes, and an actor taken from input (Principle XIII). *`cause: 'manual'` for every
 port call*: a connector's move would read as an operator's.
 
-**Ruling (architect, 2026-11-26):** Confirmed. R-18.2 is the precedent in terms: an actor is never input (R-4, R-17.7, Principle XIII), and the deprecated port delegates and ignores `actor`. The cause is derived from the ambient actor. That means `withSystemScopeActingFor` reads `manual`, because an administrator is acting, and a bare system scope reads `system`. The one in-repository test changes its expectation to the administrator it runs under. `../paid-modules` has no caller (checked 2026-11-26).
+**Ruling (architect, 2026-11-26):** Confirmed. R-18.2 is the precedent in terms: an actor is never input (R-4, R-17.7, Principle XIII), and the deprecated port delegates and ignores `actor`. The cause is derived from the ambient actor. That means `withSystemScopeActingFor` reads `manual`, because an administrator is acting, and a bare system scope reads `system`. `../paid-modules` has no caller (checked 2026-11-26).
+
+**Correction (2026-12-03, issue #1990):** the ruling first said that the one in-repository test,
+`backend/test/integration/crm/ports.test.ts`, "changes its expectation to the administrator it runs
+under". That test never checked the actor, so it had no expectation to change. The ambient actor and
+the cause it derives are checked by `backend/test/contract/crm/opportunity-command-port.test.ts`
+(the administrator recorded on the entry) and
+`backend/test/integration/crm/opportunity-command-port.worker.test.ts` (`cause: 'system'` with no
+administrator). The decision itself is unchanged.
 
 ### R-21.3 `addComment` requires an ambient administrator
 

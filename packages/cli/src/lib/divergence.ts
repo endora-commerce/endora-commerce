@@ -203,6 +203,13 @@ export const SEAM_CLASSIFICATION: Readonly<Record<string, SeamClassification>> =
     why: 'the deferred resolution surface; a cross-module read through it is recorded as `port-consumed` from the `lazyPort` call that spells the name',
   },
   log: { verdict: 'not-a-seam', why: "the platform's logger, bound to this module" },
+  // `specs/189-command-middleware/` D-296.12 — an accessor: the kernel's grant
+  // for an erasure the module itself declares. Another module's is refused at
+  // composition, so a deployment cannot change what core does through it.
+  erasureGrant: {
+    verdict: 'not-a-seam',
+    why: "an accessor for the kernel's grant of an erasure the module itself declares; another module's erasure is refused at composition",
+  },
 };
 
 /**

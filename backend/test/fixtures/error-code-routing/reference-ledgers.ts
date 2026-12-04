@@ -391,6 +391,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'admission rule would loop and an observer would write outside its contract. A 500. The raiser ' +
       'is the Command Bus.',
   },
+  // `specs/189-command-middleware/` D-296.12 — the Command Bus's answer to an
+  // erasure it cannot bind to its grant.
+  COMMAND_ERASURE_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.12 (FR-064) for a declared erasure run without the grant the composition ' +
+      'minted for it, or a grant carried by any other Command: the Command is refused before admission and ' +
+      'writes nothing. A 500. The raiser is the Command Bus.',
+  },
   // `specs/187-side-table-extensions/` B1 — a host read port's answer to an
   // `include` no composed loader claims.
   ENTITY_EXTENSION_UNCLAIMED: {
@@ -3848,6 +3857,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A command middleware that ran a Command. The refusal is the Command Bus\'s, raised for whichever ' +
       'module contributed the middleware, so no one module owns it.',
+  },
+  COMMAND_ERASURE_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'An erasure the Command Bus could not bind to its grant. The noun is the bus\'s erasure binding, ' +
+      'which judges every module\'s erasure Commands and every Command carrying a grant, so no one ' +
+      'module owns it.',
   },
   // `specs/187-side-table-extensions/` B1 — the include is answered by the
   // platform for every extensible host, so no one module owns it.

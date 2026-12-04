@@ -585,7 +585,12 @@ nowych wartości.
 
 Od 0.114.0 zadeklarowanego usunięcia danych nie odrzuca też middleware poleceń `admit` obejmujące
 wszystko ani prefiksowe; wstrzymać je może tylko `admit`, które wymienia jego akcję dokładnie
-([Middleware poleceń](./command-bus.md#command-middleware)).
+([Middleware poleceń](./command-bus.md#command-middleware)). Dotyczy to tylko polecenia usunięcia
+danych uruchamianego przez moduł, który je zadeklarował: deklaracja `erasures` daje też modułowi po
+jednym **uprawnieniu do usunięcia danych** na akcję, które pobiera przez `ctx.erasureGrant(action)` i
+ustawia jako `Command.erasure`. Szyna poleceń odrzuca zadeklarowane usunięcie danych bez uprawnienia,
+a także uprawnienie na każdym innym poleceniu, z kodem `COMMAND_ERASURE_UNBOUND`. Polecenia, które
+usunięcie danych uruchamia jako podrzędne, nie potrzebują własnego uprawnienia.
 
 ## Wzorzec zastąpienia {#replacement-pattern}
 

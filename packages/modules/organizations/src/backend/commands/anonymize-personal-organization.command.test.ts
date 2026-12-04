@@ -4,6 +4,7 @@ import { CommandBus } from '@endora-commerce/platform/commands';
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import type { Organization } from '../entities/organization.entity.js';
 import { ANONYMIZED_ORGANIZATION_NAME } from '../services/personal-organization-service.js';
 import { makeAnonymizePersonalOrganizationCommand } from './anonymize-personal-organization.command.js';
@@ -19,6 +20,13 @@ import { makeAnonymizePersonalOrganizationCommand } from './anonymize-personal-o
  */
 
 const ORG = '00000000-0000-4000-8000-000000203901';
+
+/**
+ * The erasure as the composition declares it (`specs/189-command-middleware/` D-296.12): the bus
+ * binds the grant `ctx.erasureGrant('organization.anonymized')` hands this module.
+ */
+const GRANTS = sealedErasureGrants([{ action: 'organization.anonymized', moduleId: 'organizations' }]);
+const scrub = () => makeAnonymizePersonalOrganizationCommand({ organizationId: ORG, erasure: GRANTS.grantOf('organization.anonymized') });
 
 function personalOrganization(over: Partial<Organization> = {}): Organization {
   return {
@@ -61,7 +69,7 @@ function harness(org: Organization | null, options: { failAudit?: boolean } = {}
       return {} as never;
     },
   } as unknown as AuditPort;
-  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>());
+  const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { erasureGrants: GRANTS.registry });
   return { audits, bus, flushes: () => flushes };
 }
 
@@ -76,10 +84,22 @@ describe('organization.anonymized, the personal-organisation erasure (#2039, T13
     expect(command.objectId).toBe(ORG);
   });
 
+  it('carries its erasure grant, and without it the bus refuses the scrub, writing nothing (189 D-296.12)', async () => {
+    expect(scrub().erasure).toBe(GRANTS.grantOf('organization.anonymized'));
+    const org = personalOrganization();
+    const { audits, bus, flushes } = harness(org);
+    await expect(asSweep(() => bus.run(makeAnonymizePersonalOrganizationCommand({ organizationId: ORG })))).rejects.toMatchObject({
+      code: 'COMMAND_ERASURE_UNBOUND',
+    });
+    expect(org.name).toBe('Jan Kowalski');
+    expect(audits).toEqual([]);
+    expect(flushes()).toBe(0);
+  });
+
   it('writes every part of the scrub and keeps the status and the country', async () => {
     const org = personalOrganization();
     const { bus, flushes } = harness(org);
-    const result = await asSweep(() => bus.run(makeAnonymizePersonalOrganizationCommand({ organizationId: ORG })));
+    const result = await asSweep(() => bus.run(scrub()));
 
     expect(result).toBe(org);
     expect(org.name).toBe(ANONYMIZED_ORGANIZATION_NAME);
@@ -98,7 +118,7 @@ describe('organization.anonymized, the personal-organisation erasure (#2039, T13
   it('records exactly one entry, with the null actor and names and counts only', async () => {
     const org = personalOrganization();
     const { audits, bus } = harness(org);
-    await asSweep(() => bus.run(makeAnonymizePersonalOrganizationCommand({ organizationId: ORG })));
+    await asSweep(() => bus.run(scrub()));
 
     expect(audits).toHaveLength(1);
     const [entry] = audits;
@@ -128,7 +148,7 @@ describe('organization.anonymized, the personal-organisation erasure (#2039, T13
     const deletedAt = new Date('2026-03-04T05:06:07.000Z');
     const org = personalOrganization({ deletedAt });
     const { audits, bus } = harness(org);
-    await asSweep(() => bus.run(makeAnonymizePersonalOrganizationCommand({ organizationId: ORG })));
+    await asSweep(() => bus.run(scrub()));
 
     expect(org.deletedAt).toBe(deletedAt);
     expect(audits[0]!.stateBefore).toMatchObject({ wasDeleted: true });
@@ -145,7 +165,7 @@ describe('organization.anonymized, the personal-organisation erasure (#2039, T13
       deletedAt: new Date('2026-03-04T05:06:07.000Z'),
     });
     const { audits, bus, flushes } = harness(org);
-    const result = await asSweep(() => bus.run(makeAnonymizePersonalOrganizationCommand({ organizationId: ORG })));
+    const result = await asSweep(() => bus.run(scrub()));
 
     expect(result).toBe(org);
     expect(audits).toEqual([]);
@@ -154,14 +174,14 @@ describe('organization.anonymized, the personal-organisation erasure (#2039, T13
 
   it('fails when the organisation is gone, writing nothing', async () => {
     const { audits, bus } = harness(null);
-    await expect(asSweep(() => bus.run(makeAnonymizePersonalOrganizationCommand({ organizationId: ORG })))).rejects.toThrow();
+    await expect(asSweep(() => bus.run(scrub()))).rejects.toThrow();
     expect(audits).toEqual([]);
   });
 
   it('fails with the audit log, so the scrub never commits unrecorded', async () => {
     const org = personalOrganization();
     const { bus } = harness(org, { failAudit: true });
-    await expect(asSweep(() => bus.run(makeAnonymizePersonalOrganizationCommand({ organizationId: ORG })))).rejects.toThrow(
+    await expect(asSweep(() => bus.run(scrub()))).rejects.toThrow(
       'audit unavailable',
     );
   });

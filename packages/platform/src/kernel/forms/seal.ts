@@ -223,6 +223,12 @@ export interface SealedForms {
    * refuses one (`specs/189-command-middleware/` D-296.11).
    */
   readonly erasureActions: ReadonlySet<string>;
+  /**
+   * The same erasures with the module that declared each, in code-point order
+   * of the action: one declaration source of the erasure-grant seal
+   * (`specs/189-command-middleware/` D-296.12).
+   */
+  readonly erasures: readonly { readonly action: string; readonly moduleId: string }[];
 }
 
 const byModule = <T extends { readonly moduleId: string }>(a: T, b: T): number => byCodePoint(a.moduleId, b.moduleId);
@@ -656,6 +662,7 @@ export function sealForms(input: FormSealInput): SealedForms {
   const actionOwner = actionOwnership(input.hookableActions, input.ruleCheckActions ?? []);
   const registered = new Map<string, readonly FieldSetWriter[]>();
   const erasureActions: string[] = [];
+  const erasureOwners = new Map<string, string>();
   for (const { moduleId, set, writers, erasures, familyMembers } of input.writers) {
     const declared = sets.get(set.id);
     if (declared === undefined) {
@@ -782,6 +789,7 @@ export function sealForms(input: FormSealInput): SealedForms {
         );
       }
       erasureActions.push(erasure.action);
+      erasureOwners.set(erasure.action, moduleId);
     }
     // D-300.86: a member source names a family the set declares, never a plain key.
     for (const key of Object.keys(familyMembers ?? {}).sort(byCodePoint)) {
@@ -1317,6 +1325,9 @@ export function sealForms(input: FormSealInput): SealedForms {
     warnings,
     modules: new Set(Object.keys(input.origins)),
     erasureActions: new Set([...new Set(erasureActions)].sort(byCodePoint)),
+    erasures: [...erasureOwners]
+      .sort(([a], [b]) => byCodePoint(a, b))
+      .map(([action, moduleId]) => Object.freeze({ action, moduleId })),
   };
 }
 

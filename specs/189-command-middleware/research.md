@@ -414,3 +414,26 @@ a legal hold impossible, since that list is exempt even from an `admit` that nam
 *A `Command.admission: 'exempt'` flag.* Already rejected by R-14: any module could exempt its own
 writes. *Running the sweep's scrub off the bus.* Reverses #2088 and #2160, which moved the erasures
 onto the bus so they are audited uniformly (XIII) and composed rather than hand-run (XV).
+
+## R-23 An erasure carries its grant
+
+*Added for the owner ruling D-296.12 (issue #2171, FR-064).*
+
+**Decision.** `ErasureGrantRegistry` (`commands/erasure-grant.ts`) is built once by each root and
+handed to the bus (`erasureGrants`) and to `composeModules` (`erasureGrantRegistry`); the composer
+makes one of its own when a root passes none. `ctx.erasureGrant(action)` asks it with the module id
+the context stamps. During registration the grant is minted at the call and judged at the seal,
+because erasures are declared by `ctx.fieldSets`, which a module may call later in the same
+`registerModule`; after the seal it is judged at the call. The composer seals it after the form
+seal from a list of `{ action, moduleId }` declarations — `FormRegistry.erasureDeclarations()`
+today — and hands `actions()` to the middleware seal as its `erasureActions`. The bus asks it once
+per Command: a grant is bound when it is the very object minted for the Command's action; a Command
+with a grant that is not, or a declared erasure with none, is refused `COMMAND_ERASURE_UNBOUND`.
+**Rationale.** A token held by closure makes "runs from the declaring module" checkable without the
+bus knowing which module built a Command, which nothing in a Command says. Identity defeats a
+copied shape and a grant from another composition, and the declarations list keeps the second
+source (D-296.13) a one-line change.
+**Rejected.** *Checking the action's namespace against the running module.* The bus cannot tell
+which module built a Command. *Delivering the grant through the container.* Any module can resolve
+a registration. *Grants on children.* Every hook and owner child would need one; the issue's second
+question was answered for inheritance.

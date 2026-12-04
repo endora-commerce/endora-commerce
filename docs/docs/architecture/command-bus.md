@@ -350,6 +350,33 @@ it refuses as `customers.anonymization.admission_refused`, at `error`, with the 
 refusal code; the subject stays due and the daily tick retries it. This is different from the
 activation Command, which no `admit` can refuse even by naming it.
 
+**An erasure carries its grant** (since 0.114.0). The Command Bus does not trust an action name
+alone to say that a Command is an erasure. At composition the kernel mints one frozen **erasure
+grant** per declared erasure, for the module that declared it. That module asks for it while it
+registers, with `ctx.erasureGrant(action)`, and its erasure Command carries it as
+`Command.erasure`. The grant never enters the container. Composition fails with
+`ErasureGrantCompositionError` when a module asks for the grant of an action that is not a declared
+erasure, or of an erasure another module declared. The bus refuses, with
+`500 COMMAND_ERASURE_UNBOUND`, a Command whose action is a declared erasure but that carries no
+grant, and a Command that carries a grant that is not the one minted for its own action: another
+module's grant, a grant on a Command that is not an erasure, or a copy of the right shape. A root
+Command is refused before admission and before its transaction opens, and a child before its own
+admission, whether or not any middleware is composed.
+
+```ts
+// In the owning module's registerModule:
+const anonymization = ctx.erasureGrant('customer_account.anonymized');
+// …and in the factory of the erasure Command:
+return { action: 'customer_account.anonymized', objectType: 'customer_account', objectId: id,
+  erasure: anonymization, run: async ({ em }) => { /* the scrub */ } };
+```
+
+Only a bound erasure passes a catch-all or prefix `admit`. The Commands it runs as **children**
+inherit that through their lineage and need no grant of their own. That includes the children a
+`beforeCommit` hook runs under it. A child whose own action is a declared erasure still needs its
+own grant. A Command run outside the erasure, for example by an event subscriber after the commit,
+is a new root and is admitted as any other Command.
+
 ## Reversibility & undo
 
 A command may capture per-record before/after state so an operator can **undo** it.

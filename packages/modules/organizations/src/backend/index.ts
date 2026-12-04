@@ -92,6 +92,7 @@ import {
   toOrganizationRecord,
 } from './services/organization-details-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
+import { ORGANIZATION_ANONYMIZED_ACTION } from './commands/anonymize-personal-organization.command.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
 import { OrganizationRestrictionService } from './services/organization-restriction-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
@@ -1191,6 +1192,11 @@ export function registerModule(ctx: ModuleContext): void {
    * `plugin.ts`; this is the one the module owns, and it takes the account id
    * rather than the entity.
    */
+  // `specs/189-command-middleware/` D-296.12 — the kernel's grant for this
+  // module's declared erasure (`organizationFieldSetRegistration.erasures`),
+  // closed over by the scrub below and never registered in the container: the
+  // bus runs `organization.anonymized` only with it.
+  const anonymization = ctx.erasureGrant(ORGANIZATION_ANONYMIZED_ACTION);
   ctx.di.providePort<PersonalOrganizationPort>(
     'personalOrganizationPort',
     ctx
@@ -1215,6 +1221,8 @@ export function registerModule(ctx: ModuleContext): void {
             // D-300.31 — the repair and the detach run `organization.personal.provision`
             // as a root Command under their caller's actor.
             commandBus,
+            // 189 D-296.12 — the retention sweep's scrub carries it.
+            anonymization,
           );
           return {
             ensureForCustomerAccount: async (customerAccountId) =>
