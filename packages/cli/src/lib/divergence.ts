@@ -86,6 +86,7 @@ import type {
 import { formOverrideDeclarationsIn, presentationOnly } from './admin-forms.js';
 import { commandMiddlewareDeclarationsIn, isManifestFile } from './command-middleware-declarations.js';
 import { readManifestDependencies, readManifestPortEdges } from './overlay-boundary.js';
+import { isLazyPortCall, lazyPortCallees, resolutionsIn } from './port-registrations.js';
 import { policyContributionDeclarationsIn } from './policy-declarations.js';
 
 // ---------------------------------------------------------------------------
@@ -682,6 +683,7 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
     const workers = workerBindings(sf, bindings);
     const imports = contractsImports(sf);
     const slotHookNames = fieldSlotHookNames(sf);
+    const lazyCallees = lazyPortCallees(sf);
     const lineOf = (node: ts.Node): number =>
       sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 
@@ -701,7 +703,7 @@ export function deriveSeamSites(sources: readonly OverlaySource[]): SeamSite[] {
         // `lazyPort<T>(ctx, 'name')` — a helper over the cradle rather than a
         // `ModuleContext` member, and the only kind that records a module
         // *reaching* rather than *contributing*.
-        if (ts.isIdentifier(node.expression) && node.expression.text === 'lazyPort') {
+        if (isLazyPortCall(node, lazyCallees)) {
           push(node, 'lazyPort', { subject: resolveSubject(node.arguments[1], bindings) });
         }
 
@@ -1337,10 +1339,10 @@ export const DIVERGENCE_REMEDIES: Readonly<Record<DivergenceFindingKind, string>
     'package does (D-295 item 5) — and the boot refuses the entry (`InvalidPolicyParticipantGrantError`,\n' +
     'not-a-package). Remove it.',
   'undeclared-port-dependency':
-    'An overlay module resolves, with `lazyPort`, a port a sibling overlay module of this\n' +
-    'deployment provides, and its manifest does not declare that sibling — neither in\n' +
-    '`dependencies` (directly or through another overlay module) nor as an\n' +
-    '`acknowledgedDependencies` or `nonBindingDependencies` edge on that port. Without the edge the\n' +
+    'An overlay module resolves — through `lazyPort` or the container cradle — a name a sibling\n' +
+    'overlay module of this deployment registers, and its manifest does not declare that sibling:\n' +
+    'neither in `dependencies` (directly or through another overlay module) nor with an\n' +
+    '`acknowledgedDependencies` or `nonBindingDependencies` entry on that name. Without the edge the\n' +
     'lifecycle never learns about it, so an operator can switch the provider off underneath the\n' +
     'consumer and every call answers 503. Add the sibling to `dependencies` in the consumer’s\n' +
     '`manifest.ts`, written as literals (`specs/190-overlay-full-modules/contracts/overlay-ports.md` §5).',
@@ -1630,41 +1632,81 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
   const sites = deriveSeamSites(input.sources);
   const entries: DivergenceEntry[] = [];
 
-  // Issue #1952 — whether an overlay module's manifest says whose a sibling's
-  // port is: `check:port-dependencies`' rule (the owner is in the transitive
-  // `dependencies` closure, or the edge on that name is acknowledged or
-  // non-binding), read as literals off the overlay manifests among the sources.
-  // An instance must not execute a client's manifest to lint it; a list not
-  // written as literals declares nothing (`overlay-boundary.ts`, same reading).
+  // Issue #1952 — an overlay module that resolves a name a **sibling overlay
+  // module** registers must declare that sibling: `check:port-dependencies`' rule
+  // (the owner is in the transitive `dependencies` closure, or the resolver has
+  // an acknowledged or non-binding edge on that name, whichever module it names),
+  // over that check's own reading of the resolutions (`port-registrations.ts`'
+  // `resolutionsIn`: every `lazyPort` spelling and every cradle read), so the two
+  // readers cannot disagree about what a resolution is. The manifests are read as
+  // literals, once per module — an instance must not execute a client's manifest
+  // to lint it, and a list not written as literals declares nothing
+  // (`overlay-boundary.ts`, the same reading). Whatever the consumer imports: the
+  // boundary analysis sees an import of the sibling's `ports.ts` and nothing else,
+  // so a local copy of the interface leaves the resolution as the only trace.
   const overlayManifests = new Map<string, OverlaySource>();
   for (const source of input.sources) {
     if (overlayManifestOf(source)) overlayManifests.set(source.moduleId, source);
   }
+  const dependenciesRead = new Map<string, readonly string[]>();
   const declaredDependencies = (moduleId: string): readonly string[] => {
-    const manifest = overlayManifests.get(moduleId);
-    return manifest === undefined ? [] : (readManifestDependencies(manifest.text, manifest.file) ?? []);
-  };
-  const declaresPortEdge = (consumer: string, owner: string, port: string): boolean => {
-    const manifest = overlayManifests.get(consumer);
-    if (
-      manifest !== undefined &&
-      readManifestPortEdges(manifest.text, manifest.file).some(
-        (edge) => edge.moduleId === owner && edge.name === port,
-      )
-    ) {
-      return true;
+    let read = dependenciesRead.get(moduleId);
+    if (read === undefined) {
+      const manifest = overlayManifests.get(moduleId);
+      read = manifest === undefined ? [] : (readManifestDependencies(manifest.text, manifest.file) ?? []);
+      dependenciesRead.set(moduleId, read);
     }
-    const seen = new Set<string>();
-    const stack = [...declaredDependencies(consumer)];
-    while (stack.length > 0) {
-      const next = stack.pop()!;
-      if (next === owner) return true;
-      if (seen.has(next) || !overlaySet.has(next)) continue;
-      seen.add(next);
-      stack.push(...declaredDependencies(next));
-    }
-    return false;
+    return read;
   };
+  const edgeNamesRead = new Map<string, ReadonlySet<string>>();
+  const declaredEdgeNames = (moduleId: string): ReadonlySet<string> => {
+    let read = edgeNamesRead.get(moduleId);
+    if (read === undefined) {
+      const manifest = overlayManifests.get(moduleId);
+      read = new Set(
+        manifest === undefined
+          ? []
+          : readManifestPortEdges(manifest.text, manifest.file).map((edge) => edge.name),
+      );
+      edgeNamesRead.set(moduleId, read);
+    }
+    return read;
+  };
+  const closuresRead = new Map<string, ReadonlySet<string>>();
+  const closureOf = (moduleId: string): ReadonlySet<string> => {
+    let reachable = closuresRead.get(moduleId);
+    if (reachable === undefined) {
+      const found = new Set<string>();
+      const stack = [...declaredDependencies(moduleId)];
+      while (stack.length > 0) {
+        const next = stack.pop()!;
+        if (found.has(next)) continue;
+        found.add(next);
+        if (overlaySet.has(next)) stack.push(...declaredDependencies(next));
+      }
+      reachable = found;
+      closuresRead.set(moduleId, reachable);
+    }
+    return reachable;
+  };
+  for (const source of input.sources) {
+    if (!overlaySet.has(source.moduleId) || isManifestFile(source.file)) continue;
+    for (const resolution of resolutionsIn(source.text, source.file, source.moduleId)) {
+      const owner = input.owners.get(resolution.name);
+      if (owner === undefined || owner === source.moduleId || !overlaySet.has(owner)) continue;
+      if (closureOf(source.moduleId).has(owner) || declaredEdgeNames(source.moduleId).has(resolution.name)) {
+        continue;
+      }
+      const how = resolution.via === 'lazyPort' ? '`lazyPort`' : 'the container cradle';
+      note(
+        'undeclared-port-dependency',
+        `${source.file}:${String(resolution.line)}`,
+        `overlay module '${source.moduleId}' resolves '${resolution.name}' through ${how}, which ` +
+          `its sibling overlay module '${owner}' provides, and its manifest does not declare ` +
+          `'${owner}' — add it to \`dependencies\` in '${source.moduleId}'s manifest.ts`,
+      );
+    }
+  }
 
   for (const site of sites) {
     const kind = SEAM_TO_KIND(classification, site.seam);
@@ -1728,27 +1770,13 @@ export function deriveDivergence(input: DivergenceInput): DivergenceResult {
       // own surface: it diverges from nothing in core, so it asks for no reason.
       // What polices it is the overlay boundary analysis and the manifest
       // dependency; `notRecorded` says so. The provider's `port-provided` stays.
-      //
-      // Issue #1952: it still needs the edge. The boundary analysis sees an import
-      // of the sibling's `ports.ts`, and nothing else; a consumer holding a local
-      // copy of the interface imports nothing, and the `lazyPort` name is then the
-      // only trace of the coupling. Without a declared edge the lifecycle never
-      // learns of it, so it is refused here, where both readers run.
+      // Its edge is refused above, over every resolution (issue #1952).
       if (
         kind === 'port-consumed' &&
         owner !== null &&
         owner !== site.moduleId &&
         overlaySet.has(owner)
       ) {
-        if (!declaresPortEdge(site.moduleId, owner, site.subject)) {
-          note(
-            'undeclared-port-dependency',
-            `${site.file}:${site.line}`,
-            `overlay module '${site.moduleId}' resolves the port '${site.subject}' with \`lazyPort\`, ` +
-              `which its sibling overlay module '${owner}' provides, and its manifest does not ` +
-              `declare '${owner}' — add it to \`dependencies\` in '${site.moduleId}'s manifest.ts`,
-          );
-        }
         continue;
       }
     } else if (kind === 'interceptor') {

@@ -600,6 +600,78 @@ export function registerModule(ctx: ModuleContext): void {
       });
       expect(undeclared(elsewhere)).toHaveLength(1);
     });
+
+    // `check:port-dependencies` keys an acknowledged or non-binding edge on
+    // `<resolver>:<name>` and ignores the module it names; the refusal follows it.
+    it('accepts an acknowledged edge on the port whatever module it names, as the repository check does', () => {
+      const root = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest(
+          '[]',
+          "\n  acknowledgedDependencies: [\n    { moduleId: 'acme_points', port: 'acmeLoyaltyReadPort', reason: 'Reads points.' },\n  ],",
+        ),
+      });
+      expect(undeclared(root)).toEqual([]);
+    });
+
+    // The review of #2235: every spelling of the call the repository check reads
+    // is read here, through the one reader both share (`port-registrations.ts`).
+    const backendCalling = (preamble: string, call: string): string =>
+      `import type { ModuleContext } from '@endora-commerce/platform/kernel';\n` +
+      `${preamble}\n` +
+      `interface LoyaltyReadPort { points(id: string): number }\n` +
+      `export function registerModule(ctx: ModuleContext): void {\n` +
+      `  const loyalty = ${call};\n` +
+      `  void loyalty;\n` +
+      `}\n`;
+
+    it.each([
+      [
+        'an aliased import',
+        "import { lazyPort as lp } from '@endora-commerce/platform/kernel';",
+        "lp<LoyaltyReadPort>(ctx, 'acmeLoyaltyReadPort')",
+      ],
+      [
+        'a namespace import',
+        "import * as kernel from '@endora-commerce/platform/kernel';",
+        "kernel.lazyPort<LoyaltyReadPort>(ctx, 'acmeLoyaltyReadPort')",
+      ],
+      [
+        'a local binding of the helper',
+        "import { lazyPort } from '@endora-commerce/platform/kernel';\nconst port = lazyPort;",
+        "port<LoyaltyReadPort>(ctx, 'acmeLoyaltyReadPort')",
+      ],
+      [
+        'a deferred cradle read',
+        '',
+        "ctx.cradle<{ acmeLoyaltyReadPort: LoyaltyReadPort }>().acmeLoyaltyReadPort",
+      ],
+    ])('is refused when the port is resolved through %s', (_shape, preamble, call) => {
+      const backend = backendCalling(preamble, call);
+      const line = backend.split('\n').findIndex((text) => text.includes('const loyalty')) + 1;
+      const refused = siblingInstance(SIBLING_DECLARATION, {
+        manifest: consumerManifest('[]'),
+        backend,
+      });
+      expect(undeclared(refused).map((finding) => finding.where)).toEqual([
+        `apps/acme/modules/acme_overlay/backend.ts:${String(line)}`,
+      ]);
+      expect(undeclared(siblingInstance(SIBLING_DECLARATION, { backend }))).toEqual([]);
+    });
+
+    it('is refused for a cradle read inside a boot hook', () => {
+      const backend =
+        `import type { ModuleContext } from '@endora-commerce/platform/kernel';\n` +
+        `export function registerModule(ctx: ModuleContext): void {\n` +
+        `  ctx.onBoot(async () => {\n` +
+        `    const { acmeLoyaltyReadPort } = ctx.cradle<{ acmeLoyaltyReadPort: unknown }>();\n` +
+        `    void acmeLoyaltyReadPort;\n` +
+        `  });\n` +
+        `}\n`;
+      const refused = siblingInstance(SIBLING_DECLARATION, { manifest: consumerManifest('[]'), backend });
+      expect(undeclared(refused).map((finding) => finding.where)).toEqual([
+        'apps/acme/modules/acme_overlay/backend.ts:4',
+      ]);
+    });
   });
 });
 

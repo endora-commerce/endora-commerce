@@ -185,7 +185,7 @@ odrębne zakresy, utwórz dwa sąsiednie moduły i zadeklaruj zależność.
 `ports.ts` sąsiada, i nic poza nim, przez `import type`, gdy oba należą do tego samego wdrożenia,
 a `dependencies` w jego manifeście wymieniają sąsiada; port rozwiązuje wtedy przez `lazyPort`. Każdy
 inny import między dwoma modułami nakładkowymi jest odrzucany, ze wskazaniem każdego
-niespełnionego warunku. Zależności wymaga samo wywołanie `lazyPort`, a nie import: moduł, który
+niespełnionego warunku. Zależności wymaga samo rozwiązanie portu, a nie import: moduł, który
 rozwiązuje port sąsiada przez lokalną kopię jego interfejsu, nadal musi wymienić sąsiada w
 `dependencies`, inaczej cykl życia pozwoliłby operatorowi wyłączyć dostawcę pod nim.
 
@@ -398,10 +398,10 @@ niczego po cichu — gdy wystąpi:
 - **Import między modułami nakładkowymi** — cokolwiek innego niż `import type` z `ports.ts`
   sąsiada, od którego manifest importującego zależy; zgłaszane przez `check:module-boundary` w tym
   repozytorium i przez `pnpm run generate` w instancji.
-- **Niezadeklarowany port sąsiada** — wywołanie `lazyPort` z nazwą portu, który udostępnia sąsiedni
-  moduł nakładkowy, w module, którego manifest nie deklaruje tego sąsiada (w `dependencies`,
-  bezpośrednio lub przez inny moduł nakładkowy, ani jako krawędzi `acknowledgedDependencies` lub
-  `nonBindingDependencies` dla tego portu). Zgłaszane jako `undeclared-port-dependency` przez
+- **Niezadeklarowany port sąsiada** — port udostępniany przez sąsiedni moduł nakładkowy, rozwiązywany
+  przez `lazyPort` lub kontener (cradle) w module, którego manifest nie deklaruje tego sąsiada (w
+  `dependencies`, bezpośrednio lub przez inny moduł nakładkowy, ani wpisem `acknowledgedDependencies`
+  lub `nonBindingDependencies` dla tego portu). Zgłaszane jako `undeclared-port-dependency` przez
   `check:divergence` w tym repozytorium i przez `pnpm run generate` w instancji, z nazwami obu
   modułów i portu.
 - **Brak manifestu** — katalog modułu nakładkowego bez `manifest.js`/`manifest.ts`. Komunikat

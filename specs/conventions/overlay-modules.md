@@ -160,8 +160,9 @@ below is unchanged. What D-297 holds every overlay module to:
   install refuses a missing one, both activation axes refuse to switch the owner off under a
   present dependent, and `uninstall --hard` is `dependents-block`. A port consumed from a
   sibling is not a divergence (it is named under `notRecorded`); the owner's `port-provided` is.
-  Its edge is still required, whatever is imported: a `lazyPort` name a sibling provides, from a
-  module whose manifest does not declare the owner, is the divergence derivation's
+  Its edge is still required, whatever is imported: a name a sibling registers, resolved through
+  `lazyPort` (in any spelling) or the container cradle by a module whose manifest does not declare
+  the owner, is the divergence derivation's
   `undeclared-port-dependency` error — in `check:divergence` and `endora generate` alike (issue
   #1952, `overlay-ports.md` §5).
 - **Promotion keeps the id.** A module promoted from an overlay to a package keeps its module

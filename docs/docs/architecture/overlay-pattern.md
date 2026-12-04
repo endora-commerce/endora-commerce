@@ -195,7 +195,7 @@ sibling's `ports.ts`, and nothing else of it, with `import type`, when both are
 in the same deployment and its manifest `dependencies` name the sibling; it then
 resolves the port with `lazyPort`. Every other import between two overlay modules
 is refused, naming each failed condition. The dependency is required by the
-`lazyPort` call itself, not by the import: a module that resolves a sibling's port
+resolution itself, not by the import: a module that resolves a sibling's port
 through a local copy of its interface still has to name the sibling in
 `dependencies`, or the lifecycle would let an operator switch the provider off
 underneath it.
@@ -426,10 +426,11 @@ silently — on:
 - **An import across overlay modules** — anything but `import type` from a
   sibling's `ports.ts` that the importer's manifest depends on, reported by
   `check:module-boundary` here and by `pnpm run generate` in an instance.
-- **An undeclared sibling port** — a `lazyPort` call naming a port a sibling
-  overlay module provides, from a module whose manifest does not declare that
-  sibling (in `dependencies`, directly or through another overlay module, or as an
-  `acknowledgedDependencies` or `nonBindingDependencies` edge on that port).
+- **An undeclared sibling port** — a port a sibling overlay module provides,
+  resolved through `lazyPort` or the container cradle by a module whose manifest
+  does not declare that sibling (in `dependencies`, directly or through another
+  overlay module, or with an `acknowledgedDependencies` or `nonBindingDependencies`
+  entry on that port).
   Reported as `undeclared-port-dependency` by `check:divergence` here and by
   `pnpm run generate` in an instance, naming both modules and the port.
 - **Missing manifest** — an overlay module directory carrying no
