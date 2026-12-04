@@ -1407,6 +1407,12 @@ body,
   min-height: 0;
   overflow: auto;
 }
+/* `<main>` takes the focus by script only (`tabIndex={-1}`, `useMainFocus` in
+   admin-shell) so the scroll keys reach the page; it is never a Tab stop, so it
+   draws no ring around the whole page. */
+.b2b-main:focus {
+  outline: none;
+}
 
 /* At >= 1024 px the layout is one viewport tall, so the scroller above is
    what scrolls rather than the document: with only a `min-height` the layout

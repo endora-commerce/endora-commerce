@@ -66,6 +66,7 @@ import {
 import { PinnedSection } from './sidebar/PinnedSection.js';
 import { PinToggleButton } from './sidebar/PinToggleButton.js';
 import { PreferencesSaveNotice } from './sidebar/PreferencesSaveNotice.js';
+import { useMainFocus } from './use-main-focus.js';
 import { usePinActions, type PinOutcome } from './sidebar/use-pin-actions.js';
 import {
   pinMatchesExactly,
@@ -1094,6 +1095,8 @@ export function AppShell(): ReactNode {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const topbarRef = useRef<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const viewportTier = useViewportTier();
   const isMobile = viewportTier === 'mobile';
   useFocusTrap(sidebarRef, isMobile && navDrawerOpen);
@@ -1182,6 +1185,8 @@ export function AppShell(): ReactNode {
   useEffect(() => {
     setNavDrawerOpen(false);
   }, [location.pathname]);
+  // Issue #2295 — the scroll keys reach the page once the document no longer scrolls.
+  useMainFocus(mainRef, [sidebarRef, topbarRef], location.pathname);
 
   const crumbs = useMemo(
     () => buildCrumbs(location.pathname, composedNav),
@@ -1481,7 +1486,7 @@ export function AppShell(): ReactNode {
 
       {/* ============ Main column (topbar + content) ============ */}
       <div className="flex min-w-0 flex-col">
-        <div className="b2b-topbar">
+        <div ref={topbarRef} className="b2b-topbar">
           {isMobile ? (
             <button
               type="button"
@@ -1565,7 +1570,8 @@ export function AppShell(): ReactNode {
             bar; `<main>` keeps the gutter and is no scroll container. At
             >= 1024 px it is what scrolls (`.b2b-main-scroller`, theme.css). */}
         <div className="b2b-main-scroller">
-          <main className="b2b-main">
+          {/* Focusable by script only (`useMainFocus`), never in the Tab order. */}
+          <main ref={mainRef} tabIndex={-1} className="b2b-main">
             <div className="b2b-impersonation-slot" data-impersonation-banner />
             {/* Issue #140 — a session whose role is null reaches no gated
                 surface, so the shell says why instead of showing an empty panel. */}
