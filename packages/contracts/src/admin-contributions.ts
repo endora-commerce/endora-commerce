@@ -813,6 +813,15 @@ export interface RecordTabHostDeclaration {
   readonly reservedIds: readonly string[];
   /** Where an unknown or hidden `?tab=` lands. A member of `reservedIds`. */
   readonly defaultTab: string;
+  /**
+   * Layer 2a (`specs/197-universal-record-tabs/contracts/record-tab-participation.md`
+   * P1, FR-030): `true` when the host runs one Save and its zone props carry
+   * `saveSession: EditorSaveSessionHandle`, so a contributed panel may join
+   * that Save through `useSaveParticipant`. Absent or `false` on a host with no
+   * session; a contributed panel there writes immediately (RT13). A type test
+   * holds this flag equal to the props carrying the handle.
+   */
+  readonly saveSession?: boolean;
 }
 
 /**
