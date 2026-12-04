@@ -45,26 +45,29 @@ WP-1 ──┬── WP-2 [P]
 
 Packages: `contracts`, `admin-kit`, `crm`; `specs/conventions/module-admin-surfaces.md`.
 
-- [ ] T001 Contracts type test: every `RECORD_TAB_ZONE_NAMES` member has a `RECORD_TAB_HOSTS` entry
+- [x] T001 Contracts type test: every `RECORD_TAB_ZONE_NAMES` member has a `RECORD_TAB_HOSTS` entry
   and vice versa; `defaultTab ∈ reservedIds`; ids match the tab-id pattern
-  (`packages/contracts/src/admin-contributions.test.ts`). Red.
-- [ ] T002 Add `RecordTabHostDeclaration` and `RECORD_TAB_HOSTS` with the
+  (`packages/contracts/src/admin-contributions.test.ts`). Red. Done in #PR_PLACEHOLDER.
+- [x] T002 Add `RecordTabHostDeclaration` and `RECORD_TAB_HOSTS` with the
   `opportunity.detail.tabs` entry (RT7) in `packages/contracts/src/admin-contributions.ts`; update
-  the RT1 naming comment to RT8.
-- [ ] T003 Kit test: a contribution whose id is in the declaration's `reservedIds` is not drawn even
+  the RT1 naming comment to RT8. Done in #PR_PLACEHOLDER.
+- [x] T003 Kit test: a contribution whose id is in the declaration's `reservedIds` is not drawn even
   when the host passes no `reservedIds` option; the option still adds ids
-  (`packages/admin-kit/src/zones/use-record-tab-zone.test.tsx`). Red, then implement RT9.
-- [ ] T003a Contracts and kit tests (red first): `RecordTabDeclarationSchema.id` accepts `tasks`
+  (`packages/admin-kit/src/zones/use-record-tab-zone.test.tsx`). Red, then implement RT9. Done in
+  #PR_PLACEHOLDER; the test is in `admin/test/kit/kit-record-tab-zone.test.tsx`, where the kit's
+  hook tests run (`admin-kit` has no test runner of its own).
+- [x] T003a Contracts and kit tests (red first): `RecordTabDeclarationSchema.id` accepts `tasks`
   and `quote_requests.notes`, refuses `tasks:tasks` and an upper-case id; a contributed tab button
   and its panel carry `data-module="<module>"` (`TabItem.module`, `renderPanel`). Implement RT7a.
-- [ ] T004 `crm`: replace the `reservedIds` option's role with the declaration; add a test that
+  Done in #PR_PLACEHOLDER.
+- [x] T004 `crm`: replace the `reservedIds` option's role with the declaration; add a test that
   `OPPORTUNITY_TAB_IDS` equals the declaration's `reservedIds` and `DEFAULT_TAB_ID` its
-  `defaultTab`. Existing Opportunity tests pass unedited (FR-021).
-- [ ] T005 `specs/conventions/module-admin-surfaces.md`: new § *Record-tab hosts* (RT10 recipe,
+  `defaultTab`. Existing Opportunity tests pass unedited (FR-021). Done in #PR_PLACEHOLDER.
+- [x] T005 `specs/conventions/module-admin-surfaces.md`: new § *Record-tab hosts* (RT10 recipe,
   placement default, `?tab=` rule, the `<moduleId>.<localId>` tab-id convention, reserved-id upkeep, FR-023 obligation for new strips, the host
-  test). One home; no restatement in `AGENTS.md`.
-- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`; all
-  additive (the tab-id pattern widens).
+  test). One home; no restatement in `AGENTS.md`. Done in #PR_PLACEHOLDER.
+- [x] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`; all
+  additive (the tab-id pattern widens). Done in #PR_PLACEHOLDER.
 
 ### WP-2 [P] — `check:admin-zones` record-tab findings and label coverage (FR-025, FR-026)
 
