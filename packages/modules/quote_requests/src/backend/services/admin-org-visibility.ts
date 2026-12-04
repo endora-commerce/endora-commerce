@@ -18,6 +18,10 @@ export const isPlatformWideScope = (): boolean => orgConstraintFor().kind === 'a
  *
  * Shared by the negotiation routes' display reads and the negotiation Commands'
  * authority step, so the two can never disagree about who reaches what.
+ * List-shaped reads, such as the branch search, use {@link adminOrganizationReach}
+ * instead, which applies the same rule through the tenant scope (issue #305). A
+ * disagreement would still fail safe, because the create Command checks access
+ * again.
  */
 export async function adminCanSeeOrganization(
   salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>,
@@ -39,7 +43,8 @@ export async function adminCanSeeOrganization(
  * Organization for a platform-wide scope; none without an admin user id; else the request's own
  * tenant reach, through the platform's `orgScopeTest` — which, for a sales representative, is
  * the complement `organizations` derives from the very reach rule `canSeeOrganization` answers
- * (issue #305; an integration property of `organizations` holds the two equal for every node).
+ * (issue #305; `backend/test/integration/organizations/sales-rep-reach-property.test.ts` holds
+ * the two equal for every node).
  * It loads that reach once per tenant context, memoised, and a failed load rejects: it refuses,
  * never widens.
  *
