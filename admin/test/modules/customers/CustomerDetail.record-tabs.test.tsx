@@ -181,6 +181,7 @@ function LocationProbe(): ReactElement {
     <>
       <output data-testid="location">{location.pathname + location.search}</output>
       <output data-testid="navigation">{type}</output>
+      <output data-testid="state">{JSON.stringify(location.state ?? null)}</output>
     </>
   );
 }
@@ -204,11 +205,19 @@ function presence(off?: Axis): AdminModulePresenceResponse {
 }
 
 function renderDetail(
-  options: { query?: string; permissions?: readonly string[]; off?: Axis; registry?: typeof REGISTRY | [] } = {},
+  options: {
+    query?: string;
+    permissions?: readonly string[];
+    off?: Axis;
+    registry?: typeof REGISTRY | [];
+    state?: unknown;
+  } = {},
 ): void {
   const query = options.query === undefined ? '' : `?${options.query}`;
   renderWithSession(
-    <MemoryRouter initialEntries={[`/customers/${CUSTOMER_ID}${query}`]}>
+    <MemoryRouter
+      initialEntries={[{ pathname: `/customers/${CUSTOMER_ID}`, search: query, state: options.state ?? null }]}
+    >
       <Routes>
         <Route
           path="/customers/:id"
@@ -309,6 +318,18 @@ describe('CustomerDetail — the customer.detail.tabs zone (spec 197 WP-6)', () 
     fireEvent.click(screen.getByRole('tab', { name: T('detail.tabs.profile') }));
     await waitFor(() => expect(search().has('tab')).toBe(false));
     expect(search().get('from')).toBe('list');
+  });
+
+  it('keeps the navigation state when a tab is selected', async () => {
+    const state = { from: 'customers-list' };
+    renderDetail({ state });
+    await strip();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Loyalty' }));
+    await waitFor(() => expect(search().get('tab')).toBe('test_probe.loyalty'));
+    expect(screen.getByTestId('state')).toHaveTextContent(JSON.stringify(state));
+    fireEvent.click(screen.getByRole('tab', { name: T('detail.tabs.profile') }));
+    await waitFor(() => expect(search().has('tab')).toBe(false));
+    expect(screen.getByTestId('state')).toHaveTextContent(JSON.stringify(state));
   });
 
   it('keeps Profile mounted, hidden, while a contributed tab is open, so an unsaved draft survives', async () => {

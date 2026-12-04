@@ -13,5 +13,5 @@ their behaviour are unchanged.
 - Profile stays mounted, hidden, while a contributed tab is open, as it does for Activity, so an
   unsaved draft on Profile survives the switch.
 - `?tab=<id>` selects a contributed tab on first paint; selecting one replaces the history entry and
-  keeps the other query parameters, and Profile stays the bare address. An id nobody may see now
+  keeps the other query parameters and the navigation state, and Profile stays the bare address. An id nobody may see now
   (module off on either axis, permission missing) opens Profile and leaves the address alone.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
   CUSTOMER_ACCOUNT_FIELD_SET,
   CUSTOMER_ACCOUNT_FORMS,
@@ -265,6 +265,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     searchParams.get('tab'),
     contributed.tabs.map((item) => item.id),
   );
+  const navigationState: unknown = useLocation().state;
+  // Selecting a tab replaces the history entry and keeps every other parameter and the
+  // navigation state; Profile is the bare address.
   const selectTab = (next: string): void => {
     setSearchParams(
       (params) => {
@@ -273,7 +276,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
         else updated.set('tab', next);
         return updated;
       },
-      { replace: true },
+      { replace: true, state: navigationState },
     );
   };
   // The last account action's result, said beside the header's actions (DEC-12 a).
