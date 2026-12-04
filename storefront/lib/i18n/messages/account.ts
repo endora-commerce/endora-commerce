@@ -375,6 +375,8 @@ export const account = defineMessages({
     'account.members.error.VALIDATION_FAILED': 'Check the e-mail address and try again.',
     'account.members.error.ORGANIZATION_PERSONAL':
       'Your account is a personal (individual) one, so it cannot invite members.',
+    'account.members.error.VERSION_CONFLICT':
+      'This member was changed by someone else in the meantime. Reload the page and try again.',
     'account.members.error.FAILED': 'Something went wrong. Try again.',
 
     // Roles (`/organization/roles`, feature 170).
@@ -1320,6 +1322,8 @@ export const account = defineMessages({
     'account.members.error.VALIDATION_FAILED': 'Sprawdź adres e-mail i spróbuj ponownie.',
     'account.members.error.ORGANIZATION_PERSONAL':
       'Twoje konto jest osobiste (indywidualne), dlatego nie może zapraszać członków.',
+    'account.members.error.VERSION_CONFLICT':
+      'Ten członek został w międzyczasie zmieniony przez kogoś innego. Odśwież stronę i spróbuj ponownie.',
     'account.members.error.FAILED': 'Coś poszło nie tak. Spróbuj ponownie.',
 
     'account.roles.heading': 'Role',

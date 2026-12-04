@@ -64,7 +64,9 @@ zamiast być wyłączane jako przypadek szczególny.
   członka z rolą Administrator organizacji firmowej (`409 ORG_OWNER_DEPLETION`);
   zablokowani administratorzy się nie liczą. Nie dotyczy
   organizacji osobistej, której jedyny członek ma rolę Administrator: zablokowanie lub usunięcie
-  takiego klienta jest dozwolone.
+  takiego klienta jest dozwolone. Jeśli w czasie, gdy akcja czeka na swoją kolej, organizacja lub
+  rola tego klienta zostanie zmieniona w inny sposób, akcja jest odrzucana z `409
+  VERSION_CONFLICT`: odśwież dane klienta i spróbuj ponownie.
 - Logowanie jako klient; audytowane jako `impersonation.start` / `impersonation.end`. Odpowiedź
   podaje `organizationRole` klienta, a logowanie jako klient działa dokładnie z jego uprawnieniami
   w organizacji. Na ekranie klienta *Zaloguj jako klient* najpierw pyta o opcjonalny powód (na
