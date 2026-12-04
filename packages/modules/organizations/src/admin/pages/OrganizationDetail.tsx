@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Briefcase, Building2, Receipt, ShoppingCart, Users } from 'lucide-react';
 import {
   ORGANIZATION_FIELD_SET,
@@ -256,6 +256,9 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   // One of the screen's own tabs or a contributed one the reader can see now; anything else — a
   // hidden or unknown id — opens Overview and the address is left as it is (RT12, FR-014).
   const tab = organizationTabOf(searchParams.get('tab'), salesTabShown, contributedIds);
+  const navigationState: unknown = useLocation().state;
+  // Selecting a tab replaces the history entry and keeps every other parameter and the
+  // navigation state; Overview is the bare address.
   const selectTab = useCallback(
     (next: string): void => {
       setSearchParams(
@@ -265,10 +268,10 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           else updated.set('tab', next);
           return updated;
         },
-        { replace: true },
+        { replace: true, state: navigationState },
       );
     },
-    [setSearchParams],
+    [setSearchParams, navigationState],
   );
   // Feature 173 — the newest registration-time lookup's differing fields, as
   // the VAT validation panel loaded them, for the moderation notice.

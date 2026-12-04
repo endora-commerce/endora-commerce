@@ -145,6 +145,7 @@ function LocationProbe(): ReactElement {
     <>
       <output data-testid="location">{location.pathname + location.search}</output>
       <output data-testid="navigation">{type}</output>
+      <output data-testid="state">{JSON.stringify(location.state ?? null)}</output>
     </>
   );
 }
@@ -168,10 +169,24 @@ function presence(off?: Axis): AdminModulePresenceResponse {
 }
 
 function renderDetail(
-  options: { query?: string; permissions?: readonly string[]; off?: Axis; registry?: Registry } = {},
+  options: {
+    query?: string;
+    permissions?: readonly string[];
+    off?: Axis;
+    registry?: Registry;
+    state?: unknown;
+  } = {},
 ): void {
   renderWithSession(
-    <MemoryRouter initialEntries={[`/organizations/${ORG_ID}${options.query ? `?${options.query}` : ''}`]}>
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: `/organizations/${ORG_ID}`,
+          search: options.query ? `?${options.query}` : '',
+          state: options.state ?? null,
+        },
+      ]}
+    >
       <Routes>
         <Route
           path="/organizations/:id"
@@ -330,6 +345,21 @@ describe('OrganizationDetail — the organization.detail.tabs zone (spec 197 WP-
     fireEvent.click(screen.getByRole('tab', { name: T('detail.tabs.overview') }));
     await waitFor(() => expect(address()).toBe(`/organizations/${ORG_ID}`));
     expect(screen.queryByText(`probe panel for ${ORG_ID}`)).toBeNull();
+  });
+
+  it('keeps the other parameters and the navigation state when a tab is selected', async () => {
+    const returnTo = '/organizations?page=2';
+    const state = { from: 'organizations-list' };
+    renderDetail({ query: `returnTo=${encodeURIComponent(returnTo)}`, state });
+    await strip();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Visits' }));
+    await waitFor(() => expect(search().get('tab')).toBe('test_probe.visits'));
+    expect(search().get('returnTo')).toBe(returnTo);
+    expect(screen.getByTestId('state')).toHaveTextContent(JSON.stringify(state));
+    fireEvent.click(screen.getByRole('tab', { name: T('detail.tabs.overview') }));
+    await waitFor(() => expect(search().get('tab')).toBeNull());
+    expect(search().get('returnTo')).toBe(returnTo);
+    expect(screen.getByTestId('state')).toHaveTextContent(JSON.stringify(state));
   });
 
   it.each([
