@@ -43,7 +43,7 @@ strip renders before any contributed chunk loads.
 | I. Modular architecture (NN) | Pass | Hosts name no contributor (`foreign-module-id`); contributors write through their own Commands or their own slot hooks; host declarations are data in contracts. |
 | II. API-first | Pass | Every shape (host declaration, `scopes`, anchor variant, zone props) is defined in `packages/contracts` first; all additive. No HTTP shape changes. |
 | III. TDD (NN) | Pass | Each FR maps to a failing test first (§ *Requirement → test*); each host adoption ships a test-only contributor test. |
-| IV. YAGNI, minimal dependencies | Pass | No dependency. Layer 2 is opt-in and its depth is an owner question (OQ-1); no production contributor is added. |
+| IV. YAGNI, minimal dependencies | Pass | No dependency. Layer 2 is opt-in per contribution (all layers ruled into 0.115.0, OQ-1 = C); no production contributor is added. |
 | VI. Naming (NN) | Pass | Zone names `<host>.<screen>.tabs`; check findings in kebab case like their siblings. |
 | VIII. English only (NN) | Pass | All artefacts in English; Polish only as shipped translations. |
 | IX. UI reuse | Pass | `RecordTabs`, `TabItem.unsaved`, `ImmediateBadge`, the save-session components and the declared-form kit are reused; one new kit component (`ContributedTabFields`, 2b) wraps existing slot rendering. |
@@ -95,12 +95,14 @@ mechanism is `contracts` + `admin-kit`; each adoption is the host module's.
 
 ## Layering and release shape
 
-| Layer | Work packages | Ships in 0.115.0 if |
+All rulings: owner, 2026-12-04 (`spec.md` § *Resolved questions*).
+
+| Layer | Work packages | In 0.115.0 |
 | --- | --- | --- |
-| 1 | WP-1 to WP-10 | always (WP-7 to WP-9 per OQ-2) |
-| 2a | WP-11, WP-12 | OQ-1 = B or C |
-| 2b | WP-13, WP-14 | OQ-1 = C |
-| surface | WP-15 | OQ-7 = A |
+| 1 | WP-1 to WP-10 | yes; WP-7 to WP-9 may slip (OQ-2 = A) |
+| 2a | WP-11, WP-12 | yes (OQ-1 = C) |
+| 2b | WP-13, WP-14 | yes (OQ-1 = C) |
+| surface | WP-15 | yes (OQ-7 = A) |
 
 A host's layer-1 adoption never waits for layer 2. Layer 2 changes a host only by small additions
 (props gain `saveSession`, the Show handler, `panelKey`, the scope notice), each in its own WP.
@@ -112,7 +114,8 @@ A host's layer-1 adoption never waits for layer 2. Layer 2 changes a host only b
 | FR-001, FR-005 | contracts: no new contribution kind; `recordTabComponent` type tests unchanged |
 | FR-002, FR-004, FR-024 | contracts type test (member ↔ declaration); kit test: declaration ids are reserved without the option; per-host test: own tab constants equal `reservedIds` |
 | FR-003 | `check:admin-zones` enum read; review |
-| FR-006, FR-025 | `check:admin-zones` red proofs for `record-tab-id-reserved`, `record-tab-id-duplicate`, `computed-tab-id`, `record-tab-zone-wrong-renderer` |
+| FR-006, FR-006a, FR-025 | contracts schema test (namespaced pattern, plain id refused); kit test (wrong prefix not drawn); `check:admin-zones` red proofs for `record-tab-id-not-namespaced`, `record-tab-id-duplicate`, `computed-tab-id`, `record-tab-zone-wrong-renderer` |
+| FR-006b | kit test for `canonicalIdOf`; crm test: `?tab=tasks` selects *Tasks* and is replaced by `?tab=tasks.tasks` with history length unchanged; red proof for `record-tab-legacy-id-conflict` |
 | FR-007 | `tsc` at both ends; product host test with `match: { productType }` |
 | FR-010, FR-011, FR-013, FR-014, FR-027 | each host's RT14 test |
 | FR-012 | each host test: a contributed immediate write leaves the host's Save count at 0 |
@@ -141,7 +144,8 @@ A host's layer-1 adoption never waits for layer 2. Layer 2 changes a host only b
 | Risk | Mitigation |
 | --- | --- |
 | Product editor regression (largest screen, strictest invariants) | adoption changes only the strip and the body switch; 193 P-1 to P-6 and the PIM admin-layer build (`scripts/check-paid-admin-layers.sh`) run in its MR |
-| A host's own new tab silently shadows an installed package's tab | the reserved id is in contracts, so the release's changeset names it; the runtime warning names the module |
+| A saved `?tab=tasks` link stops working after the rename | `legacyIds` plus the host's `replace` rewrite, with a crm test (FR-006b) |
+| An out-of-tree contributor with a plain id stops compiling | none exists (checked 2026-12-04); the narrowing lands before WP-15 adds the rows and its changeset names it |
 | A layer-1 panel stages anyway and loses data on tab switch | the docs and the conventions section say layer-1 writes are immediate; the participation layer is the only staging path |
 | Two hosts' adoptions conflict in `admin-contributions.ts` | each adds one member, one props entry and one declaration entry at distinct lines; rebase is mechanical |
 
@@ -155,7 +159,9 @@ None. No principle is violated and no dependency is added.
   depends on it.
 - Then WP-2 (checks) and the host WPs in parallel, at most one host per agent; each host WP is
   self-contained and follows RT10's recipe.
-- Layer 2 WPs start only after the owner rules OQ-1; WP-12 needs WP-11 and the three session hosts'
-  WPs merged.
+- Layer 2 is in scope (OQ-1 = C). WP-12 needs WP-11 and the three session hosts' WPs merged; WP-13
+  needs WP-3; WP-14 needs WP-3, WP-5, WP-6 and WP-12.
+- WP-1 carries the OQ-6 = B id rename: `tasks.tasks` with `legacyIds: ['tasks']`, and `crm`'s
+  rewrite of `?tab=tasks`, with its test.
 - Never edit another module's migrations or generated files; run `composer:generate` only if an
   admin layer's export set changes (it should not).

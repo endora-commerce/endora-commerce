@@ -22,7 +22,7 @@ Code read for this document (all on `origin/master`, 2026-12-04):
   `specs/180-one-save-zone-editors/contracts/save-participation.md`
 - `../paid-modules/modules/*/src/admin/index.ts` and their `zones/` (read-only)
 
-## R0 — Two layers *(OQ-1 decides how much of layer 2 ships in 0.115.0)*
+## R0 — Two layers *(OQ-1 = C, owner 2026-12-04: all layers in 0.115.0)*
 
 **Decision.** Layer 1 is the base every adopted host offers: a tab is an arbitrary content panel
 with a label, an optional count, presence and a read permission, an order and an address; it saves
@@ -36,7 +36,7 @@ itself, and a form extension that rides the host's save). Layering also sizes th
 layer-1 adoption is one small merge request in its own module, and the kit work of layer 2 is
 separate and can be deferred without touching any host's layer 1.
 
-**Recommendation for OQ-1: B (layers 1 and 2a).** 2a is a small kit change on top of 180 that the
+**Ruling: C (owner, 2026-12-04)**, all layers in 0.115.0. The architect had recommended B (layers 1 and 2a): 2a is a small kit change on top of 180 that the
 three hosts with a session need for an editable tab to behave like their own tabs; 2b has no
 contributor yet.
 
@@ -204,7 +204,7 @@ it needs to apply `scopes` and the slot anchor without the host passing it each 
 **Alternatives rejected.** *`product.detail.tabs`*: the screen is called the editor in every other
 member and in the module's own copy.
 
-## R4 — Placement and order *(OQ-3)*
+## R4 — Placement and order *(OQ-3 = A, owner 2026-12-04)*
 
 **Recommendation: A, one host-chosen slot.** Contributions order themselves by weight, then module
 id. The host splices the run once. Default slot: after the host's content tabs, before its audit
@@ -351,14 +351,16 @@ no session. Adding a Save to the order detail would be a product change nobody a
 | New members of `AdminZoneNameSchema` and `RECORD_TAB_ZONE_NAMES` | contracts | write (a contributor supplies a zone name) | accepted values widen. Neither is a row of `contract-surface.md` today; both have grown in most releases |
 | New entries of `AdminZonePropsMap` | contracts | read | a new key; no existing entry changes |
 | `RecordTabHostDeclaration`, `RECORD_TAB_HOSTS` | contracts | new export | nothing consumed it before |
-| `RecordTabDeclarationSchema.scopes` (optional) | contracts | write | an optional field |
+| `RecordTabDeclarationSchema.scopes`, `.legacyIds` (optional) | contracts | write | optional fields |
+| `RecordTabDeclarationSchema.id` requires `<moduleId>.<localId>` (OQ-6 = B) | contracts | write | **not compatible** for a contributor with a plain id; none exists out of tree (`tasks` is the only contributor; `../paid-modules` has none). Not a contract-surface row before WP-15, so no sanctioned break applies; the changeset names it |
+| `?tab=tasks` → `?tab=tasks.tasks` on the Opportunity | crm, tasks | behaviour | old addresses are rewritten (alias), so links keep working |
 | `AdminFieldContributionSchema.anchor` third variant | contracts | write | accepted values widen |
 | `useRecordTabZone` options `scopeLevel`, `panelKey`; result fields `availableAtScope`, `unsaved` | admin-kit | call / read | optional options; added result fields |
 | `ZoneContributionInfo.tabId`, `ParticipantMeta.tab`, `useSaveSession().tabOf` | admin-kit | read | added fields |
 | `ContributedTabFields`, `tabOfKey` | admin-kit | new exports | — |
 
-No method, type or literal is removed or narrowed, so no deprecation release and no sanctioned
-break is needed, and no owner D-number is required. admin-kit components are outside the list
+Apart from the tab-id narrowing above, no method, type or literal is removed or narrowed. No
+deprecation release, sanctioned break or owner D-number is needed. admin-kit components are outside the list
 (`contract-surface.md`, *Not on the list*).
 
 **Consumers checked.** `../paid-modules` (2026-12-04): no use of record-tab zones, `RecordTabs`,
@@ -367,7 +369,7 @@ route-tab zones and read `AdminZoneProps` of three product-editor zones; none ch
 admin layers must still build after the product editor adoption (193 P-3,
 `scripts/check-paid-admin-layers.sh`).
 
-**OQ-7 (recommended A).** Zone names are compiled against by paid modules and instances, yet only
+**OQ-7 = A (owner, 2026-12-04).** Zone names are compiled against by paid modules and instances, yet only
 `tsc` protects them. Adding *admin zone name* (stable, identity), *zone props* (additive-only, read)
 and *record-tab host reserved and default ids* (stable, identity) as rows, with the derivation in
 `check:release-intent`, would make a rename a reported break. It is a policy change to the
@@ -390,10 +392,11 @@ disclosure, per `specs/conventions/check-estate.md`.
 | Layer | Check | Finding | Refuses |
 | --- | --- | --- | --- |
 | 1 | `check:admin-zones` | `record-tab-zone-wrong-renderer` | a record-tab zone rendered with `<AdminZone>` or `useAdminZone` |
-| 1 | `check:admin-zones` | `record-tab-id-reserved` | a contribution's literal `tab.id` in the host declaration's `reservedIds` |
 | 1 | `check:admin-zones` | `record-tab-id-duplicate` | two contributions to one zone with one literal `tab.id` |
 | 2b | `check:admin-zones` | `record-tab-scopes-unscoped` | `scopes` on a zone whose host declaration has no scope levels, or `scopes` without `global` |
-| 1 | `check:admin-zones` | `computed-tab-id` | a `tab.id` that is not a string literal |
+| 1 | `check:admin-zones` | `computed-tab-id` | a `tab.id` or legacy id that is not a string literal |
+| 1 | `check:admin-zones` | `record-tab-id-not-namespaced` | a contributed id whose prefix is not the contributing module (OQ-6 = B) |
+| 1 | `check:admin-zones` | `record-tab-legacy-id-conflict` | a legacy id the host reserves or two contributions declare |
 | 2b | `check:admin-forms` | `unknown-anchor-tab` | a slot `{ tab }` anchor naming a tab its module does not contribute to a host listing the slot's form |
 | 1 | registered-bundles test | (existing missing-key finding) | a record-tab `labelKey` / `countLabelKey` absent from the contributor's `en.json` or `pl.json` |
 
@@ -407,7 +410,7 @@ bare address meaning the default tab.
 **Rationale.** FR-041 (a saved link to a contributed tab) needs an address. Every other record
 screen already has one. The behaviour of an address without `?tab=` is unchanged.
 
-## R15 — Tab-body zones *(OQ-5)*
+## R15 — Tab-body zones *(OQ-5 = A, owner 2026-12-04)*
 
 **Recommendation: A, keep.** `order.detail.payment`, `product.editor.channels`,
 `product.editor.seo`, `organization.detail.sales` and `profile.security` are host tabs whose body a
@@ -417,13 +420,17 @@ a tab", and `product.editor.seo` passes staging callbacks into the host's own wr
 record-tab contribution cannot. Converting them would rename zones (a removal under the stable tier)
 for no operator-visible gain. The documentation states when to use which.
 
-## R16 — Tab ids are not namespaced *(OQ-6)*
+## R16 — Tab ids are namespaced *(OQ-6 = B, owner 2026-12-04)*
 
-**Recommendation: A.** `?tab=tasks` on the Opportunity is in saved links and bell entries; a
+**Ruling: B**, `<moduleId>.<localId>` (`contracts/record-tab-hosts.md` RT7a), so an operator and a
+developer can see where a tab comes from. `.` was chosen over `:` because it is unreserved and
+`URLSearchParams` leaves it unencoded; `/` would read as a path. Legacy plain ids are declared by
+the contribution (`legacyIds`) and rewritten by the host with `replace`, the `REMOVED_TABS`
+precedent, so `crm` never spells `tasks`. The architect's recommendation had been A: `?tab=tasks` on the Opportunity is in saved links and bell entries; a
 namespace would rename it. Collisions are refused by the check in the tree (R13) and resolved
 deterministically at run time (183 FR-008).
 
-## R17 — Adoption set *(OQ-2)*
+## R17 — Adoption set *(OQ-2 = A, owner 2026-12-04)*
 
 **Recommendation: A, R1 to R8**, in separate work packages so that R6 to R8 can move to the next
 release without holding the rest. The inventory in `spec.md` gives the per-screen reasons. R9 to

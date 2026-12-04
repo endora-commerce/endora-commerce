@@ -12,9 +12,9 @@ contracts/record-tab-hosts.md (RT7–RT15), contracts/record-tab-participation.m
 come first in every WP (Principle III). `[P]` marks WPs that can run in parallel once their
 dependencies are merged.
 
-**Gating by owner question.** WP-1 to WP-6 and WP-10 ship whatever the rulings. WP-7 to WP-9 follow
-OQ-2. WP-11 and WP-12 ship under OQ-1 = B or C; WP-13 and WP-14 under OQ-1 = C. WP-15 ships under
-OQ-7 = A.
+**Scope (owner rulings, 2026-12-04).** Every WP is in 0.115.0: layers 1, 2a and 2b (OQ-1 = C) and
+the contract-surface rows (OQ-7 = A). WP-7 to WP-9 may slip to the next release without holding
+the others (OQ-2 = A). Tab ids are namespaced (OQ-6 = B; WP-1, WP-2).
 
 **Every WP's definition of done**: `pnpm run build:packages`; `pnpm -r run typecheck`;
 `pnpm -r run lint`; the WP's targeted tests; `pnpm --filter '!backend' run test` for the packages it
@@ -30,19 +30,19 @@ WP-1 ──┬── WP-2 [P]
        ├── WP-4 [P]   │
        ├── WP-5 [P] ──┼── WP-12 (needs WP-11) ── WP-14 (2b slots)
        ├── WP-6 [P] ──┘        WP-3 ── WP-13 (2b scopes)
-       ├── WP-7 [P], WP-8 [P], WP-9 [P]   (OQ-2)
+       ├── WP-7 [P], WP-8 [P], WP-9 [P]   (may slip)
        ├── WP-10 [P]
-       ├── WP-11 [P]   (OQ-1 B/C)
-       └── WP-15 [P]   (OQ-7 A)
+       ├── WP-11 [P]
+       └── WP-15 [P]
 ```
 
 ---
 
 ## Layer 1 — base
 
-### WP-1 — Host declarations in contracts, kit reads them, Opportunity migrated (US3, FR-001 – FR-006, FR-021, FR-024, FR-028 conventions half)
+### WP-1 — Host declarations, namespaced ids, kit reads them, Opportunity migrated (US3, FR-001 – FR-006b, FR-021, FR-024, FR-028 conventions half)
 
-Packages: `contracts`, `admin-kit`, `crm`; `specs/conventions/module-admin-surfaces.md`.
+Packages: `contracts`, `admin-kit`, `crm`, `tasks`; `specs/conventions/module-admin-surfaces.md`.
 
 - [ ] T001 Contracts type test: every `RECORD_TAB_ZONE_NAMES` member has a `RECORD_TAB_HOSTS` entry
   and vice versa; `defaultTab ∈ reservedIds`; ids match the tab-id pattern
@@ -53,21 +53,34 @@ Packages: `contracts`, `admin-kit`, `crm`; `specs/conventions/module-admin-surfa
 - [ ] T003 Kit test: a contribution whose id is in the declaration's `reservedIds` is not drawn even
   when the host passes no `reservedIds` option; the option still adds ids
   (`packages/admin-kit/src/zones/use-record-tab-zone.test.tsx`). Red, then implement RT9.
+- [ ] T003a Contracts and kit tests (red first): `RecordTabDeclarationSchema.id` accepts
+  `tasks.tasks` and `quote_requests.notes`, refuses `tasks`, `tasks:tasks` and an upper-case id;
+  `legacyIds` accepts plain ids only; the kit does not draw a contribution whose prefix is not its
+  registry key; `canonicalIdOf('tasks')` returns `tasks.tasks` while the contribution is visible and
+  `null` otherwise. Implement RT7a and the RT9 result field.
+- [ ] T003b `tasks`: id `tasks.tasks`, `legacyIds: ['tasks']`; its tab tests updated for the new id
+  (the only edit to them).
+- [ ] T003c `crm` test (red first): `/crm/opportunities/<id>?tab=tasks` selects *Tasks* and the
+  address becomes `?tab=tasks.tasks` with `replace` (history length unchanged, other parameters
+  and navigation state kept); a legacy id with `tasks` off opens Overview. Implement the rewrite in
+  `OpportunityDetail.tsx` from `contributed.canonicalIdOf`, naming no module.
 - [ ] T004 `crm`: replace the `reservedIds` option's role with the declaration; add a test that
   `OPPORTUNITY_TAB_IDS` equals the declaration's `reservedIds` and `DEFAULT_TAB_ID` its
-  `defaultTab`. Existing Opportunity and `tasks` tab tests pass unedited (FR-021).
+  `defaultTab`. Existing Opportunity tests pass unedited (FR-021).
 - [ ] T005 `specs/conventions/module-admin-surfaces.md`: new § *Record-tab hosts* (RT10 recipe,
   placement default, `?tab=` rule, reserved-id upkeep, FR-023 obligation for new strips, the host
   test). One home; no restatement in `AGENTS.md`.
-- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`.
+- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`, `tasks`;
+  the contracts changeset names the tab-id narrowing and the `?tab=tasks` alias.
 
 ### WP-2 [P] — `check:admin-zones` record-tab findings and label coverage (FR-025, FR-026)
 
 Depends on WP-1. Files: `backend/scripts/check-admin-zones.ts`, its tests,
 `backend/test/unit/_i18n/registered-bundles-shape.test.ts`.
 
-- [ ] T010 Red proofs for `record-tab-zone-wrong-renderer`, `record-tab-id-reserved`,
-  `record-tab-id-duplicate`, `computed-tab-id` (RT15), per `specs/conventions/check-estate.md`.
+- [ ] T010 Red proofs for `record-tab-zone-wrong-renderer`, `record-tab-id-not-namespaced`,
+  `record-tab-id-duplicate`, `record-tab-legacy-id-conflict`, `computed-tab-id` (RT15), per
+  `specs/conventions/check-estate.md`.
 - [ ] T011 Implement; read the reserved ids from the built contracts; extend the read disclosure
   with record-tab contributions and host declarations read.
 - [ ] T012 Registered-bundles test: a record-tab `labelKey` or `countLabelKey` missing from a
@@ -122,18 +135,18 @@ Depends on WP-1. Module: `customers`.
   `customerTabOf` accepts contributed ids.
 - [ ] T053 Test: the tab constants equal the declaration.
 
-### WP-7 [P] — Quote request detail adopts `quote_request.detail.tabs` and gains `?tab=` (US5, OQ-2)
+### WP-7 [P] — Quote request detail adopts `quote_request.detail.tabs` and gains `?tab=` (US5; may slip)
 
 Depends on WP-1. Module: `quote_requests`. Steps as WP-4; slot between `modify` and `history`; the
 Modify draft survives a switch to a contributed tab (test).
 
-### WP-8 [P] — Project detail adopts `project.detail.tabs` (US5, OQ-2)
+### WP-8 [P] — Project detail adopts `project.detail.tabs` (US5; may slip)
 
 Depends on WP-1. Module: `projects`. Steps as WP-5; slot before `history`; `tabFromSearch` accepts
 contributed ids; the declaration's `reservedIds` equal `PROJECT_TABS` ids; update the
 `project.detail.after` doc comment that records this as an open owner question.
 
-### WP-9 [P] — Task detail adopts `task.detail.tabs` (US5, OQ-2)
+### WP-9 [P] — Task detail adopts `task.detail.tabs` (US5; may slip)
 
 Depends on WP-1. Module: `tasks`. Steps as WP-5; slot between `attachments` and `history`;
 `taskTabFromSearch` accepts contributed ids.
@@ -156,7 +169,7 @@ Depends on WP-1.
 
 ---
 
-## Layer 2a — one Save (OQ-1 = B or C)
+## Layer 2a — one Save (in scope, OQ-1 = C)
 
 ### WP-11 [P] — Kit: tab-aware save session, unsaved marker, remount key (US6, FR-030 – FR-033, FR-035)
 
@@ -186,13 +199,13 @@ Depends on WP-11, WP-3, WP-5, WP-6. May be split into one MR per host.
 
 ---
 
-## Layer 2b — scopes and host-entity fields (OQ-1 = C)
+## Layer 2b — scopes and host-entity fields (in scope, OQ-1 = C)
 
 ### WP-13 — Product editor scopes for contributed tabs (US7, FR-040, FR-041)
 
-Depends on WP-3 (and WP-12 when 2a ships).
+Depends on WP-3 and WP-12.
 
-- [ ] T090 Tests: `scopes: ['global']` at a channel shows the notice alone (OQ-4 = A); a tab
+- [ ] T090 Tests: `scopes: ['global']` at a channel shows the notice alone (OQ-4 = A, owner); a tab
   without `scopes` renders at every scope with the scope in props; `check:admin-zones`
   `record-tab-scopes-unscoped` red proofs.
 - [ ] T091 Contracts: `RecordTabDeclarationSchema.scopes`, `RecordTabHostDeclaration.scopeLevels`;
@@ -202,7 +215,7 @@ Depends on WP-3 (and WP-12 when 2a ships).
 
 ### WP-14 — Slot fields anchored to a contributed tab (US8, FR-050 – FR-053)
 
-Depends on WP-3, WP-5, WP-6 (and WP-12 when 2a ships). Packages: `contracts`, `admin-kit`, `cli`
+Depends on WP-3, WP-5, WP-6 and WP-12. Packages: `contracts`, `admin-kit`, `cli`
 (admin-forms analysis), `custom_fields` (form-layout screen grouping), the hosts with `slotForms`.
 
 - [ ] T100 Tests: `ContributedTabFields` renders the module's tab-anchored slots in layout order,
@@ -217,7 +230,7 @@ Depends on WP-3, WP-5, WP-6 (and WP-12 when 2a ships). Packages: `contracts`, `a
 
 ---
 
-## Contract surface (OQ-7 = A)
+## Contract surface (in scope, OQ-7 = A)
 
 ### WP-15 [P] — Admin zone names and host declarations as contract-surface rows
 

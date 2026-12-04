@@ -2,8 +2,8 @@
 
 **Feature Branch**: `spec/197-record-tab-extensions`
 **Created**: 2026-12-04
-**Status**: Draft. Seven owner questions are open (§ *Open questions*, OQ-1 to OQ-7). Nothing in
-this document decides them; where a requirement depends on one, it says which.
+**Status**: Draft, all owner questions resolved (owner, 2026-12-04; § *Resolved questions*,
+OQ-1 to OQ-7). No clarification markers remain.
 **Input**: Issue #2240, *Admin: a universal mechanism for module-contributed tabs on tabbed record
 screens (product, order, organization, customer, …)*. The owner asked for every tabbed record
 screen in the admin to be considered, and for one tab-extension mechanism that also serves tabbed
@@ -58,8 +58,8 @@ joins the host's one Save. It has two parts:
   facts about the host record, the tab reuses spec 193's field slots, the `extensions` envelope and
   field rules, anchored to the tab. No new rule engine, permission model or write path is built.
 
-Layer 2 adds nothing a layer-1 tab must know about. Whether layer 2, or only part of it, ships in
-0.115.0 is OQ-1.
+Layer 2 adds nothing a layer-1 tab must know about. All three parts (1, 2a, 2b) ship in 0.115.0
+(OQ-1 = C, owner, 2026-12-04).
 
 ## Inventory of tabbed screens *(mandatory for this feature)*
 
@@ -155,8 +155,13 @@ shows the module's own data and saves it, if at all, through the module's own AP
 **Acceptance Scenarios**:
 
 1. **Given** the change is deployed, **When** an Opportunity opens, **Then** its strip, the *Tasks*
-   tab, its count, its position and `?tab=tasks` are unchanged.
-2. **Given** `tasks`' contribution, **Then** its source and behaviour are unchanged.
+   tab, its label, its count and its position are unchanged, and selecting it sets
+   `?tab=tasks.tasks` (OQ-6 = B).
+2. **Given** a saved link or bookmark `/crm/opportunities/<id>?tab=tasks`, **When** it opens,
+   **Then** the *Tasks* tab is selected and the address is rewritten to `?tab=tasks.tasks` with
+   `replace` (no new history entry), following the product editor's `REMOVED_TABS` precedent.
+3. **Given** `tasks`' contribution, **Then** its only change is its tab id (`tasks.tasks`) and the
+   legacy alias it declares (`tasks`); its panel, count and permission are unchanged.
 
 ---
 
@@ -166,7 +171,8 @@ shows the module's own data and saves it, if at all, through the module's own AP
 
 1. **Given** a contribution declared with the kit helper, **When** it is built, **Then** `tsc`
    checks the panel and the count loader against the zone's props, and the static checks refuse a
-   tab id the host reserves and a tab id another contribution to the zone already uses.
+   tab id not prefixed with the module's id and a tab id another contribution to the zone already
+   uses.
 2. **Given** a tabbed record screen added later, **When** its author follows the documented steps,
    **Then** it adopts with one zone member, one host declaration, one hook call and one splice, and
    no kit change.
@@ -175,7 +181,7 @@ shows the module's own data and saves it, if at all, through the module's own AP
 
 ---
 
-#### User Story 5 — Quote request, project and task screens take contributed tabs (Priority: P2) [OQ-2]
+#### User Story 5 — Quote request, project and task screens take contributed tabs (Priority: P2; may slip, OQ-2 = A)
 
 **Acceptance Scenarios**:
 
@@ -183,7 +189,7 @@ shows the module's own data and saves it, if at all, through the module's own AP
 2. **Given** the quote request's *Modify* tab holds a draft, **When** a contributed tab is selected,
    **Then** the draft is kept, as it is today for a switch to *History*.
 
-### Layer 2 — participation (opt-in) [OQ-1]
+### Layer 2 — participation (opt-in per contribution; in 0.115.0 by OQ-1 = C)
 
 #### User Story 6 — An editable tab joins the host's one Save (Priority: P2, layer 2a)
 
@@ -211,13 +217,13 @@ shows the module's own data and saves it, if at all, through the module's own AP
 
 ---
 
-#### User Story 7 — A tab declares its scopes on the product editor (Priority: P3, layer 2b)
+#### User Story 7 — A tab declares its scopes on the product editor (Priority: P2, layer 2b)
 
 **Acceptance Scenarios**:
 
 1. **Given** a tab that declares it supports Global only, **When** the editor is at a channel or a
    channel and language, **Then** the tab stays in the strip and its body is the editor's own
-   global-only notice, with *Edit at Global* for an operator who may write. [OQ-4, recommended A]
+   global-only notice, with *Edit at Global* for an operator who may write (OQ-4 = A).
 2. **Given** a tab that declares Global and channel, **When** the editor is at a channel, **Then**
    its panel renders, and its participant belongs to that scope's session.
 3. **Given** a layer-1 tab, which declares no scopes, **Then** it renders at every scope, receives
@@ -225,7 +231,7 @@ shows the module's own data and saves it, if at all, through the module's own AP
 
 ---
 
-#### User Story 8 — A tab holds fields of the host record, governed by field rules (Priority: P3, layer 2b)
+#### User Story 8 — A tab holds fields of the host record, governed by field rules (Priority: P2, layer 2b)
 
 An integrator wants a tab whose fields are facts about the record itself (an organization's
 *Credit insurance* number), which an operator override may relabel or make required, and which the
@@ -248,11 +254,12 @@ record's own audit entry records.
 ### Edge Cases
 
 - **Many contributed tabs.** The strip scrolls (`b2b-tabs-scroll`); no host caps the number.
-- **A contributed id equal to a host tab or a retired alias** (`attachments`, `scopes` on the
-  product). The host's meaning wins, the contribution is not drawn, a development warning names the
-  module, and the static check refuses it in the tree.
-- **Two contributions with one id.** The lower weight, then the lower module id, wins; the check
-  refuses it in the tree.
+- **A contributed id equal to a host tab or a retired alias.** Impossible by construction: host
+  ids are plain and contributed ids carry a `.` (FR-006).
+- **Two contributions of one module with one id.** The lower weight wins; the check refuses it in
+  the tree.
+- **A legacy id equal to a host tab or another contribution's legacy id.** Refused by the check;
+  at run time the host's tab, then the earlier contribution, wins.
 - **A host tab added later with an id a contribution already uses.** The host's declaration gains
   the id in the same merge request (FR-024); the check reports every in-tree contribution it now
   shadows; an installed package learns of it from the release's upgrade note.
@@ -289,8 +296,27 @@ record's own audit entry records.
 - **FR-005**: A contributed tab MUST keep 183's declaration and nothing more for layer 1: id, label
   key, optional count-label key, optional count loader, weight, optional `requiredPermission`,
   optional `match`, panel.
-- **FR-006**: A tab id MUST be unique within its zone among the host's reserved ids and every
-  contribution. Ids are not namespaced by module. [OQ-6, recommended A]
+- **FR-006**: A contributed tab id MUST be namespaced with the contributing module's id (OQ-6 = B):
+  `<moduleId>.<localId>`, where `<moduleId>` is the registry key of the contributing module
+  (`moduleIdRe`, `^_?[a-z][a-z0-9_]*$`) and `<localId>` matches `^[a-z][a-z0-9-]{0,31}$`; for example
+  `tasks.tasks` or `quote_requests.notes`. The full pattern is
+  `^_?[a-z][a-z0-9_]*\.[a-z][a-z0-9-]{0,31}$`, at most 96 characters. Every character is in
+  RFC 3986's unreserved set, so the id travels in `?tab=` unencoded (`URLSearchParams` leaves `.`,
+  `_` and `-` alone; a `:` separator was rejected because it serialises as `%3A`). Host-owned tab ids
+  stay plain (`^[a-z][a-z0-9-]{0,31}$`, no `.`), so a host id and a contributed id can never be
+  equal. A contributed id MUST be unique within its zone; with the prefix, only two contributions of
+  one module can collide.
+- **FR-006a**: The contribution schema MUST refuse a contributed id that does not match the
+  namespaced pattern, and `check:admin-zones` MUST refuse one whose prefix is not the contributing
+  module's id (`record-tab-id-not-namespaced`). The schema cannot know the module (it is the registry
+  key, D-142); the check and the kit (development warning, not drawn) can.
+- **FR-006b**: A contribution MAY declare `legacyIds`: plain ids its tab was addressed by before
+  namespacing. A host MUST rewrite a `?tab=` naming a visible contribution's legacy id to that
+  contribution's namespaced id with `replace`, keeping every other query parameter and the navigation
+  state. A legacy id MUST NOT be one of the host's reserved ids, and two contributions to one zone
+  MUST NOT declare the same legacy id (`check:admin-zones`). The host learns the mapping from the
+  kit, so it never spells the contributing module's id. While the contributing module is not drawn,
+  a legacy id falls back to the default tab like any unknown id.
 - **FR-007**: The zone props of each host MUST carry the record's id and, where a contribution
   needs to narrow with `match`, the matchable values as strings (the product editor: `productType`).
   The product editor's zone props also carry the editor scope.
@@ -298,7 +324,7 @@ record's own audit entry records.
 #### Layer 1 — placement, presence, address, writes
 
 - **FR-010**: Contributed tabs MUST be ordered by weight, then module id, and placed by the host as
-  one contiguous run. [OQ-3, recommended A] The default slot is after the host's content tabs and
+  one contiguous run (OQ-3 = A). The default slot is after the host's content tabs and
   before its audit-trail tab (*History*, *Activity*), which stays last; a host without one puts them
   last.
 - **FR-011**: A contributed tab MUST NOT be drawn when its module is off on either axis, its
@@ -323,9 +349,11 @@ record's own audit entry records.
   no contribution, each host's tabs, order and behaviour MUST be unchanged; on the product editor
   that includes 193's invariants P-1 to P-6.
 - **FR-021**: `crm`'s `opportunity.detail.tabs` (R5) MUST move to a host declaration with no change
-  to its zone name, props, placement, `?tab=` handling or `tasks`' contribution.
-- **FR-022**: `quote_requests` (R6), `projects` (R7) and `tasks` (R8) SHOULD adopt in 0.115.0.
-  [OQ-2, recommended A]
+  to its zone name, props or placement. `tasks`' contribution renames its id to `tasks.tasks` and
+  declares `legacyIds: ['tasks']`; `crm` rewrites a legacy `?tab=tasks` (FR-006b), proven by a test.
+  The `tasks` create screen's return address (the current `?tab=` URL) carries the new id.
+- **FR-022**: `quote_requests` (R6), `projects` (R7) and `tasks` (R8) SHOULD adopt in 0.115.0; any
+  of them may slip to the next release without holding the others (OQ-2 = A).
 - **FR-023**: A tabbed record screen added after this feature MUST adopt layer 1 in the merge
   request that adds its strip, unless the merge request says why not.
 - **FR-024**: A host that adds a tab of its own, or retires one into an alias, MUST add the id to its
@@ -334,8 +362,9 @@ record's own audit entry records.
 #### Layer 1 — checks, docs, cross-cutting
 
 - **FR-025**: `check:admin-zones` MUST hold, for every record-tab zone: it is rendered with
-  `useRecordTabZone` only; no contribution's literal tab id is reserved by the host or used by
-  another contribution to the same zone; a tab id is a string literal.
+  `useRecordTabZone` only; a contributed tab id is a string literal prefixed with the contributing
+  module's id (FR-006a); no two contributions to the zone share an id; no legacy id is reserved by the
+  host or declared twice (FR-006b).
 - **FR-026**: The registered-bundles test MUST hold every record-tab label key and count-label key
   to an entry in both shipped languages of the contributing module's bundle.
 - **FR-027**: Each adopting host MUST ship a test with a test-only contributed tab from a module of
@@ -352,7 +381,7 @@ record's own audit entry records.
   Every change to a published shape MUST be additive; no sanctioned break and no D-number is needed
   (`research.md` R12).
 
-#### Layer 2a — one Save (opt-in) [OQ-1]
+#### Layer 2a — one Save (opt-in per contribution; in 0.115.0)
 
 - **FR-030**: A host declaration MUST say whether the host's zones carry a save session. On such a
   host the record-tab zone props MUST carry the session handle, and a contributed panel MAY join
@@ -373,12 +402,12 @@ record's own audit entry records.
 - **FR-036**: Each host with a session MUST extend its FR-027 test to prove the count, the order, the
   **Show** routing, the unsaved marker and the partial-failure retry (180 SC-006).
 
-#### Layer 2b — scopes and host-entity fields (opt-in) [OQ-1]
+#### Layer 2b — scopes and host-entity fields (opt-in per contribution; in 0.115.0)
 
 - **FR-040**: A host declaration MAY list the editor scope levels the host edits at. A contributed
   tab on such a host MAY declare `scopes`, a subset that includes `global`; a tab that declares none
   renders at every scope (layer 1). A tab outside its declared scopes shows the host's global-only
-  notice. [OQ-4, recommended A]
+  notice (OQ-4 = A).
 - **FR-041**: `scopes` MUST be refused on a zone whose host declaration lists no scope levels, and
   without `global` (`check:admin-zones`).
 - **FR-050**: A host declaration MAY list the declared forms whose slot fields may be anchored to a
@@ -400,7 +429,8 @@ record's own audit entry records.
 - **Record-tab host declaration**: what a host publishes about its strip. Layer 1: host module,
   reserved ids, default tab. Layer 2: save session, scope levels, slot-capable forms. Lives in
   contracts; not stored.
-- **Contributed record tab**: a zone contribution with tab data; layer 2b adds optional `scopes`.
+- **Contributed record tab**: a zone contribution with tab data; its id is namespaced
+  (`<moduleId>.<localId>`) and it may declare `legacyIds`; layer 2b adds optional `scopes`.
 - **Tab-anchored slot field** (2b): a 193 slot field whose anchor is a contributed tab.
 - **Save-session participant** (2a): unchanged, but now records the tab it lives on.
 
@@ -415,14 +445,15 @@ record's own audit entry records.
 - **SC-005**: With layer 2a, one Save writes a host change and a contributed-tab change in one
   operator action, each in the audit log under its own Command.
 - **SC-006**: Every FR traces to a test that fails before its change (Principle III).
-- **SC-007**: `opportunity.detail.tabs` and `tasks`' contribution compile and behave unchanged.
+- **SC-007**: The Opportunity's *Tasks* tab behaves unchanged apart from its address, and every
+  saved `?tab=tasks` link still opens it (rewritten to `?tab=tasks.tasks`).
 
 ## Assumptions
 
 - No production module gains a tab in this feature. Each host proves the mechanism with a test-only
   contributor (`research.md` R18).
 - Tab-body zones (`order.detail.payment`, `product.editor.channels`, `product.editor.seo`,
-  `organization.detail.sales`, `profile.security`) stay as they are. [OQ-5, recommended A]
+  `organization.detail.sales`, `profile.security`) stay as they are (OQ-5 = A).
 - The quote request's *Modify* tab keeps its own draft and guard.
 - With layer 2b, the operator form-layout screen (193) lists tab-anchored slot fields under the
   contributed tab's label; positions apply within that tab only (193 FR-128).
@@ -431,49 +462,39 @@ record's own audit entry records.
   route-tab zones and read `AdminZoneProps` of `product.editor.details.before`,
   `product.editor.pricing.before` and `product.editor.field.after`, none of which changes.
 
-## Open questions
+## Resolved questions
 
-Each lists options and a recommendation. The owner decides; this spec does not.
+All rulings: owner, 2026-12-04.
 
-- **OQ-1 — How much of layer 2 ships in 0.115.0?**
-  - **A.** Layer 1 only. Every contributed tab saves itself. Layer 2 stays designed here and is
-    built when a contributor needs it.
-  - **B (recommended).** Layer 1 and layer 2a. Joining the one Save is a small kit change on top of
-    spec 180 (the tab id on a participant, `tabOf`, the unsaved marker, a remount key) and it is
-    what makes an editable tab on the product, organization or customer screen behave like the
-    host's own tabs. Layer 2b waits for its first contributor.
-  - **C.** Layers 1, 2a and 2b. Complete, but 2b (scope declarations, a slot anchor variant, a
-    kit component, a `check:admin-forms` finding) has no contributor yet.
-- **OQ-2 — Which screens adopt layer 1 in 0.115.0?**
-  - **A (recommended).** R1 to R8. R6 to R8 are separate work packages and may slip to the next
-    release without blocking the others.
-  - **B.** R1 to R5 only; R6 to R8 when a contributor asks.
-  - **C.** R1 and R5 only; the others in 0.116.0.
-- **OQ-3 — How is a contributed tab placed in the strip?**
-  - **A (recommended).** One host-chosen slot; contributions order by weight. A placement field can
-    be added later without a break.
-  - **B.** A contribution anchors to a host tab id (`after: 'inventory'`): every host tab id becomes
-    a positional contract.
-  - **C.** Each host declares a few named placement groups; a contribution picks one.
-- **OQ-4 — (layer 2b) What does the product editor show for a tab outside its declared scopes?**
-  - **A (recommended).** The global-only notice alone, panel not mounted, as for the editor's
-    zone-backed *Pricing* and *Channels* tabs.
-  - **B.** The notice, then the panel with a `readOnly` prop: every contributor must implement a
-    read-only mode.
-  - **C.** Hide the tab: the strip changes under the operator on every scope switch.
-- **OQ-5 — Do tab-body zones move to contributed tabs?**
-  - **A (recommended).** No. The host owns the tab's label, position and vocabulary; it stays a
-    documented variant.
-  - **B.** Deprecate `order.detail.payment` and `organization.detail.sales` in 0.115.0, convert them
-    into contributions, remove the members in 0.116.0.
-  - **C.** Deprecate all five.
-- **OQ-6 — Are contributed tab ids namespaced by module?**
-  - **A (recommended).** No; collisions are refused by the check in the tree and resolved
-    deterministically at run time.
-  - **B.** Yes, `<moduleId>-<id>`: the Opportunity's `?tab=tasks` is renamed, which breaks saved
-    links and bell entries.
-- **OQ-7 — Do admin zone names and record-tab host declarations become contract-surface rows?**
-  - **A (recommended).** Yes: zone name (stable, identity), zone props (additive-only, read), host
-    reserved and default tab ids (stable, identity), derived by `check:release-intent`. Paid modules
-    compile against zone names today, protected only by `tsc`.
-  - **B.** No; zones stay outside the list, as admin-kit components are.
+- **OQ-1 — How much of layer 2 ships in 0.115.0? Resolved: C (owner, 2026-12-04).** Layers 1, 2a
+  and 2b, including product-editor scopes and tab-anchored slot fields. Options were A (layer 1
+  only), B (layers 1 and 2a, the architect's recommendation) and C.
+- **OQ-2 — Which screens adopt layer 1 in 0.115.0? Resolved: A (owner, 2026-12-04).** R1 to R8;
+  R6 to R8 may slip to the next release without holding the others.
+- **OQ-3 — How is a contributed tab placed? Resolved: A (owner, 2026-12-04).** One host-chosen
+  slot; contributions order by weight, then module id.
+- **OQ-4 — What does the product editor show for a tab outside its declared scopes? Resolved: A
+  (owner, 2026-12-04).** The global-only notice alone; the panel is not mounted.
+- **OQ-5 — Do tab-body zones move to contributed tabs? Resolved: A (owner, 2026-12-04).** No; they
+  stay a documented variant whose label and position the host owns.
+- **OQ-6 — Are contributed tab ids namespaced by module? Resolved: B (owner, 2026-12-04).** Yes,
+  because the prefix shows where a tab comes from. Format `<moduleId>.<localId>` (FR-006); host ids
+  stay plain; legacy plain ids are rewritten with `replace` (FR-006b). The Opportunity's
+  `?tab=tasks` becomes `?tab=tasks.tasks`, and saved links keep working. The architect had
+  recommended A (no namespace) to avoid that rename.
+- **OQ-7 — Do admin zone names and record-tab host declarations become contract-surface rows?
+  Resolved: A (owner, 2026-12-04).** Zone name (stable, identity), zone props (additive-only, read),
+  host reserved and default ids (stable, identity), derived by `check:release-intent` (WP-15).
+
+### Contract-surface effect of OQ-6 B
+
+- **The address.** The rename of `?tab=tasks` is a behavioural change covered by an alias: the old
+  address keeps working, rewritten to the new one. Nothing a consumer compiles against changes.
+- **The schema.** Requiring the namespaced pattern in `RecordTabDeclarationSchema.id` narrows what a
+  contributor may supply, which is incompatible in the `write` direction for an out-of-tree
+  contributor that uses a plain id. There is none: the only contributor is `tasks` (in tree), and
+  `../paid-modules` has no record-tab contribution (read 2026-12-04). Record-tab declarations are
+  not a contract-surface row before WP-15, so `check:release-intent` does not report it and the
+  sanctioned-break procedure (D-293.7) does not apply. The narrowing lands in WP-1, before WP-15
+  adds the rows, and its changeset names it.
+- **Everything else** (`legacyIds`, the new finding, the kit's rewrite helper) is additive.

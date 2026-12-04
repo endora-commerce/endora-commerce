@@ -1,7 +1,6 @@
 # Contract: record-tab participation (layer 2, opt-in)
 
-Normative once the owner rules OQ-1. Under OQ-1 A nothing here ships in 0.115.0; under B only
-P1 (`saveSession` only), P2 and P3 ship; under C all of it. Every rule of
+Normative. All of it ships in 0.115.0 (OQ-1 = C, owner 2026-12-04). Every rule of
 `specs/conventions/module-admin-surfaces.md` § *Zone-panel editors save once* and § *Form
 extensions* applies unchanged; this contract adds only what a tab needs.
 
@@ -63,7 +62,7 @@ next Save writes only it (180 SC-006); reload remounts the panel.
   `availableAtScope`. A tab with no `scopes` is available at every level (layer 1) and receives the
   scope in its props.
 - For a tab not available at the current level, the host renders its own global-only notice alone
-  and does not mount the panel (OQ-4 = A, recommended).
+  and does not mount the panel (OQ-4 = A, owner 2026-12-04).
 - `check:admin-zones` reports `record-tab-scopes-unscoped` for `scopes` on a zone with no
   `scopeLevels`, for `scopes` without `global`, and for a level the host does not declare.
 

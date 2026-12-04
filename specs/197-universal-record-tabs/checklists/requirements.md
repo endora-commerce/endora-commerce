@@ -18,7 +18,7 @@
 - [x] CHK007 One Save participation, scopes, field rules, permissions and the Command Bus write path specified as opt-in layer 2
 - [x] CHK008 Migration of `opportunity.detail.tabs` specified (US3, FR-021)
 - [x] CHK009 Static checks, docs (EN and PL) and contract-surface implications specified
-- [ ] CHK010 Owner questions OQ-1 to OQ-7 ruled
+- [x] CHK010 Owner questions OQ-1 to OQ-7 ruled (owner, 2026-12-04; spec § *Resolved questions*)
 
 ## Feature Readiness
 
