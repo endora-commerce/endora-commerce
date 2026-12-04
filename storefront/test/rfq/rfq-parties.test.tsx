@@ -4,6 +4,7 @@ import type { QuoteRequestParties } from '@endora-commerce/contracts';
 import { RfqParties } from '../../components/rfq/RfqParties';
 import { describeRfqDiff } from '../../lib/quote-requests/describe-diff';
 import { quoteRequestEventLabel } from '../../lib/account/labels';
+import { formatMoney } from '../../lib/i18n/money';
 import { tForLocale } from '../../lib/i18n/messages';
 
 /**
@@ -99,8 +100,10 @@ describe('the comparison and the history name the currency and the contact chang
       'en-US',
       'EUR',
     );
-    expect(text).toMatch(/1[.,]50? EUR/);
-    expect(text).toMatch(/1[.,]25 EUR/);
+    // Owner manual test 2026-12-04, item 7: the money formatter the totals use, not "1.50 EUR".
+    expect(text).toContain(formatMoney(1.5, 'EUR', undefined, { unitPrice: true }));
+    expect(text).toContain(formatMoney(1.25, 'EUR', undefined, { unitPrice: true }));
+    expect(text).not.toContain('1.50 EUR');
   });
 
   it('keeps the "contact person changed" history label', () => {

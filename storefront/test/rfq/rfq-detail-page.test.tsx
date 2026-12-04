@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { ReactElement } from 'react';
-import { unitPriceDisplayText } from '@endora-commerce/contracts';
 import type { RfqDetail } from '../../lib/api/rfq';
 import { tForLocale } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
+import { formatMoney } from '../../lib/i18n/money';
 
 /**
  * `specs/196-quote-request-parties/` checkpoint B — the buyer's quote page, rendered through the
@@ -134,8 +134,12 @@ describe('quote page — the currency on every price (checkpoint B CR-8, FR-023)
   it('names the currency in the header and beside each unit price', async () => {
     const html = await renderDetail();
     expect(html).toContain(format(t('account.quoteRequest.currency'), { currency: 'EUR' }));
-    expect(html).toContain(`${unitPriceDisplayText(10.5)} EUR`);
-    expect(html).toContain(`${unitPriceDisplayText(9.25)} EUR`);
+    // Owner manual test 2026-12-04, item 7: unit prices through the formatter the totals use.
+    expect(html).toContain(formatMoney(10.5, 'EUR', undefined, { unitPrice: true }));
+    expect(html).toContain(formatMoney(9.25, 'EUR', undefined, { unitPrice: true }));
+    expect(html).toContain(formatMoney(18.5, 'EUR'));
+    expect(html).not.toContain('10.50 EUR');
+    expect(html).not.toContain('9.25 EUR');
   });
 });
 
