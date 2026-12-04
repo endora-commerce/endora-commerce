@@ -18,8 +18,8 @@ outside the Command, before it (refusals) and after its commit (side effects).
 | `setParent(id, { parentTaskId }, options?)` | `tasks.task.parent_change` | C | `PATCH /tasks/:id` with `parentTaskId` (`hierarchy-service.ts`) | before: visibility, `assertMayChange`, the parent may be adopted; inside: cycle and depth under the hierarchy lock |
 | `setPriority(id, { priorityCode }, options?)` | `tasks.task.priority_change` | C | `PATCH /tasks/:id` with `priorityCode` | before: the priority is on the list; inside: held shared |
 | `setTags(id, { tagIds }, options?)` | `tasks.task.tags_change` | C | `PATCH /tasks/:id` with `tagIds` | before: every tag exists |
-| `setAssignees(id, { set } \| { add, remove }, options?)` | `tasks.task.assignees_change` | C | `PATCH /tasks/:id` with `assigneeIds`, or `addAssigneeIds` / `removeAssigneeIds` | before: active, `tasks:read`, may see the record; a private Task's only assignee is its Creator; after: the people added told, not for a draft |
-| `setPrivate(id, { private }, options?)` | `tasks.task.privacy_change` | C | `PATCH /tasks/:id` with `private` | before, against the Task as it stands: the Creator only, no context, no assignee but the Creator |
+| `setAssignees(id, { set } \| { add, remove }, options?)` | `tasks.task.assignees_change` | C | `PATCH /tasks/:id` with `assigneeIds`, or `addAssigneeIds` / `removeAssigneeIds` | before: active, `tasks:read`, may see the record; a private Task's only assignee is its Creator; inside: that last rule again, under the row lock (#1995); after: the people added told, not for a draft |
+| `setPrivate(id, { private }, options?)` | `tasks.task.privacy_change` | C | `PATCH /tasks/:id` with `private` | before, against the Task as it stands: the Creator only, no context, no assignee but the Creator; inside: no assignee but the Creator, under the row lock (#1995) |
 | `setStatus(id, { to, from? }, options?)` | `tasks.task.status_change` | C | `POST /tasks/:id/status` (`TaskTransitionService.apply`) | every check inside the Command (target held, `from` still current, workflow move) |
 | `setCustomFieldValues(id, merge, options?)` | `tasks.task.custom_fields_change` | C | `PATCH /tasks/:id` with `customFieldValues` | before: visibility, `assertMayChange`; the route merges before the Command, the port's merge runs under the row lock |
 | `publish(id, options?)` | `tasks.task.publish` | C | `POST /tasks/:id/publish` (`TaskService.publish`) | before: the caller is the draft's Creator; after: assignees and mentioned people told |
@@ -59,9 +59,10 @@ reminder delivery, the digest, saved views, and the workflow, priority, tag and 
    With no administrator, `create`, `createMany`, `relate`, `link` and `addReminder` throw a plain
    `Error` (a 500), `publish` answers 404 (a draft is its Creator's), and `addComment` answers 403.
    R-23.2.
-4. **A private Task is read-only to the system.** `assertMayChange` treats everybody but the Creator
-   as "someone else", the bare system scope included, so every write but a delete answers
-   `403 TASK_PRIVATE_READ_ONLY`. R-23.3.
+4. **A private Task, and another administrator's draft, are read-only to the system.**
+   `assertMayChange` treats everybody but the Creator as "someone else", the bare system scope
+   included, so every write but a delete answers `403 TASK_PRIVATE_READ_ONLY` for a private Task
+   and `403 FORBIDDEN` for a draft (#1995 item 3). R-23.3.
 5. **The status move carries `from`.** The route's body is `{ from, to }`, and `from` is the
    optimistic check (a moved Task is `409 TASK_TRANSITION_CONFLICT`). There is no `version` column.
    R-23.4.

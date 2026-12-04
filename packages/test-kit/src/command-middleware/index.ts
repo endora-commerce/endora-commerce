@@ -25,8 +25,9 @@ import {
   type CommandAdmissionMeta,
   type CommandMiddlewareEntry,
   type CommandRunOutcome,
+  type ErasureGrant,
 } from '@endora-commerce/platform/commands';
-import { CommandMiddlewareRegistry } from '@endora-commerce/platform/composition';
+import { CommandMiddlewareRegistry, ErasureGrantRegistry } from '@endora-commerce/platform/composition';
 
 export interface SealedCommandMiddlewareRegistryInput {
   /** The manifest declarations, as `commandMiddlewareFrom(manifests)` derives them. */
@@ -153,4 +154,37 @@ export function expectDeclaredRefusal(error: unknown, manifest: Pick<ModuleManif
         '`errorCodes` does not declare — declare it and translate it in pl and en (feature 090).',
     });
   }
+}
+
+/** What {@link sealedErasureGrants} sealed: hand `registry` to the bus, `grantOf(action)` to the factory. */
+export interface SealedErasureGrants {
+  /** Pass as the bus's `erasureGrants`; seal it into the middleware registry with `registry.actions()`. */
+  readonly registry: ErasureGrantRegistry;
+  /** The grant minted for a declared erasure, as its owner's `ctx.erasureGrant(action)` answers it. */
+  grantOf(action: string): ErasureGrant;
+}
+
+/**
+ * An erasure-grant registry sealed the way `composeModules` seals the
+ * platform's (`specs/189-command-middleware/` D-296.12), for a unit test that
+ * runs a declared erasure on a real `CommandBus` without composing the
+ * platform: `new CommandBus(orm, audit, events, { erasureGrants: registry })`
+ * and the factory given `grantOf(action)`. A grant from it binds on that bus
+ * only, never on a composed one.
+ */
+export function sealedErasureGrants(
+  erasures: readonly { readonly action: string; readonly moduleId: string }[],
+): SealedErasureGrants {
+  const registry = new ErasureGrantRegistry();
+  registry.seal(erasures);
+  return {
+    registry,
+    grantOf(action) {
+      const owner = erasures.find((erasure) => erasure.action === action);
+      if (owner === undefined) {
+        throw new AssertionError({ message: `sealedErasureGrants: '${action}' is not one of the erasures this registry was sealed with.` });
+      }
+      return registry.grant(owner.moduleId, action);
+    },
+  };
 }

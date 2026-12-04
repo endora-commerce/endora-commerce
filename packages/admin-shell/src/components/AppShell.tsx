@@ -9,7 +9,7 @@ import {
   Boxes,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
+  Puzzle,
   Home as HomeIcon,
   Menu,
   LayoutDashboard,
@@ -388,7 +388,7 @@ const NAV: NavSection[] = [
       {
         to: '/platform/form-extensions',
         labelKey: 'appShell.nav.platformFormExtensions',
-        icon: ClipboardList,
+        icon: Puzzle,
         requiredPermission: 'platform.modules.read',
         module: null,
         weight: 950,

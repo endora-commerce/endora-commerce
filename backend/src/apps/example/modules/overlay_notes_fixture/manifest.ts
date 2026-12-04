@@ -19,7 +19,10 @@ import { defineModuleManifest, defineModuleSettingsManifest } from '@endora-comm
  * (FR-046, `test/integration/overlay/overlay-notes-fixture-off-state.test.ts`)
  * — and one admin screen over that read, `admin/index.tsx`, so an overlay admin
  * layer is registered, built, type-checked, scanned and palette-covered in this
- * repository (FR-080 – FR-086, #1855). It has no storefront surface; a shop would never
+ * repository (FR-080 – FR-086, #1855). Its one column on `organizations`
+ * (`columns.ts`) is served on the organizations admin reads under
+ * `?extensions=overlay_notes_fixture`, and only to an administrator holding the
+ * same `overlay_notes_fixture:read` (issue #2112). It has no storefront surface; a shop would never
  * compose it, and `example` is the reference deployment, composed nowhere a
  * real shop runs (OR-12). The reference overlay a client reads is
  * `example_erp_keys` (US8, #1856).

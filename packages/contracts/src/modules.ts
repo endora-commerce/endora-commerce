@@ -1443,16 +1443,37 @@ export const ModuleManifestSchema = z.object({
   /**
    * The actions this module may run as a buyer's own storefront write
    * (`specs/193-admin-form-extensions/` D-300.10, issue #2027): a Command of
-   * one of them may set `buyerSelfService: true`, which the platform's
-   * field-rule check skips under a `system` or `customer` actor with no acting
-   * admin, and every child Command it runs inherits. The Command Bus refuses
-   * the flag on any action no composed module lists here, so a worker, an
-   * import or a callback cannot opt out of field rules by setting it.
+   * one of them may claim `buyerSelfService`, which the platform's field-rule
+   * check skips under a `system` or `customer` actor with no acting admin, and
+   * every child Command it runs inherits. The Command Bus refuses the claim on
+   * any action no composed module lists here, so a worker, an import or a
+   * callback cannot opt out of field rules by setting it. The claim is the
+   * grant the kernel mints per listed action for this module only, from
+   * `ctx.buyerSelfServiceGrant(action)` (`specs/189-command-middleware/`
+   * D-296.14): another module cannot claim this module's action.
    *
    * {@link defineModuleManifest} refuses one action listed twice; two modules
    * listing one action is the composer's refusal. Absent means none.
    */
   buyerSelfServiceActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
+  /**
+   * The **owner** actions this module may claim as a buyer's own write through
+   * the owner's port (`specs/189-command-middleware/` D-296.15, issue #2207):
+   * `customers` lists `customer_account.register_standalone`, which it asks of
+   * `customerAccountCommandPort.createStandalone` for the storefront
+   * registration. Each entry earns this module one caller-held
+   * `BuyerSelfServiceCallGrant`, from `ctx.buyerSelfServiceCallGrant(action)`,
+   * which the owner's port checks before it puts its own grant on the
+   * Command; a port that offers the option refuses anything else.
+   *
+   * The composer seals the list before the first module registers and refuses
+   * an action no composed manifest lists in `buyerSelfServiceActions`, one this
+   * module owns itself, and one whose owner is not among this module's
+   * `dependencies`, `acknowledgedDependencies` or `refuses-without` edges.
+   * {@link defineModuleManifest} refuses one action listed twice. Absent means
+   * none.
+   */
+  buyerSelfServiceCalls: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
    * This module's rule-check-only actions (`specs/193-admin-form-extensions/`
    * `contracts/field-rules.md` §2, issue #2030): Commands it runs that are
@@ -1467,6 +1488,23 @@ export const ModuleManifestSchema = z.object({
    * registry's refusal. Absent means none.
    */
   ruleCheckActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
+  /**
+   * This module's erasure Commands that no field set of its own carries
+   * (`specs/189-command-middleware/` D-296.13, FR-066, issue #2189): each runs
+   * a personal-data erasure on the Command Bus — typically from an event and a
+   * reconciliation, with no form behind it. A listed action is this module's,
+   * whatever its namespace, as in `ruleCheckActions`. The composition adds it
+   * to the declared erasures beside a field set's `erasures`: the kernel mints
+   * its erasure grant (`ctx.erasureGrant(action)`, D-296.12), and only an
+   * `admit` that names it exactly may refuse it (D-296.11).
+   *
+   * {@link defineModuleManifest} refuses one action listed twice, or listed
+   * here and in this manifest's `ruleCheckActions`; two modules listing one
+   * action, an action of another module, a rule-check action, and an action a
+   * field set also declares an erasure are the form registry's refusals.
+   * Absent means none.
+   */
+  erasureActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
    * The record merge (`specs/192-organization-merge/`,
    * `contracts/merge-mechanism.md` §1): `hosts` — the record types this module
@@ -2123,6 +2161,16 @@ function assertHookableActionRules(m: ModuleManifest): void {
     }
     buyer.add(action);
   }
+  // `specs/189-command-middleware/` D-296.15 — one grant per listed call.
+  const calls = new Set<string>();
+  for (const action of m.buyerSelfServiceCalls ?? []) {
+    if (calls.has(action)) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" lists buyer self-service call "${action}" twice. List each action once.`,
+      );
+    }
+    calls.add(action);
+  }
   const ruleCheck = new Set<string>();
   for (const action of m.ruleCheckActions ?? []) {
     if (ruleCheck.has(action)) {
@@ -2135,6 +2183,21 @@ function assertHookableActionRules(m: ModuleManifest): void {
       );
     }
     ruleCheck.add(action);
+  }
+  // `specs/189-command-middleware/` D-296.13 — an erasure is never a writer a
+  // narrowed rule reaches, so it is never a rule-check action either.
+  const erasures = new Set<string>();
+  for (const action of m.erasureActions ?? []) {
+    if (erasures.has(action)) {
+      throw new Error(`[contracts/modules] manifest "${m.id}" lists erasure action "${action}" twice. List each action once.`);
+    }
+    if (ruleCheck.has(action)) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" lists erasure action "${action}", which it also lists in ruleCheckActions. ` +
+          'An erasure is never held to a narrowed rule (constitution XV): drop it from one of the two lists.',
+      );
+    }
+    erasures.add(action);
   }
 }
 

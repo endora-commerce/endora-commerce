@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ApiError, ModulePresenceProvider, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
-import type { AdminFieldContribution, FormExtensionsResponse, SupportedAdminLanguage } from '@endora-commerce/contracts';
+import type {
+  AdminFieldContribution,
+  AdminModulePresenceResponse,
+  FormExtensionsResponse,
+  SupportedAdminLanguage,
+} from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
@@ -22,6 +27,33 @@ import lifecyclePl from '../../../../packages/platform/src/lifecycle/i18n/pl.jso
  * its raw name. The read is mocked at the module boundary; the slot fields are
  * the provider's contributions and their state the presence provider's.
  */
+
+/**
+ * The presence projection's own request, for the cases where the real provider
+ * fetches it (a refresh, a cold load). The kit's client captures the global
+ * `fetch` at module scope, so it is replaced here, before the kit loads
+ * (`HomePage.first-load.test.tsx` explains the seam); every other request still
+ * reaches `admin/test/setup.ts`'s refusal.
+ */
+const presenceNet = vi.hoisted(() => {
+  const state: { reply: (() => Promise<Response>) | null; calls: number } = { reply: null, calls: 0 };
+  const previous = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, 'http://localhost').pathname === '/api/v1/admin/module-presence') {
+      state.calls += 1;
+      if (state.reply === null) throw new Error('[FormExtensionsPage.test] no presence reply registered');
+      return state.reply();
+    }
+    return previous(input, init);
+  }) as typeof fetch;
+  return state;
+});
+
+const presenceReply =
+  (body: unknown, status = 200) =>
+  (): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 
 let answer: () => Promise<FormExtensionsResponse>;
 const reads = vi.fn();
@@ -194,6 +226,8 @@ const rowOf = (table: HTMLElement, key: string): HTMLElement =>
 beforeEach(() => {
   answer = async () => RESPONSE;
   reads.mockReset();
+  presenceNet.reply = null;
+  presenceNet.calls = 0;
 });
 
 describe.each(['en', 'pl'] as const)('FormExtensionsPage, %s', (language) => {
@@ -331,10 +365,133 @@ describe.each(['en', 'pl'] as const)('FormExtensionsPage, %s', (language) => {
   });
 });
 
+/** The provider's `refresh`, as the activation control calls it. */
+let refreshPresence: () => Promise<void> = async () => undefined;
+function PresenceProbe(): null {
+  refreshPresence = useModulePresence().refresh;
+  return null;
+}
+
+/**
+ * The page under a provider this file mounts itself, so the projection can
+ * change after mount: `initial` given is the warm state, omitted the cold load
+ * (the provider fetches for itself, through `presenceNet`).
+ */
+function renderUnderOwnProvider(initial?: AdminModulePresenceResponse): void {
+  renderWithI18n(
+    withSession(
+      <ModulePresenceProvider {...(initial === undefined ? {} : { initial })}>
+        <PresenceProbe />
+        <MemoryRouter initialEntries={['/platform/form-extensions']}>
+          <FormExtensionsPage />
+        </MemoryRouter>
+      </ModulePresenceProvider>,
+      {
+        session: adminSession({ permissions: ['platform.modules.read', 'custom_fields:read'] }),
+        contributions: CONTRIBUTIONS,
+      },
+    ),
+    bundleFor('en'),
+    { language: 'en' },
+  );
+}
+
+/** The `name` field's override entry of one module on `organization.edit`, once the form is on screen. */
+function overrideEntry(module: string): HTMLElement {
+  const organization = screen.getByRole('region', { name: 'organization.edit' });
+  const name = rowOf(fieldsTable(organization, 'en', 'organization.edit'), 'name');
+  return within(name).getAllByRole('listitem').find((entry) => entry.getAttribute('data-module') === module)!;
+}
+
+/** The slot row of one wire key on `organization.edit`, once the form is on screen. */
+function slotRow(wireKey: string): HTMLElement {
+  const organization = screen.getByRole('region', { name: 'organization.edit' });
+  const slots = within(organization).getByRole('table', { name: lc('en', 'platform.formExtensions.slots.caption', { form: 'organization.edit' }) });
+  return within(slots).getAllByRole('row').find((row) => row.querySelector(`[data-slot="${wireKey}"]`) !== null)!;
+}
+
+const SWITCHED_OFF = (): string => lc('en', 'platform.formExtensions.switchedOff');
+const PRESENCE_UNKNOWN = (): string => lc('en', 'platform.formExtensions.presenceUnknown');
+
 describe('FormExtensionsPage refresh', () => {
   it('reads once on mount', async () => {
     renderPage();
     await formRegion('organization.edit');
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+  });
+
+  it('reads again when the presence projection refreshes, and redraws the switched-off marks (§4)', async () => {
+    renderUnderOwnProvider(PRESENCE);
+    await formRegion('organization.edit');
+    expect(within(overrideEntry('acme_off')).getByText(SWITCHED_OFF())).toBeTruthy();
+    expect(within(overrideEntry('form_extension_fixture')).queryByText(SWITCHED_OFF())).toBeNull();
+    expect(within(slotRow('acme_off_slots.legacyRef')).getByText(SWITCHED_OFF())).toBeTruthy();
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+
+    // An operator switches acme_off and acme_off_slots on and the fixture off;
+    // the server answers the same flip.
+    const name = RESPONSE.forms[0]!.fields[0]!;
+    answer = async () => ({
+      forms: [
+        {
+          ...RESPONSE.forms[0]!,
+          fields: [
+            {
+              ...name,
+              overrides: [
+                { ...name.overrides[0]!, moduleEnabled: true },
+                { ...name.overrides[1]!, moduleEnabled: false },
+              ],
+            },
+            ...RESPONSE.forms[0]!.fields.slice(1),
+          ],
+        },
+        ...RESPONSE.forms.slice(1),
+      ],
+    });
+    presenceNet.reply = presenceReply(
+      modulePresence({
+        present: ['organizations', 'customer_accounts', 'customers', 'vendor_pim', 'acme_slots', 'acme_off', 'acme_off_slots', 'future'],
+        absent: ['crm', 'form_extension_fixture'],
+      }),
+    );
+    await act(async () => {
+      await refreshPresence();
+    });
+
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(overrideEntry('acme_off')).queryByText(SWITCHED_OFF())).toBeNull());
+    expect(within(overrideEntry('form_extension_fixture')).getByText(SWITCHED_OFF())).toBeTruthy();
+    expect(within(slotRow('acme_off_slots.legacyRef')).queryByText(SWITCHED_OFF())).toBeNull();
+    expect(presenceNet.calls).toBe(1);
+  });
+});
+
+describe('FormExtensionsPage when module presence cannot be read', () => {
+  it('keeps the slot fields and says presence could not be read', async () => {
+    presenceNet.reply = presenceReply({ error: { code: 'INTERNAL', message: 'boom' } }, 503);
+    renderUnderOwnProvider();
+    await waitFor(() => expect(presenceNet.calls).toBe(1));
+
+    expect(await screen.findByText(PRESENCE_UNKNOWN())).toBeTruthy();
+    await formRegion('organization.edit');
+    // The slot tables stay: with no projection there is nothing to filter them by.
+    expect(slotRow('acme_slots.erpCode')).toBeTruthy();
+    expect(slotRow('acme_off_slots.legacyRef')).toBeTruthy();
+    // The code overrides' state is the server's, unaffected.
+    expect(within(overrideEntry('acme_off')).getByText(SWITCHED_OFF())).toBeTruthy();
+  });
+
+  it('shows no such note when presence was read', async () => {
+    renderUnderOwnProvider(PRESENCE);
+    await formRegion('organization.edit');
+    expect(screen.queryByText(PRESENCE_UNKNOWN())).toBeNull();
+  });
+
+  it('has no axe violations with the note shown', async () => {
+    presenceNet.reply = presenceReply({ error: { code: 'INTERNAL', message: 'boom' } }, 503);
+    renderUnderOwnProvider();
+    await screen.findByText(PRESENCE_UNKNOWN());
+    await expectNoAxeViolations(document.body);
   });
 });

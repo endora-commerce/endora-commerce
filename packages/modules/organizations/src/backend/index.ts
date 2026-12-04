@@ -92,6 +92,7 @@ import {
   toOrganizationRecord,
 } from './services/organization-details-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
+import { ORGANIZATION_ANONYMIZED_ACTION } from './commands/anonymize-personal-organization.command.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
 import { OrganizationRestrictionService } from './services/organization-restriction-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
@@ -151,6 +152,7 @@ import {
 } from './registry-lookup/gus-credential.type.js';
 import { GUS_REQUEST_TIMEOUT_MS, GUS_TOTAL_TIMEOUT_MS } from './registry-lookup/limits.js';
 import { organizationsModule, type OrganizationsModuleOptions } from './plugin.js';
+import { organizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import { registerOrganizationsSalesRepRoutes } from './routes.sales-reps.js';
 import { registerRegistryLookupRoutes } from './routes.registry-lookup.js';
 import { registrationOptionsRevalidation } from './registry-lookup/registration-options-revalidation.js';
@@ -412,6 +414,10 @@ export interface OrganizationsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // `specs/189-command-middleware/` D-296.14 — the grants of this module's
+  // `buyerSelfServiceActions`, asked while it registers and handed to the
+  // registration's factories through the plugin's options, never the container.
+  const buyerSelfServiceGrants = organizationBuyerSelfServiceGrants(ctx);
   /**
    * Feature 120 (FR-015) — the sales-channel membership bridge this module owns.
    *
@@ -883,6 +889,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, eventBus, commandBus, auditLogService }: OrganizationsCradle) =>
           organizationsModule({
             translate: organizationsTranslate,
+            buyerSelfServiceGrants,
             // `specs/188-policy-points/` FR-041 — a moderation reason is labelled
             // by the module that emitted its code, resolved per call.
             translateModule: (moduleId, key, language) =>
@@ -1191,6 +1198,11 @@ export function registerModule(ctx: ModuleContext): void {
    * `plugin.ts`; this is the one the module owns, and it takes the account id
    * rather than the entity.
    */
+  // `specs/189-command-middleware/` D-296.12 — the kernel's grant for this
+  // module's declared erasure (`organizationFieldSetRegistration.erasures`),
+  // closed over by the scrub below and never registered in the container: the
+  // bus runs `organization.anonymized` only with it.
+  const anonymization = ctx.erasureGrant(ORGANIZATION_ANONYMIZED_ACTION);
   ctx.di.providePort<PersonalOrganizationPort>(
     'personalOrganizationPort',
     ctx
@@ -1215,6 +1227,8 @@ export function registerModule(ctx: ModuleContext): void {
             // D-300.31 — the repair and the detach run `organization.personal.provision`
             // as a root Command under their caller's actor.
             commandBus,
+            // 189 D-296.12 — the retention sweep's scrub carries it.
+            anonymization,
           );
           return {
             ensureForCustomerAccount: async (customerAccountId) =>

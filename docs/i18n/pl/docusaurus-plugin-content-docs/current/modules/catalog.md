@@ -670,8 +670,11 @@ statusu: utworzenie i edycję produktu, zapis w edytorze, import, edycję zbiorc
 produktu oraz status kanału sprzedaży albo kanału i języka (`PATCH …/products/:id/scopes` oraz
 zbiorczą edycję statusu w kanale, która zapisuje przez niego). Zapis, który łamie regułę, jest
 odrzucany z `422 FIELD_RULE_VIOLATION` i nic z niego nie zostaje zapisane; zapis bez uprawnienia
-jest odrzucany z `403 FIELD_WRITE_FORBIDDEN`. Status ustawiony przed wprowadzeniem reguły pozostaje,
-dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują tylko nadpisania
+jest odrzucany z `403 FIELD_WRITE_FORBIDDEN`. Zbiorcza edycja statusu w kanale nie jest jednym
+zapisem: odmowa dotyczy w niej pojedynczego produktu i tylko zapisu jego statusu. Ten produkt jest
+zgłaszany jako nieudany, pozostałe produkty nadal się zmieniają, a to, co to samo żądanie zmieniło
+w nim wcześniej — jego własne pola i kanały sprzedaży — jest już zapisane i zostaje. Status
+ustawiony przed wprowadzeniem reguły pozostaje, dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują tylko nadpisania
 prezentacji, podobnie jak **Rodzaj**, **Zestaw atrybutów**, **Kategorie**, **Galeria** i
 **Załączniki**.
 
@@ -855,6 +858,14 @@ widok — i dodają:
 | Tło obrazu karty | Kolor pola za obrazem każdej karty: kolor marki albo wartość szesnastkowa. Puste pole zostawia jasnoszare tło właściwe stylowi karty. |
 | Linia pod każdą kartą | **Brak** (jak dotąd) albo **Linia**: linia o grubości 1 px pod każdą kartą, w wybranym **kolorze linii** albo w neutralnym kolorze obramowania. W karcie z obramowaniem linią staje się jej dolna krawędź; karta „showcase” dostaje ją 16 px pod tekstem. |
 | Etykieta linku karty | Tekst linku na karcie showcase; „More”, gdy pole jest puste. |
+| Kolor krótkiego opisu | Gdy karta pokazuje krótki opis: **Wyciszony** (jak dotąd) albo **Kolor tekstu**, czyli kolor nazwy produktu. Pozostałe wyciszone teksty sekcji się nie zmieniają. |
+| Rozmiar tytułu karty | Rozmiar nazwy produktu dla każdego progu (karta Responsive): **Domyślny** (właściwy stylowi karty), stopień skali typograficznej albo **Własny (px)** z własną **wysokością linii tytułu karty**. |
+| Proporcje obrazu | Kształt ramki zdjęcia dla każdego progu (karta Responsive): gotowa proporcja albo własna szerokość:wysokość, każda liczba 1–100 (na przykład `70:100`, ramka pionowa). Puste pole zostawia dzisiejszą kwadratową ramkę. Zdjęcie mieści się w ramce w całości, bez przycinania. |
+| Zaokrąglone narożniki | **Brak**, **Małe**, **Średnie** albo **Duże**. Puste pole zostawia dzisiejsze 8 px. Na karcie z obramowaniem zaokrągla kartę; na karcie showcase, która nie ma obramowania, zaokrągla ramkę zdjęcia. |
+| Powiększenie po najechaniu | Zdjęcie karty lekko powiększa się w ramce, gdy kupujący wskaże kartę kursorem albo przejdzie klawiszem Tab do jej linku; dla odwiedzającego, który woli ograniczony ruch, nic się nie porusza. |
+| Odstęp wewnątrz karty | Odstęp wokół całej karty dla każdego progu: stopień skali odstępów albo **Własny (px)**. Puste pole: brak, jak dotąd. |
+| Odstęp wokół tekstu | Odstęp nad tekstem pod zdjęciem i po jego bokach, dla każdego progu. Próg bez wartości zachowuje odstęp właściwy stylowi karty (12 px; 8 px na karcie kompaktowej; 16 px nad tekstem i brak po bokach na karcie showcase). |
+| Ikona, wyrównanie i grubość linku „Czytaj więcej” | Na karcie showcase: **Strzałka** albo **Plus** za tekstem linku, link przy **lewej** (domyślnie) albo **prawej** krawędzi karty oraz jego grubość. Dostępna nazwa linku pozostaje jego tekstem i nazwą produktu. |
 | Odstęp (siatka) | Stopień skali odstępów albo **Własny odstęp (px)**, dla każdego progu. Siatka zapisana z odstępem w pikselach otwiera się z wartością własną o tej liczbie i wygląda jak dotąd. Odstęp siatki kategorii działa tak samo. |
 | Równa wysokość elementów (siatka) | Dla każdego progu, obok kolumn i widoku, na karcie **Responsive**; wartość zapisana wcześniej obowiązuje na każdej szerokości. Tak samo działa w siatce kategorii. |
 | Przycisk pod produktami | Opcjonalny przycisk pod siatką lub sliderem. |

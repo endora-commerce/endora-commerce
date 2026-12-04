@@ -839,6 +839,11 @@ not by the Command type: the storefront registration is a `createStandalone` cal
 `createStandalone`'s options carry `buyerSelfService?: true`, as
 `CustomerAccountMemberWritePort.create`'s input does.
 
+**Amended (`specs/189-command-middleware/` D-296.14, R-25).** `Command.buyerSelfService` is the
+grant the kernel mints per listed action for the module whose manifest lists it, asked with
+`ctx.buyerSelfServiceGrant(action)`; a bare `true` is refused `COMMAND_BUYER_SELF_SERVICE_UNBOUND`.
+The port options and inputs above stay boolean, and the owner puts its own grant on the Command.
+
 ### R-24.3: Non-retroactivity covers every rule kind (D-300.11)
 
 **Decision.** WP-B's reading is confirmed. On an update the check holds a field only when the write

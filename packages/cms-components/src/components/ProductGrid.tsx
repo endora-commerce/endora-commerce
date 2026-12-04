@@ -31,6 +31,10 @@ import {
   listingCardTextLine,
   listingCardTitleWeight,
   listingCardLook,
+  listingCardMore,
+  listingCardNameLook,
+  productListingLook,
+  productListingRootProps,
   withoutUnusedCardFields,
   listingCtaLabel,
 } from './catalog/product-listing-parts.js';
@@ -88,6 +92,20 @@ function ProductGridBody({
     leadSizePx: _leadSizePx,
     leadWeight: _leadWeight,
     leadColor: _leadColor,
+    cardRadius: _cardRadius,
+    imageRatio: _imageRatio,
+    hoverZoom: _hoverZoom,
+    cardTitleSize: _cardTitleSize,
+    cardTitleSizePx: _cardTitleSizePx,
+    cardTitleLineHeight: _cardTitleLineHeight,
+    readMoreAlign: _readMoreAlign,
+    readMoreIcon: _readMoreIcon,
+    readMoreWeight: _readMoreWeight,
+    cardPadding: _cardPadding,
+    cardPaddingPx: _cardPaddingPx,
+    cardTextPadding: _cardTextPadding,
+    cardTextPaddingPx: _cardTextPaddingPx,
+    cardSummaryTone: _cardSummaryTone,
     ...box
   } = props;
   // Provided by the page's server render on the storefront; fetched from an effect only in
@@ -146,9 +164,13 @@ function ProductGridBody({
   const variant = listingCardVariant(props, gridView === 'list' ? 'horizontal' : 'default');
   const headerTier = editing ? tier : null;
   const leadOptions = listingLeadOptions(props, headerTier);
+  // Feature 198: the cards' look on the root, and the name's own text style.
+  const lookProps = productListingRootProps(productListingLook(props, headerTier));
+  const nameLook = listingCardNameLook(props, headerTier);
+  const cardName = nameLook.nameLook ? nameLook : listingCardTitleWeight(props);
 
   return (
-    <BoxStyled {...box} {...(editing ? { previewTier: tier } : {})}>
+    <BoxStyled {...box} {...lookProps} {...(editing ? { previewTier: tier } : {})}>
       {/* R21G (T338): the lead's own look, when one is chosen. */}
       <CarouselHeaderBlock props={props} tier={headerTier} {...(leadOptions ? { options: leadOptions } : {})} />
       <ul
@@ -160,7 +182,7 @@ function ProductGridBody({
       >
         {products.map((p) => (
           <li key={p.id}>
-            <CmsProductCardView product={p} variant={variant} {...listingCardTextLine(props)} {...listingCardTitleWeight(props)} {...listingCardLook(props)} {...listingCtaLabel(props)} />
+            <CmsProductCardView product={p} variant={variant} {...listingCardTextLine(props)} {...cardName} {...listingCardLook(props)} {...listingCtaLabel(props)} {...listingCardMore(props)} />
           </li>
         ))}
       </ul>

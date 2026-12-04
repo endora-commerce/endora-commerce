@@ -15,8 +15,23 @@ import { seedBulkProductsSql, seedEmptyBookSql, seedProductTiersSql } from '../.
  * is not flattened into a join): each probe is an index lookup on
  * `(price_list_id, product_id)`. This test captures the statement the read
  * issues on a never-analysed book and runs `EXPLAIN (ANALYZE,
- * FORMAT JSON)` on it: every scan of `price_list_matrix_entries` must have an
- * index condition naming `product_id` and read at most a few hundred rows.
+ * FORMAT JSON)` on it, then holds two things:
+ *
+ * - **the probe** — every scan of `price_list_matrix_entries` correlated with
+ *   the page's ids (`pid.id`) looks the product up in an index: `product_id =
+ *   pid.id` is an index condition, never a filter;
+ * - **the cost** — every scan of `price_list_matrix_entries`, the probe or not,
+ *   is index-driven and touches at most 1 000 rows, counting the rows a filter
+ *   or a recheck threw away, not only the rows it returned.
+ *
+ * The statement's other branch reads the page's small-kind rows
+ * (`product_id is null`). This page has none, so that branch's key array is
+ * empty, Postgres proves it returns nothing, and any partial index on the table
+ * is a valid zero-row path for it — `list_attribute_idx`, `list_category_idx`,
+ * `unit_amount_idx` … whichever the statistics make cheapest. Column
+ * statistics survive the per-file truncate, so an earlier file on the same
+ * worker decides that choice (issue #2139); the branch is therefore held by
+ * the cost bound, not by naming `product_id`.
  *
  * The book is 3 000 lines × 4 tiers (12 000 rows): twelve times the 1 000-row
  * ceiling, so a plan that filters the book instead of probing it still fails,
@@ -28,7 +43,18 @@ describe('price-book lines — the page-rows read is an index lookup on unanalys
   let api: ApiClient;
   let book: string;
 
-  type PlanNode = { 'Node Type': string; 'Relation Name'?: string; 'Index Cond'?: string; 'Actual Rows'?: number; 'Actual Loops'?: number; Plans?: PlanNode[] };
+  type PlanNode = {
+    'Node Type': string;
+    'Relation Name'?: string;
+    'Index Cond'?: string;
+    'Recheck Cond'?: string;
+    Filter?: string;
+    'Actual Rows'?: number;
+    'Actual Loops'?: number;
+    'Rows Removed by Filter'?: number;
+    'Rows Removed by Index Recheck'?: number;
+    Plans?: PlanNode[];
+  };
   const scans = (node: PlanNode, out: PlanNode[] = []): PlanNode[] => {
     if (node['Relation Name'] === 'price_list_matrix_entries') out.push(node);
     for (const child of node.Plans ?? []) scans(child, out);
@@ -39,6 +65,14 @@ describe('price-book lines — the page-rows read is an index lookup on unanalys
     for (const child of node.Plans ?? []) bitmapChildren(child, out);
     return out;
   };
+  /** The index condition a scan reads by: its own, or its bitmap children's. */
+  const indexCond = (node: PlanNode): string => node['Index Cond'] ?? bitmapChildren(node).map((b) => b['Index Cond'] ?? '').join(' ');
+  /** Every condition a scan evaluates, wherever the planner put it. */
+  const conditions = (node: PlanNode): string => [indexCond(node), node['Recheck Cond'] ?? '', node.Filter ?? ''].join(' ');
+  /** Rows a scan touched across its loops: returned plus discarded by a filter or a recheck. */
+  const rowsTouched = (node: PlanNode): number =>
+    ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0) + (node['Rows Removed by Index Recheck'] ?? 0)) * (node['Actual Loops'] ?? 1);
+  const brief = (node: PlanNode): string => JSON.stringify({ ...node, Plans: undefined }).slice(0, 600);
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -75,14 +109,20 @@ describe('price-book lines — the page-rows read is an index lookup on unanalys
     const explained = (await h.em().getConnection().execute(`explain (analyze, format json) ${read!.sql}`, read!.params)) as Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>;
     const plan = explained[0]!['QUERY PLAN'][0]!.Plan;
     const onRows = scans(plan);
-    expect(onRows.length).toBeGreaterThan(0);
-    for (const node of onRows) {
-      const cond = node['Index Cond'] ?? bitmapChildren(node).map((b) => b['Index Cond'] ?? '').join(' ');
-      expect(cond, JSON.stringify(node).slice(0, 400)).toMatch(/product_id/);
+
+    // The probe: correlated with the page's ids, and looked up by product in an index.
+    const probes = onRows.filter((node) => /\bpid\.id\b/.test(conditions(node)));
+    expect(probes.length, 'the per-id probe reads price_list_matrix_entries').toBeGreaterThan(0);
+    for (const node of probes) {
+      expect(indexCond(node), brief(node)).toMatch(/\bproduct_id = pid\.id\b/);
     }
-    const rowsRead = (node: PlanNode): number => (node['Actual Rows'] ?? 0) * (node['Actual Loops'] ?? 1);
+
+    // The cost: no read of the rows table scans or filters the book, the probe or not.
+    for (const node of onRows) {
+      expect(indexCond(node), `index-driven: ${brief(node)}`).not.toBe('');
+    }
     for (const node of [...onRows, ...onRows.flatMap((n) => bitmapChildren(n))]) {
-      expect(rowsRead(node), `${node['Node Type']} read ${rowsRead(node)} rows`).toBeLessThanOrEqual(1000);
+      expect(rowsTouched(node), `${node['Node Type']} touched ${rowsTouched(node)} rows: ${brief(node)}`).toBeLessThanOrEqual(1000);
     }
   });
 });

@@ -135,8 +135,11 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  * The manifest-declaration fields 186 owns (`contract-surface.md`, *Manifest
  * extension fields*). `schemaExtensions` is named in that row and is not a field of
  * `ModuleManifestSchema` on `master`: an entry derives only when the field exists.
+ * `erasureActions` is a field a later feature added under that row
+ * (`specs/189-command-middleware/` D-296.13); a base release without it reads it as
+ * an addition.
  */
-export const OWNED_MANIFEST_FIELDS: readonly string[] = ['hookableActions', 'schemaExtensions'];
+export const OWNED_MANIFEST_FIELDS: readonly string[] = ['hookableActions', 'schemaExtensions', 'erasureActions'];
 
 export type ContractSurfaceFindingKind =
   | 'contract-removed-without-deprecation'
@@ -1284,7 +1287,8 @@ export function compareContractSurface(
   const live = new Map<string, SanctionedContractBreak>();
   for (const [id, entry] of Object.entries(input.ledger)) {
     const malformed: string[] = [];
-    if (!/^D-\d{3,}$/.test(entry.ruling)) malformed.push('`ruling` is not `D-nnn`');
+    // A numbered item of a ruling (`D-296.15`) is a D-number too (spec 189 D-296.15).
+    if (!/^D-\d{3,}(?:\.\d+)?$/.test(entry.ruling)) malformed.push('`ruling` is not `D-nnn` or `D-nnn.n`');
     const entryVersion = versionOfTag(entry.base);
     if (entryVersion === null) malformed.push('`base` is not a `v<major>.<minor>.<patch>` tag');
     else if ((compareVersions(entryVersion, baseVersion) ?? 0) > 0) {

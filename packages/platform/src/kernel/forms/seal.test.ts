@@ -781,6 +781,11 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
     expect(sealForms(input()).erasureActions.size).toBe(0);
   });
 
+  it('collects each validated erasure with the module that declared it, for the erasure-grant seal (189 D-296.12, #2171)', () => {
+    expect(sealForms(input(withErasures([WIDGET_ERASED]))).erasures).toEqual([{ action: 'widget.anonymized', moduleId: 'widgets' }]);
+    expect(sealForms(input(withErasures([]))).erasures).toEqual([]);
+  });
+
   it('erasure-is-writer: an action declared an erasure and registered as a writer of the same set', () => {
     expect(refusal(withErasures([WIDGET_ERASED, WIDGET_UPDATE]))).toMatchObject({ code: 'erasure-is-writer', moduleId: 'widgets', fieldSet: 'widget' });
     expect(refusal(withErasures([WIDGET_UPDATE])).message).toMatch(/widget\.update/u);
@@ -900,6 +905,88 @@ describe('sealForms — erasures (193 T128, D-300.54; constitution 4.7.0 XV)', (
       }),
     );
     expect(sealed.writersByAction.has('customer_account.anonymized')).toBe(false);
+  });
+});
+
+describe('sealForms — erasures a manifest lists in erasureActions (189 D-296.13, FR-066, #2189)', () => {
+  const WIDGET_ERASED = { action: 'widget.anonymized', objectType: 'widget' } as const;
+  const withFieldSetErasure: Partial<FormSealInput> = {
+    writers: [{ moduleId: 'widgets', set: WIDGET, writers: [writer(WIDGET_CREATE), writer(WIDGET_UPDATE)], erasures: [WIDGET_ERASED] }],
+  };
+  const listed = (...entries: readonly (readonly [moduleId: string, action: string])[]): Partial<FormSealInput> => ({
+    erasureActions: entries.map(([moduleId, action]) => ({ moduleId, action })),
+  });
+
+  it('joins the field-set erasures: one sorted set, each action with the module that listed it', () => {
+    const sealed = sealForms(input({ ...withFieldSetErasure, ...listed(['widgets', 'widget.erase_for_account']) }));
+    expect([...sealed.erasureActions]).toEqual(['widget.anonymized', 'widget.erase_for_account']);
+    expect(sealed.erasures).toEqual([
+      { action: 'widget.anonymized', moduleId: 'widgets' },
+      { action: 'widget.erase_for_account', moduleId: 'widgets' },
+    ]);
+  });
+
+  it('admits an action in a namespace no composed module declares hookable actions in — the forms and returns shape', () => {
+    const sealed = sealForms(input(listed(['other_core', 'gizmo.erase_for_account'])));
+    expect(sealed.erasures).toEqual([{ action: 'gizmo.erase_for_account', moduleId: 'other_core' }]);
+    expect(sealed.writersByAction.has('gizmo.erase_for_account')).toBe(false);
+  });
+
+  it('declares nothing when no manifest lists one', () => {
+    expect(sealForms(input(listed())).erasures).toEqual([]);
+  });
+
+  it('duplicate-erasure-action: two modules list one action, naming the second', () => {
+    const error = refusal(listed(['widgets', 'gizmo.erase'], ['other_core', 'gizmo.erase']));
+    expect(error).toMatchObject({ code: 'duplicate-erasure-action', moduleId: 'widgets', fieldSet: undefined });
+    expect(error.message).toMatch(/'other_core'.*'widgets'.*gizmo\.erase/u);
+  });
+
+  it('erasure-owner-mismatch: an action in another module’s hookable namespace', () => {
+    const error = refusal(listed(['other_core', 'widget.erase_for_account']));
+    expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'other_core' });
+    expect(error.message).toMatch(/namespace 'widget' of 'widgets'/u);
+  });
+
+  it('erasure-owner-mismatch: an overlay claims a namespace another module lists erasures in, with no hookable action behind it — the forms and returns shape (#2224)', () => {
+    // `returns` declares no hookable action, so only its own listing marks
+    // `return_case` as its namespace; an overlay must not be minted a grant in it.
+    for (const overlay of ['acme_returns', 'zeta_returns']) {
+      const error = refusal(listed(['returns', 'return_case.erase_personal_data'], [overlay, 'return_case.erase_everything']));
+      expect(error).toMatchObject({ code: 'erasure-owner-mismatch' });
+      expect(error.message).toMatch(/return_case/u);
+    }
+  });
+
+  it('admits several erasures one module lists in its own namespace', () => {
+    const sealed = sealForms(input(listed(['returns', 'return_case.erase_personal_data'], ['returns', 'return_case.guest_data.erase'])));
+    expect(sealed.erasures.map((entry) => entry.moduleId)).toEqual(['returns', 'returns']);
+  });
+
+  it('erasure-owner-mismatch: another module’s hookable action', () => {
+    const error = refusal(listed(['other_core', 'widget.update']));
+    expect(error).toMatchObject({ code: 'erasure-owner-mismatch', moduleId: 'other_core' });
+    expect(error.message).toMatch(/hookable action of 'widgets'/u);
+  });
+
+  it('erasure-is-writer: an action some module lists in ruleCheckActions', () => {
+    const own = refusal({ ...listed(['widgets', 'widget.bulk_update.item']), ruleCheckActions: [{ moduleId: 'widgets', action: 'widget.bulk_update.item' }] });
+    expect(own).toMatchObject({ code: 'erasure-is-writer', moduleId: 'widgets' });
+    const foreign = refusal({ ...listed(['widgets', 'gizmo.purge']), ruleCheckActions: [{ moduleId: 'other_core', action: 'gizmo.purge' }] });
+    expect(foreign).toMatchObject({ code: 'erasure-is-writer', moduleId: 'widgets' });
+    expect(foreign.message).toMatch(/'other_core'/u);
+  });
+
+  it('erasure-is-writer: an action registered as a writer of a field set', () => {
+    const error = refusal(listed(['widgets', 'widget.update']));
+    expect(error).toMatchObject({ code: 'erasure-is-writer', moduleId: 'widgets' });
+    expect(error.message).toMatch(/widget\.update/u);
+  });
+
+  it('erasure-declared-twice: an action a field set also declares an erasure', () => {
+    const error = refusal({ ...withFieldSetErasure, ...listed(['widgets', 'widget.anonymized']) });
+    expect(error).toMatchObject({ code: 'erasure-declared-twice', moduleId: 'widgets' });
+    expect(error.message).toMatch(/widget\.anonymized/u);
   });
 });
 

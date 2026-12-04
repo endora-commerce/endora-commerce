@@ -254,6 +254,7 @@ function ScopedProductEditor({
   onScopeOpened(key: string): void;
 }): ReactNode {
   const t = useTranslation('catalog') as Translate;
+  const tCore = useTranslation('core');
   // The admin's language names languages (`Intl.DisplayNames`); a screen mounted without the
   // shell's provider (a test) falls back to English.
   const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
@@ -913,6 +914,10 @@ function ScopedProductEditor({
       return;
     }
     if (e.code === ERROR_CODES.FIELD_RULE_VIOLATION && showFieldRuleRefusal(err, s)) return;
+    // Issue #2204 — a field the admin may not write renders read-only (spec 193 US10 scenario 3),
+    // so this refusal means the permissions changed while the editor was open: said on the field,
+    // like the 422, in the kit's sentence that asks for a reload.
+    if (e.code === ERROR_CODES.FIELD_WRITE_FORBIDDEN && showFieldRuleRefusal(err, s, tCore('declaredForm.error.permissionChanged'))) return;
     const fields = e.details?.['fields'];
     if (Array.isArray(fields) && fields.length > 0) {
       const errors: Record<string, string> = {};
@@ -958,9 +963,10 @@ function ScopedProductEditor({
    * here is said beside that field (`editorFieldPathOf`, so `attributeValues.color` on
    * `attribute:color`) in the server's sentence, and the change is kept. False when no entry names
    * a field shown here, which leaves the refusal a form-level message. An entry that names no field
-   * here beside one that does turns the summary into the server's message.
+   * here beside one that does turns the summary into the server's message. `sentence`, when given,
+   * is said once on each field instead of the entries' own (the `403 FIELD_WRITE_FORBIDDEN`, #2204).
    */
-  function showFieldRuleRefusal(err: unknown, s: ScopedEditorState): boolean {
+  function showFieldRuleRefusal(err: unknown, s: ScopedEditorState, sentence?: string): boolean {
     const details = err instanceof ApiError && Array.isArray(err.envelope.error.details) ? (err.envelope.error.details as Array<Record<string, unknown>>) : [];
     const errors: Record<string, string> = {};
     let unshown = 0;
@@ -969,6 +975,10 @@ function ScopedProductEditor({
       const shown = path !== undefined && s.data !== null && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
       if (!shown) {
         unshown += 1;
+        continue;
+      }
+      if (sentence !== undefined) {
+        errors[path] = sentence;
         continue;
       }
       const message = typeof entry['message'] === 'string' && entry['message'] !== '' ? entry['message'] : t('productEditor.save.reason.invalid');

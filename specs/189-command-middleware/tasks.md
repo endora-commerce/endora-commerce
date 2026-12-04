@@ -357,6 +357,109 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
   command-bus, ladder and form-extension pages and the 0.114.0 upgrade section, EN and PL;
   changesets for `platform` (minor) and `mod-customers` (patch). [FR-063]
 
+## Phase 12: an erasure carries its grant (issue #2171, D-296.12, 0.114.0)
+
+- [x] T093 RED then GREEN, with the docs: `ErasureGrantRegistry` and `ErasureGrant`
+  (`commands/erasure-grant.ts`), `ctx.erasureGrant`, `Command.erasure`, the bus's
+  `COMMAND_ERASURE_UNBOUND` before root and child admission, `underErasure` from a bound erasure
+  only, the composer's grant seal between the form and middleware seals, both roots and
+  `composeModuleForTest`, `sealedErasureGrants` in the test kit; `customer_accounts` and
+  `organizations` carry their grants. Contract §4 step 1b, R-23, the command-bus and form-extension
+  pages and the 0.114.0 upgrade section, EN and PL; changesets. [FR-064]
+  *Status: platform, test-kit and module tests green; the sweep-admission integration test was not
+  run in the implementing environment (no PostgreSQL).*
+
+## Phase 13: a buyer-self-service claim carries its grant (issue #2172, D-296.14, 0.114.0)
+
+- [x] T094 RED then GREEN: `BuyerSelfServiceGrantRegistry` and `BuyerSelfServiceGrant`
+  (`commands/buyer-self-service-grant.ts`) on the internal `KernelGrantRegistry`
+  (`commands/kernel-grant.ts`), which `ErasureGrantRegistry` now extends; `ctx.buyerSelfServiceGrant`
+  judged at the call; `Command.buyerSelfService` typed as the grant; the bus's
+  `COMMAND_BUYER_SELF_SERVICE_UNBOUND` in `run`, `execute` and `checkFieldRules`, with or without
+  middleware; the composer's seal before registration; both roots, `composeModuleForTest` and
+  `sealedBuyerSelfServiceGrants` in the test kit. Tests: forged claim (bare `true`, copy, foreign
+  grant, other composition) refused with and without middleware; module A's grant on module B's
+  action refused; a grant on an undeclared action refused; an undeclared or foreign ask fails
+  composition; the dry run agrees with the run; the declaring module's own Command passes. [FR-065]
+- [x] T095 Every in-tree claim migrated: `customer_accounts` (`customer_account.create`,
+  `register_standalone`, `register_social`) and `organizations` (`organization.register`,
+  `organization.join_request.create`) ask for their grants and carry them; the port options stay
+  boolean (R-25); the backend test helpers' bus binds a sealed registry; the T088 inventory lists
+  the new grant-forwarding sources. [FR-065]
+- [x] T096 Contract §4 step 1c, R-25, the code in `_i18n` (pl, en) and the error-code ledgers, the
+  command-bus and form-extension pages and the 0.114.0 upgrade section, EN and PL; changesets,
+  labelled `breaking change`. [FR-065]
+  *Status: platform, test-kit and module suites and `test:unit:fast` green; the contract and
+  integration suites were not run in the implementing environment (no PostgreSQL), except
+  `harness-parity`, which reads sources only.*
+
+## Phase 14: erasures declared outside a field set (issue #2189, D-296.13, 0.114.0)
+
+Depends on T093 (the accessor and the grant seal it adds).
+
+- [x] T097 RED: `defineModuleManifest` refuses a duplicate in `erasureActions` and an action also in
+  `ruleCheckActions`, accepts a valid list (`contracts` `modules.test.ts`); the form seal joins the
+  manifest actions to the field-set erasures, admits an unclaimed namespace, and raises each R-24
+  refusal naming the module (`kernel/forms/seal.test.ts`). [FR-066] *(51b41f073, 2cdca8ab0)*
+- [x] T098 GREEN: `ModuleManifestSchema.erasureActions` and the `defineModuleManifest` checks;
+  `formDeclarationsFrom` carries the lists as `FormDeclarationsInput.erasureActions`, resolved
+  through `actionOwnership`, with `duplicate-erasure-action` and `erasure-declared-twice`.
+  [FR-066] *(51b41f073, 2cdca8ab0)*
+- [x] T099 RED: `compose.forms.test.ts` — a manifest-declared erasure enters the sealed set and
+  `ctx.erasureGrant` mints its frozen grant; an unlisted ask refuses the composition; a `'*'` and a
+  prefix admit pass it, an exact admit refuses it and boot logs
+  `kernel.command-middleware.erasure-admission`; an uncomposed module declares nothing. [FR-066]
+  *(2cdca8ab0)*
+- [x] T100 GREEN: the manifest actions feed the sealed `erasureActions()` / `erasureDeclarations()`,
+  so the grant seal and `ctx.erasureGrant` mint for them unchanged. No new accessor, no bus change.
+  [FR-066] *(2cdca8ab0)*
+- [x] T101 `newsletter`: `erasureActions: ['newsletter_subscriber.erase_for_account']`, the grant
+  asked in `registerModule` and closed over by `NewsletterErasureService`,
+  `makeEraseSubscribersForAccountCommand({ erasure })`; co-located `erasure-grant.test.ts` (the
+  grant is asked, carried, and its absence refused `COMMAND_ERASURE_UNBOUND`). [196 FR-029, FR-066]
+  *(a11d47c07, 75c5f6387)*
+- [x] T102 `forms` (`forms.entries.erase_for_account`) and `returns`
+  (`return_case.erase_personal_data`, and `return_case.guest_data.erase` with a grant of its own),
+  and `organizations` (`organization.join_request.erase_texts`): the same adoption, with co-located
+  tests; the integration test `test/integration/customers/manifest-erasure-admission.test.ts` runs
+  each of the three account erasures from the event body and from the reconciliation, the guest
+  erasure from the retention sweep, and the join request's text erasure from the anonymisation
+  subscriber, under the example deployment's `refuse-all-marked` admit. [FR-066]
+  *(e74b0d1b3, c8fc63965, 0436cb726)*
+- [x] T103 Docs: R-24, D-296.13, FR-066, the D-296.11 sentence, contract §4 step 1a,
+  `specs/conventions/overlay-modules.md`, `command-bus.md`, the module pages of `newsletter`,
+  `forms`, `returns` and `organizations` (join requests), the 0.114.0 upgrade section, EN and PL;
+  changesets (`contracts` and `platform` minor, the four modules patch). [FR-066]
+  *(d31d23129, 1c174d151)*
+
+## Phase 15: a buyer-self-service port call carries the caller's grant (issue #2207, D-296.15, 0.114.0)
+
+- [x] T104 RED then GREEN: the manifest field `buyerSelfServiceCalls` (duplicates refused),
+  `BuyerSelfServiceCallGrant` in contracts, `BuyerSelfServiceCallGrantRegistry` on the kernel-grant
+  base (several grants per action), `buyerSelfServiceCallsFrom`, the composer's seal beside the owner
+  grants with the `undeclared`, `own`, `no-edge`, `unlisted` and `not-owner` refusals,
+  `ctx.buyerSelfServiceCallGrant` and `ctx.buyerSelfServiceCallCheck`, both roots and
+  `composeModuleForTest`, `sealedBuyerSelfServiceCallGrants` in the test kit. Tests: one grant per
+  declaration; every refusal reason; the identity matrix (bare `true`, copy, owner grant, erasure
+  grant, other action, other composition) and the positive case; the bus refuses a call grant as a
+  Command's claim. [FR-067]
+- [x] T105 The ports: `createStandalone` and `create` take `options.buyerSelfService` as the caller
+  grant, `CustomerAccountCreateInput` loses the field, `prepareCreate` takes no claim; the port checks
+  the claim before anything is hashed or built and puts the owner's grant on the Command. Tests under
+  a tightened field rule: a call grant passes with the owner's grant on the Command; `true` and every
+  other forgery are refused with nothing written and no audit entry; without the option the rule
+  applies; a `@ts-expect-error` type test for the removed boolean. [FR-067]
+- [x] T106 The callers: `customers` (`customer_account.register_standalone`) and `organizations`
+  (`customer_account.create`) list their calls, ask for their grants once and pass them; the
+  registration and the invitation acceptance pass under a tightened rule; the composed registration
+  still answers `503 MODULE_DISABLED` with the owner off. Backend helpers seal the call grants; the
+  T088 inventory, the published-surface and single-copy counts and the harness parity are updated.
+  [FR-067]
+- [x] T107 Contract §4 step 1d, R-26, the code in `_i18n` (pl, en) and the error-code ledgers, the
+  CLI seam classification, the sanctioned-break ledger entry (`D-nnn.n` accepted as a ruling's item),
+  the command-bus and form-extension pages and the 0.114.0 upgrade section, EN and PL; changesets,
+  labelled `breaking change`. [FR-067]
+
 ---
 
 ## Dependencies and execution order

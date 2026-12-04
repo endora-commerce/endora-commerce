@@ -45,6 +45,7 @@ import {
 } from './carousel/carousel-parts.js';
 import { gapCss, gapVars, isUnusedHeadingMaxWidthPx, responsiveVars, usesCustom, type TextSize } from './section-parts.js';
 import { ButtonView } from './ButtonView.js';
+import { CARD_READ_MORE_FIELDS, CardMoreIcon, cardMoreIconOf, type CardMoreIconName } from './card-more-icon.js';
 import { specAtTier } from './Button.js';
 
 /**
@@ -84,14 +85,9 @@ function postHref(post: CmsBlogPostCard): string {
 interface PostCardLook {
   chip: boolean;
   title: (name: string) => ReactNode;
-  moreIcon: 'arrow' | 'plus' | null;
+  moreIcon: CardMoreIconName | null;
   moreWeight: number | undefined;
 }
-
-const MORE_ICON_PATHS: Record<'arrow' | 'plus', string> = {
-  arrow: 'M5 12h14m-6-6 6 6-6 6',
-  plus: 'M12 5v14m-7-7h14',
-};
 
 function PostCard({ post, readMoreLabel, look }: { post: CmsBlogPostCard; readMoreLabel: string; look: PostCardLook }): ReactNode {
   const href = postHref(post);
@@ -114,21 +110,7 @@ function PostCard({ post, readMoreLabel, look }: { post: CmsBlogPostCard; readMo
             {...(look.moreWeight !== undefined ? { style: { fontWeight: look.moreWeight } } : {})}
           >
             {readMoreLabel}
-            {look.moreIcon ? (
-              <svg
-                className="cmsc-pb-post-card__more-icon"
-                aria-hidden="true"
-                focusable="false"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d={MORE_ICON_PATHS[look.moreIcon]} />
-              </svg>
-            ) : null}
+            {look.moreIcon ? <CardMoreIcon icon={look.moreIcon} className="cmsc-pb-post-card__more-icon" /> : null}
           </a>
         ) : null}
       </div>
@@ -299,7 +281,7 @@ function LatestPostsBody({
         {name}
       </ItemText>
     ),
-    moreIcon: props.readMoreIcon === 'arrow' || props.readMoreIcon === 'plus' ? props.readMoreIcon : null,
+    moreIcon: cardMoreIconOf(props.readMoreIcon),
     moreWeight,
   };
   const cards = posts.map((post) => <PostCard key={post.id} post={post} readMoreLabel={readMoreLabel} look={cardLook} />);
@@ -456,24 +438,8 @@ const LATEST_POSTS_FIELDS = {
   cardTitleSize: sizeFieldWithDefault('Card title size'),
   cardTitleSizePx: sizePxField('Custom card title size (px)', 10, 80),
   cardTitleWeight: { ...textWeightField('Card title weight'), metadata: PB_RESPONSIVE_METADATA },
-  readMoreIcon: {
-    type: 'select' as const,
-    label: 'Read-more icon',
-    options: [
-      { label: 'None', value: 'none' },
-      { label: 'Arrow', value: 'arrow' },
-      { label: 'Plus', value: 'plus' },
-    ],
-  },
-  readMoreAlign: {
-    type: 'radio' as const,
-    label: 'Read-more alignment',
-    options: [
-      { label: 'Left', value: 'start' },
-      { label: 'Right', value: 'end' },
-    ],
-  },
-  readMoreWeight: textWeightField('Read-more weight'),
+  // Feature 198: shared with the product listings' showcase card.
+  ...CARD_READ_MORE_FIELDS,
   ...CAROUSEL_TRACK_FIELDS,
 };
 
