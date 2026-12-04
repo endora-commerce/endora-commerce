@@ -9,6 +9,7 @@ import {
   type MembershipPort,
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeConvertToCompanyCommand } from '../../../../packages/modules/organizations/src/backend/commands/convert-to-company.command.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -40,6 +41,7 @@ describe('the membership Commands’ lock order (issue #2211)', () => {
   let accounts: CustomerAccountCommandPort;
   let members: CustomerRolePort;
   let reads: CustomerAccountReadPort;
+  let events: EventBus;
   let roles: {
     changeRole(input: { organizationId: string; customerAccountId: string; roleId: string }): Command<unknown>;
   };
@@ -200,6 +202,7 @@ describe('the membership Commands’ lock order (issue #2211)', () => {
     accounts = h.container.resolve<CustomerAccountCommandPort>('customerAccountCommandPort');
     members = h.container.resolve<CustomerRolePort>('customerRolePort');
     reads = h.container.resolve<CustomerAccountReadPort>('customerAccountReadPort');
+    events = h.container.resolve<EventBus>('eventBus');
     roles = h.container.resolve<typeof roles>('customerAccountRoleCommandPort');
   });
 
@@ -385,7 +388,65 @@ describe('the membership Commands’ lock order (issue #2211)', () => {
 
     expect(await outcome(demoting.promise)).toEqual({ ok: true });
     expect(await outcome(blocking.promise)).toMatchObject({ ok: false, statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
+    // The demotion is what the block saw.
+    const [demoted] = await sql<{ organization_role_id: string }>(committed(), `select "organization_role_id" from "customer_accounts" where "id" = ?`, [y]);
+    expect(demoted!.organization_role_id).toBe(memberRoleId);
     const [row] = await sql<{ blocked_at: Date | null }>(committed(), `select "blocked_at" from "customer_accounts" where "id" = ?`, [y]);
     expect(row!.blocked_at).toBeNull();
+  });
+
+  /**
+   * 6. Phase 3 — idempotence (issue #2234). Two identical role writes to one
+   *    account, the second queued behind the first on the gated account row:
+   *    the second reloads a row that already holds its own target and answers
+   *    as its no-op — no `409`, no second audit entry, no second event.
+   */
+  it.each([
+    [
+      'promote_organization_admin',
+      'customer_account.promote_organization_admin',
+      (_companyId: string, x: string, _administratorRoleId: string) => accounts.promoteToOrganizationAdmin(x),
+    ],
+    [
+      'change_role to Administrator',
+      'customer_account.change_role',
+      (companyId: string, x: string, administratorRoleId: string) =>
+        bus.run(roles.changeRole({ organizationId: companyId, customerAccountId: x, roleId: administratorRoleId })),
+    ],
+  ] as const)('two concurrent %s calls on one account: one changes it, the other is a no-op', async (_name, action, write) => {
+    const companyId = await company();
+    await account(companyId, 'administrator');
+    const x = await account(companyId, 'member');
+    const administratorRoleId = await roleId(companyId, 'administrator');
+    const seen: unknown[] = [];
+    const off = events.on('customer_account.organization_role_changed.v1', (event) => {
+      if ((event as { customerAccountId?: string }).customerAccountId === x) seen.push(event);
+    });
+    const held = await gate(x, 'customer_accounts');
+    let first: Tracked | undefined;
+    let second: Tracked | undefined;
+    try {
+      first = tracked(asWorker(() => write(companyId, x, administratorRoleId)));
+      await untilWaitingOrDone(1, 'the first write waits on the gated account', first);
+      second = tracked(asWorker(() => write(companyId, x, administratorRoleId)));
+      await untilWaitingOrDone(2, 'the second write waits behind it', first, second);
+    } finally {
+      await held.release();
+    }
+
+    try {
+      expect(await Promise.all([outcome(first.promise), outcome(second.promise)])).toEqual([{ ok: true }, { ok: true }]);
+      const [row] = await sql<{ organization_role_id: string }>(committed(), `select "organization_role_id" from "customer_accounts" where "id" = ?`, [x]);
+      expect(row!.organization_role_id).toBe(administratorRoleId);
+      const [entries] = await sql<{ n: number }>(
+        committed(),
+        `select count(*)::int as n from "audit_log_entries" where "action" = ? and "object_id" = ?`,
+        [action, companyId],
+      );
+      expect(entries!.n).toBe(1);
+      expect(seen).toHaveLength(1);
+    } finally {
+      off();
+    }
   });
 });
