@@ -364,7 +364,7 @@
   "parties.branch.option": "{name} — {root}",
   "parties.branch.headOffice": "Centrala",
   "parties.branch.standalone": "Klient",
-  "parties.branch.searchShort": "Wpisz co najmniej 2 znaki.",
+  "parties.branch.searchShort": "Wpisz co najmniej 2 znaki nazwy lub NIP nabywcy albo jego centrali.",
   "parties.branch.searchEmpty": "Żaden obsługiwany oddział nie pasuje.",
   "parties.branch.searchError": "Wyszukiwanie nie powiodło się. Wpisz ponownie, aby spróbować jeszcze raz.",
   "parties.branch.required": "Wybierz nabywcę.",

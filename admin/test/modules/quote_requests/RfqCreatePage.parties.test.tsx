@@ -231,6 +231,18 @@ describe('RfqCreatePage — the customer branch first (196 T044)', () => {
     expect(await screen.findByLabelText(q('parties.contact'))).toBeTruthy();
   });
 
+  // Owner manual test 2026-12-04, item 10: opened empty, the buyer list said only "Type at least 2
+  // characters". The branch search takes no empty query (q.min(2), each match checked against the
+  // operator's reach one Organization at a time), so the open list says what to type, and reads nothing.
+  it('opened empty, the buyer list says what to type to find a buyer, and searches nothing yet', async () => {
+    renderPage();
+    await userEvent.click(screen.getByRole('combobox', { name: q('parties.branch') }));
+    const list = await screen.findByRole('listbox');
+    expect(list.textContent).toBe(q('parties.branch.searchShort'));
+    expect(q('parties.branch.searchShort')).toMatch(/tax ID/);
+    expect(getSpy.mock.calls.some(([path]) => String(path).includes('branch-search'))).toBe(false);
+  });
+
   it('groups the contacts branch / head office and hints that a no_rollup account will be refused on share', async () => {
     renderPage();
     await chooseBranch();
