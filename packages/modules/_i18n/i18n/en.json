@@ -2028,7 +2028,7 @@
   "rfq.detail.convert.error": "Preparing the customer's basket failed.",
   "rfq.detail.convert.placeOrder": "Prepare the customer's basket",
   "rfq.detail.convert.success": "The customer's basket is ready: {count} line(s) at the agreed prices. The customer places the order at checkout.",
-  "rfq.detail.convert.title": "Convert to order",
+  "rfq.detail.convert.title": "Prepare the customer's basket",
   "rfq.detail.copied": "Copied {id}",
   "rfq.detail.copyError": "Copy failed.",
   "rfq.detail.copyHint": "Copy ID",
