@@ -543,9 +543,14 @@ describe('Change customer', () => {
     await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
     const dialog = await screen.findByRole('dialog');
     const contact = await within(dialog).findByLabelText(q('parties.contact'));
-    const note = q('parties.dialog.currentContact.left', { name: 'Old Contact' });
+    // On open a neutral note names the current contact and its standing; nothing is invalid yet.
+    const note = q('parties.dialog.currentContact.current', {
+      name: q('parties.option.withNote', { option: 'Old Contact', note: q('parties.contact.status.left') }),
+    });
     expect(within(dialog).getByText(note)).toBeTruthy();
     expect(contact.getAttribute('aria-describedby')).toBe(within(dialog).getByText(note).id);
+    expect(contact.getAttribute('aria-invalid')).toBeNull();
+    expect(within(dialog).queryByText(q('parties.dialog.currentContact.left', { name: 'Old Contact' }))).toBeNull();
     expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.selectOptions(contact, BRANCH_USER);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
@@ -582,9 +587,22 @@ describe('Change customer', () => {
     const dialog = await screen.findByRole('dialog');
     const contact = (await within(dialog).findByLabelText(q('parties.contact'))) as HTMLSelectElement;
     expect(contact.value).toBe('');
-    expect(within(dialog).getByText(q('parties.dialog.currentContact.notOffered', { name: 'Jan HQ' }))).toBeTruthy();
+    // Owner manual test 2026-12-04, item 4: on open a neutral note, not the error sentence.
+    const neutral = q('parties.dialog.currentContact.current', {
+      name: q('parties.option.withNote', { option: 'Jan HQ', note: q('parties.contact.role.head_office') }),
+    });
+    expect(within(dialog).getByText(neutral)).toBeTruthy();
+    expect(within(dialog).queryByText(q('parties.dialog.currentContact.notOffered', { name: 'Jan HQ' }))).toBeNull();
+    expect(contact.getAttribute('aria-invalid')).toBeNull();
     const save = within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
+    // Touched and left blank: now the sentence says what is wrong, linked and marked invalid.
+    contact.focus();
+    await userEvent.tab();
+    const error = within(dialog).getByText(q('parties.dialog.currentContact.notOffered', { name: 'Jan HQ' }));
+    expect(contact.getAttribute('aria-invalid')).toBe('true');
+    expect(contact.getAttribute('aria-describedby')).toBe(error.id);
+    expect(error.className).toContain('text-destructive');
     await userEvent.selectOptions(contact, BRANCH_USER);
     expect(contact.value).toBe(BRANCH_USER);
     await userEvent.click(save);
@@ -610,7 +628,13 @@ describe('Change customer', () => {
     const dialog = await screen.findByRole('dialog');
     const contact = (await within(dialog).findByLabelText(q('parties.contact'))) as HTMLSelectElement;
     expect(contact.value).toBe('');
-    expect(within(dialog).getByText(q('parties.dialog.currentContact.inactive', { name: 'Old Contact' }))).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        q('parties.dialog.currentContact.current', {
+          name: q('parties.option.withNote', { option: 'Old Contact', note: q('parties.contact.status.inactive') }),
+        }),
+      ),
+    ).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.selectOptions(contact, BRANCH_USER);
     expect((within(dialog).getByRole('button', { name: q('parties.dialog.save') }) as HTMLButtonElement).disabled).toBe(false);

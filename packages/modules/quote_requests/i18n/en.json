@@ -379,6 +379,7 @@
   "parties.dialog.payerStays": "The payer is still valid for this buyer and stays.",
   "parties.dialog.payerLeavesBranch": "The quote's payer does not pay for this buyer. A different buyer needs a new quote.",
   "parties.dialog.contactKept": "The contact stays: {name}.",
+  "parties.dialog.currentContact.current": "Current contact: {name}.",
   "parties.dialog.currentContact.left": "{name} is no longer in the organization. Choose another contact.",
   "parties.dialog.currentContact.inactive": "{name}'s account is inactive. Choose another contact.",
   "parties.dialog.currentContact.blocked": "{name}'s account is blocked. Choose another contact.",

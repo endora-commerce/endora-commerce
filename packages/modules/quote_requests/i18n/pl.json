@@ -387,6 +387,7 @@
   "parties.dialog.payerStays": "Płatnik jest nadal ważny dla tego nabywcy i pozostaje.",
   "parties.dialog.payerLeavesBranch": "Płatnik oferty nie płaci za tego nabywcę. Inny nabywca wymaga nowej oferty.",
   "parties.dialog.contactKept": "Osoba kontaktowa pozostaje: {name}.",
+  "parties.dialog.currentContact.current": "Obecna osoba kontaktowa: {name}.",
   "parties.dialog.currentContact.left": "{name} nie należy już do organizacji. Wybierz inną osobę kontaktową.",
   "parties.dialog.currentContact.inactive": "Konto {name} jest nieaktywne. Wybierz inną osobę kontaktową.",
   "parties.dialog.currentContact.blocked": "Konto {name} jest zablokowane. Wybierz inną osobę kontaktową.",
