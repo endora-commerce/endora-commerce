@@ -968,15 +968,36 @@ export const ERROR_CODES = {
   RECORD_MERGE_NOT_RESUMABLE: 'RECORD_MERGE_NOT_RESUMABLE',
   RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED: 'RECORD_MERGE_ACKNOWLEDGEMENT_REQUIRED',
   RECORD_MERGE_RESIDUE: 'RECORD_MERGE_RESIDUE',
-  // Command middleware (`specs/189-command-middleware/` FR-060) — the Command
-  // Bus's answers when an admission rule cannot decide, or a middleware runs a
-  // Command. A contributor's own refusal codes are its module's.
+  // Command middleware (`specs/189-command-middleware/` FR-060, FR-064,
+  // FR-065, FR-067) — the Command Bus's answers when an admission rule cannot
+  // decide, a middleware runs a Command, or an erasure or a buyer-self-service
+  // claim runs unbound, and an owner port's answer to a buyer-self-service
+  // call it cannot bind. A contributor's own refusal codes are its module's.
   /** An `admit` middleware did not settle within its budget; nothing was written (503). */
   COMMAND_ADMISSION_TIMEOUT: 'COMMAND_ADMISSION_TIMEOUT',
   /** An `admit` middleware threw something other than a refusal; nothing was written (503). */
   COMMAND_ADMISSION_FAILED: 'COMMAND_ADMISSION_FAILED',
   /** A command middleware called `CommandBus.run` (500). */
   COMMAND_MIDDLEWARE_REENTRY: 'COMMAND_MIDDLEWARE_REENTRY',
+  /**
+   * A declared erasure ran without the erasure grant the composition minted
+   * for it, or a Command carried a grant that is not its own (D-296.12, 500).
+   */
+  COMMAND_ERASURE_UNBOUND: 'COMMAND_ERASURE_UNBOUND',
+  /**
+   * A Command claimed `buyerSelfService` with anything but the grant the
+   * composition minted for its own action — a bare `true`, a copy, another
+   * module's grant (D-296.14, 500).
+   */
+  COMMAND_BUYER_SELF_SERVICE_UNBOUND: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND',
+  /**
+   * An owner's port was asked for a buyer's own write with a
+   * `buyerSelfService` option that is not the caller grant the composition
+   * minted for the port's action — a bare `true`, a copy, the owner's own
+   * grant, another action's or another composition's (D-296.15, 500). Raised
+   * by the port's check before the Command is built: nothing is written.
+   */
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: 'COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND',
 
   // Side-table extensions (`specs/187-side-table-extensions/` FR-054) — a host
   // read port's answer to an `include` no composed module claims.
@@ -1113,10 +1134,12 @@ export const ERROR_CODES = {
   CUSTOM_FIELD_NOT_FOUND: 'CUSTOM_FIELD_NOT_FOUND',
   CUSTOM_FIELD_KEY_CONFLICT: 'CUSTOM_FIELD_KEY_CONFLICT',
   /**
-   * `specs/193-admin-form-extensions/` D-300.56 — a new customer definition may
-   * not be keyed `extensions`: the customer page sends its declared form's slot
-   * values under that key beside the flat custom-field bag. `details.key`,
-   * `details.entityType`. Raised at definition create only.
+   * `specs/193-admin-form-extensions/` D-300.56 — a new customer or order
+   * definition may not be keyed `extensions`: the customer page sends its
+   * declared form's slot values under that key beside the flat custom-field
+   * bag, and the order custom-field body, the other flat bag, keeps it for the
+   * same use (T137 (a)). `details.key`, `details.entityType`. Raised at
+   * definition create only.
    */
   CUSTOM_FIELD_KEY_RESERVED: 'CUSTOM_FIELD_KEY_RESERVED',
   /**

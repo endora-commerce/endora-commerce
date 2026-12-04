@@ -571,6 +571,11 @@ export interface ContentSliderProps extends HideOnProps, BoxStyleProps, BlockHea
   autoplay?: boolean;
   intervalMs?: number;
   equalHeight?: boolean;
+  /**
+   * Feature 198 (FR-010): the image slides' captions start on one line across the row — two caption
+   * lines reserved, longer text shortened with an ellipsis — on the breakpoints where it is on; unset, off.
+   */
+  alignCaptions?: boolean | ResponsiveProp<boolean>;
   /** T130: a carousel (default) or a grid of `columns` per breakpoint. */
   layout?: CarouselLayout;
   columns?: number | ResponsiveProp<number>;
@@ -1109,7 +1114,33 @@ export interface ProductListingAdditions extends CarouselHeaderOptions {
   leadSizePx?: number | ResponsiveProp<number>;
   leadWeight?: ResponsiveTextWeight;
   leadColor?: string;
+  // Feature 198: the post card's look options (T189), under the post card's names; unset is today's card.
+  /** The card's corners — on the showcase style, its image frame's; unset is today's 8 px. */
+  cardRadius?: CornerRadius;
+  /** The image frame's ratio per breakpoint (an aspect token or `w:h`); unset is today's square. The image stays inset. */
+  imageRatio?: string | ResponsiveProp<string>;
+  hoverZoom?: boolean;
+  /** The product name's size per breakpoint (a type token or Custom px); unset is the card style's own. */
+  cardTitleSize?: SectionTextSize | ResponsiveProp<SectionTextSize>;
+  cardTitleSizePx?: number | ResponsiveProp<number>;
+  /** The name's line height per breakpoint — with a Custom px size only (R23, T435). */
+  cardTitleLineHeight?: TextLineHeight;
+  /** The showcase card link: its alignment, an icon after its label, its weight; unset is today's. */
+  readMoreAlign?: 'start' | 'end';
+  readMoreIcon?: PostReadMoreIcon;
+  readMoreWeight?: TextWeight;
+  /** The space around the whole card, per breakpoint; unset is none. */
+  cardPadding?: SectionGap | ResponsiveProp<SectionGap>;
+  cardPaddingPx?: number | ResponsiveProp<number>;
+  /** The space above and beside the text under the image, per breakpoint; unset is the card style's own. */
+  cardTextPadding?: SectionGap | ResponsiveProp<SectionGap>;
+  cardTextPaddingPx?: number | ResponsiveProp<number>;
+  /** The short description's colour: muted (unset, today's) or the card's text colour. */
+  cardSummaryTone?: ProductCardSummaryTone;
 }
+
+/** Feature 198 (FR-008): the product card description's tone. */
+export type ProductCardSummaryTone = 'muted' | 'text';
 
 /** R19B (T244): where the button below a product listing sits. */
 export type ProductListingFooterAlign = 'start' | 'center' | 'end';

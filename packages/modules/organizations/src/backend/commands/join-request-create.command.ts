@@ -9,7 +9,7 @@ import {
   type OrganizationJoinRequestCreatedEvent,
   type PreparedCustomerAccountCreate,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
@@ -160,6 +160,14 @@ export interface RegistrationJoinRequestDeps {
   readonly settings: () => Promise<JoinRequestSettings>;
   /** `organization.personal.provision`, run here as a child (`PersonalOrganizationService.provisionCommand`). */
   readonly provisionCommand: (input: ProvisionPersonalOrganizationInput) => Command<Organization>;
+  /**
+   * The buyer-self-service grant of `organization.join_request.create`
+   * (`specs/189-command-middleware/` D-296.14), from this module's
+   * `ctx.buyerSelfServiceGrant`. `RegistrationService` always passes it;
+   * without it the Command claims nothing and is bound by the field rules,
+   * which is how a test that cannot hold the composed module's grant runs it.
+   */
+  readonly buyerSelfService?: BuyerSelfServiceGrant;
 }
 
 export interface RegistrationJoinRequestInput {
@@ -225,7 +233,7 @@ export function makeRegistrationJoinRequestCommand(
     action: 'organization.join_request.create',
     objectType: JOIN_REQUEST_OBJECT_TYPE,
     objectId: requestId,
-    buyerSelfService: true,
+    ...(deps.buyerSelfService ? { buyerSelfService: deps.buyerSelfService } : {}),
     hookData: (outcome) => joinRequestHookData(outcome.view, outcome.salesChannelId),
     outboxData: (outcome) => joinRequestOutbox(outcome.view),
     event: (outcome) => {

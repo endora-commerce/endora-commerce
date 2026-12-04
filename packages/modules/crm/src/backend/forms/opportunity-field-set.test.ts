@@ -120,7 +120,7 @@ describe('the writers crm registers (T050, I-5)', () => {
   it('the custom-field write of the port changes no field of the set', async () => {
     const h = harness();
     const opportunity = seed(h.em);
-    await asAdmin(() => h.service.setCustomFieldValues(opportunity.id, async (bag) => ({ ...bag, tier: 'gold' })));
+    await asAdmin(() => h.service.setCustomFieldValues(opportunity.id, async (bag) => ({ ...bag, tier: 'gold' }), null));
     const { command, result } = ran(h, 'crm.opportunity.update');
     expect(writerOf('crm.opportunity.update').project(command.hookData!(result as never))).toMatchObject({ changed: [] });
   });

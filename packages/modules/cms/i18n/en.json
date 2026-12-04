@@ -1482,6 +1482,7 @@
   "blocks.contentSlider.fields.autoplay.label": "Autoplay",
   "blocks.contentSlider.fields.intervalMs.label": "Autoplay interval (ms)",
   "blocks.contentSlider.fields.equalHeight.label": "Equal slide height",
+  "blocks.contentSlider.fields.alignCaptions.label": "Align captions",
   "blocks.contentSlider.fields.filter.label": "Filter",
   "blocks.contentSlider.fields.filter.fields.show.label": "Show a filter bar",
   "blocks.contentSlider.fields.filter.fields.allLabel.label": "“All” label (empty: the page language’s word)",

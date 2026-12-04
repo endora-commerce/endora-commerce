@@ -238,6 +238,11 @@ function customerAdminSearchDeps(ctx: ModuleContext): CustomerAdminSearchProvide
 export function registerModule(ctx: ModuleContext): void {
   const cradle = (): CustomersCradle => ctx.cradle<CustomersCradle>();
   registerModerationActor(ctx);
+  // `specs/189-command-middleware/` D-296.15 — the grant that proves the
+  // storefront registration's buyer-self-service claim to
+  // `customerAccountCommandPort`, asked once and handed to the service by
+  // closure, never through the container.
+  const registrationBuyerSelfService = ctx.buyerSelfServiceCallGrant('customer_account.register_standalone');
 
   /** See `readChannelSetting` in `./channel-setting.ts` (issue #773). */
   const readChannelSetting = <T>(
@@ -311,6 +316,7 @@ export function registerModule(ctx: ModuleContext): void {
             // are the aggregate port's Commands; the two Organization moves are
             // the membership Command (`specs/191-membership-join-requests/` T027).
             customerAccountCommandPort: lazyPort<CustomerAccountCommandPort>(ctx, 'customerAccountCommandPort'),
+            registrationBuyerSelfService,
             membershipPort: lazyPort<MembershipPort>(ctx, 'membershipPort'),
             customerAccountAdminSearchPort: lazyPort<CustomerAccountAdminSearchPort>(
               ctx,

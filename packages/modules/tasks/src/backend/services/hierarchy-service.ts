@@ -139,7 +139,8 @@ export class TaskHierarchyService {
   /**
    * A parent the caller may hang a Task under: one they may see (404
    * otherwise) and change (403 `TASK_PRIVATE_READ_ONLY` for somebody else's
-   * private Task). The structure is checked by the writing Command.
+   * private Task, 403 `FORBIDDEN` for somebody else's draft). The structure is
+   * checked by the writing Command.
    */
   async assertMayAdopt(parentId: string): Promise<void> {
     const parent = await this.deps.access.loadVisible(parentId);

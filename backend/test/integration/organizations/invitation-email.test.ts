@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CustomerAccountCommandPort, SupportedLanguage } from '@endora-commerce/contracts';
 import { Organization } from '../../helpers/package-entities.js';
+import { TEST_BUYER_SELF_SERVICE_CALL_GRANTS } from '../../helpers/sales-channels-service.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -55,6 +56,9 @@ describe('InvitationService dispatches invitation email', () => {
     const templateSends = options.templateSends;
     return new InvitationService({
       emFactory: h.em,
+      // 189 D-296.15 — the caller grant of the account create. Nothing here
+      // accepts an invitation, so the composed port never checks it.
+      buyerSelfService: TEST_BUYER_SELF_SERVICE_CALL_GRANTS.grant('organizations', 'customer_account.create'),
       accounts: {
         read: customerAccountPortsFor(h.em).read,
         write: h.container.resolve<CustomerAccountCommandPort>('customerAccountCommandPort'),

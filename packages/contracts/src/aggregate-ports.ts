@@ -32,6 +32,35 @@ export interface AggregateCommandOptions {
   readonly source?: string;
 }
 
+/** Nominal brand: a caller grant is never written by hand. */
+declare const BUYER_SELF_SERVICE_CALL_GRANT: unique symbol;
+
+/**
+ * A caller's proof that it may claim an owner's action as a buyer's own write
+ * through the owner's port (`specs/189-command-middleware/` D-296.15, issue
+ * #2207) — the `buyerSelfService` option of a port that offers one, such as
+ * `CustomerAccountCommandPort.createStandalone`.
+ *
+ * The kernel mints one, frozen, per action a module's manifest lists in
+ * `buyerSelfServiceCalls`, and hands it to that module only, from
+ * `ctx.buyerSelfServiceCallGrant(action)` while it registers. The owner's port
+ * accepts it only when it is **the very object** the composition minted for
+ * the port's action — identity, never shape — and refuses anything else, a
+ * bare `true` included, `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` before it
+ * builds the Command. It is not the owner's `BuyerSelfServiceGrant`, and the
+ * Command Bus never accepts it as `Command.buyerSelfService`.
+ *
+ * Type-only: `@endora-commerce/contracts` declares the shape a port's
+ * signature names; the platform mints the values.
+ */
+export interface BuyerSelfServiceCallGrant {
+  /** The owner's action the grant claims, e.g. `customer_account.register_standalone`. */
+  readonly action: string;
+  /** The calling module the grant was minted for. */
+  readonly moduleId: string;
+  readonly [BUYER_SELF_SERVICE_CALL_GRANT]: true;
+}
+
 /**
  * The shape of {@link AggregateCommandOptions.source}: a lower-case code of at
  * most 64 characters — an id, never free text (`specs/conventions/audit-state.md`

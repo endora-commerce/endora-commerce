@@ -455,7 +455,13 @@ What the check does with a write:
 | an admin | held | checked against the admin's permissions, for the fields the write changes |
 | a bound API key | held | refused (`reason: api-key-scopes-unresolved`): a key's scopes do not reach a Command yet |
 | the system (a worker, an import, an integration callback) | held | not checked |
-| a buyer acting for themselves, or a storefront Command that declares `buyerSelfService: true` | **skipped** | **skipped** |
+| a buyer acting for themselves, or a storefront Command that claims `buyerSelfService` with its grant | **skipped** | **skipped** |
+
+Since 0.114.0 the claim is not a flag. It is the grant the kernel mints for an action the module's
+manifest lists in `buyerSelfServiceActions`, which the module asks for with
+`ctx.buyerSelfServiceGrant(action)`. The Command Bus refuses any other claim, a bare `true` included,
+with `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`
+([Command Bus](./command-bus.md#command-middleware)).
 
 A violation refuses the Command with `422 FIELD_RULE_VIOLATION` — or `403 FIELD_WRITE_FORBIDDEN`,
 which wins when both apply — and `details: [{ path, code, params, message }]`, one entry per field,
@@ -505,7 +511,7 @@ without either, the part of the e-mail address before `@`.
 
 **A deployment that tightens `name` must admit names derived that way.** The storefront registration
 and the federated sign-in are buyer self-service and skip the check. A system caller of
-`customerAccountCommandPort.createStandalone` that does not pass `buyerSelfService: true`, the
+`customerAccountCommandPort.createStandalone` that does not pass a `buyerSelfService` grant, the
 published repair port `ensureForCustomerAccount`, and an operator's detach of a member to a
 personal organization are held: a derived name that breaks the rule refuses them with
 `422 FIELD_RULE_VIOLATION` on `name`. The fixed values the provisioning writes are never checked
@@ -570,7 +576,11 @@ new values.
 
 Since 0.114.0 a declared erasure is not refused by a catch-all or prefix `admit` command middleware
 either; only an `admit` that names its action exactly can hold it
-([Command middleware](./command-bus.md#command-middleware)).
+([Command middleware](./command-bus.md#command-middleware)). That holds only for the erasure Command
+the declaring module runs: declaring `erasures` also earns the module one **erasure grant** per
+action, which it asks for with `ctx.erasureGrant(action)` and sets as `Command.erasure`. The Command
+Bus refuses a declared erasure without its grant, and a grant on any other Command,
+`COMMAND_ERASURE_UNBOUND`. The Commands the erasure runs as children need no grant of their own.
 
 ## The replacement pattern {#replacement-pattern}
 
@@ -857,7 +867,10 @@ fields. Switched-off modules stay listed and are marked as
 switched off, so you can see what a module would change before you switch it on. It changes
 nothing: the operator's layout stays on [Form layout](#operator-layer), and an override of a field
 that no form shows is not listed — [your divergence report](#divergence) lists every override the
-deployment declares.
+deployment declares. A slot field whose module guards its values with a `readPermission` is listed
+here as metadata only — its key, label, type and anchor, never a value — to every holder of
+`platform.modules.read`, while the form itself leaves it out for an admin without that permission
+([Permissions](#permissions)).
 
 The screen reads `GET /api/v1/admin/form-extensions` (`platform.modules.read`, answer shape
 `FormExtensionsResponseSchema` in `packages/contracts/src/admin-forms.ts`), which the

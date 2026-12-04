@@ -8,7 +8,7 @@ import {
   type CustomerAccountOutbox,
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -54,6 +54,16 @@ export interface CustomerAccountCreateDeps {
   personalMembership: () => Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>;
   /** The hasher; the platform's argon2 unless a test supplies one. */
   hash?: (password: string) => Promise<string>;
+  /**
+   * The buyer-self-service grant of `customer_account.create`
+   * (`specs/189-command-middleware/` D-296.14), which this module's
+   * `registerModule` received from `ctx.buyerSelfServiceGrant`. The Command
+   * carries it when it is set: `CustomerAccountCommandService.create` sets it
+   * only after it checked its caller's grant (D-296.15), and the member
+   * command port never does — its Command is a child that inherits its
+   * parent's claim.
+   */
+  buyerSelfService?: BuyerSelfServiceGrant;
 }
 
 export interface CustomerAccountCreatePrepared {
@@ -90,13 +100,15 @@ function makeCreateCustomerAccountCommand(
     action: 'customer_account.create',
     objectType: 'customer_account',
     objectId: customerAccountId,
-    // `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — the
-    // caller says this create is a buyer's own storefront write (the invitation
-    // acceptance, through `CustomerAccountCommandPort.create`), so a
-    // deployment's field rule does not refuse the invitee. Set per call, never
-    // by the Command type; the manifest lists the action in
-    // `buyerSelfServiceActions`, and an operator's create never passes it.
-    ...(input.buyerSelfService === true ? { buyerSelfService: true as const } : {}),
+    // `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — a
+    // buyer's own storefront write (the invitation acceptance, through
+    // `CustomerAccountCommandPort.create`), so a deployment's field rule does
+    // not refuse the invitee. Set per call, never by the Command type; the
+    // manifest lists the action in `buyerSelfServiceActions`, and an
+    // operator's create never passes it. `specs/189-command-middleware/`
+    // D-296.14, D-296.15 — the claim is this module's grant, handed over by the
+    // port once it checked the caller's grant.
+    ...(deps.buyerSelfService ? { buyerSelfService: deps.buyerSelfService } : {}),
     // `specs/193-admin-form-extensions/` FR-110: hookable, both phases.
     hookData: (record): CustomerAccountCreateHookData => ({ customerAccount: record }),
     outboxData: (record): CustomerAccountOutbox => ({

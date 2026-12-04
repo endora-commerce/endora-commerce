@@ -36,9 +36,10 @@ import type { ColumnExtension } from './types.js';
  * names a `readPermission` is served only to an actor who holds it (issue
  * #2078). For anyone else its key is omitted, exactly as for a module that is
  * off: the request is not refused, and the rest of the record still reads.
- * The actor is the request's, asked as a slot write's `writePermission` is
- * (`forms/permissions.ts`), and the question is asked after presence, once per
- * module per response.
+ * The actor is the request's: an administrator is asked as a slot write's
+ * `writePermission` is (`forms/permissions.ts`), the system actor is exempt,
+ * and every other actor is refused (issue #2112). The question is asked after
+ * presence, once per module per response.
  */
 
 export type ExtensionJsonValue =
@@ -70,10 +71,14 @@ export interface SchemaExtensionReads {
 
 /**
  * Whether the ambient actor may be served admin reads guarded by `permission`
- * (issue #2078) — `forbiddenReason`, the answer a slot write's
- * `writePermission` gets: an administrator (the real one of an impersonation)
- * through `admin_roles`' checker, the system actor exempt, a bound API key
- * refused. With no ambient tenant context, or no checker, it fails closed.
+ * (issues #2078, #2112). Only two actors are: an administrator (the real one
+ * of an impersonation), asked through `admin_roles`' checker exactly as a slot
+ * write's `writePermission` is (`forbiddenReason`), and the system actor, which
+ * holds no permissions and is exempt — an unbound API key resolves to it
+ * (feature 062's trusted system scope). Every other actor — a customer acting
+ * for themselves, a bound API key, an `admin` actor carrying no admin id, any
+ * kind this function does not know — is refused. With no ambient tenant
+ * context, or no checker, it fails closed.
  */
 export async function actorMayReadExtension(
   permission: string,
@@ -84,7 +89,11 @@ export async function actorMayReadExtension(
 ): Promise<boolean> {
   const context = (deps.context ?? getTenantContext)();
   if (context === undefined) return false;
-  return (await forbiddenReason(actorFromContext(context), permission, deps.checker ?? ambientPermissionChecker)) === null;
+  const actor = actorFromContext(context);
+  if (actor.actorAdminUserId !== null) {
+    return (await forbiddenReason(actor, permission, deps.checker ?? ambientPermissionChecker)) === null;
+  }
+  return actor.kind === 'system';
 }
 
 /** A value as the wire carries it: ISO timestamps, everything else as stored. */

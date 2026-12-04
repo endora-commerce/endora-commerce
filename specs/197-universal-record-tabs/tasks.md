@@ -1,0 +1,251 @@
+---
+description: "Work packages for universal record-tab extensions"
+---
+
+# Tasks: Universal record-tab extensions
+
+**Input**: `specs/197-universal-record-tabs/` — spec.md, plan.md, research.md, data-model.md,
+contracts/record-tab-hosts.md (RT7–RT15), contracts/record-tab-participation.md (P1–P4).
+
+**Organisation.** Each **work package (WP)** is sized to become one GitHub issue labelled
+`architecture`, milestone 0.115.0, and one merge request. Tasks inside a WP are its TDD steps. Tests
+come first in every WP (Principle III). `[P]` marks WPs that can run in parallel once their
+dependencies are merged.
+
+**Scope (owner rulings, 2026-12-04).** Every WP is in 0.115.0: layers 1, 2a and 2b (OQ-1 = C) and
+the contract-surface rows (OQ-7 = A). WP-7 to WP-9 may slip to the next release without holding
+the others (OQ-2 = A). `<moduleId>.<localId>` is the recommended tab-id convention, warned on and
+never required (OQ-6 = C; WP-1, WP-2). Nothing in this spec is a breaking change.
+
+**Every WP's definition of done**: `pnpm run build:packages`; `pnpm -r run typecheck`;
+`pnpm -r run lint`; the WP's targeted tests; `pnpm --filter '!backend' run test` for the packages it
+touches; `pnpm --filter backend run check:admin-zones` (and `check:admin-forms` where named); a
+changeset for each published package changed; no edit to generated files or another module's
+migrations.
+
+## Dependency graph
+
+```text
+WP-1 ──┬── WP-2 [P]
+       ├── WP-3 [P] ──┐
+       ├── WP-4 [P]   │
+       ├── WP-5 [P] ──┼── WP-12 (needs WP-11) ── WP-14 (2b slots)
+       ├── WP-6 [P] ──┘        WP-3 ── WP-13 (2b scopes)
+       ├── WP-7 [P], WP-8 [P], WP-9 [P]   (may slip)
+       ├── WP-10 [P]
+       ├── WP-11 [P]
+       └── WP-15 [P]
+```
+
+---
+
+## Layer 1 — base
+
+### WP-1 — Host declarations, tab-id convention, kit reads them, Opportunity migrated (US3, FR-001 – FR-006b, FR-021, FR-024, FR-028 conventions half)
+
+Packages: `contracts`, `admin-kit`, `crm`; `specs/conventions/module-admin-surfaces.md`.
+
+- [ ] T001 Contracts type test: every `RECORD_TAB_ZONE_NAMES` member has a `RECORD_TAB_HOSTS` entry
+  and vice versa; `defaultTab ∈ reservedIds`; ids match the tab-id pattern
+  (`packages/contracts/src/admin-contributions.test.ts`). Red.
+- [ ] T002 Add `RecordTabHostDeclaration` and `RECORD_TAB_HOSTS` with the
+  `opportunity.detail.tabs` entry (RT7) in `packages/contracts/src/admin-contributions.ts`; update
+  the RT1 naming comment to RT8.
+- [ ] T003 Kit test: a contribution whose id is in the declaration's `reservedIds` is not drawn even
+  when the host passes no `reservedIds` option; the option still adds ids
+  (`packages/admin-kit/src/zones/use-record-tab-zone.test.tsx`). Red, then implement RT9.
+- [ ] T003a Contracts and kit tests (red first): `RecordTabDeclarationSchema.id` accepts `tasks`
+  and `quote_requests.notes`, refuses `tasks:tasks` and an upper-case id; a contributed tab button
+  and its panel carry `data-module="<module>"` (`TabItem.module`, `renderPanel`). Implement RT7a.
+- [ ] T004 `crm`: replace the `reservedIds` option's role with the declaration; add a test that
+  `OPPORTUNITY_TAB_IDS` equals the declaration's `reservedIds` and `DEFAULT_TAB_ID` its
+  `defaultTab`. Existing Opportunity tests pass unedited (FR-021).
+- [ ] T005 `specs/conventions/module-admin-surfaces.md`: new § *Record-tab hosts* (RT10 recipe,
+  placement default, `?tab=` rule, the `<moduleId>.<localId>` tab-id convention, reserved-id upkeep, FR-023 obligation for new strips, the host
+  test). One home; no restatement in `AGENTS.md`.
+- [ ] T006 Changesets for `@endora-commerce/contracts`, `@endora-commerce/admin-kit`, `crm`; all
+  additive (the tab-id pattern widens).
+
+### WP-2 [P] — `check:admin-zones` record-tab findings and label coverage (FR-025, FR-026)
+
+Depends on WP-1. Files: `backend/scripts/check-admin-zones.ts`, its tests,
+`backend/test/unit/_i18n/registered-bundles-shape.test.ts`.
+
+- [ ] T010 Red proofs for `record-tab-zone-wrong-renderer`, `record-tab-id-reserved`,
+  `record-tab-id-duplicate`, `record-tab-id-foreign-prefix`, `computed-tab-id` (RT15), per
+  `specs/conventions/check-estate.md`; a test that `record-tab-id-not-namespaced` is printed as a
+  warning (it fires on `tasks`' `tasks`) and leaves the exit status at 0; the listing of zone, tab id
+  and module.
+- [ ] T011 Implement; read the reserved ids from the built contracts; extend the read disclosure
+  with record-tab contributions and host declarations read.
+- [ ] T012 Registered-bundles test: a record-tab `labelKey` or `countLabelKey` missing from a
+  contributor's `en.json` or `pl.json` fails (red proof, then implement).
+- [ ] T013 Inventory row in `specs/conventions/check-inventory.md` updated for the new findings.
+
+### WP-3 [P] — Product editor adopts `product.editor.tabs` (US1, US2, FR-007, FR-015, FR-020)
+
+Depends on WP-1. Module: `catalog`. Also runs `scripts/check-paid-admin-layers.sh` (193 P-3).
+
+- [ ] T020 Host test (RT14) with a test-only contributor, including `match: { productType:
+  'configurable' }` and `?tab=` with `?scope=` preserved (`ProductEditor.record-tabs.test.tsx`). Red.
+- [ ] T021 Contracts: member `product.editor.tabs`, `ProductEditorTabZoneProps` (`productId`,
+  `productType`, `scope`), declaration (data-model §1, including `attachments`, `scopes` aliases).
+- [ ] T022 `ProductEditor.tsx`: one `useRecordTabZone` call with memoised props; splice after `seo`;
+  body falls through to `renderPanel(activeTab)`; `activeTab` accepts a contributed id; a hidden id
+  falls back to `details`. Create form untouched (FR-015).
+- [ ] T023 Test: `TAB_IDS ∪ keys(REMOVED_TABS)` equals the declaration's `reservedIds`.
+- [ ] T024 193 P-1 snapshot, P-2 mount counts, the off-state integration test (P-6) and the catalog
+  suite pass unedited; MR records the paid admin-layer build run.
+
+### WP-4 [P] — Order detail adopts `order.detail.tabs` and gains `?tab=` (US1, US2, FR-013, FR-020)
+
+Depends on WP-1. Module: `orders`.
+
+- [ ] T030 Host test (RT14) plus: no `?tab=` opens Overview; selecting a tab replaces history. Red.
+- [ ] T031 Contracts: member, props (`OrderDetailZoneProps` reused), declaration.
+- [ ] T032 `OrderDetail.tsx`: tab from `?tab=` (replace), hook call, splice after `comments`,
+  `renderPanel`. The Payment tab-body zone is unchanged.
+- [ ] T033 Test: the tab constants equal the declaration.
+
+### WP-5 [P] — Organization detail adopts `organization.detail.tabs` (US1, US2, FR-020)
+
+Depends on WP-1. Module: `organizations`.
+
+- [ ] T040 Host test (RT14), including a contributed immediate write leaving the page Save count at
+  0 (FR-012). Red.
+- [ ] T041 Contracts: member, props (`OrganizationDetailSalesZoneProps` shape: `organizationId`),
+  declaration.
+- [ ] T042 `OrganizationDetail.tsx`: hook call, splice after `sales`, `renderPanel`;
+  `organizationTabOf` accepts contributed ids.
+- [ ] T043 Test: the tab constants equal the declaration.
+
+### WP-6 [P] — Customer detail adopts `customer.detail.tabs` (US1, US2, FR-020)
+
+Depends on WP-1. Module: `customers`.
+
+- [ ] T050 Host test (RT14), including the Profile tab staying mounted (hidden) while a contributed
+  tab is open, as it does for Activity. Red.
+- [ ] T051 Contracts: member, `CustomerDetailTabZoneProps` (`customerId`), declaration.
+- [ ] T052 `CustomerDetail.tsx`: hook call, splice between `profile` and `activity`, `renderPanel`;
+  `customerTabOf` accepts contributed ids.
+- [ ] T053 Test: the tab constants equal the declaration.
+
+### WP-7 [P] — Quote request detail adopts `quote_request.detail.tabs` and gains `?tab=` (US5; may slip)
+
+Depends on WP-1. Module: `quote_requests`. Steps as WP-4; slot between `modify` and `history`; the
+Modify draft survives a switch to a contributed tab (test).
+
+### WP-8 [P] — Project detail adopts `project.detail.tabs` (US5; may slip)
+
+Depends on WP-1. Module: `projects`. Steps as WP-5; slot before `history`; `tabFromSearch` accepts
+contributed ids; the declaration's `reservedIds` equal `PROJECT_TABS` ids; update the
+`project.detail.after` doc comment that records this as an open owner question.
+
+### WP-9 [P] — Task detail adopts `task.detail.tabs` (US5; may slip)
+
+Depends on WP-1. Module: `tasks`. Steps as WP-5; slot between `attachments` and `history`;
+`taskTabFromSearch` accepts contributed ids.
+
+### WP-10 [P] — Developer documentation, EN and PL (US4, FR-028)
+
+Depends on WP-1.
+
+- [ ] T060 `docs/docs/architecture/admin-record-tabs.md`: hosts, the declaration, placement,
+  presence and the address, layer-1 writes, when to opt into layer 2 (written for what has
+  shipped; layer-2 sections land with WP-12 to WP-14), the checks, and the prior-art comparison in
+  short.
+- [ ] T061 Polish translation under `docs/i18n/pl/docusaurus-plugin-content-docs/current/architecture/`.
+- [ ] T062 One paragraph in `customisation-ladder.md` § *Declared form extensions* and in
+  `admin-form-extensions.md` pointing to the page (EN and PL).
+- [ ] T063 Each adopted host's module page (`packages/modules/<id>/docs/<page>.md`, and its Polish
+  cache entry and materialised file under `docs/i18n/pl/`, then `check:docs-translations`, per
+  `specs/conventions/module-documentation.md`): "other modules may add tabs to this screen", added
+  in that host's WP or here for hosts already merged.
+
+---
+
+## Layer 2a — one Save (in scope, OQ-1 = C)
+
+### WP-11 [P] — Kit: tab-aware save session, unsaved marker, remount key (US6, FR-030 – FR-033, FR-035)
+
+Depends on WP-1. Packages: `contracts` (P1 `saveSession` field and its type test), `admin-kit`,
+`_i18n` (core string).
+
+- [ ] T070 Tests: `renderPanel` puts `tabId` in the contribution context; a participant registered
+  inside records `tab`; `tabOf` returns it and `null` for host-owned parts; `unsaved` is set while a
+  counted participant of that tab is dirty and cleared after save or discard; `panelKey` change
+  remounts the panel. Red.
+- [ ] T071 Implement P2 in `use-record-tab-zone.tsx`, `contribution-context.ts`,
+  `session-store.ts`, `SaveSessionProvider.tsx`.
+- [ ] T072 Contracts: `RecordTabHostDeclaration.saveSession`, with the props type test (P1).
+- [ ] T073 `recordTabs.unsaved` in `packages/modules/_i18n/i18n/en.json` and `pl.json`.
+
+### WP-12 — Session hosts wire 2a: product, organization, customer (US6, FR-034, FR-036)
+
+Depends on WP-11, WP-3, WP-5, WP-6. May be split into one MR per host.
+
+- [ ] T080 Per host, P2.1 test with a test-only participant: count, order, **Show** to the tab,
+  unsaved marker, partial-failure retry, reload remount. Red.
+- [ ] T081 Per host: zone props gain `saveSession` (product: `ProductEditorTabZoneProps`;
+  organization: switch to `OrganizationDetailZoneProps`; customer: switch to
+  `CustomerDetailZoneProps`), declaration `saveSession: true`, `showPart` consults `tabOf`,
+  `unsaved` spread into the items, `panelKey` from the host's reload key.
+- [ ] T082 Docs page: the 2a section (EN and PL).
+
+---
+
+## Layer 2b — scopes and host-entity fields (in scope, OQ-1 = C)
+
+### WP-13 — Product editor scopes for contributed tabs (US7, FR-040, FR-041)
+
+Depends on WP-3 and WP-12.
+
+- [ ] T090 Tests: `scopes: ['global']` at a channel shows the notice alone (OQ-4 = A, owner); a tab
+  without `scopes` renders at every scope with the scope in props; `check:admin-zones`
+  `record-tab-scopes-unscoped` red proofs.
+- [ ] T091 Contracts: `RecordTabDeclarationSchema.scopes`, `RecordTabHostDeclaration.scopeLevels`;
+  `recordTabComponent` option. Kit: `scopeLevel` option, `availableAtScope`. Product editor: the
+  notice branch. Check: the finding.
+- [ ] T092 Docs page: the scopes section (EN and PL).
+
+### WP-14 — Slot fields anchored to a contributed tab (US8, FR-050 – FR-053)
+
+Depends on WP-3, WP-5, WP-6 and WP-12. Packages: `contracts`, `admin-kit`, `cli`
+(admin-forms analysis), `custom_fields` (form-layout screen grouping), the hosts with `slotForms`.
+
+- [ ] T100 Tests: `ContributedTabFields` renders the module's tab-anchored slots in layout order,
+  read-only from `slotPermissions`, absent when the read withheld the key, inline on an inline
+  host; `tabOfKey`; organization host test with a field rule refusal selecting the tab;
+  `check:admin-forms` `unknown-anchor-tab` red proof. Red.
+- [ ] T101 Contracts: the anchor variant, `slotForms`. Kit: `ContributedTabFields`, `tabOfKey`.
+  Hosts: `renderPanel` inside `DeclaredFormProvider`; refusal routing. CLI: the finding.
+- [ ] T102 Form-layout screen lists tab-anchored slots under the tab label.
+- [ ] T103 Docs: the host-entity fields section on the page and a paragraph in
+  `admin-form-extensions.md` (EN and PL).
+
+---
+
+## Contract surface (in scope, OQ-7 = A)
+
+### WP-15 [P] — Admin zone names and host declarations as contract-surface rows
+
+Depends on WP-1.
+
+- [ ] T110 Rows in `specs/conventions/contract-surface.md`: admin zone name (stable, identity), zone
+  props (additive-only, read), record-tab host reserved and default ids (stable, identity).
+- [ ] T111 Derivation in `check:release-intent` with red proofs (a renamed zone, a removed prop, a
+  removed reserved id); `docs/docs/architecture/contract-surface.md` (EN and PL).
+
+---
+
+## Traceability
+
+| User story | WPs |
+| --- | --- |
+| US1, US2 | WP-1, WP-3 – WP-6 |
+| US3 | WP-1 |
+| US4 | WP-1, WP-2, WP-10 |
+| US5 | WP-7 – WP-9 |
+| US6 | WP-11, WP-12 |
+| US7 | WP-13 |
+| US8 | WP-14 |

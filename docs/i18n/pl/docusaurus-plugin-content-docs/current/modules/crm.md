@@ -266,7 +266,7 @@ ją ponownie.
 | `GET /api/v1/admin/crm/opportunities` | `crm:read` | Lista z wyszukiwaniem (tytuł, numer, nazwa organizacji), filtrami według statusu, stanu (`open` / `won` / `lost`), organizacji, handlowca, etykiet, kanału sprzedaży i daty utworzenia, z sortowaniem i stronicowaniem. |
 | `POST /api/v1/admin/crm/opportunities` | `crm:write` | Utworzenie szansy. |
 | `GET /api/v1/admin/crm/opportunities/:id` | `crm:read` | Jedna szansa wraz ze statusami, do których może przejść, powiązanymi zamówieniami i każdą odrzuconą zmianą zamówienia. |
-| `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edycja. Odczytaną wersję należy przesłać w nagłówku `If-Match`; nieaktualna jest odrzucana kodem `409`, a nagłówek, który nie jest wersją — w cudzysłowie, jak podaje ją `ETag`, albo bez — kodem `400`. |
+| `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edycja. Odczytaną wersję należy przesłać w nagłówku `If-Match`; nieaktualna jest odrzucana kodem `409`, a nagłówek, który nie jest wersją — w cudzysłowie, jak podaje ją `ETag`, albo bez — kodem `400`. Edycja, która niczego nie zmienia — każde przesłane pole jest równe zapisanemu albo nie przesłano żadnego — dostaje w odpowiedzi szansę taką, jaka jest: wersja się nie zmienia, `ETag` również, a historia zmian nie dostaje wpisu. |
 | `DELETE /api/v1/admin/crm/opportunities/:id` | `crm:configure` | Usunięcie szansy razem z jej powiązaniami i historią. |
 | `POST /api/v1/admin/crm/opportunities/:id/transition` | `crm:write` | Przeniesienie szansy do innego statusu. |
 
@@ -1753,7 +1753,7 @@ samym kroku co wpis, a historia zmian wstawia je z powrotem do `before` i
 zmianą nadal mają wartości w dzienniku audytu i historia pokazuje je tak, jak
 zostały zapisane.
 
-Sześć rzeczy, o których warto wiedzieć:
+Siedem rzeczy, o których warto wiedzieć:
 
 - **Wartości pól niestandardowych wymagają `custom_fields:read`.** `before` i
   `after` wpisu zawierają wartości pól niestandardowych szansy
@@ -1770,6 +1770,11 @@ Sześć rzeczy, o których warto wiedzieć:
   Wysłanie przypomnienia nie jest wpisem.
 - Przeliczenie wartości wyliczanej nie jest wpisem: wpisem jest zmiana, która
   je spowodowała — powiązanie, status zamówienia.
+- Edycja, która niczego nie zmienia, nie jest wpisem. Zapisanie pola z
+  wartością, którą już ma — ten sam tytuł otoczony spacjami, `120.5` zamiast
+  `120.50`, te same tagi w innej kolejności, te same wartości pól
+  niestandardowych — niczego nie zapisuje i zostawia wersję bez zmian,
+  niezależnie od tego, czy przyszła z ekranu, czy z innego modułu.
 - Wpis, który zawiera opis — utworzenie szansy, edycja opisu — zawiera także
   `references`, dokładnie tak jak sama szansa: jak nazywają się osoby,
   zamówienia i produkty wspomniane w tym tekście, dla czytającego. Tekst jest
@@ -2583,6 +2588,9 @@ szansy.
   utworzenia widzi wartość sprzed tego przeliczenia.
 - **Edycja, która trafi na równoczesną zmianę pól dodatkowych**, jest ponownie
   walidowana i powtarzana. Hooki działają raz, dla próby, która zapisuje.
+- **Edycja, która niczego nie zmienia**, nie tworzy wpisu i nie zmienia wersji,
+  ale jej hooki `beforeCommit` nadal się uruchamiają, a wiersze outboxa nadal
+  są zapisywane, z pustymi `changedFields` i `changedCustomFields`.
 - **Żaden inny zapis CRM nie jest dostępny dla hooków** — zmiana statusu,
   przypisanie, etykiety, powiązania, notatki i wiadomości, wydarzenia,
   załączniki i usunięcie. Hook zarejestrowany na którymś z nich jest odrzucany

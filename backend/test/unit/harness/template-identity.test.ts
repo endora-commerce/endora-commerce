@@ -1,14 +1,16 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TEMPLATE_DIGEST_LENGTH } from '@endora-commerce/test-kit/database';
 import {
   MIGRATION_SOURCE_ROOTS,
   TEMPLATE_SEED_SOURCES,
+  generatedStepSources,
   migrationSourceRoots,
+  relativeImportClosure,
   templateIdentity,
   type MigrationSourceRoot,
 } from '../../template-identity.js';
@@ -591,5 +593,100 @@ describe('a deployment selected in-process is identified as its own platform', (
     expect(bare.sources.map((source) => source.path)).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/schema-extension-migration\.ts$/)]),
     );
+  });
+
+  it('digests every file the generated step imports, transitively, so a naming change is a new template (issue #1945)', async () => {
+    const example = await templateIdentity({ env: EXAMPLE });
+    const digested = new Set(example.sources.map((source) => source.path));
+    for (const source of await generatedStepSources()) expect(digested).toContain(source.recorded);
+    // The two the hand-kept list missed: the physical column naming the DDL is
+    // written under lives here, not in the step.
+    expect(digested).toContain('../packages/platform/src/kernel/schema-extensions/naming.ts');
+    expect(digested).toContain('../packages/platform/src/kernel/schema-extensions/define.ts');
+  });
+});
+
+/**
+ * Issue #1945 — the generated step's sources were a hand-kept list of two, and
+ * the column naming it depends on (`define.ts`, `naming.ts`) was never on it, so
+ * a naming change reused a stale template.
+ *
+ * The closure property is checked here with a parser of the test's own, not the
+ * one the harness uses: a file the digest holds that imports a file it does not
+ * hold is the defect, whichever way the list came to be short.
+ */
+describe("the generated step's digested sources are its whole import closure within the package", () => {
+  /** `./x.js` → the `.ts` beside it, the way the platform's sources spell their imports. */
+  function resolveRelative(from: string, specifier: string): string {
+    const target = resolve(dirname(from), specifier);
+    for (const candidate of [
+      target.replace(/\.js$/, '.ts'),
+      target.replace(/\.js$/, '.tsx'),
+      target,
+      `${target}.ts`,
+      join(target, 'index.ts'),
+    ]) {
+      if (/\.tsx?$/.test(candidate) && existsSync(candidate)) return candidate;
+    }
+    throw new Error(`${from} imports ${specifier}, which resolves to no source file`);
+  }
+
+  const RELATIVE_SPECIFIER =
+    /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
+
+  it('is closed: every relative import of a digested step source is digested as well', async () => {
+    const sources = await generatedStepSources();
+    const digested = new Set(sources.map((source) => source.absolute));
+    expect(digested.size).toBeGreaterThan(0);
+    const missing: string[] = [];
+    for (const file of digested) {
+      for (const match of readFileSync(file, 'utf8').matchAll(RELATIVE_SPECIFIER)) {
+        const imported = resolveRelative(file, match[1]!);
+        if (!digested.has(imported)) missing.push(`${file} → ${imported}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('follows import type, re-exports and dynamic imports, and ignores bare specifiers', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'b2b-1945-'));
+    try {
+      await mkdir(join(root, 'db'), { recursive: true });
+      await mkdir(join(root, 'kernel/naming'), { recursive: true });
+      await writeFile(
+        join(root, 'db/step.ts'),
+        "import { z } from 'zod';\nimport type { T } from '../kernel/types.js';\n" +
+          "import {\n  a,\n} from './sql.js';\nexport const x = () => import('../kernel/naming/index.js');\n",
+      );
+      await writeFile(join(root, 'db/sql.ts'), "export * from '../kernel/define.js';\n");
+      await writeFile(join(root, 'kernel/types.ts'), 'export type T = string;\n');
+      await writeFile(join(root, 'kernel/define.ts'), "import './side-effect.js';\nexport const a = 1;\n");
+      await writeFile(join(root, 'kernel/side-effect.ts'), 'export {};\n');
+      await writeFile(join(root, 'kernel/naming/index.ts'), 'export const n = 1;\n');
+      await writeFile(join(root, 'kernel/unrelated.ts'), 'export const u = 1;\n');
+
+      expect(await relativeImportClosure(root, ['db/step.ts'])).toEqual([
+        'db/sql.ts',
+        'db/step.ts',
+        'kernel/define.ts',
+        'kernel/naming/index.ts',
+        'kernel/side-effect.ts',
+        'kernel/types.ts',
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a relative import it cannot resolve, and one that leaves the package', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'b2b-1945-'));
+    try {
+      await writeFile(join(root, 'step.ts'), "import { gone } from './gone.js';\n");
+      await expect(relativeImportClosure(root, ['step.ts'])).rejects.toThrow(/gone\.js/);
+      await writeFile(join(root, 'step.ts'), "import { out } from '../outside.js';\n");
+      await expect(relativeImportClosure(root, ['step.ts'])).rejects.toThrow(/leaves/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

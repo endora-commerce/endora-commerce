@@ -32,19 +32,30 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'packages/modules/organizations/src/backend/commands/register-organization.command.ts':
     'organization.register — POST /api/v1/organizations/register, the storefront business registration.',
   'packages/modules/organizations/src/backend/services/invitation-service.ts':
-    'the invitation acceptance — POST /api/v1/organizations/invitations/:token/accept, through CustomerAccountCommandPort.create, whose input carries it onto customer_account.create.',
+    'the invitation acceptance — POST /api/v1/organizations/invitations/:token/accept, through CustomerAccountCommandPort.create, claimed with its caller grant in the options (189 D-296.15).',
   'packages/modules/customers/src/backend/services/customer-registration-service.ts':
-    'createStandalone — POST /api/v1/customers/register, the storefront individual registration; the only caller passing the option.',
+    'createStandalone — POST /api/v1/customers/register, the storefront individual registration; the only caller passing the option, with its caller grant (189 D-296.15).',
   'packages/modules/customer_accounts/src/backend/services/customer-account-command-port.ts':
-    'forwards createStandalone’s option onto the Command; sets nothing on its own.',
+    'checks the caller grant of create’s and createStandalone’s option, then puts the owner’s own grant on the Command (189 D-296.15); sets nothing on its own.',
   'packages/modules/customer_accounts/src/backend/commands/customer-account-register-standalone.command.ts':
     'puts the caller’s option on customer_account.register_standalone; sets nothing on its own.',
   'packages/modules/customer_accounts/src/backend/commands/customer-account-create.command.ts':
-    'puts the caller’s input flag (the invitation acceptance’s) on customer_account.create; sets nothing on its own.',
+    'puts the grant the port hands it — after checking the invitation acceptance’s caller grant — on customer_account.create; sets nothing on its own.',
   'packages/modules/customer_accounts/src/backend/commands/customer-account-register-social.command.ts':
     'customer_account.register_social — the federated sign-in the storefront starts (mfa’s social login).',
-  'packages/modules/organizations/src/manifest.ts':
-    'a doc comment naming the flag; the manifest declares buyerSelfServiceActions, which sets nothing.',
+  // `specs/189-command-middleware/` D-296.14 — the claim is the kernel's grant,
+  // asked by the owner's `registerModule` and handed to its factories.
+  'packages/modules/customer_accounts/src/backend/index.ts':
+    'asks the kernel for the grants of its three buyerSelfServiceActions and hands them to the factories above; sets nothing on its own.',
+  // `specs/189-command-middleware/` D-296.15 — a caller's grant, asked by its
+  // `registerModule` and handed to the service that calls the owner's port.
+  // `customer-account-ports.ts` left the list: `prepareCreate` carries no claim.
+  'packages/modules/customers/src/backend/plugin.ts':
+    'hands registerModule’s caller grant of customer_account.register_standalone to the registration service above; sets nothing on its own.',
+  'packages/modules/organizations/src/backend/plugin.ts':
+    'hands registerModule’s caller grant of customer_account.create to the invitation service above; sets nothing on its own.',
+  'packages/modules/organizations/src/backend/services/registration-service.ts':
+    'hands registerModule’s grants to organization.register and the registration-origin join request above; sets nothing on its own.',
 };
 
 function sources(dir: string): string[] {

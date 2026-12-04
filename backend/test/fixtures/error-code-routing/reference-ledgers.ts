@@ -391,6 +391,34 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'admission rule would loop and an observer would write outside its contract. A 500. The raiser ' +
       'is the Command Bus.',
   },
+  // `specs/189-command-middleware/` D-296.12 — the Command Bus's answer to an
+  // erasure it cannot bind to its grant.
+  COMMAND_ERASURE_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.12 (FR-064) for a declared erasure run without the grant the composition ' +
+      'minted for it, or a grant carried by any other Command: the Command is refused before admission and ' +
+      'writes nothing. A 500. The raiser is the Command Bus.',
+  },
+  // `specs/189-command-middleware/` D-296.14 — the Command Bus's answer to a
+  // buyer-self-service claim it cannot bind to its grant.
+  COMMAND_BUYER_SELF_SERVICE_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.14 (FR-065) for a Command claiming buyer self-service with anything but the ' +
+      'grant the composition minted for its own action — a bare true, a copy, another module\'s grant: the ' +
+      'Command is refused before admission and writes nothing. A 500. The raiser is the Command Bus.',
+  },
+  // `specs/189-command-middleware/` D-296.15 — an owner port's answer to a
+  // buyer-self-service option it cannot bind to a caller grant.
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: {
+    to: '_i18n',
+    reason:
+      'Minted by spec 189 D-296.15 (FR-067) for an owner port asked for a buyer\'s own write with a ' +
+      'buyerSelfService option that is not the caller grant the composition minted for the port\'s action — a ' +
+      'bare true, a copy, the owner\'s own grant, another action\'s: refused before the Command is built, ' +
+      'writing nothing. A 500. The raiser is the platform\'s call check, asked by the owner port.',
+  },
   // `specs/187-side-table-extensions/` B1 — a host read port's answer to an
   // `include` no composed loader claims.
   ENTITY_EXTENSION_UNCLAIMED: {
@@ -2522,7 +2550,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by `specs/193-admin-form-extensions/` D-300.56 (T126, WP-E3) for creating a customer ' +
       'definition keyed `extensions`, the key the customer page sends its declared form\'s slot ' +
-      'values under beside its flat custom-field bag. The noun is the custom-field definition, and ' +
+      'values under beside its flat custom-field bag; T137 (a) extends it to order definitions. ' +
+      'The noun is the custom-field definition, and ' +
       'the refusal is `custom_fields`\' own create service.',
   },
   CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN: {
@@ -3848,6 +3877,25 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
     reason:
       'A command middleware that ran a Command. The refusal is the Command Bus\'s, raised for whichever ' +
       'module contributed the middleware, so no one module owns it.',
+  },
+  COMMAND_ERASURE_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'An erasure the Command Bus could not bind to its grant. The noun is the bus\'s erasure binding, ' +
+      'which judges every module\'s erasure Commands and every Command carrying a grant, so no one ' +
+      'module owns it.',
+  },
+  COMMAND_BUYER_SELF_SERVICE_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'A buyer-self-service claim the Command Bus could not bind to its grant. The noun is the bus\'s ' +
+      'buyer-self-service binding, which judges every module\'s claiming Commands, so no one module owns it.',
+  },
+  COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND: {
+    tier: 'T3',
+    reason:
+      'A buyer-self-service port call the platform\'s call check could not bind to a caller grant. The noun is ' +
+      'the kernel\'s call-grant binding, which every owner port offering the option asks, so no one module owns it.',
   },
   // `specs/187-side-table-extensions/` B1 — the include is answered by the
   // platform for every extensible host, so no one module owns it.

@@ -252,6 +252,12 @@ export interface CarouselShellProps {
   label?: string;
   labels?: Partial<CarouselLabels>;
   equalHeight?: boolean;
+  /**
+   * Feature 198 (FR-010–FR-014): the image slides' captions aligned across the row on the
+   * breakpoints where this is on — one root class per breakpoint (`--captions-sm|md|lg`), read by
+   * the stylesheet in that breakpoint's range; in the editor, the previewed breakpoint's value.
+   */
+  alignCaptions?: boolean | ResponsiveProp<boolean>;
   className?: string;
   /**
    * When true, `children` is a Puck slot. Published, the slot renders through
@@ -345,6 +351,18 @@ function hiddenTiers(hideOn: HideOn | undefined, previewTier: BreakpointTier | n
   if (!hideOn) return [];
   if (previewTier !== null) return hideOn[previewTier] === true ? [...TIERS] : [];
   return TIERS.filter((tier) => hideOn[tier] === true);
+}
+
+/**
+ * Feature 198: the breakpoints whose captions are aligned. Published, each one where the value
+ * resolves to `true`; in the editor, every class when the previewed breakpoint's is on (the canvas
+ * is not as wide as the breakpoint it previews), none otherwise.
+ */
+function alignedCaptionTiers(value: boolean | ResponsiveProp<boolean> | undefined, previewTier: BreakpointTier | null): BreakpointTier[] {
+  if (value === undefined || value === null) return [];
+  const on = (tier: BreakpointTier): boolean => resolveResponsive<boolean>(value, tier, false) === true;
+  if (previewTier !== null) return on(previewTier) ? [...TIERS] : [];
+  return TIERS.filter(on);
 }
 
 function clampColumns(value: unknown): number {
@@ -626,6 +644,7 @@ export function CarouselShell({
   label,
   labels: labelOverrides,
   equalHeight = false,
+  alignCaptions,
   className = '',
   slotMode = false,
   editorPreview = false,
@@ -1024,6 +1043,9 @@ export function CarouselShell({
     ...(grid ? [] : dotsOff.map((tier) => `cmsc-pb-carousel--dots-off-${TIER_CLASS[tier]}`)),
     editorPreview ? 'cmsc-pb-carousel--editor-preview' : '',
     equalHeight ? 'cmsc-pb-carousel--equal-height' : '',
+    ...alignedCaptionTiers(alignCaptions, editorPreview ? (previewTier ?? 'desktop') : null).map(
+      (tier) => `cmsc-pb-carousel--captions-${TIER_CLASS[tier]}`,
+    ),
     className,
   ]
     .filter(Boolean)

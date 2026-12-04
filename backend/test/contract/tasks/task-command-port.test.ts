@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
+  TASKS_EVENTS,
   TaskDetailResponseSchema,
   type CustomFieldValuePort,
   type TaskCommandPort,
@@ -34,7 +35,8 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
  * malformed `source` and an unclaimed extension refused with nothing written;
  * the status move's optional `from` and its refusals; the seven methods that
  * need an administrator refused under the bare system scope; another
- * administrator's private Task read-only to it; and the port failing closed
+ * administrator's private Task, and another administrator's draft, read-only
+ * to it (#1995); and the port failing closed
  * while `tasks` is off.
  */
 
@@ -362,6 +364,16 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
         'set mixed with add and remove',
         () => port.setAssignees(task.id, { set: [], add: [TEST_ADMIN_ID], remove: [] } as unknown as Input<'setAssignees'>),
       ]);
+      cases.push([
+        'setAssignees',
+        'set mixed with add',
+        () => port.setAssignees(task.id, { set: [], add: [TEST_ADMIN_ID] } as unknown as Input<'setAssignees'>),
+      ]);
+      cases.push([
+        'setAssignees',
+        'set mixed with remove',
+        () => port.setAssignees(task.id, { set: [], remove: [colleague.adminUserId] } as unknown as Input<'setAssignees'>),
+      ]);
       cases.push(['setTags', 'an extra key', () => port.setTags(task.id, { tagIds: [], title: 'x' } as unknown as Input<'setTags'>)]);
       cases.push([
         'setParent',
@@ -636,7 +648,9 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
   });
 
   it('runs under the bare system scope as the system actor, and refuses there what needs an administrator', async () => {
-    const [task, other] = await pair({ draft: true });
+    const [task, other] = await pair();
+    // A real draft for the `publish` refusal (R-23.2); every other write to a draft is the case below.
+    const draft = await createTask({ draft: true });
     const record = await asSystem(() => port.update(task.id, { title: 'By the system' }, { source: 'nightly.sync' }));
     expect(record.title).toBe('By the system');
     const written = await entries(task.id);
@@ -652,7 +666,7 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
         asSystem(() => port.createMany({ context: { contextType: PROBE_CONTEXT, contextId: randomUUID() }, tasks: [{ title: 'Nobody’s Task' }] })),
       ),
     ).toMatchObject(forbidden);
-    expect(await refusal(asSystem(() => port.publish(task.id)))).toMatchObject(forbidden);
+    expect(await refusal(asSystem(() => port.publish(draft.id)))).toMatchObject(forbidden);
     expect(await refusal(asSystem(() => port.relate(task.id, other.id)))).toMatchObject(forbidden);
     expect(await refusal(asSystem(() => port.link(task.id, { kind: 'order', id: orderId })))).toMatchObject(forbidden);
     expect(
@@ -670,6 +684,64 @@ describe('taskCommandPort — the admin routes’ Commands (#1829)', () => {
     });
     await asSystem(() => port.delete(secret.id));
     expect(await entries(secret.id).then((rows) => rows.at(-1)?.action)).toBe('tasks.task.delete');
+  });
+
+  it('another administrator’s draft is read-only to the bare system scope, except for its deletion (#1995)', async () => {
+    const parent = await createTask({ title: 'Port draft parent' });
+    const draft = await createTask({
+      title: 'Port draft',
+      draft: true,
+      assigneeIds: [colleague.adminUserId],
+      parentTaskId: parent.id,
+    });
+    const [published] = await pair();
+    const forbidden = { statusCode: 403, code: ERROR_CODES.FORBIDDEN };
+    const count = (await entries(draft.id)).length;
+    const parentCount = (await entries(parent.id)).length;
+    const writes: Array<[string, () => Promise<unknown>]> = [
+      ['update', () => port.update(draft.id, { title: 'Filled by the system' })],
+      ['setParent', () => port.setParent(draft.id, { parentTaskId: null })],
+      ['setPriority', () => port.setPriority(draft.id, { priorityCode: 'high' })],
+      ['setTags', () => port.setTags(draft.id, { tagIds: [] })],
+      ['setAssignees', () => port.setAssignees(draft.id, { add: [TEST_ADMIN_ID], remove: [] })],
+      ['setStatus', () => port.setStatus(draft.id, { to: 'in_progress' })],
+      ['setCustomFieldValues', () => port.setCustomFieldValues(draft.id, async () => ({ [FIELD]: 'South' }))],
+      ['unrelate', () => port.unrelate(draft.id, published.id)],
+      ['unlink', () => port.unlink(draft.id, randomUUID())],
+      // The draft as somebody else's parent is the draft changed too.
+      ['setParent onto the draft', () => port.setParent(published.id, { parentTaskId: draft.id })],
+    ];
+    for (const [method, write] of writes) {
+      expect(await refusal(asSystem(write)), method).toMatchObject(forbidden);
+    }
+    expect(await entries(draft.id)).toHaveLength(count);
+    expect(await entries(parent.id)).toHaveLength(parentCount);
+    const [kept] = await asSystem(() => h.container.resolve<TaskReadPort>('taskReadPort').findByIds([draft.id]));
+    expect(kept).toMatchObject({ title: 'Port draft', draft: true, assigneeIds: [colleague.adminUserId] });
+    expect(await bells(draft.id)).toBe(0);
+
+    // Another administrator's private draft: the private refusal, checked first.
+    const secretDraft = await createTask({ title: 'Port private draft', draft: true, private: true });
+    expect(await refusal(asSystem(() => port.update(secretDraft.id, { title: 'Peeked' })))).toMatchObject({
+      statusCode: 403,
+      code: ERROR_CODES.TASK_PRIVATE_READ_ONLY,
+    });
+
+    // The remedy: acting for the Creator.
+    expect((await asAdmin(() => port.update(draft.id, { title: 'Filled by its Creator' }))).title).toBe('Filled by its Creator');
+
+    // Deleting it stays open, and a draft emits nothing.
+    const deletedEvents: unknown[] = [];
+    const off = h.eventBus.on(TASKS_EVENTS.DELETED as never, (payload: unknown) => {
+      deletedEvents.push(payload);
+    });
+    try {
+      await asSystem(() => port.delete(draft.id));
+    } finally {
+      off();
+    }
+    expect(await entries(draft.id).then((rows) => rows.at(-1)?.action)).toBe('tasks.task.delete');
+    expect(deletedEvents.filter((payload) => (payload as { taskId?: string }).taskId === draft.id)).toEqual([]);
   });
 
   it('fails closed while tasks is off, and nothing is written', async () => {
