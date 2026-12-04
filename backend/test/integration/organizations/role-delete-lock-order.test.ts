@@ -230,17 +230,25 @@ describe('organization_role.delete against a concurrent role write (issue #2234)
   /**
    * The deletion arrives first: its child queues on the holder's row while it
    * holds the role rows; the standalone change queues behind it on the same
-   * row and, released, finds the holder already moved.
+   * row and, released, finds the holder already moved. When the deletion moved
+   * it to the change's own target, the change is already satisfied and is its
+   * no-op (Phase 3, #2234 review); to any other role, it is refused `409
+   * VERSION_CONFLICT`.
    */
-  it('the role deletion, arriving first, and a change_role of a holder to the replacement role settle without 40P01', async () => {
+  it.each([
+    ['the replacement role: the change is its no-op', 'replacement' as const],
+    ['another role: the change is refused 409 VERSION_CONFLICT', 'administrator' as const],
+  ])('the role deletion, arriving first, and a change_role of a holder to %s', async (_name, targetKind) => {
     const { organizationId, custom, member, holder } = await fixture();
+    const target = targetKind === 'replacement' ? member : await roleId(organizationId, 'administrator');
+    const since = new Date();
     const held = await gate(holder);
     let changing: Tracked | undefined;
     let deleting: Tracked | undefined;
     try {
       deleting = deleteRole(organizationId, custom, member);
       await untilWaitingOrDone(1, 'the deletion’s child waits on the gated holder', deleting);
-      changing = changeRole(organizationId, holder, member);
+      changing = changeRole(organizationId, holder, target);
       await untilWaitingOrDone(2, 'the change_role is done or waiting', deleting, changing);
     } finally {
       await held.release();
@@ -249,10 +257,18 @@ describe('organization_role.delete against a concurrent role write (issue #2234)
     const [deleted, changed] = await Promise.all([outcome(deleting.promise), outcome(changing.promise)]);
     expect({ deleted, changed }).toEqual({
       deleted: { ok: true },
-      changed: { ok: false, statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT },
+      changed: targetKind === 'replacement' ? { ok: true } : { ok: false, statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT },
     });
     expect(await heldRole(holder)).toBe(member);
     expect(await roleExists(custom.id)).toBe(false);
+    // One role change recorded: the deletion's child; the standalone change recorded nothing.
+    const [entries] = await sql<{ n: number }>(
+      committed(),
+      `select count(*)::int as n from "audit_log_entries"
+        where "action" = 'customer_account.change_role' and "object_id" = ? and "acted_at" >= ?`,
+      [organizationId, since],
+    );
+    expect(entries!.n).toBe(1);
   });
 
   /**
