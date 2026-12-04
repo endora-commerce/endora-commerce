@@ -7553,6 +7553,15 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/branch-search": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/create-defaults": {
       "get": {
         "responses": {
@@ -7596,6 +7605,15 @@
         }
       },
       "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/party-candidates": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -7666,6 +7684,15 @@
     },
     "/api/v1/admin/quote-requests/{id}/history": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/parties": {
+      "patch": {
         "responses": {
           "200": {
             "description": "OK"
