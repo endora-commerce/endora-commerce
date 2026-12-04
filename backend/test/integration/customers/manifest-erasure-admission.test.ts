@@ -30,7 +30,10 @@ interface ErasureTriggers {
  * (`reconcile`, the pass `newsletter.maintenance`, `forms-maintenance` and
  * `returns-maintenance` run) — for an account already anonymised. Each erases
  * and writes its one audit entry. That an exact listing still refuses them is
- * the composition's (`compose.forms.test.ts`).
+ * the composition's (`compose.forms.test.ts`). Beside them, two erasures with
+ * other triggers: `return_case.guest_data.erase` from the retention sweep, and
+ * `organization.join_request.erase_texts` from the anonymisation subscriber,
+ * where it runs as a root Command (#2224 review).
  */
 describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)', () => {
   let h: BackendServerHandle;
@@ -39,6 +42,7 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
   const emails: string[] = [];
   const forms: string[] = [];
   const cases: string[] = [];
+  const joinRequests: string[] = [];
   let organizationId: string;
   let channelId: string;
   let form: PublishedForm;
@@ -58,6 +62,9 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     if (h) {
       await deleteForms(h, forms);
       if (cases.length > 0) await sql(`delete from "return_cases" where "id" = any(?::uuid[])`, [`{${cases.join(',')}}`]);
+      if (joinRequests.length > 0) {
+        await sql(`delete from "organization_join_requests" where "id" = any(?::uuid[])`, [`{${joinRequests.join(',')}}`]);
+      }
       if (emails.length > 0) {
         await sql(`delete from "newsletter_subscribers" where "email" = any(?::text[])`, [`{${emails.join(',')}}`]);
         await sql(`delete from "newsletter_suppressions" where "email" = any(?::text[])`, [`{${emails.join(',')}}`]);
@@ -210,6 +217,25 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     const [erased] = await sql<Array<{ at: Date | null }>>(`select "personal_data_erased_at" as "at" from "return_cases" where "id" = ?`, [row!.id]);
     expect(erased!.at).not.toBeNull();
     expect(await auditCount('return_case.guest_data.erase', row!.id)).toBe(1);
+  }, 60_000);
+
+  it("organization.join_request.erase_texts: the anonymisation subscriber passes a '*' admit that refuses everything (#2224)", async () => {
+    const accountId = await anonymisedAccount('join-request');
+    const [row] = await sql<Array<{ id: string }>>(
+      `insert into "organization_join_requests" ("id", "organization_id", "customer_account_id", "state", "origin", "routing", "requested_tax_id",
+         "language", "note", "expires_at", "created_at", "updated_at", "decided_at", "decided_by_kind")
+       values (gen_random_uuid(), ?, ?, 'withdrawn', 'port', 'organization_administrators', 'PL0000000000', 'en', 'Erasure subject note', now(), now(), now(), now(), 'system')
+       returning "id"`,
+      [organizationId, accountId],
+    );
+    joinRequests.push(row!.id);
+    const port = h.container.resolve('organizationJoinRequestPort') as { onAccountAnonymized(customerAccountId: string): Promise<void> };
+
+    await refusingAll(() => port.onAccountAnonymized(accountId));
+
+    const [erased] = await sql<Array<{ note: string | null }>>(`select "note" from "organization_join_requests" where "id" = ?`, [row!.id]);
+    expect(erased!.note).toBeNull();
+    expect(await auditCount('organization.join_request.erase_texts', row!.id)).toBe(1);
   }, 60_000);
 
   describe.each(SUBJECTS.map((subject) => [subject.action, subject] as const))('%s', (_action, subject) => {

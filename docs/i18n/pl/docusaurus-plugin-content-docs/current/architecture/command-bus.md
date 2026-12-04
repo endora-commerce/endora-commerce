@@ -358,7 +358,7 @@ usunięcie danych (erasure) — polecenie, które właściciel wymienia w `erasu
 (`customer_account.anonymized`, `organization.anonymized`) albo, gdy żaden zestaw pól go nie niesie,
 w `erasureActions` swojego manifestu (`newsletter_subscriber.erase_for_account`,
 `forms.entries.erase_for_account`, `return_case.erase_personal_data`,
-`return_case.guest_data.erase`) — to zapis, który platforma jest
+`return_case.guest_data.erase`, `organization.join_request.erase_texts`) — to zapis, który platforma jest
 winna osobie, której dane dotyczą, niezależnie od reguł wdrożenia. `admit` zadeklarowane z `'*'`
 albo z prefiksem, np. `'customer_account.'`, nie pasuje do niego ani do żadnego polecenia
 uruchomionego pod nim, więc przełącznik prac serwisowych ani limit częstotliwości nie zatrzyma

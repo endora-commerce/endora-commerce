@@ -468,6 +468,10 @@ service that runs the Command from the `customer_account.anonymized.v1` subscrib
 reconciliation. `return_case.guest_data.erase` (`returns`, FR-070 – FR-073 of
 `specs/181-guest-complaints/`) is declared the same way, with a grant of its own, closed over by the
 service that runs it from the `returns-maintenance` sweep and on an operator's request.
+`organization.join_request.erase_texts` (`organizations`, `specs/191-membership-join-requests/`
+R-19) is declared the same way: it runs as the root Command of the `customer_account.anonymized.v1`
+subscriber, never as a child of the anonymisation, so no lineage carried it past a catch-all
+`admit` (#2224 review). It has no reconciliation; a refused or failed run is not retried.
 
 **Rationale.** An erasure is an obligation of the action, not of a form (FR-029 of
 `specs/196-newsletter-consents/`, FR-047 of `specs/170-forms-module/`). Its reconciliation runs

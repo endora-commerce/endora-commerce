@@ -341,7 +341,8 @@ a maintenance command run by someone with shell and database access.
 an owner lists in its field set's `erasures` (`customer_account.anonymized`,
 `organization.anonymized`) or, when no field set carries it, in its manifest's `erasureActions`
 (`newsletter_subscriber.erase_for_account`, `forms.entries.erase_for_account`,
-`return_case.erase_personal_data`, `return_case.guest_data.erase`) — is a write the platform owes the data subject whatever a deployment's
+`return_case.erase_personal_data`, `return_case.guest_data.erase`,
+`organization.join_request.erase_texts`) — is a write the platform owes the data subject whatever a deployment's
 policy is. An `admit` declared with `'*'`, or with a prefix such as `'customer_account.'`, does
 not match it, nor any Command running under it, so a maintenance switch or a rate limit cannot
 stop the retention sweep. `observe` still sees it. Only an `admit` that lists the erasure's action

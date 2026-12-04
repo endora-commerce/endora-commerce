@@ -395,11 +395,12 @@ Depends on T093 (the accessor and the grant seal it adds).
   grant is asked, carried, and its absence refused `COMMAND_ERASURE_UNBOUND`). [196 FR-029, FR-065]
   *(a11d47c07, 75c5f6387)*
 - [x] T099 `forms` (`forms.entries.erase_for_account`) and `returns`
-  (`return_case.erase_personal_data`, and `return_case.guest_data.erase` with a grant of its own):
-  the same adoption, with co-located tests; the integration test
-  `test/integration/customers/manifest-erasure-admission.test.ts` runs each of the three account
-  erasures from the event body and from the reconciliation, and the guest erasure from the
-  retention sweep, under the example deployment's `refuse-all-marked` admit. [FR-065]
+  (`return_case.erase_personal_data`, and `return_case.guest_data.erase` with a grant of its own),
+  and `organizations` (`organization.join_request.erase_texts`): the same adoption, with co-located
+  tests; the integration test `test/integration/customers/manifest-erasure-admission.test.ts` runs
+  each of the three account erasures from the event body and from the reconciliation, the guest
+  erasure from the retention sweep, and the join request's text erasure from the anonymisation
+  subscriber, under the example deployment's `refuse-all-marked` admit. [FR-065]
   *(e74b0d1b3, c8fc63965, 0436cb726)*
 - [x] T100 Docs: R-24, D-296.13, FR-065, the D-296.11 sentence, contract §4 step 1a,
   `specs/conventions/overlay-modules.md`, `command-bus.md`, the module pages of `newsletter`,

@@ -120,6 +120,15 @@ have to sign in again. Their basket in the personal organization stays where it 
 When the customer notification centre is installed, the registrant also sees the decision there.
 A withdrawal notifies nobody.
 
+## When the registrant's account is anonymised {#when-the-account-is-anonymised}
+
+The request stays, with its state and decision, and loses what the person typed: the note, the
+company name they entered and the rejection reason. A deployment rule that refuses every write for
+a while — a maintenance switch, a read-only weekend, written as a `'*'` or prefix `admit` command
+middleware — does not stop this. Only a rule that names `organization.join_request.erase_texts`
+exactly can hold it, for example under a legal hold; the texts then stay, and are not erased later
+on their own once the rule is lifted.
+
 ## For developers {#for-developers}
 
 **The registration reply is a union.** `POST /api/v1/organizations/register` answers

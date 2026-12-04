@@ -10,7 +10,7 @@ import {
   type OrganizationJoinRequestPort,
   type OrganizationJoinRequestView,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -41,6 +41,13 @@ export interface JoinRequestServiceDeps extends CreateJoinRequestDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: () => { run<T>(command: Command<T>): Promise<T> };
   readonly accounts: () => Pick<CustomerAccountReadPort, 'findById'>;
+  /**
+   * The erasure grant of `organization.join_request.erase_texts`
+   * (`specs/189-command-middleware/` D-296.13), which this module's
+   * `registerModule` received from `ctx.erasureGrant`; the anonymisation
+   * subscriber's Commands carry it.
+   */
+  readonly erasure: ErasureGrant;
   readonly membership: () => Pick<MembershipPort, 'changeCommand'>;
   readonly placements: JoinRequestPlacementService;
   readonly batchSize?: number;
@@ -128,7 +135,7 @@ export class JoinRequestService implements OrganizationJoinRequestPort {
     if (!isUuidShape(customerAccountId)) return;
     await withSystemScope(JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON, async () => {
       const rows = await this.deps.emFactory().find(OrganizationJoinRequest, { customerAccountId }, { fields: ['id'] });
-      for (const row of rows) await this.deps.commandBus().run(makeEraseJoinRequestTextsCommand({ requestId: row.id }));
+      for (const row of rows) await this.deps.commandBus().run(makeEraseJoinRequestTextsCommand({ requestId: row.id, erasure: this.deps.erasure }));
     });
   }
 
