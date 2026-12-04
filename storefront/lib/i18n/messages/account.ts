@@ -1819,7 +1819,7 @@ export const account = defineMessages({
     'account.quoteRequest.event.noteAdded': 'Dodano notatkę',
     'account.quoteRequest.event.shared': 'Przygotowano dla Ciebie ofertę',
     'account.quoteRequest.role.platformAdministrator': 'Administrator platformy',
-    'account.quoteRequest.role.salesRepresentative': 'Przedstawiciel handlowy',
+    'account.quoteRequest.role.salesRepresentative': 'Opiekun handlowy',
     'account.quoteRequest.role.customer': 'Klient',
     'account.quoteRequest.role.system': 'System',
     'account.quoteRequest.role.administrator': 'Administrator',

@@ -193,7 +193,7 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
       const pl = await renderDetail();
       // Widget × 2: requested 10, agreed 9, line total 18 — every figure as money.
       expect(pl).toMatch(/Widget 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
-      expect(pl).toContain('· Przedstawiciel handlowy');
+      expect(pl).toContain('· Opiekun handlowy');
       expect(pl).toContain('· Administrator platformy');
       // A role an operator named is their own wording and passes through.
       expect(pl).toContain('· Key account lead');

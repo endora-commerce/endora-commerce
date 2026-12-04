@@ -111,7 +111,7 @@ describe('the comparison and the history name the currency and the contact chang
   it('says the actor labels the platform writes in the page language, and any other as stored', () => {
     const pl = tForLocale('pl-PL');
     expect(quoteRequestActorRoleLabel(pl, 'Platform administrator')).toBe('Administrator platformy');
-    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Przedstawiciel handlowy');
+    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Opiekun handlowy');
     expect(quoteRequestActorRoleLabel(pl, 'Customer')).toBe('Klient');
     expect(quoteRequestActorRoleLabel(pl, 'System')).toBe('System');
     expect(quoteRequestActorRoleLabel(pl, 'Administrator')).toBe('Administrator');

@@ -55,7 +55,7 @@ describe('quote-request labels', () => {
     const pl = tForLocale('pl-PL');
     const en = tForLocale('en-US');
     expect(quoteRequestActorRoleLabel(pl, 'Platform administrator')).toBe('Administrator platformy');
-    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Przedstawiciel handlowy');
+    expect(quoteRequestActorRoleLabel(pl, 'Sales representative')).toBe('Opiekun handlowy');
     expect(quoteRequestActorRoleLabel(pl, 'Customer')).toBe('Klient');
     expect(quoteRequestActorRoleLabel(pl, 'System')).toBe('System');
     expect(quoteRequestActorRoleLabel(pl, 'Administrator')).toBe('Administrator');
