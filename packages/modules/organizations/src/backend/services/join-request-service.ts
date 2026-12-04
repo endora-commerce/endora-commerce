@@ -35,12 +35,15 @@ import { joinRequestDeciderOf, type JoinRequestPlacementService } from './join-r
  */
 export const JOIN_REQUEST_EXPIRY_SCOPE_REASON = 'organizations: expire overdue join requests';
 export const JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON = 'organizations: follow a join request’s registrant';
+export const JOIN_REQUEST_ERASURE_RECONCILE_SCOPE_REASON = 'organizations: erase the join-request texts of anonymised accounts';
+/** One page of the erasure reconciliation's keyset walk (#2242). */
+export const JOIN_REQUEST_RECONCILE_PAGE_SIZE = 200;
 export const JOIN_REQUEST_EXPIRY_BATCH_SIZE = 200;
 
 export interface JoinRequestServiceDeps extends CreateJoinRequestDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: () => { run<T>(command: Command<T>): Promise<T> };
-  readonly accounts: () => Pick<CustomerAccountReadPort, 'findById'>;
+  readonly accounts: () => Pick<CustomerAccountReadPort, 'findById' | 'findByIds'>;
   /**
    * The erasure grant of `organization.join_request.erase_texts`
    * (`specs/189-command-middleware/` D-296.13), which this module's
@@ -51,6 +54,8 @@ export interface JoinRequestServiceDeps extends CreateJoinRequestDeps {
   readonly membership: () => Pick<MembershipPort, 'changeCommand'>;
   readonly placements: JoinRequestPlacementService;
   readonly batchSize?: number;
+  /** How many account ids one page of the erasure reconciliation reads (#2242). */
+  readonly reconcilePageSize?: number;
 }
 
 export interface JoinRequestExpiryResult {
@@ -134,9 +139,57 @@ export class JoinRequestService implements OrganizationJoinRequestPort {
   async onAccountAnonymized(customerAccountId: string): Promise<void> {
     if (!isUuidShape(customerAccountId)) return;
     await withSystemScope(JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON, async () => {
-      const rows = await this.deps.emFactory().find(OrganizationJoinRequest, { customerAccountId }, { fields: ['id'] });
-      for (const row of rows) await this.deps.commandBus().run(makeEraseJoinRequestTextsCommand({ requestId: row.id, erasure: this.deps.erasure }));
+      await this.#eraseTextsOf(customerAccountId);
     });
+  }
+
+  /**
+   * Issue #2242 — the reconciliation of the subscriber above, for a caller
+   * that already entered the system scope (the daily job). The subscriber runs
+   * once; a run a hold refused, a failure, or a module that was off when the
+   * event went out left the texts behind. This walks, in keyset pages, every
+   * account that still holds a text, asks the account port which of them are
+   * anonymised, and erases those, with the same grant. A refused or failed
+   * erasure fails the pass, so the next tick retries it. Answers how many
+   * requests it erased.
+   */
+  async reconcileErasuresInScope(): Promise<number> {
+    const pageSize = this.deps.reconcilePageSize ?? JOIN_REQUEST_RECONCILE_PAGE_SIZE;
+    let erased = 0;
+    let after: string | null = null;
+    for (;;) {
+      const page = await this.#textHolders(after, pageSize);
+      if (page.length === 0) break;
+      after = page[page.length - 1]!;
+      const known = await this.deps.accounts().findByIds(page);
+      const anonymised = new Set(known.filter((account) => account.anonymizedAt != null).map((account) => account.id));
+      for (const id of page) if (anonymised.has(id)) erased += await this.#eraseTextsOf(id);
+      if (page.length < pageSize) break;
+    }
+    return erased;
+  }
+
+  /** One Command per request of the account; answers how many erased a text. */
+  async #eraseTextsOf(customerAccountId: string): Promise<number> {
+    const rows = await this.deps.emFactory().find(OrganizationJoinRequest, { customerAccountId }, { fields: ['id'] });
+    let erased = 0;
+    for (const row of rows) {
+      const result = await this.deps.commandBus().run(makeEraseJoinRequestTextsCommand({ requestId: row.id, erasure: this.deps.erasure }));
+      if (result.erased) erased += 1;
+    }
+    return erased;
+  }
+
+  /** The next page of distinct account ids after `after` whose requests still hold a text. */
+  async #textHolders(after: string | null, limit: number): Promise<string[]> {
+    const rows = await this.deps.emFactory().execute<Array<{ id: string }>>(
+      `select distinct "customer_account_id" as "id" from "organization_join_requests"
+        where ("note" is not null or "rejection_reason" is not null or "requested_name" is not null)
+          and (?::uuid is null or "customer_account_id" > ?::uuid)
+        order by 1 limit ?`,
+      [after, after, limit],
+    );
+    return rows.map((row) => row.id);
   }
 
   /**
