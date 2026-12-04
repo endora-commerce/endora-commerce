@@ -511,5 +511,6 @@ failure mode without adding proof. *Option C, an owner-side allowlist of callers
 composition, in the form above: the composer judges a call against the owner's declaration and the
 caller's edges; nothing is listed or looked up per call. *Option D, trusting the port boundary
 (R-25).* Rejected: it is the hole this ruling closes. *Widening the type to `true | grant` for a
-release.* The owner sanctioned the break (D-293.7) with D-296.14's reasoning: the hole stays open
+release.* The owner sanctioned the break as D-296.15 on 2026-12-04 (a sanctioned break under
+contract-surface.md D-293.7), with D-296.14's reasoning: the hole stays open
 while `true` is accepted, and no known consumer outside the tree passes it.
