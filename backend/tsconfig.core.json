@@ -1,0 +1,27 @@
+{
+  // **Backend core's type-check program** (issue #2198,
+  // `specs/190-overlay-full-modules/` D-303). Until D-303 this program was
+  // `tsconfig.json`; that file is now the runtime configuration `tsx` applies,
+  // which must include `src/apps/**`, so the program moved here with exactly the
+  // file set it had: `src` without the overlay tree, `scripts`, `test/unit`, the
+  // shared test helpers and the `vitest*.ts` configurations.
+  //
+  // **`scripts/**/*` is in the program since 2026-09-12.** A script entered the
+  // type-check only when a test happened to import it, so
+  // `scripts/acceptance/instance.ts` — which no test imports — was compiled by
+  // nothing at all: a `ReferenceError: built is not defined` reached a real
+  // acceptance run past a green `pnpm -r run typecheck`.
+  //
+  // **Three programs** (issues #421 and #1847). One program over everything
+  // needed ~2.8 GB of heap, so `test/contract`, `test/integration` and
+  // `test/perf` are `test/tsconfig.json`'s; the measurements are in
+  // `.gitlab-ci.yml`'s `quality` job. `src/apps/**` — the overlay modules — is
+  // `tsconfig.apps.json`'s, which sets `erasableSyntaxOnly`; an overlay file
+  // imported from `src` or `test/unit` is still read by this program, as any
+  // import is, and is a root of the other one only. All three are named in
+  // `package.json`'s `typecheck`, and `workspace-resolution.test.ts` holds every
+  // TypeScript file under `backend/` to exactly one of them. An instance keeps
+  // `tsconfig.json` as its type-check program, because it never runs `tsx`.
+  "extends": "./tsconfig.json",
+  "exclude": ["test/contract/**/*", "test/integration/**/*", "test/perf/**/*", "src/apps/**/*"]
+}

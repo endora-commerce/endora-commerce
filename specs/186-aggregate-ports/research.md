@@ -888,7 +888,15 @@ truth. `../paid-modules` has no caller.
 defect FR-002 removes, and an actor taken from input (Principle XIII). *`cause: 'manual'` for every
 port call*: a connector's move would read as an operator's.
 
-**Ruling (architect, 2026-11-26):** Confirmed. R-18.2 is the precedent in terms: an actor is never input (R-4, R-17.7, Principle XIII), and the deprecated port delegates and ignores `actor`. The cause is derived from the ambient actor. That means `withSystemScopeActingFor` reads `manual`, because an administrator is acting, and a bare system scope reads `system`. The one in-repository test changes its expectation to the administrator it runs under. `../paid-modules` has no caller (checked 2026-11-26).
+**Ruling (architect, 2026-11-26):** Confirmed. R-18.2 is the precedent in terms: an actor is never input (R-4, R-17.7, Principle XIII), and the deprecated port delegates and ignores `actor`. The cause is derived from the ambient actor. That means `withSystemScopeActingFor` reads `manual`, because an administrator is acting, and a bare system scope reads `system`. `../paid-modules` has no caller (checked 2026-11-26).
+
+**Correction (2026-12-03, issue #1990):** the ruling first said that the one in-repository test,
+`backend/test/integration/crm/ports.test.ts`, "changes its expectation to the administrator it runs
+under". That test never checked the actor, so it had no expectation to change. The ambient actor and
+the cause it derives are checked by `backend/test/contract/crm/opportunity-command-port.test.ts`
+(the administrator recorded on the entry) and
+`backend/test/integration/crm/opportunity-command-port.worker.test.ts` (`cause: 'system'` with no
+administrator). The decision itself is unchanged.
 
 ### R-21.3 `addComment` requires an ambient administrator
 
@@ -1460,6 +1468,18 @@ port is a published contract; the route's partial-write property must not become
 - Owed: `contracts/task-command-port.md`, the `TaskCommandPort` JSDoc, the EN/PL module docs, and one
   parity test per method, each asserting that exactly one audit row is written.
 Five methods #1829 did not list are additive (R-16.8's rule) and are what item 2a requires.
+
+**Amendment (2026-12-03, issue #1995 item 1).** "Clear the assignees first, then `setPrivate`" is
+the order in which a caller's own calls succeed, not what keeps a private Task unassigned. The
+checks before the Command read the Task unlocked, so a `setPrivate(true)` and another caller's
+`setAssignees({ add })` could both pass them and both commit. "A private Task has no assignee but its
+Creator" is therefore re-checked inside the Commands, under the Task's row lock, which both take
+first: `tasks.task.privacy_change` to private refuses when the committed assignees name anybody else,
+and `tasks.task.assignees_change` on a private Task refuses a set that does. The refusal is the
+pre-check's own, `422 TASK_PRIVATE_ASSIGNEE`, so a caller cannot tell which check made it, and whichever
+of two racing writes commits second is refused. The route gets the same guarantee: its `PATCH` runs
+the same factories. No database constraint backs it: the rule spans `tasks` and `task_assignees`,
+which a `check` cannot express and a trigger pair would duplicate in another place than the Command.
 
 ### R-23.2 Seven methods need an administrator behind the call, refused `403 FORBIDDEN` before anything is read
 

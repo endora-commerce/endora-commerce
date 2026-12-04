@@ -2019,6 +2019,14 @@ const organizationSalesChannelIdsSchema = z
  */
 export const OrganizationSalesChannelOptionSchema = SalesChannelOptionSchema.extend({
   systemDefault: z.boolean(),
+  /**
+   * Issue #2001 — the channel's default currency: what a quote request raised
+   * on it is priced in (its lines are stamped with it at create), so *Create
+   * quote request* can say its running total as money before anything is
+   * saved. Optional only so a producer that predates the field stays valid;
+   * the server always sends it.
+   */
+  defaultCurrency: z.string().optional(),
 });
 export type OrganizationSalesChannelOption = z.infer<typeof OrganizationSalesChannelOptionSchema>;
 

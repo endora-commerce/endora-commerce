@@ -90,7 +90,8 @@ jobs:
       # passed at 2816 and 3072, with tsc's `Memory used` at 2.74 GB.
       #
       # Lowered to 2560 the same day (issue #421): `backend` now type-checks
-      # two programs, `backend/tsconfig.json` and `backend/test/tsconfig.json`,
+      # two programs, `backend/tsconfig.json` (`backend/tsconfig.core.json`
+      # since D-303, #2198; the same file set) and `backend/test/tsconfig.json`,
       # and the larger dies at 1920 and passes at 2048, so 2560 keeps ~512 MB
       # over it. Wall time goes from 64-65 s to 89-92 s. The brackets for both
       # programs and the rejected three-way split are in `.gitlab-ci.yml`'s
@@ -103,7 +104,8 @@ jobs:
       # Re-bracketed under Node 22.20, `backend/test/tsconfig.json` now dies
       # at 2304 and 2432 and passes at 2560 (6162 files, 3.96M instantiations,
       # tsc `Memory used` 2.63 GB), so 2560 has become the cliff;
-      # `backend/tsconfig.json` dies at 1920 and passes at 2048 (5692 files).
+      # `backend/tsconfig.json` (now `tsconfig.core.json`) dies at 1920 and
+      # passes at 2048 (5692 files).
       # 3072 restores ~512 MB over the larger one. The brackets are in
       # `.gitlab-ci.yml`'s `quality` job; the two values move together.
       # MikroORM 7 (#1866): `backend/test/tsconfig.json` measured at 3.58 GB tsc

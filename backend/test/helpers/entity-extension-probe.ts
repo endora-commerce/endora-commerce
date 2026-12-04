@@ -1,6 +1,7 @@
 import { asValue } from 'awilix';
 import { vi } from 'vitest';
 import { z } from 'zod';
+import type { EntityManager } from '@mikro-orm/core';
 import type { MikroORM } from '@mikro-orm/postgresql';
 import {
   EntityExtensionLoaderRegistry,
@@ -43,7 +44,17 @@ export interface EntityExtensionProbe {
   present: boolean;
 }
 
-export function entityExtensionProbe(host: string, hostTable: string): EntityExtensionProbe {
+/**
+ * A loader body in place of the probe's own read of the host table — for a test
+ * whose subject is what a loader of a given shape returns (issue #1980). The
+ * ids are recorded in `calls` before it runs, as for the default loader.
+ */
+export type ProbeLoad = (
+  ids: readonly string[],
+  ctx: { readonly em: EntityManager },
+) => Promise<ReadonlyMap<string, z.infer<typeof ProbeValueSchema>>>;
+
+export function entityExtensionProbe(host: string, hostTable: string, load?: ProbeLoad): EntityExtensionProbe {
   const calls: string[][] = [];
   const registry = new EntityExtensionLoaderRegistry({
     declarations: [{ moduleId: PROBE_MODULE, entity: host, table: `${PROBE_MODULE}_refs` }],
@@ -60,6 +71,7 @@ export function entityExtensionProbe(host: string, hostTable: string): EntityExt
               schema: ProbeValueSchema,
               load: async (ids, { em }) => {
                 calls.push([...ids]);
+                if (load !== undefined) return load(ids, { em });
                 const rows = (await em
                   .getConnection()
                   .execute(`select "id" from "${hostTable}" /* ${PROBE_MODULE} */ where "id" in (?)`, [ids])) as {

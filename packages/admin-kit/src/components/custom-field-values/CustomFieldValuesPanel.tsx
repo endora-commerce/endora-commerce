@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AlertCircle } from 'lucide-react';
 import type {
   CustomFieldAdminAccess,
   CustomFieldDefinitionDto,
@@ -46,6 +47,10 @@ export interface CustomFieldValuesPanelProps {
   /**
    * A refusal per field, keyed by definition key, shown at that field. The
    * host owns the write, so the host is who learns which field was refused.
+   * The field's input is marked `aria-invalid` and described by the message
+   * (issue #2061), so a host's "focus the first invalid control" reaches it.
+   * The message is not a live region: the host's own refusal region announces
+   * the refusal — or, with `save`, the panel's own save error does — once.
    */
   fieldErrors?: Readonly<Record<string, string>>;
   /**
@@ -358,33 +363,46 @@ export function CustomFieldValuesPanel({
           <AlertDescription>{error.message ?? t(error.fallbackKey)}</AlertDescription>
         </Alert>
       )}
+      {/* Static (issue #2061): the refusal is announced once, by the host's refusal region or the panel's own save error above. */}
       {nonEditRefusals.map((r) => (
-        <Alert key={`refusal-${r.key}`} variant="destructive">
+        <Alert key={`refusal-${r.key}`} variant="destructive" live="off">
           <AlertDescription>{r.text}</AlertDescription>
         </Alert>
       ))}
       {shown.map((d) => {
         if (levelOf(d) === 'read') {
+          // A term and its definition, as a note's value lines show it (issue #2219): `aria-readonly`
+          // is not allowed on plain text, and a value with no input needs no read-only state. The
+          // pairing ties the value to its label; no `aria-labelledby`: the value is text, not a control.
           return (
-            <div key={d.id} className="space-y-1">
-              <Label>{resolveCustomFieldLabel(d.label, d.labelDefault, language)}</Label>
-              <p id={`${fieldIdPrefix}-${d.key}`} aria-readonly="true" className="text-sm">
+            <dl key={d.id} className="space-y-1">
+              <dt className="text-sm font-medium leading-none">{resolveCustomFieldLabel(d.label, d.labelDefault, language)}</dt>
+              <dd id={`${fieldIdPrefix}-${d.key}`} className="text-sm">
                 {formatReadValue(d, current[d.key], language, t)}
-              </p>
-            </div>
+              </dd>
+            </dl>
           );
         }
         const fieldError = refusals[d.key];
+        const controlId = `${fieldIdPrefix}-${d.key}`;
+        const errorId = `${controlId}-error`;
+        const labelId = `${controlId}-label`;
         return (
           <div key={d.id} className="space-y-1">
-            <Label htmlFor={`${fieldIdPrefix}-${d.key}`}>
+            <Label id={labelId} htmlFor={d.valueType === 'multiselect' ? undefined : controlId}>
               {resolveCustomFieldLabel(d.label, d.labelDefault, language)}
               {d.required && <span className="text-destructive"> *</span>}
             </Label>
-            {renderInput(d, current[d.key], (v) => set(d.key, v), language, fieldIdPrefix)}
+            {renderInput(d, current[d.key], (v) => set(d.key, v), language, fieldIdPrefix, {
+              labelId,
+              ...(fieldError ? { errorId } : {}),
+            })}
             {fieldError ? (
-              <p role="alert" className="text-xs text-destructive">
-                {fieldError}
+              // Not a live region (issue #2061): the host's refusal region, or the panel's own
+              // save error, announces the refusal; this is what the field is described by.
+              <p id={errorId} className="flex items-start gap-1 text-xs font-medium text-destructive">
+                <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+                <span>{fieldError}</span>
               </p>
             ) : null}
           </div>
@@ -448,18 +466,34 @@ export function formatReadValue(
   }
 }
 
+/** How a field's input is wired to its label and to the refusal the host reported for it. */
+interface FieldWiring {
+  /** The id of the field's `<label>` — names a multiselect's group. */
+  readonly labelId: string;
+  /** The id of the field's refusal message, while it has one (issue #2061). */
+  readonly errorId?: string;
+}
+
 function renderInput(
   def: CustomFieldDefinitionDto,
   value: unknown,
   onChange: (v: unknown) => void,
   language: string,
   prefix: string,
+  wiring: FieldWiring,
 ): ReactNode {
+  // A refused field is marked invalid and described by its message, as `FormField` wires a
+  // control (WCAG 3.3.1, 4.1.2), so a host's "focus the first invalid control" reaches it.
+  const invalid =
+    wiring.errorId === undefined
+      ? {}
+      : { 'aria-invalid': true as const, 'aria-describedby': wiring.errorId };
   switch (def.valueType) {
     case 'boolean':
       return (
         <input
           id={`${prefix}-${def.key}`}
+          {...invalid}
           type="checkbox"
           checked={value === true}
           onChange={(e) => onChange(e.target.checked)}
@@ -469,6 +503,7 @@ function renderInput(
       return (
         <input
           id={`${prefix}-${def.key}`}
+          {...invalid}
           type="number"
           className={inputClass}
           value={value === undefined || value === null ? '' : String(value)}
@@ -479,6 +514,7 @@ function renderInput(
       return (
         <input
           id={`${prefix}-${def.key}`}
+          {...invalid}
           type="date"
           className={inputClass}
           value={typeof value === 'string' ? value : ''}
@@ -489,6 +525,7 @@ function renderInput(
       return (
         <Select
           id={`${prefix}-${def.key}`}
+          {...invalid}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value || null)}
         >
@@ -503,11 +540,18 @@ function renderInput(
     case 'multiselect': {
       const selected = Array.isArray(value) ? (value as string[]) : [];
       return (
-        <div className="flex flex-wrap gap-2">
+        <div
+          id={`${prefix}-${def.key}`}
+          role="group"
+          aria-labelledby={wiring.labelId}
+          {...(wiring.errorId === undefined ? {} : { 'aria-describedby': wiring.errorId })}
+          className="flex flex-wrap gap-2"
+        >
           {def.options.map((o) => (
             <label key={o.id ?? o.value} className="flex items-center gap-1 text-sm">
               <input
                 type="checkbox"
+                {...(wiring.errorId === undefined ? {} : { 'aria-invalid': true as const })}
                 checked={selected.includes(o.value)}
                 onChange={(e) =>
                   onChange(
@@ -527,6 +571,7 @@ function renderInput(
       return (
         <input
           id={`${prefix}-${def.key}`}
+          {...invalid}
           className={inputClass}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value)}

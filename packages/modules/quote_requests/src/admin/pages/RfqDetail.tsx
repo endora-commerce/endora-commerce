@@ -1729,12 +1729,17 @@ function ModifyCard({
 
   // A plain grid (not <Table>, which wraps in an overflow-auto container that
   // would clip the product dropdown) so the picker's options overlay outside
-  // the row instead of being trapped inside it. The fixed-width columns only
-  // engage at md+ (where the header is visible); on narrower widths the row
-  // stacks so the trailing actions column can't overflow and break the layout.
+  // the row instead of being trapped inside it — which is also why nothing may
+  // scroll the row sideways: the grid has to fit.
   // Issue #1542 (SALES-16) — seven columns: the reference and its difference share a cell.
+  // Issue #2002 — the tracks are keyed to the lines section's own width (the
+  // `@container` below), not to the viewport: the card is narrower than the
+  // viewport by the navigation and the sidebar zone, and the full row (~1 000 px
+  // with the gaps and a grouped line's handle and move menu) overflowed it at
+  // `md:`. Below the full row a line is two columns of labelled cells, then
+  // one; every narrow track may shrink below its content (`minmax(0,1fr)`).
   const gridCols =
-    'md:grid-cols-[minmax(180px,1fr)_80px_120px_160px_100px_130px_auto]';
+    'grid-cols-[minmax(0,1fr)] @min-[30rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[64rem]:grid-cols-[minmax(180px,1fr)_80px_120px_160px_100px_130px_auto]';
 
   // The deadline field's answers, all about the same date: what saving would
   // set, or — while the field is blank — what leaving it blank keeps. "Blank"
@@ -1813,13 +1818,13 @@ function ModifyCard({
         </div>
       </EditorSection>
       <EditorSection title={t('rfq.detail.modify.section.lines')} contentClassName="space-y-3">
-        <div className="space-y-2">
+        <div className="@container space-y-2">
           {/* Visual column heads only: every control in a line carries its own name. */}
           <div
             aria-hidden="true"
             data-testid="rfq-modify-columns"
             className={cn(
-              'hidden gap-3 px-1 text-xs font-medium text-muted-foreground md:grid',
+              'hidden gap-3 px-1 text-xs font-medium text-muted-foreground @min-[64rem]:grid',
               gridCols,
             )}
           >
@@ -1883,8 +1888,15 @@ function ModifyCard({
                   aria-label={lineName(l)}
                   // Top-aligned, every cell at least one control tall (h-9) and centred in it: the
                   // minimum badge hangs under the quantity input without moving any cell (U4).
-                  className={cn('grid grid-cols-1 items-start gap-3', gridCols)}
+                  // Issue #2002 — where a line wraps onto several rows, a rule parts it from the
+                  // line above it (Proximity); the full row needs none.
+                  className={cn(
+                    'grid items-start gap-3 [div:has(>[role=group])+div>&]:border-t [div:has(>[role=group])+div>&]:pt-3 @min-[64rem]:[div:has(>[role=group])+div>&]:border-t-0 @min-[64rem]:[div:has(>[role=group])+div>&]:pt-0',
+                    gridCols,
+                  )}
                 >
+                  <div className="min-w-0 @min-[30rem]:col-span-2 @min-[64rem]:col-span-1">
+                  <ModifyCellLabel>{t('rfq.detail.modify.product')}</ModifyCellLabel>
                   <ProductPicker
                     mode="select"
                     ariaLabel={t('rfq.detail.modify.product')}
@@ -1905,7 +1917,9 @@ function ModifyCard({
                       if (v) prefillAgreed(l.key, { productId: v, variantId: null, quantity: qtyNum });
                     }}
                   />
-                  <div className="space-y-1">
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <ModifyCellLabel>{t('rfq.detail.modify.quantity')}</ModifyCellLabel>
                     <Input
                       type="number"
                       min={1}
@@ -1922,15 +1936,20 @@ function ModifyCard({
                       packagingUnitName={orig?.packagingUnitName}
                     />
                   </div>
-                  <Input
-                    type="number"
-                    step="0.0001"
-                    min={0}
-                    aria-label={t('rfq.detail.modify.agreedUnitPrice')}
-                    value={l.agreedUnitPrice}
-                    onChange={(e): void => updateLine(l.key, { agreedUnitPrice: e.target.value })}
-                    className="tabular-nums"
-                  />
+                  <div className="min-w-0">
+                    <ModifyCellLabel>{t('rfq.detail.modify.agreedUnitPrice')}</ModifyCellLabel>
+                    <Input
+                      type="number"
+                      step="0.0001"
+                      min={0}
+                      aria-label={t('rfq.detail.modify.agreedUnitPrice')}
+                      value={l.agreedUnitPrice}
+                      onChange={(e): void => updateLine(l.key, { agreedUnitPrice: e.target.value })}
+                      className="tabular-nums"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                  <ModifyCellLabel>{t('rfq.detail.modify.referenceDifference')}</ModifyCellLabel>
                   <div className="flex min-h-9 items-center text-sm" data-testid="rfq-modify-reference">
                     <ReferenceDifferenceCell
                       view={reference}
@@ -1939,13 +1958,20 @@ function ModifyCard({
                       currency={orig?.lineCurrency ?? currency}
                     />
                   </div>
-                  <span className="flex min-h-9 items-center text-sm tabular-nums text-muted-foreground">
-                    {desired !== null ? format.unitMoney(desired, currency) : '—'}
-                  </span>
-                  <span className="flex min-h-9 items-center text-sm font-medium tabular-nums">
-                    {lineTotal !== null ? format.money(lineTotal, currency) : '—'}
-                  </span>
-                  <div className="flex items-center gap-1 md:mt-0.5">
+                  </div>
+                  <div className="min-w-0">
+                    <ModifyCellLabel>{t('rfq.detail.reference.column.proposed')}</ModifyCellLabel>
+                    <span className="flex min-h-9 items-center text-sm tabular-nums text-muted-foreground">
+                      {desired !== null ? format.unitMoney(desired, currency) : '—'}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <ModifyCellLabel>{t('rfq.detail.modify.lineTotal')}</ModifyCellLabel>
+                    <span className="flex min-h-9 items-center text-sm font-medium tabular-nums">
+                      {lineTotal !== null ? format.money(lineTotal, currency) : '—'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 self-end @min-[64rem]:mt-0.5 @min-[64rem]:self-auto">
                     {slots.handle}
                     {slots.moveMenu}
                     {l.productId && canSplitLine(qtyNum) ? (
@@ -2025,6 +2051,19 @@ function ModifyCard({
  * so the screen is the single column it was. In DOM order the sidebar follows
  * the tabs, so the main content comes first on a narrow screen.
  */
+/**
+ * Issue #2002 — a Modify line cell's name, shown where the column heads are not
+ * (the lines section too narrow for the full row). Hidden from assistive
+ * technology: every control of the line carries its own accessible name.
+ */
+function ModifyCellLabel({ children }: { children: ReactNode }): ReactNode {
+  return (
+    <span aria-hidden="true" className="mb-1 block text-xs font-medium text-muted-foreground @min-[64rem]:hidden">
+      {children}
+    </span>
+  );
+}
+
 function DetailSidebarLayout({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }): ReactNode {
   if (sidebar === null) return children;
   return (

@@ -1476,16 +1476,19 @@ describe('which program owns each backend source file', () => {
   });
 
   it('judges three programs as it judges two — the overlay program is one more owner', () => {
-    // Issue #1847: `backend/src/apps/**` moved out of `tsconfig.json` into
+    // Issue #1847: `backend/src/apps/**` moved out of the core program into
     // `tsconfig.apps.json`, the program that sets `erasableSyntaxOnly`. An
     // overlay file left in both is checked twice and once without the flag.
+    // The core program is `tsconfig.core.json` since D-303 (#2198):
+    // `tsconfig.json` is the runtime configuration `tsx` applies, and no
+    // `typecheck` names it, so it owns nothing here.
     const three: WorkspaceMember = {
       ...backend,
       manifest: {
         name: 'backend',
         scripts: {
           typecheck:
-            'tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json --noEmit && ' +
+            'tsc -p tsconfig.core.json --noEmit && tsc -p test/tsconfig.json --noEmit && ' +
             'tsc -p tsconfig.apps.json --noEmit',
         },
       },
@@ -1498,7 +1501,7 @@ describe('which program owns each backend source file', () => {
         three,
         sources,
         programs({
-          'tsconfig.json': ['/repo/backend/src/index.ts'],
+          'tsconfig.core.json': ['/repo/backend/src/index.ts'],
           'test/tsconfig.json': [],
           'tsconfig.apps.json': [overlay],
         }),
@@ -1510,14 +1513,14 @@ describe('which program owns each backend source file', () => {
         three,
         sources,
         programs({
-          'tsconfig.json': ['/repo/backend/src/index.ts', overlay],
+          'tsconfig.core.json': ['/repo/backend/src/index.ts', overlay],
           'test/tsconfig.json': [],
           'tsconfig.apps.json': [overlay],
         }),
         EMPTY_LEDGER,
       ),
     ).toEqual([
-      'in-several-programs src/apps/example/modules/a/backend.ts (tsconfig.json, tsconfig.apps.json)',
+      'in-several-programs src/apps/example/modules/a/backend.ts (tsconfig.core.json, tsconfig.apps.json)',
     ]);
   });
 
@@ -1610,7 +1613,8 @@ describe('which program owns each backend source file', () => {
 
   it('every TypeScript file under `backend/src/apps/` is owned by the overlay program', () => {
     // Issue #1847, `specs/190-overlay-full-modules/` T004. Ownership alone would
-    // pass with the overlays still in `tsconfig.json`, where `erasableSyntaxOnly`
+    // pass with the overlays still in the core program (`tsconfig.core.json`
+    // since D-303), where `erasableSyntaxOnly`
     // is off — so the owner is named, and the flag is read off the parsed
     // configuration rather than off its text.
     const root = findCheckoutRoot(process.cwd())!;

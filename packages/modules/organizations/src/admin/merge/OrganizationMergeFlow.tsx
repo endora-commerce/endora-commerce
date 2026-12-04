@@ -10,8 +10,8 @@ import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, EditorSection, Label, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { organizationMergesApi } from './merge-api.js';
-import { canStart, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
+import { customerGroupNames, organizationMergesApi } from './merge-api.js';
+import { canStart, customerGroupIdsOf, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
 
 export interface OrganizationMergeFlowProps {
   /** The organization that stays. */
@@ -28,7 +28,8 @@ type PreviewState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'error'; readonly message: string }
-  | { readonly kind: 'ready'; readonly preview: OrganizationMergePreview };
+  // The customer groups' names travel with the preview, so the row never shows an id it is about to replace (#2132).
+  | { readonly kind: 'ready'; readonly preview: OrganizationMergePreview; readonly customerGroupNames: ReadonlyMap<string, string> };
 
 /**
  * *Merge a duplicate into this organization* (`specs/192-organization-merge/`
@@ -74,9 +75,11 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
     setPreview({ kind: 'loading' });
     try {
       const answer = await organizationMergesApi.preview(props.survivorId, id);
+      // Asked only when the preview names a group; it never fails (an id stands in for a name it lacks).
+      const groups = customerGroupIdsOf(answer).length > 0 ? await customerGroupNames() : new Map<string, string>();
       setFieldChoices(initialFieldChoices(answer));
       setCustomFieldChoices(Object.fromEntries(answer.customFields.map((f) => [f.key, f.default])));
-      setPreview({ kind: 'ready', preview: answer });
+      setPreview({ kind: 'ready', preview: answer, customerGroupNames: groups });
     } catch (err) {
       setPreview({ kind: 'error', message: err instanceof ApiError ? err.envelope.error.message : own('merge.flow.previewError') });
     }
@@ -199,6 +202,7 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
           {ready !== null ? (
             <PreviewReview
               preview={ready}
+              customerGroupNames={preview.kind === 'ready' ? preview.customerGroupNames : undefined}
               survivorName={props.survivorName}
               loserName={duplicate}
               fieldChoices={fieldChoices}
@@ -288,6 +292,8 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
 
 interface PreviewReviewProps {
   readonly preview: OrganizationMergePreview;
+  /** Customer group id → name; a group it does not hold shows as its id (#2132). */
+  readonly customerGroupNames?: ReadonlyMap<string, string> | undefined;
   readonly survivorName: string;
   readonly loserName: string;
   readonly fieldChoices: Readonly<Record<string, RecordMergeChoice>>;
@@ -303,6 +309,7 @@ interface PreviewReviewProps {
 function PreviewReview(props: PreviewReviewProps): ReactNode {
   const own = useTranslation('organizations');
   const { preview, translate } = props;
+  const lookups = { translate, customerGroupNames: props.customerGroupNames };
   const incomplete = incompleteModules(preview);
   const otherRefusals = preview.refusals.filter((r) => r.code !== 'RECORD_MERGE_PARTICIPATION_INCOMPLETE');
   const participants = useMemo(
@@ -410,8 +417,8 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
                 locked={isLockedField(field) ? own('merge.flow.fieldRefused.forbidden') : undefined}
                 name={`merge-field-${field.code}`}
                 label={own(`merge.field.${field.code}`)}
-                survivor={fieldValueText(field.code, field.survivor, own)}
-                loser={fieldValueText(field.code, field.loser, own)}
+                survivor={fieldValueText(field.code, field.survivor, own, lookups)}
+                loser={fieldValueText(field.code, field.loser, own, lookups)}
                 survivorName={props.survivorName}
                 loserName={props.loserName}
                 value={props.fieldChoices[field.code] ?? field.default}
