@@ -393,6 +393,34 @@ other root-supplied name keeps its D-156.4 behaviour, and the tests below hold t
   integration suites were not run in the implementing environment (no PostgreSQL), except
   `harness-parity`, which reads sources only.*
 
+## Phase 14: a buyer-self-service port call carries the caller's grant (issue #2207, D-296.15, 0.114.0)
+
+- [x] T101 RED then GREEN: the manifest field `buyerSelfServiceCalls` (duplicates refused),
+  `BuyerSelfServiceCallGrant` in contracts, `BuyerSelfServiceCallGrantRegistry` on the kernel-grant
+  base (several grants per action), `buyerSelfServiceCallsFrom`, the composer's seal beside the owner
+  grants with the `undeclared`, `own`, `no-edge`, `unlisted` and `not-owner` refusals,
+  `ctx.buyerSelfServiceCallGrant` and `ctx.buyerSelfServiceCallCheck`, both roots and
+  `composeModuleForTest`, `sealedBuyerSelfServiceCallGrants` in the test kit. Tests: one grant per
+  declaration; every refusal reason; the identity matrix (bare `true`, copy, owner grant, erasure
+  grant, other action, other composition) and the positive case; the bus refuses a call grant as a
+  Command's claim. [FR-067]
+- [x] T102 The ports: `createStandalone` and `create` take `options.buyerSelfService` as the caller
+  grant, `CustomerAccountCreateInput` loses the field, `prepareCreate` takes no claim; the port checks
+  the claim before anything is hashed or built and puts the owner's grant on the Command. Tests under
+  a tightened field rule: a call grant passes with the owner's grant on the Command; `true` and every
+  other forgery are refused with nothing written and no audit entry; without the option the rule
+  applies; a `@ts-expect-error` type test for the removed boolean. [FR-067]
+- [x] T103 The callers: `customers` (`customer_account.register_standalone`) and `organizations`
+  (`customer_account.create`) list their calls, ask for their grants once and pass them; the
+  registration and the invitation acceptance pass under a tightened rule; the composed registration
+  still answers `503 MODULE_DISABLED` with the owner off. Backend helpers seal the call grants; the
+  T088 inventory, the published-surface and single-copy counts and the harness parity are updated.
+  [FR-067]
+- [x] T104 Contract §4 step 1d, R-26, the code in `_i18n` (pl, en) and the error-code ledgers, the
+  CLI seam classification, the sanctioned-break ledger entry (`D-nnn.n` accepted as a ruling's item),
+  the command-bus and form-extension pages and the 0.114.0 upgrade section, EN and PL; changesets,
+  labelled `breaking change`. [FR-067]
+
 ---
 
 ## Dependencies and execution order
