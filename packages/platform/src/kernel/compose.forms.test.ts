@@ -257,6 +257,103 @@ describe('composeModules — the form registry (193 T025)', () => {
       expect(() => composed.contextFor('acme').erasureGrant('widget.anonymized')).toThrow(/declared by 'widgets'/);
     });
   });
+
+  describe('erasures a manifest lists in erasureActions (189 D-296.13, FR-066, #2189)', () => {
+    const ERASE = 'gizmo.erase_for_account';
+
+    /**
+     * `gizmos` registers no field set and lists `gizmo.erase_for_account` in
+     * its manifest's `erasureActions`, the newsletter / forms / returns shape;
+     * `acme`'s `admit` with `actions` refuses everything it matches.
+     */
+    function composeListing(options: {
+      readonly actions: '*' | string[];
+      readonly withGizmos?: boolean;
+      readonly gizmosAsk?: string;
+    }) {
+      const warned: Array<{ obj: unknown; msg: string }> = [];
+      const log = { ...quiet, warn: (obj: unknown, msg?: string) => void warned.push({ obj, msg: msg ?? '' }) };
+      const withGizmos = options.withGizmos ?? true;
+      let grant: ErasureGrant | undefined;
+      const gizmos: ModuleEntry = {
+        id: 'gizmos',
+        version: '1.0.0',
+        registerModule: (ctx) => void (grant = ctx.erasureGrant(options.gizmosAsk ?? ERASE)),
+      };
+      const acme: ModuleEntry = {
+        id: 'acme',
+        version: '1.0.0',
+        overlay: true,
+        registerModule: (ctx) =>
+          ctx.commandMiddleware([
+            {
+              id: 'hold',
+              phase: 'admit',
+              admit: () => {
+                throw new CommandRefusedError('ACME_HOLD_REFUSED' as ErrorCode);
+              },
+            },
+          ]),
+      };
+      const base = declarations();
+      const forms: FormDeclarationsInput = {
+        ...base,
+        moduleDependencies: { ...base.moduleDependencies, gizmos: [] },
+        erasureActions: [{ moduleId: 'gizmos', action: ERASE }],
+      };
+      const commandMiddlewareRegistry = new CommandMiddlewareRegistry({ log });
+      const erasureGrantRegistry = new ErasureGrantRegistry();
+      composeModules(withGizmos ? [owner, gizmos, acme] : [owner, acme], {
+        container: createRootContainer(),
+        eventBus: new EventBus(),
+        log: quiet,
+        commandHookRegistry: new CommandHookRegistry(),
+        commandHooks: { hookableActions: forms.hookableActions, moduleDependencies: forms.moduleDependencies },
+        commandMiddlewareRegistry,
+        commandMiddleware: {
+          declarations: [{ moduleId: 'acme', id: 'hold', phase: 'admit', actions: options.actions }],
+          moduleDependencies: forms.moduleDependencies,
+        },
+        erasureGrantRegistry,
+        formRegistry: new FormRegistry(),
+        forms,
+      });
+      return { commandMiddlewareRegistry, erasureGrantRegistry, grant, warned };
+    }
+
+    it('enters the sealed erasure set, and ctx.erasureGrant mints its frozen grant for the listing module', () => {
+      const { erasureGrantRegistry, commandMiddlewareRegistry, grant } = composeListing({ actions: '*' });
+      expect([...erasureGrantRegistry.actions()]).toEqual([ERASE]);
+      expect(commandMiddlewareRegistry.isErasure(ERASE)).toBe(true);
+      expect(Object.isFrozen(grant)).toBe(true);
+      expect(grant).toMatchObject({ action: ERASE, moduleId: 'gizmos' });
+      expect(erasureGrantRegistry.isBound({ action: ERASE, erasure: grant! })).toBe(true);
+    });
+
+    it("refuses the composition when the module asks for an action its manifest does not list", () => {
+      expect(() => composeListing({ actions: '*', gizmosAsk: 'gizmo.erase_everything' })).toThrow(ErasureGrantCompositionError);
+    });
+
+    it("passes a '*' and a prefix admit; an exact admit still refuses it, and boot logs that it can", () => {
+      for (const actions of ['*', ['gizmo.']] satisfies Array<'*' | string[]>) {
+        const { commandMiddlewareRegistry, warned } = composeListing({ actions });
+        expect(commandMiddlewareRegistry.admit(admissionOf(ERASE))).toBeNull();
+        expect(commandMiddlewareRegistry.admit(admissionOf('gizmo.update'))).toMatchObject({ middleware: 'acme#hold' });
+        expect(warned.filter(({ msg }) => msg === 'kernel.command-middleware.erasure-admission')).toEqual([]);
+      }
+      const { commandMiddlewareRegistry, warned } = composeListing({ actions: [ERASE] });
+      expect(commandMiddlewareRegistry.admit(admissionOf(ERASE))).toMatchObject({ middleware: 'acme#hold' });
+      expect(warned).toContainEqual({ obj: { middleware: 'acme#hold', erasures: [ERASE] }, msg: 'kernel.command-middleware.erasure-admission' });
+    });
+
+    // The listing reaches the composer either way (#2224 review): the composer, not the input, drops it.
+    it('declares nothing for a module that is not composed', () => {
+      const { erasureGrantRegistry, commandMiddlewareRegistry } = composeListing({ actions: '*', withGizmos: false });
+      expect(erasureGrantRegistry.actions().size).toBe(0);
+      expect(commandMiddlewareRegistry.admit(admissionOf(ERASE))).toMatchObject({ middleware: 'acme#hold' });
+    });
+  });
+
   it('serves a fieldSlotHook’s writePermissions as the form’s slotPermissions, through ctx.commandHooks (#2099)', async () => {
     const slotModule = (writePermissions?: Record<string, string>): ModuleEntry => ({
       id: 'acme',

@@ -1471,6 +1471,23 @@ export const ModuleManifestSchema = z.object({
    */
   ruleCheckActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
+   * This module's erasure Commands that no field set of its own carries
+   * (`specs/189-command-middleware/` D-296.13, FR-066, issue #2189): each runs
+   * a personal-data erasure on the Command Bus — typically from an event and a
+   * reconciliation, with no form behind it. A listed action is this module's,
+   * whatever its namespace, as in `ruleCheckActions`. The composition adds it
+   * to the declared erasures beside a field set's `erasures`: the kernel mints
+   * its erasure grant (`ctx.erasureGrant(action)`, D-296.12), and only an
+   * `admit` that names it exactly may refuse it (D-296.11).
+   *
+   * {@link defineModuleManifest} refuses one action listed twice, or listed
+   * here and in this manifest's `ruleCheckActions`; two modules listing one
+   * action, an action of another module, a rule-check action, and an action a
+   * field set also declares an erasure are the form registry's refusals.
+   * Absent means none.
+   */
+  erasureActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
+  /**
    * The record merge (`specs/192-organization-merge/`,
    * `contracts/merge-mechanism.md` §1): `hosts` — the record types this module
    * owns and lets the platform merge; `participates` — every reference this
@@ -2138,6 +2155,21 @@ function assertHookableActionRules(m: ModuleManifest): void {
       );
     }
     ruleCheck.add(action);
+  }
+  // `specs/189-command-middleware/` D-296.13 — an erasure is never a writer a
+  // narrowed rule reaches, so it is never a rule-check action either.
+  const erasures = new Set<string>();
+  for (const action of m.erasureActions ?? []) {
+    if (erasures.has(action)) {
+      throw new Error(`[contracts/modules] manifest "${m.id}" lists erasure action "${action}" twice. List each action once.`);
+    }
+    if (ruleCheck.has(action)) {
+      throw new Error(
+        `[contracts/modules] manifest "${m.id}" lists erasure action "${action}", which it also lists in ruleCheckActions. ` +
+          'An erasure is never held to a narrowed rule (constitution XV): drop it from one of the two lists.',
+      );
+    }
+    erasures.add(action);
   }
 }
 

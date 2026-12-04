@@ -177,7 +177,8 @@ observe(outcome) (detached)                 (also after a refused root)
 1. When `command.action` is in `ADMISSION_EXEMPT_ACTIONS`, return.
 
    1a. **Declared erasures** (D-296.11, FR-063). When `command.action` is a declared erasure — an
-   action in the sealed form registry's `erasures` (`FormRegistry.erasureActions()`, handed to the
+   action in the sealed form registry's `erasures` or a composed manifest's `erasureActions`
+   (D-296.13) (`FormRegistry.erasureActions()`, handed to the
    middleware seal as `CommandMiddlewareCompositionInput.erasureActions`) — or the Command runs
    under one (a declared erasure in its ancestor chain, carried by the bus as an internal lineage
    flag, not on `CommandAdmissionMeta`), an `admit` entry matches it **only when its `actions`

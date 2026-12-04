@@ -55,9 +55,9 @@ middleware (`admit` to refuse, `observe` to measure) or a command hook instead o
 `eventBus`, and a port from the owning module instead of `emFactory`; `guardSeamReplacementFor`
 carries the full text (`specs/189-command-middleware/contracts/guard-seam-narrowing.md`).
 **A catch-all or prefix `admit` never refuses a declared erasure** (D-296.11, since 0.114.0):
-`customer_account.anonymized`, `organization.anonymized` and every Command under them pass a
-`'*'` or `'customer_account.'` rule. To hold an erasure — a legal hold — list its action exactly
-in `actions`; the boot logs `kernel.command-middleware.erasure-admission` for that rule
+every declared erasure (a field set's `erasures` or a manifest's `erasureActions`, D-296.13) and
+every Command under one pass a `'*'` or `'customer_account.'` rule. To hold an erasure — a legal
+hold — list its action exactly in `actions`; the boot logs `kernel.command-middleware.erasure-admission` for that rule
 (`specs/189-command-middleware/contracts/command-middleware-api.md` §4 step 1a).
 **An overlay module ships `backend.ts`, not `plugin.ts`** (D-103). It is composed by the
 kernel container exactly as a core module is — appended to the core list in the one

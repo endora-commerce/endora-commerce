@@ -35,6 +35,7 @@ import { NewsletterSubscriber } from './entities/newsletter-subscriber.entity.js
 import { NewsletterSuppression } from './entities/newsletter-suppression.entity.js';
 import { NewsletterTag } from './entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscriberMergeParticipantDeps } from './merge/organization-merge-participant.js';
+import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
 import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
@@ -178,6 +179,11 @@ export function registerModule(ctx: ModuleContext): void {
     }),
   );
 
+  // `specs/189-command-middleware/` D-296.13 — the kernel's grant for the
+  // erasure this module's manifest lists in `erasureActions`, closed over by the
+  // erasure service below and never registered in the container: the bus runs
+  // `newsletter_subscriber.erase_for_account` only with it.
+  const erasure = ctx.erasureGrant(NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION);
   ctx.di.register({
     newsletterErasureService: ctx
       .asFunction(
@@ -186,6 +192,7 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             commandBus,
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            erasure,
           }),
       )
       .singleton(),

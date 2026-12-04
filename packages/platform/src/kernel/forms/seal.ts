@@ -50,6 +50,12 @@ export interface FormDeclarationsInput {
   readonly hookableActions: readonly HookableActionOwnership[];
   /** Every composed module's `ruleCheckActions`, with its owner (field-rules.md §2). Absent: none. */
   readonly ruleCheckActions?: readonly { readonly moduleId: string; readonly action: string }[] | undefined;
+  /**
+   * Every composed module's manifest `erasureActions`, with its module
+   * (`specs/189-command-middleware/` D-296.13): the erasures no field set
+   * carries. Sealed beside the field sets' `erasures`. Absent: none.
+   */
+  readonly erasureActions?: readonly { readonly moduleId: string; readonly action: string }[] | undefined;
   /** Each module's transitive manifest dependencies. */
   readonly moduleDependencies: Readonly<Record<string, readonly string[]>>;
   /** Every permission code a composed manifest declares. */
@@ -218,15 +224,17 @@ export interface SealedForms {
    */
   readonly modules: ReadonlySet<string>;
   /**
-   * Every validated erasure action (D-300.54), in code-point order. The
+   * Every validated erasure action (D-300.54) — a field set's `erasures` and
+   * a manifest's `erasureActions` (`specs/189-command-middleware/` D-296.13) —
+   * in code-point order. The
    * command-middleware seal reads it, so a catch-all or prefix `admit` never
    * refuses one (`specs/189-command-middleware/` D-296.11).
    */
   readonly erasureActions: ReadonlySet<string>;
   /**
    * The same erasures with the module that declared each, in code-point order
-   * of the action: one declaration source of the erasure-grant seal
-   * (`specs/189-command-middleware/` D-296.12).
+   * of the action: what the erasure-grant seal mints from
+   * (`specs/189-command-middleware/` D-296.12, D-296.13).
    */
   readonly erasures: readonly { readonly action: string; readonly moduleId: string }[];
 }
@@ -803,6 +811,90 @@ export function sealForms(input: FormSealInput): SealedForms {
       }
     }
     registered.set(set.id, writers);
+  }
+
+  // `specs/189-command-middleware/` D-296.13 (R-24, issue #2189): the
+  // erasures a manifest lists in `erasureActions`, which no field set
+  // carries. A listed action is the listing module's whatever its namespace,
+  // as in `ruleCheckActions`, so the one resolver decides only against
+  // another module: its hookable action or hookable namespace refuses, and so
+  // does a rule-check action of any module. There is no record to hold an
+  // `objectType` to, so none is declared. Sorted, so the same composition
+  // refuses with the same error whatever order the manifests came in.
+  const allWriterActions = new Set(input.writers.flatMap(({ writers }) => writers.map((writer) => writer.on.action)));
+  // A module that declares no hookable action (`forms`, `returns`) holds no
+  // namespace in `actionOwner`, so without this an overlay could list an
+  // erasure in its namespace and be minted that module's grant. An erasure,
+  // listed or carried by a field set, claims its namespace for its module.
+  const erasureNamespaces = new Map<string, string>();
+  for (const { moduleId, action } of [
+    ...[...erasureOwners].map(([action, moduleId]) => ({ moduleId, action })),
+    ...(input.erasureActions ?? []),
+  ].sort(byModuleThenAction)) {
+    if (!erasureNamespaces.has(namespaceOf(action))) erasureNamespaces.set(namespaceOf(action), moduleId);
+  }
+  const listedErasures = new Map<string, string>();
+  for (const { moduleId, action } of [...(input.erasureActions ?? [])].sort(byModuleThenAction)) {
+    const other = listedErasures.get(action);
+    if (other !== undefined && other !== moduleId) {
+      throw new FormCompositionError(
+        'duplicate-erasure-action',
+        { moduleId },
+        `'${other}' and '${moduleId}' both list '${action}' in erasureActions`,
+        'An erasure has one owner, the module that runs it: only that module lists it.',
+      );
+    }
+    const owner = actionOwner(action);
+    if (owner.via === 'listed') {
+      throw new FormCompositionError(
+        'erasure-is-writer',
+        { moduleId },
+        `erasureActions lists '${action}', which '${owner.moduleId}' lists in ruleCheckActions`,
+        'An erasure is never held to a narrowed rule (constitution XV): drop it from one of the two lists, or run the erasure under an action of its own.',
+      );
+    }
+    if (owner.moduleId !== null && owner.moduleId !== moduleId) {
+      const whose =
+        owner.via === 'hookable'
+          ? `it is a hookable action of '${owner.moduleId}'`
+          : `it is in namespace '${namespaceOf(action)}' of '${owner.moduleId}'`;
+      throw new FormCompositionError(
+        'erasure-owner-mismatch',
+        { moduleId },
+        `erasureActions lists '${action}', which is not an action of '${moduleId}': ${whose}`,
+        `List as an erasure only a Command '${moduleId}' runs, outside another module's namespace; check the action for a typo (field-rules.md §2).`,
+      );
+    }
+    const claimant = erasureNamespaces.get(namespaceOf(action));
+    if (owner.moduleId === null && claimant !== undefined && claimant !== moduleId) {
+      throw new FormCompositionError(
+        'erasure-owner-mismatch',
+        { moduleId },
+        `erasureActions lists '${action}', which is not an action of '${moduleId}': '${claimant}' declares erasures in namespace '${namespaceOf(action)}'`,
+        `List as an erasure only a Command '${moduleId}' runs, outside another module's namespace; check the action for a typo (field-rules.md §2).`,
+      );
+    }
+    if (allWriterActions.has(action)) {
+      throw new FormCompositionError(
+        'erasure-is-writer',
+        { moduleId },
+        `erasureActions lists '${action}', which is registered as a writer of a field set`,
+        'An erasure is never held to a narrowed rule (constitution XV): drop it from erasureActions, or from the writers if it is an erasure.',
+      );
+    }
+    if (erasureOwners.has(action)) {
+      throw new FormCompositionError(
+        'erasure-declared-twice',
+        { moduleId },
+        `erasureActions lists '${action}', which a field set of '${erasureOwners.get(action)}' also declares an erasure`,
+        'Declare an erasure once: in its field set’s erasures when a field set carries it, in the manifest’s erasureActions when none does.',
+      );
+    }
+    listedErasures.set(action, moduleId);
+  }
+  for (const [action, moduleId] of listedErasures) {
+    erasureActions.push(action);
+    erasureOwners.set(action, moduleId);
   }
 
   const writesKey = (setId: string, key: string): boolean =>

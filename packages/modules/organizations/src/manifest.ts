@@ -1182,6 +1182,11 @@ export const manifest = defineModuleManifest({
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
   // Commands that write the organization set and are never hookable (D-300.27).
   ruleCheckActions: ['organization.merge.finalize', 'organization.personal.provision', 'organization.update'],
+  // `specs/189-command-middleware/` D-296.13 (issue #2189) — the erasure no
+  // field set carries: a join request's free texts, erased with the person who
+  // typed them (`specs/191-membership-join-requests/` R-19), run as the root
+  // Command of the `customer_account.anonymized.v1` subscriber.
+  erasureActions: ['organization.join_request.erase_texts'],
   /**
    * The module's two policy points, both bound in `backend/index.ts` with
    * `ctx.policyPoint`:

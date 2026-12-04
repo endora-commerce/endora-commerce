@@ -668,8 +668,15 @@ export function composeModules(
     if (entry.installedPackageName !== undefined) installedPackageNames[entry.id] = entry.installedPackageName;
   }
   if (options.formRegistry) {
+    const forms = options.forms ?? EMPTY_FORM_DECLARATIONS;
+    // `specs/189-command-middleware/` D-296.13 — a manifest's `erasureActions`
+    // declares an erasure only for a module this composition runs: a listing
+    // with no module to run it, or to ask for its grant, declares nothing, and
+    // so a catch-all `admit` keeps matching that action.
+    const composedIds = new Set(entries.map((entry) => entry.id));
     const warnings = options.formRegistry.seal({
-      ...(options.forms ?? EMPTY_FORM_DECLARATIONS),
+      ...forms,
+      erasureActions: (forms.erasureActions ?? []).filter((listing) => composedIds.has(listing.moduleId)),
       origins,
       installedPackageNames,
       // `specs/193-admin-form-extensions/` issue #2080 — the slot projections
@@ -690,9 +697,10 @@ export function composeModules(
   //
   // After the form seal, which validated the erasures, and before the
   // middleware seal, which reads them back from here. The declared erasures
-  // are the composer's to collect, each with its declaring module: today the
-  // form registry's `erasures`; a second source (D-296.13) joins this list and
-  // nothing else changes. Every grant a module asked for is judged now — an
+  // are the composer's to collect, each with its declaring module, from the
+  // form registry, which sealed both declaration sources into one list: the
+  // field sets' `erasures` and the manifests' `erasureActions` (D-296.13).
+  // Every grant a module asked for is judged now — an
   // undeclared or foreign action refuses before the boot phase — and every
   // declared erasure gets its one grant. A composition without a form
   // registry declares none.
