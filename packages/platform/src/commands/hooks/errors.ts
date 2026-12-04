@@ -230,7 +230,7 @@ export class DuplicateBuyerSelfServiceActionError extends Error {
 }
 
 /**
- * A Command set `buyerSelfService: true` on an action no composed module lists
+ * A Command set `buyerSelfService` on an action no composed module lists
  * in `buyerSelfServiceActions` (D-300.10, issue #2027). Thrown before the
  * Command runs, so nothing is written: the flag skips the field-rule check,
  * and an undeclared opt-out — a worker, an import, a callback — fails closed.

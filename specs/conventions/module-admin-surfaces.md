@@ -291,10 +291,12 @@ any field accepts one.
    own uses `slotSave: { mode: 'inline', save }` instead, and its write takes the row lock and
    advances its concurrency token on every write, an `extensions`-only one included, and re-reads
    with `?extensions=` after a `409`.
-7. **Say who is a buyer.** A storefront Command that writes the set as the buyer's own declares
-   `buyerSelfService: true` and is listed in its module's manifest `buyerSelfServiceActions`, and
-   a caller that passes the flag on a port does so only for a buyer; `buyer-self-service-inventory.test.ts`
-   lists every source that sets it.
+7. **Say who is a buyer.** A storefront Command that writes the set as the buyer's own is listed in
+   its module's manifest `buyerSelfServiceActions` and carries, as `buyerSelfService`, the grant the
+   module received from `ctx.buyerSelfServiceGrant(action)` (`specs/189-command-middleware/`
+   D-296.14) — never `true`, which the bus refuses. A caller that passes the boolean option on an
+   owner's port does so only for a buyer; `buyer-self-service-inventory.test.ts` lists every source
+   that sets or forwards it.
 8. **Before the merge request.** `check:admin-forms`, `check:divergence`, `composer:generate` and
    `manifests:generate` with no diff, the permission inventory for any owner-declared
    `writePermission` code, and the owner's module page saying which fields accept what. For the

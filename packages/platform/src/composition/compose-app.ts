@@ -74,6 +74,8 @@ import type {
 import { CommandBus } from '../commands/index.js';
 import { CommandHookRegistry } from '../commands/hooks/registry.js';
 import { CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
+import { ErasureGrantRegistry } from '../commands/erasure-grant.js';
+import { BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 import { createCommandOutboxWake } from '../commands/outbox/wake.js';
 import { configuredEntitiesFrom } from '../db/configured-entities.js';
 import { discoverConfiguredMigrations } from '../db/configured-migrations.js';
@@ -111,6 +113,7 @@ import {
   hookableActionsFrom,
   moduleDependencyClosureFrom,
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
 } from '../kernel/lifecycle/command-hook-inputs.js';
 import { platformLogger } from '../kernel/logging.js';
 import { RecordMergeRegistry } from '../kernel/merge/registry.js';
@@ -767,6 +770,15 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     isPresent: (moduleId) => effectiveState.isPresent(moduleId),
     log: platformLogger(),
   });
+  // `specs/189-command-middleware/` D-296.12 — the erasure-grant registry,
+  // shared the same way: the bus binds every erasure Command's grant against
+  // it, every module context asks it, `composeModules` seals it below from the
+  // declared erasures.
+  const erasureGrantRegistry = new ErasureGrantRegistry();
+  // `specs/189-command-middleware/` D-296.14 — the buyer-self-service grant
+  // registry, shared the same way: `composeModules` seals it from the
+  // manifests' `buyerSelfServiceActions` before the first module registers.
+  const buyerSelfServiceGrantRegistry = new BuyerSelfServiceGrantRegistry();
   // `specs/187-side-table-extensions/` B1 — the side-table loader registry,
   // judged against every composed manifest's `extends` (L1) as each module
   // registers, sealed by `composeModules` below; `entityExtensionReads` reads it.
@@ -813,6 +825,8 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     hooks: commandHookRegistry,
     outboxWake: commandOutboxWake,
     middleware: commandMiddlewareRegistry,
+    erasureGrants: erasureGrantRegistry,
+    buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
   });
 
   // `specs/192-organization-merge/` — the record merge: the registry every
@@ -1066,6 +1080,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       moduleDependencies: moduleDependencyClosureFrom(resolvedRegistry.map((entry) => entry.manifest)),
       // 193 D-300.10, #2027 — the actions whose Commands may declare buyerSelfService.
       buyerSelfServiceActions: buyerSelfServiceActionsFrom(resolvedRegistry.map((entry) => entry.manifest)),
+      // 189 D-296.15 — the owner actions each module claims through the owner's
+      // port; `composeModules` seals the caller grants from them.
+      buyerSelfServiceCalls: buyerSelfServiceCallsFrom(resolvedRegistry.map((entry) => entry.manifest)),
       commandHookOrder: options.commandHookOrder,
     },
     // `specs/192-organization-merge/` — sealed at the end of the call, against
@@ -1080,6 +1097,12 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
       moduleDependencies: moduleDependencyClosureFrom(resolvedRegistry.map((entry) => entry.manifest)),
       commandMiddlewareOrder: options.commandMiddlewareOrder,
     },
+    // 189 D-296.14 — sealed before the first module registers, from
+    // `commandHooks.buyerSelfServiceActions`.
+    buyerSelfServiceGrantRegistry,
+    // 189 D-296.12 — sealed after the form registry, from its erasures, and
+    // before the middleware registry, which reads them back.
+    erasureGrantRegistry,
     // 187 B1 — sealed after the middleware registry.
     entityExtensionLoaderRegistry,
     // 193 WP-B — sealed after the loader registry, against the same manifest

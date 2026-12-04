@@ -7,7 +7,7 @@ import type {
   PreparedCustomerAccountCreate,
   RegisterOrganizationRequest,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
@@ -63,6 +63,12 @@ import type { OrganizationEventBus } from '../services/registration-service.js';
  */
 export interface RegisterOrganizationCommandDeps {
   events: OrganizationEventBus;
+  /**
+   * The buyer-self-service grant of `organization.register`
+   * (`specs/189-command-middleware/` D-296.14), from this module's
+   * `ctx.buyerSelfServiceGrant`.
+   */
+  buyerSelfService: BuyerSelfServiceGrant;
   /**
    * Feature 154 — the kernel's audited channel-membership writer. An
    * Organization with no sales channel may shop nowhere, so a registered one is
@@ -120,8 +126,9 @@ export function makeRegisterOrganizationCommand(
     // `specs/193-admin-form-extensions/` D-300.10 — a buyer's own storefront
     // write, run under the anonymous `system` actor. The field-rule check
     // skips it and the child `customer_account.create`, which inherits the
-    // flag (D-300.3); the manifest lists the action in `buyerSelfServiceActions`.
-    buyerSelfService: true,
+    // flag (D-300.3); the manifest lists the action in `buyerSelfServiceActions`,
+    // and the claim is this module's grant (`specs/189-command-middleware/` D-296.14).
+    buyerSelfService: deps.buyerSelfService,
     hookData: (result): OrganizationRegisterHookData => ({
       organization: toOrganizationRecord(result.organization),
       customerAccountId: result.customerAccount.id,

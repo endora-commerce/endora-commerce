@@ -422,6 +422,47 @@ describe('actorMayReadExtension (#2078)', () => {
   });
 });
 
+/**
+ * Issue #2112 — an admin read is served to the system actor and to
+ * administrators (who are still asked for the permission); every other actor
+ * kind is refused, rather than let through for not being an admin or a key.
+ */
+describe('actorMayReadExtension allows only the system actor and administrators (#2112)', () => {
+  const everything = { hasPermission: async () => true } as never;
+  const context = (actor: { kind: string; id?: string }, impersonation?: object) =>
+    ({ mode: 'all', actor, ...(impersonation === undefined ? {} : { impersonation }) }) as never;
+  const mayRead = (tenant: unknown) =>
+    actorMayReadExtension('acme_links:read', { context: () => tenant as never, checker: () => everything });
+
+  it('serves the system actor, with no checker to ask', async () => {
+    expect(await actorMayReadExtension('acme_links:read', { context: () => context({ kind: 'system' }), checker: () => undefined })).toBe(true);
+  });
+
+  it('serves an administrator who holds the permission', async () => {
+    expect(await mayRead(context({ kind: 'admin', id: 'u1' }))).toBe(true);
+  });
+
+  it('serves the real administrator of an impersonation who holds the permission', async () => {
+    expect(await mayRead(context({ kind: 'customer', id: 'c1' }, { realAdminUserId: 'u9', impersonatedCustomerAccountId: 'c1' }))).toBe(true);
+  });
+
+  it('refuses a customer acting for themselves, whatever a checker would answer', async () => {
+    expect(await mayRead(context({ kind: 'customer', id: 'c1' }))).toBe(false);
+  });
+
+  it('refuses a bound API key, whatever a checker would answer', async () => {
+    expect(await mayRead(context({ kind: 'api_key', id: 'k1' }))).toBe(false);
+  });
+
+  it('refuses an admin actor that carries no admin user id', async () => {
+    expect(await mayRead(context({ kind: 'admin' }))).toBe(false);
+  });
+
+  it('refuses an actor kind it does not know', async () => {
+    expect(await mayRead(context({ kind: 'partner', id: 'p1' }))).toBe(false);
+  });
+});
+
 describe('ModuleContext.entityExtensionLoaders carries adminReads (FR-015)', () => {
   it('passes the opt-in through to the registry, and absent reads as false', () => {
     const registry = registryWith(['acme_links', 'acme_crm']);

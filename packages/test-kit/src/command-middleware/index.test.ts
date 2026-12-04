@@ -9,6 +9,7 @@ import {
   expectDeclaredRefusal,
   recordingCommandMiddleware,
   sealedCommandMiddlewareRegistry,
+  sealedErasureGrants,
 } from './index.js';
 
 /**
@@ -151,5 +152,38 @@ describe('expectDeclaredRefusal (189 T050)', () => {
     const other = defineModuleErrorCodes(['ACME_OTHER'] as const);
     expect(() => expectDeclaredRefusal(new CommandRefusedError(other.ACME_OTHER), manifest)).toThrow(/ACME_OTHER/);
     expect(() => expectDeclaredRefusal(new Error('boom'), manifest)).toThrow(/CommandRefusedError/);
+  });
+});
+
+describe('sealedErasureGrants (189 D-296.12)', () => {
+  const ERASED = { action: 'widget.anonymized', moduleId: 'widgets' } as const;
+
+  function erasureBus(grants: ReturnType<typeof sealedErasureGrants>): CommandBus {
+    const em = {
+      async transactional<T>(cb: (em: EntityManager) => Promise<T>): Promise<T> {
+        return cb(em as unknown as EntityManager);
+      },
+    };
+    const orm = { em: { fork: () => em } } as unknown as MikroORM;
+    const audit = { recordWithin: () => ({}) as never } as unknown as AuditPort;
+    return new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { erasureGrants: grants.registry });
+  }
+  const erase = (erasure?: Command<string>['erasure']): Command<string> => ({
+    action: ERASED.action,
+    objectType: 'widget',
+    objectId: 'w-1',
+    ...(erasure ? { erasure } : {}),
+    run: async () => ({ result: 'erased' }),
+  });
+
+  it('binds the grant it hands out on a real bus, and the bus refuses the erasure without it', async () => {
+    const grants = sealedErasureGrants([ERASED]);
+    const bus = erasureBus(grants);
+    await expect(enterSystemScope('test', () => bus.run(erase(grants.grantOf(ERASED.action))))).resolves.toBe('erased');
+    await expect(enterSystemScope('test', () => bus.run(erase()))).rejects.toMatchObject({ code: 'COMMAND_ERASURE_UNBOUND' });
+  });
+
+  it('fails for an action it was not sealed with', () => {
+    expect(() => sealedErasureGrants([ERASED]).grantOf('widget.update')).toThrow(/not one of the erasures/);
   });
 });

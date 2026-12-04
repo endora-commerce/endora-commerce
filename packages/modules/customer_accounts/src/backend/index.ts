@@ -296,6 +296,29 @@ export function registerModule(ctx: ModuleContext): void {
    * which a block and a deletion end after their commit. The bus is read per
    * call, never captured.
    */
+  // `specs/189-command-middleware/` D-296.12 — the kernel's grant for this
+  // module's declared erasure (`customerAccountFieldSetRegistration.erasures`),
+  // closed over by the scrub's factory below and never registered in the
+  // container: the bus runs `customer_account.anonymized` only with it.
+  const anonymization = ctx.erasureGrant('customer_account.anonymized');
+  // `specs/189-command-middleware/` D-296.14 — the kernel's grants for the
+  // buyer's own writes this module's manifest lists in
+  // `buyerSelfServiceActions`, closed over by their factories and never
+  // registered in the container: the bus honours a `buyerSelfService` claim
+  // only with its own action's grant.
+  const buyerSelfServiceGrants = {
+    create: ctx.buyerSelfServiceGrant('customer_account.create'),
+    registerStandalone: ctx.buyerSelfServiceGrant('customer_account.register_standalone'),
+    registerSocial: ctx.buyerSelfServiceGrant('customer_account.register_social'),
+  };
+  // `specs/189-command-middleware/` D-296.15 — the checks of the callers'
+  // grants for the two actions the command port offers a `buyerSelfService`
+  // option on; asking for them is this module's opt-in. Closed over by the
+  // port, never registered in the container.
+  const buyerSelfServiceCallChecks = {
+    create: ctx.buyerSelfServiceCallCheck('customer_account.create'),
+    registerStandalone: ctx.buyerSelfServiceCallCheck('customer_account.register_standalone'),
+  };
   ctx.di.providePort<CustomerAccountCommandPort>(
     'customerAccountCommandPort',
     ctx
@@ -310,6 +333,9 @@ export function registerModule(ctx: ModuleContext): void {
           personalOrganizations: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
           sessions: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
+          anonymization,
+          buyerSelfServiceGrants,
+          buyerSelfServiceCallChecks,
           // `specs/170-forms-module/` research R-17 — the anonymisation is
           // announced in a bus scope this write awaits, so a subscriber's
           // erasure runs within the sweep step (cms' `publishContentChange`
@@ -755,7 +781,7 @@ export function registerModule(ctx: ModuleContext): void {
           return withSystemScope('mfa: auto-create customer from social login', async () =>
             cradle.commandBus.run(
               makeRegisterSocialCommand(
-                { personalOrganizations: provision },
+                { personalOrganizations: provision, buyerSelfService: buyerSelfServiceGrants.registerSocial },
                 { customerAccountId, email: folded, passwordHash, salesChannelId, preferredLanguage: context.preferredLanguage ?? null },
               ),
             ),

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { hookableAction, type CommandMiddlewareDeclaration } from '@endora-commerce/contracts';
+import { BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
 import { CommandBus } from './command-bus.js';
 import type { Command } from './command.js';
 import { CommandHookRegistry, type CommandHookCompositionInput } from './hooks/registry.js';
@@ -138,10 +139,15 @@ function makeHarness(check: FieldRuleCheck = nameRule) {
         : undefined,
   });
 
+  // `specs/189-command-middleware/` D-296.14 — sealed from the same declarations as the hook seal.
+  const buyerSelfServiceGrants = new BuyerSelfServiceGrantRegistry();
+  buyerSelfServiceGrants.seal(composition().buyerSelfServiceActions ?? []);
   const outboxWake = { wake: vi.fn(async () => undefined) };
-  const bus = new CommandBus(orm, audit, events, { hooks, middleware, outboxWake });
+  const bus = new CommandBus(orm, audit, events, { hooks, middleware, outboxWake, buyerSelfServiceGrants });
   return {
     bus,
+    /** What `ctx.buyerSelfServiceGrant('widget.update')` answers `widgets`. */
+    widgetGrant: buyerSelfServiceGrants.grant('widgets', 'widget.update'),
     hooks,
     checked,
     committedRows,
@@ -298,7 +304,7 @@ describe('CommandBus.checkFieldRules — tenancy and buyer self-service (D-300.9
     const h = makeHarness();
     await expect(
       runWithTenantContext(systemCtx, () =>
-        h.bus.checkFieldRules(probeOf('fits', { action: 'widget.import', buyerSelfService: true })),
+        h.bus.checkFieldRules(probeOf('fits', { action: 'widget.import', buyerSelfService: h.widgetGrant })),
       ),
     ).rejects.toBeInstanceOf(UndeclaredBuyerSelfServiceActionError);
     expect(h.checked).toEqual([]);
@@ -306,8 +312,18 @@ describe('CommandBus.checkFieldRules — tenancy and buyer self-service (D-300.9
 
   it('hands a declared buyerSelfService to the check', async () => {
     const h = makeHarness();
-    await runWithTenantContext(systemCtx, () => h.bus.checkFieldRules(probeOf('fits', { buyerSelfService: true })));
+    await runWithTenantContext(systemCtx, () => h.bus.checkFieldRules(probeOf('fits', { buyerSelfService: h.widgetGrant })));
     expect(h.checked.map((ctx) => ctx.buyerSelfService)).toEqual([true]);
+  });
+
+  it('refuses a bare `true` on a declared action, as run does (189 D-296.14)', async () => {
+    const h = makeHarness();
+    const bare = { buyerSelfService: true } as unknown as Partial<FieldRuleProbe>;
+    await expect(runWithTenantContext(systemCtx, () => h.bus.checkFieldRules(probeOf('fits', bare)))).rejects.toMatchObject({
+      statusCode: 500,
+      code: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND',
+    });
+    expect(h.checked).toEqual([]);
   });
 });
 

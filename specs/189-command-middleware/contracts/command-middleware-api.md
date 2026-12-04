@@ -187,6 +187,28 @@ observe(outcome) (detached)                 (also after a refused root)
    seal, into the matchers that would otherwise hit an erasure; each `kernel.command-middleware`
    plan entry lists in `erasures` the erasures it names exactly, and every `admit` that names one
    logs one boot line, `kernel.command-middleware.erasure-admission` (`warn`, ids only).
+
+   1b. **Erasure grants** (D-296.12, FR-064). Before step 1a, and before root admission and the
+   transaction, or a child's admission, whether or not middleware is composed: a Command whose
+   action is a declared erasure and that carries no `erasure` grant, or a Command whose grant is not
+   the one the composition minted for its own action, is refused `500 COMMAND_ERASURE_UNBOUND`. Only
+   a bound erasure sets the internal lineage flag of step 1a; its children inherit it without a
+   grant of their own.
+
+   1c. **Buyer-self-service grants** (D-296.14, FR-065). At the same points as step 1b, and in
+   `checkFieldRules`: a Command whose `buyerSelfService` is set on an action no composed manifest
+   lists in `buyerSelfServiceActions` is refused `UndeclaredBuyerSelfServiceActionError`, and one
+   whose `buyerSelfService` is anything but the grant the composition minted for its hook key — a
+   bare `true` included — `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND`. Only a bound claim sets the
+   buyer-self-service lineage; its children inherit it without a grant of their own.
+
+   1d. **Buyer-self-service call grants** (D-296.15, FR-067). Not a bus step: the bus never accepts a
+   `BuyerSelfServiceCallGrant` as `buyerSelfService`, and refuses one as in step 1c. An owner port
+   that offers a `buyerSelfService` option calls the check `ctx.buyerSelfServiceCallCheck(action)`
+   returned, before it builds the Command; anything but a call grant the composition minted for the
+   action — a bare `true` included — is refused `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`, and the
+   Command is never run. A claim that passes becomes the owner's own grant on the Command, which step
+   1c then binds.
 2. For each `admit` entry in composed order whose filter matches `command.action` and whose module
    is present (`isPresent`, asked now), run the handler under `runWithCommandMiddlewareOrigin`,
    raced against its budget, with an `AbortSignal`:

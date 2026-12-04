@@ -196,6 +196,12 @@ export const KnownIconNameSchema = z.enum([
   // no glyph for terms one accepts — `ClipboardCheck` is `orders`' — so the name
   // joins it here instead of the action borrowing another module's glyph.
   'FileCheck',
+  // `specs/193-admin-form-extensions/` (FR-072, issue #2113) — `_lifecycle`'s
+  // *Form extensions* sidebar entry and palette action. It drew `ClipboardList`,
+  // the glyph `custom_fields`' *Form layout* draws, so two screens about one
+  // form read as one; the puzzle piece names what this one lists — what modules
+  // plug into each form — and no other entry draws it.
+  'Puzzle',
 ]);
 export type KnownIconName = z.infer<typeof KnownIconNameSchema>;
 

@@ -60,6 +60,8 @@ import {
   CommandHookRegistry,
   RecordMergeRegistry,
   CommandMiddlewareRegistry,
+  ErasureGrantRegistry,
+  BuyerSelfServiceGrantRegistry,
   createEntityExtensionReads,
   EntityExtensionLoaderRegistry,
   containerPermissionChecker,
@@ -88,6 +90,7 @@ import {
   healthRoutePlugin,
   hookableActionsFrom,
   buyerSelfServiceActionsFrom,
+  buyerSelfServiceCallsFrom,
   moduleDependencyClosureFrom,
   platformLogger,
   registerOrm,
@@ -460,6 +463,13 @@ export async function composeTestServer(
       isPresent: (moduleId) => effectiveState.isPresent(moduleId),
       log: platformLogger(),
     });
+    // `specs/189-command-middleware/` D-296.12 — as `composeApp` builds it: one
+    // registry, shared by the bus and every module context, sealed by
+    // `composeModules` from the declared erasures.
+    const erasureGrantRegistry = new ErasureGrantRegistry();
+    // `specs/189-command-middleware/` D-296.14 — as `composeApp` builds it:
+    // sealed by `composeModules` from the manifests' `buyerSelfServiceActions`.
+    const buyerSelfServiceGrantRegistry = new BuyerSelfServiceGrantRegistry();
     // `specs/187-side-table-extensions/` B1 — as `composeApp` builds it: judged
     // against the composed manifests' `extends`, sealed by `composeModules`.
     const entityExtensionLoaderRegistry = new EntityExtensionLoaderRegistry({
@@ -500,6 +510,8 @@ export async function composeTestServer(
       hooks: commandHookRegistry,
       outboxWake: commandOutboxWake,
       middleware: commandMiddlewareRegistry,
+      erasureGrants: erasureGrantRegistry,
+      buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
     });
 
     // `specs/192-organization-merge/` — as `composeApp` builds it. A harness
@@ -638,6 +650,8 @@ export async function composeTestServer(
         moduleDependencies: moduleDependencyClosureFrom(manifests),
         // 193 D-300.10, #2027 — the actions whose Commands may declare buyerSelfService.
         buyerSelfServiceActions: buyerSelfServiceActionsFrom(manifests),
+        // 189 D-296.15 — as `composeApp` passes them: the caller grants are sealed from these.
+        buyerSelfServiceCalls: buyerSelfServiceCallsFrom(manifests),
         commandHookOrder: options.commandHookOrder,
       },
       // `specs/192-organization-merge/` — sealed at the end of the call, against the same manifest set.
@@ -650,6 +664,10 @@ export async function composeTestServer(
         moduleDependencies: moduleDependencyClosureFrom(manifests),
         commandMiddlewareOrder: options.commandMiddlewareOrder,
       },
+      // 189 D-296.14 — sealed before the first module registers.
+      buyerSelfServiceGrantRegistry,
+      // 189 D-296.12 — sealed after the form registry, before the middleware registry.
+      erasureGrantRegistry,
       // 187 B1 — sealed after the middleware registry.
       entityExtensionLoaderRegistry,
       // 193 WP-B — sealed after the loader registry, against the same manifest set.

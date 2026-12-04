@@ -670,8 +670,11 @@ statusu: utworzenie i edycję produktu, zapis w edytorze, import, edycję zbiorc
 produktu oraz status kanału sprzedaży albo kanału i języka (`PATCH …/products/:id/scopes` oraz
 zbiorczą edycję statusu w kanale, która zapisuje przez niego). Zapis, który łamie regułę, jest
 odrzucany z `422 FIELD_RULE_VIOLATION` i nic z niego nie zostaje zapisane; zapis bez uprawnienia
-jest odrzucany z `403 FIELD_WRITE_FORBIDDEN`. Status ustawiony przed wprowadzeniem reguły pozostaje,
-dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują tylko nadpisania
+jest odrzucany z `403 FIELD_WRITE_FORBIDDEN`. Zbiorcza edycja statusu w kanale nie jest jednym
+zapisem: odmowa dotyczy w niej pojedynczego produktu i tylko zapisu jego statusu. Ten produkt jest
+zgłaszany jako nieudany, pozostałe produkty nadal się zmieniają, a to, co to samo żądanie zmieniło
+w nim wcześniej — jego własne pola i kanały sprzedaży — jest już zapisane i zostaje. Status
+ustawiony przed wprowadzeniem reguły pozostaje, dopóki ktoś go nie zmieni. **Widoczność** i **Okres publikacji** przyjmują tylko nadpisania
 prezentacji, podobnie jak **Rodzaj**, **Zestaw atrybutów**, **Kategorie**, **Galeria** i
 **Załączniki**.
 

@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from 'vitest';
-import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
+import type { AggregateCommandOptions, BuyerSelfServiceCallGrant, CustomFieldMerge } from './aggregate-ports.js';
 import type {
   CustomerAccountCommandPort,
   CustomerAccountCreateInput,
@@ -38,14 +38,20 @@ describe('CustomerAccountCommandPort (186 US3)', () => {
   });
 
   it('takes the named inputs, without an actor', () => {
+    // `specs/189-command-middleware/` D-296.15 (issue #2207) — a buyer's own
+    // create is claimed with the caller's grant, in the options of both
+    // methods alike.
     expectTypeOf<CustomerAccountCommandPort['create']>().toEqualTypeOf<
-      (input: CustomerAccountCreateInput, options?: AggregateCommandOptions) => Promise<CustomerAccountRecord>
+      (
+        input: CustomerAccountCreateInput,
+        options?: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant },
+      ) => Promise<CustomerAccountRecord>
     >();
-    // `specs/193-admin-form-extensions/` D-300.10 as amended — the storefront caller's buyer flag.
+    // `specs/193-admin-form-extensions/` D-300.10 as amended — the storefront caller's claim.
     expectTypeOf<CustomerAccountCommandPort['createStandalone']>().toEqualTypeOf<
       (
         input: CustomerAccountStandaloneCreateInput,
-        options?: AggregateCommandOptions & { readonly buyerSelfService?: true },
+        options?: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant },
       ) => Promise<CustomerAccountRecord>
     >();
     expectTypeOf<CustomerAccountCommandPort['updateProfile']>().toEqualTypeOf<
@@ -64,6 +70,36 @@ describe('CustomerAccountCommandPort (186 US3)', () => {
     expectTypeOf<CustomerAccountCommandPort['removeMember']>().toEqualTypeOf<
       (id: string, options?: AggregateCommandOptions) => Promise<void>
     >();
+  });
+
+  it('no longer takes a bare true as the buyer-self-service claim (189 D-296.15)', () => {
+    const port = {} as CustomerAccountCommandPort;
+    const standalone = { email: 'a@b.test', password: 'x', firstName: 'A', lastName: 'B' } as CustomerAccountStandaloneCreateInput;
+    const member = {
+      organizationId: 'o',
+      email: 'a@b.test',
+      password: 'x',
+      firstName: 'A',
+      lastName: 'B',
+      organizationRoleId: 'r',
+    } satisfies CustomerAccountCreateInput;
+    // Type-level only: neither call runs.
+    const calls = () => {
+      // @ts-expect-error — the boolean was removed by the sanctioned break D-296.15.
+      void port.createStandalone(standalone, { buyerSelfService: true });
+      // @ts-expect-error — so it was from the create options …
+      void port.create(member, { buyerSelfService: true });
+      // @ts-expect-error — … and from the create input, which no longer carries a claim.
+      void port.create({ ...member, buyerSelfService: true } satisfies CustomerAccountCreateInput);
+    };
+    expectTypeOf(calls).toBeFunction();
+    expectTypeOf<'buyerSelfService'>().not.toMatchTypeOf<keyof CustomerAccountCreateInput>();
+  });
+
+  it('types the caller grant nominally: no hand-written shape is one', () => {
+    expectTypeOf<{ readonly action: string; readonly moduleId: string }>().not.toMatchTypeOf<BuyerSelfServiceCallGrant>();
+    expectTypeOf<BuyerSelfServiceCallGrant['action']>().toEqualTypeOf<string>();
+    expectTypeOf<BuyerSelfServiceCallGrant['moduleId']>().toEqualTypeOf<string>();
   });
 
   it('takes the shared custom-field merge', () => {

@@ -185,6 +185,12 @@ The page refetches the read whenever the presence provider refreshes, so the ser
 - A slot contribution whose module the presence projection does not list is not shown, on §3's
   last rule. A slot contribution naming a field set or form the read does not return is not shown
   either. The admin bundle cannot add a form the server does not compose.
+- **Presence unreadable** (issue #2113). When the presence projection was never read (the request
+  failed and no earlier projection exists), the rule above cannot be applied: the slot-fields tables
+  are kept unfiltered, so a contribution from a module this deployment does not compose may be
+  listed, and a warning says presence could not be read and the *switched off* marks may be missing
+  or out of date. When a later refresh fails, the last projection read keeps filtering and marking,
+  under the same warning.
 - **No operator layer.** The screen does not show operator rows or their count. A sentence under the
   page header says that business-operator changes are on *Custom fields → Form layout*. It links to
   `/custom-fields/forms` only when the viewer holds `custom_fields:read`. `custom_fields` is

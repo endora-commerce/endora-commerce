@@ -9,6 +9,7 @@ import {
   patchCustomerPreferredLanguageBodySchema,
   type AggregateCommandOptions,
   type AuthSessionPort,
+  type BuyerSelfServiceCallGrant,
   type CustomerAccountAnonymizedEventV1,
   type CustomerAccountCommandPort,
   type CustomerAccountCreateInput,
@@ -17,7 +18,7 @@ import {
   type CustomerAccountStandaloneCreateInput,
   type CustomFieldMerge,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -100,6 +101,37 @@ export interface CustomerAccountCommandServiceDeps {
    * Absent, nothing is announced.
    */
   readonly announceAnonymized?: (payload: CustomerAccountAnonymizedEventV1) => Promise<void>;
+  /**
+   * The erasure grant of `customer_account.anonymized`
+   * (`specs/189-command-middleware/` D-296.12), which this module's
+   * `registerModule` received from `ctx.erasureGrant`. The scrub carries it;
+   * absent, the composed bus refuses the scrub `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly anonymization?: ErasureGrant;
+  /**
+   * The buyer-self-service grants of `customer_account.create` and
+   * `customer_account.register_standalone` (`specs/189-command-middleware/`
+   * D-296.14), which this module's `registerModule` received from
+   * `ctx.buyerSelfServiceGrant`. The Command carries one once the caller's
+   * claim has passed its check below; asked for without it, the write refuses
+   * rather than run without the claim.
+   */
+  readonly buyerSelfServiceGrants?: {
+    readonly create: BuyerSelfServiceGrant;
+    readonly registerStandalone: BuyerSelfServiceGrant;
+  };
+  /**
+   * The checks of the callers' grants for the same two actions
+   * (`specs/189-command-middleware/` D-296.15), from
+   * `ctx.buyerSelfServiceCallCheck`. A caller's `options.buyerSelfService` must
+   * pass the action's check before anything is hashed or built; without a
+   * check the claim cannot be proven and is refused
+   * `COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND`.
+   */
+  readonly buyerSelfServiceCallChecks?: {
+    readonly create: (claim: unknown) => void;
+    readonly registerStandalone: (claim: unknown) => void;
+  };
   /** The hasher; the platform's argon2 unless a test supplies one. */
   readonly hash?: (password: string) => Promise<string>;
 }
@@ -138,8 +170,24 @@ function recordWith(enrolled: ReadonlySet<string>): (account: CustomerAccount) =
 export class CustomerAccountCommandService implements CustomerAccountCommandPort {
   constructor(private readonly deps: CustomerAccountCommandServiceDeps) {}
 
-  async create(input: CustomerAccountCreateInput, options: AggregateCommandOptions = {}): Promise<CustomerAccountRecord> {
+  async create(
+    input: CustomerAccountCreateInput,
+    options: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant } = {},
+  ): Promise<CustomerAccountRecord> {
+    // 189 D-296.15 — the claim left the input for `options.buyerSelfService`.
+    // An input that still carries it (a spread the type no longer catches) is
+    // refused before anything is hashed, built or written, whatever its value.
+    if ('buyerSelfService' in input) {
+      throw new HttpError(
+        500,
+        ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND,
+        "A call carried 'buyerSelfService' in the customer_account.create input; the claim is the caller grant in options.buyerSelfService.",
+      );
+    }
     const caller = callerOf(options);
+    // 189 D-296.15 — the caller's claim is checked before anything is hashed
+    // or built; it becomes this module's own grant on the Command.
+    const claim = this.#claim('create', options.buyerSelfService);
     const { organizationId, organizationRoleId, ...rest } = input;
     // A brand-new account holds no second factor: the record says so without asking `mfa`.
     const prepared = await prepareCustomerAccountCreate(rest, {
@@ -148,23 +196,27 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       // Organization on its own transaction.
       personalMembership: () => this.deps.personalOrganizations,
       ...(this.deps.hash ? { hash: this.deps.hash } : {}),
+      ...(claim ? { buyerSelfService: claim } : {}),
     });
     return this.deps.commandBus.run(withCallerOptions(prepared.command({ organizationId, organizationRoleId }), caller));
   }
 
   async createStandalone(
     input: CustomerAccountStandaloneCreateInput,
-    options: AggregateCommandOptions & { readonly buyerSelfService?: true } = {},
+    options: AggregateCommandOptions & { readonly buyerSelfService?: BuyerSelfServiceCallGrant } = {},
   ): Promise<CustomerAccountRecord> {
     const caller = callerOf(options);
+    // D-300.10 as amended — set by the storefront caller only, and checked here
+    // before anything is hashed or built (189 D-296.15).
+    const claim = this.#claim('registerStandalone', options.buyerSelfService);
     const { password, ...rest } = input;
     const passwordHash = await (this.deps.hash ?? hashPassword)(password);
     const account = await this.#run(
       makeRegisterStandaloneCommand(
         { personalOrganizations: this.deps.personalOrganizations },
         { ...rest, passwordHash },
-        // D-300.10 as amended — set by the storefront caller only.
-        options.buyerSelfService === true ? { buyerSelfService: true } : {},
+        // The claim is this module's grant (189 D-296.14).
+        claim ? { buyerSelfService: claim } : {},
       ),
       caller,
     );
@@ -326,7 +378,9 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
 
   async anonymize(id: string, options: AggregateCommandOptions = {}): Promise<CustomerAccountRecord> {
     const caller = callerOf(options);
-    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({ customerAccountId: id }), caller);
+    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({ customerAccountId: id, erasure: this.deps.anonymization }),
+      caller,
+    );
     // Committed by now. Ids only — never the e-mail or a name the scrub removed.
     if (transitioned) {
       await this.deps.announceAnonymized?.({
@@ -337,6 +391,36 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       });
     }
     return this.#record(account);
+  }
+
+  /**
+   * The owner's grant a buyer's own write carries, for a caller's claim that
+   * passed its check (`specs/189-command-middleware/` D-296.15); `undefined`
+   * without a claim. A claim that is not the caller grant minted for the
+   * action — a bare `true` included — is refused
+   * `500 COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND` here, before anything is
+   * hashed, built or written.
+   */
+  #claim(method: 'create' | 'registerStandalone', claim: unknown): BuyerSelfServiceGrant | undefined {
+    if (claim === undefined) return undefined;
+    const action = method === 'create' ? 'customer_account.create' : 'customer_account.register_standalone';
+    const check = this.deps.buyerSelfServiceCallChecks?.[method];
+    if (check === undefined) {
+      throw new HttpError(
+        500,
+        ERROR_CODES.COMMAND_BUYER_SELF_SERVICE_CALL_UNBOUND,
+        `A call claiming '${action}' as a buyer's own write reached a port that holds no check for it, so the claim cannot be proven.`,
+      );
+    }
+    check(claim);
+    const grant = this.deps.buyerSelfServiceGrants?.[method];
+    if (grant === undefined) {
+      throw new Error(
+        `customer_accounts: a buyer's own ${action} was asked for, and this port holds no grant for it. ` +
+          'Pass the grants registerModule received from ctx.buyerSelfServiceGrant.',
+      );
+    }
+    return grant;
   }
 
   #run<T>(command: Command<T>, caller: CallerOptions): Promise<T> {

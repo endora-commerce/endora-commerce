@@ -12,9 +12,12 @@ const script = resolve(
   '../../../src/lifecycle/scripts/status.ts',
 );
 
-async function run(args: string[]): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+async function run(
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   try {
-    const { stdout, stderr } = await exec('pnpm', ['exec', 'tsx', script, ...args]);
+    const { stdout, stderr } = await exec('pnpm', ['exec', 'tsx', script, ...args], { env });
     return { exitCode: 0, stdout, stderr };
   } catch (e) {
     const err = e as { code?: number; stdout?: string; stderr?: string };
@@ -43,6 +46,49 @@ describe('module:status CLI — argv contract', () => {
     const { exitCode } = await run(['--filter=bogus']);
     expect(exitCode).toBe(0);
   });
+});
+
+/**
+ * Issue #2198: with `DEPLOYMENT=example` the script discovers the overlay
+ * schema, so it loads every overlay entity under plain `tsx`. It used to die in
+ * `initOrm` — the overlay tree was outside `backend/tsconfig.json`, so `tsx`
+ * lowered its legacy MikroORM decorators with the standard semantics. The
+ * deployment is the spawned process's alone (OR-13); this run's database is the
+ * bare-core template's clone, so the overlay migration reads as pending.
+ */
+describe('module:status CLI — an overlay module under DEPLOYMENT=example (#2198)', () => {
+  it('lists overlay_notes_fixture with its migration, origin overlay', async () => {
+    const { exitCode, stdout, stderr } = await run(['overlay_notes_fixture'], {
+      ...process.env,
+      DEPLOYMENT: 'example',
+    });
+
+    expect(stderr).not.toMatch(/TypeError|__decorateElement/);
+    expect(exitCode).toBe(0);
+    expect(stdout).toMatch(/^overlay_notes_fixture\s+/m);
+    expect(stdout).toMatch(
+      /^Migration20261125T120000OverlayNotesFixtureCreateNotes\s+overlay\s+(pending|applied)$/m,
+    );
+  }, 120_000);
+
+  /**
+   * Issue #1940, through the real entry point (#2209): the script builds its
+   * catalogue the way an instance's does, so an overlay module that ships no
+   * migration — `example_overlay` — reads "(no migrations)", never "not known
+   * to this platform's migration order".
+   */
+  it('lists example_overlay, which ships no migration, as "(no migrations)"', async () => {
+    const { exitCode, stdout, stderr } = await run(['example_overlay'], {
+      ...process.env,
+      DEPLOYMENT: 'example',
+    });
+
+    expect(stderr).not.toMatch(/TypeError|__decorateElement/);
+    expect(exitCode).toBe(0);
+    expect(stdout).toMatch(/^example_overlay\s+/m);
+    expect(stdout).toContain('MIGRATIONS  (no migrations)');
+    expect(stdout).not.toContain('not known');
+  }, 120_000);
 });
 
 /**

@@ -539,6 +539,8 @@ export function createCustomerAccountMemberCommandPort(
   deps: Pick<CustomerAccountCreateDeps, 'personalMembership'>,
 ): CustomerAccountMemberCommandPort {
   return {
+    // `specs/189-command-middleware/` D-296.15 — no claim: the Command is a
+    // child, which inherits a bound root's claim and needs none of its own.
     prepareCreate: (input) =>
       prepareCustomerAccountCreate(input, { toRecord: newAccountRecord, personalMembership: deps.personalMembership }),
     markEmailVerifiedCommand: (customerAccountId, { verifiedAt }) =>
