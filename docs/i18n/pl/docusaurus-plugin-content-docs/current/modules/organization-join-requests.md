@@ -133,9 +133,11 @@ wtedy, dopóki reguła nie przepuści usunięcia.
 
 Codzienny przebieg nadrabia to, co usunięcie pominęło: przebieg odrzucony przez taką blokadę,
 przebieg zakończony błędem albo konto zanonimizowane, gdy moduł `organizations` był wyłączony. Usuwa
-teksty każdej prośby, której konto jest zanonimizowane, a dopóki blokada je odrzuca, kończy się
-błędem i jest ponawiany następnego dnia. Działa razem z przeglądem wygasania próśb o dołączenie, w
-procesach obsługujących kolejki.
+teksty każdej prośby, której konto jest zanonimizowane. Konto, którego usunięcie blokada nadal
+odrzuca albo które kończy się błędem, jest pomijane i ponawiane następnego dnia, a przebieg obsługuje
+pozostałe; na końcu zapisuje jedno ostrzeżenie z liczbą pominiętych kont i identyfikatorami
+pierwszych pięciu. Działa razem z przeglądem wygasania próśb o dołączenie, w procesach obsługujących
+kolejki.
 
 ## Dla programistów {#for-developers}
 

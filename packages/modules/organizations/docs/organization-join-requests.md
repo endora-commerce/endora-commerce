@@ -131,8 +131,10 @@ erasure through.
 
 A daily pass catches up on what the erasure missed: a run such a hold refused, one that failed, or
 an account anonymised while `organizations` was switched off. It erases the texts of every request
-whose account is anonymised, and fails, to retry the next day, while a hold still refuses it. It runs
-with the join-request expiry sweep, in the processes that consume queues.
+whose account is anonymised. An account a hold still refuses, or whose erasure fails, is skipped
+and retried the next day, and the pass goes on with the others; it ends with one warning that gives
+how many accounts were left and names the first five. It runs with the join-request expiry sweep, in
+the processes that consume queues.
 
 ## For developers {#for-developers}
 

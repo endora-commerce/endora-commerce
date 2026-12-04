@@ -12,7 +12,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeApproveJoinRequestCommand } from '../commands/join-request-approve.command.js';
 import { makeCreateJoinRequestCommand, type CreateJoinRequestDeps } from '../commands/join-request-create.command.js';
@@ -38,6 +38,8 @@ export const JOIN_REQUEST_SUBSCRIBER_SCOPE_REASON = 'organizations: follow a joi
 export const JOIN_REQUEST_ERASURE_RECONCILE_SCOPE_REASON = 'organizations: erase the join-request texts of anonymised accounts';
 /** One page of the erasure reconciliation's keyset walk (#2242). */
 export const JOIN_REQUEST_RECONCILE_PAGE_SIZE = 200;
+/** How many failed account ids the reconciliation's end-of-pass warning names. */
+export const JOIN_REQUEST_RECONCILE_REPORTED_FAILURES = 5;
 export const JOIN_REQUEST_EXPIRY_BATCH_SIZE = 200;
 
 export interface JoinRequestServiceDeps extends CreateJoinRequestDeps {
@@ -56,6 +58,8 @@ export interface JoinRequestServiceDeps extends CreateJoinRequestDeps {
   readonly batchSize?: number;
   /** How many account ids one page of the erasure reconciliation reads (#2242). */
   readonly reconcilePageSize?: number;
+  /** Where the reconciliation reports the accounts a pass left unerased (#2242). */
+  readonly log: Pick<PlatformLogger, 'warn'>;
 }
 
 export interface JoinRequestExpiryResult {
@@ -150,21 +154,43 @@ export class JoinRequestService implements OrganizationJoinRequestPort {
    * event went out left the texts behind. This walks, in keyset pages, every
    * account that still holds a text, asks the account port which of them are
    * anonymised, and erases those, with the same grant. A refused or failed
-   * erasure fails the pass, so the next tick retries it. Answers how many
+   * erasure is caught per account and the walk goes on, so one account whose
+   * erasure always fails cannot hold back every account after it; the pass
+   * ends with one warning naming how many failed and the first few, and the
+   * next pass retries them. The module's absence is rethrown. Answers how many
    * requests it erased.
    */
   async reconcileErasuresInScope(): Promise<number> {
     const pageSize = this.deps.reconcilePageSize ?? JOIN_REQUEST_RECONCILE_PAGE_SIZE;
     let erased = 0;
     let after: string | null = null;
+    const failedAccountIds: string[] = [];
+    let failedCount = 0;
+    let firstError: string | null = null;
     for (;;) {
       const page = await this.#textHolders(after, pageSize);
       if (page.length === 0) break;
       after = page[page.length - 1]!;
       const known = await this.deps.accounts().findByIds(page);
       const anonymised = new Set(known.filter((account) => account.anonymizedAt != null).map((account) => account.id));
-      for (const id of page) if (anonymised.has(id)) erased += await this.#eraseTextsOf(id);
+      for (const id of page) {
+        if (!anonymised.has(id)) continue;
+        try {
+          erased += await this.#eraseTextsOf(id);
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          failedCount += 1;
+          if (failedAccountIds.length < JOIN_REQUEST_RECONCILE_REPORTED_FAILURES) failedAccountIds.push(id);
+          firstError ??= error instanceof Error ? error.message : String(error);
+        }
+      }
       if (page.length < pageSize) break;
+    }
+    if (failedCount > 0) {
+      this.deps.log.warn(
+        { failedCount, failedAccountIds, error: firstError },
+        'organizations: the join-request erasure reconciliation left accounts unerased; the next pass retries them',
+      );
     }
     return erased;
   }

@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Command } from '@endora-commerce/platform/commands';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { ORGANIZATION_JOIN_REQUEST_ERASE_TEXTS_ACTION } from '../commands/join-request-transitions.command.js';
 import { JoinRequestService, type JoinRequestServiceDeps } from './join-request-service.js';
@@ -26,8 +27,10 @@ interface Fixture {
   readonly holders: Record<string, readonly string[]>;
   readonly anonymised: ReadonlySet<string>;
   readonly pageSize?: number;
-  /** A Command run for this request id throws. */
+  /** A Command run for this request id throws; `'*'` for every request. */
   readonly failOn?: string;
+  /** What it throws; `Error('refused')` by default. */
+  readonly failWith?: Error;
 }
 
 function fixture(input: Fixture) {
@@ -35,6 +38,7 @@ function fixture(input: Fixture) {
   const pages: Array<{ after: string | null; limit: number }> = [];
   const lookups: string[][] = [];
   const holders = Object.keys(input.holders).sort();
+  const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const em = {
     execute: async (_sql: string, params: unknown[]) => {
       const after = (params[0] ?? null) as string | null;
@@ -57,13 +61,14 @@ function fixture(input: Fixture) {
     }),
     commandBus: () => ({
       run: async <T>(command: Command<T>): Promise<T> => {
-        if (command.objectId === input.failOn) throw new Error('refused');
+        if (input.failOn === '*' || command.objectId === input.failOn) throw input.failWith ?? new Error('refused');
         ran.push(command as Command<unknown>);
         return { erased: true } as T;
       },
     }),
+    log,
   } as unknown as JoinRequestServiceDeps);
-  return { service, ran, pages, lookups };
+  return { service, ran, pages, lookups, log };
 }
 
 describe('JoinRequestService.reconcileErasuresInScope (#2242)', () => {
@@ -105,13 +110,50 @@ describe('JoinRequestService.reconcileErasuresInScope (#2242)', () => {
     expect(lookups).toEqual([]);
   });
 
-  it('fails the pass on a refused erasure, so the next tick retries it rather than reporting it done', async () => {
-    const { service } = fixture({
-      holders: { [ACCOUNT(1)]: [REQUEST(1)] },
-      anonymised: new Set([ACCOUNT(1)]),
-      failOn: REQUEST(1),
+  it('walks past an account whose erasure fails, and names it in one warn at the end of the pass', async () => {
+    const { service, ran, log } = fixture({
+      holders: { [ACCOUNT(1)]: [REQUEST(1)], [ACCOUNT(2)]: [REQUEST(2)], [ACCOUNT(3)]: [REQUEST(3)] },
+      anonymised: new Set([ACCOUNT(1), ACCOUNT(2), ACCOUNT(3)]),
+      failOn: REQUEST(2),
     });
-    await expect(service.reconcileErasuresInScope()).rejects.toThrow('refused');
+
+    await expect(service.reconcileErasuresInScope()).resolves.toBe(2);
+
+    expect(ran.map((command) => command.objectId)).toEqual([REQUEST(1), REQUEST(3)]);
+    expect(log.warn).toHaveBeenCalledOnce();
+    expect(log.warn).toHaveBeenCalledWith(
+      { failedCount: 1, failedAccountIds: [ACCOUNT(2)], error: 'refused' },
+      'organizations: the join-request erasure reconciliation left accounts unerased; the next pass retries them',
+    );
+  });
+
+  it('names at most five failed accounts, and counts them all', async () => {
+    const holders = Object.fromEntries(Array.from({ length: 7 }, (_, n) => [ACCOUNT(n + 1), [REQUEST(n + 1)]]));
+    const { service, log } = fixture({ holders, anonymised: new Set(Object.keys(holders)), failOn: '*' });
+
+    await expect(service.reconcileErasuresInScope()).resolves.toBe(0);
+
+    expect(log.warn).toHaveBeenCalledWith(
+      { failedCount: 7, failedAccountIds: [1, 2, 3, 4, 5].map(ACCOUNT), error: 'refused' },
+      'organizations: the join-request erasure reconciliation left accounts unerased; the next pass retries them',
+    );
+  });
+
+  it('does not warn on a clean pass', async () => {
+    const { service, log } = fixture({ holders: { [ACCOUNT(1)]: [REQUEST(1)] }, anonymised: new Set([ACCOUNT(1)]) });
+    await service.reconcileErasuresInScope();
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("rethrows the module's absence instead of walking on", async () => {
+    const { service, ran } = fixture({
+      holders: { [ACCOUNT(1)]: [REQUEST(1)], [ACCOUNT(2)]: [REQUEST(2)] },
+      anonymised: new Set([ACCOUNT(1), ACCOUNT(2)]),
+      failOn: REQUEST(1),
+      failWith: new ModuleDisabledError('organizations'),
+    });
+    await expect(service.reconcileErasuresInScope()).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(ran).toEqual([]);
   });
 
   it('the subscriber erases through the same per-account step', async () => {
