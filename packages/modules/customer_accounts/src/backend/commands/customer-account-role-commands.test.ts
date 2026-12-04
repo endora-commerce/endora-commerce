@@ -406,7 +406,10 @@ describe('the member Commands’ lock order (#2211)', () => {
     ['given another role', (row: { organizationRoleId: string }, memberRoleId: string) => (row.organizationRoleId = memberRoleId)],
   ] as const)('refuses 409 VERSION_CONFLICT when the account was %s while the Command waited for its lock', async (_name, change) => {
     for (const command of ['change_role', 'remove_member'] as const) {
-      const { accounts, deps, admin, member } = fixture();
+      const { roles, accounts, deps, admin, member } = fixture();
+      // Issue #2234 — a change to the Command's own target is its no-op, not a
+      // conflict: change_role here targets a role the concurrent write does not give.
+      const custom = roles.add(ORG, 'custom', 'Buyer');
       accounts.seed(ORG, admin.id);
       const subject = accounts.seed(ORG, admin.id);
       accounts.beforeLock = () => {
@@ -416,7 +419,7 @@ describe('the member Commands’ lock order (#2211)', () => {
       };
       const err = await refusal(
         command === 'change_role'
-          ? run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: member.id }))
+          ? run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: custom.id }))
           : run(makeRemoveMemberCommand(deps, { organizationId: ORG, customerAccountId: subject.id })),
       );
       expect(err).toMatchObject({ statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
@@ -503,6 +506,35 @@ describe('the role writers’ Phase 1 (#2234)', () => {
       expect(accounts.rows.get(subject.id)!.organizationRoleId).toBe(member.id);
     },
   );
+
+  it.each(['change_role', 'promote_organization_admin'] as const)(
+    '%s answers as its no-op when a concurrent identical write committed while it waited (Phase 3)',
+    async (command) => {
+      const { accounts, deps, admin, member } = fixture();
+      const subject = accounts.seed(ORG, member.id);
+      accounts.beforeLock = () => accounts.rows.set(subject.id, { ...accounts.rows.get(subject.id)!, organizationRoleId: admin.id });
+      const made =
+        command === 'change_role'
+          ? makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: admin.id })
+          : makePromoteOrganizationAdminCommand(deps, { organizationId: ORG, customerAccountId: subject.id });
+      const outcome = await run(made);
+      expect(outcome.skipAudit).toBe(true);
+      expect(outcome.result).toMatchObject({ fromRoleId: admin.id, toRoleId: admin.id });
+      expect(made.event?.(outcome.result)).toBeUndefined();
+      expect(accounts.locks).toHaveLength(1);
+    },
+  );
+
+  it('change_role still refuses 409 VERSION_CONFLICT when the concurrent write gave another role than its own', async () => {
+    const { roles, accounts, deps, admin, member } = fixture();
+    const custom = roles.add(ORG, 'custom', 'Buyer');
+    const subject = accounts.seed(ORG, member.id);
+    accounts.beforeLock = () => accounts.rows.set(subject.id, { ...accounts.rows.get(subject.id)!, organizationRoleId: custom.id });
+    const err = await refusal(
+      run(makeChangeCustomerAccountRoleCommand(deps, { organizationId: ORG, customerAccountId: subject.id, roleId: admin.id })),
+    );
+    expect(err).toMatchObject({ statusCode: 409, code: ERROR_CODES.VERSION_CONFLICT });
+  });
 
   it('promote_organization_admin refuses 409 VERSION_CONFLICT when the account was moved while it waited', async () => {
     const { accounts, deps, member } = fixture();

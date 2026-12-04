@@ -292,12 +292,24 @@ export function makeChangeOrganizationCommand(
         const administrator = checked ? await facts.predefinedRoleId(fromOrganizationId, 'administrator') : null;
         const administratorRoleId = stays && roleId === administrator ? null : administrator;
         const guarded = administratorRoleId !== null && account.organizationRoleId === administratorRoleId;
-        const others = await lockSubjectAndAdministrators(
+        const { others, satisfied } = await lockSubjectAndAdministrators(
           entityManagerAccountRoleStore(em),
           account,
           guarded ? { organizationId: fromOrganizationId, roleId: administratorRoleId } : null,
+          mode === 'move' ? { organizationId: toOrganizationId!, roleId: roleId! } : null,
         );
         if (account.deletedAt) throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
+        // Issue #2234 — a concurrent identical move committed first: as step 5.
+        if (satisfied) {
+          return {
+            result: {
+              ...base(toOrganizationIsPersonal, toOrganizationId!, roleId!),
+              customerAccount: await deps.toRecord(account),
+              changed: false,
+            },
+            skipAudit: true,
+          };
+        }
         if (guarded && others.length === 0) {
           throw new HttpError(409, ERROR_CODES.ORG_OWNER_DEPLETION, 'The organization would be left without an administrator.');
         }

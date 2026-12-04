@@ -62,7 +62,12 @@ export function makePromoteOrganizationAdminCommand(
       // its reload, which refuses `409 VERSION_CONFLICT` if it moved on
       // meanwhile. No guard: it only adds an administrator.
       await lockRoleOrganization(facts, input.organizationId, administratorRoleId);
-      await lockSubjectAndAdministrators(store, account, null);
+      const { satisfied } = await lockSubjectAndAdministrators(store, account, null, {
+        organizationId: input.organizationId,
+        roleId: administratorRoleId,
+      });
+      // A concurrent promotion committed first: idempotent, as when it is read so.
+      if (satisfied) return { result: { ...result, fromRoleId: administratorRoleId }, skipAudit: true };
       const before = memberState(account.id, await roleSnapshot(facts, input.organizationId, fromRoleId));
       account.organizationRoleId = administratorRoleId;
       await store.save(account);

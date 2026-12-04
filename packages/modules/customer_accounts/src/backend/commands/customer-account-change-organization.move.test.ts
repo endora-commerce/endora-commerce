@@ -342,6 +342,19 @@ describe('customer_account.organization.change — the lock order (#1966, #2211)
     expect(w.flushed()).toBe(0);
   });
 
+  it('answers as its no-op when a concurrent identical move committed while it waited (Phase 3, #2234)', async () => {
+    const w = world({
+      beforeLock: (account) => {
+        account.organizationId = COMPANY;
+        account.organizationRoleId = COMPANY_MEMBER;
+      },
+    });
+    const outcome = await run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: COMPANY })).run(w.ctx));
+    expect(outcome.skipAudit).toBe(true);
+    expect(outcome.result).toMatchObject({ changed: false, toOrganizationId: COMPANY, organizationRoleId: COMPANY_MEMBER });
+    expect(w.flushed()).toBe(0);
+  });
+
   it('a detach holds its source for share, locks the account, and only then provisions its destination', async () => {
     const w = world();
     const detach: MembershipDetachCommandInput = { customerAccountId: ACCOUNT, source: 'operator', mode: 'detach_to_personal' };

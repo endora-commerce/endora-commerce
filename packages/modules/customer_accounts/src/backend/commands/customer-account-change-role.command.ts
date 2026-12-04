@@ -75,8 +75,13 @@ export function makeChangeCustomerAccountRoleCommand(
       // administrators when it steps down, then a reload that refuses `409
       // VERSION_CONFLICT` if it moved on meanwhile.
       await lockRoleOrganization(facts, input.organizationId, target.id);
-      const { lastAdministrator } = await lockMember(facts, store, account, { guard: target.kind !== 'administrator' });
+      const { lastAdministrator, satisfied } = await lockMember(facts, store, account, {
+        guard: target.kind !== 'administrator',
+        targetRoleId: target.id,
+      });
       if (account.deletedAt && input.includeRemoved !== true) throw memberNotFound();
+      // Issue #2234 — a concurrent identical change committed first: nothing to do.
+      if (satisfied) return { result: { ...result, fromRoleId: target.id }, skipAudit: true };
       if (lastAdministrator) {
         throw new HttpError(409, ERROR_CODES.CANNOT_DEMOTE_LAST_ADMIN, 'Cannot demote the only organization admin.');
       }
