@@ -1,7 +1,11 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { enterSystemScope, rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
-import { JOIN_REQUEST_EXPIRY_SCOPE_REASON, type JoinRequestService } from '../services/join-request-service.js';
+import {
+  JOIN_REQUEST_ERASURE_RECONCILE_SCOPE_REASON,
+  JOIN_REQUEST_EXPIRY_SCOPE_REASON,
+  type JoinRequestService,
+} from '../services/join-request-service.js';
 
 /**
  * The join-request expiry sweep (`specs/191-membership-join-requests/` research
@@ -10,15 +14,24 @@ import { JOIN_REQUEST_EXPIRY_SCOPE_REASON, type JoinRequestService } from '../se
  * `request-expiry-sweep-worker.ts`. An `exists` probe with no scope, then one
  * batch of 200 under `enterSystemScope`, one `organization.join_request.expire`
  * Command per row; a lost race is skipped.
+ *
+ * Issue #2242 — the same queue carries a second Job Scheduler, once a day: the
+ * reconciliation of the join request's text erasure (R-19,
+ * `specs/189-command-middleware/` D-296.13), which the
+ * `customer_account.anonymized.v1` subscriber otherwise runs exactly once. The
+ * job's name routes it.
  */
 export const JOIN_REQUEST_EXPIRY_SWEEP_QUEUE = 'organizations.join_request_expiry.sweep';
 export const JOIN_REQUEST_EXPIRY_SWEEP_SCHEDULER_ID = 'organizations.join_request_expiry.sweep';
 export const JOIN_REQUEST_EXPIRY_SWEEP_EVERY_MS = 15 * 60 * 1000;
+export const JOIN_REQUEST_ERASURE_RECONCILE_SCHEDULER_ID = 'organizations.join_request_erasure.reconcile';
+export const JOIN_REQUEST_ERASURE_RECONCILE_JOB = 'erasure-reconcile';
+export const JOIN_REQUEST_ERASURE_RECONCILE_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export type JoinRequestExpirySweepJobData = Record<string, never>;
 
 export interface JoinRequestExpirySweepDeps {
-  readonly expiry: Pick<JoinRequestService, 'hasExpirable' | 'sweepInScope'>;
+  readonly expiry: Pick<JoinRequestService, 'hasExpirable' | 'sweepInScope' | 'reconcileErasuresInScope'>;
   readonly isPresent: () => boolean;
   readonly log: PlatformLogger;
 }
@@ -43,6 +56,28 @@ export async function runJoinRequestExpirySweepTick(deps: JoinRequestExpirySweep
   });
 }
 
+/** One reconciliation tick (#2242): nothing when the module is off; a failure waits for the next day. */
+export async function runJoinRequestErasureReconcileTick(deps: JoinRequestExpirySweepDeps): Promise<void> {
+  if (!deps.isPresent()) return;
+  await enterSystemScope(JOIN_REQUEST_ERASURE_RECONCILE_SCOPE_REASON, async () => {
+    try {
+      const erasedCount = await deps.expiry.reconcileErasuresInScope();
+      if (erasedCount > 0) deps.log.info({ erasedCount }, 'organizations: join-request erasure reconciliation finished');
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      deps.log.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        'organizations: the join-request erasure reconciliation failed; the next tick retries',
+      );
+    }
+  });
+}
+
+/** The consumer's body: the reconciliation job by its name, the expiry sweep otherwise. */
+export function runJoinRequestSweepJob(job: { readonly name: string }, deps: JoinRequestExpirySweepDeps): Promise<void> {
+  return job.name === JOIN_REQUEST_ERASURE_RECONCILE_JOB ? runJoinRequestErasureReconcileTick(deps) : runJoinRequestExpirySweepTick(deps);
+}
+
 /** Builds the queue, the consumer and the schedule where this process consumes queues; `false` elsewhere. */
 export async function startJoinRequestExpirySweep(
   input: JoinRequestExpirySweepDeps & {
@@ -62,11 +97,16 @@ export async function startJoinRequestExpirySweep(
     await queue.close();
   });
   input.attach(
-    new Worker<JoinRequestExpirySweepJobData>(JOIN_REQUEST_EXPIRY_SWEEP_QUEUE, () => runJoinRequestExpirySweepTick(input), {
+    new Worker<JoinRequestExpirySweepJobData>(JOIN_REQUEST_EXPIRY_SWEEP_QUEUE, (job) => runJoinRequestSweepJob(job, input), {
       connection: redis,
       concurrency: 1,
     }),
   );
   await queue.upsertJobScheduler(JOIN_REQUEST_EXPIRY_SWEEP_SCHEDULER_ID, { every: JOIN_REQUEST_EXPIRY_SWEEP_EVERY_MS }, { name: 'sweep', data: {} });
+  await queue.upsertJobScheduler(
+    JOIN_REQUEST_ERASURE_RECONCILE_SCHEDULER_ID,
+    { every: JOIN_REQUEST_ERASURE_RECONCILE_EVERY_MS },
+    { name: JOIN_REQUEST_ERASURE_RECONCILE_JOB, data: {} },
+  );
   return true;
 }
