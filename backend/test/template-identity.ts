@@ -27,10 +27,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { MIGRATION_FILE_RE } from '../scripts/new-migration.js';
 import { discoverModulePackages } from '../scripts/lib/module-packages.js';
 import { platformSourceRootAt } from '../scripts/lib/platform-root.js';
@@ -440,19 +440,78 @@ export interface TemplateIdentity extends TemplateInputs {
  * FR-020), which this repository first registers through an overlay declarer
  * (`specs/190-overlay-full-modules/` FR-065). Its name carries the hash of the
  * normalised declarations, so a changed declaration is a changed name; what turns
- * them into DDL is {@link GENERATED_STEP_SOURCES}, read into the digest whenever one
+ * them into DDL is {@link generatedStepSources}, read into the digest whenever one
  * is registered. There is nothing on disk to floor it against.
  */
 const SYNTHESISED_ORIGINS: ReadonlySet<MigrationOrigin> = new Set(['generated']);
 
 /**
- * The platform sources a generated step's `up()` and `down()` are, relative to the
- * platform's source root: the step itself and the DDL it emits. A change to either
- * under an unchanged declaration hash is a different template.
+ * Where a generated step's `up()` and `down()` start, relative to the platform's
+ * source root. These are entries, not the whole input: what is digested is
+ * {@link relativeImportClosure} over them, because the DDL a step writes is
+ * decided as much by what it imports — the physical column and index naming in
+ * `kernel/schema-extensions/define.ts` and `naming.ts` — as by the step itself.
+ * A hand-kept list of the files that matter is how those two went missing
+ * (issue #1945): a naming change under an unchanged declaration hash reused a
+ * template whose columns the code no longer produced.
  */
-const GENERATED_STEP_SOURCES: readonly string[] = ['db/schema-extension-migration.ts', 'db/schema-extension-sql.ts'];
+const GENERATED_STEP_ENTRIES: readonly string[] = ['db/schema-extension-migration.ts'];
 
-function generatedStepSources(): readonly { recorded: string; absolute: string }[] {
+/**
+ * Every file reachable from `entries` through relative imports, `root`-relative
+ * and sorted. `import type`, re-exports, side-effect and dynamic imports all
+ * count — a type-only edit costs a rebuild, which is cheaper than deciding per
+ * file what can and cannot change the emitted SQL. Bare specifiers are another
+ * package's and are not followed.
+ *
+ * Refuses rather than skips: a relative import that resolves to no source, or
+ * one that leaves `root`, would make the digest cover less than the step runs.
+ */
+export async function relativeImportClosure(
+  root: string,
+  entries: readonly string[],
+): Promise<string[]> {
+  const ts = (await import('typescript')).default;
+  const seen = new Set<string>();
+  const pending = entries.map((entry) => join(root, entry));
+  while (pending.length > 0) {
+    const file = pending.pop() as string;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const text = await readFile(file, 'utf8');
+    for (const { fileName } of ts.preProcessFile(text, true, true).importedFiles) {
+      if (!fileName.startsWith('./') && !fileName.startsWith('../')) continue;
+      const target = join(dirname(file), fileName);
+      const inside = relative(root, target);
+      if (inside.startsWith('..') || isAbsolute(inside)) {
+        throw new Error(
+          `[template-identity] ${relative(root, file)} imports "${fileName}", which leaves ` +
+            `${root}. The generated step's digest covers its own package only.`,
+        );
+      }
+      const resolved = sourceFileFor(target);
+      if (resolved === null) {
+        throw new Error(
+          `[template-identity] ${relative(root, file)} imports "${fileName}", which resolves to ` +
+            'no source file, so the digest cannot cover what the generated step runs.',
+        );
+      }
+      pending.push(resolved);
+    }
+  }
+  return [...seen].map((file) => relative(root, file)).sort();
+}
+
+/** The `.ts` source an ESM specifier names: `./x.js` → `./x.ts`, a directory → its `index.ts`. */
+function sourceFileFor(target: string): string | null {
+  const stem = target.replace(/\.(?:js|ts)$/, '');
+  for (const candidate of [`${stem}.ts`, `${stem}.tsx`, join(target, 'index.ts')]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+export async function generatedStepSources(): Promise<readonly { recorded: string; absolute: string }[]> {
   const platformRoot = platformSourceRootAt(join(BACKEND_ROOT, '..'));
   if (platformRoot === null) {
     throw new Error(
@@ -460,7 +519,7 @@ function generatedStepSources(): readonly { recorded: string; absolute: string }
         'member declares `endora.type: "platform"`, so the code that writes it has no root.',
     );
   }
-  return GENERATED_STEP_SOURCES.map((file) => {
+  return (await relativeImportClosure(platformRoot, GENERATED_STEP_ENTRIES)).map((file) => {
     const absolute = join(platformRoot, file);
     return { recorded: relative(BACKEND_ROOT, absolute), absolute };
   });
@@ -554,7 +613,7 @@ export async function templateIdentity(
 
   const sources = await Promise.all(walked.map((source) => sha256Of(source.recordedPath, source.absolute)));
   if (registered.some((entry) => SYNTHESISED_ORIGINS.has(entry.origin))) {
-    for (const source of generatedStepSources()) sources.push(await sha256Of(source.recorded, source.absolute));
+    for (const source of await generatedStepSources()) sources.push(await sha256Of(source.recorded, source.absolute));
   }
   for (const declared of TEMPLATE_SEED_SOURCES) {
     const absolute = join(root, declared);
