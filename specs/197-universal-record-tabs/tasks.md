@@ -114,13 +114,17 @@ Depends on WP-1. Module: `orders`.
 
 Depends on WP-1. Module: `organizations`.
 
-- [ ] T040 Host test (RT14), including a contributed immediate write leaving the page Save count at
-  0 (FR-012). Red.
-- [ ] T041 Contracts: member, props (`OrganizationDetailSalesZoneProps` shape: `organizationId`),
-  declaration.
-- [ ] T042 `OrganizationDetail.tsx`: hook call, splice after `sales`, `renderPanel`;
-  `organizationTabOf` accepts contributed ids.
-- [ ] T043 Test: the tab constants equal the declaration.
+- [x] T040 Host test (RT14), including a contributed immediate write leaving the page Save count at
+  0 (FR-012). Red. Done in #PR_PLACEHOLDER; the test is
+  `admin/test/modules/organizations/OrganizationDetail.record-tabs.test.tsx`.
+- [x] T041 Contracts: member, props (`OrganizationDetailSalesZoneProps` shape: `organizationId`),
+  declaration. Done in #PR_PLACEHOLDER.
+- [x] T042 `OrganizationDetail.tsx`: hook call, splice after `sales`, `renderPanel`;
+  `organizationTabOf` accepts contributed ids. Done in #PR_PLACEHOLDER; the tab constants and
+  `organizationTabOf` moved to `packages/modules/organizations/src/admin/lib/organization-detail-tabs.ts`
+  (re-exported from the page), and the run follows Tax when Sales is not offered.
+- [x] T043 Test: the tab constants equal the declaration. Done in #PR_PLACEHOLDER
+  (`organization-detail-tabs.host-declaration.test.ts`).
 
 ### WP-6 [P] — Customer detail adopts `customer.detail.tabs` (US1, US2, FR-020)
 
