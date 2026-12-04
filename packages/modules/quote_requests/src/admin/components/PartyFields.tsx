@@ -235,7 +235,12 @@ export function ContactSelect(props: {
         {options.length === 0 ? t('parties.contact.none') : t('parties.contact.placeholder')}
       </option>
       {branchContacts.length > 0 ? (
-        <optgroup label={t('parties.contact.group.branch', { name: props.candidates.branch.name })}>
+        // A head office or a standalone company is the buyer itself, not a branch (code review nit).
+        <optgroup
+          label={t(props.candidates.branch.isRoot ? 'parties.contact.group.buyer' : 'parties.contact.group.branch', {
+            name: props.candidates.branch.name,
+          })}
+        >
           {branchContacts.map(option)}
         </optgroup>
       ) : null}

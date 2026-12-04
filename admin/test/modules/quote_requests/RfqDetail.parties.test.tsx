@@ -268,6 +268,26 @@ describe('Change quote parties', () => {
     expect(within(contact).getByRole('option', { name: /Piotr Lis/ }).textContent).not.toContain(q('parties.contact.role.head_office'));
   });
 
+  // Code review nit: a head office or a standalone company is the buyer itself, not a branch.
+  it('a buyer that is a root: its accounts are grouped as the buyer accounts, not a branch', async () => {
+    getSpy.mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          ...CANDIDATES,
+          branch: { organizationId: BRANCH, name: 'Solo Company', taxId: null, isRoot: true },
+          root: null,
+          contacts: CANDIDATES.contacts.filter((c) => c.role === 'branch'),
+        },
+      }),
+    );
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    const contact = await within(dialog).findByLabelText(q('parties.contact'));
+    expect(within(contact).getByRole('group', { name: 'Buyer accounts: Solo Company' })).toBeTruthy();
+    expect(within(contact).queryByRole('group', { name: /Branch accounts/ })).toBeNull();
+  });
+
   // Owner manual test 2026-12-04, item 2: the buyer field opened empty, focused, its list open.
   it('on a draft shows the current buyer in the buyer field, closed, and does not focus into it', async () => {
     renderCard();
