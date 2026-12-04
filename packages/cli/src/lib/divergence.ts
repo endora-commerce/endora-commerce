@@ -217,6 +217,18 @@ export const SEAM_CLASSIFICATION: Readonly<Record<string, SeamClassification>> =
     verdict: 'not-a-seam',
     why: "an accessor for the kernel's grant of a buyer-self-service action the module's own manifest lists; another module's action is refused at composition",
   },
+  // `specs/189-command-middleware/` D-296.15 — two accessors, for the reason
+  // above: the kernel's caller grant of a call the module's own manifest lists
+  // in `buyerSelfServiceCalls`, and the owner's check of its own action. A call
+  // or a check the module may not hold is refused at composition.
+  buyerSelfServiceCallGrant: {
+    verdict: 'not-a-seam',
+    why: "an accessor for the kernel's caller grant of an owner action the module's own manifest lists in buyerSelfServiceCalls; an unlisted call is refused at composition",
+  },
+  buyerSelfServiceCallCheck: {
+    verdict: 'not-a-seam',
+    why: "an accessor for the owner's check of the caller grants of one of its own buyer-self-service actions; another module's action is refused at composition",
+  },
 };
 
 /**

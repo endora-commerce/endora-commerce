@@ -302,6 +302,14 @@ export function registerModule(ctx: ModuleContext): void {
     registerStandalone: ctx.buyerSelfServiceGrant('customer_account.register_standalone'),
     registerSocial: ctx.buyerSelfServiceGrant('customer_account.register_social'),
   };
+  // `specs/189-command-middleware/` D-296.15 — the checks of the callers'
+  // grants for the two actions the command port offers a `buyerSelfService`
+  // option on; asking for them is this module's opt-in. Closed over by the
+  // port, never registered in the container.
+  const buyerSelfServiceCallChecks = {
+    create: ctx.buyerSelfServiceCallCheck('customer_account.create'),
+    registerStandalone: ctx.buyerSelfServiceCallCheck('customer_account.register_standalone'),
+  };
   ctx.di.providePort<CustomerAccountCommandPort>(
     'customerAccountCommandPort',
     ctx
@@ -320,6 +328,7 @@ export function registerModule(ctx: ModuleContext): void {
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
           anonymization,
           buyerSelfServiceGrants,
+          buyerSelfServiceCallChecks,
           // `specs/170-forms-module/` research R-17 — the anonymisation is
           // announced in a bus scope this write awaits, so a subscriber's
           // erasure runs within the sweep step (cms' `publishContentChange`
@@ -518,8 +527,6 @@ export function registerModule(ctx: ModuleContext): void {
           // Issue #2146 — the single-owner rule of a personal Organization,
           // asked inside `customer_account.create` on its own transaction.
           personalMembership: () => lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
-          // 189 D-296.14 — for a create its caller says is a buyer's own.
-          buyerSelfService: buyerSelfServiceGrants.create,
         }),
       )
       .singleton(),

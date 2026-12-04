@@ -1179,6 +1179,13 @@ export const manifest = defineModuleManifest({
   // registration origin creates the account and its personal Organization as
   // children, and sets the flag only there.
   buyerSelfServiceActions: ['organization.register', 'organization.join_request.create'],
+  // `specs/189-command-middleware/` D-296.15 (issue #2207) — the invitation
+  // acceptance creates the invitee's account through
+  // `customerAccountCommandPort.create`, a buyer's own write of
+  // `customer_accounts`. The claim is the caller grant
+  // `ctx.buyerSelfServiceCallGrant` returns for the action listed here; the
+  // owner is reached through the `acknowledgedDependencies` edge on that port.
+  buyerSelfServiceCalls: ['customer_account.create'],
   // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
   // Commands that write the organization set and are never hookable (D-300.27).
   ruleCheckActions: ['organization.merge.finalize', 'organization.personal.provision', 'organization.update'],

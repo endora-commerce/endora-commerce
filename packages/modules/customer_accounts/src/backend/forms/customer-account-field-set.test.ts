@@ -68,9 +68,14 @@ const provisioning = {} as PersonalOrganizationProvisionApi;
 // `specs/189-command-middleware/` D-296.14 — the grants `registerModule` would receive.
 const GRANTS = sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action })));
 
-async function createCommand(buyerSelfService?: true, grant: boolean = true) {
+/**
+ * `specs/189-command-middleware/` D-296.15 — the factory carries the owner's
+ * grant when it is handed one, which the port does only for a caller claim
+ * that passed its check; the input carries no claim.
+ */
+async function createCommand(grant: boolean = false) {
   const prepared = await prepareCustomerAccountCreate(
-    { email: 'ada@example.test', password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace', ...(buyerSelfService ? { buyerSelfService } : {}) },
+    { email: 'ada@example.test', password: 'a-long-password', firstName: 'Ada', lastName: 'Lovelace' },
     // Issue #2146 — the personal-membership rule allows the create.
     {
       toRecord,
@@ -212,13 +217,9 @@ describe('who declares a write buyer self-service (D-300.10 as amended by D-300.
     ]);
   });
 
-  it('puts the caller’s flag on customer_account.create, and sets none without it (the invitation acceptance, T088)', async () => {
+  it('puts the grant it is handed on customer_account.create, and sets none without it (the invitation acceptance, T088; 189 D-296.15)', async () => {
     expect((await createCommand(true)).buyerSelfService).toBe(GRANTS.grantOf('customer_account.create'));
     expect((await createCommand()).buyerSelfService).toBeUndefined();
-  });
-
-  it('refuses a buyer’s own create it holds no grant for, rather than drop the claim (189 D-296.14)', async () => {
-    await expect(createCommand(true, false)).rejects.toThrow(/holds no grant/);
   });
 
   it('puts the caller’s flag on register_standalone, and sets none without it: a system caller is bound', () => {

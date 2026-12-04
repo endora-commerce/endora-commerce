@@ -44,7 +44,7 @@ export interface SanctionedContractBreak {
     | 'contract-changed-without-deprecation'
     | 'frozen-contract-changed'
     | 'additive-contract-narrowed';
-  /** The owner's ruling, `D-nnn`. */
+  /** The owner's ruling, `D-nnn`, or one numbered item of it, `D-nnn.n`. */
   readonly ruling: string;
   /** The `{#anchor}` id of the upgrade-note section, present in EN and PL. */
   readonly upgradeNote: string;
@@ -68,6 +68,29 @@ const D_301: SanctionedContractBreak = {
     'to stage it is worse than announcing it.',
 };
 
+/**
+ * D-296.15 (owner ruling and sanction of 2026-12-04, `specs/189-command-middleware/`
+ * FR-067, issue #2207): the `buyerSelfService` option of
+ * `customerAccountCommandPort.createStandalone` is the caller's
+ * `BuyerSelfServiceCallGrant`, and a bare `true` no longer compiles.
+ *
+ * Its sibling, `create`, lost the `buyerSelfService` field of
+ * `CustomerAccountCreateInput` and gained the option in the same change. That
+ * comparison reports nothing to license — an input with an extra optional
+ * field is still assignable, so the old call still type-checks — and an entry
+ * for it would be `stale-contract-break`. The upgrade note announces both.
+ */
+const D_296_15: SanctionedContractBreak = {
+  base: 'v0.113.0',
+  finding: 'contract-changed-without-deprecation',
+  ruling: 'D-296.15',
+  upgradeNote: 'after-0-114-0-buyer-self-service-call-grant',
+  why:
+    'A boolean option lets any installed module that resolves the port have the field rules ' +
+    'skipped on an account it creates; a deprecation release would keep that open for a release, ' +
+    'and no consumer outside the tree is known to pass it.',
+};
+
 /** Keyed by contract-surface entry id, e.g. `port:organizationWritePort#create`. */
 export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContractBreak>> = {
   'port:customFieldDefinitionReadPort#listForEntity': D_301,
@@ -76,4 +99,5 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
   'port:customFieldDefinitionService#applyCreate': D_301,
   'port:customFieldDefinitionService#applyUpdate': D_301,
   'port:customFieldDefinitionService#applyRenameKey': D_301,
+  'port:customerAccountCommandPort#createStandalone': D_296_15,
 };
