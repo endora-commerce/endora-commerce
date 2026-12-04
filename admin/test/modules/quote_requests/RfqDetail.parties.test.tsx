@@ -268,6 +268,20 @@ describe('Change customer', () => {
     expect(within(contact).getByRole('option', { name: /Piotr Lis/ }).textContent).not.toContain(q('parties.contact.role.head_office'));
   });
 
+  // Owner manual test 2026-12-04, item 2: the buyer field opened empty, focused, its list open.
+  it('on a draft shows the current buyer in the buyer field, closed, and does not focus into it', async () => {
+    renderCard();
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog', { name: q('parties.dialog.title') });
+    await within(dialog).findByLabelText(q('parties.contact'));
+    const buyer = within(dialog).getByRole('combobox', { name: q('parties.branch') }) as HTMLInputElement;
+    expect(buyer.value).toBe(q('parties.branch.option', { name: 'Branch North', root: 'Head Office SA' }));
+    expect(buyer.getAttribute('aria-expanded')).toBe('false');
+    // Focus starts on Cancel: the buyer search opens its list on focus.
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: q('parties.dialog.cancel') }));
+    expect(within(dialog).queryByRole('listbox')).toBeNull();
+  });
+
   it('says each refusal inside the dialog in the server words, and keeps it open', async () => {
     patchSpy.mockRejectedValueOnce(
       refusal(409, 'RFQ_SHARE_CUSTOMER_UNAVAILABLE', QUOTE_EN['errors.RFQ_SHARE_CUSTOMER_UNAVAILABLE.no_rollup']!, 'no_rollup'),

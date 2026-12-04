@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Label } from '@endora-commerce/admin-kit/ui';
@@ -80,6 +80,13 @@ export function ChangePartiesDialog(props: {
     quoteRequestId: quote.id,
   });
   const ready = candidates.status === 'ready' && candidates.organizationId === branch.organizationId ? candidates.data : null;
+  // The stored branch arrives without its head office; the candidates name it, so the field reads
+  // as the search names a branch ("branch — head office", owner manual test 2026-12-04, item 2).
+  const shownBranch: ChosenBranch =
+    branch.rootName === null && ready?.root != null ? { ...branch, rootName: ready.root.name } : branch;
+  // Focus starts on Cancel, not on the first field: the buyer field is a search that opens its list
+  // on focus, which hid the current buyer behind an empty query (item 2).
+  const cancelRef = useRef<HTMLButtonElement>(null);
   // CR-1 (checkpoint B): a native select whose value is none of its options shows its first enabled
   // option as if chosen, a choice the operator never made and, with one option, cannot make again.
   // What the selects show, what is sent and what Save waits for are therefore read from the options
@@ -177,10 +184,11 @@ export function ChangePartiesDialog(props: {
       busy={busy}
       dismissOnScrim={false}
       widthClassName="max-w-xl"
+      initialFocusRef={cancelRef}
       {...(intro !== null ? { 'aria-describedby': introId } : {})}
       footer={
         <>
-          <Button variant="outline" onClick={props.onClose} disabled={busy}>
+          <Button ref={cancelRef} variant="outline" onClick={props.onClose} disabled={busy}>
             {t('parties.dialog.cancel')}
           </Button>
           <Button
@@ -207,7 +215,7 @@ export function ChangePartiesDialog(props: {
             <Label htmlFor={`${formId}-branch`}>{t('parties.branch')}</Label>
             <BranchPicker
               id={`${formId}-branch`}
-              value={branch}
+              value={shownBranch}
               onChange={(next): void => {
                 if (next !== null) setBranch(next);
               }}
