@@ -125,6 +125,17 @@ operator row whose kind was removed is ignored and listed as `no-longer-accepted
 The manifest fields `fieldSets`, `adminForms`, `formOverrides` and `inputControls` are covered by the
 *Manifest extension fields* row above.
 
+**The per-action manifest listings, read.** Beside `hookableActions`, a module lists actions it owns in
+three more manifest fields the platform reads as composition input: `erasureActions`
+(`specs/189-command-middleware/` D-296.13), `ruleCheckActions` (`specs/193-admin-form-extensions/`
+`contracts/field-rules.md` §2: who owns an action at the form seal, and an erasure listed there is
+refused `erasure-is-writer`) and `buyerSelfServiceActions` (189 D-296.14: which actions get a
+buyer-self-service grant). An overlay or a third-party module writes each in its own manifest, so
+removing the field or narrowing its schema breaks that manifest at composition — they are on the
+*Manifest extension fields* row and `check:release-intent --since` compares them (issue #2243). The
+comparison's list is `OWNED_MANIFEST_FIELDS` in `backend/scripts/lib/contract-surface.ts`; a feature
+adding a per-action listing adds it there in the same merge request.
+
 **Not on the list, deliberately**: domain event payloads (`*.v1`), which have their own rule —
 adding a field is reviewed, removing one is a new `.vN`; HTTP API shapes, versioned under Principle
 II and the OpenAPI document; `@endora-commerce/platform`'s barrels, held by `check:platform-surface`;

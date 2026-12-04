@@ -51,7 +51,7 @@ Zależy to od tego, w którą stronę wartość płynie między tobą a platform
 | Metoda portu | każda metoda takiego portu | stabilny | wywołanie |
 | Identyfikator akcji z punktem zaczepienia | stałe `HookableActionRef` w `@endora-commerce/contracts` | zamrożony (`action`, `objectType`); tylko-addytywny (`phases`) | tożsamość / zapis |
 | Dane hooka i dane outboksu | argumenty typu `HookableActionRef` | tylko-addytywny | odczyt |
-| Pola rozszerzeń manifestu | `hookableActions`, `schemaExtensions` i pola, które kolejne wydania dodają do schematu manifestu | stabilny | zapis |
+| Pola rozszerzeń manifestu | `hookableActions`, `schemaExtensions`, listy akcji `erasureActions`, `ruleCheckActions` i `buyerSelfServiceActions` oraz pola, które kolejne wydania dodają do schematu manifestu | stabilny | zapis |
 | Rozszerzalna tabela hosta | `CUSTOM_FIELD_HOST_BINDINGS` (`table`, `valueColumn`, `ownerModuleId`) i klucz główny hosta | zamrożony | tożsamość |
 | Identyfikator zestawu pól i formularza panelu | stałe `defineFieldSet` i `defineAdminForm` w `@endora-commerce/contracts` | zamrożony | tożsamość |
 | Klucz pola i klucz sekcji | elementy tych stałych | stabilny | tożsamość |
