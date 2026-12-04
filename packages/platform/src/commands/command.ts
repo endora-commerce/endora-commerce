@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { OutboxData } from '@endora-commerce/contracts';
 import type { EventBase } from '../events/bus.js';
+import type { BuyerSelfServiceGrant } from './buyer-self-service-grant.js';
 import type { ErasureGrant } from './erasure-grant.js';
 
 /**
@@ -179,8 +180,16 @@ export interface Command<TResult = unknown> {
    * Honoured only on an actor with no acting admin whose kind is `system` or
    * `customer`; on an admin, an API key or an impersonating admin it is
    * ignored. It grants nothing else: no gate, guard or audit reads it.
+   *
+   * The claim is the grant the kernel minted for this Command's own action
+   * (`specs/189-command-middleware/` D-296.14, issue #2172): the module whose
+   * manifest lists the action in `buyerSelfServiceActions` receives it from
+   * `ctx.buyerSelfServiceGrant(action)` while it registers and sets it here.
+   * Anything else — a bare `true` (accepted before 0.114.0), a copy, another
+   * module's grant — is refused `500 COMMAND_BUYER_SELF_SERVICE_UNBOUND` before
+   * admission. A child inherits a bound claim and needs no grant of its own.
    */
-  readonly buyerSelfService?: true;
+  readonly buyerSelfService?: BuyerSelfServiceGrant;
 
   /**
    * The owner's seam for a slot projection (`specs/193-admin-form-extensions/`

@@ -652,6 +652,19 @@ describe('T075 — a converted module costs no test-helper edit', () => {
     }
   });
 
+  it('both compositions wire the buyer-self-service grant registry identically (189 D-296.14)', () => {
+    // The bus binds a buyer-self-service claim against the registry the
+    // composer sealed and the modules asked. A harness whose bus held another
+    // registry, or none, would refuse every storefront registration in every
+    // contributor's suite.
+    for (const [root, source] of COMPOSITION_SOURCES) {
+      const code = codeOnly(source);
+      expect([...code.matchAll(/\bnew BuyerSelfServiceGrantRegistry\s*\(/g)].length, `${root} builds the registry once`).toBe(1);
+      expect(code, `${root} hands the registry to the bus`).toMatch(/buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,/);
+      expect(code, `${root} hands the registry to composeModules`).toMatch(/\bbuyerSelfServiceGrantRegistry,\s*erasureGrantRegistry,\s*entityExtensionLoaderRegistry,/);
+    }
+  });
+
   it('both compositions wire the form registry identically (193 WP-B)', () => {
     // One registry per composition, with the live effective state, registered
     // for `_lifecycle`'s route and handed to `composeModules` — which seals it

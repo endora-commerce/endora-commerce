@@ -43,8 +43,14 @@ const EXPECTED: Readonly<Record<string, string>> = {
     'puts the caller’s input flag (the invitation acceptance’s) on customer_account.create; sets nothing on its own.',
   'packages/modules/customer_accounts/src/backend/commands/customer-account-register-social.command.ts':
     'customer_account.register_social — the federated sign-in the storefront starts (mfa’s social login).',
-  'packages/modules/organizations/src/manifest.ts':
-    'a doc comment naming the flag; the manifest declares buyerSelfServiceActions, which sets nothing.',
+  // `specs/189-command-middleware/` D-296.14 — the claim is the kernel's grant,
+  // asked by the owner's `registerModule` and handed to its factories.
+  'packages/modules/customer_accounts/src/backend/index.ts':
+    'asks the kernel for the grants of its three buyerSelfServiceActions and hands them to the factories above; sets nothing on its own.',
+  'packages/modules/customer_accounts/src/backend/services/customer-account-ports.ts':
+    'hands the create grant to prepareCreate, which carries it only when the caller’s input flags the create; sets nothing on its own.',
+  'packages/modules/organizations/src/backend/services/registration-service.ts':
+    'hands registerModule’s grants to organization.register and the registration-origin join request above; sets nothing on its own.',
 };
 
 function sources(dir: string): string[] {

@@ -8,7 +8,7 @@ import {
   type CustomerAccountOutbox,
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
@@ -54,6 +54,14 @@ export interface CustomerAccountCreateDeps {
   personalMembership: () => Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>;
   /** The hasher; the platform's argon2 unless a test supplies one. */
   hash?: (password: string) => Promise<string>;
+  /**
+   * The buyer-self-service grant of `customer_account.create`
+   * (`specs/189-command-middleware/` D-296.14), which this module's
+   * `registerModule` received from `ctx.buyerSelfServiceGrant`. The Command
+   * carries it when its caller says the create is a buyer's own; asked for
+   * without it, the factory refuses rather than drop the claim.
+   */
+  buyerSelfService?: BuyerSelfServiceGrant;
 }
 
 export interface CustomerAccountCreatePrepared {
@@ -78,6 +86,21 @@ export async function prepareCustomerAccountCreate(
   };
 }
 
+/**
+ * The grant a buyer's own create carries (`specs/189-command-middleware/`
+ * D-296.14). Without one the claim cannot be made: refused here, loudly,
+ * rather than run bound by rules the caller asked to be exempt from.
+ */
+function claimOf(grant: BuyerSelfServiceGrant | undefined): BuyerSelfServiceGrant {
+  if (grant === undefined) {
+    throw new Error(
+      "customer_accounts: a buyer's own customer_account.create was asked for, and this factory holds no grant for it. " +
+        "Pass the grant registerModule received from ctx.buyerSelfServiceGrant('customer_account.create').",
+    );
+  }
+  return grant;
+}
+
 function makeCreateCustomerAccountCommand(
   deps: CustomerAccountCreateDeps,
   input: CustomerAccountCreatePreparation & { organizationId: string; organizationRoleId: string; passwordHash: string },
@@ -96,7 +119,9 @@ function makeCreateCustomerAccountCommand(
     // deployment's field rule does not refuse the invitee. Set per call, never
     // by the Command type; the manifest lists the action in
     // `buyerSelfServiceActions`, and an operator's create never passes it.
-    ...(input.buyerSelfService === true ? { buyerSelfService: true as const } : {}),
+    // `specs/189-command-middleware/` D-296.14 — the claim is this module's
+    // grant; the caller's boolean is trusted at the port boundary (R-25).
+    ...(input.buyerSelfService === true ? { buyerSelfService: claimOf(deps.buyerSelfService) } : {}),
     // `specs/193-admin-form-extensions/` FR-110: hookable, both phases.
     hookData: (record): CustomerAccountCreateHookData => ({ customerAccount: record }),
     outboxData: (record): CustomerAccountOutbox => ({

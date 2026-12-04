@@ -264,6 +264,9 @@ export const manifest = defineModuleManifest({
     // `specs/189-command-middleware/` FR-064 (D-296.12) — the same noun: a
     // declared erasure run without its grant, or a grant on another Command (500).
     { code: 'COMMAND_ERASURE_UNBOUND' },
+    // `specs/189-command-middleware/` FR-065 (D-296.14) — the same noun: a
+    // buyer-self-service claim that is not its action's grant (500).
+    { code: 'COMMAND_BUYER_SELF_SERVICE_UNBOUND' },
     // T3 by noun (1) — `specs/187-side-table-extensions/` FR-054. The noun is
     // the side-table extension include on a host read port, which the
     // platform's `entityExtensionReads` answers for every extensible host: an

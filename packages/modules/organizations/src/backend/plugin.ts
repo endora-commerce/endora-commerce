@@ -50,6 +50,7 @@ import { registerOrganizationAdminRoleRoutes } from './routes.admin-roles.js';
 import type { OrganizationRoleService } from './services/organization-role-service.js';
 import { OrganizationTreeService } from './services/organization-tree-service.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { OrganizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import type { RequireAdminAnyFactory } from '@endora-commerce/platform/kernel';
 import type { DictionaryValidator, SalesRepAssignmentPort } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -63,6 +64,12 @@ import type { OrganizationsTranslate } from './services/organizations-prose.js';
  */
 
 export interface OrganizationsModuleOptions {
+  /**
+   * `specs/189-command-middleware/` D-296.14 — the grants `registerModule`
+   * received for this module's `buyerSelfServiceActions`; the registration's
+   * Commands carry them.
+   */
+  buyerSelfServiceGrants: OrganizationBuyerSelfServiceGrants;
   /**
    * Feature 072 (T094) — `customer_accounts` owns these now. Injected rather
    * than built here, because this host and `customers` each built their own and the
@@ -297,6 +304,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       commandBus: options.commandBus,
       events: options.eventBus as OrganizationEventBus,
       accounts: { read: options.customerAccountRead, commands: options.customerAccountCommands },
+      buyerSelfServiceGrants: options.buyerSelfServiceGrants,
       ...(options.dictionaryValidator ? { dictionaryValidator: options.dictionaryValidator } : {}),
       ...(options.salesChannelMembership ? { channelMembership: options.salesChannelMembership } : {}),
       ...(options.registryLookup ? { registryLookup: options.registryLookup } : {}),
