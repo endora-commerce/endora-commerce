@@ -51,7 +51,7 @@ It depends on which way the value travels between you and the platform:
 | Port method | each method of such a port | stable | call |
 | Hookable action id | the `HookableActionRef` constants in `@endora-commerce/contracts` | frozen (`action`, `objectType`); additive-only (`phases`) | identity / write |
 | Hook data and outbox data | the type arguments of `HookableActionRef` | additive-only | read |
-| Manifest extension fields | `hookableActions`, `schemaExtensions`, the action listings `erasureActions`, `ruleCheckActions` and `buyerSelfServiceActions`, and the fields later releases add to the manifest schema | stable | write |
+| Manifest extension fields | `hookableActions`, `schemaExtensions`, the action listings `erasureActions`, `ruleCheckActions`, `buyerSelfServiceActions` and `buyerSelfServiceCalls`, and the fields later releases add to the manifest schema | stable | write |
 | Extensible host table | `CUSTOM_FIELD_HOST_BINDINGS` (`table`, `valueColumn`, `ownerModuleId`) and the host's primary key | frozen | identity |
 | Field-set id and admin form id | the `defineFieldSet` and `defineAdminForm` constants in `@endora-commerce/contracts` | frozen | identity |
 | Field key and section key | the members of those constants | stable | identity |

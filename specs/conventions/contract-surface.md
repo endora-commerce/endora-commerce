@@ -130,7 +130,9 @@ three more manifest fields the platform reads as composition input: `erasureActi
 (`specs/189-command-middleware/` D-296.13), `ruleCheckActions` (`specs/193-admin-form-extensions/`
 `contracts/field-rules.md` §2: who owns an action at the form seal, and an erasure listed there is
 refused `erasure-is-writer`) and `buyerSelfServiceActions` (189 D-296.14: which actions get a
-buyer-self-service grant). An overlay or a third-party module writes each in its own manifest, so
+buyer-self-service grant). A fourth, `buyerSelfServiceCalls` (189 D-296.15, FR-067), lists the owner
+actions a module claims as a buyer's own write through the owner's port, and the composer seals it
+against the owners' `buyerSelfServiceActions`. An overlay or a third-party module writes each in its own manifest, so
 removing the field or narrowing its schema breaks that manifest at composition — they are on the
 *Manifest extension fields* row and `check:release-intent --since` compares them (issue #2243). The
 comparison's list is `OWNED_MANIFEST_FIELDS` in `backend/scripts/lib/contract-surface.ts`; a feature

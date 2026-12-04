@@ -324,7 +324,7 @@ describe('contract-surface comparison — findings (T034)', () => {
 
   // The per-action listings an overlay or a third-party module writes in its own
   // manifest and the platform reads as composition input (issue #2243).
-  it.each(['erasureActions', 'ruleCheckActions', 'buyerSelfServiceActions'])(
+  it.each(['erasureActions', 'ruleCheckActions', 'buyerSelfServiceActions', 'buyerSelfServiceCalls'])(
     'holds the per-action manifest field `%s` on the surface: removed or narrowed is reported',
     { timeout: TIMEOUT },
     (field) => {

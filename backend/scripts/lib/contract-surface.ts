@@ -145,7 +145,11 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  *   §2, issue #2030) decides who owns a rule-check-only action at the form seal, and
  *   an erasure listed there is refused (`erasure-is-writer`);
  * - `buyerSelfServiceActions` (`specs/189-command-middleware/` D-296.14, #2210)
- *   decides which actions the kernel mints a buyer-self-service grant for.
+ *   decides which actions the kernel mints a buyer-self-service grant for;
+ * - `buyerSelfServiceCalls` (`specs/189-command-middleware/` D-296.15, FR-067, #2249)
+ *   lists the owner actions a module may claim as a buyer's own write through the
+ *   owner's port; the composer seals it before the first module registers and
+ *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists.
  */
 export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   'hookableActions',
@@ -153,6 +157,7 @@ export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   'erasureActions',
   'ruleCheckActions',
   'buyerSelfServiceActions',
+  'buyerSelfServiceCalls',
 ];
 
 export type ContractSurfaceFindingKind =
