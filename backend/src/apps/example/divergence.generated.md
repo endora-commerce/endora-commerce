@@ -152,7 +152,7 @@ data ladder D2 — declared extension columns on a table another module owns. Co
 
 | What | Changed by | Owned by | Why |
 | --- | --- | --- | --- |
-| `organizations` (`x_overlay_notes_fixture_last_note_at`) | `overlay_notes_fixture` | `organizations` | Core keeps an Organization’s columns its own. This fixture adds one nullable column to `organizations`, for when the organization’s last note was written, through the generated schema-extension step an installed package would use: ledgered under the fixture’s id, never exposed on an admin read, and kept as orphaned with its values when the fixture is hard-uninstalled. No core column is changed, and nothing core runs reads it. |
+| `organizations` (`x_overlay_notes_fixture_last_note_at`) | `overlay_notes_fixture` | `organizations` | Core keeps an Organization’s columns its own. This fixture adds one nullable column to `organizations`, for when the organization’s last note was written, through the generated schema-extension step an installed package would use: ledgered under the fixture’s id, and kept as orphaned with its values when the fixture is hard-uninstalled. On the organizations admin reads it is served under `extensions.overlay_notes_fixture` only to an administrator who asks for it with `?extensions=overlay_notes_fixture` and holds `overlay_notes_fixture:read`; for anyone else the key is absent and the column is not read. No core column is changed, and nothing core runs reads it on its own. |
 
 ## What this report does not cover
 
