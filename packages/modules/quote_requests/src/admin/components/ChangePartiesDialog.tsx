@@ -86,8 +86,9 @@ export function ChangePartiesDialog(props: {
   // as the search names a branch ("branch — head office", owner manual test 2026-12-04, item 2).
   const shownBranch: ChosenBranch =
     branch.rootName === null && ready?.root != null ? { ...branch, rootName: ready.root.name } : branch;
-  // Focus starts on Cancel, not on the first field: the buyer field is a search that opens its list
-  // on focus, which hid the current buyer behind an empty query (item 2).
+  // When the buyer search is the first field, focus starts on Cancel instead: the search opens its
+  // list on focus, which hid the current buyer behind an empty query (item 2). Without it the
+  // kit's default, the first field, stands.
   const cancelRef = useRef<HTMLButtonElement>(null);
   // CR-1 (checkpoint B): a native select whose value is none of its options shows its first enabled
   // option as if chosen, a choice the operator never made and, with one option, cannot make again.
@@ -205,7 +206,7 @@ export function ChangePartiesDialog(props: {
       busy={busy}
       dismissOnScrim={false}
       widthClassName="max-w-xl"
-      initialFocusRef={cancelRef}
+      {...(scope.branch ? { initialFocusRef: cancelRef } : {})}
       {...(intro !== null ? { 'aria-describedby': introId } : {})}
       footer={
         <>

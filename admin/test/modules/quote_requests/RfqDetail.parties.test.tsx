@@ -282,6 +282,23 @@ describe('Change quote parties', () => {
     expect(within(dialog).queryByRole('listbox')).toBeNull();
   });
 
+  // Code review nit: Cancel takes the focus only when the buyer search would; otherwise the dialog
+  // keeps the kit's default (its first field).
+  it('without a buyer field, does not move the first focus to Cancel', async () => {
+    renderCard({
+      status: 'Approved',
+      sharedWithCustomer: true,
+      parties: parties({
+        payerChangeable: 'none',
+        contact: { customerAccountId: HQ_CONTACT, name: 'Jan HQ', email: 'jan@hq.test', organizationId: ROOT, role: 'head_office', status: 'active' },
+      }),
+    });
+    await userEvent.click(screen.getByRole('button', { name: q('parties.change') }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByLabelText(q('parties.contact'));
+    expect(document.activeElement).not.toBe(within(dialog).getByRole('button', { name: q('parties.dialog.cancel') }));
+  });
+
   // Owner manual test 2026-12-04, item 3: "the payer stays" beside "the payer does not pay for it".
   it('a buyer the payer does not pay for: only the refusal is said, not that the payer stays', async () => {
     const OTHER = ID(30);
