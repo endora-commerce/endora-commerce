@@ -414,10 +414,25 @@ function presentation(p: DeclaredFieldInputProps): { labelOverride: string | und
   return { labelOverride: p.labelOverride, helpOverride: p.helpOverride, presentationReadOnly: p.readOnly };
 }
 
-/** `status` — the editor's own field, with its notes (the archived note included) as before. */
+/** The statuses the editor sets, each with its label key. */
+const STATUSES = [
+  ['active', 'productEditor.statusValue.active'],
+  ['inactive', 'productEditor.statusValue.inactive'],
+] as const;
+
+/**
+ * `status` — the editor's own field, with its notes (the archived note included) as before.
+ *
+ * Issue #2114 (`field-rules.md` §1, §6): a deployment's tightened status (`validation.options`,
+ * served on the effective form) is what the select offers, so a value the rule refuses is not a
+ * choice. The value the field holds stays in the list while it is selected — the select must not
+ * misstate a value stored before the rule — and saving it unchanged is no change the rule holds.
+ */
 function StatusField({ declared }: { declared: DeclaredFieldInputProps }): ReactNode {
   const t = useTranslation('catalog');
   const archived = useProductEditor().state.data?.product.archivedAt;
+  const { form } = useEffectiveForm(PRODUCT_FORMS.edit.id);
+  const allowed = form?.fields.find((field) => field.key === 'status')?.validation?.options;
   return (
     <EditorField<string>
       fieldPath="status"
@@ -433,10 +448,10 @@ function StatusField({ declared }: { declared: DeclaredFieldInputProps }): React
       render={(p): ReactNode => (
         <SelectControl
           {...p}
-          options={[
-            { value: 'active', label: t('productEditor.statusValue.active') },
-            { value: 'inactive', label: t('productEditor.statusValue.inactive') },
-          ]}
+          options={STATUSES.filter(([value]) => allowed === undefined || allowed.includes(value) || value === p.value).map(([value, label]) => ({
+            value,
+            label: t(label),
+          }))}
         />
       )}
     />
