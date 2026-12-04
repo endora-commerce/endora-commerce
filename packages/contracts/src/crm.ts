@@ -1885,7 +1885,11 @@ export interface OpportunityTransitionInput {
 export interface OpportunityCommandPort {
   /** `crm.opportunity.create` — `POST /opportunities`. An absent `assignedAdminUserId` applies the default rule. */
   create(input: CreateOpportunityRequest, options?: AggregateCommandOptions): Promise<OpportunityRecord>;
-  /** `crm.opportunity.update` — `PATCH /opportunities/:id`; honours `expectedVersion`. */
+  /**
+   * `crm.opportunity.update` — `PATCH /opportunities/:id`; honours
+   * `expectedVersion`. A patch whose every field equals the stored one writes
+   * nothing: no audit entry, no version bump.
+   */
   update(id: string, patch: UpdateOpportunityRequest, options?: AggregateCommandOptions): Promise<OpportunityRecord>;
   /**
    * `crm.opportunity.update`, values only — what the route's `PATCH` records
@@ -1895,7 +1899,8 @@ export interface OpportunityCommandPort {
    * propagates unchanged and writes nothing. Honours `expectedVersion` as
    * `update` does, checked under the lock before `merge` runs. A merge that
    * answers the bag it was handed writes nothing: no audit entry, no version
-   * bump (the route's `PATCH` still records such an edit).
+   * bump, as the route's `PATCH` and `update` answer an edit that changes
+   * nothing.
    */
   setCustomFieldValues(id: string, merge: CustomFieldMerge, options?: AggregateCommandOptions): Promise<OpportunityRecord>;
   /** `crm.opportunity.assign` — `POST /opportunities/:id/assign`; `null` unassigns, the same assignee writes nothing. */
