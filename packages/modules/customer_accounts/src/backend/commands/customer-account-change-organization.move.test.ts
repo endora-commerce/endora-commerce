@@ -338,6 +338,48 @@ describe('customer_account.organization.change — the lock order (#1966, #2211)
     expect(w.steps).toEqual([`organization:${FROM}:for_share`, `accounts:${ACCOUNT}`, 'reload', 'provision']);
   });
 
+  /**
+   * Issue #2226 — a move into the account's own Organization with another role
+   * is a demotion in place: guarded as `change_role` guards one, with the
+   * administrators in the one account lock and no Organization lock.
+   */
+  it('refuses 409 ORG_OWNER_DEPLETION for the sole administrator moved into its own company with another role', async () => {
+    const w = world({ administrator: true });
+    await expect(
+      run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: FROM, organizationRoleId: FROM_MEMBER })).run(w.ctx)),
+    ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORG_OWNER_DEPLETION });
+    expect(w.steps).toEqual([`organization:${FROM}:none`, `accounts:${ACCOUNT}+administrators:${FROM}`, 'reload']);
+    expect(w.asked).toEqual([]);
+    expect(w.flushed()).toBe(0);
+  });
+
+  it('demotes an administrator in place when another active administrator is locked beside it', async () => {
+    const w = world({ administrator: true, otherAdministrators: [OTHER_ADMIN] });
+    const outcome = await run(() =>
+      makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: FROM, organizationRoleId: FROM_MEMBER })).run(w.ctx),
+    );
+    expect(outcome.result).toMatchObject({ changed: true, fromOrganizationId: FROM, toOrganizationId: FROM, organizationRoleId: FROM_MEMBER });
+    expect(w.account.organizationRoleId).toBe(FROM_MEMBER);
+  });
+
+  it('has no personal exemption for a demotion in place: a personal Organization is not left', async () => {
+    const w = world({ inTarget: true });
+    w.account.organizationRoleId = TARGET_ADMIN;
+    await expect(
+      run(() => makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: TARGET, organizationRoleId: TARGET_MEMBER })).run(w.ctx)),
+    ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORG_OWNER_DEPLETION });
+    expect(w.account.organizationRoleId).toBe(TARGET_ADMIN);
+  });
+
+  it('locks only the account when a move in place promotes', async () => {
+    const w = world({ inTarget: true });
+    await run(() =>
+      makeChangeOrganizationCommand(w.deps, moveInput({ organizationId: TARGET, organizationRoleId: TARGET_ADMIN })).run(w.ctx),
+    );
+    expect(w.steps.filter((step) => step.startsWith('accounts:'))).toEqual([`accounts:${ACCOUNT}`]);
+    expect(w.account.organizationRoleId).toBe(TARGET_ADMIN);
+  });
+
   it('locks no Organization when the account stays in its Organization', async () => {
     const w = world({ inTarget: true });
     await run(() => makeChangeOrganizationCommand(w.deps, moveInput()).run(w.ctx));

@@ -39,7 +39,9 @@ import {
  *    when the account is the target's recorded personal owner, issue #2147).
  *    The last active administrator of a
  *    **company** may not leave it (`409 ORG_OWNER_DEPLETION`), under the
- *    holder lock of `refuseLosingLastAdministrator`; and no account may move
+ *    holder lock; nor may the last active administrator of any Organization
+ *    be moved into it with another role (issue #2226), which is a demotion
+ *    guarded as `change_role` guards one; and no account may move
  *    into a personal Organization that is not its own (issue #1407,
  *    `422 ORGANIZATION_PERSONAL`, `organizations`' rule asked on this
  *    Command's own transaction through
@@ -258,9 +260,17 @@ export function makeChangeOrganizationCommand(
       //    when it is one of a company it leaves, then its reload (`409
       //    VERSION_CONFLICT` if it moved on). The last administrator of a
       //    company stays — except in a merge, whose source is archived.
+      //    Issue #2226 — a move into the account's own Organization with
+      //    another role is a role change in place, guarded as `change_role`
+      //    guards one: when it takes the account off *Administrator*, the
+      //    Organization's administrators are locked with it and counted,
+      //    whether the Organization is a company or personal (it is not left,
+      //    so there is no personal exemption), with no Organization lock.
       if (mode !== 'merge') {
-        const administratorRoleId =
-          from !== null && !from.isPersonal ? await facts.predefinedRoleId(fromOrganizationId, 'administrator') : null;
+        const stays = toOrganizationId === fromOrganizationId;
+        const checked = stays || (from !== null && !from.isPersonal);
+        const administrator = checked ? await facts.predefinedRoleId(fromOrganizationId, 'administrator') : null;
+        const administratorRoleId = stays && roleId === administrator ? null : administrator;
         const guarded = administratorRoleId !== null && account.organizationRoleId === administratorRoleId;
         const others = await lockSubjectAndAdministrators(
           entityManagerAccountRoleStore(em),
