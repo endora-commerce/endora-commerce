@@ -19,7 +19,7 @@ import { contactRoleLabels, contactStatusLabels, payerKindLabels } from '../lib/
  *   *deleted*, a head-office contact, an inactive / blocked contact or one that left (FR-010).
  * - No party links to an Organization's card: a scoped representative may see a payer or a head
  *   office they cannot open (PQ-3), and the reply does not say which ones they can.
- * - *Change customer* is offered only where something may still change (Hick); the server judges.
+ * - *Change quote parties* is offered only where something may still change (Hick); the server judges.
  */
 export interface PartiesCardQuote {
   id: string;

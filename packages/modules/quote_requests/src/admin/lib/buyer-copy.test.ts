@@ -75,3 +75,33 @@ describe('the channel mismatch names the sales channel (196 item 20)', () => {
     );
   });
 });
+
+/**
+ * Owner manual test 2026-12-04 ("fix every finding"): the create screen's parties card and the
+ * dialog that changes them speak of the quote's parties, not "the customer" — the card holds the
+ * buyer, the payer and the contact. The card title and the two buyer-channel warnings are this
+ * module's own keys, so core's `rfqCreate.*` stays as other screens read it.
+ */
+describe('the parties card and dialog are named the quote parties (owner manual test 2026-12-04)', () => {
+  it('names the card, the dialog, its button, its toast and its re-read refusal so, in both languages', () => {
+    expect(own(en)['parties.section']).toBe('Quote parties');
+    expect(own(pl)['parties.section']).toBe('Strony oferty');
+    for (const key of ['parties.change', 'parties.dialog.title'] as const) {
+      expect(own(en)[key]).toBe('Change quote parties');
+      expect(own(pl)[key]).toBe('Zmień strony oferty');
+    }
+    expect(own(en)['parties.dialog.saved']).toBe('Quote parties updated.');
+    expect(own(pl)['parties.dialog.saved']).toBe('Zaktualizowano strony oferty.');
+    expect(own(en)['parties.dialog.closedAfterReread']).toBe('{message} The parties of this quote can no longer be changed.');
+    expect(own(pl)['parties.dialog.closedAfterReread']).toBe('{message} Stron tej oferty nie można już zmienić.');
+  });
+
+  it('says the buyer, not the customer, in the create screen channel warnings', () => {
+    for (const key of ['parties.create.noChannelWarning', 'parties.create.channelsLoadError'] as const) {
+      expect(own(en)[key], key).toMatch(/buyer/);
+      expect(own(en)[key], key).not.toMatch(/customer/i);
+      expect(own(pl)[key], key).toMatch(/nabyw/);
+      expect(own(pl)[key], key).not.toMatch(/klient/i);
+    }
+  });
+});

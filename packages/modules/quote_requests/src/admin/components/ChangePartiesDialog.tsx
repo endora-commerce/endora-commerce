@@ -18,7 +18,7 @@ import { usePartyCandidates } from '../party-candidates.js';
 import { BranchPicker, ContactSelect, PayerSelect, PayerSummary, type ChosenBranch } from './PartyFields.js';
 
 /**
- * `specs/196-quote-request-parties/` T045 — *Change customer*: the contact, the branch and the
+ * `specs/196-quote-request-parties/` T045 — *Change quote parties*: the contact, the branch and the
  * payer of a quote, as far as {@link PartiesChangeScope} lets them change (contracts/admin-api.md §3).
  *
  * - Only what the operator changed is sent, with `If-Match`.

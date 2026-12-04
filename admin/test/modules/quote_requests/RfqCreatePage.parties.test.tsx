@@ -243,6 +243,13 @@ describe('RfqCreatePage — the customer branch first (196 T044)', () => {
     expect(getSpy.mock.calls.some(([path]) => String(path).includes('branch-search'))).toBe(false);
   });
 
+  // Owner manual test 2026-12-04: the card holds buyer, payer and contact, so it is not "Customer".
+  it('titles the parties card "Quote parties", from this module bundle', () => {
+    renderPage();
+    expect(screen.getByText(q('parties.section'))).toBeTruthy();
+    expect(screen.queryByText('rfqCreate.section.customer')).toBeNull();
+  });
+
   it('groups the contacts branch / head office and hints that a no_rollup account will be refused on share', async () => {
     renderPage();
     await chooseBranch();

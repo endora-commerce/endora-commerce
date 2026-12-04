@@ -152,7 +152,7 @@ const PARTIES_REFUSAL_CODES: ReadonlySet<string> = new Set<string>([
   ERROR_CODES.NOT_FOUND,
 ]);
 
-/** Whether a refusal of the *Change customer* route may be shown in the server's words. */
+/** Whether a refusal of the *Change quote parties* route may be shown in the server's words. */
 export function partiesRefusalShownVerbatim(refusal: PartiesRefusal): boolean {
   return refusal.status < 500 && PARTIES_REFUSAL_CODES.has(refusal.code);
 }

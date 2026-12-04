@@ -844,7 +844,8 @@ export function RfqCreatePage(): ReactNode {
 
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle>{t('rfqCreate.section.customer')}</CardTitle>
+          {/* The card holds the buyer, the payer and the contact: the quote's parties, this module's own words (owner manual test 2026-12-04). */}
+          <CardTitle>{tGroups('parties.section')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           <FormField label={tGroups('parties.branch')} id="organizationId">
@@ -928,7 +929,7 @@ export function RfqCreatePage(): ReactNode {
             // Not read, so nothing to offer and nothing sent: said, with a way back.
             <Alert variant="destructive">
               <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                <span>{t('rfqCreate.channelsLoadError')}</span>
+                <span>{tGroups('parties.create.channelsLoadError')}</span>
                 <Button
                   className="min-h-11 sm:min-h-8"
                   variant="outline"
@@ -943,7 +944,7 @@ export function RfqCreatePage(): ReactNode {
           ) : channelOptions !== null && channelOptions.length === 0 ? (
             // Nothing the API would accept (security review M1): said, never papered over.
             <Alert variant="destructive">
-              <AlertDescription>{t('rfqCreate.noChannelWarning')}</AlertDescription>
+              <AlertDescription>{tGroups('parties.create.noChannelWarning')}</AlertDescription>
             </Alert>
           ) : channelOptions !== null ? (
             <div className="space-y-1 pt-2">

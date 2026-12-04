@@ -70,8 +70,6 @@ const BUNDLE = passthroughBundle('core', [
   'rfqCreate.field.agreedUnitPrice',
   'rfqCreate.field.salesChannel',
   'rfqCreate.gate.missingChannel',
-  'rfqCreate.noChannelWarning',
-  'rfqCreate.channelsLoadError',
   'common.action.retry',
   'rfqCreate.warnings.title',
   'rfqCreate.warnings.open',
@@ -277,7 +275,7 @@ describe('RfqCreatePage — the sales channel', () => {
     async (_what, channels) => {
       assigned = channels;
       openForCustomer();
-      expect(await screen.findByText('rfqCreate.noChannelWarning')).toBeInTheDocument();
+      expect(await screen.findByText('quote_requests.parties.create.noChannelWarning')).toBeInTheDocument();
       expect(screen.queryByLabelText('rfqCreate.field.salesChannel')).toBeNull();
       // Nothing to choose: the generic "choose a channel" hint would be wrong.
       expect(screen.queryByText('rfqCreate.gate.missingChannel')).toBeNull();
@@ -355,7 +353,7 @@ describe('RfqCreatePage — the sales channel', () => {
     // be the Organization's — the screen does not send one blind.
     assigned = null;
     openForCustomer();
-    expect(await screen.findByText('rfqCreate.channelsLoadError')).toBeInTheDocument();
+    expect(await screen.findByText('quote_requests.parties.create.channelsLoadError')).toBeInTheDocument();
     expect(screen.queryByLabelText('rfqCreate.field.salesChannel')).toBeNull();
     // Nothing to choose yet: the generic "choose a channel" hint would be wrong.
     expect(screen.queryByText('rfqCreate.gate.missingChannel')).toBeNull();
@@ -377,12 +375,12 @@ describe('RfqCreatePage — the sales channel', () => {
     const retry = screen.getByRole('button', { name: 'common.action.retry' });
     await userEvent.click(retry);
     await waitFor(() => expect(retry).toBeDisabled());
-    expect(screen.getByText('rfqCreate.channelsLoadError')).toBeInTheDocument();
+    expect(screen.getByText('quote_requests.parties.create.channelsLoadError')).toBeInTheDocument();
     expect(submit).toBeDisabled();
 
     answer({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: [B2C], options: OPTIONS } });
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue('Retail'));
-    expect(screen.queryByText('rfqCreate.channelsLoadError')).toBeNull();
+    expect(screen.queryByText('quote_requests.parties.create.channelsLoadError')).toBeNull();
     await waitFor(() => expect(priceOfWidget()).toHaveValue(10));
     await waitFor(() => expect(submit).not.toBeDisabled());
     await userEvent.click(submit);

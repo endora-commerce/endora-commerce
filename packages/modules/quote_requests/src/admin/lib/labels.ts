@@ -37,7 +37,7 @@ export const rfqSharingLabels = defineEnumLabels<NonNullable<AdminQuoteRequestLi
 });
 
 /**
- * `specs/196-quote-request-parties/` — the *Change customer* dialog's note when the quote's stored
+ * `specs/196-quote-request-parties/` — the *Change quote parties* dialog's note when the quote's stored
  * contact is not among the accounts it offers, by the contact's standing (FR-010): one who left
  * the tree, an inactive or blocked account, or an active one the scope does not offer (P7 = A).
  * Each sentence takes `{name}`: read with `label((key) => t(key, { name }), status)` on the
