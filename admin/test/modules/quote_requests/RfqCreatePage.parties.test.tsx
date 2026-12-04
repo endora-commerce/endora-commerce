@@ -238,8 +238,8 @@ describe('RfqCreatePage — the customer branch first (196 T044)', () => {
     renderPage();
     await userEvent.click(screen.getByRole('combobox', { name: q('parties.branch') }));
     const list = await screen.findByRole('listbox');
-    expect(list.textContent).toBe(q('parties.branch.searchShort'));
-    expect(q('parties.branch.searchShort')).toMatch(/tax ID/);
+    // The tax ID is matched whole (findByTaxId is an exact match); only the name is a partial search.
+    expect(list.textContent).toBe("Type at least 2 characters of the buyer's or its head office's name, or a full tax ID.");
     expect(getSpy.mock.calls.some(([path]) => String(path).includes('branch-search'))).toBe(false);
   });
 

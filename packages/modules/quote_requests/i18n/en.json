@@ -359,7 +359,7 @@
   "parties.branch.option": "{name} — {root}",
   "parties.branch.headOffice": "Head office",
   "parties.branch.standalone": "Customer",
-  "parties.branch.searchShort": "Type at least 2 characters of a buyer's name or tax ID, or of its head office's.",
+  "parties.branch.searchShort": "Type at least 2 characters of the buyer's or its head office's name, or a full tax ID.",
   "parties.branch.searchEmpty": "No branch you handle matches.",
   "parties.branch.searchError": "The search failed. Type again to retry.",
   "parties.branch.required": "Choose the buyer.",
