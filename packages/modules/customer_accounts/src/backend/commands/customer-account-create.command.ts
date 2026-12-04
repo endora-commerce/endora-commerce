@@ -13,7 +13,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { accountCreatedAuditState } from '../services/customer-account-audit-state.js';
+import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../services/customer-account-audit-state.js';
 
 /**
  * `customer_account.create` (`specs/176-command-hooks-outbox/` FR-002, FR-004,
@@ -64,6 +64,12 @@ export interface CustomerAccountCreateDeps {
    * parent's claim.
    */
   buyerSelfService?: BuyerSelfServiceGrant;
+  /**
+   * Issue #2250 — the module whose call grant `CustomerAccountCommandService.create`
+   * checked, recorded in the entry's after-state as `buyerSelfServiceCaller`;
+   * absent — an operator's create, a child Command — no key.
+   */
+  buyerSelfServiceCaller?: string;
 }
 
 export interface CustomerAccountCreatePrepared {
@@ -153,7 +159,7 @@ function makeCreateCustomerAccountCommand(
       }
       const after = accountCreatedAuditState(account);
       createdFields = after['changedFields'] as string[];
-      return { result: deps.toRecord(account), before: null, after };
+      return { result: deps.toRecord(account), before: null, after: withBuyerSelfServiceCaller(after, deps.buyerSelfServiceCaller) };
     },
   };
 }

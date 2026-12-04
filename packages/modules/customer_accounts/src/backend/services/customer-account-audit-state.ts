@@ -60,6 +60,11 @@ export const CUSTOMER_ACCOUNT_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'anonymizedAt',
   'customFieldKeys',
   'hadBlockReason',
+  // Issue #2250 — a buyer's own `customer_account.create` /
+  // `.register_standalone`: the module whose buyer-self-service call grant the
+  // port checked (`specs/189-command-middleware/` D-296.15), a module id from
+  // the composition's closed set. Absent when no call grant was passed.
+  'buyerSelfServiceCaller',
 ]);
 
 const CREATED_FIELDS = ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'] as const;
@@ -77,6 +82,18 @@ export function accountCreatedAuditState(
     organizationRoleId: account.organizationRoleId ?? null,
     emailVerified: account.emailVerifiedAt != null,
   };
+}
+
+/**
+ * `state` with the calling module of a buyer's own write as
+ * `buyerSelfServiceCaller` (issue #2250); `state` itself when there is none, so
+ * the key is absent rather than `null`.
+ */
+export function withBuyerSelfServiceCaller(
+  state: Record<string, unknown>,
+  caller: string | undefined,
+): Record<string, unknown> {
+  return caller === undefined ? state : { ...state, buyerSelfServiceCaller: caller };
 }
 
 /** A block's state: when, its source code, and whether a reason was given — never the reason. */
