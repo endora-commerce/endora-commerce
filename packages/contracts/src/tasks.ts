@@ -1331,16 +1331,18 @@ export interface TaskStatusMove {
  * reason)` that administrator's (the context's owner, drafts and private Tasks
  * as the screens apply them). A Task the caller may not see is `404
  * TASK_NOT_FOUND`, as a missing one. Another administrator's private Task
- * answers every write but `delete` with `403 TASK_PRIVATE_READ_ONLY` — under the
- * bare system scope too. The asymmetry is the route's (owner ruling Q1 = B):
- * changing a private Task is its Creator's alone, while deleting one is open to
- * whoever may see it, so the system, which sees every Task, may delete another
- * administrator's private Task as a `tasks:see_private` holder may. `create`, `createMany`, `publish`, `relate`, `link`,
- * `addReminder` and `addComment` record an administrator on the row (the
- * Creator, the author) and so are refused `403 FORBIDDEN` before anything is
- * read when no administrator is behind the call — run them under
- * `withSystemScopeActingFor`; `publish` acting for the draft's Creator, and
- * `setPrivate` too, since only the Creator may change it.
+ * answers every write but `delete` with `403 TASK_PRIVATE_READ_ONLY`, and
+ * another administrator's draft with `403 FORBIDDEN` — under the bare system
+ * scope too, which sees both. The asymmetry is the route's (owner ruling Q1 =
+ * B; FR-037): changing a private Task or a draft is its Creator's alone, while
+ * deleting one is open to whoever may see it, so the system may delete either.
+ * A worker that must change one runs acting for its Creator. `create`,
+ * `createMany`, `publish`, `relate`, `link`, `addReminder` and `addComment`
+ * record an administrator on the row (the Creator, the author) and so are
+ * refused `403 FORBIDDEN` before anything is read when no administrator is
+ * behind the call — run them under `withSystemScopeActingFor`; `publish`
+ * acting for the draft's Creator, and `setPrivate` too, since only the Creator
+ * may change it.
  *
  * **What follows the write follows a port call too**: the people newly
  * assigned or mentioned by `create`, `update` and `publish` are told (not for a
