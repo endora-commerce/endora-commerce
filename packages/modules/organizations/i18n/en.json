@@ -26,6 +26,7 @@
   "errors.ORGANIZATION_CONVERSION_REFUSED.not_personal": "This organization is already a company.",
   "errors.ORGANIZATION_CONVERSION_REFUSED.deleted": "A deleted organization cannot be converted.",
   "errors.ORGANIZATION_CONVERSION_REFUSED.owner_not_administrator": "The organization's member is not its Administrator, so it cannot be converted. Contact support.",
+  "errors.ORGANIZATION_CONVERSION_REFUSED.no_active_administrator": "The organization has no active, unblocked Administrator, so it cannot be converted. Unblock or restore its member first.",
   "errors.ORGANIZATION_TAX_ID_CHANGE_REFUSED": "This organization's tax ID cannot be changed.",
   "errors.ORGANIZATION_TAX_ID_CHANGE_REFUSED.not_company": "A personal organization has no tax ID to change. Convert it to a company instead.",
   "errors.ORGANIZATION_TAX_ID_CHANGE_REFUSED.deleted": "A deleted organization's tax ID cannot be changed.",

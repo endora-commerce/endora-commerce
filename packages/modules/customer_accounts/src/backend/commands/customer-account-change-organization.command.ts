@@ -13,8 +13,6 @@ import {
   type MembershipChangeMode,
   type MembershipDetachCommandInput,
   type MembershipChangeResult,
-  type OrganizationDetailsPort,
-  type PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -26,7 +24,7 @@ import { organizationMoveAuditState } from '../services/customer-account-audit-s
 import {
   entityManagerAccountRoleStore,
   refuseLosingLastAdministrator,
-  type OrganizationRoleLookup,
+  type OrganizationFactsOn,
 } from './customer-account-role-rules.js';
 
 /**
@@ -68,8 +66,13 @@ import {
  * and role writes, audits and emits nothing. Sessions are not touched.
  */
 export interface ChangeOrganizationCommandDeps {
-  readonly roles: OrganizationRoleLookup;
-  readonly organizations: () => Pick<OrganizationDetailsPort, 'findById'>;
+  /**
+   * Issue #1966 — `organizations`' facts on this Command's own `EntityManager`:
+   * the target and the source, the target's roles, and (#2147) whether the
+   * account is the owner a personal target records, which alone takes its
+   * *Administrator* by default.
+   */
+  readonly organizationFacts: OrganizationFactsOn;
   /**
    * Issue #1407 — `organizations`' rule on who may join a personal
    * Organization: only the person it was made for. Asked in the mode `move`,
@@ -78,11 +81,6 @@ export interface ChangeOrganizationCommandDeps {
    * two concurrent moves into it are serialised and the second is refused.
    */
   readonly personalMembership: () => Pick<PersonalOrganizationProvisionApi, 'assertMembershipAllowedWithin'>;
-  /**
-   * Issue #2147 — whether the account is the one a personal Organization
-   * records as its owner, which alone takes its *Administrator* by default.
-   */
-  readonly personalOwnership: () => Pick<PersonalOrganizationPort, 'isOwnPersonalOrganization'>;
   readonly recordMerge: () => Pick<RecordMergeService, 'getWithin'>;
   /** D-178 — the detach's destination, provisioned on this Command's transaction. */
   readonly personalOrganizations: () => Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
@@ -125,6 +123,15 @@ export function makeChangeOrganizationCommand(
     objectId: request.customerAccountId,
     ...(request.extensions ? { extensions: request.extensions } : {}),
     run: async ({ em, run }) => {
+      const facts = deps.organizationFacts(em);
+      // Lock order (issue #1966): the account row (1), then — in a move into a
+      // legacy personal Organization only — the target's row `for update`
+      // (6, `assertMembershipAllowedWithin`), then the source's row `for share`
+      // (6a), then the source's administrators (7). The target is read
+      // without a lock: a share lock on it would deadlock against that
+      // `for update`. Two moves crossing between the same two legacy personal
+      // Organizations can still deadlock (`40P01`); PostgreSQL aborts one, which
+      // fails and writes nothing.
       // 1. The account, locked for the rest of the Command.
       if (!isUuidShape(request.customerAccountId)) {
         throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
@@ -186,7 +193,7 @@ export function makeChangeOrganizationCommand(
         toOrganizationIsPersonal = true;
       } else {
         const move = input!;
-        const target = await deps.organizations().findById(move.organizationId);
+        const target = await facts.organization(move.organizationId, 'none');
         if (target === null || target.deletedAt || target.mergedIntoOrganizationId) throw notFound('Organization not found.');
         toOrganizationId = move.organizationId;
         toOrganizationIsPersonal = target.isPersonal;
@@ -200,31 +207,30 @@ export function makeChangeOrganizationCommand(
         const ownerReturning =
           move.organizationRoleId === undefined &&
           target.isPersonal &&
-          (await deps.personalOwnership().isOwnPersonalOrganization(move.organizationId, account.id));
+          (await facts.isOwnPersonalOrganization(move.organizationId, account.id));
         roleId =
           move.organizationRoleId ??
-          (await deps.roles.predefinedRoleId(move.organizationId, ownerReturning ? 'administrator' : 'member'));
-        if ((await deps.roles.findRole(move.organizationId, roleId)) === null) throw notFound('Organization role not found.');
+          (await facts.predefinedRoleId(move.organizationId, ownerReturning ? 'administrator' : 'member'));
+        if ((await facts.findRole(move.organizationId, roleId)) === null) throw notFound('Organization role not found.');
       }
 
-      // 4. The source, as `organizations` reads it: absent for the pre-D-178
-      //    account whose Organization row is missing, which the repair re-binds.
-      const source = fromOrganizationId === toOrganizationId ? null : await deps.organizations().findById(fromOrganizationId);
-
-      const base = {
+      const base = (fromOrganizationIsPersonal: boolean) => ({
         fromOrganizationId,
         toOrganizationId,
         organizationRoleId: roleId,
         mode,
-        fromOrganizationIsPersonal: fromOrganizationId === toOrganizationId ? toOrganizationIsPersonal : source?.isPersonal === true,
+        fromOrganizationIsPersonal,
         toOrganizationIsPersonal,
         source: request.source,
         mergeId: input?.merge?.mergeId ?? null,
-      };
+      });
 
       // 5. Already there: nothing written, nothing audited, nothing emitted.
       if (fromOrganizationId === toOrganizationId && account.organizationRoleId === roleId) {
-        return { result: { ...base, customerAccount: await deps.toRecord(account), changed: false }, skipAudit: true };
+        return {
+          result: { ...base(toOrganizationIsPersonal), customerAccount: await deps.toRecord(account), changed: false },
+          skipAudit: true,
+        };
       }
 
       // 6. A personal Organization belongs to the person it was made for
@@ -238,10 +244,21 @@ export function makeChangeOrganizationCommand(
         await deps.personalMembership().assertMembershipAllowedWithin(em, toOrganizationId, account.id);
       }
 
+      // 6a. The source, as `organizations` reads it on this transaction: absent
+      //     for the pre-D-178 account whose Organization row is missing, which
+      //     the repair re-binds. A move and a detach hold it `for share`, so a
+      //     concurrent conversion to a company is waited for before step 7
+      //     decides whether the source is a company; a merge's source is
+      //     archived by its own merge and read unlocked.
+      const source =
+        fromOrganizationId === toOrganizationId
+          ? null
+          : await facts.organization(fromOrganizationId, mode === 'merge' ? 'none' : 'for_share');
+
       // 7. The last administrator of a company stays — except in a merge, whose source is archived.
       if (mode !== 'merge' && fromOrganizationId !== toOrganizationId && source !== null && !source.isPersonal) {
         await refuseLosingLastAdministrator(
-          { roles: deps.roles, store: entityManagerAccountRoleStore },
+          facts,
           entityManagerAccountRoleStore(em),
           account,
           () => new HttpError(409, ERROR_CODES.ORG_OWNER_DEPLETION, 'The organization would be left without an administrator.'),
@@ -261,7 +278,7 @@ export function makeChangeOrganizationCommand(
         organizationRoleId: roleId,
       });
       return {
-        result: { ...base, customerAccount: await deps.toRecord(account), changed: true },
+        result: { ...base(source?.isPersonal === true), customerAccount: await deps.toRecord(account), changed: true },
         before: stateBefore,
         after: {
           ...stateAfter,

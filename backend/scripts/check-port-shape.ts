@@ -131,7 +131,10 @@ export const RESOLUTIONS_OF_UNPUBLISHED_NAMES: Readonly<Record<string, string>> 
     'second transaction cannot satisfy a foreign key against a row it cannot see. Splitting ' +
     'the two reopens the window that ruling closed — a committed account with no tenant, and ' +
     'nothing that retries. The **read**-shaped half of the same capability is published, as ' +
-    "`PersonalOrganizationPort`; this name answers only the write. Retired by F4 package " +
+    "`PersonalOrganizationPort`; this name answers the write and, since issue #1966, the reads " +
+    "a caller's Command must make on its own transaction — the Organization (under a share lock " +
+    'when asked) and its roles — which on another connection would hold a second pooled ' +
+    "connection and miss the caller's own writes. Retired by F4 package " +
     "entry points, as the matching `permanent: true` entries in this module's " +
     'cross-module-imports shard say.',
 };
