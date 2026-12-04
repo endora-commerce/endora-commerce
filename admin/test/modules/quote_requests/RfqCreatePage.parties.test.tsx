@@ -261,6 +261,15 @@ describe('RfqCreatePage — the customer branch first (196 T044)', () => {
     expect(contact.getAttribute('aria-describedby')).toBe(hint.id);
   });
 
+  // QA re-walk nit 9: in a half-width column the closed select cut the "— Head-office account" note.
+  it('gives the contact select the full width of the card, like the buyer and channel fields', async () => {
+    renderPage();
+    await chooseBranch();
+    const contact = await screen.findByLabelText(q('parties.contact'));
+    const row = contact.closest('[aria-busy], .grid');
+    expect(row?.className ?? '').not.toMatch(/grid-cols-2/);
+  });
+
   // Owner manual test 2026-12-04, item 1: a closed native select shows only the chosen option's
   // text, so a head-office account is marked in the option itself, not only by its group.
   it('marks each head-office account as one, beside its eligibility, and leaves branch accounts unmarked', async () => {

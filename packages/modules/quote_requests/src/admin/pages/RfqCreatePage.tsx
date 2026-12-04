@@ -880,7 +880,9 @@ export function RfqCreatePage(): ReactNode {
             </Alert>
           ) : null}
           {shown !== null ? (
-            <div className="grid gap-4 pt-2 md:grid-cols-2" aria-busy={ready === null || undefined}>
+            // One column, as the buyer and channel fields: a half-width select cut a head-office
+            // contact's "— Head-office account" note when closed (QA re-walk nit 9).
+            <div className="grid gap-4 pt-2" aria-busy={ready === null || undefined}>
               <div className="space-y-1">
                 <Label htmlFor="customerAccountId">{tGroups('parties.contact')}</Label>
                 <ContactSelect
