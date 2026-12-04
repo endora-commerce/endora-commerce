@@ -105,14 +105,14 @@ Depends on WP-1. Module: `catalog`. Also runs `scripts/check-paid-admin-layers.s
 Depends on WP-1. Module: `orders`.
 
 - [x] T030 Host test (RT14) plus: no `?tab=` opens Overview; selecting a tab replaces history. Red.
-  Done in #PR_PLACEHOLDER; the test is `admin/test/modules/orders/OrderDetail.record-tabs.test.tsx`.
+  Done in #2290; the test is `admin/test/modules/orders/OrderDetail.record-tabs.test.tsx`.
 - [x] T031 Contracts: member, props (`OrderDetailZoneProps` reused), declaration. Done in
-  #PR_PLACEHOLDER; the test is `packages/contracts/src/admin-contributions.order-tabs.test.ts`.
+  #2290; the test is `packages/contracts/src/admin-contributions.order-tabs.test.ts`.
 - [x] T032 `OrderDetail.tsx`: tab from `?tab=` (replace), hook call, splice after `comments`,
-  `renderPanel`. The Payment tab-body zone is unchanged. Done in #PR_PLACEHOLDER; the tab constants
+  `renderPanel`. The Payment tab-body zone is unchanged. Done in #2290; the tab constants
   and `orderTabOf` are `packages/modules/orders/src/admin/lib/order-detail-tabs.ts`, and selecting a
   tab also keeps `returnTo` and the navigation state (RT12).
-- [x] T033 Test: the tab constants equal the declaration. Done in #PR_PLACEHOLDER
+- [x] T033 Test: the tab constants equal the declaration. Done in #2290
   (`order-detail-tabs.test.ts`).
 
 ### WP-5 [P] — Organization detail adopts `organization.detail.tabs` (US1, US2, FR-020)
