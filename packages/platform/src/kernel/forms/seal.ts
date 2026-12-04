@@ -826,11 +826,15 @@ export function sealForms(input: FormSealInput): SealedForms {
   // namespace in `actionOwner`, so without this an overlay could list an
   // erasure in its namespace and be minted that module's grant. An erasure,
   // listed or carried by a field set, claims its namespace for its module.
+  // A core module's claim wins over a package's, and a package's over a
+  // deployment overlay's (#2256), so the refusal below names the manifest that
+  // trespassed, not the module whose namespace it is, whichever sorts first.
+  const ORIGIN_RANK: Readonly<Record<ModuleOrigin, number>> = { core: 0, package: 1, deployment: 2 };
   const erasureNamespaces = new Map<string, string>();
   for (const { moduleId, action } of [
     ...[...erasureOwners].map(([action, moduleId]) => ({ moduleId, action })),
     ...(input.erasureActions ?? []),
-  ].sort(byModuleThenAction)) {
+  ].sort((a, b) => ORIGIN_RANK[originOf(a.moduleId)] - ORIGIN_RANK[originOf(b.moduleId)] || byModuleThenAction(a, b))) {
     if (!erasureNamespaces.has(namespaceOf(action))) erasureNamespaces.set(namespaceOf(action), moduleId);
   }
   const listedErasures = new Map<string, string>();
