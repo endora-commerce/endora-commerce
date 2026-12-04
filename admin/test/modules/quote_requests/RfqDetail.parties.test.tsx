@@ -386,6 +386,13 @@ describe('Change quote parties', () => {
     expect(fresh.value).toBe('');
     expect(fresh.getAttribute('aria-invalid')).toBeNull();
     expect(within(dialog).queryByText(q('parties.contact.required'))).toBeNull();
+    // Left blank on the new buyer: now the field says it is required, linked and marked invalid.
+    fresh.focus();
+    await userEvent.tab();
+    const required = within(dialog).getByText(q('parties.contact.required'));
+    expect(fresh.getAttribute('aria-invalid')).toBe('true');
+    expect(fresh.getAttribute('aria-describedby')).toBe(required.id);
+    expect(required.className).toContain('text-destructive');
   });
 
   it('says each refusal inside the dialog in the server words, and keeps it open', async () => {

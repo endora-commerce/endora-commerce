@@ -4,7 +4,6 @@ import type { QuoteRequestParties } from '@endora-commerce/contracts';
 import { RfqParties } from '../../components/rfq/RfqParties';
 import { describeRfqDiff } from '../../lib/quote-requests/describe-diff';
 import { quoteRequestActorRoleLabel, quoteRequestEventLabel } from '../../lib/account/labels';
-import { formatMoney } from '../../lib/i18n/money';
 import { tForLocale } from '../../lib/i18n/messages';
 
 /**
@@ -101,8 +100,7 @@ describe('the comparison and the history name the currency and the contact chang
       'EUR',
     );
     // Owner manual test 2026-12-04, item 7: the money formatter the totals use, not "1.50 EUR".
-    expect(text).toContain(formatMoney(1.5, 'EUR', undefined, { unitPrice: true }));
-    expect(text).toContain(formatMoney(1.25, 'EUR', undefined, { unitPrice: true }));
+    expect(text).toBe('Bolt: price 1,50\u00a0€ → 1,25\u00a0€');
     expect(text).not.toContain('1.50 EUR');
   });
 
@@ -117,6 +115,16 @@ describe('the comparison and the history name the currency and the contact chang
     expect(quoteRequestActorRoleLabel(pl, 'Administrator')).toBe('Administrator');
     expect(quoteRequestActorRoleLabel(tForLocale('en-US'), 'Customer')).toBe('Customer');
     expect(quoteRequestActorRoleLabel(pl, 'Kierownik zakupów')).toBe('Kierownik zakupów');
+  });
+
+  it('a PLN price in the comparison reads as the totals do: 88,00 zł', () => {
+    const text = describeRfqDiff(
+      { kind: 'line_agreed_unit_price', productId: 'p', productName: 'Wiertarka', before: null, after: 88 },
+      'pl-PL',
+      'PLN',
+    );
+    expect(text).toContain('88,00\u00a0zł');
+    expect(text).not.toContain('88.00 PLN');
   });
 
   it('keeps the "contact person changed" history label', () => {

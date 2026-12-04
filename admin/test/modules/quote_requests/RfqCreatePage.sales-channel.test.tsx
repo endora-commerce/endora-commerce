@@ -76,6 +76,14 @@ const BUNDLE = passthroughBundle('core', [
 ]);
 // 196 FR-021 — the two sentences that carry the channel's currency, with their placeholders, so
 // the test reads the code they were given.
+// The buyer-channel warnings are this module's own sentences (owner manual test 2026-12-04): the
+// shipped English is supplied, so the screen is seen saying them, not a missing-key placeholder.
+const NO_CHANNEL = "This buyer has no active sales channel, so a quote request cannot be raised for it. Assign the buyer to an active sales channel first.";
+const CHANNELS_FAILED = 'The sales channels of this buyer could not be loaded, so the quote request cannot be raised yet. Try again.';
+BUNDLE['quote_requests'] = {
+  'parties.create.noChannelWarning': NO_CHANNEL,
+  'parties.create.channelsLoadError': CHANNELS_FAILED,
+};
 Object.assign(BUNDLE['core']!, {
   'rfqCreate.channelOption': '{code} · {currency}',
   'rfqCreate.hint.salesChannelCurrency': 'Priced in {currency}',
@@ -275,7 +283,7 @@ describe('RfqCreatePage — the sales channel', () => {
     async (_what, channels) => {
       assigned = channels;
       openForCustomer();
-      expect(await screen.findByText('quote_requests.parties.create.noChannelWarning')).toBeInTheDocument();
+      expect(await screen.findByText(NO_CHANNEL)).toBeInTheDocument();
       expect(screen.queryByLabelText('rfqCreate.field.salesChannel')).toBeNull();
       // Nothing to choose: the generic "choose a channel" hint would be wrong.
       expect(screen.queryByText('rfqCreate.gate.missingChannel')).toBeNull();
@@ -353,7 +361,7 @@ describe('RfqCreatePage — the sales channel', () => {
     // be the Organization's — the screen does not send one blind.
     assigned = null;
     openForCustomer();
-    expect(await screen.findByText('quote_requests.parties.create.channelsLoadError')).toBeInTheDocument();
+    expect(await screen.findByText(CHANNELS_FAILED)).toBeInTheDocument();
     expect(screen.queryByLabelText('rfqCreate.field.salesChannel')).toBeNull();
     // Nothing to choose yet: the generic "choose a channel" hint would be wrong.
     expect(screen.queryByText('rfqCreate.gate.missingChannel')).toBeNull();
@@ -375,12 +383,12 @@ describe('RfqCreatePage — the sales channel', () => {
     const retry = screen.getByRole('button', { name: 'common.action.retry' });
     await userEvent.click(retry);
     await waitFor(() => expect(retry).toBeDisabled());
-    expect(screen.getByText('quote_requests.parties.create.channelsLoadError')).toBeInTheDocument();
+    expect(screen.getByText(CHANNELS_FAILED)).toBeInTheDocument();
     expect(submit).toBeDisabled();
 
     answer({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: [B2C], options: OPTIONS } });
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue('Retail'));
-    expect(screen.queryByText('quote_requests.parties.create.channelsLoadError')).toBeNull();
+    expect(screen.queryByText(CHANNELS_FAILED)).toBeNull();
     await waitFor(() => expect(priceOfWidget()).toHaveValue(10));
     await waitFor(() => expect(submit).not.toBeDisabled());
     await userEvent.click(submit);
