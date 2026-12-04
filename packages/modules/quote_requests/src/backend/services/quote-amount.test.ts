@@ -58,6 +58,11 @@ describe('quoteRequestAmount (issue #456)', () => {
     });
   });
 
+  it('answers in the quote’s stored currency, not the first line’s (199 FR-024, fix round item 11)', () => {
+    expect(quoteRequestAmount([line(1, '2.0000', null, 'PLN')], 'EUR')).toEqual({ amount: '2.00', currency: 'EUR', agreement: 'agreed' });
+    expect(quoteRequestAmount([], 'EUR')).toEqual({ amount: null, currency: null, agreement: 'none' });
+  });
+
   it('a quote without a line: no amount, no currency', () => {
     expect(quoteRequestAmount([])).toEqual({ amount: null, currency: null, agreement: 'none' });
   });

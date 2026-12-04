@@ -159,7 +159,7 @@ export async function registerQuoteRequestsCustomerRoutes(
     { preHandler: requireCustomer },
     async (request, reply) => {
       const ctx = await resolveCustomerContext(request);
-      const rfq = await rfqService.getForCustomer(request.params.id, ctx);
+      const rfq = await rfqService.getForCustomer(request.params.id, ctx, { language: await request.responseLanguage() });
       setEtag(reply, rfq.version);
       return { data: rfq };
     },
@@ -255,11 +255,9 @@ export async function registerQuoteRequestsCustomerRoutes(
       const ctx = await resolveCustomerContext(request);
       // Into the basket of the storefront the buyer converts on
       // (`specs/154-sales-channel-access/`): a customer holds one per channel.
-      const result = await rfqService.convertToOrder(
-        request.params.id,
-        ctx,
-        getResolvedChannel(request).id,
-      );
+      const result = await rfqService.convertToOrder(request.params.id, ctx, getResolvedChannel(request).id, {
+        language: await request.responseLanguage(),
+      });
       reply.code(200);
       return { data: result };
     },

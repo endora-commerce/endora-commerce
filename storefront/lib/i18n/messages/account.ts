@@ -861,6 +861,7 @@ export const account = defineMessages({
     'account.quoteRequest.role.customer': 'Customer',
     'account.quoteRequest.role.system': 'System',
     'account.quoteRequest.role.administrator': 'Administrator',
+    'account.quoteRequest.event.partiesChanged': 'Contact person changed',
     'account.quoteRequest.acceptFailed': 'Could not accept the changes.',
     'account.quoteRequest.rejectFailed': 'Could not reject the changes.',
     'account.quoteRequest.resubmitFailed': 'Could not submit the request again.',
@@ -960,6 +961,28 @@ export const account = defineMessages({
     'account.quoteRequest.error.VERSION_CONFLICT':
       'This quote request was changed in the meantime. Refresh the page and try again.',
     'account.quoteRequest.error.FAILED': 'Something went wrong with this quote request. Please try again.',
+    // `specs/199-quote-request-parties/` (FR-024, fallback B) — the convert refusals. The channel's
+    // name cannot travel in `?error=` (issue #745): `.named` takes it from the buyer's quote detail
+    // (`lib/quote-requests/error-notice.ts`); the two others leave it out, for when there is none, and
+    // say the same sentence (owner decision: "sales channel" throughout, checkpoint B item 20).
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
+      'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
+      'This quote was prepared for the “{channel}” sales channel, which has no online store to order from. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
+      'This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.',
+    'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
+      'This quote was prepared for a branch of your organization. A user of that branch, or your sales representative, places the order.',
+    'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
+      'Your basket is ready, but we could not open its checkout. Open your basket in the store this quote was prepared for, or ask your sales representative.',
+    // `specs/199-quote-request-parties/` (FR-007, FR-023) — the quote's parties and currency.
+    'account.quoteRequest.parties.heading': 'Quote parties',
+    'account.quoteRequest.parties.payer': 'Payer',
+    'account.quoteRequest.parties.branch': 'Buyer',
+    'account.quoteRequest.parties.branchAndPayer': 'Buyer and payer',
+    'account.quoteRequest.parties.contact': 'Contact person',
+    'account.quoteRequest.parties.taxId': 'Tax ID {taxId}',
+    'account.quoteRequest.currency': 'Currency: {currency}',
     'account.order.error.ORDER_NOT_CANCELLABLE': 'This order can no longer be cancelled.',
     'account.order.error.ORDER_COMMENTS_CLOSED': 'Comments are closed for completed or cancelled orders.',
     'account.order.error.ORDER_CLONE_NO_LINES': 'This order has no lines to copy into a quote request.',
@@ -1796,10 +1819,11 @@ export const account = defineMessages({
     'account.quoteRequest.event.noteAdded': 'Dodano notatkę',
     'account.quoteRequest.event.shared': 'Przygotowano dla Ciebie ofertę',
     'account.quoteRequest.role.platformAdministrator': 'Administrator platformy',
-    'account.quoteRequest.role.salesRepresentative': 'Przedstawiciel handlowy',
+    'account.quoteRequest.role.salesRepresentative': 'Opiekun handlowy',
     'account.quoteRequest.role.customer': 'Klient',
     'account.quoteRequest.role.system': 'System',
     'account.quoteRequest.role.administrator': 'Administrator',
+    'account.quoteRequest.event.partiesChanged': 'Zmieniono osobę kontaktową',
     'account.quoteRequest.acceptFailed': 'Nie udało się zaakceptować zmian.',
     'account.quoteRequest.rejectFailed': 'Nie udało się odrzucić zmian.',
     'account.quoteRequest.resubmitFailed': 'Nie udało się ponownie złożyć zapytania.',
@@ -1895,6 +1919,23 @@ export const account = defineMessages({
     'account.quoteRequest.error.VERSION_CONFLICT':
       'To zapytanie ofertowe zostało w międzyczasie zmienione. Odśwież stronę i spróbuj ponownie.',
     'account.quoteRequest.error.FAILED': 'Coś poszło nie tak z tym zapytaniem ofertowym. Spróbuj ponownie.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH':
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.named':
+      'Ta oferta została przygotowana dla kanału sprzedaży „{channel}”, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_CHANNEL_MISMATCH.unnamed':
+      'Ta oferta została przygotowana dla kanału sprzedaży, który nie ma sklepu internetowego, w którym można ją zamówić. Poproś opiekuna handlowego o złożenie zamówienia.',
+    'account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.head_office_contact':
+      'Ta oferta została przygotowana dla oddziału Twojej organizacji. Zamówienie składa użytkownik tego oddziału albo Twój opiekun handlowy.',
+    'account.quoteRequest.error.CHECKOUT_ADDRESS_REFUSED':
+      'Koszyk jest gotowy, ale nie udało się otworzyć jego kasy. Otwórz koszyk w sklepie, dla którego przygotowano ofertę, albo poproś opiekuna handlowego.',
+    'account.quoteRequest.parties.heading': 'Strony oferty',
+    'account.quoteRequest.parties.payer': 'Płatnik',
+    'account.quoteRequest.parties.branch': 'Nabywca',
+    'account.quoteRequest.parties.branchAndPayer': 'Nabywca i płatnik',
+    'account.quoteRequest.parties.contact': 'Osoba kontaktowa',
+    'account.quoteRequest.parties.taxId': 'NIP {taxId}',
+    'account.quoteRequest.currency': 'Waluta: {currency}',
     'account.order.error.ORDER_NOT_CANCELLABLE': 'Tego zamówienia nie można już anulować.',
     'account.order.error.ORDER_COMMENTS_CLOSED': 'Komentowanie jest zamknięte dla zamówień zakończonych lub anulowanych.',
     'account.order.error.ORDER_CLONE_NO_LINES': 'To zamówienie nie ma pozycji, które można skopiować do zapytania ofertowego.',

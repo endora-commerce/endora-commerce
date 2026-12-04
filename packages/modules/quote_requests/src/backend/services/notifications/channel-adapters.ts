@@ -33,6 +33,7 @@ import { QuoteRequestRevision } from '../../entities/quote-request-revision.enti
 import type { ChannelAdapter, DeliveryContext, DeliveryOutcome } from './delivery-service.js';
 import type { QuoteRequestNotificationChange, QuoteRequestNotificationChannel } from './notification-matrix.js';
 import { RFQ_HANDLE_PERMISSION, type OrgWideViewerRoleIds } from './recipients.js';
+import { contactEligibility, type QuoteRootOf } from '../recipient-eligibility.js';
 
 /**
  * The delivered channels of `specs/179-rfq-and-customer-notifications/` — the
@@ -213,6 +214,11 @@ export interface ChannelAdapterDeps {
   /** The roles whose holders open every request of an Organization — the visibility rule, shared. */
   orgWideViewerRoleIds: OrgWideViewerRoleIds;
   organizations: Pick<OrganizationDetailsPort, 'findById'>;
+  /**
+   * `specs/199-quote-request-parties/` T030 — the root of the request's tree, for a requester who
+   * is a head-office account; the same reader the recording step uses.
+   */
+  rootOf: QuoteRootOf;
   /** `admin_notifications`' record port; the bell entry is written on the record's transaction. */
   bell: AdminNotificationRecordPort<EntityManager>;
   /** `customer_notifications`' record port; the centre entry is written on the record's transaction. */
@@ -285,15 +291,22 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
     return held.includes('*') || held.includes(RFQ_HANDLE_PERMISSION) ? admin : null;
   };
 
-  /** A customer who may still be told: live, a member of the request's Organization, and able to open it. */
+  /**
+   * A customer who may still be told and able to open the request: the requester while
+   * `recipientEligibility` answers `eligible` (a live branch member, or a live head-office account
+   * holding roll-up — `specs/199-quote-request-parties/` T030), anyone else while a live member
+   * of the request's Organization holding an Organization-wide viewer role. The recording step's
+   * rule, asked again at delivery.
+   */
   const viewer = async (rfq: QuoteRequest, customerAccountId: string): Promise<CustomerAccountRecord | null> => {
     const account = await deps.customerAccounts.findById(customerAccountId);
+    if (account !== null && account.id === rfq.customerAccountId) {
+      return (await contactEligibility(account, rfq.organizationId, deps.rootOf)) === 'eligible' ? account : null;
+    }
     if (!account || account.deletedAt !== null || account.blockedAt !== null || account.anonymizedAt !== null) return null;
     if (account.organizationId !== rfq.organizationId) return null;
-    if (account.id !== rfq.customerAccountId) {
-      const viewers = await deps.orgWideViewerRoleIds(rfq.organizationId);
-      if (!viewers.includes(account.organizationRoleId)) return null;
-    }
+    const viewers = await deps.orgWideViewerRoleIds(rfq.organizationId);
+    if (!viewers.includes(account.organizationRoleId)) return null;
     return account;
   };
 

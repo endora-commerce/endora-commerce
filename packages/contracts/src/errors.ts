@@ -212,7 +212,9 @@ export const ERROR_CODES = {
   /**
    * 409 — the quote's customer account cannot receive it: `details.code` is
    * `not_member` (gone, or moved to another Organization), `inactive` (deleted
-   * or anonymised) or `blocked`.
+   * or anonymised), `blocked`, or — since `specs/199-quote-request-parties/`
+   * (FR-004b) — `no_rollup` (a head-office account without roll-up visibility
+   * of the branch's quotes).
    */
   RFQ_SHARE_CUSTOMER_UNAVAILABLE: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE',
   /** 409 — the quote is not shared with its customer yet, so it cannot be sent to them. */
@@ -221,6 +223,32 @@ export const ERROR_CODES = {
   // named an assignee who is not an active administrator holding `rfqs:handle`
   // and reaching the request's Organization.
   RFQ_ASSIGNEE_NOT_ELIGIBLE: 'RFQ_ASSIGNEE_NOT_ELIGIBLE',
+  // Payer, branch and contact on a quote (`specs/199-quote-request-parties/`).
+  /**
+   * 422 — the quote has no payer and needs one: a create with several payer
+   * links and none named, or a share or first response of a quote whose payer
+   * is still to be picked.
+   */
+  RFQ_PAYER_REQUIRED: 'RFQ_PAYER_REQUIRED',
+  /**
+   * 422 — the payer is not among the branch's current payer candidates:
+   * `details.code` is `not_candidate`, `different_customer` (a branch change
+   * the stored payer does not cover), `stored_payer_valid` (a draft's payer
+   * change while the stored payer is still a candidate) or `stale` (checked at
+   * the share or the first response).
+   */
+  RFQ_PAYER_NOT_CANDIDATE: 'RFQ_PAYER_NOT_CANDIDATE',
+  /**
+   * 409 — the quote's parties may not change now: `details.code` is `status`,
+   * `shared`, `payer_fixed`, `channel`, `head_office_contact` (a customer's
+   * conversion) or `head_office_contact_basket` (the operator's basket).
+   */
+  RFQ_PARTY_CHANGE_NOT_ALLOWED: 'RFQ_PARTY_CHANGE_NOT_ALLOWED',
+  /**
+   * 409 — the quote's sales channel has no storefront to convert it on
+   * (`details.salesChannelId`, `salesChannelName`).
+   */
+  RFQ_CHANNEL_MISMATCH: 'RFQ_CHANNEL_MISMATCH',
 
   // Quick order — one-click buy (issue #641, #86). `422 VALIDATION_FAILED` with
   // `details.code: 'one_click_unavailable'` until then.
@@ -428,6 +456,12 @@ export const ERROR_CODES = {
   ORDER_COMMENTS_CLOSED: 'ORDER_COMMENTS_CLOSED',
   /** The order has no lines, so there is nothing to copy into a quote request. */
   ORDER_CLONE_NO_LINES: 'ORDER_CLONE_NO_LINES',
+  /**
+   * 409 — `specs/199-quote-request-parties/` (FR-024): a basket made from a
+   * quote holds a line whose currency is not the order's currency, the
+   * delivery method's (`details.orderCurrency`, `lineCurrencies`).
+   */
+  ORDER_CURRENCY_MISMATCH: 'ORDER_CURRENCY_MISMATCH',
   // The admin's order-status configuration and the external API intake (issue
   // #627, #86), raised as `VALIDATION_FAILED` with an English sentence until
   // then. The status code travels as `details.statusCode`: `details.code` is the

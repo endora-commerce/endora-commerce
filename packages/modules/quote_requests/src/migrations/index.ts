@@ -61,6 +61,7 @@ import { Migration20261025T031736QuoteRequestsUnitPriceFourPlaces } from './2026
 import { Migration20261113T081826QuoteRequestsNotificationsRedesign } from './20261113T081826_quote_requests_notifications_redesign.js';
 import { Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders } from './20261117T120057_quote_requests_renumber_resubmitted_placeholders.js';
 import { Migration20261124T131435QuoteRequestsQuoteRequestSharing } from './20261124T131435_quote_requests_quote_request_sharing.js';
+import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from './20261202T082402_quote_requests_quote_request_parties.js';
 
 export const migrations = [
   Migration20260424T190112QuoteRequestsInit,
@@ -82,6 +83,7 @@ export const migrations = [
   Migration20261113T081826QuoteRequestsNotificationsRedesign,
   Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders,
   Migration20261124T131435QuoteRequestsQuoteRequestSharing,
+  Migration20261202T082402QuoteRequestsQuoteRequestParties,
 ];
 
 export {
@@ -104,4 +106,5 @@ export {
   Migration20261113T081826QuoteRequestsNotificationsRedesign,
   Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders,
   Migration20261124T131435QuoteRequestsQuoteRequestSharing,
+  Migration20261202T082402QuoteRequestsQuoteRequestParties,
 };

@@ -327,6 +327,7 @@ validity, wait, share it, and read its date; override the days on another quote.
   price.
 - **FR-027**: Sharing MUST be refused, with a message, when the quote's customer account is
   inactive, blocked or no longer a member of the quote's Organization.
+  - *Amended 2026-12-02 by `specs/199-quote-request-parties/` FR-004b*: an active account of the root of the quote Organization's tree that holds subtree roll-up counts as a member for this rule; a root account without roll-up is refused for that reason.
 - **FR-028**: Another module MUST be able to register a rule that refuses a share with a readable
   reason (for example an approval still pending). A refused share leaves the quote a draft and
   tells the customer nothing.

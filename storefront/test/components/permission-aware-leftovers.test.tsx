@@ -23,6 +23,7 @@ let abilities: CommerceAbilities = VISITOR_ABILITIES;
 
 vi.mock('../../lib/actions/cart', () => ({
   getCommerceAbilitiesAction: async () => abilities,
+  getCommerceViewerAction: async () => ({ abilities, organizationId: null }),
 }));
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => 'session' }));
 vi.mock('../../lib/server-context', () => ({

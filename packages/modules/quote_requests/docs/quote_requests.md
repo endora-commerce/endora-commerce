@@ -210,6 +210,89 @@ changes no line.
 
 No other write of this module is hookable.
 
+## Parties: branch, contact and payer {#parties}
+
+`specs/199-quote-request-parties/`. Every quote names three parties:
+
+- the **branch** — the quote's Organization (`organizationId`), which buys;
+- the **contact** — the customer account the quote is for (`customerAccountId`): an account of the
+  branch, or of the head office (the root of the branch's tree) when that account has subtree
+  roll-up visibility;
+- the **payer** — the Organization that pays (`payerOrganizationId`).
+
+**Payer candidates and the preset.** The payer is one of the branch's candidates, in this order:
+its payer links from `related_payers` that are usable on the quote's channel now, the head office
+(when the branch is not the root itself), and the branch. One usable link presets the payer to
+it; several links leave the payer empty for the operator to pick (an operator's create then has to
+name one, `422 RFQ_PAYER_REQUIRED`); no link presets the head office (the branch, for a root).
+Organizations between the branch and the root are never candidates. With `related_payers` off,
+there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
+contacts and the preset for the create and change screens, and
+`GET /api/v1/admin/quote-requests/branch-search` finds a branch by name or tax ID across the trees
+the representative reaches. Both need `rfqs:handle`.
+
+**When the payer is fixed.** On a draft the payer may change. It is fixed (`payerFixedAt`) by the
+seller's first response on a shared quote — the share of an operator's quote, the first modify or
+approval of a customer's request — and is never changed afterwards except by an Organization
+merge. A payer that has stopped being a candidate is refused at that moment
+(`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`) until the operator picks a current one.
+
+**Changing the parties.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`,
+`If-Match`) takes `customerAccountId`, `organizationId` and `payerOrganizationId`, at least one. It
+runs the hookable Command `quote_request.change_parties` and answers the admin detail. The branch
+changes only on an unshared quote and only to a branch assigned to the quote's channel; the payer
+changes only while it is not fixed, or fills an empty one; the contact changes while the quote is
+open, and on an `Approved` quote only from a contact who is not a member of the branch (a
+head-office account, an account that left the branch, or a deleted one) to an eligible member of
+the branch (so the branch can order it). A contact change on a shared quote tells the new contact alone
+(*quote prepared*); the previous one is told nothing. Each refusal answers
+`409 RFQ_PARTY_CHANGE_NOT_ALLOWED`, `422 RFQ_PAYER_NOT_CANDIDATE` or
+`409 RFQ_SHARE_CUSTOMER_UNAVAILABLE` with a `details.code` token.
+
+**What each side reads.** The detail replies carry `parties` (branch, contact with its role and
+status — `active`, `inactive`, `blocked` or `left` — payer with its kind and address, and
+`payerFixedAt`) and the quote's `currency`. The admin reply adds `payerChangeable` (`fill`, `open`
+or `none`). A payer whose Organization was deleted stays named, marked `deleted`. A customer reads
+the payer only once it is fixed. The payer's address is its default billing address, or the one
+address a payer link allows. The admin list filters by `payerOrganizationId`, `customerAccountId`
+and `currency`, and each row names the payer and the contact. The admin History names each party
+a change replaced and set; a previous branch the operator does not reach is shown without its
+name. The customer's History shows only "contact person changed", without names, and never a
+payer fill.
+
+**Currency.** A quote stores its currency (`currency`) at creation: the default currency of its
+sales channel. It is not derived again, and the PDF prints in it.
+
+**Converting and ordering.** A quote converts on the channel it was raised on: the buyer's basket
+of that channel, in its currency. When the buyer converts from another channel, `checkoutUrl` is
+the absolute checkout on that channel's own **Storefront URL** (`sales_channels.storefront_url`,
+never `STOREFRONT_BASE_URL`). The address must be an `https://` origin (`http://` only outside
+production) with no user name, path, query or fragment; a channel with no such address answers
+`409 RFQ_CHANNEL_MISMATCH` and nothing is written. On the request's own channel `checkoutUrl`
+stays relative. `orders` refuses to place a basket made from a quote with a
+delivery method in another currency (`409 ORDER_CURRENCY_MISMATCH`). A head-office contact who is
+not a member of the branch cannot convert. *Prepare customer basket* is refused for any contact
+who is not a member of the branch (a head-office account, one that left the branch, or a deleted
+one): the branch orders, or the operator first changes the contact to a branch account.
+
+### Filling quotes that exist at the upgrade {#parties-fill}
+
+Quotes created before this feature have a branch and a contact (their Organization and customer
+account) but no payer. The operator fills it once, after the upgrade:
+
+```bash
+pnpm run cli quote_requests parties-fill            # dry run: lists each quote and its payer
+pnpm run cli quote_requests parties-fill --apply    # writes
+```
+
+The dry run writes nothing. `--apply` gives each quote with an empty payer the branch's preset as
+of today, through the Command `quote_request.fill_parties`: a system actor, one *Payer set*
+History entry per quote and no notification. A branch with several payer links stays empty; the
+operator picks the payer on the quote. Each quote left empty is listed with its reason (several
+payer links, the branch no longer exists, a payer was set meanwhile). A quote that fails is listed
+with its error code, the run goes on with the others and exits `1`; run it again to retry. A
+second run changes nothing already filled.
+
 ## Agreed prices
 
 A Quote Request becomes an order only at unit prices the seller agreed. A
@@ -1057,6 +1140,12 @@ table, the quote's custom fields that customers may see, and any text and logo
 the template adds. Lines without an agreed price print an empty price, and the
 totals that need every price are left out — the same rule as the quote
 screens.
+
+The parties block prints the payer first — its name, tax ID and address — then the
+buyer and the contact; a payer that is the branch itself is printed once. A shared
+quote whose payer is not yet fixed prints no payer, while an operator's draft
+preview does. The block's **Show the payer** field turns the payer off, and **Payer
+heading** renames it. Prices print in the quote's stored currency.
 
 The line items table offers these fields per line: position, product name,
 variant, SKU, quantity, packaging unit, quantity in packaging units, **list
